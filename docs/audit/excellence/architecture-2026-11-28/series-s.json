@@ -1,0 +1,270 @@
+{
+  "hardware": "Xbox Series S, Developer Mode",
+  "diagnostic": {
+    "run": 46143646102,
+    "commit": "460adedad96d6200938da1c2eb7bb83d16653863",
+    "identity": "GianlucaMazza.xllamaAudit",
+    "version": "1.11.0.2420",
+    "package_sha256": "c08608ae0c31347092a97978da3673c661492b6d4c00f6042d86a7db94fff817"
+  },
+  "usb": {
+    "setup": {
+      "aliases": 2,
+      "success": true,
+      "visible_volumes": 1
+    },
+    "imported_files": [
+      ".complete",
+      "LICENSE",
+      "NOTICE",
+      "genai_config.json",
+      "model.onnx",
+      "review-owner.json",
+      "tokenizer.json",
+      "tokenizer_config.json"
+    ],
+    "first_response_nonempty": true,
+    "negative": "error: set_model: USB copy failed: USB model is missing model.onnx",
+    "incomplete_directory_discovered": false,
+    "cleanup": {
+      "owned_fixture_folders_remaining": 0,
+      "success": true
+    }
+  },
+  "png_api": {
+    "http": [200, 500],
+    "failure": "image generation failed: stage=error",
+    "decoded_rgb_bytes": 3072,
+    "encoded_length": 3172,
+    "png_sha256": "cf960e0310d6e7ef98c7d90908020114ab4cc8633773f52f4f6c00783d6f3525",
+    "same_file_after_failure": true,
+    "gui_and_headless": [
+      "gui success done pass",
+      "gui failure error pass",
+      "headless success done pass",
+      "headless failure error pass"
+    ]
+  },
+  "personalization": {
+    "epochs": 8,
+    "usable_fixture_samples": 30,
+    "last_loss": 0.46798,
+    "stages": ["prepare", "train", "export_adapter", "merge"],
+    "base_context": 8192,
+    "exported_context": 256,
+    "gui_default_reply": 512,
+    "gui_requested_reply": 32,
+    "prompt_tokens": 29,
+    "api_status": 400,
+    "followup": 762,
+    "published_and_merged_sha256": "a00511b7c9d7ceba97fc118088575caca9d9b34a02ab9d4d7482148a970e8351",
+    "original_local_entries_unchanged": true
+  },
+  "device_state_gate": {
+    "chat": "old file survived; pending index reconciled",
+    "local_overrides": "preserved both existing entries; malformed manifest refused",
+    "manifest_sharing_failure": "refused and previous generation recovered",
+    "png": "complete length matched; previous image survived failed publication",
+    "space": "96 MiB update refused with 170 MiB free",
+    "storage_marker": "installed marker and weights survived a refused update",
+    "success": true
+  },
+  "buffered_delivery": {
+    "normal": {
+      "client_receive_limit_bytes_per_second": null,
+      "gui_admission_us": 1035,
+      "http_status": 200,
+      "first_byte_s": 1.877215,
+      "total_s": 1.87736,
+      "json_bytes": 454
+    },
+    "limited": {
+      "client_receive_limit_bytes_per_second": 128,
+      "gui_admission_us": 902,
+      "http_status": 200,
+      "first_byte_s": 1.328054,
+      "total_s": 4.841997,
+      "json_bytes": 454
+    }
+  },
+  "integrated": {
+    "run": 46143622038,
+    "commit": "9fdfa7d3468892b2c9859560142fc86b2796e4ee",
+    "version": "1.11.0.2419",
+    "package_sha256": "6c30020fb532dd5f3ecd0709baaf34d1f10b1546be8b0ce61a08561bc0b68f25",
+    "gates": {
+      "gguf": "pass",
+      "longchat": "pass",
+      "kvsnap": "pass",
+      "routing": "pass",
+      "taesd": "pass",
+      "admission": "pass",
+      "disconnect": "pass"
+    }
+  },
+  "main_restore": {
+    "run": 46144351787,
+    "commit": "cdb7568bde2ae0631f136e5f64d287fe760f6a5e",
+    "version": "1.11.0.2425",
+    "package_sha256": "81064048c862eeceb10224f811106a62fa580ac35ddde106d4002ad4c413cca6",
+    "attestation_verified": true,
+    "observed_version": "1.11.0.2425",
+    "additional_gates": {
+      "embedding_model": "embed-nomic-v2-moe",
+      "live_embedding_requests": 17,
+      "embedding": "pass",
+      "ollama_compat": "pass"
+    }
+  },
+  "store_package": {
+    "run": "46144877505",
+    "package_version": "1.11.0.2430",
+    "commit": "9fdfa7d3468892b2c9859560142fc86b2796e4ee",
+    "capabilities": ["internetClient"],
+    "catalogue_signature_verified": true,
+    "catalogue_matches_source": true,
+    "sha256": "7145aac04bd527a863ad266654d92bb7b67a60396aa5ef6a68accf9154d57ef0"
+  },
+  "short_context_recovery": {
+    "run": 46146902830,
+    "commit": "c9440c52c2504541b4334a0a27e4bf759a5f0654",
+    "identity": "GianlucaMazza.xllamaAudit",
+    "version": "1.11.0.2447",
+    "package_sha256": "d5a490c59515b06f23a508a7f049f1067f80b2e73ce8a3a68417e236a1ea8362",
+    "legacy_before_http": 400,
+    "legacy_gguf_sha256": "0f2f5320621c15d27286b73120c1facf81dd73d7039c07fe3554bd05a8dde08d",
+    "fresh_gguf_sha256": "a00511b7c9d7ceba97fc118088575caca9d9b34a02ab9d4d7482148a970e8351",
+    "published_matches_export": true,
+    "fresh_training": {
+      "stages": ["prepare", "train", "export_adapter", "merge"],
+      "last_loss": 0.46798,
+      "wall_seconds": 448.062,
+      "peak_ws_mb": 1253
+    },
+    "scenarios": [
+      {
+        "version": "1.11.0.2447",
+        "scenario": "legacy",
+        "gui_completed_turns": 2,
+        "api": {
+          "omitted": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "explicit": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "oversized": {
+            "http": 400,
+            "error": "max_tokens must be less than the model context (n_ctx 256)"
+          }
+        },
+        "unrelated_overrides_unchanged": true
+      },
+      {
+        "version": "1.11.0.2447",
+        "scenario": "fresh",
+        "gui_completed_turns": 2,
+        "api": {
+          "omitted": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "explicit": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "oversized": {
+            "http": 400,
+            "error": "max_tokens must be less than the model context (n_ctx 256)"
+          }
+        },
+        "unrelated_overrides_unchanged": true
+      }
+    ],
+    "residency": {
+      "gui_survives_10s_lease": true,
+      "gui_unload_http": 409,
+      "api_switches": 2,
+      "api_lease_s": 60,
+      "gui_still_resident_after_s": 62,
+      "gguf_reload_during_gui_takeover": false
+    },
+    "cancelled_retraining": {
+      "cancelled": true,
+      "training_marker": "fail",
+      "manifest_preserved": true,
+      "restarted_chat_http": 200
+    }
+  },
+  "fixed_transcript_ort": {
+    "package_version": "1.11.0.2447",
+    "system": "You are a terse assistant.",
+    "user_turns": ["What is the capital of France?", "Name its river."],
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1,
+    "repetition_penalty": 1,
+    "reply_limit": 16,
+    "comparisons": {
+      "smollm2-360m-cpu-int4": [
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_tokens": 7,
+          "api_prompt_tokens": 28
+        },
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_tokens": 7,
+          "api_prompt_tokens": 50
+        }
+      ],
+      "smollm2-360m-dml-fp16-v2": [
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "bdff8c417ab50e95e95cce16035a3799c7e00104de4a7b3453f06728c620faf7",
+          "api_sha256": "bdff8c417ab50e95e95cce16035a3799c7e00104de4a7b3453f06728c620faf7",
+          "api_tokens": 2,
+          "api_prompt_tokens": 28
+        },
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "aa3011ef49d82876066720fceaa997132de081a9ed82529e23a428e7719d42d8",
+          "api_sha256": "aa3011ef49d82876066720fceaa997132de081a9ed82529e23a428e7719d42d8",
+          "api_tokens": 4,
+          "api_prompt_tokens": 45
+        }
+      ]
+    }
+  },
+  "final_main": {
+    "run": 46151060655,
+    "commit": "338d28fe1de12c037babf7b54effe0cbd15ead08",
+    "version": "1.11.0.2473",
+    "package_sha256": "b2f23431de509e9c2a8030d50ca9d79eefcf44b3c60d5ac01618a911340430c3",
+    "attestation_verified": true,
+    "health_version": "1.11.0.2473",
+    "settings_and_flags_preserved": true,
+    "gates": {
+      "gguf": "pass",
+      "embed": "pass",
+      "compat": "pass"
+    },
+    "production_model_inventory_preserved": true,
+    "previous_chat_ids_preserved": true,
+    "merged_pulls": {
+      "732": "24aa9baf57d1092a15b2a1d9bb897dc355945e5c",
+      "733": "750d43f47f9c8feb057649b18d9bea34645a7062",
+      "734": "85afac0d6dcfd1dce034a382e589552128d2afb3",
+      "735": "10e6d51d1b368c2d6499cd1d478c92acb7b60989",
+      "736": "a282d4a783787e9d0c7e87795cf6fce7174b5e04",
+      "764": "338d28fe1de12c037babf7b54effe0cbd15ead08"
+    },
+    "completed_issues": [726, 727, 728, 729, 730, 731, 762]
+  }
+}
