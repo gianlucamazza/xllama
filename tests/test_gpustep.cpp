@@ -279,3 +279,32 @@ TEST_CASE("gpustep: a heap without sound timestamp samples cannot qualify a camp
     CHECK_FALSE(gpustep_evaluate(rows).g1_headless);
     CHECK(gpustep_evaluate(rows).ladder == GpustepLadder::NotAVerdict);
 }
+
+TEST_CASE("gpustep: a failed campaign invalidates earlier samples in a joined receipt") {
+    for (const char* process : {"headless", "inproc"}) {
+        auto rows = full_run(60.0, 30.0, 20.0, true);
+        GpustepRow failure;
+        failure.kind = "caps";
+        failure.process = process;
+        failure.error = "queue rejected probe fence signal";
+        rows.push_back(failure);
+        const auto verdict = gpustep_evaluate(rows);
+        CHECK(verdict.ladder == GpustepLadder::NotAVerdict);
+        CHECK_FALSE(verdict.g1_headless);
+        CHECK_FALSE(verdict.g1_inproc);
+        CHECK(verdict.step_sync_ms == 0);
+    }
+}
+
+TEST_CASE("gpustep: a stalled spin wait expires and leaves the accepted marker pending") {
+    int polls = 0;
+    auto unexpected_event = [] {
+        FAIL("spin wait must not use event APIs");
+        return false;
+    };
+    const auto result = d3d12c::wait_accepted_fence_until(
+        1, true, [] { return 0u; }, unexpected_event, unexpected_event, [&] { ++polls; },
+        [&] { return polls == 8; });
+    CHECK(result == d3d12c::FenceResult::pending);
+    CHECK(polls == 8);
+}

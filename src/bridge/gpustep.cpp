@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -286,6 +287,10 @@ bool process_g1(const std::vector<GpustepRow>& rows, const char* process) {
 
 GpustepVerdict gpustep_evaluate(const std::vector<GpustepRow>& rows) {
     GpustepVerdict v;
+    for (const auto& r : rows)
+        if (r.kind == "caps" && (r.process == "headless" || r.process == "inproc") &&
+            (!r.ok || !r.d3d12_ran || !r.error.empty()))
+            return v;
     v.g1_headless = process_g1(rows, "headless");
     double heap_default = 0.0, heap_host = 0.0;
     const std::string coder = gpustep_model_name(GpustepModelId::Coder3B);
@@ -374,12 +379,7 @@ struct Params {
 };
 
 // Shared per-process D3D12 state for every D1 section.
-struct Ctx {
-    ComPtr<ID3D12Device> device;
-    ComPtr<ID3D12CommandQueue> queue;
-    ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> pso;
-    d3d12c::QueueFence fence;
+struct Ctx : d3d12c::ProbeCommands {
     UINT64 ts_freq = 0;
     UINT incr = 0;
     bool uma = false;
@@ -417,7 +417,7 @@ bool init_ctx(Ctx& c, std::string* err) {
     }
     if (FAILED(c.queue->GetTimestampFrequency(&c.ts_freq)))
         c.ts_freq = 0;
-    if (!c.fence.init(c.device.Get(), err))
+    if (!c.init_fence(*err))
         return false;
     c.root = d3d12c::create_gemv_root_sig(c.device.Get(), err);
     if (!c.root)
@@ -456,11 +456,31 @@ struct Recorder {
     }
 };
 
-bool run_list(Ctx& c, ID3D12GraphicsCommandList* cl, bool spin) {
-    ID3D12CommandList* lists[] = {cl};
-    c.queue->ExecuteCommandLists(1, lists);
-    return c.fence.signal_and_wait(c.queue.Get(), spin);
-}
+// A queue failure ends the whole synchronous campaign, including an optional
+// variant. The caller publishes its diagnostic after local recordings unwind.
+struct SubmissionFailure {
+    std::string error;
+};
+
+struct StepBatch : d3d12c::ProbeRecording {
+    using ProbeRecording::ProbeRecording;
+
+    void close(ID3D12GraphicsCommandList* list) {
+        if (!close_and_add(list, error))
+            throw SubmissionFailure{std::move(error)};
+    }
+    void execute(bool spin) {
+        if (!run_all(spin, error))
+            throw SubmissionFailure{std::move(error)};
+    }
+    void execute_split(std::size_t index) {
+        if (!run_one(index, true, error))
+            throw SubmissionFailure{std::move(error)};
+    }
+
+  private:
+    std::string error;
+};
 
 void barrier(ID3D12GraphicsCommandList* cl, ID3D12Resource* res, D3D12_RESOURCE_STATES before,
              D3D12_RESOURCE_STATES after) {
@@ -590,8 +610,10 @@ bool upload_default(Ctx& c, ID3D12Resource* dst, const void* src, UINT64 bytes,
         return false;
     cl->CopyBufferRegion(dst, 0, staging.Get(), 0, bytes);
     barrier(cl.Get(), dst, D3D12_RESOURCE_STATE_COPY_DEST, after);
-    cl->Close();
-    return run_list(c, cl.Get(), false);
+    StepBatch batch(c, rec.alloc.Get(), {staging.Get(), dst});
+    batch.close(cl.Get());
+    batch.execute(false);
+    return true;
 }
 
 // --- heap: N=K=8192 GEMV with W in DEFAULT / UPLOAD / CUSTOM(WRITE_BACK, L0) ---
@@ -690,15 +712,16 @@ void section_heap(Ctx& c, std::vector<GpustepRow>* out) {
         cl->CopyBufferRegion(y_rb.Get(), 0, y.Get(), 0, y_bytes);
         barrier(cl.Get(), y.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        cl->Close();
+        StepBatch batch(c, rec.alloc.Get(),
+                        {t.heap.Get(), t.cb.Get(), w.Get(), x.Get(), y.Get(), y_rb.Get(), qh.Get(),
+                         ts_rb.Get()});
+        batch.close(cl.Get());
 
         std::vector<double> gbs;
-        bool ran = run_list(c, cl.Get(), false); // warm-up
+        batch.execute(false); // warm-up
         const int iters = 5;
-        for (int it = 0; ran && it < iters; ++it) {
-            ran = run_list(c, cl.Get(), false);
-            if (!ran)
-                break;
+        for (int it = 0; it < iters; ++it) {
+            batch.execute(false);
             const auto* ts = static_cast<const std::uint64_t*>(map_all(ts_rb.Get()));
             if (ts && ts[1] > ts[0])
                 gbs.push_back(
@@ -708,10 +731,8 @@ void section_heap(Ctx& c, std::vector<GpustepRow>* out) {
                 ts_rb->Unmap(0, nullptr);
         }
         r.iterations = static_cast<int>(gbs.size());
-        r.d3d12_ran = ran;
-        if (!ran) {
-            r.error = "execute/fence failed";
-        } else if (r.iterations != iters) {
+        r.d3d12_ran = true;
+        if (r.iterations != iters) {
             r.error = "missing or invalid heap timestamp samples";
         } else {
             median_p90(gbs, &r.median, &r.p90);
@@ -810,30 +831,27 @@ void section_rt(Ctx& c, std::vector<GpustepRow>* out) {
             barrier(cl.Get(), x_def.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                     D3D12_RESOURCE_STATE_COPY_DEST);
         }
-        cl->Close();
+        StepBatch batch(
+            c, rec.alloc.Get(),
+            {t.heap.Get(), t.cb.Get(), w.Get(), x_up.Get(), x_def.Get(), y.Get(), y_rb.Get()});
+        batch.close(cl.Get());
 
         const int warm = 50, iters = 500;
         std::vector<double> us;
-        bool ran = true;
-        for (int it = 0; ran && it < warm + iters; ++it) {
+        for (int it = 0; it < warm + iters; ++it) {
             const auto t0 = Clock::now();
             std::memcpy(x_ptr, host_x.data(), static_cast<std::size_t>(x_bytes));
-            ran = run_list(c, cl.Get(), v.spin);
-            if (!ran)
-                break;
+            batch.execute(v.spin);
             std::memcpy(got.data(), y_ptr, static_cast<std::size_t>(y_bytes));
             if (it >= warm)
                 us.push_back(elapsed_us(t0));
         }
         r.iterations = static_cast<int>(us.size());
-        r.d3d12_ran = ran;
-        if (ran)
-            median_p90(us, &r.median, &r.p90);
-        r.ok = ran && gpugemv_max_abs_err(host_y.data(), got.data(), static_cast<std::size_t>(n)) <=
-                          kGpugemvMaxAbsErrTol;
-        if (!ran)
-            r.error = "execute/fence failed";
-        else if (!r.ok)
+        r.d3d12_ran = true;
+        median_p90(us, &r.median, &r.p90);
+        r.ok = gpugemv_max_abs_err(host_y.data(), got.data(), static_cast<std::size_t>(n)) <=
+               kGpugemvMaxAbsErrTol;
+        if (!r.ok)
             r.error = "GEMV residual mismatch";
         out->push_back(std::move(r));
     }
@@ -912,9 +930,11 @@ void section_step(Ctx& c, GpustepModelId id, std::vector<GpustepRow>* out) {
                 ++i;
             }
         }
-        cl->Close();
-        if (!run_list(c, cl.Get(), false))
-            return fail("weight fill failed");
+        StepBatch fill(c, fill_rec.alloc.Get(), {staging.Get()});
+        for (const auto& weight : w)
+            fill.keep(weight.Get());
+        fill.close(cl.Get());
+        fill.execute(false);
     }
     staging.Reset();
 
@@ -943,7 +963,10 @@ void section_step(Ctx& c, GpustepModelId id, std::vector<GpustepRow>* out) {
     std::vector<float> host_y(static_cast<std::size_t>(max_split_rows));
 
     // One pre-recorded list per split: copy X in, dispatch its matmuls, copy Y out.
-    std::vector<ComPtr<ID3D12GraphicsCommandList>> lists;
+    StepBatch batch(c, rec.alloc.Get(),
+                    {t.heap.Get(), t.cb.Get(), x_up.Get(), x_def.Get(), y.Get(), y_rb.Get()});
+    for (const auto& weight : w)
+        batch.keep(weight.Get());
     std::vector<UINT64> split_x(model.splits.size()), split_y(model.splits.size());
     UINT ti = 0;
     for (std::size_t si = 0; si < model.splits.size(); ++si) {
@@ -975,12 +998,8 @@ void section_step(Ctx& c, GpustepModelId id, std::vector<GpustepRow>* out) {
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         barrier(cl.Get(), x_def.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                 D3D12_RESOURCE_STATE_COPY_DEST);
-        cl->Close();
-        lists.push_back(cl);
+        batch.close(cl.Get());
     }
-    std::vector<ID3D12CommandList*> raw(lists.size());
-    for (std::size_t i = 0; i < lists.size(); ++i)
-        raw[i] = lists[i].Get();
 
     const int warm = 20, iters = 50;
     const std::size_t bytes = gpustep_model_bytes(model);
@@ -989,26 +1008,22 @@ void section_step(Ctx& c, GpustepModelId id, std::vector<GpustepRow>* out) {
         GpustepRow r = make_row(c, "step", model.name + "/sync", "ms");
         r.bytes = bytes;
         std::vector<double> ms;
-        bool ran = true;
-        for (int it = 0; ran && it < warm + iters; ++it) {
+        for (int it = 0; it < warm + iters; ++it) {
             const auto t0 = Clock::now();
-            for (std::size_t si = 0; ran && si < lists.size(); ++si) {
+            for (std::size_t si = 0; si < model.splits.size(); ++si) {
                 std::memcpy(x_ptr, host_x.data(), static_cast<std::size_t>(split_x[si]));
-                ran = run_list(c, lists[si].Get(), true);
-                if (!ran)
-                    break;
+                batch.execute_split(si);
                 std::memcpy(host_y.data(), y_ptr, static_cast<std::size_t>(split_y[si]));
             }
-            if (ran && it >= warm)
+            if (it >= warm)
                 ms.push_back(elapsed_us(t0) / 1000.0);
         }
         r.iterations = static_cast<int>(ms.size());
-        r.d3d12_ran = ran;
-        if (ran)
-            median_p90(ms, &r.median, &r.p90);
-        r.ok = ran && std::isfinite(host_y[0]);
+        r.d3d12_ran = true;
+        median_p90(ms, &r.median, &r.p90);
+        r.ok = std::isfinite(host_y[0]);
         if (!r.ok)
-            r.error = ran ? "non-finite output" : "execute/fence failed";
+            r.error = "non-finite output";
         out->push_back(std::move(r));
     }
     // nosync: every split in one submit, one wait — the pure-GPU lower bound.
@@ -1016,23 +1031,27 @@ void section_step(Ctx& c, GpustepModelId id, std::vector<GpustepRow>* out) {
         GpustepRow r = make_row(c, "step", model.name + "/nosync", "ms");
         r.bytes = bytes;
         std::vector<double> ms;
-        bool ran = true;
-        for (int it = 0; ran && it < warm + iters; ++it) {
+        for (int it = 0; it < warm + iters; ++it) {
             const auto t0 = Clock::now();
-            c.queue->ExecuteCommandLists(static_cast<UINT>(raw.size()), raw.data());
-            ran = c.fence.signal_and_wait(c.queue.Get(), true);
-            if (ran && it >= warm)
+            batch.execute(true);
+            if (it >= warm)
                 ms.push_back(elapsed_us(t0) / 1000.0);
         }
         r.iterations = static_cast<int>(ms.size());
-        r.d3d12_ran = ran;
-        if (ran)
-            median_p90(ms, &r.median, &r.p90);
-        r.ok = ran;
-        if (!ran)
-            r.error = "execute/fence failed";
+        r.d3d12_ran = true;
+        median_p90(ms, &r.median, &r.p90);
+        r.ok = true;
         out->push_back(std::move(r));
     }
+}
+
+void measure_sections(Ctx& c, std::vector<GpustepRow>* out) {
+    section_heap(c, out);
+    section_rt(c, out);
+    const GpustepModelId models[] = {GpustepModelId::Coder3B, GpustepModelId::Lfm12B,
+                                     GpustepModelId::Lfm350M};
+    for (GpustepModelId id : models)
+        section_step(c, id, out);
 }
 
 } // namespace
@@ -1040,27 +1059,32 @@ void section_step(Ctx& c, GpustepModelId id, std::vector<GpustepRow>* out) {
 void measure_gpustep(const char* process_label, std::vector<GpustepRow>* out) {
     if (!out)
         return;
-    Ctx c;
-    c.process = process_label ? process_label : "headless";
-    GpustepRow caps = make_row(c, "caps", "-", "-");
-    std::string err;
-    if (!init_ctx(c, &err)) {
-        caps.error = err;
+    GpustepRow caps;
+    caps.kind = "caps";
+    caps.variant = caps.unit = "-";
+    caps.process = process_label ? process_label : "headless";
+    const bool admitted = d3d12c::probe_slot().try_run<Ctx>([&](Ctx& c) {
+        c.process = caps.process;
+        if (!init_ctx(c, &caps.error))
+            return;
+        caps.uma = c.uma;
+        caps.cc_uma = c.cc_uma;
+        std::vector<GpustepRow> rows{caps};
+        try {
+            measure_sections(c, &rows);
+        } catch (const SubmissionFailure& failure) {
+            caps.error = failure.error;
+            return;
+        }
+        rows.front().ok = rows.front().d3d12_ran = true;
+        out->insert(out->end(), std::make_move_iterator(rows.begin()),
+                    std::make_move_iterator(rows.end()));
+        caps.ok = true;
+    });
+    if (!admitted)
+        caps.error = "D3D12 probe busy or previous submission pending";
+    if (!caps.ok)
         out->push_back(std::move(caps));
-        return;
-    }
-    caps.uma = c.uma;
-    caps.cc_uma = c.cc_uma;
-    caps.ok = true;
-    caps.d3d12_ran = true;
-    out->push_back(std::move(caps));
-
-    section_heap(c, out);
-    section_rt(c, out);
-    const GpustepModelId models[] = {GpustepModelId::Coder3B, GpustepModelId::Lfm12B,
-                                     GpustepModelId::Lfm350M};
-    for (GpustepModelId id : models)
-        section_step(c, id, out);
 }
 
 #endif // _WIN32
