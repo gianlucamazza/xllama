@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include "xllama/d3d12_quant_cache.h"
 #include "xllama/ggml_d3d12.h"
@@ -269,6 +270,81 @@ TEST_CASE("ggml_d3d12: selftest CSV and non-Windows behaviour") {
     CHECK_FALSE(rows[0].d3d12_ran);
     CHECK_FALSE(rows[0].error.empty());
 #endif
+}
+
+TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero") {
+    using nlohmann::json;
+    D3d12DeviceCapabilities caps;
+    const auto empty = json::parse(format_d3d12_capabilities_json(caps));
+    CHECK(empty.at("schema_version") == 1);
+    CHECK(empty.at("backend_ready") == false);
+    for (const char* field :
+         {"device_created", "adapter_luid", "software_adapter", "feature_level_through_12_1",
+          "shader_model_through_6_4", "uma", "cache_coherent_uma", "wave_ops",
+          "wave_lane_count_min", "wave_lane_count_max", "native_16bit_shader_ops",
+          "local_budget_bytes", "local_usage_bytes", "resource_binding_tier", "resource_heap_tier",
+          "root_signature_query_hresult", "root_signature_through_1_1",
+          "copy_queue_timestamp_queries_supported", "backend_timestamp_resources_ready"})
+        CHECK(empty.at(field).is_null());
+    for (const char* queue : {"direct_queue", "compute_queue", "copy_queue"})
+        for (const char* field :
+             {"created", "create_hresult", "timestamp_frequency_hresult", "timestamp_frequency_hz"})
+            CHECK(empty.at(queue).at(field).is_null());
+#if !defined(_WIN32)
+    CHECK(json::parse(format_d3d12_capabilities_json(ggml_d3d12_device_capabilities())) == empty);
+#endif
+    caps.device_created = true;
+    caps.adapter_luid = "00000001:00000002";
+    caps.software_adapter = false;
+    caps.feature_level_through_12_1 = "11.0";
+    caps.shader_model_through_6_4 = "6.4";
+    caps.uma = true;
+    caps.cache_coherent_uma = false;
+    caps.wave_ops = false;
+    caps.wave_lane_count_min = caps.wave_lane_count_max = 0;
+    caps.local_budget_bytes = 8ULL << 30;
+    caps.local_usage_bytes = 0;
+    const auto report = json::parse(format_d3d12_capabilities_json(caps));
+    CHECK(report.at("device_created") == true);
+    CHECK(report.at("backend_ready") == false);
+    CHECK(report.at("adapter_luid") == "00000001:00000002");
+    CHECK(report.at("software_adapter") == false);
+    CHECK(report.at("feature_level_through_12_1") == "11.0");
+    CHECK(report.at("shader_model_through_6_4") == "6.4");
+    CHECK(report.at("uma") == true);
+    CHECK(report.at("cache_coherent_uma") == false);
+    CHECK(report.at("wave_ops") == false);
+    CHECK(report.at("wave_lane_count_min") == 0);
+    CHECK(report.at("wave_lane_count_max") == 0);
+    CHECK(report.at("native_16bit_shader_ops").is_null());
+    CHECK(report.at("local_budget_bytes") == (8ULL << 30));
+    CHECK(report.at("local_usage_bytes") == 0);
+}
+
+TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signature fallback") {
+    D3d12DeviceCapabilities caps;
+    caps.resource_binding_tier = 2;
+    caps.resource_heap_tier = 1;
+    caps.root_signature_query_hresult = 0x80070057u;
+    caps.root_signature_through_1_1 = "1.0";
+    caps.copy_queue_timestamp_queries_supported = false;
+    caps.backend_timestamp_resources_ready = true;
+    caps.direct_queue = {true, 0, 0, 10000000};
+    caps.compute_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt};
+    caps.copy_queue = {true, 0, std::nullopt, std::nullopt};
+    const auto report = nlohmann::json::parse(format_d3d12_capabilities_json(caps));
+    CHECK(report.at("resource_binding_tier") == 2);
+    CHECK(report.at("resource_heap_tier") == 1);
+    CHECK(report.at("root_signature_query_hresult") == 0x80070057u);
+    CHECK(report.at("root_signature_through_1_1") == "1.0");
+    CHECK(report.at("copy_queue_timestamp_queries_supported") == false);
+    CHECK(report.at("backend_timestamp_resources_ready") == true);
+    CHECK(report.at("direct_queue").at("timestamp_frequency_hz") == 10000000);
+    CHECK(report.at("compute_queue").at("created") == false);
+    CHECK(report.at("compute_queue").at("create_hresult") == 0x8007000Eu);
+    CHECK(report.at("copy_queue").at("created") == true);
+    CHECK(report.at("copy_queue").at("timestamp_frequency_hresult").is_null());
+    CHECK(report.at("copy_queue").at("timestamp_frequency_hz").is_null());
 }
 
 // The one place llama params get the GPU-layer request (src/bridge/llama_gpu.h).
