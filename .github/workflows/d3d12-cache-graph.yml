@@ -1,18 +1,8 @@
-name: D3D12 activation cache graph
+name: D3D12 historical owner-only control
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/d3d12-cache-graph.yml"
-      - "src/bridge/d3d12_cache_selftest.h"
-      - "src/bridge/ggml_d3d12.cpp"
-      - "src/bridge/d3d12_compute.*"
-      - "include/xllama/d3d12_quant_cache.h"
-      - "include/xllama/ggml_d3d12.h"
-      - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
-      - "shaders/generated/ggml_d3d12_mmv_q4_0_*_dxil.h"
-      - "tests/windows/d3d12-cache/**"
-      - "llama.cpp"
+  push:
+    branches: ["ci/d3d12-cache-owner-control-20261128"]
   workflow_dispatch:
 
 permissions:
@@ -29,4 +19,14 @@ jobs:
       - run: bash scripts/apply-llama-patches.sh
       - run: cmake -S tests/windows/d3d12-cache -B build/cache-graph -A x64
       - run: cmake --build build/cache-graph --config Release --target cache-graph-test --parallel 4
-      - run: ctest --test-dir build/cache-graph -C Release --verbose --no-tests=error
+      - name: Require the specific stale projection on the historical control
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ctest --test-dir build/cache-graph -C Release --verbose --no-tests=error > control.txt 2>&1; then
+            cat control.txt
+            exit 1
+          fi
+          cat control.txt
+          grep -F 'offset=0 pitch=128 same_owner=0 before=32512.000000 after=32512.000000' control.txt
+          grep -F 'incorrect projection before=32512.000000 after=32512.000000 expected=65024.000000' control.txt

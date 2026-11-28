@@ -64,12 +64,8 @@ class D3d12QuantCache {
     bool needs_flush(const ggml_tensor* input) const {
         const Region read = region(input);
         for (const Region& write : writes_) {
-            // Preserve the producer boundary for views of one GGML owner. Separately
-            // bound tensors may also share all or part of the same mapped storage.
-            if (write.owner == read.owner ||
-                (write.bytes && read.bytes &&
-                 (write.address <= read.address ? read.address - write.address < write.bytes
-                                                : write.address - read.address < read.bytes)))
+            // Historical owner-only boundary. This branch is the negative WARP control.
+            if (write.owner == read.owner)
                 return true;
         }
         return false;
