@@ -37,13 +37,19 @@ struct PromptFit {
     bool fits = false;
 };
 
-// Reply reservation including the decode loop's extra token.
+// The Settings default adapts to a session below the catalogue floor, where
+// the usual 512-token reply cannot fit. Other Settings values stay explicit.
+int gui_max_tokens(int setting, int n_ctx);
+
+// Reply reservation including the decode loop's extra token. The usual floor
+// is capped at half the actual context so a short trained context admits input.
+std::int64_t prompt_reply_reserve(int n_predict, int n_ctx);
+// SDK overload using the normal-context floor.
 std::int64_t prompt_reply_reserve(int n_predict);
 
 // The one admission test both trimmers use: |prompt_tokens| plus the reply's
-// room — max(n_predict, kReservedGenerationTokens) plus the decode loop's one
-// token — fits |n_ctx|. Computed in 64 bits, so an INT_MAX n_predict cannot
-// overflow it (F01); a negative count (a failed tokenizer) never fits.
+// room (prompt_reply_reserve) fits |n_ctx|. Computed in 64 bits so an INT_MAX
+// n_predict cannot overflow it (F01). A failed token count never fits.
 bool budget_fits(int prompt_tokens, int n_predict, int n_ctx);
 
 // The budget refusal every surface reports when |subject| ("final user
@@ -55,14 +61,16 @@ bool budget_fits(int prompt_tokens, int n_predict, int n_ctx);
 std::string prompt_too_long_message(std::string_view subject, int n_tokens, int n_predict,
                                     int n_ctx);
 
+// Tool diagnostics always include the number of reserved slots.
+std::string prompt_too_long_message(std::string_view subject, int n_tokens, int n_predict,
+                                    int n_ctx, bool always_show_reserve);
+
 // The hard refusal when the prompt alone cannot be decoded in the context
 // ("prompt too long: N tokens exceed n_ctx=C"): Session::generate and the CLI.
 std::string context_overflow_message(int n_tokens, int n_ctx);
 
 // Render (system, turns, user_text) through |fmt|, dropping the OLDEST turns
-// until the prompt plus room for the reply fits |n_ctx|. The room reserved is
-// max(n_predict, kReservedGenerationTokens) plus the one token the decode loop
-// needs, matching the session's own arithmetic exactly.
+// until the prompt plus prompt_reply_reserve fits |n_ctx|.
 //
 // The trailing user_text is never dropped — a single oversized message is a
 // user-visible error, not something to silently truncate. |count| must be valid;
@@ -90,9 +98,8 @@ struct ToolTranscriptFit {
 };
 
 // Drop the oldest non-system messages until the prompt plus room for the reply
-// fits `n_ctx`. The room is max(n_predict, kReservedGenerationTokens) plus the
-// decode-loop token, the same arithmetic as fit_prompt. The tool schema, every
-// system message, and the final user or tool message stay. An assistant that
+// fits `n_ctx`, using the same prompt_reply_reserve as fit_prompt. The tool
+// schema, every system message, and the final user or tool message stay. An assistant that
 // carries tool_calls and the tool messages that follow it drop together. A
 // tool whose assistant was dropped is not left behind. When schema + system +
 // the protected tail still do not fit, `fits` is false and `n_tokens` is that
@@ -116,9 +123,8 @@ struct ToolTemplateFit {
 };
 
 // Drop the oldest non-system messages until the prompt plus room for the reply
-// fits `n_ctx`. The room is max(n_predict, kReservedGenerationTokens) plus the
-// decode-loop token, the same arithmetic as fit_prompt. The tool schema, every
-// system message, and the final user or tool message stay. An assistant that
+// fits `n_ctx`, using the same prompt_reply_reserve as fit_prompt. The tool
+// schema, every system message, and the final user or tool message stay. An assistant that
 // carries tool_calls and the tool messages that follow it drop together. A
 // tool whose assistant was dropped is not left behind. When schema + system +
 // the protected tail still do not fit, `fits` is false and `n_tokens` is that

@@ -3,6 +3,8 @@
 
 #include "xllama/prompt_budget.h"
 
+#include "xllama/api_policy.h"     // default_max_tokens
+#include "xllama/app_settings.h"   // kDefaultNPredict
 #include "xllama/routing_policy.h" // kReservedGenerationTokens
 
 #include <algorithm>
@@ -12,20 +14,39 @@
 
 namespace xllama {
 
+int gui_max_tokens(int setting, int n_ctx) {
+    return n_ctx < kMinSessionNCtx && setting == kDefaultNPredict ? default_max_tokens(n_ctx)
+                                                                  : setting;
+}
+
+std::int64_t prompt_reply_reserve(int n_predict, int n_ctx) {
+    const int floor = std::clamp(n_ctx / 2, 0, kReservedGenerationTokens);
+    return std::max<std::int64_t>(n_predict, floor) + 1;
+}
+
 std::int64_t prompt_reply_reserve(int n_predict) {
-    return std::max<std::int64_t>(n_predict, kReservedGenerationTokens) + 1;
+    return prompt_reply_reserve(n_predict, kDefaultNCtx);
 }
 
 bool budget_fits(int prompt_tokens, int n_predict, int n_ctx) {
     return prompt_tokens >= 0 &&
-           std::int64_t{prompt_tokens} + prompt_reply_reserve(n_predict) <= n_ctx;
+           std::int64_t{prompt_tokens} + prompt_reply_reserve(n_predict, n_ctx) <= n_ctx;
 }
 
 std::string prompt_too_long_message(std::string_view subject, int n_tokens, int n_predict,
                                     int n_ctx) {
-    return "prompt too long: the " + std::string(subject) + " needs " + std::to_string(n_tokens) +
-           " tokens plus " + std::to_string(n_predict) + " for the reply, but n_ctx is " +
-           std::to_string(n_ctx);
+    return prompt_too_long_message(subject, n_tokens, n_predict, n_ctx, false);
+}
+
+std::string prompt_too_long_message(std::string_view subject, int n_tokens, int n_predict,
+                                    int n_ctx, bool always_show_reserve) {
+    std::string message = "prompt too long: the " + std::string(subject) + " needs " +
+                          std::to_string(n_tokens) + " tokens plus " + std::to_string(n_predict) +
+                          " for the reply, but n_ctx is " + std::to_string(n_ctx);
+    const auto reserve = prompt_reply_reserve(n_predict, n_ctx);
+    if (always_show_reserve || (n_ctx < kMinSessionNCtx && reserve > std::int64_t{n_predict} + 1))
+        message += ". " + std::to_string(reserve) + " tokens are reserved for generation.";
+    return message;
 }
 
 std::string context_overflow_message(int n_tokens, int n_ctx) {

@@ -13,9 +13,8 @@ namespace xllama {
 ToolBudgetError tool_prompt_too_long(int n_tokens, int n_tokens_without_tools, int n_predict,
                                      int n_ctx) {
     ToolBudgetError out;
-    out.message = prompt_too_long_message("request", n_tokens, n_predict, n_ctx);
-    out.message += ". " + std::to_string(prompt_reply_reserve(n_predict)) +
-                   " tokens are reserved for generation.";
+    out.message = prompt_too_long_message("request", n_tokens, n_predict, n_ctx,
+                                          /*always_show_reserve=*/true);
     if (!budget_fits(0, n_predict, n_ctx)) {
         out.message += " The reply reserve exceeds the context. Use a larger context";
         out.message += budget_fits(0, 0, n_ctx) ? " or lower max_tokens." : ".";

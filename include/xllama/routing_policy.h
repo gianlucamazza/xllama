@@ -66,7 +66,7 @@ inline constexpr int kMaxPromptTokens = 1800;
 
 // Room reserved for the model reply. Owned by xllama::fit_prompt
 // (prompt_budget.h), which enforces it EXACTLY with the model's tokenizer; this
-// header only publishes the floor so both agree on one number.
+// floor is capped at half the loaded context for short models.
 //
 // It deliberately does NOT enter the estimate ceiling below. Those are two
 // different constraints with two different owners, and conflating them killed a
@@ -75,9 +75,9 @@ inline constexpr int kMaxPromptTokens = 1800;
 // GPU routing became unreachable for every default install — #133 all over again.
 inline constexpr int kReservedGenerationTokens = 250;
 
-// Catalogue n_ctx: 0 / omit means kDefaultNCtx, and nothing opens below
-// kMinSessionNCtx. There is no fixed maximum here (#570). Each backend applies
-// its own bound when the session opens:
+// Catalogue n_ctx: 0 / omit means kDefaultNCtx, and requests start at
+// kMinSessionNCtx. A GGUF can open smaller than requested. There is no fixed maximum here (#570).
+// Each backend applies its own bound when the session opens:
 //   - GGUF: bound_gguf_n_ctx caps the request at the model's trained context.
 //     The memory admission (memory_admission.h) then sizes the real KV and
 //     recurrent state at that n_ctx and refuses a load that would not fit.

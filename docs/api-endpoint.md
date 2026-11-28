@@ -745,8 +745,11 @@ requests whose call was identical with and without it, total latency moved from
 
 **Context budget.** Plain chat is fitted with `xllama::fit_prompt`
 (`include/xllama/prompt_budget.h`) and the model's own tokenizer: the **oldest**
-turns are dropped until the prompt plus the requested reply
-(`max(n_predict, 250) + 1`) fits, and the trailing user message is never dropped.
+turns are dropped until the prompt plus the reply reservation fits, and the
+trailing user message is never dropped. The reservation includes one decode slot
+and the larger of the requested reply and the reply floor. The floor is 250
+tokens or half the loaded context, whichever is smaller. An explicit reply
+limit that does not fit the protected prompt returns `400`.
 A LAN tool proposal uses `fit_tool_template` in the same header, the same tokenizer,
 and the same reserve. It never drops the tool schema or the final user or tool
 message, and it drops an assistant message that carries `tool_calls` together
@@ -754,7 +757,8 @@ with the tool results that follow it. The selected render supplies the prompt,
 grammar, stop sequences and preserved tokens together. Trimming can skip a
 suffix that the template rejects. Dropped messages are
 logged. When the protected tail still does not fit, the request is `400`. Plain chat says
-the final user message needs the three numbers. A proposal keeps
+the final user message needs the three numbers. On short contexts it also shows
+the effective reserve when the floor raises it above the requested reply. A proposal keeps
 `prompt too long: the request needs X tokens plus Y for the reply, but n_ctx is Z`
 (Y is `n_predict`) and reports the effective reply reserve. On overflow, the server can also report the token count of
 the retained transcript rendered without tools and how many tokens the tool
