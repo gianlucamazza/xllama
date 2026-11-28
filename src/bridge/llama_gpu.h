@@ -123,7 +123,7 @@ inline int apply_gguf_gpu_layers(int requested, llama_model_params& mparams,
     mparams.n_gpu_layers = 0;
     mparams.devices = no_devices;
     if (requested <= 0) {
-        poll_ggml_weight_retirement();
+        poll_ggml_submission_retirement();
         return 0;
     }
     log_gguf_ws("before d3d12");
