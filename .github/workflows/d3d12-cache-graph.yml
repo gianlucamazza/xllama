@@ -7,6 +7,7 @@ on:
       - "src/bridge/d3d12_cache_selftest.h"
       - "src/bridge/ggml_d3d12.cpp"
       - "src/bridge/d3d12_compute.*"
+      - "src/bridge/d3d12_capabilities.*"
       - "include/xllama/d3d12_quant_cache.h"
       - "include/xllama/ggml_d3d12.h"
       - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"

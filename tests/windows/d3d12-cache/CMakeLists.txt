@@ -14,6 +14,9 @@ set(bridge "${root}/src/bridge")
 add_executable(cache-graph-test cache.cpp
     "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
+if(EXISTS "${bridge}/d3d12_capabilities.cpp")
+    target_sources(cache-graph-test PRIVATE "${bridge}/d3d12_capabilities.cpp")
+endif()
 target_compile_features(cache-graph-test PRIVATE cxx_std_17)
 target_compile_definitions(cache-graph-test PRIVATE XLLAMA_USE_LLAMA=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_include_directories(cache-graph-test PRIVATE "${root}/include" "${bridge}" "${root}/shaders/generated"
