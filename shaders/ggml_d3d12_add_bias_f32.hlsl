@@ -20,8 +20,10 @@ cbuffer Params : register(b0) {
     uint pad4;
 };
 
-ByteAddressBuffer B : register(t0);
-RWByteAddressBuffer X : register(u1);
+// A ggml F32 view may start one float into its backing buffer. All three
+// root descriptors use a 4-byte structure stride at the view's GPU address.
+StructuredBuffer<float> B : register(t0);
+RWStructuredBuffer<float> X : register(u1);
 RWStructuredBuffer<float> Y : register(u0);
 
 [numthreads(NUM_THREADS, 1, 1)]
@@ -29,6 +31,6 @@ void CSMain(uint3 gid : SV_GroupID, uint tid : SV_GroupIndex) {
     const uint i = gid.x * NUM_THREADS + tid;
     if (i >= n)
         return;
-    const float x = asfloat(X.Load((gid.y * x_stride + i) * 4u));
-    Y[gid.y * y_stride + i] = x + asfloat(B.Load(i * 4u));
+    precise float sum = X[gid.y * x_stride + i] + B[i];
+    Y[gid.y * y_stride + i] = sum;
 }
