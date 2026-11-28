@@ -1,7 +1,7 @@
 # bench/
 
 Benchmark suite for xllama. Results are stored as CSV files in `results/`.
-Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
+Series S and Series X are supported. The project measures on Series S. Independent testers have published [Series X campaign receipts](../docs/console-validation-runbook.md#independent-series-x-acceptance-374).
 
 ## Probe list
 
@@ -173,8 +173,12 @@ as Series X evidence. This change does not establish hardware validation.
 Other XAB workloads are blocked under the Series X profile until their identity
 paths are qualified. The direct KV driver also uses explicit hardware labels,
 but does not implement the text harness's echo validation or manifest contract.
-Existing probes remain outside this identity contract. New labels alone do not
-establish console validation or admit results as Series X evidence.
+The direct D3D12 selftest accepts the same optional hardware declaration and
+checks its echo in every CSV row. Its one-shot `d3d12be.flag` contains the
+declaration. The package consumes it before running the probe. An empty or
+invalid declaration yields `xbox-unknown`. Other probes keep their existing
+identity conventions. The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
+describes the selftest receipt and separate physical SKU evidence.
 
 Direct text-harness callers must now pass the hardware declaration. The
 Series S prompt sweep, speculative-decoding campaign and fp16 external-data
