@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "../src/bridge/d3d12_compute.h"
+#include "xllama/gpugemv.h"
 #include "xllama/gpustep.h"
 
 #include <cmath>
@@ -39,9 +40,13 @@ TEST_CASE("gpustep: model tables — splits, matmuls and bytes per token") {
     // GGUF header: 161.6 MB Q4_0 + 55.05 MB Q6_K token_embd.
     CHECK(gpustep_model_bytes(lfm350) == 216662016ull);
 
-    // Every matmul is runnable by the rows kernel.
-    const GpustepModel all[] = {coder, lfm12, lfm350};
-    for (const auto& m : all) {
+    // Actual weight buffer widths include rounding Q6_K matmuls up to groups of four Q4_K rows.
+    const struct {
+        const GpustepModel& model;
+        std::size_t weight_buffer_bytes;
+    } expected[] = {{coder, 1923186816ull}, {lfm12, 692849664ull}, {lfm350, 216663552ull}};
+    for (const auto& [m, weight_buffer_bytes] : expected) {
+        std::size_t simulated_bytes = 0;
         for (const auto& s : m.splits) {
             REQUIRE_FALSE(s.mm.empty());
             for (const auto& mm : s.mm) {
@@ -49,8 +54,10 @@ TEST_CASE("gpustep: model tables — splits, matmuls and bytes per token") {
                 CHECK(mm.k == s.mm.front().k); // one shared input per split
                 const int rows = gpustep_sim_rows(mm);
                 CHECK((rows + 3) / 4 <= 65535);
+                simulated_bytes += gpugemv_packed_bytes(rows, mm.k);
             }
         }
+        CHECK(simulated_bytes == weight_buffer_bytes);
     }
 }
 
@@ -290,6 +297,7 @@ TEST_CASE("gpustep: a failed campaign invalidates earlier samples in a joined re
         rows.push_back(failure);
         const auto verdict = gpustep_evaluate(rows);
         CHECK(verdict.ladder == GpustepLadder::NotAVerdict);
+        CHECK(verdict.d1c == "n/a");
         CHECK_FALSE(verdict.g1_headless);
         CHECK_FALSE(verdict.g1_inproc);
         CHECK(verdict.step_sync_ms == 0);

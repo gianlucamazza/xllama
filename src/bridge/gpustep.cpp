@@ -314,9 +314,7 @@ GpustepVerdict gpustep_evaluate(const std::vector<GpustepRow>& rows) {
     v.d1a = v.rt_best_us > 0.0 && v.rt_best_us <= kGpustepRtGateUs;
     v.d1b = v.step_sync_ms > 0.0 && v.step_sync_ms <= kGpustepStepGateMs;
     v.d1d = v.g1_inproc;
-    if (heap_default <= 0.0)
-        v.d1c = "n/a";
-    else
+    if (heap_default > 0.0)
         v.d1c =
             heap_host >= kGpustepHostHeapMinRatio * heap_default ? "host-visible" : "default+copy";
 
