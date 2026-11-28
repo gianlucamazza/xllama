@@ -19,6 +19,7 @@
 # For a SKU-specific run, use --hardware xbox-series-s|xbox-series-x or
 # XLLAMA_BENCH_HARDWARE. Every device-produced CSV row must echo the declaration.
 # Keep the Device Portal /api/os/info response and package identity for physical SKU evidence.
+# XLLAMA_EXPECTED_PFN binds live collection to the verified installed package.
 # With no declaration the case gate can also run on historical packages.
 # Prerequisites: CI MSVC package (unified or llamacpp) installed on the console.
 # Usage:
@@ -67,8 +68,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+expected_pfn="${XLLAMA_EXPECTED_PFN:-}"
 # shellcheck disable=SC1090,SC1091
 source "${XBOX_ENV:-$HOME/.config/xllama/xbox-env}"
+expected_pfn="${expected_pfn:-${XLLAMA_EXPECTED_PFN:-}}"
 HARDWARE="${hardware_arg:-${XLLAMA_BENCH_HARDWARE:-}}"
 case "$HARDWARE" in
 "" | xbox-series-s | xbox-series-x) ;;
@@ -94,6 +97,15 @@ PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
 	echo "xllama not installed on console" >&2
 	exit 1
 }
+check_expected_package() {
+	if [[ "$1" != "$expected_pfn" ]]; then
+		echo "installed package $1 differs from expected $expected_pfn" >&2
+		return 1
+	fi
+}
+if [[ -n "$expected_pfn" ]]; then
+	check_expected_package "$PFN"
+fi
 TMP=$(mktemp -d)
 flag_pending=0
 cleanup() {
@@ -152,6 +164,15 @@ flag_pending=0
 if ((CAPABILITIES)); then
 	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" d3d12be-capabilities.json "$TMP/caps.json"
 fi
+if ((${#verify_args[@]})); then
+	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
+	python3 "${SCRIPT_DIR}/console_run_log.py" "$TMP/before.log" "$TMP/full.log" "$TMP/after.log" d3d12
+	verify_args+=(--run-log "$TMP/after.log")
+fi
+if [[ -n "$expected_pfn" ]]; then
+	current_pfn=$("${SCRIPT_DIR}/deploy.sh" pfn)
+	check_expected_package "$current_pfn"
+fi
 mkdir -p "$(dirname "$OUT")"
 tr -d '\r' <"$TMP/r.csv" >"$OUT"
 echo "Wrote $OUT"
@@ -161,11 +182,6 @@ if ((CAPABILITIES)); then
 	echo "Wrote $caps_out"
 fi
 
-if ((${#verify_args[@]})); then
-	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
-	python3 "${SCRIPT_DIR}/console_run_log.py" "$TMP/before.log" "$TMP/full.log" "$TMP/after.log" d3d12
-	verify_args+=(--run-log "$TMP/after.log")
-fi
 if ((CAPABILITIES)); then
 	verify_args+=(--capabilities "$caps_out")
 fi
