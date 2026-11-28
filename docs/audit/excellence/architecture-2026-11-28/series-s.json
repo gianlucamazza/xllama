@@ -108,7 +108,13 @@
     "version": "1.11.0.2425",
     "package_sha256": "81064048c862eeceb10224f811106a62fa580ac35ddde106d4002ad4c413cca6",
     "attestation_verified": true,
-    "observed_version": "1.11.0.2425"
+    "observed_version": "1.11.0.2425",
+    "additional_gates": {
+      "embedding_model": "embed-nomic-v2-moe",
+      "live_embedding_requests": 17,
+      "embedding": "pass",
+      "ollama_compat": "pass"
+    }
   },
   "store_package": {
     "run": "46144877505",
@@ -118,5 +124,122 @@
     "catalogue_signature_verified": true,
     "catalogue_matches_source": true,
     "sha256": "7145aac04bd527a863ad266654d92bb7b67a60396aa5ef6a68accf9154d57ef0"
+  },
+  "short_context_recovery": {
+    "run": 46146902830,
+    "commit": "c9440c52c2504541b4334a0a27e4bf759a5f0654",
+    "identity": "GianlucaMazza.xllamaAudit",
+    "version": "1.11.0.2447",
+    "package_sha256": "d5a490c59515b06f23a508a7f049f1067f80b2e73ce8a3a68417e236a1ea8362",
+    "legacy_before_http": 400,
+    "legacy_gguf_sha256": "0f2f5320621c15d27286b73120c1facf81dd73d7039c07fe3554bd05a8dde08d",
+    "fresh_gguf_sha256": "a00511b7c9d7ceba97fc118088575caca9d9b34a02ab9d4d7482148a970e8351",
+    "published_matches_export": true,
+    "fresh_training": {
+      "stages": ["prepare", "train", "export_adapter", "merge"],
+      "last_loss": 0.46798,
+      "wall_seconds": 448.062,
+      "peak_ws_mb": 1253
+    },
+    "scenarios": [
+      {
+        "version": "1.11.0.2447",
+        "scenario": "legacy",
+        "gui_completed_turns": 2,
+        "api": {
+          "omitted": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "explicit": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "oversized": {
+            "http": 400,
+            "error": "max_tokens must be less than the model context (n_ctx 256)"
+          }
+        },
+        "unrelated_overrides_unchanged": true
+      },
+      {
+        "version": "1.11.0.2447",
+        "scenario": "fresh",
+        "gui_completed_turns": 2,
+        "api": {
+          "omitted": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "explicit": {
+            "http": 200,
+            "completion_tokens": 19
+          },
+          "oversized": {
+            "http": 400,
+            "error": "max_tokens must be less than the model context (n_ctx 256)"
+          }
+        },
+        "unrelated_overrides_unchanged": true
+      }
+    ],
+    "residency": {
+      "gui_survives_10s_lease": true,
+      "gui_unload_http": 409,
+      "api_switches": 2,
+      "api_lease_s": 60,
+      "gui_still_resident_after_s": 62,
+      "gguf_reload_during_gui_takeover": false
+    },
+    "cancelled_retraining": {
+      "cancelled": true,
+      "training_marker": "fail",
+      "manifest_preserved": true,
+      "restarted_chat_http": 200
+    }
+  },
+  "fixed_transcript_ort": {
+    "package_version": "1.11.0.2447",
+    "system": "You are a terse assistant.",
+    "user_turns": ["What is the capital of France?", "Name its river."],
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1,
+    "repetition_penalty": 1,
+    "reply_limit": 16,
+    "comparisons": {
+      "smollm2-360m-cpu-int4": [
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_tokens": 7,
+          "api_prompt_tokens": 28
+        },
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_sha256": "a1b7eb2ee7a6aded8dda4e6cf30826f5afffb28a5597ee9389e91eb326d4e319",
+          "api_tokens": 7,
+          "api_prompt_tokens": 50
+        }
+      ],
+      "smollm2-360m-dml-fp16-v2": [
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "bdff8c417ab50e95e95cce16035a3799c7e00104de4a7b3453f06728c620faf7",
+          "api_sha256": "bdff8c417ab50e95e95cce16035a3799c7e00104de4a7b3453f06728c620faf7",
+          "api_tokens": 2,
+          "api_prompt_tokens": 28
+        },
+        {
+          "same_text_after_trimming": true,
+          "gui_sha256": "aa3011ef49d82876066720fceaa997132de081a9ed82529e23a428e7719d42d8",
+          "api_sha256": "aa3011ef49d82876066720fceaa997132de081a9ed82529e23a428e7719d42d8",
+          "api_tokens": 4,
+          "api_prompt_tokens": 45
+        }
+      ]
+    }
   }
 }
