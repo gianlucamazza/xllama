@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "gpubw: %s\n", r.error_msg.c_str());
         std::printf("%s%s", xllama::gpubw_csv_header(),
                     xllama::format_gpubw_row(r, "host").c_str());
-        return r.d3d12_ran && r.checksum_ok ? 0 : 0; // always 0: non-Windows is expected
+        return 0; // The Linux probe reports D3D12 availability in its CSV row.
     }
 
     // --gpugemv: Phase 15 H6.2 (#228). Host tiny-tile wave32 TDD (Linux: d3d12 unavailable).
