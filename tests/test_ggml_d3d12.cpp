@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include "../src/bridge/d3d12_cache_selftest.h"
 #include "xllama/d3d12_quant_cache.h"
 #include "xllama/ggml_d3d12.h"
 
@@ -1080,4 +1081,59 @@ TEST_CASE("d3d12 quant cache: clear empties; later inserts survive") {
     const auto still_k1 = cache.find(k1, 2);
     REQUIRE(still_k1.has_value());
     CHECK(still_k1->off == 30);
+}
+
+TEST_CASE("d3d12 quant cache: projection/add/projection graph readbacks and host mutation") {
+    const std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> cpu(ggml_backend_cpu_init(),
+                                                                          ggml_backend_free);
+    REQUIRE(cpu);
+    for (const auto& scenario : kD3d12CacheGraphs) {
+        CAPTURE(scenario.offset);
+        CAPTURE(scenario.pitch);
+        CAPTURE(scenario.same_owner);
+        bool dispatched = false;
+        const auto error =
+            d3d12_check_cache_graph(cpu.get(), ggml_backend_cpu_buffer_type(),
+                                    ggml_backend_cpu_buffer_type(), scenario, dispatched);
+        CHECK_MESSAGE(error.empty(), error);
+        CHECK(dispatched);
+    }
+}
+
+TEST_CASE("d3d12 quant cache: ggml allocator reuses a projected tensor for another owner") {
+    constexpr int k = kD3d12CacheTestWidth;
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({16 * ggml_tensor_overhead() + ggml_graph_overhead(), nullptr, true}), ggml_free);
+    REQUIRE(ctx);
+    auto* w = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_Q4_0, k, k);
+    auto* x = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, k);
+    auto* bias = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, k);
+    ggml_set_input(w);
+    ggml_set_input(x);
+    ggml_set_input(bias);
+    auto* activation = ggml_mul_mat(ctx.get(), w, x);
+    auto* projection = ggml_mul_mat(ctx.get(), w, activation);
+    auto* updated = ggml_add(ctx.get(), activation, bias);
+    auto* after = ggml_mul_mat(ctx.get(), w, updated);
+    auto* graph = ggml_new_graph(ctx.get());
+    ggml_build_forward_expand(graph, projection);
+    ggml_build_forward_expand(graph, after);
+    const std::unique_ptr<ggml_gallocr, decltype(&ggml_gallocr_free)> alloc(
+        ggml_gallocr_new(ggml_backend_cpu_buffer_type()), ggml_gallocr_free);
+    REQUIRE(alloc);
+    REQUIRE(ggml_gallocr_alloc_graph(alloc.get(), graph));
+    REQUIRE(activation->data == updated->data);
+    REQUIRE(d3d12_tensor_owner(activation) != d3d12_tensor_owner(updated));
+    auto key = [](const ggml_tensor* t) {
+        return D3d12QuantKey{d3d12_tensor_owner(t), t->data, t->nb[1], GGML_TYPE_Q8_0,
+                             static_cast<std::uint32_t>(ggml_row_size(GGML_TYPE_Q8_0, t->ne[0]))};
+    };
+    D3d12QuantCache cache;
+    cache.insert(key(activation), 0, 1);
+    CHECK_FALSE(cache.find(key(updated), 1));
+    cache.note_write(updated);
+    CHECK(cache.needs_flush(activation));
+    cache.clear();
+    CHECK_FALSE(cache.find(key(activation), 1));
+    CHECK_FALSE(cache.needs_flush(activation));
 }

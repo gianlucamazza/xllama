@@ -82,13 +82,6 @@ bool d3d12_add_supported(const D3d12AddDesc& d) {
 
 namespace {
 
-// A view's owner can be allocated before ggml initializes the view's own buffer.
-const ggml_tensor* base_of(const ggml_tensor* t) {
-    while (t->view_src)
-        t = t->view_src;
-    return t;
-}
-
 // The shader indexes four-byte structured elements with uint32 column * stride + i.
 bool add_view_addressable(const ggml_tensor* t) {
     if (t->view_offs % sizeof(float) != 0 || t->nb[0] != sizeof(float))
@@ -97,7 +90,7 @@ bool add_view_addressable(const ggml_tensor* t) {
         return true;
     // ggml_view_2d sets nb[1] after checking the dense byte count. Validate
     // the strided extent against the owner before staging or binding the view.
-    const std::size_t bytes = ggml_nbytes(base_of(t));
+    const std::size_t bytes = ggml_nbytes(d3d12_tensor_owner(t));
     const std::size_t row_bytes = std::size_t(t->ne[0]) * sizeof(float);
     if (t->view_offs > bytes || row_bytes > bytes - t->view_offs)
         return false;
@@ -118,7 +111,7 @@ bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weigh
         return false;
     const ggml_tensor* a = op->src[0];
     const ggml_tensor* b = op->src[1];
-    const auto bbuf = base_of(b)->buffer;
+    const auto bbuf = d3d12_tensor_owner(b)->buffer;
     D3d12AddDesc d;
     d.src0_type = a->type;
     d.ne00 = a->ne[0];
@@ -136,8 +129,8 @@ bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weigh
     d.src1_in_weight_buffer = bbuf && ggml_backend_buffer_get_type(bbuf) == weights_buft;
     if (!d3d12_add_supported(d) || !ggml_are_same_shape(a, op))
         return false;
-    const auto abuf = base_of(a)->buffer;
-    const auto ybuf = base_of(op)->buffer;
+    const auto abuf = d3d12_tensor_owner(a)->buffer;
+    const auto ybuf = d3d12_tensor_owner(op)->buffer;
     return (!abuf || ggml_backend_buffer_is_host(abuf)) &&
            (!ybuf || ggml_backend_buffer_get_type(ybuf) == host_buft) && add_view_addressable(a) &&
            add_view_addressable(b) && add_view_addressable(op) &&
@@ -823,9 +816,11 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include <memory>
         #include <mutex>
         #include <random>
+        #include <utility>
 
         #include <dxgi1_4.h>
 
+        #include "d3d12_cache_selftest.h"
         #include "d3d12_compute.h"
         #include "ggml-alloc.h"
         #include "ggml-backend-impl.h"
@@ -1781,7 +1776,6 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     // chain) waits for that batch. Matmuls sharing an input (q/k/v, gate/up)
     // share one quantized copy.
     std::vector<Op> ops;
-    std::vector<const ggml_tensor*> produced; // outputs of `ops`
     D3d12QuantCache done;
     struct RopeTable { // a cos/sin table staged in this submission
         const void* pos;
@@ -1796,7 +1790,6 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             return true;
         const bool ok = submit_ops(g, ops);
         ops.clear();
-        produced.clear();
         done.clear();
         tables.clear();
         used = 0;
@@ -1868,7 +1861,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             }
             o.tab_off = tab->off;
             ops.push_back(o);
-            produced.push_back(base_of(node));
+            done.note_write(node);
             continue;
         }
         if (node->op == GGML_OP_ADD) {
@@ -1896,7 +1889,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
                 ops.push_back({node, used, 0, true});
                 used += (bytes + 255) & ~std::size_t(255);
             }
-            produced.push_back(base_of(node));
+            done.note_write(node);
             continue;
         }
         const ggml_tensor* w = node->src[0];
@@ -1919,25 +1912,19 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             for (std::int64_t i = 0; i < x->ne[0]; ++i)
                 GGML_ASSERT(ids[i] >= 0 && ids[i] < w->ne[1]);
             ops.push_back({node, used, 0, true});
-            produced.push_back(base_of(node));
+            done.note_write(node);
             used += (bytes + 255) & ~std::size_t(255);
             continue;
         }
-        const ggml_tensor* xb = base_of(x);
-        for (const ggml_tensor* p : produced)
-            if (p == xb) {
-                if (!flush())
-                    return GGML_STATUS_FAILED;
-                break;
-            }
+        // The CPU must see every earlier GPU write to the activation before it
+        // can reuse or regenerate the q8 copy. flush waits and drops all staged copies.
+        if (done.needs_flush(x) && !flush())
+            return GGML_STATUS_FAILED;
         const ggml_type at = d3d12_activation_type(w->type);
         const int k = static_cast<int>(x->ne[0]);
         const int ncols = static_cast<int>(x->ne[1]);
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
-        // Keyed by tensor identity (owner, data, stride, type, row), not address
-        // alone. The cache is correct on its own; it does not rely on flush()
-        // when a MUL_MAT consumes a tensor in `produced`.
-        const D3d12QuantKey qk{xb, x->data, x->nb[1], at, row};
+        const D3d12QuantKey qk{d3d12_tensor_owner(x), x->data, x->nb[1], at, row};
         std::optional<D3d12QuantHit> q = done.find(qk, ncols);
         if (!q) {
             const std::size_t bytes = static_cast<std::size_t>(row) * ncols;
@@ -1955,7 +1942,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             used += (bytes + 255) & ~std::size_t(255); // root UAV addresses stay aligned
         }
         ops.push_back({node, q->off, q->row, true});
-        produced.push_back(base_of(node));
+        done.note_write(node);
     }
     if (!flush())
         return GGML_STATUS_FAILED;
@@ -2716,6 +2703,44 @@ D3d12SelftestRow run_rope_case(ggml_backend_t backend, int mode, bool staged, in
     return row;
 }
 
+D3d12SelftestRow run_cache_cases(ggml_backend_t backend) {
+    D3d12SelftestRow row;
+    row.type = "cache_add_q4_0";
+    row.n = row.ncols = 1;
+    row.k = kD3d12CacheTestWidth;
+    Gpu& g = gpu();
+    const auto counts = [&]() {
+        std::lock_guard<std::mutex> lock(g.mu);
+        return std::make_pair(g.phase.submissions, g.phase.dispatches);
+    };
+    const auto baseline = counts();
+    std::uint64_t submissions = 0, dispatches = 0;
+    for (const auto& scenario : kD3d12CacheGraphs) {
+        row.error =
+            d3d12_check_cache_graph(backend, &kWeightsBuft, &kHostBuft, scenario, row.d3d12_ran);
+        if (!row.error.empty()) {
+            row.error += " offset=" + std::to_string(scenario.offset) +
+                         " pitch=" + std::to_string(scenario.pitch) +
+                         " same_owner=" + std::to_string(scenario.same_owner);
+            return row;
+        }
+        // Each fresh graph finishes before the host read. The three-op graph
+        // additionally flushes before quantizing an activation with a pending writer.
+        submissions += d3d12_cache_case_flush_expected(scenario) ? 3 : 2;
+        dispatches += 4;
+        const auto actual = counts();
+        if (actual.first - baseline.first != submissions ||
+            actual.second - baseline.second != dispatches) {
+            row.error = "incorrect graph submission or dispatch count at offset=" +
+                        std::to_string(scenario.offset) +
+                        " same_owner=" + std::to_string(scenario.same_owner);
+            return row;
+        }
+    }
+    row.ok = true;
+    return row;
+}
+
 } // namespace
 
 void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
@@ -2782,6 +2807,10 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         out->push_back(run_rope_case(backend, mode, false, 128, 2, 512, 128));
         out->push_back(run_rope_case(backend, mode, true, 128, 16, 7, 128));
         out->push_back(run_rope_case(backend, mode, false, 128, 4, 3, 64)); // n_dims < head_dim
+    }
+    if (gpu().bias_add) {
+        log_output("[xllama] d3d12be: activation cache graph cases\n");
+        out->push_back(run_cache_cases(backend));
     }
     ggml_backend_free(backend);
 }
