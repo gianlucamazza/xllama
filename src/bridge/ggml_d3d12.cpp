@@ -828,8 +828,8 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
 
         #include <dxgi1_4.h>
 
-        #include "d3d12_capabilities.h"
         #include "d3d12_cache_selftest.h"
+        #include "d3d12_capabilities.h"
         #include "d3d12_compute.h"
         #include "ggml-alloc.h"
         #include "ggml-backend-impl.h"
