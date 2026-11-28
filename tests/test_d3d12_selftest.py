@@ -63,6 +63,29 @@ class SelftestGate(unittest.TestCase):
                 with self.subTest(profile=profile, deleted=row), self.assertRaisesRegex(ValueError, "missing cases"):
                     verify(rows[:i] + rows[i+1:], **args)
 
+    def test_activation_cache_profile(self):
+        rows = receipt("bias")
+        row = dict(rows[0], type="cache_add_q4_0", n="1", k="256", ncols="1",
+                   gpu_ms="0", packed_gbs="0")
+        log = BIAS_LOG + gate.CACHE_LOG + "\n"
+        self.assertEqual(verify(rows + [row], bias=True, log=log), len(rows) + 1)
+        for candidates, message in [(rows, "missing cases"), (rows + [row, row], "duplicate"),
+                                    (rows + [dict(row, d3d12_ran="0")], "requires"),
+                                    (rows + [dict(row, rel_err="0.0001")], "exceeds")]:
+            with self.assertRaisesRegex(ValueError, message):
+                verify(candidates, bias=True, log=log)
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path, log_path = Path(tmp) / "receipt.csv", Path(tmp) / "receipt.log"
+            with csv_path.open("w") as stream:
+                writer = csv.DictWriter(stream, fieldnames=row.keys())
+                writer.writeheader()
+                writer.writerows(rows + [row])
+            args = [sys.executable, SPEC.origin, csv_path, "--require-activation-cache", "--run-log", log_path]
+            log_path.write_text(BIAS_LOG)
+            self.assertIn("activation cache graph run missing", subprocess.run(args, capture_output=True, text=True).stderr)
+            log_path.write_text(log)
+            self.assertEqual(subprocess.run(args, capture_output=True).returncode, 0)
+
     def test_console_driver_checks_freshness_and_runs_verifier(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -74,7 +97,9 @@ class SelftestGate(unittest.TestCase):
             deploy.write_text("""#!/usr/bin/env bash
 set -eu
 case "$1" in
-pfn) echo package ;;
+pfn)
+    if [[ -e "$LOG_FETCHED" && -n "${PFN_AFTER_LOG:-}" ]]; then echo "$PFN_AFTER_LOG"; exit 0; fi
+    if [[ -e "$STARTED" ]]; then echo "${PFN_AFTER_START:-package}"; else echo package; fi ;;
 list-localstate) echo "$LISTING" ;;
 upload-file)
     [[ "$5" == d3d12be.flag ]]
@@ -87,12 +112,12 @@ start-app)
     touch "$STARTED" ;;
 fetch-file)
     case "$3" in
-    xllama.log) cp "$RUN_LOG" "$4" ;;
+    xllama.log) touch "$LOG_FETCHED"; cp "$RUN_LOG" "$4" ;;
     *.done) echo done >"$4" ;;
     d3d12be-capabilities.json) cp "$CAPS_FILE" "$4" ;;
     *) cp "$RECEIPT" "$4" ;;
     esac ;;
-stop-app) ;;
+stop-app) touch "$STOPPED" ;;
 *) exit 2 ;;
 esac
 """)
@@ -105,7 +130,9 @@ esac
             caps_file.write_text(json.dumps(CAPS))
             run_log.write_text("[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n" + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
-                       XBOX_IP="fake", STARTED=str(started), RUN_LOG=str(run_log), CAPS_FILE=str(caps_file),
+                       XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
+                       LOG_FETCHED=str(work / "log-fetched"),
+                       RUN_LOG=str(run_log), CAPS_FILE=str(caps_file), XLLAMA_EXPECTED_PFN="",
                        SENT=str(work / "sent"), PENDING=str(work / "pending"), XLLAMA_BENCH_HARDWARE="",
                        RECEIPT=str(RECEIPTS / "d3d12-selftest-b47fe34-rope.csv"))
             def run(listing, *options, **changes):
@@ -113,6 +140,44 @@ esac
                                        "--require-rope", *options],
                                       env=dict(env, LISTING=listing, **changes),
                                       capture_output=True, text=True)
+            empty = '{"Items":[]}'
+            result = run(empty, XLLAMA_EXPECTED_PFN="other-package")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("other-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            self.assertFalse((work / "out.csv").exists())
+            config = work / "console.env"
+            config.write_text("XLLAMA_EXPECTED_PFN=package\n")
+            result = run(empty, XBOX_ENV=str(config), XLLAMA_EXPECTED_PFN="caller-package")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("caller-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            config.write_text("XLLAMA_EXPECTED_PFN=config-package\n")
+            result = run(empty, XBOX_ENV=str(config))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("config-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            result = run(empty, XLLAMA_EXPECTED_PFN="package", PFN_AFTER_START="replacement")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("replacement", result.stderr)
+            self.assertFalse((work / "out.csv").exists())
+            started.unlink()
+            result = run(empty, XLLAMA_EXPECTED_PFN="package")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            started.unlink()
+            (work / "log-fetched").unlink()
+            old_csv = b"previous CSV"
+            (work / "out.csv").write_bytes(old_csv)
+            sidecar = work / "out.capabilities.json"
+            sidecar.write_bytes(b"previous sidecar")
+            result = run(empty, "--capabilities", XLLAMA_EXPECTED_PFN="package",
+                         PFN_AFTER_LOG="replacement-during-log")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("replacement-during-log", result.stderr)
+            self.assertEqual((work / "out.csv").read_bytes(), old_csv)
+            self.assertEqual(sidecar.read_bytes(), b"previous sidecar")
+            started.unlink()
+            sidecar.unlink()
             for name in ("d3d12be.flag", "d3d12be-result.csv.done", "d3d12be-result.csv"):
                 result = run('{"Items":[{"Name":"' + name + '"}]}')
                 self.assertNotEqual(result.returncode, 0)
@@ -140,7 +205,6 @@ esac
             result = run('{"Items":[{"Name":"xllama.log"}]}')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("expected exactly one new headless d3d12 marker", result.stderr)
-            empty = '{"Items":[]}'
             caps_file.write_text(json.dumps(CAPS))
             template = Path(env["RECEIPT"]).read_text()
             declared = work / "declared.csv"

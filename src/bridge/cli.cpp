@@ -70,7 +70,7 @@ static void print_help(const char* prog) {
                  "                       reports d3d12 unavailable. Console run is gpustep.flag\n"
                  "      --gpustep-verdict <csv>\n"
                  "                       Evaluate a gpustep CSV against the D1 gates and print\n"
-                 "                       the ladder (no model needed)\n"
+                 "                       the ladder. Incomplete evidence returns exit status 1.\n"
                  "      --ramceil        Probe how much heap this process can commit and\n"
                  "                       exit (no model needed); prints the CSV rows\n"
 #endif

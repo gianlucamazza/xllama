@@ -267,6 +267,52 @@ log automatically. For capability testing, `--allow-unavailable-mmv` removes
 an optional type's cases only when the run log records its pipeline creation
 failure. Release checks use the full profile by default.
 
+With `d3d12-bias-add.txt = 1`, `--require-activation-cache` also requires
+the `cache_add_q4_0` correctness row. It runs twelve single-column Q4_0
+projection → in-place F32 ADD → projection graphs. GGML views cover the same
+bytes, either half of the projection input, or an adjacent range. The ADD
+also runs with a padded row stride. The fixture uses both shared GGML owners
+and independent owners bound into one mapped allocation. It reads back both
+projections and the whole activation, changes the input on the CPU, and
+checks a second graph submission. Each case requires four dispatches.
+Independent adjacent ranges need two submissions including the replay. An
+overlap or a shared owner needs three. The host test runs the same graphs
+on ggml-cpu and checks the producer decision on those tensors. The run log
+records the three projection readbacks and submission/dispatch counts per
+layout. The Windows Server 2025 WARP test runs the same native gate with the
+production weights upload, mapped heap, graph recorder, DXIL and fence.
+Its dedicated executable selects WARP at link time. The November 28 run
+recorded 24 graph evaluations, 34 submissions and 48 dispatches across all
+twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cache-warp.json).
+
+The identity key from #534 keeps an allocator's new tensor from hitting the
+previous owner's quantized copy. An earlier write through a different owner
+can also change the existing input. The backend now compares its mapped byte
+span before reusing or creating that copy. A padded write conservatively
+includes its stride gaps. This follows Christopher Bearman's overlap work
+([fork commit](https://github.com/christopherbearman/xllama/commit/5d797e1))
+and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/issues/753).
+
+### Windows WARP full-model logit control
+
+The [model-logit workflow](../.github/workflows/d3d12-model-logits.yml) loads a
+2.1 MiB, one-layer GGUF through llama.cpp. The 256-wide model has Q4_0 weights
+for the FFN gate and output projection. All three arms read the same model
+bytes. The Windows CPU and WARP arms use the same executable, and Linux
+builds an independent CPU reference from the same pin. Each of eight prompts
+uses a 12-token prefill and five teacher-forced decode calls. Every WARP call
+must execute two D3D12 dispatches. Both CPU arms require zero GPU dispatches.
+
+The [frozen declaration](../tests/windows/d3d12-model/declaration.json) applies
+the [ADR 0010](adr/0010-logit-parity-reference-spread.md) distribution test to 136 complete
+19-logit rows per arm. CI retains the F32 rows, SHA-256 digests, per-position
+errors, phase counters and bootstrap verdict. The Windows CPU arm supplies
+the baseline and the Linux CPU arm supplies the measured reference spread.
+This synthetic software-adapter control provides host evidence. Console
+model qualification still uses its declared Xbox models, prompts and hardware.
+The [2026-11-28 hosted run](research/evidence/2026-11-28-warp-model-logits/README.md)
+failed the frozen KL-ratio bound. All 136 top tokens matched.
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's

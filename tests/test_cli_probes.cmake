@@ -30,3 +30,16 @@ check_probe("gpugemv kernel=.*d3d12_ran=0" --gpugemv)
 check_probe("caps,-,host,[^\n]*d3d12 unavailable" --gpustep)
 check_probe("rows=[1-9][0-9]* g1_headless=" --gpustep-verdict
             "${CMAKE_CURRENT_LIST_DIR}/../bench/results/phase15-gpustep-d1.csv")
+
+if(PROBES_ENABLED)
+    set(archive "${CMAKE_CURRENT_LIST_DIR}/../bench/results/phase15-gpustep-d1.csv")
+    file(STRINGS "${archive}" header LIMIT_COUNT 1)
+    set(receipt "${CMAKE_CURRENT_BINARY_DIR}/gpustep-incomplete.csv")
+    file(WRITE "${receipt}" "${header}\n")
+    execute_process(COMMAND "${CLI}" --gpustep-verdict "${receipt}" TIMEOUT 10
+                    RESULT_VARIABLE status OUTPUT_VARIABLE output)
+    file(REMOVE "${receipt}")
+    if(NOT status STREQUAL "1" OR NOT output MATCHES "ladder=NotAVerdict")
+        message(FATAL_ERROR "incomplete GPU-step evidence returned ${status}: ${output}")
+    endif()
+endif()

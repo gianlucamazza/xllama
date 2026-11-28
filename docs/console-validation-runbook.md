@@ -467,7 +467,9 @@ For a release package, also record:
   Use `xbox-series-x` for Series X. The verifier requires all expected cases
   exactly once and the matching `-declared` host in every row. Bind a separate
   Device Portal `/api/os/info` receipt (Platform and OS) and exact installed
-  package identity to the same console and run. Add `--capabilities` on a
+  package identity to the same console and run. Set `XLLAMA_EXPECTED_PFN` to
+  the approved installed package full name. The selftest checks it before
+  stopping the app and again before saving the downloaded receipts. Add `--capabilities` on a
   supporting build to collect the feature-query JSON from that run.
   Replay with `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv --hardware xbox-series-s`.
   Omitting `--hardware` checks the cases without asserting a SKU, including

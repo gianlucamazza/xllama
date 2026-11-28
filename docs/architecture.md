@@ -716,7 +716,11 @@ serialization) are host-testable on Linux; the D3D12/Windows path returns
 `d3d12_ran=false` on non-Windows. Results are CSV-serialised with self-contained
 schemas (not the model-bench schema) and written to `bench/results/`.
 
-The GPU STREAM and GEMV probes share one in-flight campaign slot. A campaign owns its command allocator, list, pipeline, descriptors, queries and GPU buffers. If the queue rejects its fence signal or an accepted marker is still pending after five seconds, the probe returns a failed measurement and keeps that owner. A later STREAM or GEMV request checks the same fence before allocating a campaign. It retries a rejected marker once on its original queue and releases the old resources after confirmed completion or device removal. An idle process can retain one unresolved campaign until exit. The [WARP debug-layer fixture](../tests/windows/probe-ownership/ownership.cpp) gates a live queue through timeout and recovery. [Host fault tests](../tests/test_gpubw.cpp) also cover rejected queue signals. The GGML backend and GPU step probe have separate ownership paths tracked in [#714](https://github.com/gianlucamazza/xllama/issues/714).
+The GPU STREAM, GEMV and GPU step probes share one in-flight campaign slot. A campaign owns its command allocator, list, pipeline, descriptors, queries and GPU buffers. If the queue rejects its fence signal or an accepted marker is still pending after five seconds, the probe returns a failed measurement and keeps that owner. A later request to any of these probes checks the same fence before allocating a campaign. It retries a rejected marker once on its original queue and releases the old resources after confirmed completion or device removal. An idle process can retain one unresolved campaign until exit. The [WARP debug-layer fixture](../tests/windows/probe-ownership/ownership.cpp) gates a live queue through timeout and recovery. [Host fault tests](../tests/test_gpubw.cpp) also cover rejected queue signals.
+
+GPU step discards partial timings on a failed submission and reports one failed caps row. A retained recording can include all the weights for one simulated model. Coder3B, the largest, has 1,922,979,840 bytes of modeled weights. Rounding its simulated Q4_K rows brings the requested weight buffer payload to 1,923,186,816 bytes. A weight fill also retains a 64 MiB upload tile. A dispatch retains its scratch buffers, descriptors and command objects. Xbox physical residency and the headroom for a fresh request require on-device measurement. [Model byte tests](../tests/test_gpustep.cpp)
+
+The opt-in `gpustep-inproc.flag` worker releases its app compute permit when it returns from writing the receipt. The probe slot can still retain the failed recording. Other GUI or API compute can acquire the permit under its usual admission checks during that interval. The next STREAM, GEMV or GPU step probe must retire the old recording before it can allocate a new campaign. The GGML backend’s separate ownership path is tracked in [#714](https://github.com/gianlucamazza/xllama/issues/714).
 
 The **kill gates** are predeclared in the headers (not in docs) so that scripts
 and code stay in sync: `gpubw.h:kGpubwKillReadGbs` (100 GB/s),
@@ -1168,9 +1172,9 @@ flags are supported:
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
-`ts_unix`, `partial`, `feedback_label`). An `index.json` (sorted by
-`last_modified` desc) drives the History dialog. `TitleFrom()` takes the first
-non-empty line of the first user message (truncated at 60 chars). IDs use
+`ts` (Unix seconds), `partial`, `feedback_label`). An `index.json` (sorted by
+`last_modified` desc) drives the History dialog. A save stages and checks the conversation before replacing it, then stages and replaces the index. A per-chat `.pending` file lets the next index load reconcile a save interrupted between the replacements. Recovery retains the marker and the previous index entry if the conversation cannot be decoded. It validates index timestamps and message counts before replacement and retains only metadata while reconciling multiple conversations. Opening a missing or invalid chat leaves the active conversation and its KV state in place. `TitleFrom()` takes the first
+non-empty line of the first user message (at most 60 UTF-8 bytes, including the ellipsis). IDs use
 `CoCreateGuid`.
 
 `ManifestEntry` (`uwp/model-downloader.h`) schema:

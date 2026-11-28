@@ -10,6 +10,7 @@
 # here). The IQ3_XXS floor is measured from
 # bench/results/d3d12-selftest-151804d-20261124.csv, not a product speed claim.
 # --require-bias-add also requires a successful first ADD with cold scratch.
+# --require-activation-cache also requires the projection/write/projection graphs.
 # --require-rope requires exactly the ten rope_* rows, in the order the selftest
 # emits them (d3d12-rope.txt = 1), the first of them run with a cold scratch buffer (log line "rope cold_scratch=1"); they are
 # correctness rows, so the decode bandwidth floor does not apply to them.
@@ -19,12 +20,13 @@
 # For a SKU-specific run, use --hardware xbox-series-s|xbox-series-x or
 # XLLAMA_BENCH_HARDWARE. Every device-produced CSV row must echo the declaration.
 # Keep the Device Portal /api/os/info response and package identity for physical SKU evidence.
+# XLLAMA_EXPECTED_PFN binds live collection to the verified installed package.
 # With no declaration the case gate can also run on historical packages.
 # Prerequisites: CI MSVC package (unified or llamacpp) installed on the console.
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/bench-d3d12-selftest.sh [--hardware xbox-series-s|xbox-series-x]
-#       [--out PATH] [--force] [--capabilities] [--require-bias-add] [--require-rope] [--allow-unavailable-mmv]
+#       [--out PATH] [--force] [--capabilities] [--require-bias-add] [--require-activation-cache] [--require-rope] [--allow-unavailable-mmv]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -53,7 +55,7 @@ while [[ $# -gt 0 ]]; do
 		CAPABILITIES=1
 		shift
 		;;
-	--require-bias-add | --require-rope | --allow-unavailable-mmv)
+	--require-bias-add | --require-activation-cache | --require-rope | --allow-unavailable-mmv)
 		verify_args+=("$1")
 		shift
 		;;
@@ -67,8 +69,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+expected_pfn="${XLLAMA_EXPECTED_PFN:-}"
 # shellcheck disable=SC1090,SC1091
 source "${XBOX_ENV:-$HOME/.config/xllama/xbox-env}"
+expected_pfn="${expected_pfn:-${XLLAMA_EXPECTED_PFN:-}}"
 HARDWARE="${hardware_arg:-${XLLAMA_BENCH_HARDWARE:-}}"
 case "$HARDWARE" in
 "" | xbox-series-s | xbox-series-x) ;;
@@ -94,6 +98,15 @@ PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
 	echo "xllama not installed on console" >&2
 	exit 1
 }
+check_expected_package() {
+	if [[ "$1" != "$expected_pfn" ]]; then
+		echo "installed package $1 differs from expected $expected_pfn" >&2
+		return 1
+	fi
+}
+if [[ -n "$expected_pfn" ]]; then
+	check_expected_package "$PFN"
+fi
 TMP=$(mktemp -d)
 flag_pending=0
 cleanup() {
@@ -152,6 +165,15 @@ flag_pending=0
 if ((CAPABILITIES)); then
 	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" d3d12be-capabilities.json "$TMP/caps.json"
 fi
+if ((${#verify_args[@]})); then
+	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
+	python3 "${SCRIPT_DIR}/console_run_log.py" "$TMP/before.log" "$TMP/full.log" "$TMP/after.log" d3d12
+	verify_args+=(--run-log "$TMP/after.log")
+fi
+if [[ -n "$expected_pfn" ]]; then
+	current_pfn=$("${SCRIPT_DIR}/deploy.sh" pfn)
+	check_expected_package "$current_pfn"
+fi
 mkdir -p "$(dirname "$OUT")"
 tr -d '\r' <"$TMP/r.csv" >"$OUT"
 echo "Wrote $OUT"
@@ -161,11 +183,6 @@ if ((CAPABILITIES)); then
 	echo "Wrote $caps_out"
 fi
 
-if ((${#verify_args[@]})); then
-	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
-	python3 "${SCRIPT_DIR}/console_run_log.py" "$TMP/before.log" "$TMP/full.log" "$TMP/after.log" d3d12
-	verify_args+=(--run-log "$TMP/after.log")
-fi
 if ((CAPABILITIES)); then
 	verify_args+=(--capabilities "$caps_out")
 fi

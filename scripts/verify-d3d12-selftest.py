@@ -26,6 +26,8 @@ DECODE = {
     "iq3_xxs": [(2048, 2048), (3, 256)],
 }
 BIAS = ("add_f32", 129, 0, 2)
+CACHE = ("cache_add_q4_0", 1, 256, 1)
+CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
         for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
                                     ("_staged", 16, 7), ("", 4, 3))]
@@ -54,6 +56,8 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     expected_host = hardware + "-declared" if hardware else None
     unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
     expected = inventory(unavailable, bias, rope)
+    if bias and CACHE_LOG in log.splitlines():
+        expected.add(CACHE)
     reader = csv.DictReader(stream, strict=True)
     if sorted(reader.fieldnames or []) != sorted(FIELDS):
         raise ValueError("missing, duplicate or unexpected CSV column")
@@ -207,16 +211,21 @@ def main():
     parser.add_argument("--run-log", type=Path, help="console log slice for this run")
     parser.add_argument("--capabilities", type=Path, help="device capability JSON from this run")
     parser.add_argument("--require-bias-add", action="store_true")
+    parser.add_argument("--require-activation-cache", action="store_true",
+                        help="require the bias profile and its projection/write/projection graph")
     parser.add_argument("--require-rope", action="store_true")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
     args = parser.parse_args()
+    args.require_bias_add |= args.require_activation_cache
     try:
         if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         if args.capabilities:
             verify_capabilities(json.loads(args.capabilities.read_text(), object_pairs_hook=unique_fields))
+        if args.require_activation_cache and CACHE_LOG not in log.splitlines():
+            raise ValueError("activation cache graph run missing")
         with args.csv.open(newline="") as stream:
             count = verify(stream, log, args.require_bias_add, args.require_rope,
                            args.allow_unavailable_mmv, args.hardware)

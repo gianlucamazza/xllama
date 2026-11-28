@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
         std::printf("D1c heap=%s\n", v.d1c.c_str());
         std::printf("D1d inproc=%s\n", v.have_inproc ? (v.d1d ? "PASS" : "FAIL") : "missing");
         std::printf("ladder=%s\n", xllama::gpustep_ladder_name(v.ladder));
-        return 0;
+        return v.ladder == xllama::GpustepLadder::NotAVerdict ? 1 : 0;
     }
 
     // --ramceil: model-free heap-ceiling probe. Streams the CSV as it goes

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "llama.h"
+#include "llama_transfer.h"
 #include "xllama/chat_prompt.h" // apply_stop_sequences
 #include "xllama/inference_params.h"
 #include "xllama/inference_progress.h" // prefill/decode progress + stall watchdog
@@ -99,7 +100,7 @@ inline bool prefill_chunked(llama_context* ctx, const llama_token* tokens, int n
             return false;
         const int chunk = std::min(n_batch, n_tokens - off);
         llama_batch batch = llama_batch_get_one(const_cast<llama_token*>(tokens) + off, chunk);
-        if (const int rc = llama_decode(ctx, batch)) {
+        if (const int rc = gguf_decode_checked(ctx, batch)) {
             if (decode_rc)
                 *decode_rc = rc;
             return false;
@@ -311,7 +312,7 @@ inline bool stops_at_eog(const DecodeLoopParams& p, llama_token token) {
 // Decode one already-sampled token (classic path).
 inline int decode_one(llama_context* ctx, llama_token token) {
     llama_batch next = llama_batch_get_one(&token, 1);
-    return llama_decode(ctx, next);
+    return gguf_decode_checked(ctx, next);
 }
 
 // Multi-token verify batch: the lead is already committed. All draft positions request logits
@@ -332,7 +333,7 @@ inline int decode_verify_batch(llama_context* ctx, const std::vector<llama_token
         batch.logits[i] = 1; // need a logit row per position for verification
     }
     batch.n_tokens = static_cast<int32_t>(feed.size());
-    const int rc = llama_decode(ctx, batch);
+    const int rc = gguf_decode_checked(ctx, batch);
     llama_batch_free(batch);
     return rc;
 }
