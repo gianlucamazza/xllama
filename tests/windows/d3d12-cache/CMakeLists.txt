@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.22)
+project(xllama_cache_graph_test LANGUAGES C CXX)
+
+set(root "${CMAKE_CURRENT_LIST_DIR}/../../..")
+set(ggml_root "${root}/llama.cpp/ggml")
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "")
+set(GGML_NATIVE OFF CACHE BOOL "")
+set(GGML_OPENMP OFF CACHE BOOL "")
+set(GGML_BUILD_TESTS OFF CACHE BOOL "")
+set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "")
+add_subdirectory("${ggml_root}" ggml)
+
+set(bridge "${root}/src/bridge")
+add_executable(cache-graph-test cache.cpp
+    "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
+    "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
+target_compile_features(cache-graph-test PRIVATE cxx_std_17)
+target_compile_definitions(cache-graph-test PRIVATE XLLAMA_USE_LLAMA=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_include_directories(cache-graph-test PRIVATE "${root}/include" "${bridge}" "${root}/shaders/generated"
+    "${ggml_root}/src" "${root}/llama.cpp/vendor")
+target_link_libraries(cache-graph-test PRIVATE ggml ggml-cpu d3d12 dxgi)
+# Supply WARP where the production backend requests its device. All buffer,
+# shader, graph, quantization and fence code still comes from the normal sources.
+set_source_files_properties("${bridge}/ggml_d3d12.cpp" PROPERTIES
+    COMPILE_DEFINITIONS "create_device=create_cache_test_warp_device")
+
+enable_testing()
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-state/d3d12-bias-add.txt" "1\n")
+add_test(NAME d3d12-cache-graph COMMAND cache-graph-test)
+set_tests_properties(d3d12-cache-graph PROPERTIES TIMEOUT 120
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")

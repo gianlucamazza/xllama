@@ -275,7 +275,11 @@ projections and the whole activation, changes the input on the CPU, and
 checks a second graph submission. Each case requires four dispatches.
 Independent adjacent ranges need two submissions including the replay. An
 overlap or a shared owner needs three. The host test runs the same graphs
-on ggml-cpu and checks the producer decision on those tensors.
+on ggml-cpu and checks the producer decision on those tensors. The run log
+records the three projection readbacks and submission/dispatch counts per
+layout. The Windows Server 2025 WARP test runs the same native gate with the
+production weights upload, mapped heap, graph recorder, DXIL and fence.
+Its dedicated executable selects WARP at link time.
 
 The identity key from #534 keeps an allocator's new tensor from hitting the
 previous owner's quantized copy. An earlier write through a different owner

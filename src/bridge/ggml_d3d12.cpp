@@ -2703,7 +2703,9 @@ D3d12SelftestRow run_rope_case(ggml_backend_t backend, int mode, bool staged, in
     return row;
 }
 
-D3d12SelftestRow run_cache_cases(ggml_backend_t backend) {
+} // namespace
+
+D3d12SelftestRow run_d3d12_cache_graphs(ggml_backend_t backend) {
     D3d12SelftestRow row;
     row.type = "cache_add_q4_0";
     row.n = row.ncols = 1;
@@ -2713,35 +2715,37 @@ D3d12SelftestRow run_cache_cases(ggml_backend_t backend) {
         std::lock_guard<std::mutex> lock(g.mu);
         return std::make_pair(g.phase.submissions, g.phase.dispatches);
     };
-    const auto baseline = counts();
-    std::uint64_t submissions = 0, dispatches = 0;
     for (const auto& scenario : kD3d12CacheGraphs) {
-        row.error =
-            d3d12_check_cache_graph(backend, &kWeightsBuft, &kHostBuft, scenario, row.d3d12_ran);
+        const auto start = counts();
+        D3d12CacheReadback readback;
+        row.error = d3d12_check_cache_graph(backend, &kWeightsBuft, &kHostBuft, scenario, readback);
+        row.d3d12_ran = readback.dispatched;
+        const auto finish = counts();
+        const auto submissions = finish.first - start.first,
+                   dispatches = finish.second - start.second;
+        const std::string layout = "offset=" + std::to_string(scenario.offset) +
+                                   " pitch=" + std::to_string(scenario.pitch) +
+                                   " same_owner=" + std::to_string(scenario.same_owner);
+        log_output("[xllama] d3d12be: activation cache " + layout +
+                   " before=" + std::to_string(readback.before) +
+                   " after=" + std::to_string(readback.after_write) +
+                   " replay=" + std::to_string(readback.after_host_edit) +
+                   " submissions=" + std::to_string(submissions) +
+                   " dispatches=" + std::to_string(dispatches) + "\n");
+        // One graph ends at each host read. The projection after an overlapping
+        // producer also needs to wait before the CPU uses its activation.
+        if (row.error.empty() &&
+            (submissions != (d3d12_cache_case_flush_expected(scenario) ? 3u : 2u) ||
+             dispatches != 4))
+            row.error = "incorrect graph submission or dispatch count";
         if (!row.error.empty()) {
-            row.error += " offset=" + std::to_string(scenario.offset) +
-                         " pitch=" + std::to_string(scenario.pitch) +
-                         " same_owner=" + std::to_string(scenario.same_owner);
-            return row;
-        }
-        // Each fresh graph finishes before the host read. The three-op graph
-        // additionally flushes before quantizing an activation with a pending writer.
-        submissions += d3d12_cache_case_flush_expected(scenario) ? 3 : 2;
-        dispatches += 4;
-        const auto actual = counts();
-        if (actual.first - baseline.first != submissions ||
-            actual.second - baseline.second != dispatches) {
-            row.error = "incorrect graph submission or dispatch count at offset=" +
-                        std::to_string(scenario.offset) +
-                        " same_owner=" + std::to_string(scenario.same_owner);
+            row.error += " " + layout;
             return row;
         }
     }
     row.ok = true;
     return row;
 }
-
-} // namespace
 
 void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     if (!out)
@@ -2810,7 +2814,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     }
     if (gpu().bias_add) {
         log_output("[xllama] d3d12be: activation cache graph cases\n");
-        out->push_back(run_cache_cases(backend));
+        out->push_back(run_d3d12_cache_graphs(backend));
     }
     ggml_backend_free(backend);
 }

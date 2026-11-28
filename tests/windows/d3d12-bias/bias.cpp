@@ -58,6 +58,19 @@ D3D12_RESOURCE_BARRIER transition(ID3D12Resource* res, D3D12_RESOURCE_STATES bef
     return b;
 }
 
+void check_debug_messages(ID3D12InfoQueue* debug) {
+    const auto count = debug->GetNumStoredMessagesAllowedByRetrievalFilter();
+    for (UINT64 i = 0; i < count; ++i) {
+        SIZE_T size = 0;
+        check(debug->GetMessage(i, nullptr, &size), "GetMessage size");
+        std::vector<unsigned char> bytes(size);
+        auto* msg = reinterpret_cast<D3D12_MESSAGE*>(bytes.data());
+        check(debug->GetMessage(i, msg, &size), "GetMessage");
+        if (msg->Severity <= D3D12_MESSAGE_SEVERITY_ERROR)
+            fail(msg->pDescription);
+    }
+}
+
 void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
     constexpr UINT width = 129, columns = 2, pitch = 133, x_offset = 1, bias_offset = 2;
     std::array<float, x_offset + columns * pitch> x;
@@ -112,7 +125,9 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
     pd.pRootSignature = root.Get();
     pd.CS = {kGgmlD3d12AddBiasF32Dxil, kGgmlD3d12AddBiasF32DxilSize};
     ComPtr<ID3D12PipelineState> pipeline;
-    check(device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pipeline)), "Create bias PSO");
+    const HRESULT pipeline_hr = device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pipeline));
+    check_debug_messages(debug);
+    check(pipeline_hr, "Create bias PSO");
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     ComPtr<ID3D12CommandQueue> queue;
@@ -153,16 +168,7 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
     if (!fence.signal_and_wait(queue.Get(), false))
         fail("Failed to synchronize bias dispatch");
     check(device->GetDeviceRemovedReason(), "Device removed");
-    const auto count = debug->GetNumStoredMessagesAllowedByRetrievalFilter();
-    for (UINT64 i = 0; i < count; ++i) {
-        SIZE_T size = 0;
-        check(debug->GetMessage(i, nullptr, &size), "GetMessage size");
-        std::vector<unsigned char> bytes(size);
-        auto* msg = reinterpret_cast<D3D12_MESSAGE*>(bytes.data());
-        check(debug->GetMessage(i, msg, &size), "GetMessage");
-        if (msg->Severity <= D3D12_MESSAGE_SEVERITY_ERROR)
-            fail(msg->pDescription);
-    }
+    check_debug_messages(debug);
     D3D12_RANGE range{0, sizeof(x)};
     check(readback->Map(0, &range, &p), "Map readback");
     for (size_t i = 0; i < expected.size(); ++i) {
@@ -195,5 +201,12 @@ int main() {
     check(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)),
           "D3D12CreateDevice");
     check(device.As(&debug), "QueryInterface(ID3D12InfoQueue)");
+    D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_4};
+    check(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm)),
+          "Query Shader Model");
+    std::fprintf(stderr, "WARP Shader Model (queried through 6.4): 0x%x\n",
+                 static_cast<unsigned>(sm.HighestShaderModel));
+    if (sm.HighestShaderModel < D3D_SHADER_MODEL_6_4)
+        fail("WARP does not support the shipped cs_6_4 shader");
     run(device.Get(), debug.Get());
 }

@@ -1091,12 +1091,12 @@ TEST_CASE("d3d12 quant cache: projection/add/projection graph readbacks and host
         CAPTURE(scenario.offset);
         CAPTURE(scenario.pitch);
         CAPTURE(scenario.same_owner);
-        bool dispatched = false;
+        D3d12CacheReadback readback;
         const auto error =
             d3d12_check_cache_graph(cpu.get(), ggml_backend_cpu_buffer_type(),
-                                    ggml_backend_cpu_buffer_type(), scenario, dispatched);
+                                    ggml_backend_cpu_buffer_type(), scenario, readback);
         CHECK_MESSAGE(error.empty(), error);
-        CHECK(dispatched);
+        CHECK(readback.dispatched);
     }
 }
 

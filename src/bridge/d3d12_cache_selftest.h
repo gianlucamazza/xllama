@@ -15,6 +15,12 @@
 
 namespace xllama {
 
+#ifdef _WIN32
+struct D3d12SelftestRow;
+// The console and desktop WARP runner share the native readback and submission gate.
+D3d12SelftestRow run_d3d12_cache_graphs(ggml_backend_t backend);
+#endif
+
 inline constexpr int kD3d12CacheTestWidth = 256;
 
 struct D3d12CacheGraphCase {
@@ -33,14 +39,20 @@ inline bool d3d12_cache_case_flush_expected(D3d12CacheGraphCase scenario) {
                                    scenario.offset + scenario.pitch + kD3d12CacheTestWidth / 2 > 0);
 }
 
+struct D3d12CacheReadback {
+    bool dispatched = false;
+    float before = 0, after_write = 0, after_host_edit = 0;
+};
+
 // Run the same ordered GGML graph on ggml-cpu in host CI and on the actual D3D12
 // backend in the console selftest. Two explicit tensor owners can share an allocation.
 inline std::string d3d12_check_cache_graph(ggml_backend_t backend,
                                            ggml_backend_buffer_type_t weights,
                                            ggml_backend_buffer_type_t host,
-                                           D3d12CacheGraphCase scenario, bool& dispatched) {
+                                           D3d12CacheGraphCase scenario,
+                                           D3d12CacheReadback& readback) {
     const auto [relative_offset, pitch, same_owner] = scenario;
-    dispatched = false;
+    readback = {};
     constexpr int k = kD3d12CacheTestWidth, half = k / 2, count = 3 * k;
     const int offset = k + relative_offset; // the projected input spans [k, 2*k)
     const ggml_init_params params = {2 * ggml_graph_overhead() + 16 * ggml_tensor_overhead(),
@@ -98,10 +110,9 @@ inline std::string d3d12_check_cache_graph(ggml_backend_t backend,
     ggml_backend_tensor_set(storage, values.data(), 0, sizeof(values));
     if (ggml_backend_graph_compute(backend, graph) != GGML_STATUS_SUCCESS)
         return "projection/add/projection graph failed";
-    dispatched = true;
-    float first, last;
-    ggml_backend_tensor_get(before, &first, 0, sizeof(first));
-    ggml_backend_tensor_get(after, &last, 0, sizeof(last));
+    readback.dispatched = true;
+    ggml_backend_tensor_get(before, &readback.before, 0, sizeof(float));
+    ggml_backend_tensor_get(after, &readback.after_write, 0, sizeof(float));
     ggml_backend_tensor_get(storage, values.data(), 0, sizeof(values));
     float sum = 0;
     for (int i = 0; i < count; ++i) {
@@ -115,14 +126,16 @@ inline std::string d3d12_check_cache_graph(ggml_backend_t backend,
     }
     // The boundaries lie on Q8_0 blocks. All-one Q4_0 weights and each block's
     // constant 127 or 254 activation are exactly representable.
-    if (first != k * 127.0f || last != sum)
-        return "stale projection or incorrect quantized result";
+    if (readback.before != k * 127.0f || readback.after_write != sum)
+        return "incorrect projection before=" + std::to_string(readback.before) +
+               " after=" + std::to_string(readback.after_write) +
+               " expected=" + std::to_string(sum);
     values.fill(-127.0f);
     ggml_backend_tensor_set(storage, values.data(), k * sizeof(float), k * sizeof(float));
     if (ggml_backend_graph_compute(backend, replay) != GGML_STATUS_SUCCESS)
         return "separate projection graph failed";
-    ggml_backend_tensor_get(after, &last, 0, sizeof(last));
-    if (last != -k * 127.0f)
+    ggml_backend_tensor_get(after, &readback.after_host_edit, 0, sizeof(float));
+    if (readback.after_host_edit != -k * 127.0f)
         return "separate graph reused the old activation";
 
     // ggml-cpu supplies an executable numerical control on hosts without D3D12.
