@@ -701,10 +701,16 @@ void run_gpustep(bool inproc) {
 // run_d3d12_selftest (d3d12be.flag, headless)
 // ---------------------------------------------------------------------------
 
-void run_d3d12_selftest() {
+void run_d3d12_selftest(const std::string& hardware) {
 #if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
+    log_output("[xllama] d3d12be: host=" + host + "\n");
     log_output("[xllama] d3d12be: backend selftest (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS vs q8 "
                "vec_dot)\n");
+    const auto caps = ::xllama::ggml_d3d12_device_capabilities();
+    if (!write_local_text("d3d12be-capabilities.json",
+                          ::xllama::format_d3d12_capabilities_json(caps) + "\n"))
+        log_output("[xllama] d3d12be: failed to write d3d12be-capabilities.json\n");
     std::vector<::xllama::D3d12SelftestRow> rows;
     ::xllama::run_d3d12_selftest(&rows);
     const std::string csv = resolve_local_path("d3d12be-result.csv");
@@ -714,7 +720,7 @@ void run_d3d12_selftest() {
     int ok = 0;
     for (const auto& r : rows) {
         if (fp)
-            fputs(::xllama::format_d3d12_selftest_row(r, "xbox-series-s").c_str(), fp);
+            fputs(::xllama::format_d3d12_selftest_row(r, host.c_str()).c_str(), fp);
         ok += r.ok ? 1 : 0;
         char lb[320];
         snprintf(lb, sizeof(lb),
@@ -737,8 +743,11 @@ void run_d3d12_selftest() {
     char lb[96];
     snprintf(lb, sizeof(lb), "[xllama] d3d12be: %d/%zu cases ok\n", ok, rows.size());
     log_output(lb);
-#elif defined(XLLAMA_UWP)
+#else
+    (void)hardware;
+    #ifdef XLLAMA_UWP
     log_output("[xllama] d3d12be: this package has no llama.cpp backend\n");
+    #endif
 #endif
 }
 

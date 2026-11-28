@@ -640,10 +640,13 @@ parameters once (`make_context_params`, shared with `ensure_ctx`) and runs
 llama.cpp's no_alloc dry run on them. `llama_get_memory_breakdown` then gives
 weights, context (the real per-layer KV and recurrent state, so `n_ctx` and a
 hybrid's layout count) and compute buffers per buffer type. CPU buffer types
-count as host memory. The D3D12 backend reports an integrated GPU (it requires a
-cache-coherent UMA adapter), so its buffers count as host memory too, and also
-against the GPU budget. Byte counts accumulate by category, then round up to
-MiB. An unrepresentable estimate refuses the load. The sum plus
+count as host memory. The D3D12 backend uses a cache-coherent integrated GPU.
+Both `D3D12_Weights` and the CPU-mapped `D3D12_Host` compute buffers count
+against the app limit and the GPU budget. On UMA, L0 is the DXGI local
+memory segment. [D3D12 memory pools](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_memory_pool)
+
+Byte counts accumulate by category, then round up to MiB. An unrepresentable
+estimate refuses the load. The sum plus
 the working set and `kSessionMemoryMarginMb` must fit `app_memory_limit_mb()`;
 otherwise `Session::create` fails with an `insufficient memory: …` message
 (weights / context / compute / limit) instead of failing inside an allocation.
@@ -704,10 +707,16 @@ A family of micro-bench probes that pin the platform's physical ceilings:
 | **GPU step**      | `gpustep.h`    | GGUF GPU decode D1: round trip, simulated token per model, heap BW                                                    | `gpustep.flag` / `--gpustep` |
 | **d3d12 backend** | `ggml_d3d12.h` | Selftest: MUL_MAT vs CPU q8 vec_dot (rel ≤ 1e-5), GET_ROWS and ADD exact, ROPE NMSE ≤ 1e-7, decode GB/s (median of 5) | `d3d12be.flag`               |
 
+The Linux CLI builds these benchmark commands by default. Configuring with
+`-DXLLAMA_BUILD_PROBES=OFF` omits them from `--help` and reports the disabled
+build option when a probe is requested.
+
 All probes share the same design: pure helpers (pattern fill, checksum, CSV
 serialization) are host-testable on Linux; the D3D12/Windows path returns
 `d3d12_ran=false` on non-Windows. Results are CSV-serialised with self-contained
 schemas (not the model-bench schema) and written to `bench/results/`.
+
+The GPU STREAM and GEMV probes share one in-flight campaign slot. A campaign owns its command allocator, list, pipeline, descriptors, queries and GPU buffers. If the queue rejects its fence signal or an accepted marker is still pending after five seconds, the probe returns a failed measurement and keeps that owner. A later STREAM or GEMV request checks the same fence before allocating a campaign. It retries a rejected marker once on its original queue and releases the old resources after confirmed completion or device removal. An idle process can retain one unresolved campaign until exit. The [WARP debug-layer fixture](../tests/windows/probe-ownership/ownership.cpp) gates a live queue through timeout and recovery. [Host fault tests](../tests/test_gpubw.cpp) also cover rejected queue signals. The GGML backend and GPU step probe have separate ownership paths tracked in [#714](https://github.com/gianlucamazza/xllama/issues/714).
 
 The **kill gates** are predeclared in the headers (not in docs) so that scripts
 and code stay in sync: `gpubw.h:kGpubwKillReadGbs` (100 GB/s),

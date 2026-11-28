@@ -2,7 +2,7 @@ name: build-uwp
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/gpu-qualification-20261128"]
   pull_request:
   # Store SKU is opt-in: avoids +~13 min on every PR. From Linux (no Windows VM):
   #   gh workflow run build-uwp.yml -f store_sku=true --ref <branch>
@@ -44,6 +44,16 @@ jobs:
         with:
           submodules: false
           fetch-depth: 1
+
+      - name: Verify D3D12 probe timeout and recovery on WARP
+        if: matrix.variant == 'llamacpp'
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_dir=build/warp-probe-ownership
+          cmake -S tests/windows/probe-ownership -B "$build_dir" -A x64
+          cmake --build "$build_dir" --config Release
+          ctest --test-dir "$build_dir" -C Release --verbose --no-tests=error
 
       - uses: ./.github/actions/build-uwp-package
         with:
