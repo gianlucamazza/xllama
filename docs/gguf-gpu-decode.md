@@ -308,6 +308,8 @@ errors, phase counters and bootstrap verdict. The Windows CPU arm supplies
 the baseline and the Linux CPU arm supplies the measured reference spread.
 This synthetic software-adapter control provides host evidence. Console
 model qualification still uses its declared Xbox models, prompts and hardware.
+The [2026-11-28 hosted run](research/evidence/2026-11-28-warp-model-logits/README.md)
+failed the frozen KL-ratio bound. All 136 top tokens matched.
 
 ### D2a result (2026-10-01/02, three console runs)
 
