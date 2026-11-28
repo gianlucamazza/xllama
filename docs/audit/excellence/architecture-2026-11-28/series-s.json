@@ -241,5 +241,30 @@
         }
       ]
     }
+  },
+  "final_main": {
+    "run": 46151060655,
+    "commit": "338d28fe1de12c037babf7b54effe0cbd15ead08",
+    "version": "1.11.0.2473",
+    "package_sha256": "b2f23431de509e9c2a8030d50ca9d79eefcf44b3c60d5ac01618a911340430c3",
+    "attestation_verified": true,
+    "health_version": "1.11.0.2473",
+    "settings_and_flags_preserved": true,
+    "gates": {
+      "gguf": "pass",
+      "embed": "pass",
+      "compat": "pass"
+    },
+    "production_model_inventory_preserved": true,
+    "previous_chat_ids_preserved": true,
+    "merged_pulls": {
+      "732": "24aa9baf57d1092a15b2a1d9bb897dc355945e5c",
+      "733": "750d43f47f9c8feb057649b18d9bea34645a7062",
+      "734": "85afac0d6dcfd1dce034a382e589552128d2afb3",
+      "735": "10e6d51d1b368c2d6499cd1d478c92acb7b60989",
+      "736": "a282d4a783787e9d0c7e87795cf6fce7174b5e04",
+      "764": "338d28fe1de12c037babf7b54effe0cbd15ead08"
+    },
+    "completed_issues": [726, 727, 728, 729, 730, 731, 762]
   }
 }
