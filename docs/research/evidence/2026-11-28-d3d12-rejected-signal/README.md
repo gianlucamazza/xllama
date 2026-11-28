@@ -14,6 +14,16 @@ The script uses `git show` to read the four original function definitions and th
 
 The double keeps submitted work outstanding when `Signal` fails, leaves the readback ring at a known byte value, and returns a failing HRESULT from an allocator reset while work is outstanding. The accepted-marker control advances the counter. The removed-device control returns `UINT64_MAX`. The fixture uses four-byte chunks to make two iterations observable with eight bytes of data. The product uses an 8 MiB staging ring. The counts record calls into the mock. Windows D3D12, debug-layer output, package identity, GPU execution, elapsed recovery time and working-set measurements are **NOT_RUN**.
 
+## GGML scheduler and resource release
+
+With the pinned llama.cpp source and a Linux Debug build, run the following from the repository root.
+
+```sh
+python3 docs/research/evidence/2026-11-28-d3d12-rejected-signal/replay.py --ggml-build build/linux-test
+```
+
+The fixture registers the original weight callbacks on a private GGML buffer. It uploads the float 3 through `ggml_backend_tensor_set`, then evaluates a SCALE by 2 across a backend split in the pinned GGML scheduler and the real ggml-cpu backend. The synthetic queue advances its marker in the control. The CPU returns 6 and the weight is released with zero submissions outstanding. On marker rejection the mapped readback ring still contains 7. GGML reports success, the CPU returns 14, and public GGML buffer destruction releases the last modeled resource owner with one outstanding submission. A weak reference observes destruction without dereferencing the released resource. [Fixture](ggml-tail.cpp) · [Captured output](ggml-tail.txt).
+
 ## Failure boundaries at the recorded revision
 
 | Boundary                     | Observed behavior and ownership                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
