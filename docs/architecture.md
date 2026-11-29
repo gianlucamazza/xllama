@@ -1054,6 +1054,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_sampling.cpp`            | `api_sampling.h` (field ranges, `repeat_penalty` spelling, model values, negative seed)                                                               |
 | `test_llama_patches.cpp`           | `llama_patches.h` (the list equals `patches/0*.patch`, in order)                                                                                      |
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |
+| `test_api_chat_wire.cpp`           | `api_chat_wire.h` (OpenAI completion and chunk bodies, native Ollama objects, usage, error object)                                                    |
 | `test_api_request_fields.cpp`      | `api_request_fields.h` (LAN generation fields: model, reply limit, `num_ctx`, sampling, `stop`, type errors)                                          |
 | `test_reasoning_control.cpp`       | `reasoning_control.h` (#648 policy table, `reasoning_effort` / `enable_thinking` parsing, plain-chat and tool renders of the effective decision)      |
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                            |
