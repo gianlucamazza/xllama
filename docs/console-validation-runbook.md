@@ -471,7 +471,11 @@ For a release package, also record:
   the approved installed package full name. The selftest checks it before
   stopping the app and again before saving the downloaded receipts. Add `--capabilities` on a
   supporting build to collect the feature-query JSON from that run.
-  Replay with `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv --hardware xbox-series-s`.
+  The run must be under the Game designation: an App run reports
+  `GATE=CORRECTNESS-PASS`, which is not a release acceptance
+  ([release-readiness.md D1](release-readiness.md#d1--game-vs-app-designation)).
+  Replay with `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv --hardware xbox-series-s --run-log RECEIPT.log`;
+  the script keeps that run's log slice beside the receipt.
   Omitting `--hardware` checks the cases without asserting a SKU, including
   historical receipts whose producer hardcoded `xbox-series-s`.
   See the available profiles in

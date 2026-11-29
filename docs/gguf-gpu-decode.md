@@ -249,7 +249,10 @@ committed Series S receipt
 on 151804d) with about 11% margin for run-to-run variance (two
 pre-optimisation runs differed by about 1–2%) and for thermal/clock noise. A
 kernel regression below 55 GB/s fails. That floor is a gate, not a product
-speed claim. Q4 / Q5 / Q6 / IQ4_XS decode rows stay at 100 GB/s. Q5_K /
+speed claim. The floors assume the Game designation
+([release-readiness.md D1](release-readiness.md#d1--game-vs-app-designation)).
+The verifier reads it from the run's `app_memory_limit_mb` log line. Under App it
+checks correctness only and reports `GATE=CORRECTNESS-PASS`. Q4 / Q5 / Q6 / IQ4_XS decode rows stay at 100 GB/s. Q5_K /
 IQ4_XS / IQ3_XXS pipelines are optional: a failed PSO leaves that type on
 the CPU. Host tests emulate each kernel's lane mapping against the same
 dequantizers.
