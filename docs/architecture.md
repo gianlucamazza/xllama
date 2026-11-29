@@ -1101,6 +1101,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_diffusion.cpp`               | `diffusion/` (Euler golden vectors, LCM step table, LCM-off = Euler, request contract, residency rule)                                                |
 | `test_diskbw.cpp`                  | `diskbw.h`                                                                                                                                            |
 | `test_embedding.cpp`               | `embedding.h`                                                                                                                                         |
+| `test_d3d12_shader_model.cpp`      | `d3d12_shader_model.h` E_INVALIDARG step-down and the SM 6.4 device requirement (#796)                                                                |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                             |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
