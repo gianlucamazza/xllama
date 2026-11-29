@@ -463,12 +463,12 @@ bool ggml_d3d12_register();
 
 struct D3d12SelftestRow {
     std::string type; // q4_0 | q4_k | q6_k | q5_k | iq4_xs | iq3_xxs | get_rows_q6_k | add_f32 |
-                      // rope_{neox,norm}[_staged]
+                      // rope_{neox,norm}[_staged] | cache_add_q4_0
     int n = 0, k = 0, ncols = 0;
     // max |gpu - ref| / max |ref|; NMSE (sum e^2 / sum ref^2) for the rope_* rows
     double rel_err = 0.0;
     // GPU timestamp time (ms): median of 5 timed computes for the MUL_MAT rows,
-    // one compute for get_rows, add and rope
+    // one compute for get_rows, add and rope. cache_add_q4_0 is a correctness-only row.
     double gpu_ms = 0.0;
     double packed_gbs = 0.0;
     bool ok = false;

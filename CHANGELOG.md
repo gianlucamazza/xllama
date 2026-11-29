@@ -26,6 +26,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Bench `load_ms` now measures only the model-open call; earlier rows also included the first evaluated batch (#708).
   - A D3D12 profile with unavailable timestamp queries now counts the untimed dispatches instead of looking complete (#716).
 - GGUF session admission now includes CPU-mapped D3D12 compute buffers in the GPU memory estimate. Loads and new contexts that exceed the local GPU budget are refused before allocation.
+- GGML D3D12 waits for pending writes through overlapping mapped tensors before reusing a quantized activation. The bias selftest checks both projections, the in-place write and a fresh graph after a CPU edit ([#753](https://github.com/gianlucamazza/xllama/issues/753)).
 
 ## [1.11.0]
 

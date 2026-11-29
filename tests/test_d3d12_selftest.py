@@ -47,6 +47,29 @@ class SelftestGate(unittest.TestCase):
                 with self.subTest(profile=profile, deleted=row), self.assertRaisesRegex(ValueError, "missing cases"):
                     verify(rows[:i] + rows[i+1:], **args)
 
+    def test_activation_cache_profile(self):
+        rows = receipt("bias")
+        row = dict(rows[0], type="cache_add_q4_0", n="1", k="256", ncols="1",
+                   gpu_ms="0", packed_gbs="0")
+        log = BIAS_LOG + gate.CACHE_LOG + "\n"
+        self.assertEqual(verify(rows + [row], bias=True, log=log), len(rows) + 1)
+        for candidates, message in [(rows, "missing cases"), (rows + [row, row], "duplicate"),
+                                    (rows + [dict(row, d3d12_ran="0")], "requires"),
+                                    (rows + [dict(row, rel_err="0.0001")], "exceeds")]:
+            with self.assertRaisesRegex(ValueError, message):
+                verify(candidates, bias=True, log=log)
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path, log_path = Path(tmp) / "receipt.csv", Path(tmp) / "receipt.log"
+            with csv_path.open("w") as stream:
+                writer = csv.DictWriter(stream, fieldnames=row.keys())
+                writer.writeheader()
+                writer.writerows(rows + [row])
+            args = [sys.executable, SPEC.origin, csv_path, "--require-activation-cache", "--run-log", log_path]
+            log_path.write_text(BIAS_LOG)
+            self.assertIn("activation cache graph run missing", subprocess.run(args, capture_output=True, text=True).stderr)
+            log_path.write_text(log)
+            self.assertEqual(subprocess.run(args, capture_output=True).returncode, 0)
+
     def test_console_driver_checks_freshness_and_runs_verifier(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)

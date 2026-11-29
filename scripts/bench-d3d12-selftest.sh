@@ -10,6 +10,7 @@
 # here). The IQ3_XXS floor is measured from
 # bench/results/d3d12-selftest-151804d-20261124.csv, not a product speed claim.
 # --require-bias-add also requires a successful first ADD with cold scratch.
+# --require-activation-cache also requires the projection/write/projection graphs.
 # --require-rope requires exactly the ten rope_* rows, in the order the selftest
 # emits them (d3d12-rope.txt = 1), the first of them run with a cold scratch buffer (log line "rope cold_scratch=1"); they are
 # correctness rows, so the decode bandwidth floor does not apply to them.
@@ -17,7 +18,7 @@
 # Prerequisites: CI MSVC package (unified or llamacpp) installed on Series S.
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-d3d12-selftest.sh [--out PATH] [--force] [--require-bias-add] [--require-rope] [--allow-unavailable-mmv]
+#   ./scripts/bench-d3d12-selftest.sh [--out PATH] [--force] [--require-bias-add] [--require-activation-cache] [--require-rope] [--allow-unavailable-mmv]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -39,7 +40,7 @@ while [[ $# -gt 0 ]]; do
 		FORCE=1
 		shift
 		;;
-	--require-bias-add | --require-rope | --allow-unavailable-mmv)
+	--require-bias-add | --require-activation-cache | --require-rope | --allow-unavailable-mmv)
 		verify_args+=("$1")
 		shift
 		;;
