@@ -69,3 +69,15 @@ TEST_CASE("tool budget omits a fabricated breakdown when the tool count is unkno
     CHECK(err.message.find("could not be counted") != std::string::npos);
     CHECK(err.message.find("more tool definitions than fit") == std::string::npos);
 }
+
+TEST_CASE("trained context reports the same tool reserve used to fit the transcript") {
+    const std::vector<ChatMessage> messages = {{ChatRole::User, "hello"}};
+    const auto render = [](const auto&, const auto&) { return std::string("rendered"); };
+    auto fit = fit_tool_transcript(messages, {}, 256, 32, render, [](const auto&) { return 127; });
+    CHECK(fit.fits);
+    fit = fit_tool_transcript(messages, {}, 256, 32, render, [](const auto&) { return 128; });
+    CHECK_FALSE(fit.fits);
+    const auto error = tool_prompt_too_long(fit.n_tokens, 0, 32, 256);
+    CHECK(std::string(error.param) == kToolBudgetParamTools);
+    CHECK(error.message.find("129 tokens are reserved") != std::string::npos);
+}
