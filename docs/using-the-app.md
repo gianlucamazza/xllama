@@ -31,7 +31,9 @@ sell models or apps.
 
 ## Chat
 
-Type with the on-screen keyboard (or a USB keyboard) and send. The toolbar:
+Type with the on-screen keyboard (or a USB keyboard) and send. When the pad
+moves focus into a text field (the prompt or a dialog field), the caret starts
+at the end of its text, so what you type is appended. The toolbar:
 
 - **History** — saved conversations: reopen, delete, or start a
   **New conversation**. History persists in `LocalState`.

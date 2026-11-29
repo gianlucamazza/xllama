@@ -126,7 +126,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
 
     // --- System prompt TextBox ---
     winrt::Windows::UI::Xaml::Controls::TextBox sysPromptBox;
-    no_keyboard_on_programmatic_focus(sysPromptBox);
+    prepare_pad_text_box(sysPromptBox);
     sysPromptBox.Text(::xllama::utf8_to_wstring(m_system_prompt));
     sysPromptBox.AcceptsReturn(true);
     sysPromptBox.TextWrapping(TextWrapping::Wrap);
@@ -269,7 +269,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     apiToggle.IsOn(api_enabled);
 
     winrt::Windows::UI::Xaml::Controls::TextBox apiPortBox;
-    no_keyboard_on_programmatic_focus(apiPortBox);
+    prepare_pad_text_box(apiPortBox);
     apiPortBox.Header(winrt::box_value(L"LAN API port (1025–49151, except 11443)"));
     apiPortBox.Text(std::to_wstring(api_port));
     apiPortBox.IsEnabled(api_enabled);
