@@ -26,14 +26,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         # No submodules: build-mode none scans the repo's own sources only.
+        with:
+          fetch-depth: 2
+
+      # Documentation-only pull requests have no C/C++ to analyse (allow-list in
+      # scripts/ci-change-scope.py). Pushes to main always analyse.
+      - name: Classify the change scope
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            python3 scripts/ci-change-scope.py --base HEAD^1 >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Initialize CodeQL
+        if: steps.scope.outputs.docs_only != 'true'
         uses: github/codeql-action/init@v4
         with:
           languages: c-cpp
           build-mode: none
 
       - name: Perform CodeQL Analysis
+        if: steps.scope.outputs.docs_only != 'true'
         uses: github/codeql-action/analyze@v4
         with:
           category: /language:c-cpp
