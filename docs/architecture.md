@@ -247,8 +247,10 @@ Streaming may briefly show raw CoT until the turn finishes and the paragraph is
 replaced — no second Settings path, no n_predict special-case in policy.
 
 `render_prompt` / `render_delta` build the full prompt or the KV-reuse delta;
-`apply_stop_sequences` is the one shared suffix-match helper used by both the ORT
-and llama.cpp decode loops.
+`apply_stop_sequences` is the one shared stop matcher used by both the ORT and
+llama.cpp decode loops, and `StopSequenceFilter` mirrors it for streamed LAN
+replies. A stop matches anywhere in the generated text, including inside a token
+piece, and the reply ends where the stop begins.
 
 ## KV-cache reuse (both backends)
 
