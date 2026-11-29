@@ -53,7 +53,15 @@ A **ggml backend `d3d12`**, owned by xllama (`src/bridge/`, not the
 (`ggml-backend.h`); no dlopen ([uwp-constraints.md](uwp-constraints.md) §3).
 
 The GGUF loader requests layers from the catalogue or the operator override.
-With an eligible cache-coherent UMA device, llama.cpp selects a buffer type
+An eligible device is cache-coherent UMA and reports
+[shader model](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_shader_model)
+6.4 or higher: every kernel is `cs_6_4` and uses
+[`dot4add_i8packed`](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/hlsl-shader-model-6-4-features-for-direct3d-12).
+The query starts at 6.9 and steps down while the runtime returns
+`E_INVALIDARG` for a model it does not know
+([`d3d12_shader_model.h`](../include/xllama/d3d12_shader_model.h), #796). A device
+that fails either check is declined before any pipeline state is created, with
+the reason in the log. With an eligible device, llama.cpp selects a buffer type
 per weight and schedules each graph node on a backend that can execute it.
 If registration fails, the load starts on CPU. The probes and backend share
 the system D3D12 runtime through `d3d12_dyn`. The application reads the logits

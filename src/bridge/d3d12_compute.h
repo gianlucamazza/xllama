@@ -136,6 +136,8 @@ template <typename Commands> class ProbeSlot {
     #include <dxgi1_4.h>
     #include <wrl/client.h>
 
+    #include "xllama/d3d12_shader_model.h"
+
     #include <initializer_list>
     #include <string>
     #include <vector>
@@ -151,6 +153,10 @@ std::string hr_message(const char* what, HRESULT hr);
 // First hardware adapter that creates an FL 11_0 device, else the default
 // adapter. On failure returns null and sets *err.
 ComPtr<ID3D12Device> create_device(std::string* err);
+
+// D3D12_FEATURE_SHADER_MODEL through d3d12_query_shader_model (6.9 down on
+// E_INVALIDARG). Callers decide with d3d12_shader_model_meets_6_4.
+D3d12ShaderModelResult query_shader_model(ID3D12Device* device);
 
 // Committed buffer on a standard heap type. On failure returns null and sets
 // *err to "CreateCommittedResource <name> hr=…".
