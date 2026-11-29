@@ -146,7 +146,7 @@ python3 -m venv "$sdk_env"
 "$sdk_env/bin/python" tests/sdk_chat_journey.py
 ```
 
-The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install. The SDK pins (`OPENAI_PYTHON_VERSION`, `OPENAI_NODE_VERSION`) live in [`.github/tool-versions.env`](../.github/tool-versions.env); `scripts/check-coherence.py` fails when a version on this page differs.
+The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install. The SDK pins (`OPENAI_PYTHON_VERSION`, `OPENAI_NODE_VERSION`) live in [`.github/tool-versions.conf`](../.github/tool-versions.conf); `scripts/check-coherence.py` fails when a version on this page differs.
 
 The offline test uses synthetic HTTP/SSE frames to exercise SDK serialization, tool-call validation, tool-result IDs, streaming and typed HTTP errors. For a live run, keep the console in the foreground on a trusted LAN, choose an installed tool-capable GGUF and use the expected package revision from the MSIX validation receipt:
 

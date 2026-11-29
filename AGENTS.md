@@ -37,7 +37,7 @@ floor with CMake 3.22.0: it lists every preset, configures `linux-test`
 (doctest through FetchContent), and configures and builds `linux-debug`.
 
 Formatter pins, same versions CI installs. Their home is
-[`.github/tool-versions.env`](.github/tool-versions.env) (Python in
+[`.github/tool-versions.conf`](.github/tool-versions.conf) (Python in
 `.python-version`); `check-coherence.py` fails if this file disagrees:
 
 ```bash

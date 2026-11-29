@@ -26,7 +26,7 @@ on:
       - 'patches/**'
       - 'llama.cpp'
       - '.gitmodules'
-      - '.github/tool-versions.env'
+      - '.github/tool-versions.conf'
       - '.python-version'
   push:
     branches: [main]
@@ -57,7 +57,7 @@ jobs:
           python-version-file: .python-version
 
       - name: Load pinned tool versions
-        run: grep -E '^[A-Z_]+=' .github/tool-versions.env >> "$GITHUB_ENV"
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: |

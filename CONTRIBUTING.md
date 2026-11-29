@@ -33,7 +33,7 @@ python3 scripts/check-coherence.py
 - **C++17**, RAII, `unique_ptr`; concise, no over-engineering. English for code,
   comments, and commits.
 - **Formatting** is enforced for both C++ and Markdown, with the formatter
-  version pinned in [`.github/tool-versions.env`](.github/tool-versions.env):
+  version pinned in [`.github/tool-versions.conf`](.github/tool-versions.conf):
   `.clang-format` + `clang-format==22.1.5`, and
   `.prettierrc` + `prettier@3.9.6` over every tracked `*.md` and `*.markdown`
   (`.prettierignore` keeps `llama.cpp/` and `vendor/` out). `proseWrap` is

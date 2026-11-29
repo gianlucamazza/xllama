@@ -32,11 +32,11 @@ def mainpage_sources() -> str:
 
 
 def check_tool_pins(err, good) -> None:
-    """Tool and dependency pins have one home: .github/tool-versions.env, with
+    """Tool and dependency pins have one home: .github/tool-versions.conf, with
     the interpreter in .python-version. Workflows must read them instead of
     carrying a literal, and every version AGENTS.md, CONTRIBUTING.md or docs/
     state must equal the pin."""
-    env_path = ROOT / ".github/tool-versions.env"
+    env_path = ROOT / ".github/tool-versions.conf"
     pins: dict[str, str] = {}
     for line in env_path.read_text(encoding="utf-8").splitlines():
         m = re.match(r"([A-Z_]+)=(\S+)$", line)
@@ -53,7 +53,7 @@ def check_tool_pins(err, good) -> None:
     )
     missing = [k for k in required if k not in pins]
     if missing:
-        err(f".github/tool-versions.env missing {missing}")
+        err(f".github/tool-versions.conf missing {missing}")
         return
     python_pin = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
     bad = 0
@@ -70,10 +70,10 @@ def check_tool_pins(err, good) -> None:
             if literal.search(line):
                 err(
                     f"{wf.relative_to(ROOT)}:{i} pins a version inline; read "
-                    ".github/tool-versions.env or .python-version"
+                    ".github/tool-versions.conf or .python-version"
                 )
                 bad += 1
-        if "tool-versions.env" in text:
+        if "tool-versions.conf" in text:
             loads_env += 1
     linux = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
     for key in ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"):
@@ -105,7 +105,7 @@ def check_tool_pins(err, good) -> None:
             found = rx.findall(text)
             for v in found:
                 if v != pins[key]:
-                    err(f"{rel} states {key} {v}; .github/tool-versions.env pins {pins[key]}")
+                    err(f"{rel} states {key} {v}; .github/tool-versions.conf pins {pins[key]}")
                     bad += 1
             if key in must_state.get(rel, ()) and not found:
                 err(f"{rel} no longer states {key} ({pins[key]})")
@@ -118,7 +118,7 @@ def check_tool_pins(err, good) -> None:
         bad += 1
     if not bad:
         good(
-            f"tool pins: {len(pins)} in .github/tool-versions.env, Python "
+            f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
             f"{python_pin}; {loads_env} workflows read them, docs agree"
         )
 
