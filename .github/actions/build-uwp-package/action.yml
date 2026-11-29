@@ -118,6 +118,64 @@ runs:
         }
         Write-Host "Both patched DLLs match NuGet installs."
 
+    # MSVC object cache (ccache, MSVC officially supported since 4.13; setup
+    # per the ccache wiki page "MS-Visual-Studio"). LTCG stays on (#775): a hit
+    # skips the front end of a /GL compile, the link-time codegen still runs.
+    # Every run restores the newest cache for this variant, llama.cpp pin,
+    # patch set and MSVC toolset; only main pushes and manual runs save one,
+    # like the Linux job (#774).
+    - name: Set up the MSVC compiler cache
+      id: ccache
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CCACHE_VERSION: "4.14.3"
+        CCACHE_SHA256: c845c3d65be81954c75659145a522a793a27586bf940c5dcfe18af33fa1a67dd
+      run: |
+        $ErrorActionPreference = "Stop"
+        $name = "ccache-$env:CCACHE_VERSION-windows-x86_64"
+        $dl = Join-Path $env:RUNNER_TEMP "ccache-dl"
+        New-Item -ItemType Directory -Force $dl | Out-Null
+        gh release download "v$env:CCACHE_VERSION" --repo ccache/ccache --pattern "$name.zip" --dir $dl --clobber
+        if ($LASTEXITCODE -ne 0) { Write-Error "ccache download failed"; exit 1 }
+        $actual = (Get-FileHash (Join-Path $dl "$name.zip") -Algorithm SHA256).Hash.ToLower()
+        if ($actual -ne $env:CCACHE_SHA256) {
+          Write-Error "ccache SHA-256 mismatch: expected $env:CCACHE_SHA256, got $actual"; exit 1
+        }
+        Expand-Archive (Join-Path $dl "$name.zip") -DestinationPath $dl -Force
+        $exe = Join-Path $dl "$name/ccache.exe"
+        # MSBuild runs the shim through CLToolPath; ccache sees its own name
+        # is cl.exe and runs the real cl.exe from the PATH MSBuild sets up.
+        $shim = Join-Path $env:RUNNER_TEMP "ccache-shim"
+        New-Item -ItemType Directory -Force $shim | Out-Null
+        Copy-Item $exe (Join-Path $shim "cl.exe")
+        & $exe --version | Select-Object -First 1
+
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+        $msvc = (Get-Content (Join-Path $vs "VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt") -First 1).Trim()
+        $pin = git rev-parse HEAD:llama.cpp
+        $dir = Join-Path $env:RUNNER_TEMP "ccache"
+        "CCACHE_DIR=$dir" >> $env:GITHUB_ENV
+        "CCACHE_MAXSIZE=2G" >> $env:GITHUB_ENV
+        "CCACHE_EXE=$exe" >> $env:GITHUB_ENV
+        "dir=$dir" >> $env:GITHUB_OUTPUT
+        "shim=$shim" >> $env:GITHUB_OUTPUT
+        "prefix=ccache-uwp-${{ inputs.variant }}-store${{ inputs.store_sku }}-$pin-${{ hashFiles('patches/**') }}-msvc$msvc-" >> $env:GITHUB_OUTPUT
+        Write-Host "MSVC toolset $msvc, llama.cpp $pin"
+
+    - name: Restore the compiler cache
+      id: ccache-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.ccache.outputs.dir }}
+        key: ${{ steps.ccache.outputs.prefix }}${{ github.sha }}
+        restore-keys: |
+          ${{ steps.ccache.outputs.prefix }}
+
+    - name: Reset compiler cache statistics
+      shell: pwsh
+      run: '& $env:CCACHE_EXE --zero-stats'
+
     - name: Build UWP package
       shell: pwsh
       run: |
@@ -134,7 +192,20 @@ runs:
         if ('${{ inputs.store_sku }}' -eq 'true') {
           $buildArgs.StoreSku = $true
         }
+        $buildArgs.CompilerCache = '${{ steps.ccache.outputs.shim }}'
         ./scripts/build-uwp.ps1 @buildArgs
+
+    - name: Compiler cache statistics
+      if: always() && steps.ccache.outcome == 'success'
+      shell: pwsh
+      run: '& $env:CCACHE_EXE --show-stats --verbose'
+
+    - name: Save the compiler cache
+      if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.ccache.outputs.dir }}
+        key: ${{ steps.ccache.outputs.prefix }}${{ github.sha }}
 
     - uses: actions/upload-artifact@v7
       with:
