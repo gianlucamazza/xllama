@@ -40,6 +40,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-file-upload.sh"
 wdp_setup_curl_auth
@@ -47,7 +48,6 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Do NOT source validate-console.sh — it is a CLI with a bottom switch that
 # would re-enter/exit. Helpers below are inlined.
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
-BASE_URL="https://${XBOX_IP}:11443"
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |

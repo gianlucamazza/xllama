@@ -2,6 +2,11 @@
 # bench-spec-pregate.sh — decide whether H3 is worth implementing, on host, before
 # a line of speculative code exists.
 #
+# withdrawn-model-replay: reproduces the 2026-07-29 pre-gate
+# (bench/results/phase15-spec-pregate.csv). Its target, qwen25-coder-3b, is
+# withdrawn from the catalogue (include/xllama/withdrawn_models.h); run it only
+# to re-derive that recorded verdict, from a GGUF you provision yourself.
+#
 # Usage:
 #   ./scripts/bench-spec-pregate.sh [--out FILE] [--n-predict N] [--build DIR]
 #
