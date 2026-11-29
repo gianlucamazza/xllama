@@ -74,7 +74,10 @@
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <!-- XllamaNoLtcg=true (pull-request CI only) skips /GL + /LTCG; shipped and
+         benchmarked packages keep whole-program optimisation. -->
+    <WholeProgramOptimization Condition="'$(XllamaNoLtcg)'!='true'">true</WholeProgramOptimization>
+    <WholeProgramOptimization Condition="'$(XllamaNoLtcg)'=='true'">false</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
 
@@ -192,10 +195,10 @@
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <AdditionalOptions>/arch:AVX2 /Oi /Ot %(AdditionalOptions)</AdditionalOptions>
-      <WholeProgramOptimization>true</WholeProgramOptimization>
+      <WholeProgramOptimization Condition="'$(XllamaNoLtcg)'!='true'">true</WholeProgramOptimization>
     </ClCompile>
     <Link>
-      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <LinkTimeCodeGeneration Condition="'$(XllamaNoLtcg)'!='true'">UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
     </Link>
   </ItemDefinitionGroup>
 

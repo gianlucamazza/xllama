@@ -20,6 +20,10 @@ inputs:
   build_revision:
     description: "MSIX version Revision (usually github.run_number)"
     required: true
+  ltcg:
+    description: "Whole-program optimisation (true/false). false only for pull-request checks."
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -133,6 +137,9 @@ runs:
         }
         if ('${{ inputs.store_sku }}' -eq 'true') {
           $buildArgs.StoreSku = $true
+        }
+        if ('${{ inputs.ltcg }}' -eq 'false') {
+          $buildArgs.NoLtcg = $true
         }
         ./scripts/build-uwp.ps1 @buildArgs
 

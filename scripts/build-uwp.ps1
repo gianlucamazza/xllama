@@ -45,7 +45,11 @@ param(
     # Store SKU: XLLAMA_STORE_SKU — no LAN API, no USB models, no headless flags;
     # AppxManifest.store.xml (internetClient only). Dev Mode remains the default.
     # See docs/release-readiness.md. Still test-signed.
-    [switch]$StoreSku       = $false
+    [switch]$StoreSku       = $false,
+    # Skip whole-program optimisation (/GL + /LTCG, about 2.5 min of link
+    # time). Pull-request CI only: the package is then valid for functional
+    # gates, not for performance measurements. Shipped builds never pass it.
+    [switch]$NoLtcg         = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -229,6 +233,10 @@ $MsBuildArgs = @(
 )
 if ($StoreSku) {
     $MsBuildArgs += "/p:XllamaStoreSku=true"
+}
+if ($NoLtcg) {
+    Write-Host "LTCG: off (-NoLtcg) — functional build, not for performance measurements"
+    $MsBuildArgs += "/p:XllamaNoLtcg=true"
 }
 if ($Backend -ne "ort") {
     Write-Host "Backend: $Backend (links the static ggml/llama lib)"

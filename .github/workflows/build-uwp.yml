@@ -52,6 +52,10 @@ jobs:
           store_sku: "false"
           artifact: ${{ matrix.artifact }}
           build_revision: ${{ github.run_number }}
+          # A pull-request package checks that the code builds and runs; it is
+          # never attested, released or benchmarked, so it skips the ~2.5 min
+          # LTCG link. Pushes to main and manual runs keep LTCG.
+          ltcg: ${{ github.event_name == 'pull_request' && 'false' || 'true' }}
 
   # Store SKU: separate job so the gate can use inputs.* (matrix.* is illegal
   # in job-level if). Only on workflow_dispatch with store_sku=true.

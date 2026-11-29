@@ -43,6 +43,9 @@ When a PR changes the decode loop, prefill or a sampler chain
 `src/bridge/ort_sampling.h`), re-measure the headline models on the release
 package before that release ships, and record the run under `bench/results/`.
 A host run or an earlier package's numbers do not cover the change.
+Measure only packages built with whole-program optimisation: main pushes,
+manual `build-uwp` runs and releases. Pull-request CI packages skip LTCG
+(`build-uwp.ps1 -NoLtcg`) and are valid for functional gates, not for numbers.
 
 The CSV validator rejects duplicate headers, short or long rows, non-finite
 metrics (including NaN and infinity), negative metrics, and invalid integer
