@@ -374,6 +374,7 @@ InferenceResult run_inference_ort(const InferenceParams& params) {
 #ifdef XLLAMA_USE_LLAMA
 
     #include "llama.h"
+    #include "llama_transfer.h"
 
     #include "decode_loop.h"
     #include "llama_gpu.h"
@@ -392,6 +393,7 @@ namespace {
 // #420: opt-in eval callback state. Active only during the prompt prefill so
 // the records describe exactly the graph whose last-token logits are dumped.
 struct TensorCaptureState {
+    GgmlTransferCheck transfers;
     std::unique_ptr<TensorCaptureWriter> writer;
     bool active = false;
     std::vector<float> f32;
@@ -403,15 +405,19 @@ struct TensorCaptureState {
     std::string last_input_file;
 };
 
-// Copies the whole of a contiguous f32/f16 tensor into st.f32.
-bool tensor_capture_read_all(TensorCaptureState& st, const ggml_tensor* t, uint64_t values) {
+// Copy a contiguous f32/f16 range only while the capture transaction is healthy.
+bool tensor_capture_read(TensorCaptureState& st, const ggml_tensor* t, uint64_t values,
+                         size_t offset) {
     st.f32.resize(static_cast<size_t>(values));
     if (t->type == GGML_TYPE_F32) {
-        ggml_backend_tensor_get(t, st.f32.data(), 0, static_cast<size_t>(values) * sizeof(float));
-        return true;
+        ggml_backend_tensor_get(t, st.f32.data(), offset,
+                                static_cast<size_t>(values) * sizeof(float));
+        return !st.transfers.failed();
     }
     st.raw.resize(static_cast<size_t>(values) * sizeof(ggml_fp16_t));
-    ggml_backend_tensor_get(t, st.raw.data(), 0, st.raw.size());
+    ggml_backend_tensor_get(t, st.raw.data(), offset, st.raw.size());
+    if (st.transfers.failed())
+        return false;
     ggml_fp16_to_fp32_row(reinterpret_cast<const ggml_fp16_t*>(st.raw.data()), st.f32.data(),
                           static_cast<int64_t>(values));
     return true;
@@ -447,20 +453,23 @@ void tensor_capture_matmul(TensorCaptureState& st, const ggml_tensor* t, int eva
         return;
     }
     if (!reuse) {
-        tensor_capture_read_all(st, in, in_values);
+        if (!tensor_capture_read(st, in, in_values, 0))
+            return;
         if (!w.write_input(st.f32.data(), in_values, st.last_input_file))
             return;
         st.last_input = in;
         st.last_input_eval = eval;
     }
-    tensor_capture_read_all(st, t, out_values);
-    w.write_matmul(weight, wtype, ne, st.f32.data(), out_values, st.last_input_file, ine);
+    if (tensor_capture_read(st, t, out_values, 0))
+        w.write_matmul(weight, wtype, ne, st.f32.data(), out_values, st.last_input_file, ine);
 }
 
 bool tensor_capture_eval(ggml_tensor* t, bool ask, void* user_data) {
     auto* st = static_cast<TensorCaptureState*>(user_data);
     if (!st || !st->active || !st->writer || st->writer->failed())
         return ask ? false : true;
+    if (st->transfers.failed())
+        return false;
     const TensorCaptureSpec& spec = st->writer->spec();
     const bool matched = tensor_capture_matches(spec, t->name);
     const bool matmul = st->writer->matmul_open() && tensor_capture_is_weight_matmul(t);
@@ -471,6 +480,8 @@ bool tensor_capture_eval(ggml_tensor* t, bool ask, void* user_data) {
         return true;
     if (matmul)
         tensor_capture_matmul(*st, t, st->writer->eval());
+    if (st->transfers.failed())
+        return false;
     st->writer->note_node(t->name);
     if (!matched)
         return true;
@@ -494,15 +505,8 @@ bool tensor_capture_eval(ggml_tensor* t, bool ask, void* user_data) {
     }
     const size_t esize = ggml_type_size(t->type);
     const size_t offset = static_cast<size_t>(total - values) * esize;
-    st->f32.resize(static_cast<size_t>(values));
-    if (t->type == GGML_TYPE_F32) {
-        ggml_backend_tensor_get(t, st->f32.data(), offset, static_cast<size_t>(values) * esize);
-    } else {
-        st->raw.resize(static_cast<size_t>(values) * esize);
-        ggml_backend_tensor_get(t, st->raw.data(), offset, st->raw.size());
-        ggml_fp16_to_fp32_row(reinterpret_cast<const ggml_fp16_t*>(st->raw.data()), st->f32.data(),
-                              static_cast<int64_t>(values));
-    }
+    if (!tensor_capture_read(*st, t, values, offset))
+        return false;
     st->writer->write(t->name, op, type, ne, st->f32.data(), values);
     return true;
 }
@@ -532,7 +536,7 @@ bool prefill_capture_ubatches(llama_context* ctx, const llama_token* tokens, int
             batch.logits[i] = (off + i == n_tokens - 1) ? 1 : 0;
         }
         writer.begin_eval();
-        decode_rc = llama_decode(ctx, batch);
+        decode_rc = gguf_decode_checked(ctx, batch);
         ok = decode_rc == 0;
         if (ok && wd)
             wd->note_prefill_chunk(off + chunk);
@@ -563,7 +567,7 @@ bool prefill_dump_positions(llama_context* ctx, const llama_token* tokens, int n
             batch.seq_id[i][0] = 0;
             batch.logits[i] = logit_dump_keeps(off + i, n_tokens, stride) ? 1 : 0;
         }
-        decode_rc = llama_decode(ctx, batch);
+        decode_rc = gguf_decode_checked(ctx, batch);
         ok = decode_rc == 0;
         for (int i = 0; ok && i < chunk; ++i)
             if (batch.logits[i])
@@ -605,7 +609,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     // Upstream t_load_ms is revised after the first evaluation and can include
     // prefill. Time the same boundary as the ORT path: model creation itself.
     const auto load_start = std::chrono::steady_clock::now();
-    llama_model* raw_model = llama_model_load_from_file(abs_model_path.c_str(), mparams);
+    llama_model* raw_model = gguf_load_checked(abs_model_path.c_str(), mparams);
     res.t_load_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - load_start)
             .count();
@@ -631,7 +635,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
 
     LlamaAdapterLoraPtr adapter;
     if (!params.lora_path.empty()) {
-        llama_adapter_lora* raw_ad = llama_adapter_lora_init(model.get(), params.lora_path.c_str());
+        llama_adapter_lora* raw_ad = gguf_adapter_checked(model.get(), params.lora_path.c_str());
         if (!raw_ad) {
             res.error_msg = "failed to load LoRA adapter: " + params.lora_path;
             log_output("[xllama] " + res.error_msg + "\n");
