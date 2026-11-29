@@ -5,6 +5,7 @@
 
 import argparse
 import csv
+import json
 import math
 import re
 import sys
@@ -114,10 +115,92 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False):
     return len(seen)
 
 
+def uint_field(report, key, bits):
+    value = report.get(key)
+    if key not in report or (value is not None and
+                             (type(value) is not int or not 0 <= value < (1 << bits))):
+        raise ValueError(f"invalid capability {key}")
+    return value
+
+
+def verify_queue(name, queue, query_frequency):
+    if not isinstance(queue, dict) or type(queue.get("created")) is not bool:
+        raise ValueError(f"missing {name} queue creation result")
+    create_hr = uint_field(queue, "create_hresult", 32)
+    if create_hr is None or queue["created"] != (create_hr < (1 << 31)):
+        raise ValueError(f"inconsistent {name} queue creation result")
+    timestamp_hr = uint_field(queue, "timestamp_frequency_hresult", 32)
+    frequency = uint_field(queue, "timestamp_frequency_hz", 64)
+    if (timestamp_hr is not None) != (queue["created"] and query_frequency):
+        raise ValueError(f"inconsistent {name} queue timestamp query")
+    if (frequency is not None) != (timestamp_hr is not None and timestamp_hr < (1 << 31)):
+        raise ValueError(f"inconsistent {name} queue timestamp frequency")
+
+
+def verify_capabilities(caps):
+    """Validate the v1 fields accompanying a successful console GPU selftest."""
+    if (not isinstance(caps, dict) or type(caps.get("schema_version")) is not int
+            or caps["schema_version"] != 1):
+        raise ValueError("unknown D3D12 capability schema")
+    if caps.get("device_created") is not True or caps.get("backend_ready") is not True:
+        raise ValueError("selftest requires a created device and a ready backend")
+    luid = caps.get("adapter_luid")
+    if not isinstance(luid, str) or not re.fullmatch(r"[0-9a-f]{8}:[0-9a-f]{8}", luid):
+        raise ValueError("invalid adapter_luid")
+    if caps.get("uma") is not True or caps.get("cache_coherent_uma") is not True:
+        raise ValueError("ready backend requires cache-coherent UMA")
+    for key in ("software_adapter", "wave_ops", "native_16bit_shader_ops",
+                "copy_queue_timestamp_queries_supported"):
+        if key not in caps or (caps[key] is not None and type(caps[key]) is not bool):
+            raise ValueError(f"invalid capability {key}")
+    if caps["software_adapter"] is True:
+        raise ValueError("software adapter cannot establish a console GPU result")
+    for key, allowed in (("feature_level_through_12_1", ("11.0", "11.1", "12.0", "12.1")),
+                         ("shader_model_through_6_4", ("5.1", "6.0", "6.1", "6.2", "6.3", "6.4"))):
+        if key not in caps or (caps[key] is not None and caps[key] not in allowed):
+            raise ValueError(f"invalid capability {key}")
+    for key, bits in (("wave_lane_count_min", 32), ("wave_lane_count_max", 32),
+                      ("local_budget_bytes", 64), ("local_usage_bytes", 64)):
+        uint_field(caps, key, bits)
+    for key, allowed in (("resource_binding_tier", (1, 2, 3)), ("resource_heap_tier", (1, 2))):
+        tier = uint_field(caps, key, 32)
+        if tier is not None and tier not in allowed:
+            raise ValueError(f"invalid {key}")
+    for group in (("wave_ops", "wave_lane_count_min", "wave_lane_count_max"),
+                  ("local_budget_bytes", "local_usage_bytes"), ("resource_binding_tier", "resource_heap_tier")):
+        if len({caps[key] is None for key in group}) != 1:
+            raise ValueError(f"incomplete capability query {group[0]}")
+    if caps["wave_ops"] and not 0 < caps["wave_lane_count_min"] <= caps["wave_lane_count_max"]:
+        raise ValueError("invalid wave lane counts")
+    root_hr = uint_field(caps, "root_signature_query_hresult", 32)
+    if root_hr is None or "root_signature_through_1_1" not in caps:
+        raise ValueError("missing root signature query")
+    root = caps["root_signature_through_1_1"]
+    if root_hr < (1 << 31):
+        valid_root = root in ("1.0", "1.1")
+    else:
+        valid_root = root == "1.0" if root_hr == 0x80070057 else root is None
+    if not valid_root:
+        raise ValueError("inconsistent root signature result")
+    for name in ("direct", "compute", "copy"):
+        verify_queue(name, caps.get(name + "_queue"),
+                     name != "copy" or caps["copy_queue_timestamp_queries_supported"] is True)
+    if not caps["direct_queue"]["created"] or caps.get("backend_timestamp_resources_ready") is not True:
+        raise ValueError("timed selftest requires the direct queue and backend timestamp resources")
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate D3D12 capability field")
+    return fields
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("--run-log", type=Path, help="console log slice for this run")
+    parser.add_argument("--capabilities", type=Path, help="device capability JSON from this run")
     parser.add_argument("--require-bias-add", action="store_true")
     parser.add_argument("--require-activation-cache", action="store_true",
                         help="require the bias profile and its projection/write/projection graph")
@@ -132,6 +215,8 @@ def main():
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         if args.require_activation_cache and CACHE_LOG not in log.splitlines():
             raise ValueError("activation cache graph run missing")
+        if args.capabilities:
+            verify_capabilities(json.loads(args.capabilities.read_text(), object_pairs_hook=unique_fields))
         with args.csv.open(newline="") as stream:
             count = verify(stream, log, args.require_bias_add, args.require_rope, args.allow_unavailable_mmv)
     except (ValueError, OSError, csv.Error) as exc:

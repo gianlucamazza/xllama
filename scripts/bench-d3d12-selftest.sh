@@ -14,11 +14,13 @@
 # --require-rope requires exactly the ten rope_* rows, in the order the selftest
 # emits them (d3d12-rope.txt = 1), the first of them run with a cold scratch buffer (log line "rope cold_scratch=1"); they are
 # correctness rows, so the decode bandwidth floor does not apply to them.
+# --capabilities also collects the same run's device feature queries in a
+# sibling .capabilities.json file. Older packages support the CSV alone.
 #
 # Prerequisites: CI MSVC package (unified or llamacpp) installed on Series S.
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-d3d12-selftest.sh [--out PATH] [--force] [--require-bias-add] [--require-activation-cache] [--require-rope] [--allow-unavailable-mmv]
+#   ./scripts/bench-d3d12-selftest.sh [--out PATH] [--force] [--capabilities] [--require-bias-add] [--require-activation-cache] [--require-rope] [--allow-unavailable-mmv]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -29,6 +31,7 @@ source "${XBOX_ENV:-$HOME/.config/xllama/xbox-env}"
 OUT="${REPO_ROOT}/bench/results/d2a-d3d12-selftest.csv"
 TIMEOUT_S=600
 FORCE=0
+CAPABILITIES=0
 verify_args=()
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -38,6 +41,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--force)
 		FORCE=1
+		shift
+		;;
+	--capabilities)
+		CAPABILITIES=1
 		shift
 		;;
 	--require-bias-add | --require-activation-cache | --require-rope | --allow-unavailable-mmv)
@@ -54,10 +61,19 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
-if [[ -e "$OUT" && "$FORCE" != 1 ]]; then
-	echo "refusing to overwrite recorded $OUT. Pass --force to override." >&2
-	exit 2
+outputs=("$OUT")
+receipts=(d3d12be-result.csv d3d12be-result.csv.done)
+if ((CAPABILITIES)); then
+	caps_out="${OUT%.csv}.capabilities.json"
+	outputs+=("$caps_out")
+	receipts+=(d3d12be-capabilities.json)
 fi
+for out in "${outputs[@]}"; do
+	if [[ -e "$out" && "$FORCE" != 1 ]]; then
+		echo "refusing to overwrite recorded $out. Pass --force to override." >&2
+		exit 2
+	fi
+done
 
 : "${XBOX_IP:?source ~/.config/xllama/xbox-env}"
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
@@ -69,9 +85,9 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 # The producer can write its completion marker even if opening the CSV failed.
-# Require a successful listing with neither old file before starting the run.
+# Require a successful listing with none of the requested receipts before launch.
 "${SCRIPT_DIR}/deploy.sh" stop-app "$PFN"
-for name in d3d12be-result.csv d3d12be-result.csv.done; do
+for name in "${receipts[@]}"; do
 	"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "$name" >/dev/null 2>&1 || true
 done
 "${SCRIPT_DIR}/deploy.sh" list-localstate "$PFN" | python3 -c '
@@ -80,10 +96,10 @@ items = json.load(sys.stdin)["Items"]
 if not isinstance(items, list):
     sys.exit("invalid LocalState listing")
 names = {i["Name"].lower() for i in items}
-if {"d3d12be-result.csv", "d3d12be-result.csv.done"} & names:
+if set(sys.argv[1:]) & names:
     sys.exit("stale selftest receipt or completion marker")
 print(int("xllama.log" in names))
-' >"$TMP/log-present"
+' "${receipts[@]}" >"$TMP/log-present"
 
 : >"$TMP/d3d12be.flag"
 "${SCRIPT_DIR}/deploy.sh" upload-file "$TMP/d3d12be.flag" "$PFN" "" "d3d12be.flag"
@@ -111,14 +127,24 @@ done
 	exit 1
 }
 "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "d3d12be-result.csv" "$TMP/r.csv"
+if ((CAPABILITIES)); then
+	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" d3d12be-capabilities.json "$TMP/caps.json"
+fi
 mkdir -p "$(dirname "$OUT")"
 tr -d '\r' <"$TMP/r.csv" >"$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
+if ((CAPABILITIES)); then
+	cp "$TMP/caps.json" "$caps_out"
+	echo "Wrote $caps_out"
+fi
 
 if ((${#verify_args[@]})); then
 	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
 	python3 "${SCRIPT_DIR}/console_run_log.py" "$TMP/before.log" "$TMP/full.log" "$TMP/after.log" d3d12
 	verify_args+=(--run-log "$TMP/after.log")
+fi
+if ((CAPABILITIES)); then
+	verify_args+=(--capabilities "$caps_out")
 fi
 python3 "${SCRIPT_DIR}/verify-d3d12-selftest.py" "$OUT" "${verify_args[@]}"
