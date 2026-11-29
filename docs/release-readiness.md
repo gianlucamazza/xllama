@@ -17,6 +17,11 @@ power evidence are documented in `bench/README.md`. The catalogue verifier uses 
 public key; CI signs reduced-SKU bundles with the private key held in
 `XLLAMA_CATALOGUE_PRIVATE_KEY`.
 
+Before tagging a release: if perf-relevant PRs (decode loop, prefill or a
+sampler chain) merged since the last remeasure, run
+`scripts/bench-headline-remeasure.sh` on the release package. See
+[bench/README.md § Release headline remeasure](../bench/README.md#release-headline-remeasure).
+
 Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
 
 The package is still test-signed (`CN=xllama-dev`). Privacy URL:

@@ -146,7 +146,8 @@ jobs:
             scripts/sync-release-metadata.py scripts/zenodo-deposit.py \
             scripts/bench_run_status.py scripts/redact_recorded_path.py \
             scripts/console_taesd_result.py scripts/parse_d3d12_layer_log.py \
-            scripts/eval-host-standard.py scripts/eval-standard-generative.py scripts/eval_datasets.py
+            scripts/eval-host-standard.py scripts/eval-standard-generative.py scripts/eval_datasets.py \
+            scripts/headline_remeasure.py
           bash -n scripts/run-xab.sh
 
       - name: Test distributed inference feasibility model
@@ -164,8 +165,8 @@ jobs:
       - name: Verify ORT vendor source preparation
         run: python3 -m unittest tests/test_prepare_ort_source.py
 
-      - name: Verify KV benchmark driver arguments
-        run: python3 -m unittest tests/test_bench_kv_driver.py
+      - name: Verify KV and headline benchmark driver arguments
+        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py
 
       - name: Verify Python dependency monitoring coverage
         run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py
