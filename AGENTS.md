@@ -67,6 +67,23 @@ Console deploy reads `XBOX_IP`, `XBOX_USER`, and `XBOX_PASS` from
 
 Day-to-day work is the Linux test preset. It is Debug, tests on, probes on.
 
+The xllama library and CLI build with `-Wall -Wextra`. The `linux-test` preset,
+which required Linux CI uses, also sets `XLLAMA_WARNINGS_AS_ERRORS=ON`.
+Upstream llama.cpp and ggml headers are system includes and do not count.
+
+The ORT GenAI backend also builds on Linux (CPU), as the unified package does:
+
+```bash
+python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+cmake --preset linux-ort
+cmake --build build/linux-ort -j"$(nproc)"
+XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" ctest --preset linux-ort
+```
+
+A new `src/bridge/*.cpp` goes into both `CMakeLists.txt` and
+`uwp/xllama.vcxproj`. The `check-bridge-sources` CTest fails when one misses it;
+Linux-only exclusions are listed in `scripts/check-bridge-sources.py`.
+
 ```bash
 cmake --preset linux-test
 cmake --build build/linux-test -j"$(nproc)"
@@ -139,10 +156,10 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_release_metadata.py tests/test_release_bundle.py \
   tests/test_make_shape_gguf.py tests/test_bench_run_status.py \
   tests/test_wdp_curl_auth.py tests/test_package_identity.py \
-  tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
+  tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
   tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
-  tests/test_catalog_licenses.py tests/test_package_notices.py \
+  tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_msix_sbom.py \
   tests/test_diffusion_export.py \
   tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
   tests/test_dependency_monitoring.py tests/test_host_training_env.py \
@@ -186,8 +203,8 @@ part of the Linux CI job. Procedure:
 
 ```bash
 source ~/.config/xllama/xbox-env
-# gates: routing|settings|gguf|longchat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
-# (all excludes store, a separate SKU; cleanup removes the gates' temporary chats)
+# gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
+# (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
 # modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|all
 ./scripts/validate-console-training.sh <mode>
@@ -311,6 +328,13 @@ and runs ctest. It always runs in full. For a pull request that changes only
 documentation or recorded evidence (the allow-list in
 `scripts/ci-change-scope.py`), the UWP package build and the CodeQL analysis
 are skipped; pushes to `main` always run them.
+
+The same workflow has a second job, `build (linux-ort)`: the `linux-ort`
+preset with the fetched ORT GenAI SDK, and ctest with `XLLAMA_TEST_ORT_MODEL`
+set. It fails if a `session_ort` case runs without assertions, so the ORT cases
+cannot pass by skipping. It skips documentation-only pull requests (same
+allow-list) and is an additional check, not a required one: see
+[ADR 0002](docs/adr/0002-main-branch-governance.md) for why.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 

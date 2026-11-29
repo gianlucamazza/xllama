@@ -119,7 +119,8 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `diffusion/request.h`              | Image request contract (steps, seed) shared by the dialog, the LAN API, autopilot and the pipeline                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `diffusion/residency.h`            | Whether SD-Turbo can run next to the resident chat model (#548)                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-Bridge sources of note under `src/bridge/`: `session.cpp`, `inference.cpp`,
+Bridge sources of note under `src/bridge/`: `session.cpp` (public factory),
+`session_llama.cpp` and `session_ort.cpp` (one per backend), `inference.cpp`,
 `training.cpp`, `device_train.cpp`, `personalize.cpp`, `preference_capture.cpp`,
 `sampler_chain.h` / `ort_sampling.h` (one sampler chain per backend),
 `decode_loop.h` (one prefill and one generation loop, shared by
@@ -162,14 +163,14 @@ rules and kernel emulation also build on Linux).
 
 Two text backends, selected by build variant **and** per model at runtime:
 
-- **ORT GenAI / DirectML** (`XLLAMA_USE_ORT`) — `OrtSession` in `src/bridge/session.cpp`.
+- **ORT GenAI / DirectML** (`XLLAMA_USE_ORT`) — `OrtSession` in `src/bridge/session_ort.cpp`.
   Runs ONNX GenAI models (`kind: "ort-genai"`); CPU int4 decode + DirectML fp16
   prefill, with per-conversation EP routing. GPU text routing is allowed only
   for parity-validated DML assets (`dml_text_model_ok`, #91 postmortem: broken
   DML RMSNorm kernel, fixed by the `-v2` decomposed graph); any other
   `gpu_model` forces CPU in every mode. Diffusion stays on GPU.
 - **llama.cpp / GGUF** (`XLLAMA_USE_LLAMA`) — `LlamaSession` in
-  `src/bridge/session.cpp`. Runs `.gguf` models (`kind: "gguf"`) on the CPU by
+  `src/bridge/session_llama.cpp`. Runs `.gguf` models (`kind: "gguf"`) on the CPU by
   default, with KV-cache reuse. The UWP build compiles ggml with
   `GGML_USE_CPU_REPACK` (PR #155 — it was silently dead code before; enabling
   the repacked-weight GEMM raised GGUF prefill ~62% on Q4_K).
@@ -249,8 +250,10 @@ Streaming may briefly show raw CoT until the turn finishes and the paragraph is
 replaced — no second Settings path, no n_predict special-case in policy.
 
 `render_prompt` / `render_delta` build the full prompt or the KV-reuse delta;
-`apply_stop_sequences` is the one shared suffix-match helper used by both the ORT
-and llama.cpp decode loops.
+`apply_stop_sequences` is the one shared stop matcher used by both the ORT and
+llama.cpp decode loops, and `StopSequenceFilter` mirrors it for streamed LAN
+replies. A stop matches anywhere in the generated text, including inside a token
+piece, and the reply ends where the stop begins.
 
 ## KV-cache reuse (both backends)
 
@@ -314,6 +317,15 @@ prefill captures them in two kinds (#601):
 - **Pool cap**: 3 files / 192 MB total, LRU eviction.
 - A snapshot is ~12 KiB per resident token (~24 MB at the default `n_ctx`
   2048), so the 3-file cap binds before the byte cap at that size.
+- **The cap is per snapshot too.** Size follows resident tokens, not `n_ctx`, and
+  `save_state` refuses a state over 192 MB before copying it (logged as
+  `KV snapshot not saved`; the next return prefills). Dense GGUF chat models
+  reach that before their catalogue window: `llama32-3b` (112 KiB per token,
+  measured) after about 1750 tokens, and, from their published configs,
+  `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `phi4-mini`
+  (about 128 KiB, n_ctx 4096) after about 1530. LFM2 hybrids and the Qwen2.5
+  coders fit their whole window. The pool stays at or below the reader's
+  `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations. Whether those models keep the limit is open in [#822](https://github.com/gianlucamazza/xllama/issues/822).
 
 A conversation that is stripped to empty (thinking model truncated to no answer)
 takes no KV snapshot (#170b).
@@ -719,6 +731,10 @@ A family of micro-bench probes that pin the platform's physical ceilings:
 | **GPU step**      | `gpustep.h`    | GGUF GPU decode D1: round trip, simulated token per model, heap BW                                                    | `gpustep.flag` / `--gpustep` |
 | **d3d12 backend** | `ggml_d3d12.h` | Selftest: MUL_MAT vs CPU q8 vec_dot (rel ≤ 1e-5), GET_ROWS and ADD exact, ROPE NMSE ≤ 1e-7, decode GB/s (median of 5) | `d3d12be.flag`               |
 
+The Linux CLI builds these benchmark commands by default. Configuring with
+`-DXLLAMA_BUILD_PROBES=OFF` omits them from `--help` and reports the disabled
+build option when a probe is requested.
+
 All probes share the same design: pure helpers (pattern fill, checksum, CSV
 serialization) are host-testable on Linux; the D3D12/Windows path returns
 `d3d12_ran=false` on non-Windows. Results are CSV-serialised with self-contained
@@ -833,6 +849,12 @@ further modes with declaration schema v2:
   GPU arm's mean KL divergence from the console CPU arm, and its top-token
   agreement, with a host CPU build's, by a bootstrap over prompts.
 
+A schema v3 declaration (ADR 0010 amendment of 2026-11-29) adds
+`distribution.kld_floor`, an absolute KL bound derived from float32
+precision. `distribution` judges against it when the two CPU references agree
+bit for bit (spread 0), and against the declared multiple of the spread
+otherwise. v2 declarations are judged as before.
+
 `kernel` and `spread` remain so the first control's verdict can be reproduced.
 
 `scripts/check-matmul-reference.py <model.gguf> <capture>...` is a diagnostic
@@ -915,6 +937,13 @@ changed the package identity itself** (`VenereLabs.xllama` →
 update: it installs as a new app and LocalState does not carry over (see
 `install-release.md`). First-launch chat default
 on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
+
+On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
+llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
+`uwp/packages.config` pins, fetched and hash-checked by
+`scripts/fetch-ort-genai.py`. CI job `build (linux-ort)` runs the host suite
+there, including `test_session_ort.cpp` on the catalogue's
+`smollm2-360m-cpu-int4`. DirectML and the patched vendor DLLs stay UWP-only.
 
 ## Training pillar (exploration)
 
@@ -1039,8 +1068,11 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_discovery.cpp`           | `api_discovery.h` (`/health`, `/v1/models` and `/api/catalog` shapes)                                                                                 |
 | `cpu_smoke.cpp`                    | `session.h`, `decode_loop.h` (native CPU GGUF numerics; run by `scripts/run-cpu-smoke.py`, not ctest)                                                 |
 | `test_api_sampling.cpp`            | `api_sampling.h` (field ranges, `repeat_penalty` spelling, model values, negative seed)                                                               |
+| `test_catalogue.cpp`               | `catalogue.h` parse of the shipped manifest, malformed entries, signed envelope                                                                       |
 | `test_llama_patches.cpp`           | `llama_patches.h` (the list equals `patches/0*.patch`, in order)                                                                                      |
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |
+| `test_api_chat_wire.cpp`           | `api_chat_wire.h` (OpenAI completion and chunk bodies, native Ollama objects, usage, error object)                                                    |
+| `test_api_request_fields.cpp`      | `api_request_fields.h` (LAN generation fields: model, reply limit, `num_ctx`, sampling, `stop`, type errors)                                          |
 | `test_reasoning_control.cpp`       | `reasoning_control.h` (#648 policy table, `reasoning_effort` / `enable_thinking` parsing, plain-chat and tool renders of the effective decision)      |
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                            |
 | `test_thinking_split.cpp`          | `thinking_split.h` (batch and stream reasoning split, spans, reasoning token count, `split_output`)                                                   |
@@ -1086,7 +1118,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_provision.cpp`         | `model_provision.h`                                                                                                                                   |
 | `test_model_file_plan.cpp`         | `model_file_plan.h`                                                                                                                                   |
 | `test_moe_expert_cache.cpp`        | Expert slice admission, eviction, lease lifetime, Reader failures, cancellation and counters                                                          |
-| `test_moe_resident_operator.cpp`   | Resident CPU `MUL_MAT_ID` against scalar dot products for F32, Q4_K and Q6_K with per-token and per-slot activations                                  |
+| `test_moe_resident_operator.cpp`   | Resident CPU `MUL_MAT_ID` against scalar dots, plus GGUF-backed selected slices against resident outputs for F32, Q4_K and Q6_K                       |
 | `test_moe_streaming.cpp`           | `moe_streaming.h`                                                                                                                                     |
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
@@ -1104,6 +1136,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_sdk_consumer.cpp`            | Linux CMake consumer compile, link and upstream header visibility                                                                                     |
 | `test_session.cpp`                 | `session.h`, `session_hub.h`                                                                                                                          |
 | `test_session_spec.cpp`            | `session_spec.h`, hub reuse rule                                                                                                                      |
+| `test_session_ort.cpp`             | `OrtSession` on a real ORT GenAI CPU model (`linux-ort` build, `XLLAMA_TEST_ORT_MODEL`)                                                               |
 | `test_speculative.cpp`             | `speculative.h`                                                                                                                                       |
 | `test_sse.cpp`                     | `sse.h` framing and UTF-8 boundaries                                                                                                                  |
 | `test_stability_attribution.cpp`   | `stability_attribution.h`                                                                                                                             |
@@ -1111,7 +1144,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_tool_budget.cpp`             | `tool_budget.h`                                                                                                                                       |
 | `test_tool_proposal.cpp`           | `api_policy.h`, `tool_request.h`, `tool_transcript.h`, `prompt_budget.h`, `tool_template.h`, `chat_prompt.h`                                          |
 | `test_training.cpp`                | `training.h` / `training_params.h`                                                                                                                    |
-| `test_utf8.cpp`                    | `utf8_utils.h`                                                                                                                                        |
+| `test_utf8.cpp`                    | `utf8_utils.h` (all platforms; invalid input → U+FFFD)                                                                                                |
 
 ## UWP headless flag registry
 
