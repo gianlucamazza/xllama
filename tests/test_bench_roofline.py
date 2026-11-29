@@ -141,9 +141,35 @@ class PureFunctions(unittest.TestCase):
 class Schema(unittest.TestCase):
     def test_repo_peaks_file_validates(self):
         peaks = rl.load_peaks(ROOT / "bench/hardware-peaks.json", ROOT)
-        for entry_ in peaks["skus"]["series-x"]["paths"].values():
-            self.assertIsNone(entry_["value"])
-            self.assertEqual(entry_["kind"], "NOT_MEASURED")
+        x = peaks["skus"]["series-x"]["paths"]
+        for path in ("cpu_read_measured", "gpu_read_measured"):
+            self.assertIsNone(x[path]["value"])
+            self.assertEqual(x[path]["kind"], "NOT_MEASURED")
+        self.assertEqual((x["dram_nominal"]["value"], x["dram_nominal"]["kind"]), (560, "nominal"))
+        self.assertEqual((x["int8_compute"]["value"], x["int8_compute"]["kind"]), (48.0, "derived"))
+        self.assertEqual((x["fp16_compute"]["value"], x["fp16_compute"]["kind"]), (24.0, "derived"))
+
+    def test_heading_anchors(self):
+        text = "# Top\n## 1. The machine, as seen\n## CPU bandwidth — the denominator\n"
+        text += "```\n# not a heading\n```\n### §14d — Peaks (roofline)\n"
+        self.assertEqual(
+            rl.heading_anchors(text),
+            {"top", "1-the-machine-as-seen", "cpu-bandwidth--the-denominator",
+             "14d--peaks-roofline"},
+        )
+
+    def test_source_anchor_must_resolve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs").mkdir()
+            (root / "docs/x.md").write_text("## Real heading\n", encoding="utf-8")
+            data = copy.deepcopy(PEAKS)
+            dram = data["skus"]["series-s"]["paths"]["dram_nominal"]
+            dram["source"] = "docs/x.md#real-heading"
+            rl.validate_peaks(data, root)
+            dram["source"] = "docs/x.md#missing"
+            with self.assertRaises(ValueError):
+                rl.validate_peaks(data, root)
 
     def assert_invalid(self, mutate):
         data = copy.deepcopy(PEAKS)

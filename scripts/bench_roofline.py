@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -54,6 +55,20 @@ def _positive_number(value) -> bool:
         and math.isfinite(value)
         and value > 0
     )
+
+
+def heading_anchors(markdown: str) -> set[str]:
+    """GitHub-style heading anchors: lowercase, punctuation dropped, spaces to hyphens."""
+    anchors = set()
+    fenced = False
+    for line in markdown.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        match = None if fenced else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if match:
+            text = re.sub(r"[^\w\- ]", "", match.group(1).lower().replace("`", ""))
+            anchors.add(text.replace(" ", "-"))
+    return anchors
 
 
 def validate_peaks(data, root: Path | None = None) -> None:
@@ -112,8 +127,12 @@ def _validate_entry(name: str, entry, unit: str, kind: str, root: Path | None) -
     source = entry.get("source")
     if not isinstance(source, str) or not source.strip():
         raise ValueError(f"hardware peaks: {name} has a value and no source")
-    if root is not None and not (root / source.split("#", 1)[0]).is_file():
-        raise ValueError(f"hardware peaks: {name}.source {source} does not exist")
+    if root is not None:
+        path, _, anchor = source.partition("#")
+        if not (root / path).is_file():
+            raise ValueError(f"hardware peaks: {name}.source {source} does not exist")
+        if anchor and anchor not in heading_anchors((root / path).read_text(encoding="utf-8")):
+            raise ValueError(f"hardware peaks: {name}.source anchor #{anchor} is not a heading")
 
 
 def load_peaks(path: Path, root: Path | None = None) -> dict:
