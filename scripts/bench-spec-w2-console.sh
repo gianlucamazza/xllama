@@ -9,7 +9,9 @@
 #   ./scripts/bench-spec-w2-console.sh [model] [--runs N] [--n-predict N] [--out FILE]
 #
 # Default model: qwen25-coder-1.5b (the coding option). The historical ≥1.4×
-# gate used qwen25-coder-3b, which is no longer in the catalogue.
+# gate was set on a model since withdrawn from the catalogue
+# (include/xllama/withdrawn_models.h), so a code-regime ratio here is not that
+# gate's verdict.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -73,7 +75,7 @@ if [[ -z "$MODEL" ]]; then
 	source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 	wdp_setup_curl_auth
 	listing=$(curl "${CURL_AUTH[@]}" \
-		"https://${XBOX_IP}:11443/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Cmodels" \
+		"$(wdp_base_url)/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Cmodels" \
 		2>/dev/null || true)
 	for cand in qwen25-coder-1.5b qwen25-coder-0.5b; do
 		if [[ "$listing" == *"\"Name\": \"${cand}\""* || "$listing" == *"\"Name\":\"${cand}\""* ]]; then
@@ -169,7 +171,7 @@ for regime in ("code","chat"):
     else:
         gate="PASS" if ratio>=0.98 else "FAIL"
     print(f"{regime}: baseline={off:.2f} plookup={on:.2f} ratio={ratio:.2f}x  [{gate}]")
-    if regime=="code" and "$MODEL"!="qwen25-coder-3b":
-        print(f"  note: gate model is qwen25-coder-3b; this run used $MODEL")
+    if regime=="code":
+        print(f"  note: the 1.4x gate was set on a withdrawn model; this run used $MODEL")
 PY
 echo "raw rows: $RAW_OUT"
