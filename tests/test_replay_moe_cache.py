@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import hashlib
+import importlib.util
 import json
 import shutil
 import struct
@@ -22,6 +23,24 @@ def replay(directory, *options):
         [sys.executable, ROOT / "scripts/replay-moe-cache.py", directory, "--json", *options],
         capture_output=True, text=True,
     )
+
+
+def load_replay_module():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_file_location("replay_moe_cache", ROOT / "scripts/replay-moe-cache.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PercentileTests(unittest.TestCase):
+    def test_nearest_rank_and_empty_refusal(self):
+        module = load_replay_module()
+        self.assertEqual(module.percentile([4, 1, 3, 2], 0.5), 2)
+        self.assertEqual(module.percentile([4, 1, 3, 2], 0.99), 4)
+        # A ValueError reaches the CLI's "replay refused" exit instead of an IndexError.
+        with self.assertRaisesRegex(ValueError, "no frame with a recorded miss"):
+            module.percentile([], 0.5)
 
 
 class RecordedReplayTests(unittest.TestCase):

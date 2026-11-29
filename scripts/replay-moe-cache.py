@@ -26,6 +26,8 @@ DEFAULT_BYTE_BUDGETS = (16 * MIB, 128 * MIB, 512 * MIB, 1280 * MIB, 4096 * MIB)
 
 def percentile(values, fraction):
     # Nearest rank on the sorted values.
+    if not values:
+        raise ValueError("no frame with a recorded miss to take Reader percentiles from")
     ordered = sorted(values)
     return ordered[max(0, math.ceil(len(ordered) * fraction) - 1)]
 

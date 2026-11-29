@@ -34,7 +34,7 @@ Request hit rate / byte hit rate. "Bound" is the request-hit upper bound: exact 
 
 ## Reading
 
-- Every token makes 456 requests, four experts for each of 114 roles, in the same role order. Below about one token of slots, recency-based policies evict every slice before its next use, so `lru`, `lfu-decay` and `arc` score zero up to 128 slots and 512 MiB. `role-lru` keeps 0.5 % to 4.9 %. `w-tinylfu`'s admission filter keeps a frequent subset, at roughly half of the bound.
+- Every token makes 456 requests, four experts for each of 114 roles, in the same role order. Below about one token of slots, recency-based policies evict every slice before its next use, so `lru`, `lfu-decay` and `arc` score zero up to 128 slots and 512 MiB. `role-lru` keeps 0.5 % to 4.9 %. `w-tinylfu`'s admission filter keeps a frequent subset: 43 % of the request bound at 128 slots and 49 % at 512 MiB, but only 27 % at 128 MiB and 12 % at 32 slots.
 - At the recorded B512 size, `lru` is the best deployable policy here. Above it the order changes with the budget: `role-lru` leads at 1,024 slots, `arc` at 4,096, `lfu-decay` at 1,280 MiB. No policy leads at every budget, and every gap to `lru` is smaller than the gap to the oracle.
 - The future-aware bound leaves 22 points of request hit rate at 512 slots. That is headroom for a predictor (M3.5) on this route only, not evidence that one exists.
 - The 1,280 MiB rows hold more slices than 512 fixed slots, because a byte budget charges each slice its length. The runtime sizes every slot for the largest slice: 1,280 MiB is 520 runtime slots.
