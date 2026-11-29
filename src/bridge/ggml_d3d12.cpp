@@ -2594,8 +2594,8 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     state.direct_queue_create_hr = g.direct_queue_create_hr;
     state.timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
     const D3d12DeviceCapabilities caps = d3d12c::collect_device_capabilities(g.device.Get(), state);
-    // The probe creates temporary COMPUTE/COPY queues on this device. Report a
-    // removal it left behind before the first weight upload runs.
+    // The probe creates temporary COMPUTE/COPY queues on this device (after the
+    // selftest cases, #841). Report a removal it left behind.
     log_device_removed_once(gpu());
     return caps;
 }
