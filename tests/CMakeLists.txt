@@ -43,13 +43,7 @@ add_executable(xllama-tests
     test_tool_proposal.cpp
     test_tool_budget.cpp
     test_manifest_merge.cpp
-    test_membw.cpp
-    test_diskbw.cpp
-    test_gpubw.cpp
-    test_gpugemv.cpp
-    test_gpustep.cpp
     test_ggml_d3d12.cpp
-    test_ramceil.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -88,6 +82,21 @@ add_executable(xllama-tests
     test_capture_probe.cpp
     test_catalogue.cpp
 )
+
+if(XLLAMA_BUILD_PROBES)
+    target_sources(xllama-tests PRIVATE
+        test_membw.cpp
+        test_diskbw.cpp
+        test_gpubw.cpp
+        test_gpugemv.cpp
+        test_gpustep.cpp
+        test_ramceil.cpp
+    )
+endif()
+
+add_test(NAME test-cli-probes COMMAND "${CMAKE_COMMAND}"
+    "-DCLI=$<TARGET_FILE:xllama-cli>" "-DPROBES_ENABLED=${XLLAMA_BUILD_PROBES}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/test_cli_probes.cmake")
 
 target_link_libraries(xllama-tests PRIVATE xllama doctest::doctest)
 
