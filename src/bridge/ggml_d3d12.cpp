@@ -526,10 +526,11 @@ std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps) 
         return nlohmann::json{{"created", q.created},
                               {"create_hresult", q.create_hresult},
                               {"timestamp_frequency_hresult", q.timestamp_frequency_hresult},
-                              {"timestamp_frequency_hz", q.timestamp_frequency_hz}};
+                              {"timestamp_frequency_hz", q.timestamp_frequency_hz},
+                              {"device_removed_reason_hresult", q.device_removed_reason_hresult}};
     };
     return nlohmann::json{
-        {"schema_version", 1},
+        {"schema_version", 2},
         {"device_created", caps.device_created},
         {"backend_ready", caps.backend_ready},
         {"adapter_luid", caps.adapter_luid},
@@ -801,6 +802,26 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
     return buf;
 }
 
+std::string d3d12_first_f32_mismatch(const float* actual, const float* expected, std::size_t count,
+                                     std::size_t stride, std::size_t offset, std::size_t width) {
+    for (std::size_t i = 0; i < count; ++i) {
+        std::uint32_t a = 0, e = 0;
+        std::memcpy(&a, actual + i, sizeof(a));
+        std::memcpy(&e, expected + i, sizeof(e));
+        if (a == e)
+            continue;
+        const std::size_t col = stride ? i / stride : 0;
+        const std::size_t pos = stride ? i % stride : i;
+        const bool in_view = pos >= offset && pos - offset < width;
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "i=%zu col=%zu %s=%zu expected=0x%08x got=0x%08x", i, col,
+                      in_view ? "elem" : "pad", in_view ? pos - offset : pos,
+                      static_cast<unsigned>(e), static_cast<unsigned>(a));
+        return buf;
+    }
+    return {};
+}
+
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label) {
     char date_buf[32];
     std::time_t now = std::time(nullptr);
@@ -933,6 +954,7 @@ struct BoundResource {
 struct Gpu {
     ComPtr<ID3D12Device> device;
     std::optional<D3D12_FEATURE_DATA_ARCHITECTURE1> architecture;
+    D3d12ShaderModelResult shader_model; // the one SHADER_MODEL query (#796)
     ComPtr<ID3D12CommandQueue> queue;
     std::optional<HRESULT> direct_queue_create_hr;
     ComPtr<ID3D12CommandAllocator> alloc;
@@ -1041,6 +1063,7 @@ bool init_gpu(Gpu& g) {
     if (!g.device)
         return false;
     g.luid = g.device->GetAdapterLuid();
+    g.shader_model = d3d12c::query_shader_model(g.device.Get());
     D3D12_FEATURE_DATA_ARCHITECTURE1 arch = {};
     const HRESULT arch_hr =
         g.device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1, &arch, sizeof(arch));
@@ -1054,6 +1077,10 @@ bool init_gpu(Gpu& g) {
         err = "adapter is not cache-coherent UMA";
         return false;
     }
+    // Every kernel is cs_6_4 (dot4add_i8packed): decline before any PSO work.
+    err = d3d12_shader_model_decline_reason(g.shader_model);
+    if (!err.empty())
+        return false;
     D3D12_COMMAND_QUEUE_DESC qd = {};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     HRESULT hr = g.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g.queue));
@@ -2552,24 +2579,11 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
         caps.feature_level_through_12_1 =
             std::to_string(level >> 12) + "." + std::to_string((level >> 8) & 15);
     }
-    // An older system runtime rejects an unknown input shader model with E_INVALIDARG.
-    // Only retry that error. A different failure provides no shader-model evidence.
-    const D3D_SHADER_MODEL models[] = {D3D_SHADER_MODEL_6_4, D3D_SHADER_MODEL_6_3,
-                                       D3D_SHADER_MODEL_6_2, D3D_SHADER_MODEL_6_1,
-                                       D3D_SHADER_MODEL_6_0, D3D_SHADER_MODEL_5_1};
-    for (D3D_SHADER_MODEL model : models) {
-        D3D12_FEATURE_DATA_SHADER_MODEL sm = {model};
-        const HRESULT hr =
-            g.device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm));
-        if (hr == E_INVALIDARG)
-            continue;
-        if (SUCCEEDED(hr)) {
-            const unsigned level = static_cast<unsigned>(sm.HighestShaderModel);
-            caps.shader_model_through_6_4 =
-                std::to_string(level >> 4) + "." + std::to_string(level & 15);
-        }
-        break;
-    }
+    // init_gpu ran the one shader-model query. The receipt field reports through 6.4,
+    // the highest packaged compute target.
+    if (g.shader_model.known)
+        caps.shader_model_through_6_4 =
+            d3d12_shader_model_text(std::min(g.shader_model.highest, kD3d12ShaderModel6_4));
 
     D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
     if (SUCCEEDED(g.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options,
@@ -2607,7 +2621,9 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     if (SUCCEEDED(g.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, &opt3, sizeof(opt3))))
         caps.copy_queue_timestamp_queries_supported =
             opt3.CopyQueueTimestampQueriesSupported != FALSE;
-    const auto inspect_queue = [](HRESULT create_hr, ID3D12CommandQueue* q, bool query_frequency) {
+    ID3D12Device* device = g.device.Get();
+    const auto inspect_queue = [device](HRESULT create_hr, ID3D12CommandQueue* q,
+                                        bool query_frequency) {
         D3d12QueueCapabilities report;
         report.create_hresult = static_cast<std::uint32_t>(create_hr);
         report.created = SUCCEEDED(create_hr) && q != nullptr;
@@ -2618,19 +2634,23 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
             if (SUCCEEDED(hr))
                 report.timestamp_frequency_hz = hz;
         }
+        report.device_removed_reason_hresult =
+            static_cast<std::uint32_t>(device->GetDeviceRemovedReason());
         return report;
     };
     if (g.direct_queue_create_hr)
         caps.direct_queue = inspect_queue(*g.direct_queue_create_hr, g.queue.Get(), true);
     if (g.ok)
         caps.backend_timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
-    // These temporary queues receive no commands and are released before the
-    // numerical tests. Only DIRECT is the backend's execution queue.
+    // These temporary queues receive no commands; only DIRECT is the backend's
+    // execution queue. They are created on the backend's own device, so the
+    // selftest captures them after its numerical cases: on the Series S a
+    // failed COPY creation (E_OUTOFMEMORY) was followed by a removed device.
     const auto probe_queue = [&](D3D12_COMMAND_LIST_TYPE type, bool query_frequency) {
         D3D12_COMMAND_QUEUE_DESC desc = {};
         desc.Type = type;
         ComPtr<ID3D12CommandQueue> queue;
-        const HRESULT hr = g.device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue));
+        const HRESULT hr = device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue));
         return inspect_queue(hr, queue.Get(), query_frequency);
     };
     caps.compute_queue = probe_queue(D3D12_COMMAND_LIST_TYPE_COMPUTE, true);
@@ -2971,7 +2991,11 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
             max_ref = std::max(max_ref, std::fabs(static_cast<double>(expected[i])));
         }
         row.rel_err = max_ref > 0.0 ? max_diff / max_ref : max_diff;
-        row.error = "bias ADD differs from ggml-cpu or overwrote view padding";
+        // Name the first differing float: a view element (elem=) or the
+        // padding around the view (pad=), with both bit patterns.
+        row.error = "bias ADD differs from ggml-cpu or overwrote view padding: first " +
+                    d3d12_first_f32_mismatch(actual, expected, stride * columns, stride,
+                                             input_offset, width);
     }
     return row;
 }
