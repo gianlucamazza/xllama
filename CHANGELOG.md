@@ -16,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LAN chat replies are built in the portable core (`api_chat_wire.h`) instead of WinRT `JsonObject`, and host-tested on both wires. Counts, timestamps and durations are written as JSON integers, and every chunk of one OpenAI stream carries the same `created`, as OpenAI does. The fields and their meaning are unchanged.
 - `/v1/chat/completions` accepts `"stream": null` as `false`, as the OpenAI API does; it was refused with `'stream' must be boolean`. The remaining chat request fields (`stream`, `stream_options`, `response_format` and the refused OpenAI generation fields) are now read in the host-tested core, so the chat route no longer parses the body with WinRT.
 - **A stop sequence that ends inside a token now stops the reply.** Both backends only matched a stop at the end of the text after each token, so a client stop such as `" bl"` never fired on a model that emits `" blue"` as one token, and a stop followed by more text in the same piece was missed. The decode loops and the LAN stream filter now match a stop anywhere in the new text and end the reply where it begins. Found by the new ORT session test on Linux.
+- The Linux build compiles C++17 on every compiler. CMake now pins the standard (required, no GNU extensions), as the UWP projects already do; before, GCC 16's gnu++20 default deprecated `std::filesystem::u8path` and the `linux-test` preset failed with `-Werror`.
 
 ## [1.11.1]
 
