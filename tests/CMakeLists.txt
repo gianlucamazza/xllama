@@ -134,3 +134,10 @@ add_executable(test-context-admission test_context_admission.cpp)
 target_link_libraries(test-context-admission PRIVATE xllama)
 target_link_options(test-context-admission PRIVATE "LINKER:--wrap=llama_init_from_model"
                     "LINKER:--wrap=_ZN6xllama19app_memory_limit_mbEv")
+
+# CMakeLists.txt and uwp/xllama.vcxproj must compile the same src/bridge sources.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME check-bridge-sources
+             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-bridge-sources.py)
+endif()

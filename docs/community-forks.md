@@ -125,7 +125,7 @@ without a lock.
   sized by it, so the cap buys chat nothing.
 - It would cost two things:
   - Embeddings set `n_ubatch = n_batch` and truncate input to `n_batch`
-    (`src/bridge/session.cpp`), so `embed-bge-m3` would drop from 2048 to 512
+    (`src/bridge/session_llama.cpp`), so `embed-bge-m3` would drop from 2048 to 512
     input tokens.
   - llama.cpp clamps an explicit `n_ubatch` to `n_batch`, so the cap would
     silently disable the `--ubatch` and `bench_ubatch.txt` knob above 512

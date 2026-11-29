@@ -117,7 +117,8 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `diffusion/request.h`              | Image request contract (steps, seed) shared by the dialog, the LAN API, autopilot and the pipeline                                                                                                    |
 | `diffusion/residency.h`            | Whether SD-Turbo can run next to the resident chat model (#548)                                                                                                                                       |
 
-Bridge sources of note under `src/bridge/`: `session.cpp`, `inference.cpp`,
+Bridge sources of note under `src/bridge/`: `session.cpp` (public factory),
+`session_llama.cpp` and `session_ort.cpp` (one per backend), `inference.cpp`,
 `training.cpp`, `device_train.cpp`, `personalize.cpp`, `preference_capture.cpp`,
 `sampler_chain.h` / `ort_sampling.h` (one sampler chain per backend),
 `decode_loop.h` (one prefill and one generation loop, shared by
@@ -160,14 +161,14 @@ rules and kernel emulation also build on Linux).
 
 Two text backends, selected by build variant **and** per model at runtime:
 
-- **ORT GenAI / DirectML** (`XLLAMA_USE_ORT`) — `OrtSession` in `src/bridge/session.cpp`.
+- **ORT GenAI / DirectML** (`XLLAMA_USE_ORT`) — `OrtSession` in `src/bridge/session_ort.cpp`.
   Runs ONNX GenAI models (`kind: "ort-genai"`); CPU int4 decode + DirectML fp16
   prefill, with per-conversation EP routing. GPU text routing is allowed only
   for parity-validated DML assets (`dml_text_model_ok`, #91 postmortem: broken
   DML RMSNorm kernel, fixed by the `-v2` decomposed graph); any other
   `gpu_model` forces CPU in every mode. Diffusion stays on GPU.
 - **llama.cpp / GGUF** (`XLLAMA_USE_LLAMA`) — `LlamaSession` in
-  `src/bridge/session.cpp`. Runs `.gguf` models (`kind: "gguf"`) on the CPU by
+  `src/bridge/session_llama.cpp`. Runs `.gguf` models (`kind: "gguf"`) on the CPU by
   default, with KV-cache reuse. The UWP build compiles ggml with
   `GGML_USE_CPU_REPACK` (PR #155 — it was silently dead code before; enabling
   the repacked-weight GEMM raised GGUF prefill ~62% on Q4_K).
