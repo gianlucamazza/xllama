@@ -24,7 +24,8 @@ def checked_source(backend):
                    backend.index("// Record into the shared list")]
     record = backend.index("bool run_now(")
     template = backend.rindex("template <typename F>", 0, record)
-    methods = [wait, function_body(backend, backend[template:record] + "bool run_now(")]
+    methods = [wait, function_body(backend, "void log_device_removed_once("),
+               function_body(backend, backend[template:record] + "bool run_now(")]
     methods += [function_body(backend, signature) for signature in (
         "void* buf_base(", "void buf_free(", "std::size_t tensor_offset(", "void weights_write(",
         "void weights_set(", "void weights_get(", "void poll_ggml_submission_retirement(",
