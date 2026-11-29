@@ -38,6 +38,7 @@
       "displayName": "Linux with Tests",
       "cacheVariables": {
         "XLLAMA_BUILD_TESTS": "ON",
+        "XLLAMA_WARNINGS_AS_ERRORS": "ON",
         "CMAKE_POLICY_VERSION_MINIMUM": "3.5"
       }
     },

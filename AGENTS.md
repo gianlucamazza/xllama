@@ -67,6 +67,10 @@ Console deploy reads `XBOX_IP`, `XBOX_USER`, and `XBOX_PASS` from
 
 Day-to-day work is the Linux test preset. It is Debug, tests on, probes on.
 
+The xllama library and CLI build with `-Wall -Wextra`. The `linux-test` preset,
+which required Linux CI uses, also sets `XLLAMA_WARNINGS_AS_ERRORS=ON`.
+Upstream llama.cpp and ggml headers are system includes and do not count.
+
 ```bash
 cmake --preset linux-test
 cmake --build build/linux-test -j"$(nproc)"
