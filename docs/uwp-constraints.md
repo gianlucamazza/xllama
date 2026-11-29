@@ -1051,3 +1051,42 @@ The App designation leaves the default CPU chat model working; the 1.2B and
 larger models, DirectML and diffusion do not fit. The Game budget is the §7
 figure. The App CPU throttle (Series X, about 38 against about 100 tok/s) is in
 §5 (continued), "App designation on a Series X".
+
+### §14d — Hardware peaks (roofline denominators)
+
+The bandwidth and compute peaks that decode and prefill are compared with live
+in `bench/hardware-peaks.json`, per SKU and path. Each value carries its unit,
+whether it is `nominal` (a public spec value already cited in these docs),
+`measured` (a committed probe result) or `derived` (computed from a cited value;
+the JSON `note` gives the derivation), and its source. A value this project has
+not measured, or whose public figure no repo doc cites, is `null` with kind
+`NOT_MEASURED`; it is never estimated. The nominal and derived values cite the
+Xbox product specifications recorded in
+[gpu-acceleration-baseline.md](research/gpu-acceleration-baseline.md#platform-evidence-boundary).
+A `measured` value must cite a committed raw record under `bench/results/` or
+`docs/research/evidence/`, not a doc that quotes it. This project does not
+measure on Series X, and the Series S `membw` run is not committed, so those
+read ceilings are `null`. The Note column carries each derivation and caveat.
+
+`scripts/generate-benchmark-summary.py` divides the derived decode bandwidth by
+these peaks ([benchmarks.md](benchmarks.md#gpu-decode-in-context--known-hardware)).
+`scripts/check-coherence.py` fails when this table and the JSON differ; edit the
+JSON, then paste the table the check prints.
+
+<!-- prettier-ignore-start -->
+<!-- BEGIN HARDWARE PEAKS (bench/hardware-peaks.json) -->
+<!-- Checked against bench/hardware-peaks.json by scripts/check-coherence.py. -->
+| SKU | Path | Value | Kind | Source | Note |
+| --- | --- | ---: | --- | --- | --- |
+| Xbox Series S | DRAM bus, nominal | 224 GB/s | nominal | `docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary` | Xbox product specification: 8 GB GDDR6 segment at 224 GB/s; the other 2 GB run at 56 GB/s. Also docs/technical-report.md §1 and docs/uwp-constraints.md §5. |
+| Xbox Series S | CPU read ceiling, measured | — | NOT_MEASURED | — | The membw 8-thread read run is not committed under bench/results/, so it cannot be cited as a measured ceiling. |
+| Xbox Series S | GPU read ceiling, measured | 143.06 GB/s | measured | `bench/results/phase15-gpugemv-h63.csv` | Highest committed GPU read rate: Q4_K GEMV rows packed-weight median, CI 1.6.0.1113 (kGpustepRowsBwGbs). The D3D12 STREAM probe read 119.07 GB/s (bench/results/phase15-gpubw.csv). |
+| Xbox Series S | GPU int8 compute, derived | 16 TOPS | derived | `docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary` | Derived, not a cited spec value: 4 x the cited 4 nominal TFLOPS fp32 (packed int8 dot product). |
+| Xbox Series S | GPU fp16 compute, derived | 8 TFLOPS | derived | `docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary` | Derived, not a cited spec value: 2 x the cited 4 nominal TFLOPS fp32 (packed fp16); docs/technical-report.md §1 gives ~8. |
+| Xbox Series X | DRAM bus, nominal | 560 GB/s | nominal | `docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary` | Xbox product specification: 10 GB GDDR6 segment at 560 GB/s; the other 6 GB run at 336 GB/s. |
+| Xbox Series X | CPU read ceiling, measured | — | NOT_MEASURED | — | This project does not measure on Series X. |
+| Xbox Series X | GPU read ceiling, measured | — | NOT_MEASURED | — | This project does not measure on Series X. |
+| Xbox Series X | GPU int8 compute, derived | 48 TOPS | derived | `docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary` | Derived, not a cited spec value: 4 x the cited 12 nominal TFLOPS fp32 (packed int8 dot product). |
+| Xbox Series X | GPU fp16 compute, derived | 24 TFLOPS | derived | `docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary` | Derived, not a cited spec value: 2 x the cited 12 nominal TFLOPS fp32 (packed fp16). |
+<!-- END HARDWARE PEAKS -->
+<!-- prettier-ignore-end -->

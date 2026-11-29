@@ -434,45 +434,141 @@ its roofline.
 Qwen2.5-Coder-3B figures here are earlier measurements of a model under a
 non-commercial research licence; it is not in the catalogue.
 
-Where the Series S and xllama sit next to hardware with published llama.cpp
-numbers (2026-10-02). Decode streams every weight once per token. The
-comparable figure across devices and models is therefore effective bandwidth,
-decode tok/s × weight bytes, as a share of the device's datasheet peak.
+Decode streams every weight once per token. The comparable figure across
+devices and models is therefore effective bandwidth, decode tok/s × weight
+bytes per token, as a share of a peak.
 
-**Sources.**
+### Series S and Series X rows (generated)
 
-- **xllama rows** are measured: `2026-10-02-fa-gguf-gpu.csv`, CI `1.6.0.1163`,
-  default configuration.
-- **Weight bytes** come from the `D3D12_Weights` buffer in the console log:
-  1834 MiB for Coder-3B (tied embedding included, one copy) and 660 MiB for
-  LFM2.5-1.2B.
-- **Kernel-only row:** 13.7 ms of GPU time per Coder-3B decode token, from the
-  FA re-attribution in [gguf-gpu-decode.md](gguf-gpu-decode.md).
-- **External rows are published, not measured by us.** They come from the
-  [llama.cpp Vulkan scoreboard](https://github.com/ggml-org/llama.cpp/discussions/10879)
-  (Llama-2-7B Q4_0, 3.82 GB, `llama-bench` tg128 / pp512), retrieved
-  2026-10-02. Peaks are datasheet values.
+`scripts/generate-benchmark-summary.py` derives this table from the summary
+rows above and the peaks in `bench/hardware-peaks.json` (home:
+[uwp-constraints.md §14d](uwp-constraints.md#14d--hardware-peaks-roofline-denominators)).
+The ratios are derived, not measured; field definitions and limits are in
+[bench/README.md](../bench/README.md#derived-decode-roofline).
 
-| Device                             | Stack                      | Peak GB/s | Decode tok/s | Effective GB/s | % of peak |
-| ---------------------------------- | -------------------------- | --------: | -----------: | -------------: | --------: |
-| **Series S** GPU, Coder-3B Q4_K_M  | xllama d3d12, end to end   |       224 |         26.6 |             51 |   **23%** |
-| **Series S** GPU, LFM2.5-1.2B Q4_0 | xllama d3d12, end to end   |       224 |         74.8 |             52 |       23% |
-| **Series S** GPU, Coder-3B         | xllama d3d12, kernels only |       224 |            — |            141 |   **63%** |
-| **Series S** CPU, Coder-3B         | llama.cpp CPU, 6 threads   |    30 (¹) |         14.0 |             27 |       89% |
-| RX 6600 (RDNA2, 28 CU)             | llama.cpp Vulkan           |       224 |         50.6 |            193 |       86% |
-| RX 6500 XT (RDNA2, 16 CU)          | llama.cpp Vulkan           |       144 |         27.8 |            106 |       74% |
-| Steam Deck (RDNA2, 8 CU)           | llama.cpp Vulkan           |        88 |         17.5 |             67 |       76% |
-| Iris Xe TGL GT2 (host i7-1165G7)   | llama.cpp Vulkan           |    68 (²) |          7.3 |             28 |       41% |
-| RX 7600 (RDNA3)                    | llama.cpp Vulkan           |       288 |         58.0 |            222 |       77% |
-| RTX 3060 12 GB                     | llama.cpp Vulkan           |       360 |         75.9 |            290 |       81% |
+- **Weight GB/s is file bytes × decode tok/s, for weight traffic only.** It
+  is not achieved bandwidth. It leaves out KV-cache and activation traffic,
+  which real decode adds. It counts every stored weight once per token, which
+  bounds weight reads from above: a tied embedding is stored once and read in
+  full by the output head, so it is counted as decode reads it, but an untied
+  `token_embd` is read by `GET_ROWS` one row per token, and a MoE token reads
+  only the routed experts. The MoE row and the Gemma-4-E2B row (~2B effective
+  of ~5B raw parameters) are excluded because the file size overstates their
+  reads too far to compare.
+- **Weight bytes source.** A row's schema-1 sidecar `model_bytes` wins when
+  its model and quant equal the CSV rows', its hardware is the row's SKU and
+  its `model_sha256` equals the binding's; a sidecar that disagrees renders
+  "—". No summary source has a sidecar yet, so every derived row uses its
+  `weights` binding in `bench/benchmark-summary.json`: the catalogue GGUF pin
+  (`catalogue:<id> <sha256 prefix>`). That size is exact, not approximate: the
+  app accepts a pinned file only when its size equals `approx_bytes`, and the
+  three pins with a host copy (`lfm25-350m`, `lfm25-1.2b-instruct`,
+  `gemma4-e2b`) match their sha256 and size. The binding records when the
+  catalogue pinned that sha256 (`pinned`, checked against git history), and a
+  run before it renders "—". So does a file name that does not end in the CSV
+  quant. Runs before the catalogue pins and models outside the catalogue
+  (Coder-3B, Phi-3.5-mini, the SmolLM2 Q4_K_M and DirectML int4 assets) have
+  no binding. Neither do the ORT rows: an ORT model is several files, and only
+  the GGUF pin is used.
+- **Peaks.** A CPU row is compared with the measured CPU read ceiling and the
+  nominal DRAM bus; a GPU row (llama.cpp d3d12, ORT DirectML) with the measured
+  GPU read ceiling and the nominal DRAM bus. The Series S CPU read ceiling has
+  no committed raw record, so CPU rows show only the DRAM fraction. Host and
+  Linux rows are never compared with Series peaks.
+- **Fail closed.** A row without bytes, or whose policy and CSV backends
+  disagree, renders "—" with the reason.
+- **Prefill is not generated.** An effective-TOPS figure needs an operation
+  count per token, which the bench inputs do not record.
 
-(¹) Measured `membw` 8-thread read ceiling, above; the CPU does not reach the
-GPU's 224 GB/s. (²) LPDDR4x-4266 dual channel; the real value depends on the
-laptop's RAM.
+<!-- prettier-ignore-start -->
+<!-- BEGIN GENERATED DECODE ROOFLINE -->
+<!-- Generated by scripts/generate-benchmark-summary.py; do not edit by hand. -->
+| Model | Quant | Backend | SKU | Decode tok/s | Weight MB/token (file size) | Weight bytes source | Weight GB/s (file bytes × tok/s) | % of measured read ceiling | % of DRAM nominal | Not derived because |
+| --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| LFM2.5-230M | QAD Q4_0 | llama.cpp CPU · t6 | Xbox Series S | 126.9 | 149 | catalogue:lfm25-230m e75f8326 | 18.9 | — | 8% | CPU read ceiling not measured |
+| LFM2.5-350M | QAD Q4_0 | llama.cpp CPU · t6 | Xbox Series S | 97.3 | 219 | catalogue:lfm25-350m 3d10b6ab | 21.3 | — | 10% | CPU read ceiling not measured |
+| Gemma-3-270M | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 79.9 | 253 | catalogue:gemma3-270m b1baabd6 | 20.2 | — | 9% | CPU read ceiling not measured |
+| SmolLM2-360M | int4 | ORT-GenAI CPU · t6 | Xbox Series S | 74.8 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| LFM2.5-1.2B | QAD Q4_0 | llama.cpp · d3d12 GPU (default, D3) | Xbox Series S | 74.0 | 696 | catalogue:lfm25-1.2b-instruct bb741ebb | 51.5 | 36% | 23% |  |
+| SmolLM2-360M | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 62.9 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| Qwen2.5-Coder-0.5B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 62.4 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| SmolLM2-360M | fp16 | ORT DirectML · RMSNorm fixed | Xbox Series S | 41.2 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| LFM2.5-1.2B | QAD Q4_0 | llama.cpp CPU · t6 | Xbox Series S | 39.7 | 696 | catalogue:lfm25-1.2b-instruct bb741ebb | 27.6 | — | 12% | CPU read ceiling not measured |
+| LFM2.5-1.2B-Thinking | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 36.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| Qwen3.5-0.8B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 34.3 | 533 | catalogue:qwen35-0.8b bd258782 | 18.3 | — | 8% | CPU read ceiling not measured |
+| Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | Q4_K_M | llama.cpp · d3d12 GPU (D3) | Xbox Series S | 26.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| Qwen2.5-Coder-1.5B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 26.1 | 986 | catalogue:qwen25-coder-1.5b 5ecd6f45 | 25.8 | — | 12% | CPU read ceiling not measured |
+| Qwen3-1.7B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 21.8 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| SmolLM2-1.7B | int4 | ORT-GenAI CPU | Xbox Series S | 21.0 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| LFM2-2.6B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 18.1 | 1564 | catalogue:lfm2-2.6b 384bc877 | 28.3 | — | 13% | CPU read ceiling not measured |
+| Gemma-4-E2B | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 15.3 | — | — | — | — | — | ~2B effective of ~5B raw parameters (the row's params label): the file size overstates the bytes a token reads too far to compare |
+| LFM2.5-8B-A1B (tested, not shipping) | UD-IQ3_S | llama.cpp CPU · t6 | Xbox Series S | 14.5 | — | — | — | — | — | MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare |
+| Llama-3.2-3B | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 14.1 | 1543 | catalogue:llama32-3b 81bd392e | 21.8 | — | 10% | CPU read ceiling not measured |
+| Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 14.0 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| Phi-3.5-mini | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 11.3 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| Phi-4-mini | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 11.2 | 2492 | catalogue:phi4-mini 88c00229 | 28.0 | — | 12% | CPU read ceiling not measured |
+| Gemma-4-E2B | IQ2_M | llama.cpp CPU · t6 | Xbox Series S | 9.9 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| SmolLM2-360M | int4 | ORT DirectML int4 | Xbox Series S | 8.8 | — | — | — | — | — | policy backend dml disagrees with CSV ['ort-genai-cpu'] |
+<!-- END GENERATED DECODE ROOFLINE -->
+<!-- prettier-ignore-end -->
 
-**Prefill (estimate).** Prefill is compute-bound. The estimate takes
-TOPS ≈ 2 × parameters × prefill tok/s, against the int8 dot-product peak
-(4 × FP32 at the boost clock):
+The LFM2.5-1.2B d3d12 row reproduces the earlier hand-written figure. That row
+took 74.8 tok/s (CI `1.6.0.1163`, `2026-10-02-fa-gguf-gpu.csv`) × 660 MiB
+(692 MB) from the console log's `D3D12_Weights` buffer: 52 GB/s, 23% of the
+224 GB/s bus. The generated row takes the v1.11.0 remeasure's 74.0 tok/s ×
+the 696 MB catalogue file: 51.5 GB/s, also 23%. The two byte counts differ
+by definition: the file also holds the GGUF header (tokenizer, metadata) and
+any tensor outside the GPU buffer. Against the measured GPU read ceiling the
+same row is 36%.
+
+### Series S rows not generated (instrumented or hand-derived)
+
+These rows cannot come from the generator: their weight bytes or GPU time are
+not in the CSV inputs. They are kept with their sources.
+
+- **Coder-3B rows** (hand-derived): 1834 MiB of weights from the console log's
+  `D3D12_Weights` buffer (tied embedding included, one copy), decode from
+  `2026-10-02-fa-gguf-gpu.csv` (CI `1.6.0.1163`) and `phase14-console.csv`.
+  Coder-3B is not in the catalogue, so no weights binding exists.
+- **Kernel-only row** (instrumented, not generated): 13.7 ms of GPU time per
+  Coder-3B decode token, from the FA re-attribution in
+  [gguf-gpu-decode.md](gguf-gpu-decode.md).
+
+| Device                            | Stack                      | Peak GB/s | Decode tok/s | Effective GB/s | % of peak | Label                       |
+| --------------------------------- | -------------------------- | --------: | -----------: | -------------: | --------: | --------------------------- |
+| **Series S** GPU, Coder-3B Q4_K_M | xllama d3d12, end to end   |       224 |         26.6 |             51 |   **23%** | hand-derived                |
+| **Series S** GPU, Coder-3B        | xllama d3d12, kernels only |       224 |            — |      140.4 (³) |   **63%** | instrumented, not generated |
+| **Series S** CPU, Coder-3B        | llama.cpp CPU, 6 threads   |    30 (¹) |         14.0 |             27 |       89% | hand-derived                |
+
+(¹) Measured `membw` 8-thread read ceiling
+([CPU memory bandwidth](#cpu-memory-bandwidth--the-decode-denominator)); the
+CPU does not reach the GPU's 224 GB/s.
+(³) 1834 MiB (1923.1 MB) of weights ÷ 13.7 ms of GPU time per token.
+
+### Other hardware (published, not measured by us)
+
+Rows from the
+[llama.cpp Vulkan scoreboard](https://github.com/ggml-org/llama.cpp/discussions/10879)
+(Llama-2-7B Q4_0, 3.82 GB, `llama-bench` tg128 / pp512), retrieved
+2026-10-02. Peaks are datasheet values. Effective GB/s is decode tok/s × 3.82 GB.
+
+| Device                           | Stack            | Peak GB/s | Decode tok/s | Effective GB/s | % of peak |
+| -------------------------------- | ---------------- | --------: | -----------: | -------------: | --------: |
+| RX 6600 (RDNA2, 28 CU)           | llama.cpp Vulkan |       224 |         50.6 |            193 |       86% |
+| RX 6500 XT (RDNA2, 16 CU)        | llama.cpp Vulkan |       144 |         27.8 |            106 |       74% |
+| Steam Deck (RDNA2, 8 CU)         | llama.cpp Vulkan |        88 |         17.5 |             67 |       76% |
+| Iris Xe TGL GT2 (host i7-1165G7) | llama.cpp Vulkan |    68 (²) |          7.3 |             28 |       41% |
+| RX 7600 (RDNA3)                  | llama.cpp Vulkan |       288 |         58.0 |            222 |       77% |
+| RTX 3060 12 GB                   | llama.cpp Vulkan |       360 |         75.9 |            290 |       81% |
+
+(²) LPDDR4x-4266 dual channel; the real value depends on the laptop's RAM.
+
+**Prefill (estimate, not generated).** Prefill is compute-bound. The estimate
+takes TOPS ≈ 2 × parameters × prefill tok/s, against the int8 dot-product peak
+(4 × FP32 at the boost clock; for the Series S this is the derived int8 figure
+in [uwp-constraints.md §14d](uwp-constraints.md#14d--hardware-peaks-roofline-denominators)).
+The Series S rows use the parameter count, not an operation count from the
+bench inputs, so the generator does not produce them:
 
 | Device       | Model, prefill tok/s | Effective TOPS | Int8 peak | Share |
 | ------------ | -------------------- | -------------: | --------: | ----: |
@@ -486,13 +582,14 @@ TOPS ≈ 2 × parameters × prefill tok/s, against the int8 dot-product peak
 
 - **The hardware is low-end desktop RDNA2 class.** The RX 6600 has the same
   architecture and the same 224 GB/s.
-- **Our decode kernels are close to that class**: 63% of peak, against 74–86%
-  for llama.cpp Vulkan end to end on RDNA2 cards.
-- **End to end, xllama decode uses 23% of the bandwidth.** The gap is the stack,
-  not the kernels. A Coder-3B token takes 37.5 ms, of which 13.7 ms are GPU
-  work. The rest goes to ~218 submissions per token (sync plus CPU q8
-  quantize) and to the ops that stay on the CPU. This is the "D2-fused"
-  direction in [gguf-gpu-decode.md](gguf-gpu-decode.md).
+- **Our decode kernels are close to that class**: 63% of peak (instrumented),
+  against 74–86% for llama.cpp Vulkan end to end on RDNA2 cards.
+- **End to end, xllama GPU decode uses 23% of the bus** (generated for
+  LFM2.5-1.2B, hand-derived for Coder-3B). The gap is the stack, not the
+  kernels. A Coder-3B token takes 37.5 ms, of which 13.7 ms are GPU work. The
+  rest goes to ~218 submissions per token (sync plus CPU q8 quantize) and to
+  the ops that stay on the CPU. This is the "D2-fused" direction in
+  [gguf-gpu-decode.md](gguf-gpu-decode.md).
 - **Prefill is the largest gap:** ~3–4% of the int8 peak, about Iris Xe level.
   The kernels still re-read the weights once per prompt token (#313).
 - **Extrapolation, not a measurement:** at our 51 GB/s, Llama-2-7B Q4_0 would
