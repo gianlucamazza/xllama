@@ -120,12 +120,12 @@ needs **zero new dependencies**. Pin constraints in §10.
 Microsoft documents an [on-device training](https://onnxruntime.ai/docs/get-started/training-on-device.html)
 flow: offline artifact generation → on-device phase → export inference ONNX.
 
-| Factor                                         | Assessment for xllama Xbox |
-| ---------------------------------------------- | -------------------------- |
-| Product fit (privacy personalization)          | Conceptually aligned       |
-| In our tree / MSIX                             | **No**                     |
-| AppContainer + 3801 MB GPU + #91               | Unproven; high risk        |
-| Dual artefact format (ONNX train vs GGUF chat) | Ops cost                   |
+| Factor                                               | Assessment for xllama Xbox |
+| ---------------------------------------------------- | -------------------------- |
+| Product fit (privacy personalization)                | Conceptually aligned       |
+| In our tree / MSIX                                   | **No**                     |
+| AppContainer + GPU budget (uwp-constraints §7) + #91 | Unproven; high risk        |
+| Dual artefact format (ONNX train vs GGUF chat)       | Ops cost                   |
 
 **RE conclusion:** the ORT ODT path remains **research** only. It is distinct
 from the ggml-opt Lane B engine and would require a new package and artefact path.
@@ -137,7 +137,7 @@ from the ggml-opt Lane B engine and would require a new package and artefact pat
 | Trainable params (SmolLM2-360M, r=8, q/k/v/o) | ~1.64 M (0.45%)            | host PEFT log                    |
 | Adapter optimizer state                       | tens of MB (order of mag.) | scale from trainable count       |
 | Base fp16 GGUF                                | ~720 MB                    | `training/out/.../base-f16.gguf` |
-| Series S GPU budget                           | **3801 MB**                | `uwp-constraints.md` §5/§7       |
+| Series S GPU budget                           | see source                 | `uwp-constraints.md` §7          |
 | CPU effective BW                              | ~12–13 GB/s                | membw                            |
 | Full FT 360M Adam class                       | multi-GB                   | scale argument                   |
 

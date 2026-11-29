@@ -285,11 +285,10 @@ Known issues:
   (`uwp-constraints.md §5`).
   - With the **App** designation the speed is normal only for the first few
     seconds after launch. On a Series X the system then caps the app's CPU,
-    and text generation drops to about 40 % of the Game speed. With
-    `lfm25-350m` the drop starts about ten seconds after launch (about
-    61 tok/s) and settles at about 38 tok/s after 20 seconds, against about
-    100 tok/s with Game
-    ([#457](https://github.com/gianlucamazza/xllama/issues/457)). A quick
+    and text generation drops to about 40 % of the Game speed, starting about
+    ten seconds after launch (measurement:
+    [uwp-constraints.md](uwp-constraints.md) §5, "App designation on a
+    Series X"; [#457](https://github.com/gianlucamazza/xllama/issues/457)). A quick
     test right after launch therefore does not show the problem.
   - A lower thread count does not help in that state; it is slower at every
     step down from six (#457).
