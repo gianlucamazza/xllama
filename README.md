@@ -8,7 +8,7 @@ Series S, Developer Mode; not a speed claim. Provenance: [`xllama-demo-v1.5.6.mp
 
 **Upstream and evidence**
 
-- **Upstream fixes.** Running on a Series S turned up problems in ONNX Runtime GenAI and ONNX Runtime. Two fixes are merged in onnxruntime-genai ([#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280), [#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300)); [#2316](https://github.com/microsoft/onnxruntime-genai/pull/2316) and onnxruntime [#29732](https://github.com/microsoft/onnxruntime/pull/29732) are open. [Full table](#upstream-contributions) · [docs/upstream.md](docs/upstream.md).
+- **Upstream fixes.** Fixes found while running on the console went upstream to ONNX Runtime GenAI and ONNX Runtime; see [Upstream contributions](#upstream-contributions) and [docs/upstream.md](docs/upstream.md).
 - **Series X.** Measured by an independent tester, not by the project; see [Series X](#series-x-independent-tester).
 - **Technical report.** The versioned research report is archived on Zenodo ([10.5281/zenodo.22118437](https://doi.org/10.5281/zenodo.22118437)); see [Citation](#citation).
 
