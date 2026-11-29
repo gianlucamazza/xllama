@@ -923,6 +923,12 @@ int pso_for(ggml_type t) {
     }
 }
 
+struct BoundResource {
+    ComPtr<ID3D12Resource> resource;
+    const std::uint8_t* host = nullptr;
+    std::size_t bytes = 0;
+};
+
 // Process-wide D3D12 state behind the ggml device. One queue, serialised.
 struct Gpu {
     ComPtr<ID3D12Device> device;
@@ -959,13 +965,14 @@ struct Gpu {
     ComPtr<ID3D12Resource> xq;
     std::uint8_t* xq_ptr = nullptr;
     std::size_t xq_bytes = 0;
-    d3d12c::QueueFence fence;
-    // Only one weight copy can be in flight on the shared queue. Keep the
-    // referenced weight and its completion marker until it is safe to retire.
-    ComPtr<ID3D12Fence> weight_fence;
-    ComPtr<ID3D12Resource> pending_weight;
-    UINT64 weight_target = 0;
-    bool weight_marked = false;
+    // One list at a time. The singleton owns the command objects, pipelines,
+    // scratch and timestamp buffers. Pin the additional tensor allocations
+    // named by root GPU addresses and weight copies before executing the list.
+    ComPtr<ID3D12Fence> submission_fence;
+    std::vector<BoundResource> bound_resources;
+    bool submitted = false;
+    UINT64 submission_target = 0;
+    bool marker_accepted = false;
     std::atomic<bool> disabled{false};
     UINT64 ts_freq = 0;
     LUID luid = {};
@@ -1074,11 +1081,9 @@ bool init_gpu(Gpu& g) {
         err = d3d12c::hr_message("Close(initial command list)", hr);
         return false;
     }
-    if (!g.fence.init(g.device.Get(), &err))
-        return false;
-    hr = g.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g.weight_fence));
+    hr = g.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g.submission_fence));
     if (FAILED(hr)) {
-        err = d3d12c::hr_message("CreateFence(weight copies)", hr);
+        err = d3d12c::hr_message("CreateFence(submissions)", hr);
         return false;
     }
     g.rope = d3d12_flag_enabled(read_local_text("d3d12-rope.txt"));
@@ -1218,7 +1223,7 @@ Gpu& gpu() {
         alignas(Gpu) unsigned char storage[sizeof(Gpu)];
         Gpu* state = new (storage) Gpu;
         ~Owner() {
-            if (!state->pending_weight)
+            if (!state->submitted)
                 state->~Gpu();
         }
     };
@@ -1229,42 +1234,59 @@ Gpu& gpu() {
     return g;
 }
 
-std::atomic<bool> unresolved_weight{false};
+std::atomic<bool> unresolved_submission{false};
 
-// Called with g.mu held. An unaccepted marker never proves completion.
-enum class WeightCompletion { complete, removed, pending, rejected };
-
-WeightCompletion poll_weight(Gpu& g) {
-    if (!g.weight_marked) {
-        if (FAILED(g.queue->Signal(g.weight_fence.Get(), g.weight_target))) {
-            if (SUCCEEDED(g.device->GetDeviceRemovedReason()))
-                return WeightCompletion::rejected;
-            g.pending_weight.Reset();
-            return WeightCompletion::removed;
-        }
-        g.weight_marked = true;
-    }
-    const auto done = g.weight_fence->GetCompletedValue();
-    if (done < g.weight_target)
-        return WeightCompletion::pending;
-    g.pending_weight.Reset();
-    return done == UINT64_MAX ? WeightCompletion::removed : WeightCompletion::complete;
+// During recording an allocation can be bound by several tensors or views.
+void retain_resource(Gpu& g, ID3D12Resource* resource, const std::uint8_t* host = nullptr,
+                     std::size_t bytes = 0) {
+    for (const auto& retained : g.bound_resources)
+        if (retained.resource.Get() == resource)
+            return;
+    auto& entry = g.bound_resources.emplace_back();
+    entry.resource = resource;
+    entry.host = host;
+    entry.bytes = bytes;
 }
 
-constexpr auto kWeightWaitLimit = std::chrono::seconds(5);
+void retire_submission(Gpu& g) {
+    g.bound_resources.clear();
+    g.submitted = false;
+}
 
-WeightCompletion wait_weight(Gpu& g) {
+// Called with g.mu held. An unaccepted marker never proves completion.
+enum class SubmissionCompletion { complete, removed, pending, rejected };
+
+SubmissionCompletion poll_submission(Gpu& g) {
+    if (!g.marker_accepted) {
+        if (FAILED(g.queue->Signal(g.submission_fence.Get(), g.submission_target))) {
+            if (SUCCEEDED(g.device->GetDeviceRemovedReason()))
+                return SubmissionCompletion::rejected;
+            retire_submission(g);
+            return SubmissionCompletion::removed;
+        }
+        g.marker_accepted = true;
+    }
+    const auto done = g.submission_fence->GetCompletedValue();
+    if (done < g.submission_target)
+        return SubmissionCompletion::pending;
+    retire_submission(g);
+    return done == UINT64_MAX ? SubmissionCompletion::removed : SubmissionCompletion::complete;
+}
+
+constexpr auto kSubmissionWaitLimit = std::chrono::seconds(5);
+
+SubmissionCompletion wait_submission(Gpu& g, bool spin) {
     using clock = std::chrono::steady_clock;
     const auto start = clock::now();
-    const auto deadline = start + kWeightWaitLimit;
+    const auto deadline = start + kSubmissionWaitLimit;
     for (;;) {
-        const auto result = poll_weight(g);
-        if (result != WeightCompletion::pending)
+        const auto result = poll_submission(g);
+        if (result != SubmissionCompletion::pending)
             return result;
         const auto now = clock::now();
         if (now >= deadline)
-            return WeightCompletion::pending;
-        if (now - start < std::chrono::microseconds(200))
+            return SubmissionCompletion::pending;
+        if (spin || now - start < std::chrono::microseconds(200))
             YieldProcessor();
         else
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -1279,42 +1301,60 @@ bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
     using clock = std::chrono::steady_clock;
     if (g.disabled)
         return false;
+    if (g.submission_target == UINT64_MAX - 1) {
+        g.disabled = true;
+        return false; // UINT64_MAX is the device-removal sentinel.
+    }
     const auto t0 = clock::now();
     if (FAILED(g.alloc->Reset()) || FAILED(g.cl->Reset(g.alloc.Get(), nullptr))) {
         log_output("[xllama] d3d12: command reset failed before submission; backend disabled\n");
         g.disabled = true;
         return false;
     }
-    record(g.cl.Get());
+    bool recorded = false;
+    try {
+        if (weight)
+            retain_resource(g, weight);
+        recorded = record(g.cl.Get());
+    } catch (const std::bad_alloc&) {
+        log_output("[xllama] d3d12: insufficient memory to retain submission resources\n");
+    }
     if (FAILED(g.cl->Close())) {
         log_output("[xllama] d3d12: command close failed before submission; backend disabled\n");
         g.disabled = true;
+        recorded = false;
+    }
+    if (!recorded) {
+        g.bound_resources.clear();
         return false;
     }
-    if (weight) {
-        g.pending_weight = weight;
-        ++g.weight_target;
-        g.weight_marked = false;
-    }
+    ++g.submission_target;
+    g.marker_accepted = false;
+    g.submitted = true;
     const auto t1 = clock::now();
     ID3D12CommandList* lists[] = {g.cl.Get()};
     g.queue->ExecuteCommandLists(1, lists);
-    bool ok;
-    if (weight) {
-        const auto result = wait_weight(g);
-        ok = result == WeightCompletion::complete;
-        if (!ok) {
-            unresolved_weight = static_cast<bool>(g.pending_weight);
-            log_output(
-                result == WeightCompletion::removed
-                    ? "[xllama] d3d12: device removed during weight transfer\n"
-                    : "[xllama] d3d12: weight transfer unresolved; queue and weight retained\n");
-        }
-    } else {
-        ok = g.fence.signal_and_wait(g.queue.Get(), /*spin=*/true);
-    }
-    if (!ok)
+    // Graphs keep their low-latency spin policy, now subject to the same
+    // deadline as weight copies. Completion retires all the recorded bindings.
+    const auto result = wait_submission(g, /*spin=*/weight == nullptr);
+    const bool ok = result == SubmissionCompletion::complete;
+    if (!ok) {
         g.disabled = true;
+        unresolved_submission = g.submitted;
+        if (g.submitted) {
+            UINT64 bytes = 0;
+            for (const auto& entry : g.bound_resources)
+                bytes += entry.resource->GetDesc().Width;
+            char msg[192];
+            std::snprintf(msg, sizeof(msg),
+                          "[xllama] d3d12: submission unresolved; retained tensor buffers=%zu "
+                          "bytes=%llu plus queue, pipelines and scratch\n",
+                          g.bound_resources.size(), static_cast<unsigned long long>(bytes));
+            log_output(msg);
+        } else {
+            log_output("[xllama] d3d12: device removed during submission\n");
+        }
+    }
     if (stats) {
         stats->record_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
         stats->exec_wait_ms += std::chrono::duration<double, std::milli>(clock::now() - t1).count();
@@ -1347,28 +1387,65 @@ std::size_t tensor_offset(const ggml_tensor* t) {
                                     static_cast<const std::uint8_t*>(buf_base(t->buffer)));
 }
 
-D3D12_GPU_VIRTUAL_ADDRESS tensor_va(const ggml_tensor* t) {
-    return static_cast<BufCtx*>(t->buffer->context)->va + tensor_offset(t);
+D3D12_GPU_VIRTUAL_ADDRESS bind_tensor(Gpu& g, const ggml_tensor* t) {
+    auto* buffer = static_cast<BufCtx*>(t->buffer->context);
+    retain_resource(g, buffer->res.Get(), buffer->host, t->buffer->size);
+    return buffer->va + tensor_offset(t);
 }
 
-// D3D12_Host: plain memory.
+// Only a reported, unresolved submission takes the slow path. An exposed CPU
+// pointer can also reach these callbacks as an untyped source or destination.
+bool pending_host_access(const void* first, std::size_t size, const void* second = nullptr) {
+    if (!unresolved_submission || size == 0)
+        return false;
+    Gpu& g = gpu();
+    std::lock_guard<std::mutex> lock(g.mu);
+    for (const auto& retained : g.bound_resources) {
+        if (!retained.host)
+            continue;
+        const auto base = reinterpret_cast<std::uintptr_t>(retained.host);
+        const auto overlaps = [&](const void* data) {
+            if (!data)
+                return false;
+            const auto ptr = reinterpret_cast<std::uintptr_t>(data);
+            return ptr >= base ? ptr - base < retained.bytes : base - ptr < size;
+        };
+        if (overlaps(first) || overlaps(second)) {
+            ++ggml_transfer_failures;
+            return true;
+        }
+    }
+    return false;
+}
+
 void host_memset(ggml_backend_buffer_t, ggml_tensor* t, uint8_t v, size_t off, size_t size) {
-    std::memset(static_cast<std::uint8_t*>(t->data) + off, v, size);
+    auto* dst = static_cast<std::uint8_t*>(t->data) + off;
+    if (!pending_host_access(dst, size))
+        std::memset(dst, v, size);
 }
 void host_set(ggml_backend_buffer_t, ggml_tensor* t, const void* data, size_t off, size_t size) {
-    std::memcpy(static_cast<std::uint8_t*>(t->data) + off, data, size);
+    auto* dst = static_cast<std::uint8_t*>(t->data) + off;
+    if (!pending_host_access(dst, size, data))
+        std::memcpy(dst, data, size);
 }
 void host_get(ggml_backend_buffer_t, const ggml_tensor* t, void* data, size_t off, size_t size) {
-    std::memcpy(data, static_cast<const std::uint8_t*>(t->data) + off, size);
+    const auto* src = static_cast<const std::uint8_t*>(t->data) + off;
+    if (!pending_host_access(src, size, data))
+        std::memcpy(data, src, size);
 }
 bool host_cpy(ggml_backend_buffer_t, const ggml_tensor* src, ggml_tensor* dst) {
     if (!ggml_backend_buffer_is_host(src->buffer))
         return false;
-    std::memcpy(dst->data, src->data, ggml_nbytes(src));
+    const auto size = ggml_nbytes(src);
+    if (pending_host_access(src->data, size, dst->data))
+        return false;
+    std::memcpy(dst->data, src->data, size);
     return true;
 }
 void host_clear(ggml_backend_buffer_t b, uint8_t v) {
-    std::memset(static_cast<BufCtx*>(b->context)->host, v, b->size);
+    auto* dst = static_cast<BufCtx*>(b->context)->host;
+    if (!pending_host_access(dst, b->size))
+        std::memset(dst, v, b->size);
 }
 
 const ggml_backend_buffer_i kHostBufIface = {
@@ -1407,6 +1484,7 @@ void weights_write(ggml_backend_buffer_t b, std::size_t dst_off, const void* dat
             g,
             [&](ID3D12GraphicsCommandList* cl) {
                 cl->CopyBufferRegion(c->res.Get(), dst_off + done, g.staging.Get(), 0, chunk);
+                return true;
             },
             nullptr, c->res.Get());
         if (!copied) {
@@ -1435,6 +1513,7 @@ void weights_get(ggml_backend_buffer_t b, const ggml_tensor* t, void* data, size
             g,
             [&](ID3D12GraphicsCommandList* cl) {
                 cl->CopyBufferRegion(g.readback.Get(), 0, c->res.Get(), src_off + done, chunk);
+                return true;
             },
             nullptr, c->res.Get());
         if (!copied) {
@@ -1662,6 +1741,21 @@ const ggml_tensor* dispatch_weight(const ggml_tensor* node) {
     return node->op == GGML_OP_ADD ? node->src[1] : node->src[0];
 }
 
+// Root descriptors hold GPU addresses. Retain each tensor's underlying COM
+// allocation at the point it is bound, including direct mapped inputs and views.
+// The singleton already owns the scratch used for staged inputs and ROPE tables.
+void bind_dispatch(Gpu& g, ID3D12GraphicsCommandList* cl, const Op& op,
+                   D3D12_GPU_VIRTUAL_ADDRESS xq) {
+    const ggml_tensor* node = op.node;
+    if (node->op != GGML_OP_ROPE)
+        cl->SetComputeRootShaderResourceView(1, bind_tensor(g, dispatch_weight(node)));
+    cl->SetComputeRootUnorderedAccessView(2, bind_tensor(g, node));
+    cl->SetComputeRootUnorderedAccessView(3, op.staged ? xq + op.xq_off
+                                                       : bind_tensor(g, node->src[0]));
+    if (node->op == GGML_OP_ROPE)
+        cl->SetComputeRootUnorderedAccessView(4, xq + op.tab_off);
+}
+
 const char* dispatch_op_name(const ggml_tensor* node) {
     switch (node->op) {
     case GGML_OP_GET_ROWS:
@@ -1721,7 +1815,6 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     uav.UAV.pResource = nullptr;
     const double exec_before = g.phase.exec_wait_ms;
-    bool missing_pso = false;
     const bool ran = run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -1753,6 +1846,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                     cl->ResourceBarrier(1, &uav);
                 prev = true;
                 prev_add = fenced;
+                bind_dispatch(g, cl, op, xq_va);
                 if (is_rope) {
                     const ggml_tensor* x = node->src[0];
                     const std::uint32_t nd = static_cast<std::uint32_t>(op.n_dims);
@@ -1770,10 +1864,6 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                                                 0};
                     cl->SetPipelineState(g.pso_rope.Get());
                     cl->SetComputeRoot32BitConstants(0, 8, c, 0);
-                    cl->SetComputeRootUnorderedAccessView(2, tensor_va(node));
-                    cl->SetComputeRootUnorderedAccessView(3, op.staged ? xq_va + op.xq_off
-                                                                       : tensor_va(x));
-                    cl->SetComputeRootUnorderedAccessView(4, xq_va + op.tab_off);
                     const std::int64_t span = d3d12_rope_span(nd, node->ne[0]);
                     cl->Dispatch(
                         static_cast<UINT>((span + kD3d12RopeThreads - 1) / kD3d12RopeThreads),
@@ -1782,7 +1872,6 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                     continue;
                 }
                 if (is_add) {
-                    const ggml_tensor* b = node->src[1];
                     const std::uint32_t c[8] = {
                         static_cast<std::uint32_t>(node->ne[0]),
                         static_cast<std::uint32_t>(op.staged ? node->ne[0]
@@ -1795,10 +1884,6 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                         0};
                     cl->SetPipelineState(g.pso_add_bias.Get());
                     cl->SetComputeRoot32BitConstants(0, 8, c, 0);
-                    cl->SetComputeRootShaderResourceView(1, tensor_va(b));
-                    cl->SetComputeRootUnorderedAccessView(2, tensor_va(node));
-                    cl->SetComputeRootUnorderedAccessView(3, op.staged ? xq_va + op.xq_off
-                                                                       : tensor_va(w));
                     cl->Dispatch(
                         static_cast<UINT>((node->ne[0] + kD3d12AddThreads - 1) / kD3d12AddThreads),
                         static_cast<UINT>(node->ne[1]), 1);
@@ -1817,9 +1902,6 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                         0};
                     cl->SetPipelineState(g.pso_get_rows.Get());
                     cl->SetComputeRoot32BitConstants(0, 8, c, 0);
-                    cl->SetComputeRootShaderResourceView(1, tensor_va(w));
-                    cl->SetComputeRootUnorderedAccessView(2, tensor_va(node));
-                    cl->SetComputeRootUnorderedAccessView(3, xq_va + op.xq_off);
                     cl->Dispatch(static_cast<UINT>(w->ne[0] / kD3d12Chunk),
                                  static_cast<UINT>(node->ne[1]), 1);
                     after_dispatch();
@@ -1836,15 +1918,10 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                                             0};
                 const int wide = d3d12_mm_threads(w->ne[0]) == kD3d12MmvThreadsLong ? 1 : 0;
                 const int pi = pso_for(w->type);
-                if (pi < 0 || !g.pso[pi][wide]) {
-                    missing_pso = true;
-                    return;
-                }
+                if (pi < 0 || !g.pso[pi][wide])
+                    return false;
                 cl->SetPipelineState(g.pso[pi][wide].Get());
                 cl->SetComputeRoot32BitConstants(0, 8, c, 0);
-                cl->SetComputeRootShaderResourceView(1, tensor_va(w));
-                cl->SetComputeRootUnorderedAccessView(2, tensor_va(node));
-                cl->SetComputeRootUnorderedAccessView(3, xq_va + op.xq_off);
                 cl->Dispatch(d.groups_x, d.groups_y, 1);
                 after_dispatch();
             }
@@ -1856,9 +1933,10 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 cl->ResolveQueryData(g.ts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, g.ts_rb.Get(),
                                      0);
             }
+            return true;
         },
         &g.phase);
-    if (!ran || missing_pso)
+    if (!ran)
         return false;
     bool ts_ok = false;
     double submission_gpu_ms = 0.0;
@@ -2142,10 +2220,11 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
 bool ggml_d3d12_take_stats(D3d12PhaseStats* out) {
     Gpu& g = gpu();
     std::lock_guard<std::mutex> lock(g.mu);
+    const bool available = g.ok && !g.disabled;
     if (out)
-        *out = g.ok ? g.phase : D3d12PhaseStats{};
+        *out = available ? g.phase : D3d12PhaseStats{};
     g.phase = D3d12PhaseStats{};
-    return g.ok;
+    return available;
 }
 
 namespace {
@@ -2399,14 +2478,14 @@ ggml_backend_dev_t device_ptr() {
 
 } // namespace
 
-void poll_ggml_weight_retirement() {
-    if (!unresolved_weight)
+void poll_ggml_submission_retirement() {
+    if (!unresolved_submission)
         return;
     Gpu& g = gpu();
     std::lock_guard<std::mutex> lock(g.mu);
-    if (g.pending_weight)
-        poll_weight(g);
-    unresolved_weight = static_cast<bool>(g.pending_weight);
+    if (g.submitted)
+        poll_submission(g);
+    unresolved_submission = g.submitted;
 }
 
 bool ggml_d3d12_register() {
@@ -2424,7 +2503,7 @@ bool ggml_d3d12_register() {
         registered = true;
     });
     if (registered && gpu().disabled) {
-        poll_ggml_weight_retirement();
+        poll_ggml_submission_retirement();
         return false;
     }
     return registered;
