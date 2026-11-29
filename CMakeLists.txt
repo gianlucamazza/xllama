@@ -1,6 +1,15 @@
 cmake_minimum_required(VERSION 3.22)
 project(xllama LANGUAGES CXX C)
 
+# The language is C++17 on every build (AGENTS.md; the UWP projects set
+# stdcpp17). cxx_std_17 below is only a minimum: without this a compiler whose
+# default is newer (GCC 16 defaults to gnu++20) builds another dialect, where
+# for example std::filesystem::u8path is deprecated and -Werror fails a build
+# that CI on an older default never sees.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 # ------------------------------------------------------------------
 # Options
 # ------------------------------------------------------------------
