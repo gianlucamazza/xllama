@@ -249,8 +249,10 @@ Streaming may briefly show raw CoT until the turn finishes and the paragraph is
 replaced — no second Settings path, no n_predict special-case in policy.
 
 `render_prompt` / `render_delta` build the full prompt or the KV-reuse delta;
-`apply_stop_sequences` is the one shared suffix-match helper used by both the ORT
-and llama.cpp decode loops.
+`apply_stop_sequences` is the one shared stop matcher used by both the ORT and
+llama.cpp decode loops, and `StopSequenceFilter` mirrors it for streamed LAN
+replies. A stop matches anywhere in the generated text, including inside a token
+piece, and the reply ends where the stop begins.
 
 ## KV-cache reuse (both backends)
 
@@ -833,6 +835,12 @@ further modes with declaration schema v2:
   GPU arm's mean KL divergence from the console CPU arm, and its top-token
   agreement, with a host CPU build's, by a bootstrap over prompts.
 
+A schema v3 declaration (ADR 0010 amendment of 2026-11-29) adds
+`distribution.kld_floor`, an absolute KL bound derived from float32
+precision. `distribution` judges against it when the two CPU references agree
+bit for bit (spread 0), and against the declared multiple of the spread
+otherwise. v2 declarations are judged as before.
+
 `kernel` and `spread` remain so the first control's verdict can be reproduced.
 
 `scripts/check-matmul-reference.py <model.gguf> <capture>...` is a diagnostic
@@ -1086,7 +1094,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_provision.cpp`         | `model_provision.h`                                                                                                                                   |
 | `test_model_file_plan.cpp`         | `model_file_plan.h`                                                                                                                                   |
 | `test_moe_expert_cache.cpp`        | Expert slice admission, eviction, lease lifetime, Reader failures, cancellation and counters                                                          |
-| `test_moe_resident_operator.cpp`   | Resident CPU `MUL_MAT_ID` against scalar dot products for F32, Q4_K and Q6_K with per-token and per-slot activations                                  |
+| `test_moe_resident_operator.cpp`   | Resident CPU `MUL_MAT_ID` against scalar dots, plus GGUF-backed selected slices against resident outputs for F32, Q4_K and Q6_K                       |
 | `test_moe_streaming.cpp`           | `moe_streaming.h`                                                                                                                                     |
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
