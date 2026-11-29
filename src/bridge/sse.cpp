@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "xllama/sse.h"
 
+#include "xllama/api_chat_wire.h"
+
 #include "xllama/json_utils.h"
 
 #include <charconv>
@@ -101,9 +103,7 @@ std::string chat_terminal_frames(ChatWire wire, const std::string* error) {
                chunk_final();
     std::string frames;
     if (error) {
-        const std::string payload =
-            "{\"error\":{\"message\":\"" + json_escape(*error) + "\",\"type\":\"xllama_error\"}}";
-        frames = chunk_frame(sse_event(payload));
+        frames = chunk_frame(sse_event(openai_error_json(*error)));
     }
     return frames + chunk_frame(sse_done()) + chunk_final();
 }

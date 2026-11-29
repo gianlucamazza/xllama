@@ -387,6 +387,7 @@
     <ClCompile Include="..\src\bridge\memory_admission.cpp" />
     <ClCompile Include="..\src\bridge\api_discovery.cpp" />
     <ClCompile Include="..\src\bridge\api_ollama.cpp" />
+    <ClCompile Include="..\src\bridge\api_chat_wire.cpp" />
     <ClCompile Include="..\src\bridge\api_request_fields.cpp" />
     <ClCompile Include="..\src\bridge\reasoning_control.cpp" />
     <ClCompile Include="..\src\bridge\thinking_split.cpp" />

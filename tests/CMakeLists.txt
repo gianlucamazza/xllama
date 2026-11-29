@@ -67,6 +67,7 @@ add_executable(xllama-tests
     test_api_activity.cpp
     test_api_discovery.cpp
     test_api_ollama.cpp
+    test_api_chat_wire.cpp
     test_api_request_fields.cpp
     test_reasoning_control.cpp
     test_session_residency.cpp
