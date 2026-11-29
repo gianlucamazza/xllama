@@ -1,7 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
-#include "queue-double.h"
+#include "d3d12_queue_double.h"
 
 namespace {
 struct BufCtx {

@@ -1,9 +1,9 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "d3d12_queue_double.h"
 #include "ggml-backend-impl.h"
 #include "ggml-cpu.h"
-#include "queue-double.h"
 
 #include <memory>
 
@@ -62,7 +62,8 @@ constexpr UINT64 kStagingBytes = 4;
 #ifdef XLLAMA_CHECKED_WEIGHTS
 using xllama::ggml_transfer_failures;
 #endif
-// Exact fence, recording, buffer and transfer definitions selected by replay.py.
+// Exact fence, recording, buffer and transfer definitions that
+// d3d12_weight_transfer_source.py takes from src/bridge/ggml_d3d12.cpp at build time.
 #include "production.inc"
 
 void run_case(bool reject) {
