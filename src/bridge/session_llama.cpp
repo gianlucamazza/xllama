@@ -3,6 +3,7 @@
 // xllama::Session, llama.cpp backend (Linux + UWP llamacpp/unified):
 // model kept alive; context rebuilt per generate().
 
+#include "xllama/atomic_file.h"
 #include "xllama/chat_prompt.h"
 #include "xllama/context_shift.h"
 #include "xllama/inference_params.h"
@@ -1118,6 +1119,17 @@ class LlamaSession final : public Session {
     #endif
     }
 
+    // The UTF-8 path as a filesystem path, without std::filesystem::u8path
+    // (deprecated in C++20, and an error under XLLAMA_WARNINGS_AS_ERRORS on a
+    // compiler that defaults to it). Windows paths are wide; POSIX ones are bytes.
+    static std::filesystem::path state_fs_path(const std::string& path) {
+    #ifdef _WIN32
+        return std::filesystem::path(utf8_to_wstring(path));
+    #else
+        return std::filesystem::path(path);
+    #endif
+    }
+
     static bool io_chunked(FILE* fp, void* data, size_t n, bool write) {
         auto* p = static_cast<uint8_t*>(data);
         for (size_t off = 0; off < n;) {
@@ -1217,6 +1229,8 @@ class LlamaSession final : public Session {
                  std::fwrite(ck, 1, static_cast<size_t>(cn), fp) == static_cast<size_t>(cn) &&
                  io_chunked(fp, last->blob.data(), last->blob.size(), /*write=*/true);
         }
+        // Flush to the device before the rename publishes it (atomic_file.h).
+        ok = ok && std::fflush(fp) == 0 && flush_file_to_device(fp);
         ok = (std::fclose(fp) == 0) && ok;
 
         std::error_code ec;
@@ -1226,11 +1240,15 @@ class LlamaSession final : public Session {
                 *err = "write failed (disk full?)";
             return false;
         }
-        std::filesystem::rename(tmp, path, ec);
-        if (ec) {
-            std::filesystem::remove(tmp, ec);
+        // Not replace_file_checked: a snapshot is tens of MB, and holding the
+        // shared writer mutex for it would stall chat saves.
+        bool moved = false;
+        if (!durable_rename(state_fs_path(tmp), state_fs_path(path), ec, &moved)) {
+            std::error_code ignored;
+            if (!moved)
+                std::filesystem::remove(state_fs_path(tmp), ignored);
             if (err)
-                *err = "rename failed: " + ec.message();
+                *err = (moved ? "saved but not flushed: " : "rename failed: ") + ec.message();
             return false;
         }
         char lb[160];

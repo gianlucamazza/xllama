@@ -22,7 +22,7 @@
 #                    (default: bench/results/phase1-cpu.csv; DML runs → phase2-dml.csv)
 #   --gpu-sample     Sample Device Portal GPU telemetry (xbox-gpu-sample.sh)
 #                    across the runs and print a per-engine summary at the end
-#   --ctx N          Override n_ctx via bench_ctx.txt (0 = engine default 2048)
+#   --ctx N          Override n_ctx via bench_ctx.txt (0 = engine default, kDefaultNCtx)
 #   --n-predict N    Override n_predict via bench_npredict.txt (0 = default 512)
 #   --max-length N   Override max_length via bench_maxlen.txt. 0 = derive as
 #                    min(n_ctx, prompt+n_predict); -1 = saturate to n_ctx (what
@@ -82,7 +82,7 @@ set -euo pipefail
 MODEL_NAME="${1:-smollm2-360m-cpu-int4}"
 HARDWARE="${XLLAMA_BENCH_HARDWARE:-}"
 N_THREADS=0
-N_CTX=0         # 0 = engine default (2048)
+N_CTX=0         # 0 = engine default (kDefaultNCtx, read below)
 N_PREDICT=0     # 0 = engine default (512)
 MAX_LEN=0       # 0 = derive min(n_ctx, prompt+n_predict); -1 = saturate to n_ctx; >0 = explicit
 UBATCH=0        # 0 = llama default (512); #172 sweep knob, GGUF only
@@ -208,13 +208,21 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-file-upload.sh"
 wdp_setup_curl_auth
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# The context a run gets when --ctx is 0, from the header the engine uses
+# (same read as validate-console.sh).
+DEFAULT_N_CTX=$(sed -n 's/.*kDefaultNCtx = \([0-9]\+\);.*/\1/p' \
+	"${REPO_ROOT}/include/xllama/inference_params.h" | head -n1)
+if ! [[ "$DEFAULT_N_CTX" =~ ^[0-9]+$ ]]; then
+	echo "Error: could not read kDefaultNCtx from include/xllama/inference_params.h" >&2
+	exit 1
+fi
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
 STATUS_PY="${SCRIPT_DIR}/bench_run_status.py"
-BASE_URL="https://${XBOX_IP}:11443"
 
 echo "=== xllama bench-xbox-ort ==="
 echo "  Model:   $MODEL_NAME"
@@ -402,7 +410,7 @@ bench_host_base() {
 record_failed_run() {
 	local run="$1" reason="$2"
 	local n_ctx="$N_CTX"
-	((n_ctx > 0)) || n_ctx=2048
+	((n_ctx > 0)) || n_ctx=$DEFAULT_N_CTX
 	local row
 	row=$(python3 "${STATUS_PY}" format-row \
 		--model "$MODEL_NAME" \
@@ -676,7 +684,7 @@ for ((run = 1; run <= N_RUNS; run++)); do
 		if ((MAX_LEN != 0)); then
 			got=$(awk -F, '{print $14}' <<<"$data_row")
 			if ((MAX_LEN < 0)); then
-				want=$((N_CTX > 0 ? N_CTX : 2048))
+				want=$((N_CTX > 0 ? N_CTX : DEFAULT_N_CTX))
 			else
 				want=$MAX_LEN
 			fi

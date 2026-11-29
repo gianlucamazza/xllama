@@ -33,7 +33,8 @@ python3 scripts/check-coherence.py
 - **C++17**, RAII, `unique_ptr`; concise, no over-engineering. English for code,
   comments, and commits.
 - **Formatting** is enforced for both C++ and Markdown, with the formatter
-  version pinned in CI: `.clang-format` + `clang-format==22.1.5`, and
+  version pinned in [`.github/tool-versions.conf`](.github/tool-versions.conf):
+  `.clang-format` + `clang-format==22.1.5`, and
   `.prettierrc` + `prettier@3.9.6` over every tracked `*.md` and `*.markdown`
   (`.prettierignore` keeps `llama.cpp/` and `vendor/` out). `proseWrap` is
   `preserve`, so prettier normalises structure and leaves your prose line
@@ -74,7 +75,8 @@ logic when the behaviour is not WinRT-specific.
   llama.cpp); Linux uses llama.cpp. UWP ORT code remains under
   `#ifdef XLLAMA_USE_ORT`; keep both unified dispatch and Linux builds working.
 - **Adding a model**: usually just a `uwp/models/manifest.json` entry — check the
-  size/RAM/per-file limits in [`docs/model-selection.md`](docs/model-selection.md)
+  size/RAM/per-file limits in [`docs/uwp-constraints.md`](docs/uwp-constraints.md)
+  (selection order in [`docs/model-selection.md`](docs/model-selection.md))
   and the design limits below.
 - **Publishing ORT model assets**: every asset must pass the logit-parity gate
   before `gh release upload` — runbook in
