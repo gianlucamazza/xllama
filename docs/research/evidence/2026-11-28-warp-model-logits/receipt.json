@@ -1,0 +1,136 @@
+{
+  "verdict": "FAIL",
+  "scope": "Hosted synthetic full-model logit distribution, ADR 0010 amendment part 2",
+  "repository": "gianlucamazza/xllama",
+  "pull_request": 768,
+  "run_id": 46148682179,
+  "run_head_sha": "a0241c86a08ef2a78260350232e079184943a592",
+  "checked_out_merge_sha": "9f68b23296d1a1cac0280998662c0071ee84294d",
+  "jobs": {
+    "windows-2025": {
+      "id": 140990235577,
+      "conclusion": "success",
+      "compiler": "MSVC 19.52.37029.0"
+    },
+    "ubuntu-24.04": {
+      "id": 140990235776,
+      "conclusion": "success",
+      "compiler": "GNU 13.3.0"
+    },
+    "compare": {
+      "id": 140991119082,
+      "conclusion": "failure",
+      "exit_code": 1
+    }
+  },
+  "artifact": {
+    "id": 15264509256,
+    "name": "model-logit-parity",
+    "file": "captures.zip",
+    "sha256": "a5772b235baf1c26388f431c6e94d562cf0094228b9e1fbf1a57349394f6b7c5",
+    "bytes": 53864,
+    "members": 53
+  },
+  "declaration": {
+    "file": "tests/windows/d3d12-model/declaration.json",
+    "sha256": "f7293c092d82b39644cf23355efcfd6bfa11a168ebca06a82230514a71aa5456"
+  },
+  "model": {
+    "name": "synthetic-q4-0-warp-logits",
+    "fixture_sha256": "efbbe32b14f746118b94dc3f5ea92102b949c808cfacca845ce52b1316645433",
+    "fixture_bytes": 2198016,
+    "ggml_pin": "d81235049384534c167caea52b85a694f6103d14",
+    "layers": 1,
+    "gpu_q4_0_products": [
+      "blk.0.ffn_gate.weight",
+      "output.weight"
+    ]
+  },
+  "arms": {
+    "windows-cpu": {
+      "concatenated_f32_sha256": "ad54a840cf21b3d29cbfb1d626a286fe0df2b619183fafbbda6cea1ae017972f",
+      "phases": {
+        "prefill": {
+          "model_calls": 8,
+          "logit_positions": 96,
+          "d3d12_graph_calls": 0,
+          "d3d12_submissions": 0,
+          "d3d12_dispatches": 0
+        },
+        "decode": {
+          "model_calls": 40,
+          "logit_positions": 40,
+          "d3d12_graph_calls": 0,
+          "d3d12_submissions": 0,
+          "d3d12_dispatches": 0
+        }
+      }
+    },
+    "linux-cpu": {
+      "concatenated_f32_sha256": "ad54a840cf21b3d29cbfb1d626a286fe0df2b619183fafbbda6cea1ae017972f",
+      "phases": {
+        "prefill": {
+          "model_calls": 8,
+          "logit_positions": 96,
+          "d3d12_graph_calls": 0,
+          "d3d12_submissions": 0,
+          "d3d12_dispatches": 0
+        },
+        "decode": {
+          "model_calls": 40,
+          "logit_positions": 40,
+          "d3d12_graph_calls": 0,
+          "d3d12_submissions": 0,
+          "d3d12_dispatches": 0
+        }
+      }
+    },
+    "windows-warp": {
+      "concatenated_f32_sha256": "88750db2e5ecaa897b901287f2714122a7f6eb038b2d1480d1f0ee36fbb527c5",
+      "phases": {
+        "prefill": {
+          "model_calls": 8,
+          "logit_positions": 96,
+          "d3d12_graph_calls": 16,
+          "d3d12_submissions": 16,
+          "d3d12_dispatches": 16
+        },
+        "decode": {
+          "model_calls": 40,
+          "logit_positions": 40,
+          "d3d12_graph_calls": 80,
+          "d3d12_submissions": 80,
+          "d3d12_dispatches": 80
+        }
+      }
+    }
+  },
+  "positions": 136,
+  "vocabulary": 19,
+  "warp_vs_windows_cpu": {
+    "different_float32_values": 765,
+    "total_float32_values": 2584,
+    "different_rows": 136,
+    "max_abs": 2.384185791015625e-07,
+    "maximum_per_row_nmse": 1.2430074553242223e-14,
+    "matching_top1_positions": 136,
+    "minimum_top10_overlap": 1.0,
+    "mean_kld": 4.1439898448810744e-16
+  },
+  "linux_cpu_vs_windows_cpu": {
+    "different_float32_values": 0,
+    "mean_kld": 0.0
+  },
+  "frozen_judgment": {
+    "file": "verdict.json",
+    "sha256": "d44bfc47c31551b25d00ca571bb61915c4e043be70cad2cc45b6dd07d2ab19d5",
+    "pass": false,
+    "kl_ratio_reported": "positive_infinity",
+    "kl_ratio_95pct_upper_bound_reported": "nan",
+    "positive_infinity_bootstrap_ratios": 2000,
+    "kl_ratio_95pct_upper_bound_extended_real": "positive_infinity",
+    "kl_ratio_limit": 2.0,
+    "top1_deficit_95pct_upper_bound": 0.0,
+    "top1_margin": 0.01
+  }
+}
