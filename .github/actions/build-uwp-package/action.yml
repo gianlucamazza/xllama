@@ -201,7 +201,11 @@ runs:
       run: '& $env:CCACHE_EXE --show-stats --verbose'
 
     - name: Save the compiler cache
-      if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      # An exact hit means this commit's cache already exists; a second save
+      # with the same key only fails to reserve it.
+      if: >-
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        steps.ccache-restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: ${{ steps.ccache.outputs.dir }}

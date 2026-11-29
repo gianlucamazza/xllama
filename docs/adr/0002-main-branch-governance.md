@@ -159,6 +159,8 @@ on `merge_group` as well as on `pull_request`.
 - A merge group is a normal full run: the documentation fast path
   (`scripts/ci-change-scope.py`) applies only to `pull_request`, the attestation and the compiler
   cache save stay on `push`/`workflow_dispatch` to `main`.
+- The UWP jobs cache MSVC objects too (ccache behind `uwp/Directory.Build.props`, LTCG kept):
+  a warm cache took the unified job from about 8–10 min to 4 min (#808 has the cold/warm table).
 - PRs are still squash-merged with their own title and body; the PR-title check keeps the squash
   subject conventional.
 - One merger at a time adds PRs to the queue, so the order stays deliberate.
