@@ -125,7 +125,9 @@ local-segment memory snapshot in bytes. Each `null` means
 the query was unavailable. A successful query can return `false` or zero. A
 returned shader model of 6.4 or feature level of 12.1 is the ceiling tested by this
 report. Bind the capture to the package hash and a device receipt for the SKU.
-The existing numerical selftest CSV writer uses a fixed Series S label.
+Use `--hardware xbox-series-s` or `--hardware xbox-series-x` with
+`--capabilities` to check the declaration in every selftest CSV row.
+Historical packages used a fixed Series S label.
 If device creation fails, the report records `device_created=false`. If
 coherent UMA or required pipeline initialization fails on a created device,
 the report retains independently available features with `backend_ready=false`.
