@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Chat can reply with existing and newly personalized short-context GGUFs (#762).** The console and LAN API fit the reply to the context declared by the trained model. Existing personalizations work without retraining.
 - GGUF session admission now includes CPU-mapped D3D12 compute buffers in the GPU memory estimate. Loads and new contexts that exceed the local GPU budget are refused before allocation.
 
 ## [1.11.0]
