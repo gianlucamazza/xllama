@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **Saves are flushed through the rename, so a power loss cannot undo a completed save.** Chat history, personalized model publication, KV snapshots, model rollback and generated images used to be replaced with a rename whose directory update could still be cached when the save reported success. On Windows the replace is now a write-through `MoveFileExW` that never falls back to copy and delete; on Linux the parent directory is flushed after the rename. A failed flush is reported as a failed save. A model rollback no longer deletes the current file before moving the previous one into place.
 - GGML D3D12 waits for pending writes through overlapping mapped tensors before reusing a quantized activation. The bias selftest checks both projections, the in-place write and a fresh graph after a CPU edit ([#753](https://github.com/gianlucamazza/xllama/issues/753)).
 
 ## [1.11.1]
