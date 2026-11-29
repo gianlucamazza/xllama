@@ -50,6 +50,9 @@ template <class T> struct Handle {
     T* operator->() {
         return ptr;
     }
+    explicit operator bool() const {
+        return ptr != nullptr;
+    }
 };
 struct Resource : std::enable_shared_from_this<Resource> {
     std::array<unsigned char, 8> bytes{};

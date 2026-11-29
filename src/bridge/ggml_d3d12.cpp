@@ -1309,6 +1309,7 @@ SubmissionCompletion poll_submission(Gpu& g) {
         if (FAILED(g.queue->Signal(g.submission_fence.Get(), g.submission_target))) {
             if (SUCCEEDED(g.device->GetDeviceRemovedReason()))
                 return SubmissionCompletion::rejected;
+            log_device_removed_once(g);
             retire_submission(g);
             return SubmissionCompletion::removed;
         }
@@ -1317,6 +1318,8 @@ SubmissionCompletion poll_submission(Gpu& g) {
     const auto done = g.submission_fence->GetCompletedValue();
     if (done < g.submission_target)
         return SubmissionCompletion::pending;
+    if (done == UINT64_MAX)
+        log_device_removed_once(g);
     retire_submission(g);
     return done == UINT64_MAX ? SubmissionCompletion::removed : SubmissionCompletion::complete;
 }
@@ -1387,7 +1390,6 @@ bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
     const auto result = wait_submission(g, /*spin=*/weight == nullptr);
     const bool ok = result == SubmissionCompletion::complete;
     if (!ok) {
-        log_device_removed_once(g);
         g.disabled = true;
         unresolved_submission = g.submitted;
         if (g.submitted) {
@@ -1401,6 +1403,7 @@ bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
                           g.bound_resources.size(), static_cast<unsigned long long>(bytes));
             log_output(msg);
         } else {
+            log_device_removed_once(g);
             log_output("[xllama] d3d12: device removed during submission\n");
         }
     }
@@ -2590,7 +2593,11 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     state.direct_queue = g.queue.Get();
     state.direct_queue_create_hr = g.direct_queue_create_hr;
     state.timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
-    return d3d12c::collect_device_capabilities(g.device.Get(), state);
+    const D3d12DeviceCapabilities caps = d3d12c::collect_device_capabilities(g.device.Get(), state);
+    // The probe creates temporary COMPUTE/COPY queues on this device. Report a
+    // removal it left behind before the first weight upload runs.
+    log_device_removed_once(gpu());
+    return caps;
 }
 
 namespace {
