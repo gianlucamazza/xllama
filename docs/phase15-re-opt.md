@@ -237,7 +237,8 @@ the raw buffer (no LDS transpose, no barriers in the main loop). Lane mapping:
 `dot4` quantizes X on the host like llama.cpp's CPU `vec_dot_q4_K_q8_K`
 quantizes activations, so G1 compares it with `gpugemv_cpu_ref` on the
 q8-roundtripped X: the gate measures the kernel, not the activation quant.
-Without `D3D_SHADER_MODEL_6_4` the run records `error=sm6.4 unsupported`,
+Without shader model 6.4 the run records `error=adapter shader model <m> is below 6.4`
+(or `shader model query failed` when no query succeeds; #796),
 `d3d12_ran=0` → **not a density verdict** for that kernel (never K1).
 
 Gates unchanged: **G1 as H6.1, G2 = 40, K1 = 8, ladder per kernel**; the
