@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **llama.cpp moves to v0.8.0 (#522).** The pin moves from `d8123504` to `8642541b`, the minimum tagged release for the LFM3 loader work. The upstreamed no-RoPE KV fix replaces local patch 0003, so `/health` lists five patches; the AppContainer and LFM tool-call guards are rebased. Upstream CPU `softplus` is more precise at this pin (within 1 ULP of a 65-digit reference), so Qwen3.5 logits differ from the previous pin's on some rows.
+
 - GGML D3D12 waits for pending writes through overlapping mapped tensors before reusing a quantized activation. The bias selftest checks both projections, the in-place write and a fresh graph after a CPU edit ([#753](https://github.com/gianlucamazza/xllama/issues/753)).
 
 ## [1.11.1]

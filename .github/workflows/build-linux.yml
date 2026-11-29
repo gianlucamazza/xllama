@@ -230,14 +230,13 @@ jobs:
           "$minimum" --list-presets=all
           "$minimum" --preset linux-test -B "$RUNNER_TEMP/build-min-test"
           "$minimum" --preset linux-debug
-          # Bound the number of concurrent compiler processes on the hosted runner.
-          "$minimum" --build --preset linux-debug --parallel 2
+          "$minimum" --build --preset linux-debug
 
       - name: Configure (with tests)
         run: cmake --preset linux-test
 
       - name: Build
-        run: cmake --build build/linux-test --parallel 2
+        run: cmake --build build/linux-test -j$(nproc)
 
       - name: Compiler cache statistics
         run: ccache --show-stats
