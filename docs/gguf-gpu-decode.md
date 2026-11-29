@@ -1024,7 +1024,14 @@ Residual adds (two activations) stay on the CPU. The ADD pipeline is created
 only when requested. If its creation fails, the backend logs the error and
 keeps the other GPU operations available with `bias_add=0`.
 
-The kernel (`shaders/ggml_d3d12_add_bias_f32.hlsl`) is one fp32 add per
+A direct activation or preallocated output must live in `D3D12_Host`.
+The backend stages activations from other CPU-visible buffers. Placement also
+checks the owner of each view before graph allocation. The kernel binds three
+structured F32 buffers, so a view can begin one float into an allocation.
+Each strided view must fit its backing tensor and the shader's 32-bit indexing.
+Output columns must occupy disjoint storage.
+
+The kernel (`shaders/ggml_d3d12_add_bias_f32.hlsl`) is one precise fp32 add per
 element, compiled with `-denorm preserve`. The D3D11.3 functional spec
 (§3.1.3.1) requires fp32 add to be correctly rounded, and preserved
 denormals remove the one flush-to-zero difference (§3.1.3.2), so the
@@ -1053,6 +1060,12 @@ uses the unified CI package on a verified Series S. Run `d3d12be.flag` in a
 fresh process with the knob off and on. Use
 `bench-d3d12-selftest.sh --require-bias-add` for the enabled run. The gate
 requires a passing first `add_f32` row and `cold_scratch=1` in the fresh log.
+The current row uses a 129-element bias view, starting two floats into its
+buffer, and two in-place activation columns, starting one float into a padded
+buffer. It compares the entire backing allocation, including the padding,
+against ggml-cpu and exercises signed zero, subnormals and rounding ties.
+It also checks that an activation already in `D3D12_Weights` is refused.
+Record the package commit with the receipt to identify this fixture.
 For each model below, compare both logit files byte for byte with the knob
 absent and set to `1`, using stride 16 and ubatches 512 and 1. Require the
 expected bias setting and GPU layer count in the log.
