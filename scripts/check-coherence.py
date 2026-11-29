@@ -31,6 +31,185 @@ def mainpage_sources() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in files)
 
 
+WITHDRAWN_REPLAY_MARKER = "withdrawn-model-replay:"
+
+
+def check_withdrawn_ids_not_live(withdrawn: set[str], err, good) -> None:
+    """A withdrawn catalogue id may appear in code only to replay recorded
+    evidence. Such a file carries the withdrawn-model-replay: marker with the
+    receipt it replays; any other script or source naming the id fails.
+    tests/ (which prove the withdrawal), bench/ and docs/ are records."""
+    if not withdrawn:
+        return
+    pattern = re.compile(
+        r"(?<![\w.-])(" + "|".join(re.escape(w) for w in sorted(withdrawn)) + r")(?![\w.])"
+    )
+    owner = ROOT / "include/xllama/withdrawn_models.h"
+    exts = {".sh", ".py", ".cpp", ".h", ".c", ".ps1", ".json", ".xaml"}
+    replay: list[str] = []
+    bad = 0
+    for top in ("scripts", "src", "include", "uwp"):
+        for path in sorted((ROOT / top).rglob("*")):
+            if not path.is_file() or path.suffix not in exts or path == owner:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if not pattern.search(text):
+                continue
+            rel = str(path.relative_to(ROOT))
+            if WITHDRAWN_REPLAY_MARKER in text:
+                replay.append(rel)
+                continue
+            line = text.count("\n", 0, pattern.search(text).start()) + 1
+            err(
+                f"{rel}:{line} names a withdrawn model id; drop it or mark the "
+                f"file '{WITHDRAWN_REPLAY_MARKER} <receipt it replays>'"
+            )
+            bad += 1
+    if not bad:
+        good(f"withdrawn ids only in marked replay files: {', '.join(replay) or 'none'}")
+
+
+def check_manifest_comments_carry_no_figures(cat: dict, err, good) -> None:
+    """Measured figures ship from bench/results through docs/benchmarks.md; a
+    catalogue _comment that copies a tok/s number goes stale silently."""
+    figure = re.compile(
+        r"\d+(?:\.\d+)?\s*(?:tok/s|MB peak)|\d+\.\d+\s*(?:prefill|decode)\b", re.I
+    )
+    stale = [n for n, e in cat.items() if figure.search(e.get("_comment", ""))]
+    if stale:
+        err(
+            "manifest _comment carries a measured figure (link docs/benchmarks.md "
+            "instead): " + ", ".join(sorted(stale))
+        )
+    else:
+        good("manifest _comment fields carry no tok/s or peak figures")
+
+
+def check_wdp_base_url(err, good) -> None:
+    """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
+    scripts/wdp-curl-auth.sh. A console script that builds the URL itself
+    ignores WDP_PORT, so no other script may carry the portal port."""
+    helper = ROOT / "scripts/wdp-curl-auth.sh"
+    m = re.search(
+        r'^WDP_PORT="\$\{WDP_PORT:-(\d+)\}"$',
+        helper.read_text(encoding="utf-8"),
+        re.M,
+    )
+    if not m:
+        err("scripts/wdp-curl-auth.sh no longer defaults WDP_PORT")
+        return
+    port = m.group(1)
+    literal = re.compile(rf"(?::|port\s*=\s*['\"]?){port}\b")
+    bad = 0
+    files = sorted(
+        [*(ROOT / "scripts").glob("*.sh"), *(ROOT / "scripts").glob("*.py")]
+    )
+    for path in files:
+        if path == helper:
+            continue
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{path.relative_to(ROOT)}:{i} builds the Device Portal URL "
+                    "itself; use wdp_base_url / WDP_PORT from wdp-curl-auth.sh"
+                )
+                bad += 1
+    if not bad:
+        good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
+
+
+def check_tool_pins(err, good) -> None:
+    """Tool and dependency pins have one home: .github/tool-versions.conf, with
+    the interpreter in .python-version. Workflows must read them instead of
+    carrying a literal, and every version AGENTS.md, CONTRIBUTING.md or docs/
+    state must equal the pin."""
+    env_path = ROOT / ".github/tool-versions.conf"
+    pins: dict[str, str] = {}
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"([A-Z_]+)=(\S+)$", line)
+        if m:
+            pins[m.group(1)] = m.group(2)
+    required = (
+        "CLANG_FORMAT_VERSION",
+        "PRETTIER_VERSION",
+        "SHELLCHECK_VERSION",
+        "NUMPY_VERSION",
+        "PYYAML_VERSION",
+        "OPENAI_PYTHON_VERSION",
+        "OPENAI_NODE_VERSION",
+    )
+    missing = [k for k in required if k not in pins]
+    if missing:
+        err(f".github/tool-versions.conf missing {missing}")
+        return
+    python_pin = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    bad = 0
+
+    # Workflows: no literal pin, Python from .python-version.
+    literal = re.compile(
+        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d"
+        r"|openai[=@]=?\d|python-version:\s*['\"]?\d"
+    )
+    loads_env = 0
+    for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for i, line in enumerate(text.splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{wf.relative_to(ROOT)}:{i} pins a version inline; read "
+                    ".github/tool-versions.conf or .python-version"
+                )
+                bad += 1
+        if "tool-versions.conf" in text:
+            loads_env += 1
+    linux = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
+    for key in ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"):
+        if f"${key}" not in linux:
+            err(f"build-linux.yml does not install from ${key}")
+            bad += 1
+
+    # Prose: every stated version must equal the pin.
+    stated = {
+        "CLANG_FORMAT_VERSION": re.compile(r"clang-format(?:==|@|\s+\**)(\d+\.\d+\.\d+)"),
+        "PRETTIER_VERSION": re.compile(r"prettier(?:@|\s+\**)(\d+\.\d+\.\d+)"),
+        "SHELLCHECK_VERSION": re.compile(
+            r"(?i)shellcheck[^\n]*?\b(v\d+\.\d+\.\d+)"
+        ),
+        "OPENAI_PYTHON_VERSION": re.compile(r"\bopenai==(\d+\.\d+\.\d+)"),
+        "OPENAI_NODE_VERSION": re.compile(r"\bopenai@(\d+\.\d+\.\d+)"),
+    }
+    must_state = {
+        "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
+        "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
+        "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+    }
+    docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
+        str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")
+    )
+    for rel in docs:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for key, rx in stated.items():
+            found = rx.findall(text)
+            for v in found:
+                if v != pins[key]:
+                    err(f"{rel} states {key} {v}; .github/tool-versions.conf pins {pins[key]}")
+                    bad += 1
+            if key in must_state.get(rel, ()) and not found:
+                err(f"{rel} no longer states {key} ({pins[key]})")
+                bad += 1
+    if "python-version-file: .python-version" not in linux:
+        err("build-linux.yml must read Python from .python-version")
+        bad += 1
+    if not re.fullmatch(r"\d+\.\d+", python_pin):
+        err(f".python-version is not MAJOR.MINOR: {python_pin!r}")
+        bad += 1
+    if not bad:
+        good(
+            f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
+            f"{python_pin}; {loads_env} workflows read them, docs agree"
+        )
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -78,6 +257,8 @@ def main() -> int:
         good(
             "catalogue omits withdrawn models: " + ", ".join(sorted(bench_only_models))
         )
+    check_withdrawn_ids_not_live(bench_only_models, err, good)
+    check_manifest_comments_carry_no_figures(cat, err, good)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
@@ -248,6 +429,33 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
+    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    #
+    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
+    # Identity bumped in one file only ships two versions of one release.
+    def appx_identity(rel: str) -> tuple[str, str] | None:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        block = re.search(r"<Identity\b([^>]*)/?>", text)
+        if not block:
+            return None
+        name = re.search(r'\bName="([^"]+)"', block.group(1))
+        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
+        if not name or not version:
+            return None
+        return name.group(1), version.group(1)
+
+    dev_id = appx_identity("uwp/AppxManifest.xml")
+    store_id = appx_identity("uwp/AppxManifest.store.xml")
+    if dev_id is None or store_id is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
+    elif dev_id != store_id:
+        err(
+            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
+            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+        )
+    else:
+        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+
     # --- version ---
     ver = re.search(
         r'Version="(\d+\.\d+\.\d+)\.(\d+)"',
@@ -400,6 +608,45 @@ def main() -> int:
         if mode not in vas:
             err(f"validate-api.sh missing mode {mode}")
     good("validate-api modes")
+
+    # --- LAN API defaults: the headers own them, harnesses and docs follow ---
+    #
+    # kDefaultApiPort (api_port.h) and kClientGoneRecoveryLimit (sse.h) reach
+    # the scripts through scripts/lan_api_defaults.py. A harness that builds the
+    # console URL with the literal port ignores API_PORT, and a doc that states
+    # another port or recovery limit describes a build that does not exist.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import lan_api_defaults  # noqa: E402
+
+    port = lan_api_defaults.DEFAULT_API_PORT
+    limit_s = lan_api_defaults.RECOVERY_LIMIT_S
+    literal_url = re.compile(r"XBOX_IP\W{0,4}:" + str(port) + r"\b")
+    hardcoded = sorted(
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "scripts").iterdir()
+        if p.suffix in (".sh", ".py") and literal_url.search(p.read_text(encoding="utf-8"))
+    )
+    if hardcoded:
+        err(
+            f"LAN harnesses build the console URL with the literal port {port} "
+            f"(use API_PORT via scripts/lan-api-defaults.sh or lan_api_defaults.py): "
+            + ", ".join(hardcoded)
+        )
+    else:
+        good("LAN harnesses read the API port from API_PORT / api_port.h")
+    stated_port = re.search(r"api-port\.txt` if present, else \*\*(\d+)\*\*", api_doc)
+    if not stated_port or int(stated_port.group(1)) != port:
+        err(f"api-endpoint.md: the default port must be stated as kDefaultApiPort ({port})")
+    stated_limits = [int(n) for n in re.findall(r"`kClientGoneRecoveryLimit`\D{0,40}?(\d+) s\b", api_doc)]
+    if not stated_limits or any(n != limit_s for n in stated_limits):
+        err(
+            f"api-endpoint.md: kClientGoneRecoveryLimit is {limit_s} s; the doc states "
+            f"{stated_limits or 'nothing'}"
+        )
+    if stated_port and int(stated_port.group(1)) == port and stated_limits and all(
+        n == limit_s for n in stated_limits
+    ):
+        good(f"api-endpoint.md states port {port} and recovery limit {limit_s} s")
 
     # --- personalize ---
     ph = (ROOT / "include/xllama/personalize.h").read_text(encoding="utf-8")
@@ -1195,6 +1442,81 @@ def main() -> int:
     if not link_errors:
         good(f"relative links OK across {len(md_files)} Markdown files")
 
+    # --- every doc is reachable from docs/README.md ---
+    # docs/README.md is the index. A doc no link chain reaches from it is a fact
+    # nobody finds (two plans and two evidence bundles were orphaned this way).
+    # A link to a directory reaches its README.md, or, without one, every
+    # Markdown file in it and each subdirectory's README.md.
+    reach_exempt: tuple[str, ...] = ()  # generated/vendored trees only; none today
+    docs_md = {
+        p for p in md_files if p.is_relative_to(ROOT / "docs")
+    }
+
+    def doc_targets(md: Path) -> list[Path]:
+        text = md.read_text(encoding="utf-8")
+        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        out: list[Path] = []
+        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+            if link.startswith(("http", "#", "mailto:")):
+                continue
+            tgt = (md.parent / link.split("#")[0]).resolve()
+            if tgt.is_dir():
+                readme = tgt / "README.md"
+                if readme.exists():
+                    out.append(readme)
+                else:
+                    out += sorted(tgt.glob("*.md"))
+                    out += sorted(tgt.glob("*/README.md"))
+            elif tgt.suffix in (".md", ".markdown"):
+                out.append(tgt)
+        return out
+
+    reached: set[Path] = set()
+    todo = [ROOT / "docs/README.md"]
+    while todo:
+        cur = todo.pop()
+        if cur in reached or not cur.exists():
+            continue
+        reached.add(cur)
+        todo += doc_targets(cur)
+    orphans = sorted(
+        str(p.relative_to(ROOT))
+        for p in docs_md - reached
+        if not str(p.relative_to(ROOT)).startswith(reach_exempt)
+    )
+    for o in orphans:
+        err(f"{o} is not reachable from docs/README.md; add it to the index")
+    if not orphans:
+        good(f"every docs/ Markdown file is reachable from docs/README.md ({len(docs_md)})")
+
+    # --- docs/README.md is an index: no perf figures, no release versions ---
+    idx = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    idx_text = re.sub(r"\]\([^)]*\)", "]", idx)  # link targets name release files
+    idx_text = re.sub(r"releases/v[\d.]+\.md", "", idx_text)
+    idx_bad = re.findall(r"\d+(?:\.\d+)?\s*tok/s", idx_text)
+    idx_bad += re.findall(
+        r"\b\d+\.\d+\.\d+\.\d+\b|(?<![\w/.-])v\d+\.\d+(?:\.\d+)?\b", idx_text
+    )
+    for hit in idx_bad:
+        err(f"docs/README.md carries {hit!r}; link the owning doc instead")
+    if not idx_bad:
+        good("docs/README.md holds no tok/s figure or release version")
+
+    # --- api-endpoint /health example lists exactly the applied llama patches ---
+    # tests/test_llama_patches.cpp ties kLlamaPatches to patches/0*.patch; the
+    # documented example follows the same truth.
+    want_patches = sorted(p.stem for p in (ROOT / "patches").glob("0*.patch"))
+    api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
+    health = re.search(r'"patches":\s*\[(.*?)\]', api_doc, re.S)
+    doc_patches = re.findall(r'"([^"]+)"', health.group(1)) if health else []
+    if doc_patches != want_patches:
+        err(
+            f"api-endpoint.md /health patches {doc_patches} != patches/0*.patch "
+            f"{want_patches}"
+        )
+    else:
+        good(f"api-endpoint /health example lists the {len(want_patches)} llama patches")
+
     # --- CI gates ---
     wf = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
     if "clang-format" not in wf:
@@ -1203,6 +1525,9 @@ def main() -> int:
         err("build-linux.yml must run generate-benchmark-summary.py --check")
     else:
         good("CI enforces benchmark summary")
+
+    check_wdp_base_url(err, good)
+    check_tool_pins(err, good)
 
     # --- report ---
     print("=" * 60)

@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The merge queue tests each queued group before it lands on main (ADR 0002).
-  merge_group:
   workflow_dispatch:
     inputs:
       granite_full_checkpoint:
@@ -32,7 +30,10 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
+
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
 
       - name: Install dependencies
         env:
@@ -41,11 +42,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake build-essential libcurl4-openssl-dev ccache \
             python3-pip
-          # Pinned like the other two linters. apt on ubuntu-22.04 carries 0.8.0,
-          # which does not report findings 0.11 does — so an image bump could turn
-          # this red on files nobody touched, and a contributor's newer local
-          # local ShellCheck disagreed with CI. Pin both to the same version instead.
-          SC_VER=v0.11.0
+          # Pins live in .github/tool-versions.conf (loaded above) with the
+          # reason each one is pinned. apt on ubuntu-22.04 carries ShellCheck
+          # 0.8.0, which misses findings 0.11 reports.
+          SC_VER="$SHELLCHECK_VERSION"
           SC_WORKDIR=$(mktemp -d)
           for attempt in 1 2 3; do
             if gh release download "$SC_VER" --repo koalaman/shellcheck \
@@ -63,14 +63,9 @@ jobs:
           rmdir "$SC_WORKDIR"
           sudo install -m0755 "/tmp/shellcheck-${SC_VER}/shellcheck" /usr/local/bin/shellcheck
           shellcheck --version | grep -E '^version:'
-          # Pinned: an unpinned clang-format broke CI when 22.x changed rules
-          # (2026-07-10). Bump deliberately and reformat the tree in one PR.
-          pip3 install --user 'clang-format==22.1.5'
+          pip3 install --user "clang-format==$CLANG_FORMAT_VERSION"
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
-          # Pinned for the same reason as clang-format: prettier changes
-          # Markdown output between minors, and an unpinned formatter turns an
-          # unrelated PR red. Bump deliberately and reformat the tree in one PR.
-          npm install -g 'prettier@3.9.6'
+          npm install -g "prettier@$PRETTIER_VERSION"
 
       - name: Verify C++ formatting
         run: |
@@ -94,7 +89,7 @@ jobs:
 
       - name: Verify logit parity and tensor comparator negative controls
         run: |
-          python3 -m pip install 'numpy==2.3.5' 'pyyaml==6.0.2'
+          python3 -m pip install "numpy==$NUMPY_VERSION" "pyyaml==$PYYAML_VERSION"
           python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py tests/test_control_parity.py tests/test_check_matmul_reference.py tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py tests/test_adr0010_maincoder_declaration.py
 
       - name: Replay the recorded MoE cache profiles
@@ -148,14 +143,15 @@ jobs:
             scripts/sync-release-metadata.py scripts/zenodo-deposit.py \
             scripts/bench_run_status.py scripts/redact_recorded_path.py \
             scripts/console_taesd_result.py scripts/parse_d3d12_layer_log.py \
-            scripts/eval-host-standard.py scripts/eval-standard-generative.py scripts/eval_datasets.py
+            scripts/eval-host-standard.py scripts/eval-standard-generative.py scripts/eval_datasets.py \
+            scripts/headline_remeasure.py
           bash -n scripts/run-xab.sh
 
       - name: Test distributed inference feasibility model
         run: python3 -m unittest tests/test_distributed_inference_model.py
 
       - name: Test research package tooling
-        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py
+        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py
 
       - name: Verify release metadata synchronization
         run: python3 scripts/check-release-metadata.py
@@ -166,8 +162,8 @@ jobs:
       - name: Verify ORT vendor source preparation
         run: python3 -m unittest tests/test_prepare_ort_source.py
 
-      - name: Verify KV benchmark driver arguments
-        run: python3 -m unittest tests/test_bench_kv_driver.py
+      - name: Verify KV and headline benchmark driver arguments
+        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py
 
       - name: Verify Python dependency monitoring coverage
         run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py
@@ -244,8 +240,8 @@ jobs:
         run: ccache --show-stats
 
       - name: Save the compiler cache
-        # Main pushes and manual runs only: merge-group refs are ephemeral, so a cache
-        # saved under one would never be restored.
+        # Main pushes and manual runs only: a pull-request cache is scoped to its ref and
+        # would only fill the repository quota.
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/cache/save@v6
         with:

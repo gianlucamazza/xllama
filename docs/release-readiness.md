@@ -9,14 +9,18 @@
 landed, **five screenshots** captured (§9), **D1 App vs Game measured**
 (§6 — request Game metadata), and **reduced-SKU console smoke PASS** (§10 —
 CI run `32963270335`, catalogue signature verification + download + GGUF chat +
-`set_api` reject). Current Dev evidence is recorded per release under
-`bench/results/*-series-s-release/`; the newest is the v1.11.0
-record, [`bench/results/2026-11-27-v1110-series-s-release/`](../bench/results/2026-11-27-v1110-series-s-release/README.md).
+`set_api` reject). Dev evidence is recorded per release; the current record is the newest dated
+`bench/results/*-series-s-release/` directory.
 The 2026-08-26 capture `bench/results/phase17-console-2026-08-26.csv` (3
 warm-state repetitions) is historical. Methodology and the missing external
 power evidence are documented in `bench/README.md`. The catalogue verifier uses the pinned `release-v1` RSA
 public key; CI signs reduced-SKU bundles with the private key held in
 `XLLAMA_CATALOGUE_PRIVATE_KEY`.
+
+Before tagging a release: if perf-relevant PRs (decode loop, prefill or a
+sampler chain) merged since the last remeasure, run
+`scripts/bench-headline-remeasure.sh` on the release package. See
+[bench/README.md § Release headline remeasure](../bench/README.md#release-headline-remeasure).
 
 Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
 
