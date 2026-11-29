@@ -611,7 +611,8 @@ Request body (subset): `model`, `messages[]`, optional `max_completion_tokens` /
 `max_tokens` (default 512, less on a [reduced context](#reduced-context-optionsnum_ctx); the former wins — `max_tokens` is the deprecated OpenAI
 alias), the sampling fields `temperature`, `top_p`, `top_k`, `repetition_penalty`
 (or llama.cpp's spelling `repeat_penalty`, not both) and `seed`, and `stop` (string
-or array). Numbers are checked before the model loads, and a bad one is `400`
+or array of strings). A field of the wrong JSON type is `400` naming it, before
+compute admission, and a `null` field counts as absent. Numbers are checked before the model loads, and a bad one is `400`
 naming the field: the token count is a whole number from 1 to the catalogue `n_ctx`
 minus 1, `temperature` is 0–2, `top_p` is 0–1, `top_k` is a whole number ≥ 0 (0
 keeps every token), `repetition_penalty` is 0–2 (1 is no penalty, 0 drops the
