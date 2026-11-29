@@ -34,6 +34,7 @@ add_executable(xllama-tests
     test_chat_prompt.cpp
     test_prompt_budget.cpp
     test_session_spec.cpp
+    test_session_ort.cpp
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp

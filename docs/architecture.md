@@ -905,6 +905,13 @@ update: it installs as a new app and LocalState does not carry over (see
 `install-release.md`). First-launch chat default
 on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
 
+On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
+llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
+`uwp/packages.config` pins, fetched and hash-checked by
+`scripts/fetch-ort-genai.py`. CI job `build (linux-ort)` runs the host suite
+there, including `test_session_ort.cpp` on the catalogue's
+`smollm2-360m-cpu-int4`. DirectML and the patched vendor DLLs stay UWP-only.
+
 ## Training pillar (exploration)
 
 First-class subsystem for **learning adapters and producing loadable weights**.
@@ -1092,6 +1099,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_sdk_consumer.cpp`            | Linux CMake consumer compile, link and upstream header visibility                                                                                     |
 | `test_session.cpp`                 | `session.h`, `session_hub.h`                                                                                                                          |
 | `test_session_spec.cpp`            | `session_spec.h`, hub reuse rule                                                                                                                      |
+| `test_session_ort.cpp`             | `OrtSession` on a real ORT GenAI CPU model (`linux-ort` build, `XLLAMA_TEST_ORT_MODEL`)                                                               |
 | `test_speculative.cpp`             | `speculative.h`                                                                                                                                       |
 | `test_sse.cpp`                     | `sse.h` framing and UTF-8 boundaries                                                                                                                  |
 | `test_stability_attribution.cpp`   | `stability_attribution.h`                                                                                                                             |

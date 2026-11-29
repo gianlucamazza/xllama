@@ -69,6 +69,15 @@ The xllama library and CLI build with `-Wall -Wextra`. The `linux-test` preset,
 which required Linux CI uses, also sets `XLLAMA_WARNINGS_AS_ERRORS=ON`.
 Upstream llama.cpp and ggml headers are system includes and do not count.
 
+The ORT GenAI backend also builds on Linux (CPU), as the unified package does:
+
+```bash
+python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+cmake --preset linux-ort
+cmake --build build/linux-ort -j"$(nproc)"
+XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" ctest --preset linux-ort
+```
+
 A new `src/bridge/*.cpp` goes into both `CMakeLists.txt` and
 `uwp/xllama.vcxproj`. The `check-bridge-sources` CTest fails when one misses it;
 Linux-only exclusions are listed in `scripts/check-bridge-sources.py`.

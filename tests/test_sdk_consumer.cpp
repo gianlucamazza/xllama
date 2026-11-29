@@ -13,5 +13,14 @@
 #endif
 
 int main() {
+    xllama::SessionParams gguf;
+    gguf.model_path = "model.gguf";
+    if (xllama::Session::backend_for(gguf) != xllama::Backend::LlamaCpp)
+        return 1;
+#ifdef XLLAMA_USE_ORT
+    // Unified build (XLLAMA_ENABLE_ORT): a path without a GGUF goes to ORT GenAI.
+    return xllama::Session::backend_for({}) == xllama::Backend::OrtGenAI ? 0 : 1;
+#else
     return xllama::Session::backend_for({}) == xllama::Backend::LlamaCpp ? 0 : 1;
+#endif
 }
