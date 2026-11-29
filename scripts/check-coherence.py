@@ -31,6 +31,131 @@ def mainpage_sources() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in files)
 
 
+def check_wdp_base_url(err, good) -> None:
+    """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
+    scripts/wdp-curl-auth.sh. A console script that builds the URL itself
+    ignores WDP_PORT, so no other script may carry the portal port."""
+    helper = ROOT / "scripts/wdp-curl-auth.sh"
+    m = re.search(
+        r'^WDP_PORT="\$\{WDP_PORT:-(\d+)\}"$',
+        helper.read_text(encoding="utf-8"),
+        re.M,
+    )
+    if not m:
+        err("scripts/wdp-curl-auth.sh no longer defaults WDP_PORT")
+        return
+    port = m.group(1)
+    literal = re.compile(rf"(?::|port\s*=\s*['\"]?){port}\b")
+    bad = 0
+    files = sorted(
+        [*(ROOT / "scripts").glob("*.sh"), *(ROOT / "scripts").glob("*.py")]
+    )
+    for path in files:
+        if path == helper:
+            continue
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{path.relative_to(ROOT)}:{i} builds the Device Portal URL "
+                    "itself; use wdp_base_url / WDP_PORT from wdp-curl-auth.sh"
+                )
+                bad += 1
+    if not bad:
+        good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
+
+
+def check_tool_pins(err, good) -> None:
+    """Tool and dependency pins have one home: .github/tool-versions.conf, with
+    the interpreter in .python-version. Workflows must read them instead of
+    carrying a literal, and every version AGENTS.md, CONTRIBUTING.md or docs/
+    state must equal the pin."""
+    env_path = ROOT / ".github/tool-versions.conf"
+    pins: dict[str, str] = {}
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"([A-Z_]+)=(\S+)$", line)
+        if m:
+            pins[m.group(1)] = m.group(2)
+    required = (
+        "CLANG_FORMAT_VERSION",
+        "PRETTIER_VERSION",
+        "SHELLCHECK_VERSION",
+        "NUMPY_VERSION",
+        "PYYAML_VERSION",
+        "OPENAI_PYTHON_VERSION",
+        "OPENAI_NODE_VERSION",
+    )
+    missing = [k for k in required if k not in pins]
+    if missing:
+        err(f".github/tool-versions.conf missing {missing}")
+        return
+    python_pin = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    bad = 0
+
+    # Workflows: no literal pin, Python from .python-version.
+    literal = re.compile(
+        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d"
+        r"|openai[=@]=?\d|python-version:\s*['\"]?\d"
+    )
+    loads_env = 0
+    for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for i, line in enumerate(text.splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{wf.relative_to(ROOT)}:{i} pins a version inline; read "
+                    ".github/tool-versions.conf or .python-version"
+                )
+                bad += 1
+        if "tool-versions.conf" in text:
+            loads_env += 1
+    linux = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
+    for key in ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"):
+        if f"${key}" not in linux:
+            err(f"build-linux.yml does not install from ${key}")
+            bad += 1
+
+    # Prose: every stated version must equal the pin.
+    stated = {
+        "CLANG_FORMAT_VERSION": re.compile(r"clang-format(?:==|@|\s+\**)(\d+\.\d+\.\d+)"),
+        "PRETTIER_VERSION": re.compile(r"prettier(?:@|\s+\**)(\d+\.\d+\.\d+)"),
+        "SHELLCHECK_VERSION": re.compile(
+            r"(?i)shellcheck[^\n]*?\b(v\d+\.\d+\.\d+)"
+        ),
+        "OPENAI_PYTHON_VERSION": re.compile(r"\bopenai==(\d+\.\d+\.\d+)"),
+        "OPENAI_NODE_VERSION": re.compile(r"\bopenai@(\d+\.\d+\.\d+)"),
+    }
+    must_state = {
+        "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
+        "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
+        "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+    }
+    docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
+        str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")
+    )
+    for rel in docs:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for key, rx in stated.items():
+            found = rx.findall(text)
+            for v in found:
+                if v != pins[key]:
+                    err(f"{rel} states {key} {v}; .github/tool-versions.conf pins {pins[key]}")
+                    bad += 1
+            if key in must_state.get(rel, ()) and not found:
+                err(f"{rel} no longer states {key} ({pins[key]})")
+                bad += 1
+    if "python-version-file: .python-version" not in linux:
+        err("build-linux.yml must read Python from .python-version")
+        bad += 1
+    if not re.fullmatch(r"\d+\.\d+", python_pin):
+        err(f".python-version is not MAJOR.MINOR: {python_pin!r}")
+        bad += 1
+    if not bad:
+        good(
+            f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
+            f"{python_pin}; {loads_env} workflows read them, docs agree"
+        )
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -248,6 +373,33 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
+    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    #
+    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
+    # Identity bumped in one file only ships two versions of one release.
+    def appx_identity(rel: str) -> tuple[str, str] | None:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        block = re.search(r"<Identity\b([^>]*)/?>", text)
+        if not block:
+            return None
+        name = re.search(r'\bName="([^"]+)"', block.group(1))
+        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
+        if not name or not version:
+            return None
+        return name.group(1), version.group(1)
+
+    dev_id = appx_identity("uwp/AppxManifest.xml")
+    store_id = appx_identity("uwp/AppxManifest.store.xml")
+    if dev_id is None or store_id is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
+    elif dev_id != store_id:
+        err(
+            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
+            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+        )
+    else:
+        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+
     # --- version ---
     ver = re.search(
         r'Version="(\d+\.\d+\.\d+)\.(\d+)"',
@@ -400,6 +552,45 @@ def main() -> int:
         if mode not in vas:
             err(f"validate-api.sh missing mode {mode}")
     good("validate-api modes")
+
+    # --- LAN API defaults: the headers own them, harnesses and docs follow ---
+    #
+    # kDefaultApiPort (api_port.h) and kClientGoneRecoveryLimit (sse.h) reach
+    # the scripts through scripts/lan_api_defaults.py. A harness that builds the
+    # console URL with the literal port ignores API_PORT, and a doc that states
+    # another port or recovery limit describes a build that does not exist.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import lan_api_defaults  # noqa: E402
+
+    port = lan_api_defaults.DEFAULT_API_PORT
+    limit_s = lan_api_defaults.RECOVERY_LIMIT_S
+    literal_url = re.compile(r"XBOX_IP\W{0,4}:" + str(port) + r"\b")
+    hardcoded = sorted(
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "scripts").iterdir()
+        if p.suffix in (".sh", ".py") and literal_url.search(p.read_text(encoding="utf-8"))
+    )
+    if hardcoded:
+        err(
+            f"LAN harnesses build the console URL with the literal port {port} "
+            f"(use API_PORT via scripts/lan-api-defaults.sh or lan_api_defaults.py): "
+            + ", ".join(hardcoded)
+        )
+    else:
+        good("LAN harnesses read the API port from API_PORT / api_port.h")
+    stated_port = re.search(r"api-port\.txt` if present, else \*\*(\d+)\*\*", api_doc)
+    if not stated_port or int(stated_port.group(1)) != port:
+        err(f"api-endpoint.md: the default port must be stated as kDefaultApiPort ({port})")
+    stated_limits = [int(n) for n in re.findall(r"`kClientGoneRecoveryLimit`\D{0,40}?(\d+) s\b", api_doc)]
+    if not stated_limits or any(n != limit_s for n in stated_limits):
+        err(
+            f"api-endpoint.md: kClientGoneRecoveryLimit is {limit_s} s; the doc states "
+            f"{stated_limits or 'nothing'}"
+        )
+    if stated_port and int(stated_port.group(1)) == port and stated_limits and all(
+        n == limit_s for n in stated_limits
+    ):
+        good(f"api-endpoint.md states port {port} and recovery limit {limit_s} s")
 
     # --- personalize ---
     ph = (ROOT / "include/xllama/personalize.h").read_text(encoding="utf-8")
@@ -655,6 +846,45 @@ def main() -> int:
     if not missing_dirs and not stale_tree_exempt:
         good(f"AGENTS.md maps every tracked top-level directory ({len(top_dirs)})")
 
+    # --- uwp-constraints §14: memory limits equal their raw CSVs ---
+    # Platform limits have one home (uwp-constraints.md); the numbers there must
+    # still be the ones the probes recorded.
+    uc = (ROOT / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    rc_lines = (
+        (ROOT / "bench/results/phase15-ramceil.csv")
+        .read_text(encoding="utf-8")
+        .strip()
+        .splitlines()
+    )
+    rc_head = rc_lines[0].split(",")
+    rc_rows = [dict(zip(rc_head, r.split(","))) for r in rc_lines[1:]]
+    ceil = max(int(r["committed_mb"]) for r in rc_rows)
+    ag_lines = (
+        (ROOT / "bench/results/store-app-vs-game-2026-08-21.csv")
+        .read_text(encoding="utf-8")
+        .strip()
+        .splitlines()
+    )
+    ag_head = ag_lines[0].split(",")
+    ag = {}
+    for r in ag_lines[1:]:
+        c = dict(zip(ag_head, r.split(",")))
+        ag[c["designation"]] = (c["gpu_budget_mb"], c["ramceil_avail_phys_mb"])
+    sec14 = uc[uc.find("### §14c") :]
+    rows14 = {}
+    for line in sec14.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(cells) == 3 and cells[0] in ag:
+            rows14[cells[0]] = tuple(c.removesuffix(" MB") for c in cells[1:])
+    miss14 = [] if f"**{ceil} MB of heap committed" in uc else [f"{ceil} MB heap ceiling"]
+    miss14 += [
+        f"{d} {gpu}/{av} MB" for d, (gpu, av) in ag.items() if rows14.get(d) != (gpu, av)
+    ]
+    for w in miss14:
+        err(f"uwp-constraints §14 does not state {w!r} from its CSV")
+    if not miss14:
+        good("uwp-constraints §14 memory limits match their CSVs")
+
     # --- benchmark summary ---
     r = subprocess.run(
         [
@@ -679,28 +909,176 @@ def main() -> int:
         err("missing GENERATED MODEL SUMMARY in benchmarks.md")
     else:
         block = block_m.group(1)
-        # 2026-07-25 baseline: LFM decode 94.2 -> 93.0 (post-repack multi-run
-        # median, phase13-repack-after.csv) and ORT CPU 68.0 -> 74.8 (shipped
-        # t6 asset, t6-shipped-confirm.csv).
-        # 2026-08-26: LFM 94.9 -> 89.7 (latest Series S capture,
-        # phase17-console-2026-08-26.csv).
-        # 2026-09-30: LFM 89.7 -> 101.6 and 1.2B 37.9 -> 40.0 (QAD Q4_0 ripin,
-        # 2026-09-30-catalogue-gates.csv, #270).
-        # 2026-10-11: LFM2-2.6B 18.4 -> 17.9 and DML fp16 44.4 / 236.7 ->
-        # 41.2 / 231.3 (build 1.6.0.1163 remeasure, 3 recorded runs).
-        # 2026-11-15: SmolLM2-1.7B 20.6 -> 21.0 and Qwen3.5-0.8B 35.1 -> 34.3
-        # (build 1.7.0.1533 remeasure, 3 recorded runs).
-        # 2026-11-15: LFM 101.6 -> 97.9 (build 1.7.0.1563 remeasure with a
-        # fixed 512-token decode, 3 recorded runs).
-        # 2026-11-27: LFM 97.9 -> 97.3, 1.2B 40.0 -> 39.7 and LFM2-2.6B 17.9 ->
-        # 18.1 (v1.11.0.2203 release-package remeasure, fixed-length decode,
-        # 3 recorded runs; 2026-11-27-v1110-remeasure).
-        for num in ("97.3", "39.7", "18.1", "74.8", "41.2", "21.0", "34.3", "231.3"):
-            if num not in block:
-                err(f"generated table missing {num}")
-            if num not in rec and num not in ("231.3",):
-                err(f"recommended-config missing headline {num}")
-        good("decode headlines code-doc aligned")
+
+        # Perf figures outside the generated block. benchmarks.md owns the
+        # numbers; a few docs keep a headline copy next to a catalogue id. Any
+        # "N tok/s" (and the "N MiB" peak beside it) on a line that names a
+        # catalogue id in backticks must equal a figure in the generated row for
+        # that id: decode or prefill to one decimal, peak RAM exactly. A table
+        # row or paragraph that carries a YYYY-MM-DD date is dated history and
+        # is skipped; LAN end-to-end figures are a different measure. The rows
+        # come from the same resolver the generator uses, so a remeasure that
+        # moves a row makes every stale copy fail here instead of a hand-kept
+        # list of headline numbers.
+        import importlib.util
+
+        gen_spec = importlib.util.spec_from_file_location(
+            "generate_benchmark_summary",
+            ROOT / "scripts/generate-benchmark-summary.py",
+        )
+        gen_mod = importlib.util.module_from_spec(gen_spec)
+        gen_spec.loader.exec_module(gen_mod)
+        policy = json.loads(
+            (ROOT / "bench/benchmark-summary.json").read_text(encoding="utf-8")
+        )
+        figs: dict[str, tuple[set[float], set[int]]] = {}
+        labels: dict[str, set[str]] = defaultdict(set)
+        for row in gen_mod.resolve_rows(policy):
+            model_id = row["selector"]["model"]
+            tok, mib = figs.setdefault(model_id, (set(), set()))
+            tok |= {round(row["decode"], 1), round(row["prefill"], 1)}
+            mib.add(int(row["ram"]))
+            labels[model_id].add(row["label"].split(" (")[0])
+        perf_docs = (
+            "README.md",
+            "docs/README.md",
+            "docs/model-matrix.md",
+            "docs/model-selection.md",
+            "docs/recommended-config.md",
+            "docs/positioning.md",
+        )
+        stale = 0
+        checked = 0
+
+        def text_units(text: str) -> list[tuple[int, str]]:
+            """Table rows one by one; prose as whole paragraphs or list items, so
+            a figure and the model it belongs to may sit on different lines."""
+            units: list[tuple[int, str]] = []
+            cur: list[str] = []
+            start = 0
+            for no, raw in enumerate(text.splitlines(), 1):
+                s = raw.strip()
+                new_item = (
+                    not s
+                    or s.startswith(("|", "#", "- ", "* "))
+                    or re.match(r"\d+\. ", s)
+                )
+                if new_item and cur:
+                    units.append((start, " ".join(cur)))
+                    cur = []
+                if s.startswith("|"):
+                    units.append((no, s))
+                elif s:
+                    if not cur:
+                        start = no
+                    cur.append(s)
+            if cur:
+                units.append((start, " ".join(cur)))
+            return units
+
+        for rel in perf_docs:
+            for no, line in text_units((ROOT / rel).read_text(encoding="utf-8")):
+                # LAN end-to-end figures are a different measure; the Series X
+                # check below ties them to their CSV.
+                if "end to end" in line or "end-to-end" in line:
+                    continue
+                # A unit that carries its own date is history ("then 97.9 on
+                # 2026-11-15"), not a claim about the current row.
+                if re.search(r"\b20\d\d-\d\d-\d\d\b", line):
+                    continue
+                ids = [
+                    n
+                    for n in figs
+                    if n in cat
+                    and (
+                        f"`{n}`" in line
+                        or any(
+                            re.search(rf"(?<![\w.-]){re.escape(lab)}(?![\w.-])", line)
+                            for lab in labels[n]
+                        )
+                    )
+                ]
+                toks = {
+                    round(float(x), 1)
+                    for x in re.findall(r"(\d+(?:\.\d+)?)\*{0,2}\s*tok/s", line)
+                }
+                if not ids or not toks:
+                    continue
+                # Deltas ("+1437 MiB") are differences, not peaks.
+                mibs = {
+                    int(x) for x in re.findall(r"(?<![+−\-\d])(\d+)\s*MiB", line)
+                }
+                want_tok = set().union(*(figs[n][0] for n in ids))
+                want_mib = set().union(*(figs[n][1] for n in ids))
+                checked += 1
+                bad_tok = sorted(toks - want_tok)
+                bad_mib = sorted(mibs - want_mib)
+                if bad_tok or bad_mib:
+                    stale += 1
+                    err(
+                        f"{rel}:{no}: {', '.join(ids)} figure(s) "
+                        f"{bad_tok + bad_mib} not in the generated benchmarks.md row"
+                    )
+        if not stale:
+            good(f"perf figures next to catalogue ids match the summary ({checked} lines)")
+
+        # The Series X LAN end-to-end figures (independent tester) are not in the
+        # generated summary; README and positioning quote them, so derive them
+        # from the raw CSV they come from and require each doc to say exactly that.
+        sx_path = ROOT / "bench/results/series-x-end-to-end-2026-11-13.csv"
+        sx: dict[tuple[str, str], list[float]] = defaultdict(list)
+        sx_lines = sx_path.read_text(encoding="utf-8").strip().splitlines()
+        sx_head = sx_lines[0].split(",")
+        for line in sx_lines[1:]:
+            c = dict(zip(sx_head, line.split(",")))
+            sx[(c["designation"], c["batch"])].append(float(c["end_to_end_tok_s"]))
+
+        def sx_mean(key: tuple[str, str]) -> str:
+            return f"{sum(sx[key]) / len(sx[key]):.1f}"
+
+        pre = [sum(v) / len(v) for k, v in sx.items() if k[0] == "pre-game"]
+        sx_want = {
+            "README.md": (
+                f"**{sx_mean(('post-game', 'heavy-2'))} tok/s**",
+                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
+                f"**{sx_mean(('post-game', 'atlas-1.2b-cpu'))} tok/s**",
+                "series-x-end-to-end-2026-11-13.csv",
+            ),
+            "docs/positioning.md": (
+                f"{sx_mean(('post-game', 'heavy-2'))} tok/s",
+                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
+                "series-x-end-to-end-2026-11-13.csv",
+            ),
+        }
+        sx_bad = 0
+        for rel, wants in sx_want.items():
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            for want in wants:
+                if want not in text:
+                    sx_bad += 1
+                    err(f"{rel}: Series X LAN figure {want!r} (from {sx_path.name}) missing")
+        if not sx_bad:
+            good(f"Series X LAN figures match {sx_path.name}")
+
+        # benchmarks.md prose outside the generated blocks is history: it may
+        # quote a number with its date and package, but it may not call a number
+        # "current" — the generated table is the only current figure.
+        prose = re.sub(
+            r"<!-- BEGIN GENERATED (.*?)-->.*?<!-- END GENERATED \1-->",
+            "",
+            md,
+            flags=re.S,
+        )
+        current = [
+            line.strip()
+            for line in prose.splitlines()
+            if re.search(r"\bcurrent(ly)?\b", line, re.I)
+            and re.search(r"\d+\.\d+", line)
+        ]
+        for line in current:
+            err(f"benchmarks.md prose calls a number current: {line[:90]}")
+        if not current:
+            good("benchmarks.md prose quotes numbers as dated history only")
 
         # The README "Models and performance" table restates headline rows from
         # the generated summary. Each README row must equal the generated row for
@@ -732,66 +1110,22 @@ def main() -> int:
             if not bad:
                 good("README model table matches the generated summary")
 
-    # --- model-matrix numbers vs the CSV they claim to come from ---
+    # --- model-matrix keeps status, not a second perf table ---
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
-    # SSOT, but the phase14 inventory table restates prefill/decode/peak. A second
-    # copy of a number is only debt when nothing checks the two agree — the same
-    # class of drift that left "console pending" in manifest comments after the
-    # console runs had landed. So: check it.
+    # SSOT. The inventory tables used to restate prefill/decode/peak and drifted
+    # from the generated rows; they now carry no perf columns, and a column that
+    # comes back fails here.
     mm_path = ROOT / "docs/model-matrix.md"
-    csv_path = ROOT / "bench/results/phase14-console.csv"
-    if mm_path.exists() and csv_path.exists():
-        rows: dict[str, list[dict[str, str]]] = {}
-        lines = csv_path.read_text(encoding="utf-8").strip().splitlines()
-        head = lines[0].split(",")
-        for line in lines[1:]:
-            cells = dict(zip(head, line.split(",")))
-            rows.setdefault(cells["model"], []).append(cells)
-
-        def median(vals: list[float]) -> float:
-            vals = sorted(vals)
-            mid = len(vals) // 2
-            return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
-
-        # A metrics row carries at least three numbers; the role/status tables in
-        # the same file carry none and are not this check's business.
-        covered: set[str] = set()
-        for line in mm_path.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"\|[^|]+\|\s*`([a-z0-9.-]+)`\s*\|", line)
-            if not m or m.group(1) not in rows:
-                continue
-            model = m.group(1)
-            cells = [c.strip().strip("*") for c in line.strip("|").split("|")]
-            nums = [float(c) for c in cells if re.fullmatch(r"[0-9]+(\.[0-9]+)?", c)]
-            if len(nums) < 3:
-                continue  # not a metrics row
-            runs = rows[model]
-            want_prefill = median([float(r["prompt_tok_s"]) for r in runs])
-            want_decode = median([float(r["decode_tok_s"]) for r in runs])
-            want_peak = float(max(int(r["peak_ws_mb"]) for r in runs))
-            missing = [
-                f"{label} {want:.1f}"
-                for label, want in (
-                    ("prefill", want_prefill),
-                    ("decode", want_decode),
-                    ("peak", want_peak),
-                )
-                if not any(abs(c - want) <= 0.15 for c in nums)
-            ]
-            if missing:
-                err(
-                    f"model-matrix {model}: row does not match phase14-console.csv "
-                    f"({', '.join(missing)} absent from {nums})"
-                )
-            else:
-                covered.add(model)
-        absent = sorted(set(rows) - covered)
-        if absent:
-            err(f"model-matrix: no verified metrics row for {', '.join(absent)}")
-        else:
-            good(
-                f"model-matrix numbers match phase14-console.csv ({len(covered)} models)"
-            )
+    perf_cols = {"Prefill", "Decode", "Decode spread", "Peak MiB"}
+    perf_headers = []
+    for line in mm_path.read_text(encoding="utf-8").splitlines():
+        cells = {c.strip() for c in line.strip().strip("|").split("|")}
+        if line.startswith("|") and "Catalogue" in cells and cells & perf_cols:
+            perf_headers.append(", ".join(sorted(cells & perf_cols)))
+    for cols in perf_headers:
+        err(f"model-matrix inventory table has perf column(s) {cols}; link benchmarks.md")
+    if not perf_headers:
+        good("model-matrix inventory tables carry no perf columns")
 
     # --- every catalogue model is documented, and no doc invents one ---
     # model-matrix.md is the status SSOT, and it grew one table per campaign (A1
@@ -1052,6 +1386,81 @@ def main() -> int:
     if not link_errors:
         good(f"relative links OK across {len(md_files)} Markdown files")
 
+    # --- every doc is reachable from docs/README.md ---
+    # docs/README.md is the index. A doc no link chain reaches from it is a fact
+    # nobody finds (two plans and two evidence bundles were orphaned this way).
+    # A link to a directory reaches its README.md, or, without one, every
+    # Markdown file in it and each subdirectory's README.md.
+    reach_exempt: tuple[str, ...] = ()  # generated/vendored trees only; none today
+    docs_md = {
+        p for p in md_files if p.is_relative_to(ROOT / "docs")
+    }
+
+    def doc_targets(md: Path) -> list[Path]:
+        text = md.read_text(encoding="utf-8")
+        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        out: list[Path] = []
+        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+            if link.startswith(("http", "#", "mailto:")):
+                continue
+            tgt = (md.parent / link.split("#")[0]).resolve()
+            if tgt.is_dir():
+                readme = tgt / "README.md"
+                if readme.exists():
+                    out.append(readme)
+                else:
+                    out += sorted(tgt.glob("*.md"))
+                    out += sorted(tgt.glob("*/README.md"))
+            elif tgt.suffix in (".md", ".markdown"):
+                out.append(tgt)
+        return out
+
+    reached: set[Path] = set()
+    todo = [ROOT / "docs/README.md"]
+    while todo:
+        cur = todo.pop()
+        if cur in reached or not cur.exists():
+            continue
+        reached.add(cur)
+        todo += doc_targets(cur)
+    orphans = sorted(
+        str(p.relative_to(ROOT))
+        for p in docs_md - reached
+        if not str(p.relative_to(ROOT)).startswith(reach_exempt)
+    )
+    for o in orphans:
+        err(f"{o} is not reachable from docs/README.md; add it to the index")
+    if not orphans:
+        good(f"every docs/ Markdown file is reachable from docs/README.md ({len(docs_md)})")
+
+    # --- docs/README.md is an index: no perf figures, no release versions ---
+    idx = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    idx_text = re.sub(r"\]\([^)]*\)", "]", idx)  # link targets name release files
+    idx_text = re.sub(r"releases/v[\d.]+\.md", "", idx_text)
+    idx_bad = re.findall(r"\d+(?:\.\d+)?\s*tok/s", idx_text)
+    idx_bad += re.findall(
+        r"\b\d+\.\d+\.\d+\.\d+\b|(?<![\w/.-])v\d+\.\d+(?:\.\d+)?\b", idx_text
+    )
+    for hit in idx_bad:
+        err(f"docs/README.md carries {hit!r}; link the owning doc instead")
+    if not idx_bad:
+        good("docs/README.md holds no tok/s figure or release version")
+
+    # --- api-endpoint /health example lists exactly the applied llama patches ---
+    # tests/test_llama_patches.cpp ties kLlamaPatches to patches/0*.patch; the
+    # documented example follows the same truth.
+    want_patches = sorted(p.stem for p in (ROOT / "patches").glob("0*.patch"))
+    api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
+    health = re.search(r'"patches":\s*\[(.*?)\]', api_doc, re.S)
+    doc_patches = re.findall(r'"([^"]+)"', health.group(1)) if health else []
+    if doc_patches != want_patches:
+        err(
+            f"api-endpoint.md /health patches {doc_patches} != patches/0*.patch "
+            f"{want_patches}"
+        )
+    else:
+        good(f"api-endpoint /health example lists the {len(want_patches)} llama patches")
+
     # --- CI gates ---
     wf = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
     if "clang-format" not in wf:
@@ -1060,6 +1469,9 @@ def main() -> int:
         err("build-linux.yml must run generate-benchmark-summary.py --check")
     else:
         good("CI enforces benchmark summary")
+
+    check_wdp_base_url(err, good)
+    check_tool_pins(err, good)
 
     # --- report ---
     print("=" * 60)
