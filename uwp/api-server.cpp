@@ -23,6 +23,7 @@
     #include "inference-bridge.h"
     #include "model-downloader.h"
     #include "xllama/api_activity.h"
+    #include "xllama/api_chat_wire.h"
     #include "xllama/api_connection.h"
     #include "xllama/api_discovery.h"
     #include "xllama/api_failure.h"
@@ -404,101 +405,32 @@ StreamHeadStatus write_chat_head(StreamSocket const& socket, ChatWire wire) {
     }
 }
 
-// The token counts of a chat reply's usage object, JSON and SSE alike.
-struct ChatUsage {
-    int prompt = 0;     // the prompt's length (n_prompt)
-    int completion = 0; // generated tokens (n_eval)
-    // The part of completion spent inside the reasoning (#585); 0 for a model
-    // that does not reason.
-    int reasoning = 0;
-    // Prompt tokens the session did not prefill because its resident KV already
-    // held them (#170a prefix reuse, #595): n_prompt - n_p_eval. A GGUF session
-    // reuses a matching prefix on every path, tool proposals included; an ORT
-    // session prefills the whole prompt, so it is 0 there.
-    int cached = 0;
-};
+using ::xllama::chat_usage;
+using ::xllama::ChatReplyMessage;
+using ::xllama::ChatUsage;
 
-ChatUsage chat_usage(const ::xllama::InferenceResult& r, int reasoning_tokens) {
-    ChatUsage u;
-    u.prompt = r.n_prompt;
-    u.completion = r.n_eval;
-    u.reasoning = reasoning_tokens;
-    u.cached = std::clamp(r.n_prompt - r.n_p_eval, 0, r.n_prompt);
-    return u;
+// "chatcmpl-xllama-<time>-<n>", unique within the process.
+::xllama::ChatCompletionHead completion_head(const std::string& model) {
+    const std::time_t now = std::time(nullptr);
+    return {"chatcmpl-xllama-" + std::to_string(now) + "-" + std::to_string(++g_req_counter), now,
+            model};
 }
 
-// OpenAI's usage shape; both details objects are always sent, with zeros when
-// nothing applies, as OpenAI does.
-JsonObject usage_json(const ChatUsage& u) {
-    JsonObject prompt_details;
-    prompt_details.Insert(L"cached_tokens", JsonValue::CreateNumberValue(u.cached));
-    JsonObject completion_details;
-    completion_details.Insert(L"reasoning_tokens", JsonValue::CreateNumberValue(u.reasoning));
-    JsonObject usage;
-    usage.Insert(L"prompt_tokens", JsonValue::CreateNumberValue(u.prompt));
-    usage.Insert(L"completion_tokens", JsonValue::CreateNumberValue(u.completion));
-    usage.Insert(L"total_tokens", JsonValue::CreateNumberValue(u.prompt + u.completion));
-    usage.Insert(L"prompt_tokens_details", prompt_details);
-    usage.Insert(L"completion_tokens_details", completion_details);
-    return usage;
-}
-
-winrt::hstring utc_timestamp(std::time_t time) {
-    std::tm utc{};
-    char text[32]{};
-    if (gmtime_s(&utc, &time) == 0)
-        std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &utc);
-    return winrt::to_hstring(text);
-}
-
-// One native Ollama reply object. /api/chat carries |message| (role, content,
-// thinking, tool_calls); /api/generate flattens it to `response` and
-// `thinking`. |reason| set means the final object: done, done_reason and,
-// with |result|, the token counts and durations (nanoseconds) Ollama reports.
-JsonObject ollama_chat_json(const ChatResponse& response, const std::string& model,
-                            JsonObject const& message, const wchar_t* reason,
-                            const ::xllama::InferenceResult* result = nullptr) {
-    JsonObject root;
-    root.Insert(L"model", JsonValue::CreateStringValue(winrt::to_hstring(model)));
-    root.Insert(L"created_at", JsonValue::CreateStringValue(utc_timestamp(std::time(nullptr))));
-    if (response.wire == ChatWire::OllamaChat) {
-        JsonObject out;
-        out.Insert(L"role", JsonValue::CreateStringValue(L"assistant"));
-        out.Insert(L"content",
-                   JsonValue::CreateStringValue(message.GetNamedString(L"content", L"")));
-        for (const wchar_t* key : {L"thinking", L"tool_calls"})
-            if (message.HasKey(key))
-                out.Insert(key, message.GetNamedValue(key));
-        root.Insert(L"message", out);
-    } else {
-        root.Insert(L"response",
-                    JsonValue::CreateStringValue(message.GetNamedString(L"content", L"")));
-        if (message.HasKey(L"thinking"))
-            root.Insert(L"thinking", message.GetNamedValue(L"thinking"));
-    }
-    root.Insert(L"done", JsonValue::CreateBooleanValue(reason != nullptr));
-    if (reason)
-        root.Insert(L"done_reason", JsonValue::CreateStringValue(reason));
+// One native Ollama object of this reply; a non-empty |done_reason| makes it
+// the final one, and |result| adds its counts and the request's durations.
+std::string ollama_json(const ChatResponse& response, const std::string& model,
+                        const ChatReplyMessage& message, std::string_view done_reason = {},
+                        const ::xllama::InferenceResult* result = nullptr) {
+    ::xllama::OllamaFinal final;
     if (result) {
-        const auto metric = [&](const wchar_t* key, double value) {
-            root.Insert(key, JsonValue::CreateNumberValue(value));
-        };
-        const auto total = std::chrono::duration_cast<std::chrono::nanoseconds>(ChatClock::now() -
-                                                                                response.started)
-                               .count();
-        metric(L"total_duration", static_cast<double>(total));
-        metric(L"load_duration", std::round(response.load_ms * 1e6));
-        metric(L"prompt_eval_count", result->n_prompt);
-        metric(L"prompt_eval_duration", std::round(result->t_p_eval_ms * 1e6));
-        metric(L"eval_count", result->n_eval);
-        metric(L"eval_duration", std::round(result->t_eval_ms * 1e6));
+        final.total_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(ChatClock::now() -
+                                                                              response.started)
+                             .count();
+        final.load_ms = response.load_ms;
+        final.result = result;
     }
-    return root;
-}
-
-// Ollama has no tool-call finish: a reply that proposes calls is "stop".
-const wchar_t* ollama_done_reason(std::wstring_view reason) {
-    return reason == L"length" ? L"length" : L"stop";
+    return ::xllama::ollama_reply_json(response.wire, model, std::time(nullptr), message,
+                                       done_reason, result ? &final : nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -645,17 +577,15 @@ class ChatStream {
     ChatStream(StreamSocket const& socket, std::string model, std::atomic<bool>* abort,
                StreamUsage mode, const ChatResponse& response)
         : m_model(std::move(model)), m_usage_mode(mode), m_response(response),
-          m_id("chatcmpl-xllama-" + std::to_string(time(nullptr)) + "-" +
-               std::to_string(++g_req_counter)),
-          m_abort(abort) {
+          m_head(completion_head(m_model)), m_abort(abort) {
         m_writer = DataWriter(socket.OutputStream());
         m_writer.UnicodeEncoding(UnicodeEncoding::Utf8);
         // Both wires open with the assistant role and empty content, even when
         // generation produces no tokens: the client sees the reply has begun.
-        JsonObject delta;
-        delta.Insert(L"role", JsonValue::CreateStringValue(L"assistant"));
-        delta.Insert(L"content", JsonValue::CreateStringValue(L""));
-        write_message_delta(delta);
+        ChatReplyMessage opening;
+        opening.role = true;
+        opening.content = ChatReplyMessage::Content::Text;
+        write_message_delta(opening);
         // A long prefill writes nothing, and a client that left is noticed only
         // when a write fails: a comment every few silent seconds is that write,
         // and its failure sets |abort|, which ends the prefill (#580, #581).
@@ -665,9 +595,7 @@ class ChatStream {
         if (!m_finished) {
             const std::string heartbeat =
                 native_wire(m_response)
-                    ? winrt::to_string(ollama_chat_json(m_response, m_model, JsonObject{}, nullptr)
-                                           .Stringify()) +
-                          "\n"
+                    ? ollama_json(m_response, m_model, ChatReplyMessage{}) + "\n"
                     : ::xllama::sse_comment("keepalive");
             m_keepalive.emplace(
                 ::xllama::kSseKeepaliveInterval,
@@ -705,15 +633,14 @@ class ChatStream {
         }
     }
 
-    void write_message_delta(JsonObject const& delta) noexcept {
+    void write_message_delta(const ChatReplyMessage& delta) noexcept {
         if (m_finished)
             return;
         try {
             if (native_wire(m_response))
-                send(winrt::to_string(
-                    ollama_chat_json(m_response, m_model, delta, nullptr).Stringify()));
+                send(ollama_json(m_response, m_model, delta));
             else
-                send_chunk(delta, JsonValue::CreateNullValue(), nullptr);
+                send(::xllama::openai_chunk_json(m_head, &delta, nullptr, nullptr, usage_null()));
         } catch (...) {
             stop();
         }
@@ -733,7 +660,7 @@ class ChatStream {
         }
     }
 
-    void finish(const wchar_t* reason, const ::xllama::InferenceResult& result,
+    void finish(const std::string& reason, const ::xllama::InferenceResult& result,
                 int reasoning_tokens) {
         if (m_finished)
             return;
@@ -747,17 +674,18 @@ class ChatStream {
             return;
         try {
             if (native_wire(m_response)) {
-                send(winrt::to_string(ollama_chat_json(m_response, m_model, JsonObject{},
-                                                       ollama_done_reason(reason), &result)
-                                          .Stringify()));
+                send(ollama_json(m_response, m_model, ChatReplyMessage{},
+                                 ::xllama::ollama_done_reason(reason), &result));
                 end();
                 return;
             }
-            const JsonObject usage = usage_json(chat_usage(result, reasoning_tokens));
-            send_chunk(JsonObject{}, JsonValue::CreateStringValue(winrt::hstring(reason)),
-                       m_usage_mode == StreamUsage::Legacy ? &usage : nullptr);
+            const ChatUsage usage = chat_usage(result, reasoning_tokens);
+            const ChatReplyMessage empty;
+            send(::xllama::openai_chunk_json(m_head, &empty, &reason,
+                                             m_usage_mode == StreamUsage::Legacy ? &usage : nullptr,
+                                             usage_null()));
             if (!m_finished && m_usage_mode == StreamUsage::Separate)
-                send_choices(JsonArray{}, &usage);
+                send(::xllama::openai_chunk_json(m_head, nullptr, nullptr, &usage, true));
             end();
         } catch (...) {
             stop();
@@ -768,11 +696,19 @@ class ChatStream {
     // Emits one delta chunk from text already known to end on a code-point
     // boundary.
     void emit_delta(std::string_view text, bool reasoning) {
-        JsonObject delta;
-        const wchar_t* reasoning_key = native_wire(m_response) ? L"thinking" : L"reasoning_content";
-        delta.Insert(reasoning ? reasoning_key : L"content",
-                     JsonValue::CreateStringValue(winrt::to_hstring(text)));
+        ChatReplyMessage delta;
+        if (reasoning) {
+            delta.reasoning = text;
+        } else {
+            delta.content = ChatReplyMessage::Content::Text;
+            delta.text = text;
+        }
         write_message_delta(delta);
+    }
+
+    // With include_usage, every chunk before the usage chunk says usage: null.
+    bool usage_null() const {
+        return m_usage_mode == StreamUsage::Separate;
     }
 
     // Emits complete code points, replaces invalid bytes and advances, and at
@@ -830,32 +766,6 @@ class ChatStream {
             m_abort->store(true);
     }
 
-    void send_chunk(JsonObject const& delta, IJsonValue const& finish_reason,
-                    JsonObject const* usage) {
-        JsonObject choice;
-        choice.Insert(L"index", JsonValue::CreateNumberValue(0));
-        choice.Insert(L"delta", delta);
-        choice.Insert(L"logprobs", JsonValue::CreateNullValue());
-        choice.Insert(L"finish_reason", finish_reason);
-        JsonArray choices;
-        choices.Append(choice);
-        send_choices(choices, usage);
-    }
-
-    void send_choices(JsonArray const& choices, JsonObject const* usage) {
-        JsonObject chunk;
-        chunk.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(m_id)));
-        chunk.Insert(L"object", JsonValue::CreateStringValue(L"chat.completion.chunk"));
-        chunk.Insert(L"created", JsonValue::CreateNumberValue(static_cast<double>(time(nullptr))));
-        chunk.Insert(L"model", JsonValue::CreateStringValue(winrt::to_hstring(m_model)));
-        chunk.Insert(L"choices", choices);
-        if (usage != nullptr)
-            chunk.Insert(L"usage", *usage);
-        else if (m_usage_mode == StreamUsage::Separate)
-            chunk.Insert(L"usage", JsonValue::CreateNullValue());
-        send(winrt::to_string(chunk.Stringify()));
-    }
-
     // One payload, which must hold no raw line break on either wire: an SSE
     // data line or an NDJSON line.
     bool send(const std::string& payload) {
@@ -888,10 +798,10 @@ class ChatStream {
     DataWriter m_writer{nullptr};
     std::string m_model;
     StreamUsage m_usage_mode;
-    ChatResponse m_response; // wire and timings
-    std::string m_id;
-    std::string m_pending;           // trailing bytes of a split UTF-8 sequence (content)
-    std::string m_pending_reasoning; // the same for reasoning_content
+    ChatResponse m_response;             // wire and timings
+    ::xllama::ChatCompletionHead m_head; // id, created and model of every chunk
+    std::string m_pending;               // trailing bytes of a split UTF-8 sequence (content)
+    std::string m_pending_reasoning;     // the same for reasoning_content
     std::atomic<bool>* m_abort = nullptr;
     // Written by the request thread and the keepalive thread; frames are
     // serialized by m_write_mu.
@@ -910,19 +820,7 @@ void write_cors_preflight(StreamSocket const& socket) {
                       "Content-Length: 0\r\nConnection: close\r\n\r\n");
 }
 
-std::string error_json(const std::string& msg, const char* code = nullptr,
-                       const char* param = nullptr) {
-    JsonObject err;
-    err.Insert(L"message", JsonValue::CreateStringValue(winrt::to_hstring(msg)));
-    err.Insert(L"type", JsonValue::CreateStringValue(L"xllama_error"));
-    if (code && *code)
-        err.Insert(L"code", JsonValue::CreateStringValue(winrt::to_hstring(code)));
-    if (param && *param)
-        err.Insert(L"param", JsonValue::CreateStringValue(winrt::to_hstring(param)));
-    JsonObject root;
-    root.Insert(L"error", err);
-    return winrt::to_string(root.Stringify());
-}
+using ::xllama::openai_error_json;
 
 // Every request check is done when this runs: from here on a streamed reply owns
 // the socket. Writes the 200 head, then opens the stream (role chunk and
@@ -942,7 +840,7 @@ std::unique_ptr<ChatStream> open_chat_stream(StreamSocket const& socket, const s
         break;
     case StreamHeadStatus::FailedBeforeBytes:
         status = "500 Internal Server Error";
-        body = error_json("failed to start the stream");
+        body = openai_error_json("failed to start the stream");
         return nullptr;
     case StreamHeadStatus::FailedUnknown:
         status = "500 Internal Server Error";
@@ -1112,46 +1010,20 @@ void fill_sampling(const ::xllama::ApiRequestFields& fields,
     ::xllama::apply_api_sampling(fields.numbers(), gp);
 }
 
-// One OpenAI chat.completion body. `message` is choices[0].message.
-std::string completion_json(const std::string& model, JsonObject const& message,
-                            winrt::hstring const& finish_reason, const ChatUsage& usage,
-                            const char*& status) {
-    JsonObject choice;
-    choice.Insert(L"index", JsonValue::CreateNumberValue(0));
-    choice.Insert(L"message", message);
-    // openai-python / LangChain deserialize into Pydantic models and choke when
-    // logprobs is absent; emit it explicitly as null.
-    choice.Insert(L"logprobs", JsonValue::CreateNullValue());
-    choice.Insert(L"finish_reason", JsonValue::CreateStringValue(finish_reason));
-    JsonArray choices;
-    choices.Append(choice);
-
-    JsonObject resp;
-    const std::string id =
-        "chatcmpl-xllama-" + std::to_string(time(nullptr)) + "-" + std::to_string(++g_req_counter);
-    resp.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(id)));
-    resp.Insert(L"object", JsonValue::CreateStringValue(L"chat.completion"));
-    resp.Insert(L"created", JsonValue::CreateNumberValue(static_cast<double>(time(nullptr))));
-    resp.Insert(L"model", JsonValue::CreateStringValue(winrt::to_hstring(model)));
-    resp.Insert(L"choices", choices);
-    resp.Insert(L"usage", usage_json(usage));
-    status = "200 OK";
-    return winrt::to_string(resp.Stringify());
-}
-
 // The non-streamed reply on the request's wire: an OpenAI chat.completion, or
 // one native Ollama object with done: true.
 std::string chat_reply_json(const ChatResponse& response, const std::string& model,
-                            JsonObject const& message, winrt::hstring const& finish_reason,
+                            const ChatReplyMessage& message, const std::string& finish_reason,
                             const ::xllama::InferenceResult& result, int reasoning_tokens,
                             const char*& status) {
-    if (!native_wire(response))
-        return completion_json(model, message, finish_reason, chat_usage(result, reasoning_tokens),
-                               status);
+    std::string body =
+        native_wire(response)
+            ? ollama_json(response, model, message, ::xllama::ollama_done_reason(finish_reason),
+                          &result)
+            : ::xllama::openai_completion_json(completion_head(model), message, finish_reason,
+                                               chat_usage(result, reasoning_tokens));
     status = "200 OK";
-    return winrt::to_string(
-        ollama_chat_json(response, model, message, ollama_done_reason(finish_reason), &result)
-            .Stringify());
+    return body;
 }
 
 // Generates, parses and answers one tool proposal. With |sse| the stream is
@@ -1177,7 +1049,7 @@ std::string write_tool_proposal(::xllama::GenerateParams& gp, const ::xllama::To
             sse->write_error("generation failed: " + generated.error_msg);
             return {};
         }
-        return error_json("generation failed: " + generated.error_msg);
+        return openai_error_json("generation failed: " + generated.error_msg);
     }
     if (stream && abort.load()) {
         // The client left mid-decode: nobody reads the parsed reply.
@@ -1200,63 +1072,36 @@ std::string write_tool_proposal(::xllama::GenerateParams& gp, const ::xllama::To
         generated.output_text, parsed.content, parsed.calls, hit_cap, thinking, parsed.reasoning);
     const int n_reasoning = reasoning_tokens.count(thinking, parsed.reasoning);
 
-    // Native Ollama content is always a string (empty beside tool calls), its
-    // reasoning is `thinking`, and a call's arguments are an object.
-    JsonObject message;
-    if (assembly.content_null && !native) {
-        if (!stream)
-            message.Insert(L"content", JsonValue::CreateNullValue());
-    } else {
-        message.Insert(L"content",
-                       JsonValue::CreateStringValue(winrt::to_hstring(assembly.content)));
-    }
-    if (!assembly.reasoning.empty())
-        message.Insert(native ? L"thinking" : L"reasoning_content",
-                       JsonValue::CreateStringValue(winrt::to_hstring(assembly.reasoning)));
-    if (!assembly.tool_calls.empty()) {
-        JsonArray calls;
-        for (const ::xllama::ToolCall& call : assembly.tool_calls) {
-            JsonObject function;
-            function.Insert(L"name", JsonValue::CreateStringValue(winrt::to_hstring(call.name)));
-            JsonObject tool_call;
-            if (native) {
-                JsonObject arguments{nullptr};
-                if (!JsonObject::TryParse(winrt::to_hstring(call.arguments_json), arguments) ||
-                    arguments == nullptr) {
-                    const char* error = "model emitted tool arguments that are not an object";
-                    status = "500 Internal Server Error";
-                    if (stream) {
-                        sse->write_error(error);
-                        return {};
-                    }
-                    return error_json(error);
-                }
-                function.Insert(L"index", JsonValue::CreateNumberValue(calls.Size()));
-                function.Insert(L"arguments", arguments);
-            } else {
-                function.Insert(L"arguments", JsonValue::CreateStringValue(
-                                                  winrt::to_hstring(call.arguments_json)));
-                if (stream)
-                    tool_call.Insert(L"index", JsonValue::CreateNumberValue(calls.Size()));
-                tool_call.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(call.id)));
-            }
-            tool_call.Insert(L"type", JsonValue::CreateStringValue(L"function"));
-            tool_call.Insert(L"function", function);
-            calls.Append(tool_call);
+    // Native Ollama needs each call's arguments to be an object; refuse before
+    // anything of the reply is written.
+    if (native && !::xllama::tool_arguments_are_objects(assembly.tool_calls)) {
+        const char* error = "model emitted tool arguments that are not an object";
+        status = "500 Internal Server Error";
+        if (stream) {
+            sse->write_error(error);
+            return {};
         }
-        message.Insert(L"tool_calls", calls);
+        return openai_error_json(error);
     }
-    const auto finish_reason = winrt::to_hstring(assembly.finish_reason);
-    if (!stream) {
-        message.Insert(L"role", JsonValue::CreateStringValue(L"assistant"));
-        return chat_reply_json(response, model, message, finish_reason, generated, n_reasoning,
-                               status);
-    }
+    // A null content is OpenAI's non-streamed form beside tool calls; a delta
+    // leaves the key out, and native Ollama always sends a string.
+    ChatReplyMessage message;
+    message.role = !stream;
+    if (!assembly.content_null || native)
+        message.content = ChatReplyMessage::Content::Text;
+    else if (!stream)
+        message.content = ChatReplyMessage::Content::Null;
+    message.text = assembly.content;
+    message.reasoning = assembly.reasoning;
+    message.tool_calls = assembly.tool_calls;
+    if (!stream)
+        return chat_reply_json(response, model, message, assembly.finish_reason, generated,
+                               n_reasoning, status);
 
     // The parser has assembled the whole reply: it leaves as one delta, never as
     // raw model markup.
     sse->write_message_delta(message);
-    sse->finish(finish_reason.c_str(), generated, n_reasoning);
+    sse->finish(assembly.finish_reason, generated, n_reasoning);
     status = "200 OK";
     return {};
 }
@@ -1306,17 +1151,17 @@ std::string handle_tool_proposal_locked(
         throw; // #591: the route handler answers 503, not a 400 naming bad_alloc
     } catch (const std::exception& ex) {
         status = "400 Bad Request";
-        return error_json(ex.what());
+        return openai_error_json(ex.what());
     }
     if (!fit.rendered.ok) {
         status = "400 Bad Request";
-        return error_json(fit.rendered.error);
+        return openai_error_json(fit.rendered.error);
     }
     if (!fit.fits) {
         status = "400 Bad Request";
         const ::xllama::ToolBudgetError overflow = ::xllama::tool_prompt_too_long(
             fit.n_tokens, fit.n_tokens_without_tools, gp.n_predict, policy_n_ctx);
-        return error_json(overflow.message, overflow.code, overflow.param);
+        return openai_error_json(overflow.message, overflow.code, overflow.param);
     }
     if (fit.dropped > 0)
         ::xllama::log_output("[xllama] api: dropped " + std::to_string(fit.dropped) +
@@ -1379,7 +1224,7 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
         ::xllama::parse_tool_request(body, native && native->replay_without_tools);
     if (!request.error.empty()) {
         status = "400 Bad Request";
-        return error_json(request.error);
+        return openai_error_json(request.error);
     }
     const bool proposal = request.disposition == ::xllama::ApiToolDisposition::Proposal ||
                           request.disposition == ::xllama::ApiToolDisposition::Legacy;
@@ -1387,12 +1232,12 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
     const std::string model = request_model(fields); // model.txt: field-test fallback
     if (model.empty()) {
         status = "400 Bad Request";
-        return error_json("missing 'model' (and no LocalState\\model.txt fallback)");
+        return openai_error_json("missing 'model' (and no LocalState\\model.txt fallback)");
     }
     ticket.model(model);
     if (!model_servable_locked(model)) {
         status = "404 Not Found"; // OpenAI: model_not_found; was a 500 with a path
-        return error_json(model_not_found(model));
+        return openai_error_json(model_not_found(model));
     }
 
     // An empty native request with keep_alive 0 unloads the model if the API
@@ -1403,14 +1248,13 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
             if (::xllama::keep_alive_action(hub.residency.owner, native->keep_alive) ==
                 ::xllama::KeepAliveAction::Refuse) {
                 status = "409 Conflict";
-                return error_json(kSessionInUseByConsole);
+                return openai_error_json(kSessionInUseByConsole);
             }
             cancel_lease_timer_locked();
             hub.reset_locked();
         }
         status = "200 OK";
-        return winrt::to_string(
-            ollama_chat_json(response, model, JsonObject{}, L"unload").Stringify());
+        return ollama_json(response, model, ChatReplyMessage{}, "unload");
     }
 
     // Roles and content parts follow the tool parser's rules (tool_request.h).
@@ -1423,14 +1267,14 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
         ::xllama::PlainChatRequest plain = ::xllama::parse_plain_chat(body);
         if (!plain.error.empty()) {
             status = "400 Bad Request";
-            return error_json(plain.error);
+            return openai_error_json(plain.error);
         }
         system = std::move(plain.system);
         history = std::move(plain.history);
         final_user = std::move(plain.final_user);
         if (final_user.empty()) {
             status = "400 Bad Request";
-            return error_json("no user message to complete");
+            return openai_error_json("no user message to complete");
         }
     }
     // Lazily (re)create the resident Session when the requested model differs
@@ -1449,9 +1293,10 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
         // Embedding models must not be used for chat completion.
         if (policy.embedding) {
             status = "400 Bad Request";
-            return error_json("model '" + model +
-                              "' is an embedding model and cannot be used for chat completions; "
-                              "use /api/embed or /v1/embeddings instead");
+            return openai_error_json(
+                "model '" + model +
+                "' is an embedding model and cannot be used for chat completions; "
+                "use /api/embed or /v1/embeddings instead");
         }
 
         model_is_coding = policy.coding;
@@ -1468,7 +1313,7 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
         if (const std::string error = read_context_override(fields, sp.n_ctx, context);
             !error.empty()) {
             status = "400 Bad Request";
-            return error_json(error, "invalid_value", "options.num_ctx");
+            return openai_error_json(error, "invalid_value", "options.num_ctx");
         }
         if (context)
             sp.n_ctx = *context;
@@ -1477,17 +1322,17 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
             read_max_tokens(fields, policy_n_ctx, native != nullptr);
         if (!limit.error.empty()) {
             status = "400 Bad Request";
-            return error_json(limit.error);
+            return openai_error_json(limit.error);
         }
         n_predict = limit.value;
         const std::string sampling_error = check_sampling(fields);
         if (!sampling_error.empty()) {
             status = "400 Bad Request";
-            return error_json(sampling_error);
+            return openai_error_json(sampling_error);
         }
         if (proposal && ::xllama::Session::backend_for(sp) != ::xllama::Backend::LlamaCpp) {
             status = "400 Bad Request";
-            return error_json(
+            return openai_error_json(
                 "tools require a GGUF chat template. Select a tool-capable GGUF model or send "
                 "this request without tools.",
                 "tools_unsupported_for_model", "model");
@@ -1497,9 +1342,9 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
             !::xllama::ollama_chat_model(
                 model, ::xllama::Session::backend_for(sp) == ::xllama::Backend::LlamaCpp, false)) {
             status = "400 Bad Request";
-            return error_json("model '" + model +
-                              "' is not served by /api/chat or /api/generate; use "
-                              "/v1/chat/completions for ONNX models");
+            return openai_error_json("model '" + model +
+                                     "' is not served by /api/chat or /api/generate; use "
+                                     "/v1/chat/completions for ONNX models");
         }
         const auto before_load = ChatClock::now();
         const uint64_t loaded_generation = hub.generation;
@@ -1507,7 +1352,7 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
         if (!session) {
             status =
                 ::xllama::is_memory_refusal(err) ? "400 Bad Request" : "500 Internal Server Error";
-            return error_json("session create failed: " + err);
+            return openai_error_json("session create failed: " + err);
         }
         if (hub.generation != loaded_generation)
             response.load_ms =
@@ -1518,15 +1363,14 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
                                                         native ? native->keep_alive : std::nullopt);
         if (action == ::xllama::KeepAliveAction::Refuse) {
             status = "409 Conflict";
-            return error_json(kSessionInUseByConsole);
+            return openai_error_json(kSessionInUseByConsole);
         }
         response.keep_alive = action;
         if (native && native->keep_alive)
             response.lease = *native->keep_alive;
         if (load_only) {
             status = "200 OK";
-            return winrt::to_string(
-                ollama_chat_json(response, model, JsonObject{}, L"load").Stringify());
+            return ollama_json(response, model, ChatReplyMessage{}, "load");
         }
         // The context the session actually holds is what everything below budgets
         // against: a prompt between the cap and the request must be trimmed or
@@ -1537,7 +1381,7 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
                 read_max_tokens(fields, policy_n_ctx, native != nullptr);
             if (!loaded_limit.error.empty()) {
                 status = "400 Bad Request";
-                return error_json(loaded_limit.error);
+                return openai_error_json(loaded_limit.error);
             }
             n_predict = loaded_limit.value;
         }
@@ -1576,8 +1420,8 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
             // Nothing older left to drop: the final user message alone does not fit.
             // That is the client's input, hence 400.
             status = "400 Bad Request";
-            return error_json(::xllama::prompt_too_long_message("final user message", fit.n_tokens,
-                                                                gp.n_predict, policy_n_ctx));
+            return openai_error_json(::xllama::prompt_too_long_message(
+                "final user message", fit.n_tokens, gp.n_predict, policy_n_ctx));
         }
         if (fit.dropped > 0)
             ::xllama::log_output("[xllama] api: dropped " + std::to_string(fit.dropped) +
@@ -1645,7 +1489,7 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
             // still held; it never completed a stop, so it is ordinary text.
             send(stop_filter.finish(), /*finishing=*/true);
             const bool streamed_cap = r.hit_token_limit(gp.n_predict);
-            sse->finish(streamed_cap ? L"length" : L"stop", r,
+            sse->finish(streamed_cap ? "length" : "stop", r,
                         reasoning_tokens.count(fmt.strip_thinking_content));
             status = "200 OK";
         } catch (...) {
@@ -1664,19 +1508,18 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
     const ::xllama::InferenceResult r = session->generate(gp);
     if (!r.success) {
         status = "500 Internal Server Error";
-        return error_json("generation failed: " + r.error_msg);
+        return openai_error_json("generation failed: " + r.error_msg);
     }
     ticket.tokens(r.n_prompt, r.n_eval);
     const ::xllama::ThinkingSplit reply = fmt.split_output(r.output_text);
 
-    JsonObject message;
-    message.Insert(L"role", JsonValue::CreateStringValue(L"assistant"));
-    message.Insert(L"content", JsonValue::CreateStringValue(winrt::to_hstring(reply.content)));
-    if (!reply.reasoning.empty())
-        message.Insert(native ? L"thinking" : L"reasoning_content",
-                       JsonValue::CreateStringValue(winrt::to_hstring(reply.reasoning)));
+    ChatReplyMessage message;
+    message.role = true;
+    message.content = ChatReplyMessage::Content::Text;
+    message.text = reply.content;
+    message.reasoning = reply.reasoning;
     const bool hit_cap = r.hit_token_limit(gp.n_predict);
-    return chat_reply_json(response, model, message, hit_cap ? L"length" : L"stop", r,
+    return chat_reply_json(response, model, message, hit_cap ? "length" : "stop", r,
                            reasoning_tokens.count(fmt.strip_thinking_content), status);
 }
 
@@ -1838,8 +1681,9 @@ std::string ps_json_locked() {
                 std::max(ChatClock::duration::zero(), *hub.residency.deadline - ChatClock::now());
             const auto expiry =
                 WallClock::now() + std::chrono::duration_cast<WallClock::duration>(remaining);
-            resident.Insert(L"expires_at", JsonValue::CreateStringValue(
-                                               utc_timestamp(WallClock::to_time_t(expiry))));
+            resident.Insert(L"expires_at",
+                            JsonValue::CreateStringValue(winrt::to_hstring(
+                                ::xllama::utc_timestamp(WallClock::to_time_t(expiry)))));
         }
         models.Append(resident);
     }
@@ -1866,7 +1710,7 @@ enum class EmbeddingApi { Ollama, Legacy, OpenAI };
 
 std::string embedding_error_json(EmbeddingApi api, const std::string& message) {
     // Native Ollama errors expose a string; OpenAI exposes a typed object.
-    return api == EmbeddingApi::OpenAI ? error_json(message) : ollama_error_json(message);
+    return api == EmbeddingApi::OpenAI ? openai_error_json(message) : ollama_error_json(message);
 }
 
 std::string handle_embedding_locked(const std::string& body, const char*& status, EmbeddingApi api,
@@ -2123,17 +1967,17 @@ std::string handle_preferences(const std::string& body, const char*& status) {
     JsonObject root{nullptr};
     if (!JsonObject::TryParse(winrt::to_hstring(body), root) || root == nullptr) {
         status = "400 Bad Request";
-        return error_json("invalid JSON body");
+        return openai_error_json("invalid JSON body");
     }
     const std::string label = winrt::to_string(root.GetNamedString(L"label", L""));
     if (!::xllama::preference_label_valid(label)) {
         status = "400 Bad Request";
-        return error_json("invalid label (like|dislike|correction|implicit)");
+        return openai_error_json("invalid label (like|dislike|correction|implicit)");
     }
     if (!root.HasKey(L"messages") ||
         root.GetNamedValue(L"messages").ValueType() != JsonValueType::Array) {
         status = "400 Bad Request";
-        return error_json("missing or non-array 'messages'");
+        return openai_error_json("missing or non-array 'messages'");
     }
     std::vector<std::pair<std::string, std::string>> messages;
     const JsonArray arr = root.GetNamedArray(L"messages");
@@ -2147,7 +1991,7 @@ std::string handle_preferences(const std::string& body, const char*& status) {
     const std::string line = ::xllama::format_preference_sample_jsonl(label, messages, preferred);
     if (line.empty()) {
         status = "400 Bad Request";
-        return error_json("could not format preference sample");
+        return openai_error_json("could not format preference sample");
     }
     // Ensure training/ exists.
     CreateDirectoryW(::xllama::utf8_to_wstring(::xllama::resolve_local_path("training")).c_str(),
@@ -2155,7 +1999,7 @@ std::string handle_preferences(const std::string& body, const char*& status) {
     const std::string path = ::xllama::resolve_local_path(::xllama::kPreferenceSamplesRelPath);
     if (!::xllama::append_preference_sample_file(path, line)) {
         status = "500 Internal Server Error";
-        return error_json("could not append training/samples.jsonl");
+        return openai_error_json("could not append training/samples.jsonl");
     }
     JsonObject ok;
     ok.Insert(L"ok", JsonValue::CreateBooleanValue(true));
@@ -2209,13 +2053,13 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
     JsonObject root{nullptr};
     if (!JsonObject::TryParse(winrt::to_hstring(body), root) || root == nullptr) {
         status = "400 Bad Request";
-        return error_json("invalid JSON body");
+        return openai_error_json("invalid JSON body");
     }
     std::string prompt = winrt::to_string(root.GetNamedString(L"prompt", L""));
     if (prompt.empty()) {
         // OpenAI also accepts messages-like bodies; we only support prompt.
         status = "400 Bad Request";
-        return error_json("missing 'prompt'");
+        return openai_error_json("missing 'prompt'");
     }
     // Clamped, never rejected, by the contract the Image dialog and the pipeline
     // share (xllama/diffusion/request.h): steps 1-4, any uint32 seed.
@@ -2235,7 +2079,7 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
             !::xllama::write_local_text("diffuse-seed.txt", std::to_string(seed)) ||
             !::xllama::write_local_text("diffuse-model.txt", "sd-turbo-fp16")) {
             status = "500 Internal Server Error";
-            return error_json("cannot write the image request to LocalState");
+            return openai_error_json("cannot write the image request to LocalState");
         }
         _wremove(
             ::xllama::utf8_to_wstring(::xllama::resolve_local_path("diffuse-cancel.flag")).c_str());
@@ -2252,13 +2096,13 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
     const std::string stage = ::xllama::read_local_text("diffuse-progress.txt");
     if (!png_size) {
         status = "500 Internal Server Error";
-        return error_json(std::string("image generation failed: stage=") + stage);
+        return openai_error_json(std::string("image generation failed: stage=") + stage);
     }
     const std::string png_path = ::xllama::resolve_local_path("diffuse-out.png");
     const std::string png = read_file_bytes(png_path);
     if (png.size() != png_size) {
         status = "500 Internal Server Error";
-        return error_json("diffuse-out.png incomplete after generation");
+        return openai_error_json("diffuse-out.png incomplete after generation");
     }
 
     JsonObject item;
@@ -2609,7 +2453,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
     try {
         const HttpRequest req = read_request(socket);
         if (req.status != 0) {
-            write_response(socket, framing_status(req.status), error_json(req.error));
+            write_response(socket, framing_status(req.status), openai_error_json(req.error));
             if (req.pending)
                 req.pending.Cancel(); // after the 408 is out, see HttpRequest::pending
             return;
@@ -2675,7 +2519,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             ChatResponse response;
             std::optional<::xllama::OllamaRequest> native;
             const auto failure_json = [&](const std::string& message) {
-                return native ? ollama_error_json(message) : error_json(message);
+                return native ? ollama_error_json(message) : openai_error_json(message);
             };
             if (native_chat || native_generate) {
                 response.wire = native_chat ? ChatWire::OllamaChat : ChatWire::OllamaGenerate;
@@ -2695,13 +2539,15 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             }
             if (root.HasKey(L"stream") &&
                 root.GetNamedValue(L"stream").ValueType() != JsonValueType::Boolean) {
-                write_response(socket, "400 Bad Request", error_json("'stream' must be boolean"));
+                write_response(socket, "400 Bad Request",
+                               openai_error_json("'stream' must be boolean"));
                 return;
             }
             if (!accepts_response_format(root)) {
-                write_response(socket, "400 Bad Request",
-                               error_json("response_format must be an object with only type 'text'",
-                                          "unsupported_response_format", "response_format"));
+                write_response(
+                    socket, "400 Bad Request",
+                    openai_error_json("response_format must be an object with only type 'text'",
+                                      "unsupported_response_format", "response_format"));
                 return;
             }
             if (!native) {
@@ -2709,8 +2555,8 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                     [&](const char* key) { return generation_value(root, key); });
                 if (field) {
                     write_response(socket, "400 Bad Request",
-                                   error_json(std::string("unsupported value for ") + field,
-                                              "unsupported_openai_generation_field", field));
+                                   openai_error_json(std::string("unsupported value for ") + field,
+                                                     "unsupported_openai_generation_field", field));
                     return;
                 }
             }
@@ -2720,13 +2566,14 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             if (const std::string error = fields.type_error(); !error.empty()) {
                 write_response(socket, "400 Bad Request",
                                native ? ollama_error_json(error)
-                                      : error_json(error, "invalid_type"));
+                                      : openai_error_json(error, "invalid_type"));
                 return;
             }
             if (const std::string error = check_context_override(fields); !error.empty()) {
                 write_response(socket, "400 Bad Request",
-                               native ? ollama_error_json(error)
-                                      : error_json(error, "invalid_value", "options.num_ctx"));
+                               native
+                                   ? ollama_error_json(error)
+                                   : openai_error_json(error, "invalid_value", "options.num_ctx"));
                 return;
             }
             // reasoning_effort, chat_template_kwargs.enable_thinking (and Ollama
@@ -2735,10 +2582,10 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             const ::xllama::ReasoningDecision reasoning = ::xllama::decide_reasoning(
                 request_model(fields), ::xllama::read_reasoning_fields(body));
             if (!reasoning.error.empty()) {
-                write_response(socket, "400 Bad Request",
-                               native
-                                   ? ollama_error_json(reasoning.error)
-                                   : error_json(reasoning.error, reasoning.code, reasoning.param));
+                write_response(
+                    socket, "400 Bad Request",
+                    native ? ollama_error_json(reasoning.error)
+                           : openai_error_json(reasoning.error, reasoning.code, reasoning.param));
                 return;
             }
             const bool stream = native ? native->stream : root.GetNamedBoolean(L"stream", false);
@@ -2748,8 +2595,9 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 const std::string message = "stream_options requires stream:true and an object "
                                             "whose include_usage, if present, is a boolean";
                 write_response(socket, "400 Bad Request",
-                               native ? ollama_error_json(message)
-                                      : error_json(message, "invalid_value", "stream_options"));
+                               native
+                                   ? ollama_error_json(message)
+                                   : openai_error_json(message, "invalid_value", "stream_options"));
                 return;
             }
             auto compute_permit = acquire_compute_job_or_busy();
@@ -2868,7 +2716,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 const ::xllama::ApiFailureReply failure = reply_for_current_exception(
                     "preferences", "malformed request body", "internal error");
                 status = failure.status;
-                json = error_json(failure.message);
+                json = openai_error_json(failure.message);
             }
             write_response(socket, status, json);
             return;
@@ -2885,13 +2733,13 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, error_json("busy"));
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
                 return;
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
             if (!lk.owns_lock()) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, error_json("busy"));
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
                 return;
             }
             bool active = false;
@@ -2900,7 +2748,8 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 active = g_status.state == ServerState::Running && generation == g_generation;
             }
             if (!active) {
-                write_response(socket, "503 Service Unavailable", error_json("server stopped"));
+                write_response(socket, "503 Service Unavailable",
+                               openai_error_json("server stopped"));
                 return;
             }
             auto ticket = activity().begin("images");
@@ -2912,7 +2761,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 const ::xllama::ApiFailureReply failure = reply_for_current_exception(
                     "images", "malformed request body", "image generation failed");
                 status = failure.status;
-                json = error_json(failure.message);
+                json = openai_error_json(failure.message);
             }
             // Record before writing: a client that disconnects makes
             // write_response throw, and the request was still served.
@@ -2921,7 +2770,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             return;
         }
 
-        write_response(socket, "404 Not Found", error_json("no such endpoint"));
+        write_response(socket, "404 Not Found", openai_error_json("no such endpoint"));
     } catch (winrt::hresult_error const& e) {
         char buf[256];
         snprintf(buf, sizeof(buf), "[xllama] api: connection hresult 0x%08X\n",
@@ -2941,7 +2790,7 @@ void dispatch_connection(StreamSocket const& socket, uint64_t generation) {
     if (!slot) {
         try {
             activity().busy();
-            write_response(socket, ::xllama::kApiBusyStatus, error_json("busy"));
+            write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
         } catch (...) {
         }
         return;
@@ -2958,7 +2807,7 @@ void dispatch_connection(StreamSocket const& socket, uint64_t generation) {
     } catch (...) {
         try {
             activity().busy();
-            write_response(socket, ::xllama::kApiBusyStatus, error_json("busy"));
+            write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
         } catch (...) {
         }
     }
