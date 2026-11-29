@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -279,6 +280,11 @@ struct InferenceResult {
 
     /// Speculative drafts accepted.
     int n_spec_accepted = 0;
+
+    /// One steady_clock instant per generated token, first token included, taken
+    /// when the decode loop counts it. The source of the bench ITL columns; see
+    /// latency_stats.h for what a gap between two instants measures.
+    std::vector<std::chrono::steady_clock::time_point> token_times;
 
     /// Generated text output.
     std::string output_text;
