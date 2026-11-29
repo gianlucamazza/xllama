@@ -107,7 +107,7 @@ fi
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 wdp_setup_curl_auth -m 20
-BASE_URL="https://${XBOX_IP}:11443"
+BASE_URL="$(wdp_base_url)"
 export XLLAMA_EXPECTED_PFN
 
 mkdir -p "${OUT}/logs"

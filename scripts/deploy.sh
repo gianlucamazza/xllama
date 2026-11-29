@@ -26,10 +26,10 @@ set -euo pipefail
 : "${XBOX_USER:?XBOX_USER not set}"
 : "${XBOX_PASS:?XBOX_PASS not set}"
 
-BASE_URL="https://${XBOX_IP}:11443"
 DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1090,SC1091
 source "${DEPLOY_SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${DEPLOY_SCRIPT_DIR}/wdp-file-upload.sh"
 wdp_setup_curl_auth
@@ -613,7 +613,7 @@ if echo "$RESPONSE" | grep -qi '"Reason".*error\|failed'; then
 	exit 1
 fi
 
-echo "Upload complete. Monitor installation at: https://${XBOX_IP}:11443/#apps"
+echo "Upload complete. Monitor installation at: ${BASE_URL}/#apps"
 
 if command -v jq &>/dev/null; then
 	echo "Polling installation status ..."
