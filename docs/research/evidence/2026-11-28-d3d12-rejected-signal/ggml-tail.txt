@@ -1,0 +1,3 @@
+ggml=d81235049384534c167caea52b85a694f6103d14 scheduler=ggml CPU=ggml-cpu
+ggml-scheduler/accepted status=success cpu_scale=6 expected=6 outstanding_at_owner_release=0
+ggml-scheduler/rejected status=success cpu_scale=14 expected=6 outstanding_at_owner_release=1

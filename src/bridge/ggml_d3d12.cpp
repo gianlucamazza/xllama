@@ -6,11 +6,13 @@
 #ifdef XLLAMA_USE_LLAMA
 
     #include "xllama/ggml_d3d12.h"
+    #include "ggml_transfer.h"
     #include "xllama/d3d12_quant_cache.h"
 
     #include "ggml-cpu.h"
 
     #include <algorithm>
+    #include <atomic>
     #include <cmath>
     #include <cstdio>
     #include <cstring>
@@ -876,7 +878,9 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include <cstdint>
         #include <memory>
         #include <mutex>
+        #include <new>
         #include <random>
+        #include <thread>
         #include <utility>
 
         #include <dxgi1_4.h>
@@ -977,6 +981,13 @@ struct Gpu {
     std::uint8_t* xq_ptr = nullptr;
     std::size_t xq_bytes = 0;
     d3d12c::QueueFence fence;
+    // Only one weight copy can be in flight on the shared queue. Keep the
+    // referenced weight and its completion marker until it is safe to retire.
+    ComPtr<ID3D12Fence> weight_fence;
+    ComPtr<ID3D12Resource> pending_weight;
+    UINT64 weight_target = 0;
+    bool weight_marked = false;
+    std::atomic<bool> disabled{false};
     UINT64 ts_freq = 0;
     LUID luid = {};
     double last_gpu_ms = 0.0;
@@ -1079,9 +1090,18 @@ bool init_gpu(Gpu& g) {
         err = d3d12c::hr_message("CreateCommandList", hr);
         return false;
     }
-    g.cl->Close();
+    hr = g.cl->Close();
+    if (FAILED(hr)) {
+        err = d3d12c::hr_message("Close(initial command list)", hr);
+        return false;
+    }
     if (!g.fence.init(g.device.Get(), &err))
         return false;
+    hr = g.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g.weight_fence));
+    if (FAILED(hr)) {
+        err = d3d12c::hr_message("CreateFence(weight copies)", hr);
+        return false;
+    }
     g.rope = d3d12_flag_enabled(read_local_text("d3d12-rope.txt"));
     g.root = make_root_sig(g.device.Get(), g.rope, &err);
     if (!g.root && g.rope) {
@@ -1213,25 +1233,109 @@ bool init_gpu(Gpu& g) {
 }
 
 Gpu& gpu() {
-    static Gpu g;
+    // Ordinary shutdown releases the backend. A process with an unresolved
+    // transfer must leave the queue, command objects and buffers to OS teardown.
+    struct Owner {
+        alignas(Gpu) unsigned char storage[sizeof(Gpu)];
+        Gpu* state = new (storage) Gpu;
+        ~Owner() {
+            if (!state->pending_weight)
+                state->~Gpu();
+        }
+    };
+    static Owner owner;
+    Gpu& g = *owner.state;
     static std::once_flag once;
-    std::call_once(once, [] { g.ok = init_gpu(g); });
+    std::call_once(once, [&g] { g.ok = init_gpu(g); });
     return g;
+}
+
+std::atomic<bool> unresolved_weight{false};
+
+// Called with g.mu held. An unaccepted marker never proves completion.
+enum class WeightCompletion { complete, removed, pending, rejected };
+
+WeightCompletion poll_weight(Gpu& g) {
+    if (!g.weight_marked) {
+        if (FAILED(g.queue->Signal(g.weight_fence.Get(), g.weight_target))) {
+            if (SUCCEEDED(g.device->GetDeviceRemovedReason()))
+                return WeightCompletion::rejected;
+            g.pending_weight.Reset();
+            return WeightCompletion::removed;
+        }
+        g.weight_marked = true;
+    }
+    const auto done = g.weight_fence->GetCompletedValue();
+    if (done < g.weight_target)
+        return WeightCompletion::pending;
+    g.pending_weight.Reset();
+    return done == UINT64_MAX ? WeightCompletion::removed : WeightCompletion::complete;
+}
+
+constexpr auto kWeightWaitLimit = std::chrono::seconds(5);
+
+WeightCompletion wait_weight(Gpu& g) {
+    using clock = std::chrono::steady_clock;
+    const auto start = clock::now();
+    const auto deadline = start + kWeightWaitLimit;
+    for (;;) {
+        const auto result = poll_weight(g);
+        if (result != WeightCompletion::pending)
+            return result;
+        const auto now = clock::now();
+        if (now >= deadline)
+            return WeightCompletion::pending;
+        if (now - start < std::chrono::microseconds(200))
+            YieldProcessor();
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 // Record into the shared list and run it to completion. Caller holds g.mu.
 // `stats` (graph submissions only) receives the record and execute+wait times.
-template <typename F> bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr) {
+template <typename F>
+bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
+             ID3D12Resource* weight = nullptr) {
     using clock = std::chrono::steady_clock;
+    if (g.disabled)
+        return false;
     const auto t0 = clock::now();
-    g.alloc->Reset();
-    g.cl->Reset(g.alloc.Get(), nullptr);
+    if (FAILED(g.alloc->Reset()) || FAILED(g.cl->Reset(g.alloc.Get(), nullptr))) {
+        log_output("[xllama] d3d12: command reset failed before submission; backend disabled\n");
+        g.disabled = true;
+        return false;
+    }
     record(g.cl.Get());
-    g.cl->Close();
+    if (FAILED(g.cl->Close())) {
+        log_output("[xllama] d3d12: command close failed before submission; backend disabled\n");
+        g.disabled = true;
+        return false;
+    }
+    if (weight) {
+        g.pending_weight = weight;
+        ++g.weight_target;
+        g.weight_marked = false;
+    }
     const auto t1 = clock::now();
     ID3D12CommandList* lists[] = {g.cl.Get()};
     g.queue->ExecuteCommandLists(1, lists);
-    const bool ok = g.fence.signal_and_wait(g.queue.Get(), /*spin=*/true);
+    bool ok;
+    if (weight) {
+        const auto result = wait_weight(g);
+        ok = result == WeightCompletion::complete;
+        if (!ok) {
+            unresolved_weight = static_cast<bool>(g.pending_weight);
+            log_output(
+                result == WeightCompletion::removed
+                    ? "[xllama] d3d12: device removed during weight transfer\n"
+                    : "[xllama] d3d12: weight transfer unresolved; queue and weight retained\n");
+        }
+    } else {
+        ok = g.fence.signal_and_wait(g.queue.Get(), /*spin=*/true);
+    }
+    if (!ok)
+        g.disabled = true;
     if (stats) {
         stats->record_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
         stats->exec_wait_ms += std::chrono::duration<double, std::milli>(clock::now() - t1).count();
@@ -1309,6 +1413,10 @@ void weights_write(ggml_backend_buffer_t b, std::size_t dst_off, const void* dat
                    int fill) {
     Gpu& g = gpu();
     std::lock_guard<std::mutex> lock(g.mu);
+    if (g.disabled) {
+        ++ggml_transfer_failures;
+        return;
+    }
     auto* c = static_cast<BufCtx*>(b->context);
     for (std::size_t done = 0; done < size;) {
         const std::size_t chunk = std::min<std::size_t>(size - done, kStagingBytes);
@@ -1316,9 +1424,16 @@ void weights_write(ggml_backend_buffer_t b, std::size_t dst_off, const void* dat
             std::memcpy(g.staging_ptr, static_cast<const std::uint8_t*>(data) + done, chunk);
         else
             std::memset(g.staging_ptr, fill, chunk);
-        run_now(g, [&](ID3D12GraphicsCommandList* cl) {
-            cl->CopyBufferRegion(c->res.Get(), dst_off + done, g.staging.Get(), 0, chunk);
-        });
+        const bool copied = run_now(
+            g,
+            [&](ID3D12GraphicsCommandList* cl) {
+                cl->CopyBufferRegion(c->res.Get(), dst_off + done, g.staging.Get(), 0, chunk);
+            },
+            nullptr, c->res.Get());
+        if (!copied) {
+            ++ggml_transfer_failures;
+            return;
+        }
         done += chunk;
     }
 }
@@ -1337,9 +1452,16 @@ void weights_get(ggml_backend_buffer_t b, const ggml_tensor* t, void* data, size
     const std::size_t src_off = tensor_offset(t) + off;
     for (std::size_t done = 0; done < size;) {
         const std::size_t chunk = std::min<std::size_t>(size - done, kStagingBytes);
-        run_now(g, [&](ID3D12GraphicsCommandList* cl) {
-            cl->CopyBufferRegion(g.readback.Get(), 0, c->res.Get(), src_off + done, chunk);
-        });
+        const bool copied = run_now(
+            g,
+            [&](ID3D12GraphicsCommandList* cl) {
+                cl->CopyBufferRegion(g.readback.Get(), 0, c->res.Get(), src_off + done, chunk);
+            },
+            nullptr, c->res.Get());
+        if (!copied) {
+            ++ggml_transfer_failures;
+            return;
+        }
         std::memcpy(static_cast<std::uint8_t*>(data) + done, g.readback_ptr, chunk);
         done += chunk;
     }
@@ -1386,7 +1508,7 @@ size_t weights_alloc_size(ggml_backend_buffer_type_t, const ggml_tensor* t) {
 
 ggml_backend_buffer_t alloc_buf(ggml_backend_buffer_type_t buft, size_t size, bool host) {
     Gpu& g = gpu();
-    if (!g.ok)
+    if (!g.ok || g.disabled)
         return nullptr;
     size = std::max<size_t>(size, 256);
     auto* c = new BufCtx;
@@ -1819,6 +1941,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
 
 ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     Gpu& g = gpu();
+    if (g.disabled)
+        return GGML_STATUS_FAILED;
     std::vector<const ggml_tensor*> mm;
     for (int i = 0; i < ggml_graph_n_nodes(cgraph); ++i) {
         const ggml_tensor* node = ggml_graph_node(cgraph, i);
@@ -1845,6 +1969,8 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         return GGML_STATUS_SUCCESS;
 
     std::lock_guard<std::mutex> lock(g.mu);
+    if (g.disabled)
+        return GGML_STATUS_FAILED;
     const auto t0 = std::chrono::steady_clock::now();
     g.last_gpu_ms = 0.0;
     // Activations are quantized on the CPU before the GPU reads them, so a
@@ -2113,7 +2239,8 @@ void dev_props(ggml_backend_dev_t dev, ggml_backend_dev_props* props) {
                    /* events */ false, /* mmap_support */ false};
 }
 ggml_backend_t dev_init_backend(ggml_backend_dev_t dev, const char*) {
-    if (!gpu().ok)
+    Gpu& g = gpu();
+    if (!g.ok || g.disabled)
         return nullptr;
     return new ggml_backend{backend_guid(), kBackendIface, dev, nullptr};
 }
@@ -2293,6 +2420,16 @@ ggml_backend_dev_t device_ptr() {
 
 } // namespace
 
+void poll_ggml_weight_retirement() {
+    if (!unresolved_weight)
+        return;
+    Gpu& g = gpu();
+    std::lock_guard<std::mutex> lock(g.mu);
+    if (g.pending_weight)
+        poll_weight(g);
+    unresolved_weight = static_cast<bool>(g.pending_weight);
+}
+
 bool ggml_d3d12_register() {
     static std::once_flag once;
     static bool registered = false;
@@ -2307,6 +2444,10 @@ bool ggml_d3d12_register() {
         ggml_backend_register(&kReg);
         registered = true;
     });
+    if (registered && gpu().disabled) {
+        poll_ggml_weight_retirement();
+        return false;
+    }
     return registered;
 }
 
@@ -2953,14 +3094,14 @@ D3d12SelftestRow run_d3d12_cache_graphs(ggml_backend_t backend) {
 void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     if (!out)
         return;
-    if (!ggml_d3d12_register()) {
+    auto* backend = ggml_d3d12_register() ? dev_init_backend(&kDevice, nullptr) : nullptr;
+    if (!backend) {
         D3d12SelftestRow r;
         r.type = "-";
         r.error = gpu().error.empty() ? "d3d12 backend unavailable" : gpu().error;
         out->push_back(std::move(r));
         return;
     }
-    ggml_backend_t backend = dev_init_backend(&kDevice, nullptr);
     if (gpu().bias_add)
         out->push_back(run_bias_add_case(backend));
     // The first ROPE of the process, before any matmul has allocated the staging

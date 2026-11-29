@@ -1,0 +1,7 @@
+checked-scheduler/accepted raw_ggml=success raw_cpu_scale=6 xllama_status=0 retained_until_marker=0
+checked-scheduler/rejected raw_ggml=success raw_cpu_scale=22 xllama_status=-3 retained_until_marker=1
+checked-recording/allocator_reset,list_reset,close execute=0 retained=0
+checked-retirement/accepted_stall timeout_ms=5000 execute=1 signals=1 released_after_original_marker=1
+checked-retirement/device_removed accepted_or_rejected released=1
+checked-chunks/read,write failed_chunk=1,2 untouched_suffix=1 staging_reuse=0
+checked-scheduler/fresh_cpu xllama_status=0 cpu_scale=6
