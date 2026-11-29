@@ -126,3 +126,41 @@ update before merge, which costs one extra CI cycle per stale PR.
 - Require 1 approval: blocks the sole maintainer without an external reviewer.
 - Legacy branch protection only: works, but rulesets are the supported
   surface, and bypass through a PR is auditable.
+
+## Amendment, 2026-11-29: merge queue
+
+**Context.** With `strict_required_status_checks_policy`, every PR must be brought up to date and
+re-run the four checks before it can merge, one at a time: about 5–8 minutes of CI per PR. With
+twenty or more PRs ready at once, that serial queue was the bottleneck.
+
+**Decision.** Add a merge queue to the `main` ruleset. The queue builds each queued PR on top of
+the PRs ahead of it (a `gh-readonly-queue/main/…` merge group) and merges them in order once the
+group is green, so PRs stop waiting for each other to be updated. The required checks stay the
+same four; the workflows that produce them (`build-linux.yml`, `build-uwp.yml`, `codeql.yml`) run
+on `merge_group` as well as on `pull_request`.
+
+```json
+{
+  "type": "merge_queue",
+  "parameters": {
+    "merge_method": "SQUASH",
+    "grouping_strategy": "ALLGREEN",
+    "max_entries_to_build": 5,
+    "min_entries_to_merge": 1,
+    "max_entries_to_merge": 5,
+    "min_entries_to_merge_wait_minutes": 5,
+    "check_response_timeout_minutes": 60
+  }
+}
+```
+
+- `ALLGREEN`: every PR in a group must pass, so a failing PR is removed from the queue and does
+  not take the others down with it.
+- A merge group is a normal full run: the documentation fast path
+  (`scripts/ci-change-scope.py`) applies only to `pull_request`, the attestation and the compiler
+  cache save stay on `push`/`workflow_dispatch` to `main`.
+- PRs are still squash-merged with their own title and body; the PR-title check keeps the squash
+  subject conventional.
+- One merger at a time adds PRs to the queue, so the order stays deliberate.
+
+**Rollback.** Remove the `merge_queue` rule; the `merge_group` triggers are inert without it.
