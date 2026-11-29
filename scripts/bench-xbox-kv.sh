@@ -99,8 +99,8 @@ printf 'hardware: %s (operator-declared)\ngpu_layers: %s\n' "$HARDWARE" "$GPU_LA
 : "${XBOX_PASS:?XBOX_PASS not set}"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
-BASE_URL="https://${XBOX_IP}:11443"
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |

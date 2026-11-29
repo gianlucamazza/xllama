@@ -1,7 +1,7 @@
 # UWP Constraints
 
-> **SSOT for UWP/AppContainer constraints** (numbered §1–§13, plus §5b–§5f on DirectML and CPU threading): the measured GPU
-> budget (3801 MB), the 2 GB per-file limit, disk budget, no-mmap, `887A0036`,
+> **SSOT for UWP/AppContainer constraints** (numbered §1–§14, plus §5b–§5f on DirectML and CPU threading): the measured GPU
+> budget (3801 MB), the heap ceiling and product peak gate (§14), the 2 GB per-file limit, disk budget, no-mmap, `887A0036`,
 > `weakly_canonical`, thread cap, and the DirectML low-bit GEMM analysis. Other
 > docs link to a `§n` here rather than restating these.
 
@@ -204,7 +204,7 @@ re-measure rather than annotate by hand.
    `max_length` at 1801 — reproduces the 2048 row to the digit (131.09 tok/s in
    both). This matches the code: on the ORT path `params.n_ctx` appears in exactly one
    place, the `min()` that computes `max_length` (`src/bridge/inference.cpp`,
-   `src/bridge/session.cpp`). It is never passed to ORT GenAI as a context size;
+   `src/bridge/session_ort.cpp`). It is never passed to ORT GenAI as a context size;
    the model's real context is `context_length: 8192` in `genai_config.json`.
 3. **The valley is interior, with both edges clean.** Fast at 1297–1400, fast
    again at 2048, slowest near 1800. It is a dip, not a step.
@@ -633,16 +633,20 @@ See also `docs/model-selection.md` for a consolidated checklist.
 
 Reference for future work — APIs that do **not** require a desktop-only guard on Xbox UWP:
 
-| API                                                           | Header   | Notes                          |
-| ------------------------------------------------------------- | -------- | ------------------------------ |
-| `CreateThread`, `WaitForSingleObject`, `CloseHandle`, `Sleep` | kernel32 | PARTITION_APP since 10.0.14393 |
-| `FreeLibrary`                                                 | kernel32 | PARTITION_APP                  |
-| `GlobalMemoryStatusEx`                                        | kernel32 | PARTITION_APP since 10.0.15063 |
-| `GetModuleFileNameW`                                          | kernel32 | PARTITION_APP                  |
-| `SetThreadPriority`, `GetCurrentThread`                       | kernel32 | PARTITION_APP                  |
-| SRWLOCK, CONDITION_VARIABLE, Interlocked\*                    | kernel32 | PARTITION_APP                  |
-| `QueryPerformanceCounter/Frequency`                           | kernel32 | PARTITION_APP                  |
-| `_aligned_malloc` / `_aligned_free`                           | CRT      | Available                      |
+| API                                                                   | Header   | Notes                                  |
+| --------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `CreateThread`, `WaitForSingleObject`, `CloseHandle`, `Sleep`         | kernel32 | PARTITION_APP since 10.0.14393         |
+| `FreeLibrary`                                                         | kernel32 | PARTITION_APP                          |
+| `GlobalMemoryStatusEx`                                                | kernel32 | PARTITION_APP since 10.0.15063         |
+| `GetModuleFileNameW`                                                  | kernel32 | PARTITION_APP                          |
+| `SetThreadPriority`, `GetCurrentThread`                               | kernel32 | PARTITION_APP                          |
+| SRWLOCK, CONDITION_VARIABLE, Interlocked\*                            | kernel32 | PARTITION_APP                          |
+| `QueryPerformanceCounter/Frequency`                                   | kernel32 | PARTITION_APP                          |
+| `_aligned_malloc` / `_aligned_free`                                   | CRT      | Available                              |
+| `MoveFileExW` (`MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`) | kernel32 | PARTITION_APP; `atomic_file.h` replace |
+| `FlushFileBuffers` (via CRT `_commit`)                                | kernel32 | PARTITION_APP                          |
+
+`ReplaceFileW` is in PARTITION_APP too, but it does not support `REPLACEFILE_WRITE_THROUGH`; `MoveFileFromAppW` cannot replace an existing file. Neither is used for durable saves.
 
 APIs that are **desktop-only** and require `#if WINAPI_PARTITION_DESKTOP` guards: `RegOpenKeyEx`, `RegQueryValueExA`, `SetThreadAffinityMask`, `SetThreadInformation(ThreadPowerThrottling)`, `<winevt.h>` includes.
 
@@ -1001,3 +1005,49 @@ only when `XLLAMA_DEVICE_TRAIN` is present (llamacpp/unified builds). The
 PASS 2026-07-20: peak working set 1195 MiB, marker reproduced on the Series S);
 ORT-only builds reject device jobs and still emit a failing
 `training/result.done` marker instead of hanging the harness.
+
+## 14. Memory ceilings and gates (Series S)
+
+Three memory numbers recur in model and gate decisions. Each is measured or
+decided once, here; other docs link the subsection instead of restating it.
+
+### §14a — Heap ceiling: 4864 MB committed (2026-07-29)
+
+**Measured**, Series S, MSIX 1.5.1.762, `ramceil.flag` via
+`scripts/bench-ramceil.sh` (probe: `include/xllama/ramceil.h`), raw
+`bench/results/phase15-ramceil.csv`: **4864 MB of heap committed, 4893 MiB peak
+working set**, 38 × 128 MB steps with every page faulted in; `avail_phys` fell
+from about 5113 MB to 240 MB. Narrative and the H2 decision it fed:
+[phase7-hypotheses.md](phase7-hypotheses.md) §H2.
+
+- It is a **lower bound**: the probe stopped on its own 256 MB `avail_phys`
+  floor, not on a failed allocation.
+- It is **headless**: no model, no XAML, no compositor. The in-app ceiling is
+  lower by an amount the probe does not measure.
+- It is a physics bound, **not headroom**: cite it, never quote it as a budget.
+
+### §14b — Product peak gate: 3584 MiB (policy)
+
+**Decided, not measured.** A catalogue model's peak working set must stay at or
+under **3584 MiB** (3.5 GiB) on Series S. It started as the H4 acceptance bar
+("peak < 3.5 GB", [phase7-hypotheses.md](phase7-hypotheses.md) §H4) and is the
+gate the phase 16 scouting cards, the GGUF GPU decode criteria
+([gguf-gpu-decode.md](gguf-gpu-decode.md)) and the MoE program G3 apply.
+Host smoke uses the same number as its host gate for embedding and chat
+candidates. It sits under the §14a ceiling on purpose; it is not a platform
+limit (`include/xllama/ramceil.h` header comment).
+
+### §14c — App versus Game designation: GPU budget and available memory (2026-08-21)
+
+**Measured**, Series S, package 1.5.5.922, `lfm25-350m`, same package switched
+between designations (raw `bench/results/store-app-vs-game-2026-08-21.csv`):
+
+| Designation | GPU budget (`QueryVideoMemoryInfo` LOCAL) | `avail_phys` after a 128 MB ramceil commit |
+| ----------- | ----------------------------------------: | -----------------------------------------: |
+| Game        |                                   3801 MB |                                    4983 MB |
+| App         |                                    691 MB |                                     183 MB |
+
+The App designation leaves the default CPU chat model working; the 1.2B and
+larger models, DirectML and diffusion do not fit. The Game budget is the §7
+figure. The App CPU throttle (Series X, about 38 against about 100 tok/s) is in
+§5 (continued), "App designation on a Series X".

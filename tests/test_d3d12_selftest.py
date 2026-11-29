@@ -22,6 +22,8 @@ SPEC.loader.exec_module(gate)
 RECEIPTS = ROOT / "bench/results/2026-11-24-v181-series-s-release/receipts"
 BIAS_LOG = "[xllama] d3d12be: bias ADD cold_scratch=1\n[xllama] d3d12be: add_f32 n=129 ok=1 err=-\n"
 ROPE_LOG = "[xllama] d3d12be: rope cold_scratch=1\n"
+GAME_LOG = "[xllama] d3d12be: app_memory_limit_mb=5120\n"
+APP_LOG = "[xllama] d3d12be: app_memory_limit_mb=1024\n"
 CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
         "adapter_luid": "00000001:00000002", "software_adapter": False,
         "feature_level_through_12_1": "11.0", "shader_model_through_6_4": "6.4",
@@ -128,7 +130,8 @@ esac
             run_log = work / "current.log"
             caps_file = work / "input.json"
             caps_file.write_text(json.dumps(CAPS))
-            run_log.write_text("[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n" + ROPE_LOG)
+            marker = "[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n"
+            run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
                        XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
                        LOG_FETCHED=str(work / "log-fetched"),
@@ -218,6 +221,21 @@ esac
                     self.assertIn("GATE=PASS", result.stdout)
                     self.assertEqual((work / "sent").read_text(), sku)
                     self.assertEqual(json.loads((work / "out.capabilities.json").read_text()), CAPS)
+            self.assertEqual((work / "out.log").read_text(), run_log.read_text())
+            self.assertIn("Designation: Game", result.stdout)
+            run_log.write_text(marker + APP_LOG + ROPE_LOG)
+            result = run(empty, "--hardware", "xbox-series-x", RECEIPT=str(declared))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("GATE=CORRECTNESS-PASS", result.stdout)
+            self.assertNotIn("GATE=PASS", result.stdout)
+            run_log.write_text(marker + ROPE_LOG)  # A package older than the designation line.
+            result = run(empty, "--hardware", "xbox-series-x", RECEIPT=str(declared))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("designation unknown", result.stderr)
+            result = run(empty, RECEIPT=str(declared))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Designation was not recorded", result.stdout)
+            run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             result = run(empty, "--hardware", "xbox-series-s", "--capabilities", RECEIPT=str(declared))
             self.assertNotEqual(result.returncode, 0)  # Device echoed Series X.
             self.assertIn("expected 'xbox-series-s-declared'", result.stderr)
@@ -398,6 +416,43 @@ esac
                 if host != "xbox-series-s":
                     with self.assertRaisesRegex(ValueError, "host"):
                         verify(labeled[:-1] + rows[-1:])
+
+    def test_designation_scopes_throughput_floors(self):
+        self.assertEqual(gate.designation(GAME_LOG), ("Game", 5120))
+        self.assertEqual(gate.designation(APP_LOG), ("App", 1024))
+        self.assertIsNone(gate.designation(ROPE_LOG))
+        for log in (GAME_LOG + APP_LOG, "[xllama] d3d12be: app_memory_limit_mb=0\n",
+                    "[xllama] d3d12be: app_memory_limit_mb=2048\n"):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                gate.designation(log)
+        rows = receipt("off")
+        slow = [dict(r, packed_gbs="1") if r["ncols"] == "1" else r for r in rows]
+        with self.assertRaisesRegex(ValueError, "below"):
+            verify(slow)
+        self.assertEqual(verify(slow, throughput=False), len(rows))
+        # Correctness gates stay in force under App.
+        wrong = [dict(slow[0], rel_err="0.01")] + slow[1:]
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            verify(wrong, throughput=False)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            verify([dict(slow[0], ok="0")] + slow[1:], throughput=False)
+        with tempfile.TemporaryDirectory() as temp:
+            path, log = Path(temp) / "out.csv", Path(temp) / "run.log"
+            labeled = [dict(r, host="xbox-series-x-declared") for r in slow]
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(labeled)
+            args = [sys.executable, SPEC.origin, path, "--hardware", "xbox-series-x"]
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertIn("profile requires --run-log", result.stderr)
+            for text, code, verdict in ((APP_LOG, 0, "GATE=CORRECTNESS-PASS"), (GAME_LOG, 1, "below"),
+                                        ("", 1, "below")):
+                log.write_text(text)
+                result = subprocess.run(args + ["--run-log", log], capture_output=True, text=True)
+                with self.subTest(log=text):
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertIn(verdict, result.stdout + result.stderr)
 
     def test_numeric_floors_and_tolerance(self):
         rows = receipt("off")

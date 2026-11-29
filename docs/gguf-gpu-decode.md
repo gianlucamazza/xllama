@@ -160,7 +160,7 @@ simulated as bytes-equivalent Q4_K rows.
 | D1c   | decision only: best CPU-visible heap ≥ 0.9× DEFAULT GEMV BW → host-visible buffers in D2, else DEFAULT + copies                 |
 | D1d   | in-XAML run: D1-G1 holds and no device-removed / HRESULT error                                                                  |
 
-Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`):
+Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`; the command exits 1 on `NotAVerdict`):
 
 | Verdict          | Condition                                                    | Next                                           |
 | ---------------- | ------------------------------------------------------------ | ---------------------------------------------- |
@@ -256,6 +256,10 @@ exercises decode and seven-column prefill for all six weight types, plus
 98-byte rows and has only a correctness gate. The 2048×2048 IQ3_XXS decode
 floor is 55 GB/s, based on the [61.89 GB/s Series S receipt](../bench/results/d3d12-selftest-151804d-20261124.csv).
 Decode rows for the other five types retain the 100 GB/s floor.
+The floors assume the Game designation
+([release-readiness.md D1](release-readiness.md#d1--game-vs-app-designation)).
+The verifier reads it from the run's `app_memory_limit_mb` log line. Under App it
+checks correctness only and reports `GATE=CORRECTNESS-PASS`.
 
 For the current gate, replay an off-profile receipt with
 `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`. The default profile
@@ -293,6 +297,32 @@ span before reusing or creating that copy. A padded write conservatively
 includes its stride gaps. This follows Christopher Bearman's overlap work
 ([fork commit](https://github.com/christopherbearman/xllama/commit/5d797e1))
 and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/issues/753).
+
+### Windows WARP full-model logit control
+
+The [model-logit workflow](../.github/workflows/d3d12-model-logits.yml) loads a
+2.1 MiB, one-layer GGUF through llama.cpp. The 256-wide model has Q4_0 weights
+for the FFN gate and output projection. All three arms read the same model
+bytes. The Windows CPU and WARP arms use the same executable, and Linux
+builds an independent CPU reference from the same pin. Each of eight prompts
+uses a 12-token prefill and five teacher-forced decode calls. Every WARP call
+must execute two D3D12 dispatches. Both CPU arms require zero GPU dispatches.
+
+The [frozen declaration](../tests/windows/d3d12-model/declaration.json) applies
+the [ADR 0010](adr/0010-logit-parity-reference-spread.md) distribution test to 136 complete
+19-logit rows per arm. CI retains the F32 rows, SHA-256 digests, per-position
+errors, phase counters and bootstrap verdict. The Windows CPU arm supplies
+the baseline and the Linux CPU arm supplies the measured reference spread.
+This synthetic software-adapter control provides host evidence. Console
+model qualification still uses its declared Xbox models, prompts and hardware.
+The [2026-11-28 hosted run](research/evidence/2026-11-28-warp-model-logits/README.md)
+failed the frozen KL-ratio bound. All 136 top tokens matched. The two CPU
+arms were byte-identical, so that bound was zero. The workflow now judges
+the [v3 declaration](../tests/windows/d3d12-model/declaration-v3.json),
+which adds the float32 KL floor of the
+[2026-11-29 amendment](adr/0010-logit-parity-reference-spread.md#amendment-2026-11-29)
+(2⁻⁴³ nats, two ulps below a logit magnitude of 4) for a zero spread. The
+v2 declaration stays unchanged and still reproduces the 2026-11-28 FAIL.
 
 ### D2a result (2026-10-01/02, three console runs)
 
@@ -446,8 +476,8 @@ the D2-r2 run). Because of the fixed runtime cost, "peak ≤ CPU" cannot pass
 on any GPU path. The criterion it guarded is a product one: GPU mode must
 never push a model past the budget it fits on the CPU. Recorded as:
 
-- peak RAM with GPU layers ≤ **3584 MiB**, the product peak gate every
-  catalogue model meets;
+- peak RAM with GPU layers within the product peak gate every
+  catalogue model meets ([uwp-constraints.md](uwp-constraints.md) §14b);
 - **Δ ≤ 200 MiB** over the same package's CPU run;
 - GPU memory ≤ the GPU budget ([uwp-constraints.md](uwp-constraints.md) §7).
 
@@ -563,7 +593,7 @@ CI package, same scripts as D2-r2 / D3. Per GPU model:
 
 - decode standard-512 ≥ the D3 value − 2%;
 - prefill ≥ 0.9× the CPU;
-- peak RAM ≤ 3584 MiB and ≤ 200 MiB over the CPU;
+- peak RAM within the product peak gate (uwp-constraints §14b) and ≤ 200 MiB over the CPU;
 - H9 via the LAN API ≥ the CPU;
 - `validate-console.sh all` ALL PASS;
 - no `Flash Attention not supported` line in the log.
@@ -618,7 +648,7 @@ reserve. With FA, prefill gains 22–29% and peak RAM over the CPU halves.
 | 2026-10-01 | D2a implementation: two buffer types (`D3D12_Host` default, `D3D12_Weights` extra) so weights skip the host buft via `supports_op`; Q4_0 / Q4_K / Q6_K kernels; D2a selftest gate predeclared.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 2026-10-02 | **D2a = PASS** (run 3, CI `1.6.0.1125`): 12/12 correct, every decode shape ≥ 102 GB/s with the width picked by K (64 threads below K = 4096, 128 from it). Runs 1–2 failed on speed and stay recorded.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 2026-10-02 | **D2 = FAIL** (CI `1.6.0.1138`): decode 1.59× / 1.58×, prefill 1.32× / 1.74×, `validate-console.sh all` PASS on Coder-3B / LFM2.5-1.2B; peak RAM +539 / +265 MiB over the CPU and Coder-3B H9 5/8 vs 6/8. The backend stays opt-in (`gguf_gpu_layers.txt`), default off. Tied lm_head on the CPU measured and dropped (1.2B decode 1.37×). Follow-ups #309 #310 #312 #313; 350M (0.95×) is never a candidate (#311).                                                                                                                                                                                                                         |
-| 2026-10-02 | **RAM criterion for D2-r2/D3 changed by decision, before the run:** peak ≤ 3584 MiB, Δ ≤ 200 MiB over CPU, GPU ≤ budget. "Peak ≤ CPU" cannot pass any GPU path: the D3D12 runtime alone costs ~44 MB, and the GPU compute buffer is committed, not touched lazily. Gate A PASS (CI `1.6.0.1144`). Fix B so far: Coder-3B 2583 → 2203 MiB, 1.2B 1048 → 946 MiB.                                                                                                                                                                                                                                                                               |
+| 2026-10-02 | **RAM criterion for D2-r2/D3 changed by decision, before the run:** peak ≤ the product peak gate (uwp-constraints §14b), Δ ≤ 200 MiB over CPU, GPU ≤ budget. "Peak ≤ CPU" cannot pass any GPU path: the D3D12 runtime alone costs ~44 MB, and the GPU compute buffer is committed, not touched lazily. Gate A PASS (CI `1.6.0.1144`). Fix B so far: Coder-3B 2583 → 2203 MiB, 1.2B 1048 → 946 MiB.                                                                                                                                                                                                                                           |
 | 2026-10-02 | **D2-r2** (CI `1.6.0.1148`): LFM2.5-1.2B **PASS** (decode 1.62×, prefill 1.81×, peak +163/+156 MiB, H9 6/8 = 6/8, validate PASS) → D3 candidate. Coder-3B **FAIL** on RAM only (+220 MiB at P ≈ 1000; decode 1.55×, H9 6/8 = 6/8) → CPU default; the lever left is lazy commit of the GPU compute buffer (#309).                                                                                                                                                                                                                                                                                                                             |
 | 2026-10-02 | **Review fix before merge** (CI `1.6.0.1155`). `n_outputs_max = 1` made llama.cpp abort on any batch asking for more rows: prompt-lookup verify batches and embedding sessions with GPU layers. The cap is now 1 + draft with prompt lookup and llama.cpp's default for embeddings. On console, prompt lookup with GPU layers drafted 44 and accepted 31, and `/api/embed` with the knob passed 17 live requests. Prefill and decode keep 1, so the D2-r2 numbers stand (Coder-3B g99 rerun: 22.4 tok/s, 2203 MiB). The selftest now times a median of 5 runs, after a single sample swung 78–109 GB/s; it passes 14/14, GET_ROWS bit-exact. |
 | 2026-10-02 | **D2-r2 = PASS** (CI `1.6.0.1156`): Coder-3B decode 1.60×, prefill 1.27×, peak +159/+125 MiB; LFM2.5-1.2B 1.64× / 1.82×, +163/+156 MiB. H9 6/8 = 6/8 on both, validate ALL PASS with the knob and without. Coder-3B's +220 MiB on `1.6.0.1148` was zero-column ops refused by `supports_op`, which made the scheduler copy weights to the CPU; fixed. Next: D3.                                                                                                                                                                                                                                                                              |
