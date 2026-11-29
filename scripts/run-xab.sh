@@ -5,6 +5,12 @@
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/run-xab.sh --models lfm25-350m,lfm25-1.2b-instruct --include text,kv,h9 --out bench/results/xab-2026-08-26
 #   ./scripts/run-xab.sh --dry-run
+#
+# Not the release headline protocol. XAB text runs use --threads 6 with the
+# model's EOG-terminated decode, the engine default context and the CPU
+# backend, and no idle gate. Release headline rows (bench/README.md) come only
+# from scripts/bench-headline-remeasure.sh; do not point a headline selector
+# in bench/benchmark-summary.json at an XAB CSV.
 
 set -euo pipefail
 
@@ -29,7 +35,7 @@ while [[ $# -gt 0 ]]; do
 	--runs) RUNS="$2"; shift 2 ;;
 	--prompt) PROMPT="$2"; shift 2 ;;
 	--dry-run) DRY_RUN=1; shift ;;
-	-h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+	-h|--help) sed -n '2,15p' "$0"; exit 0 ;;
 	*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done

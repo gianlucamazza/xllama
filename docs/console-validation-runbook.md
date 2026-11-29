@@ -462,6 +462,10 @@ changes a documented constraint.
 
 For a release package, also record:
 
+- If perf-relevant PRs (decode loop, prefill or a sampler chain) merged since
+  the last remeasure, run `scripts/bench-headline-remeasure.sh` on the release
+  package before tagging. Protocol, output and publishing:
+  [bench/README.md § Release headline remeasure](../bench/README.md#release-headline-remeasure).
 - Capture the D3D12 backend selftest with
   `./scripts/bench-d3d12-selftest.sh --hardware xbox-series-s --out <release record>/receipts/d3d12-selftest.csv`.
   Use `xbox-series-x` for Series X. The verifier requires all expected cases

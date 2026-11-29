@@ -43,6 +43,7 @@ When a PR changes the decode loop, prefill or a sampler chain
 `src/bridge/ort_sampling.h`), re-measure the headline models on the release
 package before that release ships, and record the run under `bench/results/`.
 A host run or an earlier package's numbers do not cover the change.
+The procedure is [Release headline remeasure](#release-headline-remeasure).
 
 The CSV validator rejects duplicate headers, short or long rows, non-finite
 metrics (including NaN and infinity), negative metrics, and invalid integer
@@ -58,7 +59,7 @@ this structural check does not verify provenance or reproduce a measurement.
   - `prompt_tok_s`: tokens/second during prompt processing
   - `decode_tok_s`: tokens/second during generation (excluding prompt)
   - `peak_ws_mb`: peak working set / RSS in MiB
-  - `load_ms`: elapsed model-open call in milliseconds. GGUF times `llama_model_load_from_file`; context creation, LoRA attachment, tokenization and prefill follow it. With mmap, later page faults are charged to the phase that touches those pages. GGUF packages built before this change, including the v1.11.0.0 release package 1.11.0.2203 and later `main` CI packages, used `llama_perf_context().t_load_ms`, which extends into the first evaluated batch. Compare those historical load figures only with the same implementation and prompt/batch settings. ORT times model creation separately.
+  - `load_ms`: elapsed model-open call in milliseconds. GGUF times `llama_model_load_from_file`; context creation, LoRA attachment, tokenization and prefill follow it. With mmap, later page faults are charged to the phase that touches those pages. GGUF packages built before this change, including the v1.11.0.0 release package 1.11.0.2203 and later `main` CI packages, used `llama_perf_context().t_load_ms`, which extends into the first evaluated batch. Compare those historical load figures only with the same implementation and prompt/batch settings. ORT times model creation separately. Since #708, GGUF `load_ms` is the model-open time only: do not compare it with a row from an earlier package, including the 2026-11-27 v1.11.0 remeasure.
   - `gpu_mem_mb` / `gpu_budget_mb`: per-process GPU memory CurrentUsage/Budget after model load (`QueryVideoMemoryInfo`, LOCAL segment); 0 on CPU-only runs and Linux builds
   - `n_prompt_tok`: prefill token count actually measured. Without it a row cannot be compared with one taken at another prompt length — the reason the pre-2026-07 DirectML rows are not re-readable.
   - ⚠️ **GGUF pre/post-repack boundary (2026-07-25)**: every llama.cpp row written before build 675 predates `GGML_USE_CPU_REPACK` (PR #155 — it was dead code on Series S), so its `prompt_tok_s` is **not comparable** with post-675 rows: the identical model+prompt measures 241.9 pre vs 393.2 post (`phase13-repack-{before,after}.csv`). Decode columns are unaffected.
@@ -145,6 +146,48 @@ source ~/.config/xllama/xbox-env
 
 Use `--dry-run` to inspect the exact commands without contacting the console.
 The output manifest records the profile, prompt and requested repetitions.
+
+XAB is not the release headline protocol. Its text runs end at EOG, use the
+engine default context on the CPU backend and have no idle gate. Do not point
+a headline row in `benchmark-summary.json` at an XAB CSV.
+
+### Release headline remeasure
+
+The headline rows are the `benchmark-summary.json` rows that carry a
+`protocol` block (`model`, `ctx`, `n_predict`, `gpu_layers`). Shared settings
+live in the top-level `headline_protocol`: hardware, threads, runs,
+`max_length`, `ignore_eog`, the settle time and the idle gate. Change the
+protocol there and nowhere else. `tests/test_bench_headline_remeasure.py`
+pins the resulting invocations.
+
+**When:** before a release ships, if a PR merged since the last remeasure
+changed the decode loop, prefill or a sampler chain (the rule in
+[Single source of truth](#single-source-of-truth)). Run it on the installed
+release package, not a later `main` CI build.
+
+```bash
+source ~/.config/xllama/xbox-env
+export XLLAMA_EXPECTED_PFN="$(./scripts/deploy.sh pfn)"   # confirm it is the release package
+./scripts/bench-headline-remeasure.sh --hardware xbox-series-s --dry-run bench/results/<date>-v<version>-remeasure
+./scripts/bench-headline-remeasure.sh --hardware xbox-series-s bench/results/<date>-v<version>-remeasure
+```
+
+For each row the driver stops the app, waits, and polls Device Portal
+`systemperf` until the idle gate passes. It then runs `bench-xbox-ort.sh` with
+the planned arguments, and `bench-xbox-ort.sh` checks `XLLAMA_EXPECTED_PFN`
+before and after. The driver refuses an existing output directory and exits
+non-zero when any row fails. Output:
+
+- `<row>.csv`: named after the selector's source file, so publishing changes only the directory
+- `logs/<row>.log`, `logs/<row>-idle-gate.txt` (every sample and the verdict)
+- `logs/protocol.txt`: package, declared hardware, repo HEAD and the invocations
+
+To publish, write `<out-dir>/README.md` (package, SHA-256, CI run, table
+against the previous rows; see
+[`2026-11-27-v1110-remeasure`](results/2026-11-27-v1110-remeasure/README.md)).
+Point each headline row's `source` at the new directory and update its `note`.
+Then run `python3 scripts/generate-benchmark-summary.py`, prettier on
+`docs/benchmarks.md`, and `generate-benchmark-summary.py --check`.
 
 ### Hardware identity for new text campaigns
 

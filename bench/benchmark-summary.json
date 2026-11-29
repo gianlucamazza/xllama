@@ -1,6 +1,22 @@
 {
   "schema_version": 1,
   "repeat_selection": "Each row's selector may resolve to a single measurement or to several recorded repeats. A repeat carries a non-zero run_index column (W1.1); the bench drivers append every recorded run rather than a pre-averaged median. When two or more repeats match a selector, the generated summary reports the median across them and a decode min-max spread; a newer repeated measurement supersedes any legacy rows for the same selector. A row with no run_index is a single measurement and is marked 'single run'. This is why 'select' still governs only which atomic legacy row is chosen.",
+  "headline_protocol": {
+    "description": "Release headline remeasure (bench/README.md). Rows carrying a 'protocol' block are the headline rows; scripts/bench-headline-remeasure.sh runs each with these shared settings and writes <out-dir>/<source file name>. Run 1 is warmup, so runs 4 records 3.",
+    "hardware": "xbox-series-s",
+    "threads": 6,
+    "runs": 4,
+    "max_length": 0,
+    "ignore_eog": true,
+    "settle_s": 10,
+    "idle_gate": {
+      "max_cpu_load": 10,
+      "max_gpu_engine_pct": 10,
+      "consecutive": 3,
+      "interval_s": 5,
+      "max_samples": 60
+    }
+  },
   "rows": [
     {
       "label": "LFM2.5-230M",
@@ -13,7 +29,13 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)",
+      "protocol": {
+        "model": "lfm25-230m",
+        "ctx": 2048,
+        "n_predict": 512,
+        "gpu_layers": 0
+      }
     },
     {
       "label": "LFM2.5-350M",
@@ -26,7 +48,13 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)",
+      "protocol": {
+        "model": "lfm25-350m",
+        "ctx": 2048,
+        "n_predict": 512,
+        "gpu_layers": 0
+      }
     },
     {
       "label": "Gemma-3-270M",
@@ -112,7 +140,13 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)",
+      "protocol": {
+        "model": "lfm25-1.2b-instruct",
+        "ctx": 2048,
+        "n_predict": 256,
+        "gpu_layers": 0
+      }
     },
     {
       "label": "LFM2.5-1.2B",
@@ -125,7 +159,13 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp · d3d12 GPU (default, D3)",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)",
+      "protocol": {
+        "model": "lfm25-1.2b-instruct",
+        "ctx": 2048,
+        "n_predict": 256,
+        "gpu_layers": 99
+      }
     },
     {
       "label": "LFM2.5-1.2B-Thinking",
@@ -152,7 +192,13 @@
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "Q4_K_M",
       "tag": "coding · n_ctx 4096",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)",
+      "protocol": {
+        "model": "qwen25-coder-1.5b",
+        "ctx": 4096,
+        "n_predict": 512,
+        "gpu_layers": 0
+      }
     },
     {
       "label": "Qwen3-1.7B",
@@ -201,7 +247,13 @@
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)",
+      "protocol": {
+        "model": "lfm2-2.6b",
+        "ctx": 2048,
+        "n_predict": 512,
+        "gpu_layers": 0
+      }
     },
     {
       "label": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
