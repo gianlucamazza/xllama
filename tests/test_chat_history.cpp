@@ -200,30 +200,46 @@ TEST_CASE("ChatHistory keeps the committed conversation after a partial write") 
 }
 #endif
 
-TEST_CASE("ChatHistory retries reconciliation without replacing an unreadable index or chat") {
+TEST_CASE("ChatHistory rebuilds an invalid index from the conversation files") {
     ChatDirectory temp;
     xllama::ui::ChatHistory history(temp.path.string());
     REQUIRE(history.Save({"first", "keep", {}}));
     REQUIRE(history.Save({"second", "pending", {}}));
+    std::ofstream(temp.path / "second.json.pending").close();
+    // An index truncated by an older in-place writer must not block every later save.
+    std::ofstream(temp.path / "index.json") << "[{\"id\":\"first\",\"ti";
+    xllama::ui::ChatHistory reopened(temp.path.string());
+    REQUIRE(reopened.LoadIndex());
+    REQUIRE(reopened.Index().size() == 2);
+    CHECK_FALSE(std::filesystem::exists(temp.path / "second.json.pending"));
+    REQUIRE(reopened.Save({"third", "after rebuild", {}}));
+    xllama::ui::ChatHistory again(temp.path.string());
+    REQUIRE(again.LoadIndex());
+    CHECK(again.Index().size() == 3);
+}
+
+TEST_CASE("ChatHistory keeps an undecodable pending chat without blocking other saves") {
+    ChatDirectory temp;
+    xllama::ui::ChatHistory history(temp.path.string());
+    REQUIRE(history.Save({"first", "keep", {}}));
+    REQUIRE(history.Save({"second", "committed", {}}));
     const auto pending = temp.path / "second.json.pending";
-    std::ofstream(pending).close();
-    const auto index = temp.path / "index.json";
     const auto chat = temp.path / "second.json";
-    for (const auto& input : {index, chat}) {
-        auto backup = input;
-        backup += ".backup";
-        std::filesystem::rename(input, backup);
-        std::ofstream(input) << "{truncated";
-        xllama::ui::ChatHistory reopened(temp.path.string());
-        CHECK_FALSE(reopened.LoadIndex());
-        CHECK_FALSE(reopened.Save({"third", "wait", {}}));
-        CHECK(std::filesystem::exists(pending));
-        CHECK_FALSE(std::filesystem::exists(temp.path / "third.json"));
-        std::filesystem::remove(input);
-        std::filesystem::rename(backup, input);
-    }
-    REQUIRE(history.LoadIndex());
-    CHECK(history.Index().size() == 2);
+    std::ofstream(pending).close();
+    auto backup = chat;
+    backup += ".backup";
+    std::filesystem::rename(chat, backup);
+    std::ofstream(chat) << "{truncated";
+    xllama::ui::ChatHistory reopened(temp.path.string());
+    REQUIRE(reopened.LoadIndex());
+    CHECK(std::filesystem::exists(pending));
+    REQUIRE(reopened.Index().size() == 2);
+    REQUIRE(reopened.Save({"third", "saved", {}}));
+    CHECK(std::filesystem::exists(pending));
+    std::filesystem::remove(chat);
+    std::filesystem::rename(backup, chat);
+    REQUIRE(reopened.LoadIndex());
+    CHECK(reopened.Index().size() == 3);
     CHECK_FALSE(std::filesystem::exists(pending));
 }
 
@@ -310,28 +326,27 @@ TEST_CASE("ChatHistory reads titles that older releases cut inside a UTF-8 chara
     CHECK(history.TitleFrom(text) == prefix + "...");
 }
 
-TEST_CASE("ChatHistory refuses unrepresentable metadata without replacing the existing index") {
+TEST_CASE("ChatHistory rebuilds an index with unrepresentable metadata") {
     ChatDirectory temp;
     xllama::ui::ChatHistory history(temp.path.string());
     REQUIRE(history.Save({"current", "keep", {}}));
     const auto path = temp.path / "index.json";
-    const auto marker = temp.path / "current.json.pending";
     for (const char* field :
          {R"("n_messages":-1)", R"("n_messages":1.5)", R"("n_messages":2147483648)",
           R"("last_modified":18446744073709551615)"}) {
         const std::string bad = std::string(R"([{"id":"other",)") + field + "}]";
         REQUIRE(xllama::replace_file_bytes(path, bad));
-        std::ofstream(marker).close();
-        CHECK_FALSE(history.LoadIndex());
-        CHECK_FALSE(history.Save({"new", "wait", {}}));
-        CHECK(std::filesystem::exists(marker));
+        REQUIRE(history.LoadIndex());
+        // "other" has no conversation file; the rebuilt index lists what is on disk.
+        REQUIRE(history.Index().size() == 1);
+        CHECK(history.Index().front().id == "current");
         std::ifstream input(path, std::ios::binary);
-        CHECK(std::string(std::istreambuf_iterator<char>(input), {}) == bad);
+        CHECK(std::string(std::istreambuf_iterator<char>(input), {}) != bad);
     }
     REQUIRE(xllama::replace_file_bytes(
         path, R"([{"id":"other","n_messages":2147483647,"last_modified":9223372036854775807}])"));
     REQUIRE(history.LoadIndex());
-    REQUIRE(history.Index().size() == 2);
+    REQUIRE(history.Index().size() == 1);
     CHECK(history.Index().front().n_messages == 2147483647);
     CHECK(history.Index().front().last_modified == INT64_MAX);
 }

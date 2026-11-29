@@ -90,6 +90,7 @@ class ChatHistory {
 
   private:
     bool ReadIndex();
+    bool RebuildIndex();
     void UpdateMeta(ConversationMeta meta);
     ChatDeletion RemoveChats(std::vector<std::string> ids);
     void RemoveMetadata(std::vector<std::string>& ids);

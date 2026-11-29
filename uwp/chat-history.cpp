@@ -16,6 +16,7 @@
 #include "xllama/sse.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -166,23 +167,25 @@ bool ChatHistory::ReadIndex() {
         return false;
     std::ifstream in(path, std::ios::binary);
     if (!in)
-        return false;
+        return false; // possibly transient: keep the file for the next attempt
     try {
         const auto json = read_index_json(in);
-        if (!json.is_array() || in.bad())
+        if (in.bad())
             return false;
+        if (!json.is_array())
+            return RebuildIndex();
         std::vector<ConversationMeta> index;
         for (const auto& item : json) {
             ConversationMeta meta;
             meta.id = item.at("id").get<std::string>();
             if (!valid_history_id(meta.id))
-                return false;
+                return RebuildIndex();
             meta.title = item.value("title", std::string{});
             int64_t count = 0;
             if (!read_history_integer(item, "last_modified", meta.last_modified) ||
                 !read_history_integer(item, "n_messages", count) || count < 0 ||
                 count > max_message_count)
-                return false;
+                return RebuildIndex();
             meta.n_messages = static_cast<int>(count);
             index.push_back(std::move(meta));
         }
@@ -191,10 +194,44 @@ bool ChatHistory::ReadIndex() {
         m_index = std::move(index);
         return true;
     } catch (const nlohmann::json::exception&) {
-        return false;
+        return RebuildIndex();
     } catch (const std::ios_base::failure&) {
         return false;
     }
+}
+
+// The index is derived data. A readable but invalid index (for example one
+// truncated by a release that rewrote it in place) is rebuilt from the
+// conversation files, which stay authoritative; otherwise no save could ever
+// succeed again. Unreadable conversations stay on disk, unlisted.
+bool ChatHistory::RebuildIndex() {
+    std::error_code ec;
+    std::vector<ConversationMeta> index;
+    std::filesystem::directory_iterator it(std::filesystem::u8path(m_dir), ec), end;
+    for (; !ec && it != end; it.increment(ec)) {
+        const auto& path = it->path();
+        if (path.extension() != ".json" || path.filename() == "index.json")
+            continue;
+        const auto name = path.stem().u8string();
+        const auto conv = Load(std::string(name.begin(), name.end()));
+        if (conv.id.empty())
+            continue;
+        auto meta = metadata_for(conv);
+        std::error_code time_ec;
+        const auto written = std::filesystem::last_write_time(path, time_ec);
+        if (!time_ec) {
+            using namespace std::chrono;
+            const auto now = system_clock::now() + (written - decltype(written)::clock::now());
+            meta.last_modified = duration_cast<seconds>(now.time_since_epoch()).count();
+        }
+        index.push_back(std::move(meta));
+    }
+    if (ec)
+        return false;
+    std::sort(index.begin(), index.end(),
+              [](const auto& a, const auto& b) { return a.last_modified > b.last_modified; });
+    m_index = std::move(index);
+    return SaveIndex();
 }
 
 bool ChatHistory::LoadIndex() {
@@ -227,8 +264,10 @@ bool ChatHistory::LoadIndex() {
                 removed.push_back(id);
         } else if (present) {
             const auto conv = Load(id);
+            // Keep the marker and the committed index entry for a chat that
+            // cannot be decoded now; it must not block every other save.
             if (conv.id.empty())
-                return false;
+                continue;
             recovered.push_back(metadata_for(conv));
         }
         pending.push_back(marker);
