@@ -33,7 +33,7 @@ jobs:
       # Unshallowing this repository only (not submodules) is cheaper than a
       # blob-less clone, which fetches each manifest revision lazily.
       - name: Fetch full history for the catalogue pin check
-        run: git fetch --unshallow --no-tags --quiet origin
+        run: git fetch --unshallow --no-tags --recurse-submodules=no --quiet origin
 
       - uses: actions/setup-python@v7
         with:
