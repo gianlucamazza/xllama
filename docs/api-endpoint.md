@@ -146,7 +146,7 @@ python3 -m venv "$sdk_env"
 "$sdk_env/bin/python" tests/sdk_chat_journey.py
 ```
 
-The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install.
+The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install. The SDK pins (`OPENAI_PYTHON_VERSION`, `OPENAI_NODE_VERSION`) live in [`.github/tool-versions.conf`](../.github/tool-versions.conf); `scripts/check-coherence.py` fails when a version on this page differs.
 
 The offline test uses synthetic HTTP/SSE frames to exercise SDK serialization, tool-call validation, tool-result IDs, streaming and typed HTTP errors. For a live run, keep the console in the foreground on a trusted LAN, choose an installed tool-capable GGUF and use the expected package revision from the MSIX validation receipt:
 
@@ -211,7 +211,9 @@ failed` line with the cause. `malformed request body` (400) means only that a
 ### Discovery (`/health` and `/v1/models`)
 
 `GET /health` keeps its original two fields first and adds what a client needs
-to branch on (`include/xllama/api_discovery.h`):
+to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
+`version` and `llama_cpp` are whatever the installed build reports. The
+`patches` list is kept equal to `patches/0*.patch` by `check-coherence.py`.
 
 ```json
 {
@@ -937,7 +939,7 @@ curl -s http://<ip-xbox>:11434/v1/embeddings \
 - **embed-bge-m3**: BAAI/bge-m3 (Q8_0, 1024 dim, 8192 ctx). Dense retrieval, no required prefix. Not Matryoshka — `dimensions` must be 0 or 1024.
 - **embed-nomic-v2-moe**: nomic-ai/nomic-embed-text-v2-moe (Q8_0, 768 dim, 512 ctx). Client must prepend `search_query:` or `search_document:` to inputs.
 
-Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the 3584 MiB host gate. The listed models pass host Release smoke and the Series S contract check.
+Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). The listed models pass host Release smoke and the Series S contract check.
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
 passed the Series S contract check only; throughput and retrieval quality are
 not yet measured.
