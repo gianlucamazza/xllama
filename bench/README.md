@@ -66,7 +66,7 @@ this structural check does not verify provenance or reproduce a measurement.
   - ⚠️ **GGUF prefill-thread boundary (2026-07-26)**: every llama.cpp row written before build 711 predates the `n_threads_batch` fix (#168, PR #177), so its `prompt_tok_s` was measured on llama.cpp's default **4 prefill threads** regardless of the row's `n_threads` column (which describes decode): 390.7 pre vs 438.1 post at P=298 (`phase13b-threadsbatch-{before,after}.csv`). Decode columns are unaffected.
   - `n_gen_tok`: tokens actually generated. **Not** the requested `n_predict`: generation is capped by the context window (`prompt + new <= n_ctx`) and can stop early on EOG. A 1574-token prompt at `n_ctx` 2048 caps new tokens at 474 and generated 277.
   - `run_index`: which recorded repetition of a configuration this row is (W1.1). Written by the device from `bench_run_index.txt`. `0` = a single-run / legacy measurement; a non-zero value marks one of several repeats the summary aggregates into a median + spread.
-- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms`
+- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms`
 
   `backend` is `cpu` or `d3d12` for llama.cpp rows (`d3d12` = GGUF layers on
   the d3d12 backend, host tag `-gN`) and `ort-genai-cpu` /
@@ -80,6 +80,23 @@ this structural check does not verify provenance or reproduce a measurement.
   token was produced. The fields are appended after `run_index` to preserve
   positional compatibility with older bench scripts. They do not establish
   thermal equilibrium by themselves.
+
+  `itl_p50_ms`, `itl_p95_ms` and `itl_p99_ms` are inter-token latency
+  percentiles: the gaps between consecutive generated tokens, with the first
+  token left out because its latency is `ttft_ms`. The decode loop stamps
+  each token when it counts it in `n_gen_tok`, so `n_gen_tok - 1` gaps feed a
+  GGUF row and `n_gen_tok` gaps an ORT row (ORT `n_gen_tok` already excludes
+  the first token). One gap is one decode step: forward pass, sampling and
+  per-token host work. It is not the gap between streamed text pieces, which
+  can be empty or held back until a UTF-8 sequence completes. The percentile
+  is nearest-rank: with N gaps sorted ascending, p is the gap at 1-based rank
+  `ceil(p * N / 100)`, always an observed value. With prompt lookup on, tokens
+  committed from one verify batch have near-zero gaps. The cells are empty,
+  not zero, when fewer than two tokens were generated, and on a harness
+  failed-run row. A row from a package older than these columns has 19 fields;
+  `bench-xbox-ort.sh` refuses it and, because its header now has the ITL
+  columns, appends only to a results file with the same header (`--out`).
+  `scripts/validate-benchmark.py` accepts both schemas.
 
   A hung or timed-out run is recorded explicitly. `bench-xbox-ort.sh` no longer
   skips a timeout and exits 0 with fewer rows than requested (the 2026-10-11

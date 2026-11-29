@@ -6,6 +6,7 @@
 #include "xllama/inference.h"
 #include "xllama/session.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <doctest/doctest.h>
 
@@ -144,6 +145,8 @@ TEST_CASE("decode failure reaches the shared result from every llama_decode call
             CHECK(result.output_text == streamed);
             CHECK(streamed == (call == 3 ? "ABX" : "A"));
             CHECK(result.n_eval == static_cast<int>(streamed.size()));
+            // One ITL instant per counted token, on every commit path.
+            CHECK(result.token_times.size() == static_cast<size_t>(result.n_eval));
             if (rc == 2 || rc < -1)
                 CHECK(history.size() + 1 == script.cells.size());
             else
@@ -210,6 +213,8 @@ TEST_CASE("decode natural stops and speculative rewinds keep history aligned wit
     CHECK(result.termination == reason);
     CHECK(result.output_text == expected_text);
     CHECK(result.n_eval == expected_count);
+    CHECK(result.token_times.size() == static_cast<size_t>(expected_count));
+    CHECK(std::is_sorted(result.token_times.begin(), result.token_times.end()));
     CHECK(result.hit_token_limit(p.n_predict) == (reason == DecodeTermination::TokenLimit));
     CHECK(result.success == (reason != DecodeTermination::RewindFailure));
     if (result.success) {
