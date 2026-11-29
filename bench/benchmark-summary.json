@@ -38,7 +38,8 @@
       },
       "weights": {
         "catalogue": "lfm25-230m",
-        "sha256": "e75f83268de11b2a1bcfab5f3b5c5c0c97569ddbbc0990aad88437e45b8ba292"
+        "sha256": "e75f83268de11b2a1bcfab5f3b5c5c0c97569ddbbc0990aad88437e45b8ba292",
+        "pinned": "2026-09-29T21:04:01Z"
       }
     },
     {
@@ -61,7 +62,8 @@
       },
       "weights": {
         "catalogue": "lfm25-350m",
-        "sha256": "3d10b6ab8fc91a919534b9558e266255aca0bbc7f6d015963599aa9e74e05b1d"
+        "sha256": "3d10b6ab8fc91a919534b9558e266255aca0bbc7f6d015963599aa9e74e05b1d",
+        "pinned": "2026-09-29T21:04:01Z"
       }
     },
     {
@@ -77,7 +79,8 @@
       "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows",
       "weights": {
         "catalogue": "gemma3-270m",
-        "sha256": "b1baabd6b729e4041822220d3e648e00d99cac5df86b10dffb77bcccf0688e39"
+        "sha256": "b1baabd6b729e4041822220d3e648e00d99cac5df86b10dffb77bcccf0688e39",
+        "pinned": "2026-08-26T10:45:00Z"
       }
     },
     {
@@ -142,7 +145,8 @@
       "backend_label": "llama.cpp CPU · t6",
       "weights": {
         "catalogue": "qwen35-0.8b",
-        "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+        "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+        "pinned": "2026-08-26T10:45:00Z"
       }
     },
     {
@@ -165,7 +169,8 @@
       },
       "weights": {
         "catalogue": "lfm25-1.2b-instruct",
-        "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1"
+        "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+        "pinned": "2026-09-29T21:04:01Z"
       }
     },
     {
@@ -188,7 +193,8 @@
       },
       "weights": {
         "catalogue": "lfm25-1.2b-instruct",
-        "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1"
+        "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+        "pinned": "2026-09-29T21:04:01Z"
       }
     },
     {
@@ -225,7 +231,8 @@
       },
       "weights": {
         "catalogue": "qwen25-coder-1.5b",
-        "sha256": "5ecd6f45e137154099741291848db7415b5effa1ae69228f20dacea31dbf5ce4"
+        "sha256": "5ecd6f45e137154099741291848db7415b5effa1ae69228f20dacea31dbf5ce4",
+        "pinned": "2026-08-26T10:45:00Z"
       }
     },
     {
@@ -266,7 +273,8 @@
       "note": "remeasured on build 1.7.0.1538 with the Gemma 4 chat template, 3 runs (2026-11-15)",
       "weights": {
         "catalogue": "gemma4-e2b",
-        "sha256": "80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270"
+        "sha256": "80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270",
+        "pinned": "2026-08-26T10:45:00Z"
       },
       "roofline_exclude": "~2B effective of ~5B raw parameters (the row's params label): the file size overstates the bytes a token reads too far to compare"
     },
@@ -289,7 +297,8 @@
       },
       "weights": {
         "catalogue": "lfm2-2.6b",
-        "sha256": "384bc877b6c37064982f96885bef69e4475919f5969218ed4e3b9399ae0340df"
+        "sha256": "384bc877b6c37064982f96885bef69e4475919f5969218ed4e3b9399ae0340df",
+        "pinned": "2026-08-26T10:45:00Z"
       }
     },
     {
@@ -346,7 +355,8 @@
       "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows. CSV model column is llama32-3b (was llama32-3b-q3ks).",
       "weights": {
         "catalogue": "llama32-3b",
-        "sha256": "81bd392ed38532d17f8be3942ec3237747ccc9d91365e6cc31e060be3f0edac8"
+        "sha256": "81bd392ed38532d17f8be3942ec3237747ccc9d91365e6cc31e060be3f0edac8",
+        "pinned": "2026-08-26T10:45:00Z"
       }
     },
     {
@@ -361,7 +371,8 @@
       "backend_label": "llama.cpp CPU · t6",
       "weights": {
         "catalogue": "phi4-mini",
-        "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+        "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+        "pinned": "2026-09-29T22:19:46Z"
       }
     },
     {

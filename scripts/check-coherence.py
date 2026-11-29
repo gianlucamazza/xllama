@@ -235,6 +235,38 @@ def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
         good("uwp-constraints §14d hardware peaks match bench/hardware-peaks.json")
 
 
+def check_weight_pins(err, warn, good, root: Path = ROOT) -> None:
+    """Each summary `weights.pinned` is the UTC time of the commit that put its sha256
+    into uwp/models/manifest.json (the generator rejects runs before it)."""
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    bindings = [r["weights"] for r in policy["rows"] if r.get("weights")]
+    shallow = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if shallow != "false":
+        warn(f"weights.pinned not checked: git history unavailable ({shallow or 'no git'})")
+        return
+    bad = []
+    cache: dict[str, str] = {}
+    for binding in bindings:
+        sha = binding["sha256"]
+        if sha not in cache:
+            log = subprocess.run(
+                ["git", "-C", str(root), "log", "--reverse", "--format=%cI", "-S", sha,
+                 "--", "uwp/models/manifest.json"],
+                capture_output=True, text=True,
+            ).stdout.split()
+            first = bench_roofline.parse_utc(log[0]) if log else None
+            cache[sha] = first.strftime("%Y-%m-%dT%H:%M:%SZ") if first else ""
+        if binding.get("pinned") != cache[sha]:
+            bad.append(f"{binding['catalogue']} pinned {binding.get('pinned')} != {cache[sha] or 'no commit'}")
+    for msg in bad:
+        err(f"benchmark-summary.json weights binding: {msg}")
+    if not bad:
+        good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -1554,6 +1586,7 @@ def main() -> int:
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
     check_hardware_peaks(err, good)
+    check_weight_pins(err, warn, good)
 
     # --- report ---
     print("=" * 60)
