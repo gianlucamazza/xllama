@@ -234,9 +234,13 @@ $MsBuildArgs = @(
 if ($StoreSku) {
     $MsBuildArgs += "/p:XllamaStoreSku=true"
 }
+# The library pre-builds below are separate MSBuild calls: they need the same
+# switch, or their /GL objects make the app link restart with /LTCG.
+$LtcgArgs = @()
 if ($NoLtcg) {
     Write-Host "LTCG: off (-NoLtcg) — functional build, not for performance measurements"
-    $MsBuildArgs += "/p:XllamaNoLtcg=true"
+    $LtcgArgs = @("/p:XllamaNoLtcg=true")
+    $MsBuildArgs += $LtcgArgs
 }
 if ($Backend -ne "ort") {
     Write-Host "Backend: $Backend (links the static ggml/llama lib)"
@@ -247,7 +251,7 @@ if ($Backend -ne "ort") {
     # ProjectReference path but does not build the lib itself (LNK1181).
     $GgmlProj = Join-Path $RepoRoot "uwp/ggml-uwp.vcxproj"
     Write-Host "Pre-building ggml-uwp.vcxproj ($Configuration|$Platform) ..."
-    & $MsBuild $GgmlProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo"
+    & $MsBuild $GgmlProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo" @LtcgArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Error "ggml-uwp build failed ($LASTEXITCODE)"
         exit $LASTEXITCODE
@@ -256,7 +260,7 @@ if ($Backend -ne "ort") {
     # proposals, ADR 0004): ActiveCfg-only in the solution, so build it here.
     $CommonProj = Join-Path $RepoRoot "uwp/llama-common-uwp.vcxproj"
     Write-Host "Pre-building llama-common-uwp.vcxproj ($Configuration|$Platform) ..."
-    & $MsBuild $CommonProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo"
+    & $MsBuild $CommonProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo" @LtcgArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Error "llama-common-uwp build failed ($LASTEXITCODE)"
         exit $LASTEXITCODE
