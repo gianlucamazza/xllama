@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -280,4 +281,19 @@ TEST_CASE("Benchmark hardware identity: declaration never becomes observed detec
     CHECK(xllama::declared_benchmark_host("") == "xbox-unknown");
     CHECK(xllama::declared_benchmark_host("series-x") == "xbox-unknown");
     CHECK(xllama::declared_benchmark_host("xbox-series-x,forged") == "xbox-unknown");
+}
+
+TEST_CASE("Selftest hardware flag reads one complete bounded declaration") {
+    auto host = [](const std::string& bytes) {
+        std::istringstream flag(bytes);
+        return xllama::declared_benchmark_host(xllama::read_benchmark_hardware_flag(flag));
+    };
+    CHECK(host("xbox-series-s") == "xbox-series-s-declared");
+    CHECK(host("xbox-series-x\r\n") == "xbox-series-x-declared");
+    CHECK(host("") == "xbox-unknown");
+    CHECK(host("xbox-series-s\nxbox-series-x") == "xbox-unknown");
+    CHECK(host(std::string("xbox-series-s") + '\0' + "suffix") == "xbox-unknown");
+    std::istringstream oversized("xbox-series-x" + std::string(8192, ' '));
+    CHECK(xllama::read_benchmark_hardware_flag(oversized).empty());
+    CHECK(oversized.tellg() == 32);
 }

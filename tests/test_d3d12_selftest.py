@@ -74,17 +74,27 @@ class SelftestGate(unittest.TestCase):
             deploy.write_text("""#!/usr/bin/env bash
 set -eu
 case "$1" in
-pfn) echo package ;;
+pfn)
+    if [[ -e "$LOG_FETCHED" && -n "${PFN_AFTER_LOG:-}" ]]; then echo "$PFN_AFTER_LOG"; exit 0; fi
+    if [[ -e "$STARTED" ]]; then echo "${PFN_AFTER_START:-package}"; else echo package; fi ;;
 list-localstate) echo "$LISTING" ;;
-start-app) touch "$STARTED" ;;
+upload-file)
+    [[ "$5" == d3d12be.flag ]]
+    cp "$2" "$SENT"
+    touch "$PENDING" ;;
+delete-file) if [[ "$3" == d3d12be.flag ]]; then rm -f "$PENDING"; fi ;;
+start-app)
+    [[ "${FAIL_START:-0}" == 0 ]] || exit 1
+    rm "$PENDING"
+    touch "$STARTED" ;;
 fetch-file)
     case "$3" in
-    xllama.log) cp "$RUN_LOG" "$4" ;;
+    xllama.log) touch "$LOG_FETCHED"; cp "$RUN_LOG" "$4" ;;
     *.done) echo done >"$4" ;;
     d3d12be-capabilities.json) cp "$CAPS_FILE" "$4" ;;
     *) cp "$RECEIPT" "$4" ;;
     esac ;;
-stop-app|delete-file|upload-file) ;;
+stop-app) touch "$STOPPED" ;;
 *) exit 2 ;;
 esac
 """)
@@ -97,12 +107,55 @@ esac
             caps_file.write_text(json.dumps(CAPS))
             run_log.write_text("[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n" + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
-                       XBOX_IP="fake", STARTED=str(started), RUN_LOG=str(run_log), CAPS_FILE=str(caps_file),
+                       XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
+                       LOG_FETCHED=str(work / "log-fetched"),
+                       RUN_LOG=str(run_log), CAPS_FILE=str(caps_file), XLLAMA_EXPECTED_PFN="",
+                       SENT=str(work / "sent"), PENDING=str(work / "pending"), XLLAMA_BENCH_HARDWARE="",
                        RECEIPT=str(RECEIPTS / "d3d12-selftest-b47fe34-rope.csv"))
-            def run(listing, *flags):
-                return subprocess.run([driver, "--out", work / "out.csv", "--force", "--require-rope", *flags],
-                                      env=dict(env, LISTING=listing), capture_output=True, text=True)
-            for name in ("d3d12be-result.csv.done", "d3d12be-result.csv"):
+            def run(listing, *options, **changes):
+                return subprocess.run([driver, "--out", work / "out.csv", "--force",
+                                       "--require-rope", *options],
+                                      env=dict(env, LISTING=listing, **changes),
+                                      capture_output=True, text=True)
+            empty = '{"Items":[]}'
+            result = run(empty, XLLAMA_EXPECTED_PFN="other-package")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("other-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            self.assertFalse((work / "out.csv").exists())
+            config = work / "console.env"
+            config.write_text("XLLAMA_EXPECTED_PFN=package\n")
+            result = run(empty, XBOX_ENV=str(config), XLLAMA_EXPECTED_PFN="caller-package")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("caller-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            config.write_text("XLLAMA_EXPECTED_PFN=config-package\n")
+            result = run(empty, XBOX_ENV=str(config))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("config-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            result = run(empty, XLLAMA_EXPECTED_PFN="package", PFN_AFTER_START="replacement")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("replacement", result.stderr)
+            self.assertFalse((work / "out.csv").exists())
+            started.unlink()
+            result = run(empty, XLLAMA_EXPECTED_PFN="package")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            started.unlink()
+            (work / "log-fetched").unlink()
+            old_csv = b"previous CSV"
+            (work / "out.csv").write_bytes(old_csv)
+            sidecar = work / "out.capabilities.json"
+            sidecar.write_bytes(b"previous sidecar")
+            result = run(empty, "--capabilities", XLLAMA_EXPECTED_PFN="package",
+                         PFN_AFTER_LOG="replacement-during-log")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("replacement-during-log", result.stderr)
+            self.assertEqual((work / "out.csv").read_bytes(), old_csv)
+            self.assertEqual(sidecar.read_bytes(), b"previous sidecar")
+            started.unlink()
+            sidecar.unlink()
+            for name in ("d3d12be.flag", "d3d12be-result.csv.done", "d3d12be-result.csv"):
                 result = run('{"Items":[{"Name":"' + name + '"}]}')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(started.exists())
@@ -112,6 +165,7 @@ esac
             result = run('{"Items":[]}')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("GATE=PASS", result.stdout)
+            self.assertEqual((work / "sent").read_bytes(), b"")
             self.assertFalse((work / "out.capabilities.json").exists())
             result = run('{"Items":[]}', "--capabilities")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -128,6 +182,32 @@ esac
             result = run('{"Items":[{"Name":"xllama.log"}]}')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("expected exactly one new headless d3d12 marker", result.stderr)
+            caps_file.write_text(json.dumps(CAPS))
+            template = Path(env["RECEIPT"]).read_text()
+            declared = work / "declared.csv"
+            for sku, options in (("xbox-series-s", ["--hardware", "xbox-series-s"]),
+                                 ("xbox-series-x", [])):
+                with self.subTest(sku=sku):
+                    declared.write_text(template.replace(",xbox-series-s,", f",{sku}-declared,"))
+                    result = run(empty, "--capabilities", *options, XLLAMA_BENCH_HARDWARE="xbox-series-x",
+                                 RECEIPT=str(declared))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("GATE=PASS", result.stdout)
+                    self.assertEqual((work / "sent").read_text(), sku)
+                    self.assertEqual(json.loads((work / "out.capabilities.json").read_text()), CAPS)
+            result = run(empty, "--hardware", "xbox-series-s", "--capabilities", RECEIPT=str(declared))
+            self.assertNotEqual(result.returncode, 0)  # Device echoed Series X.
+            self.assertIn("expected 'xbox-series-s-declared'", result.stderr)
+            result = run(empty, "--hardware", "xbox-series-s")
+            self.assertNotEqual(result.returncode, 0)  # Old package hardcoded bare Series S.
+            self.assertIn("expected 'xbox-series-s-declared'", result.stderr)
+            started.unlink()
+            result = run(empty, "--hardware", "typo")
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(started.exists())
+            result = run(empty, "--hardware", "xbox-series-x", FAIL_START="1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((work / "pending").exists())
 
     def test_capability_queries_are_typed_and_can_be_unavailable(self):
         gate.verify_capabilities(CAPS)
@@ -255,6 +335,25 @@ esac
                              ("date", "2026-1-7T01:02:03Z"), ("date", "2026-11-27T01:02:03+00:00")):
             with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
                 verify(rows[:-1] + [dict(rows[-1], **{field: value})])
+
+    def test_archive_and_declared_hardware_profiles(self):
+        rows = receipt("off")
+        for host in ("xbox-series-s", "xbox-unknown",
+                     "xbox-series-s-declared", "xbox-series-x-declared"):
+            labeled = [dict(row, host=host) for row in rows]
+            with self.subTest(host=host):
+                self.assertEqual(verify(labeled), len(rows))
+                for sku in ("xbox-series-s", "xbox-series-x"):
+                    if host == sku + "-declared":
+                        self.assertEqual(verify(labeled, hardware=sku), len(rows))
+                        with self.assertRaisesRegex(ValueError, "host"):
+                            verify(labeled[:-1] + rows[-1:], hardware=sku)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "host"):
+                            verify(labeled, hardware=sku)
+                if host != "xbox-series-s":
+                    with self.assertRaisesRegex(ValueError, "host"):
+                        verify(labeled[:-1] + rows[-1:])
 
     def test_numeric_floors_and_tolerance(self):
         rows = receipt("off")
