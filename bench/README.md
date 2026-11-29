@@ -51,6 +51,30 @@ settings. Historical schemas, single-field comment lines and empty optional cell
 remain supported. Passing
 this structural check does not verify provenance or reproduce a measurement.
 
+## Derived decode roofline
+
+`scripts/generate-benchmark-summary.py` also writes the decode roofline block in
+[benchmarks.md](../docs/benchmarks.md#gpu-decode-in-context--known-hardware).
+Its fields are derived from the selected summary rows; none is a measurement.
+The pure functions are in `scripts/bench_roofline.py` (tests:
+`tests/test_bench_roofline.py`).
+
+| Field                      | Definition                                                                                                      | Limit                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| SKU                        | `bench/hardware-peaks.json` SKU whose `host_tags` entry the CSV `host` column carries (exact or `<tag>-…`)      | A host or Linux row matches no SKU and is left out of the block. A row whose matches span two SKUs gets no number.                       |
+| Path                       | CSV `backend`: `cpu` / `ort-genai-cpu` → CPU, `d3d12` / `ort-genai-dml` → GPU                                   | A policy `backend_key` of `dml` must match `ort-genai-dml`; rows written before 2026-07-19 mislabel DML runs and get no number.          |
+| Weight bytes/token         | `model_bytes` from the row's schema-1 sidecar (`"sidecar"` in `benchmark-summary.json`, under `bench/results/`) | An **upper bound** of weight traffic. Excludes KV cache and activations; overstates untied `GET_ROWS` embeddings. No sidecar, no number. |
+| Achieved GB/s              | weight bytes/token × decode tok/s, GB = 1e9 bytes                                                               | An upper bound, as above. Uses the row's median decode.                                                                                  |
+| % of measured read ceiling | achieved GB/s ÷ the SKU's `cpu_read_measured` or `gpu_read_measured`                                            | A `null` (`NOT_MEASURED`) peak gives no number. Every Series X peak is `null`.                                                           |
+| % of DRAM nominal          | achieved GB/s ÷ the SKU's `dram_nominal`                                                                        | Same as above.                                                                                                                           |
+| Not derived because        | The first reason a cell above is "—"                                                                            | A declared sidecar that fails `validate_sidecar` stops the generator instead.                                                            |
+
+A policy row may set `roofline_exclude` to a reason when its file size is not a
+meaningful bound (a MoE row reads only the routed experts). Prefill effective
+TOPS is not derived: the inputs record no operation count per token. The peaks
+themselves are documented in
+[uwp-constraints.md §14d](../docs/uwp-constraints.md#14d--hardware-peaks-roofline-denominators).
+
 ## Methodology
 
 - **Prompts**: fixed prompts in `bench/prompts/` (same across all runs for comparability).

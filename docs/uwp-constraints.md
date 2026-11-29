@@ -1051,3 +1051,44 @@ The App designation leaves the default CPU chat model working; the 1.2B and
 larger models, DirectML and diffusion do not fit. The Game budget is the §7
 figure. The App CPU throttle (Series X, about 38 against about 100 tok/s) is in
 §5 (continued), "App designation on a Series X".
+
+### §14d — Hardware peaks (roofline denominators)
+
+The bandwidth and compute peaks that decode and prefill are compared with live
+in `bench/hardware-peaks.json`, per SKU and path. Each value carries its unit,
+whether it is `nominal` (a public figure already cited in these docs) or
+`measured` (a committed probe result), and its source. A value this project has
+not measured, or whose public figure no repo doc cites, is `null` with kind
+`NOT_MEASURED`; it is never estimated. Every Series X value is `null`.
+
+`scripts/generate-benchmark-summary.py` divides the derived decode bandwidth by
+these peaks ([benchmarks.md](benchmarks.md#gpu-decode-in-context--known-hardware)).
+`scripts/check-coherence.py` fails when this table and the JSON differ; edit the
+JSON, then paste the table the check prints.
+
+<!-- prettier-ignore-start -->
+<!-- BEGIN HARDWARE PEAKS (bench/hardware-peaks.json) -->
+<!-- Checked against bench/hardware-peaks.json by scripts/check-coherence.py. -->
+| SKU | Path | Value | Kind | Source |
+| --- | --- | ---: | --- | --- |
+| Xbox Series S | DRAM bus, nominal | 224 GB/s | nominal | `docs/technical-report.md#1-the-machine-as-seen-from-an-app` |
+| Xbox Series S | CPU read ceiling, measured | 30.29 GB/s | measured | `docs/benchmarks.md#cpu-memory-bandwidth--the-decode-denominator` |
+| Xbox Series S | GPU read ceiling, measured | 143.06 GB/s | measured | `bench/results/phase15-gpugemv-h63.csv` |
+| Xbox Series S | GPU int8 compute, nominal | 16 TOPS | nominal | `docs/technical-report.md#1-the-machine-as-seen-from-an-app` |
+| Xbox Series S | GPU fp16 compute, nominal | 8 TFLOPS | nominal | `docs/technical-report.md#1-the-machine-as-seen-from-an-app` |
+| Xbox Series X | DRAM bus, nominal | — | NOT_MEASURED | — |
+| Xbox Series X | CPU read ceiling, measured | — | NOT_MEASURED | — |
+| Xbox Series X | GPU read ceiling, measured | — | NOT_MEASURED | — |
+| Xbox Series X | GPU int8 compute, nominal | — | NOT_MEASURED | — |
+| Xbox Series X | GPU fp16 compute, nominal | — | NOT_MEASURED | — |
+<!-- END HARDWARE PEAKS -->
+<!-- prettier-ignore-end -->
+
+- The GPU read ceiling is the Q4_K GEMV `rows` median, the highest committed
+  GPU read rate and the cost model's `BW` in
+  [gguf-gpu-decode.md](gguf-gpu-decode.md#cost-model). The D3D12 STREAM probe
+  read 119.07 GB/s (`bench/results/phase15-gpubw.csv`).
+- The int8 figure is derived from the cited 4 TFLOPS fp32 as 4 × fp32 (packed
+  int8 dot product); fp16 is approximate (~8) in its source.
+- The CPU read ceiling is the 8-thread `membw` read; its raw CSV is not
+  committed, so the source is the benchmarks.md section that records it.

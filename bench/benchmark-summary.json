@@ -279,7 +279,8 @@
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "tag": "H2 FAIL · experimental catalogue entry"
+      "tag": "H2 FAIL · experimental catalogue entry",
+      "roofline_exclude": "MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare"
     },
     {
       "label": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",

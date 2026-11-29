@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "doc": "Roofline denominators per SKU and path. Home: docs/uwp-constraints.md §14d (check-coherence.py compares the table there with this file). GB = 1e9 bytes; TOPS / TFLOPS = 1e12 operations per second. A null value is not measured by this project, or has no public spec cited in the repo docs; it is never estimated.",
+  "skus": {
+    "series-s": {
+      "label": "Xbox Series S",
+      "host_tags": ["xbox-series-s"],
+      "paths": {
+        "dram_nominal": {
+          "value": 224,
+          "unit": "GB/s",
+          "kind": "nominal",
+          "source": "docs/technical-report.md#1-the-machine-as-seen-from-an-app",
+          "note": "GDDR6 bus, theoretical; also docs/uwp-constraints.md §5."
+        },
+        "cpu_read_measured": {
+          "value": 30.29,
+          "unit": "GB/s",
+          "kind": "measured",
+          "source": "docs/benchmarks.md#cpu-memory-bandwidth--the-decode-denominator",
+          "note": "membw STREAM-style read, 8 threads, 256 MB buffer, MSIX 1.1.6.464 (2026-07-15). The raw membw-result.csv is not committed under bench/results/."
+        },
+        "gpu_read_measured": {
+          "value": 143.06,
+          "unit": "GB/s",
+          "kind": "measured",
+          "source": "bench/results/phase15-gpugemv-h63.csv",
+          "note": "Highest committed GPU read rate: Q4_K GEMV `rows` packed-weight median, CI 1.6.0.1113 (kGpustepRowsBwGbs). The D3D12 STREAM probe read 119.07 GB/s (bench/results/phase15-gpubw.csv)."
+        },
+        "int8_compute_nominal": {
+          "value": 16.0,
+          "unit": "TOPS",
+          "kind": "nominal",
+          "source": "docs/technical-report.md#1-the-machine-as-seen-from-an-app",
+          "note": "Derived from the cited 4 TFLOPS fp32 figure as 4 x fp32 (packed int8 dot product), the convention the earlier prefill table used."
+        },
+        "fp16_compute_nominal": {
+          "value": 8.0,
+          "unit": "TFLOPS",
+          "kind": "nominal",
+          "source": "docs/technical-report.md#1-the-machine-as-seen-from-an-app",
+          "note": "Approximate (~8) in the source."
+        }
+      }
+    },
+    "series-x": {
+      "label": "Xbox Series X",
+      "host_tags": ["xbox-series-x"],
+      "paths": {
+        "dram_nominal": {
+          "value": null,
+          "unit": "GB/s",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "No public spec is cited in the repo docs."
+        },
+        "cpu_read_measured": {
+          "value": null,
+          "unit": "GB/s",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "This project does not measure on Series X."
+        },
+        "gpu_read_measured": {
+          "value": null,
+          "unit": "GB/s",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "This project does not measure on Series X."
+        },
+        "int8_compute_nominal": {
+          "value": null,
+          "unit": "TOPS",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "No public spec is cited in the repo docs."
+        },
+        "fp16_compute_nominal": {
+          "value": null,
+          "unit": "TFLOPS",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "No public spec is cited in the repo docs."
+        }
+      }
+    }
+  }
+}

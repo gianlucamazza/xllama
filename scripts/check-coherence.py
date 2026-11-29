@@ -20,6 +20,8 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import bench_roofline  # noqa: E402
 
 
 def mainpage_sources() -> str:
@@ -208,6 +210,29 @@ def check_tool_pins(err, good) -> None:
             f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
             f"{python_pin}; {loads_env} workflows read them, docs agree"
         )
+
+
+def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
+    """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
+    try:
+        peaks = bench_roofline.load_peaks(root / "bench/hardware-peaks.json", root)
+    except (OSError, ValueError) as exc:
+        err(f"bench/hardware-peaks.json: {exc}")
+        return
+    doc = (root / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    have = bench_roofline.extract_block(
+        doc, bench_roofline.PEAKS_BEGIN, bench_roofline.PEAKS_END
+    )
+    want = bench_roofline.peaks_markdown(peaks)
+    if have is None:
+        err("uwp-constraints.md §14d has no hardware peaks block")
+    elif have != want:
+        err(
+            "uwp-constraints.md §14d hardware peaks table differs from "
+            "bench/hardware-peaks.json; expected:\n" + want
+        )
+    else:
+        good("uwp-constraints §14d hardware peaks match bench/hardware-peaks.json")
 
 
 def main() -> int:
@@ -1528,6 +1553,7 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_hardware_peaks(err, good)
 
     # --- report ---
     print("=" * 60)

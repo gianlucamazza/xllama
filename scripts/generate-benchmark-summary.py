@@ -11,12 +11,16 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bench_roofline  # noqa: E402
+from benchmark_sidecar import validate_sidecar  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "bench" / "results"
 POLICY = ROOT / "bench" / "benchmark-summary.json"
 MARKDOWN = ROOT / "docs" / "benchmarks.md"
 CHART = ROOT / "docs" / "benchmarks-charts.html"
+PEAKS = ROOT / "bench" / "hardware-peaks.json"
 
 MD_BEGIN = "<!-- BEGIN GENERATED MODEL SUMMARY -->"
 MD_END = "<!-- END GENERATED MODEL SUMMARY -->"
@@ -68,6 +72,31 @@ def _is_repeat(row: dict) -> bool:
     return (row.get("run_index") or "0").strip() not in ("", "0")
 
 
+def sidecar_model_bytes(spec: dict) -> int | None:
+    """Model bytes from the row's declared schema-1 sidecar, or None without one.
+
+    A declared sidecar that does not validate is a policy error, not a dash.
+    """
+    name = spec.get("sidecar")
+    if not name:
+        return None
+    data = json.loads((RESULTS / name).read_text(encoding="utf-8"))
+    try:
+        validate_sidecar(data)
+    except ValueError as exc:
+        raise ValueError(f"{spec['source']}: sidecar {name}: {exc}") from exc
+    return data["model_bytes"]
+
+
+def _provenance(spec: dict, matches: list[dict]) -> dict:
+    # Inputs the decode roofline needs (bench_roofline.roofline_row).
+    return {
+        "hosts": {row.get("host", "") for row in matches},
+        "csv_backends": {row.get("backend", "") for row in matches},
+        "model_bytes": sidecar_model_bytes(spec),
+    }
+
+
 def resolve_rows(policy: dict) -> list[dict]:
     resolved = []
     for spec in policy["rows"]:
@@ -99,6 +128,7 @@ def resolve_rows(policy: dict) -> list[dict]:
                     "date": max(row["date"] for row in reps),
                     "spread": (min(decodes), max(decodes), len(reps)),
                     "single_run": False,
+                    **_provenance(spec, reps),
                 }
             )
             continue
@@ -125,6 +155,7 @@ def resolve_rows(policy: dict) -> list[dict]:
                 "date": row["date"],
                 "spread": None,
                 "single_run": True,
+                **_provenance(spec, [row]),
             }
         )
     return resolved
@@ -382,10 +413,17 @@ def main() -> int:
     quality = resolve_quality(policy)
     kv_reuse = max_kv_reuse(policy)
     standard = resolve_standard(policy)
+    peaks = bench_roofline.load_peaks(PEAKS, ROOT)
 
     markdown = MARKDOWN.read_text(encoding="utf-8")
     markdown = replace_block(markdown, MD_BEGIN, MD_END, markdown_table(rows))
     markdown = replace_block(markdown, STD_BEGIN, STD_END, standard_markdown(standard))
+    markdown = replace_block(
+        markdown,
+        bench_roofline.ROOFLINE_BEGIN,
+        bench_roofline.ROOFLINE_END,
+        bench_roofline.roofline_markdown(rows, peaks),
+    )
     chart = CHART.read_text(encoding="utf-8")
     chart = replace_block(chart, JS_BEGIN, JS_END, js_data(rows, quality, kv_reuse))
 
