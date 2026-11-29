@@ -24,7 +24,7 @@ BIAS_LOG = "[xllama] d3d12be: bias ADD cold_scratch=1\n[xllama] d3d12be: add_f32
 ROPE_LOG = "[xllama] d3d12be: rope cold_scratch=1\n"
 GAME_LOG = "[xllama] d3d12be: app_memory_limit_mb=5120\n"
 APP_LOG = "[xllama] d3d12be: app_memory_limit_mb=1024\n"
-CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
+CAPS = {"schema_version": 2, "device_created": True, "backend_ready": True,
         "adapter_luid": "00000001:00000002", "software_adapter": False,
         "feature_level_through_12_1": "11.0", "shader_model_through_6_4": "6.4",
         "uma": True, "cache_coherent_uma": True, "wave_ops": False,
@@ -34,11 +34,11 @@ CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
         "root_signature_through_1_1": "1.1", "copy_queue_timestamp_queries_supported": False,
         "backend_timestamp_resources_ready": True,
         "direct_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": 0,
-                         "timestamp_frequency_hz": 10000000},
+                         "timestamp_frequency_hz": 10000000, "device_removed_reason_hresult": 0},
         "compute_queue": {"created": False, "create_hresult": 0x8007000E, "timestamp_frequency_hresult": None,
-                          "timestamp_frequency_hz": None},
+                          "timestamp_frequency_hz": None, "device_removed_reason_hresult": 0},
         "copy_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": None,
-                       "timestamp_frequency_hz": None}}
+                       "timestamp_frequency_hz": None, "device_removed_reason_hresult": 0}}
 
 
 def receipt(profile):
@@ -285,6 +285,25 @@ esac
                         {"compute_queue": dict(failed_frequency, timestamp_frequency_hz=123)},
                         {"direct_queue": dict(CAPS["direct_queue"], timestamp_frequency_hz=None)},
                         {"backend_timestamp_resources_ready": False}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS, **changes))
+
+    def test_device_removed_reason_per_queue(self):
+        removed = 0x887A0006  # DXGI_ERROR_DEVICE_HUNG
+        lost_copy = dict(CAPS["copy_queue"], created=False, create_hresult=0x8007000E,
+                         device_removed_reason_hresult=removed)
+        # The Series S receipt of #824: COPY creation failed, then the device was gone.
+        gate.verify_capabilities(dict(CAPS, copy_queue=lost_copy))
+        gate.verify_capabilities(dict(CAPS, compute_queue=dict(CAPS["compute_queue"],
+                                                                device_removed_reason_hresult=removed),
+                                      copy_queue=lost_copy))
+        for changes in ({"direct_queue": dict(CAPS["direct_queue"], device_removed_reason_hresult=removed)},
+                        {"compute_queue": dict(CAPS["compute_queue"], device_removed_reason_hresult=removed)},
+                        {"copy_queue": dict(CAPS["copy_queue"], device_removed_reason_hresult=None)},
+                        {"copy_queue": dict(CAPS["copy_queue"], device_removed_reason_hresult=-1)},
+                        {"copy_queue": {k: v for k, v in CAPS["copy_queue"].items()
+                                        if k != "device_removed_reason_hresult"}},
+                        {"schema_version": 1}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 gate.verify_capabilities(dict(CAPS, **changes))
 
