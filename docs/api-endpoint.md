@@ -72,7 +72,7 @@ persistent contract. `api.flag` is not consumed: `App::OnLaunched` applies it,
 and the Settings toggle writes or removes it. The listener coexists with the
 live XAML chat UI.
 
-- **Port:** `LocalState\api-port.txt` if present, else **11434** (Ollama's default port).
+- **Port:** `LocalState\api-port.txt` if present, else **11434** (`kDefaultApiPort` in `include/xllama/api_port.h`, Ollama's default port).
   Xbox silently drops traffic for ports in **[57344, 65535]** and reserves **11443** for the
   Device Portal, so the server only honors an override in the bindable app range
   **[1025, 49151]** (and not 11443); anything else, including text that is not a whole
@@ -152,10 +152,10 @@ The offline test uses synthetic HTTP/SSE frames to exercise SDK serialization, t
 
 ```bash
 "$sdk_env/bin/python" scripts/check-sdk-chat-journey.py \
-  --origin "http://${XBOX_IP}:11434" --model lfm25-350m --package 1.10.0.2000
+  --origin "http://${XBOX_IP}:${API_PORT:-11434}" --model lfm25-350m --package 1.10.0.2000
 ```
 
-The probe discovers models, requests one harmless named function, validates its arguments, supplies a fixed result and consumes a streamed answer. It closes another stream after its first chunk, which is usually still during prefill, and requires a subsequent chat within 30 seconds. Keep its JSON result alongside the package SHA-256, device/OS, model hash, UTC timestamp and gate logs. It measures client-visible recovery; the interruption gate in `scripts/validate-api.sh disconnect` separately exercises cancellation during prefill. A failed probe exits nonzero. Save the stage/error with the same inputs.
+The probe discovers models, requests one harmless named function, validates its arguments, supplies a fixed result and consumes a streamed answer. It closes another stream after its first chunk, which is usually still during prefill, and requires a subsequent chat within `kClientGoneRecoveryLimit` (30 s, `include/xllama/sse.h`). Keep its JSON result alongside the package SHA-256, device/OS, model hash, UTC timestamp and gate logs. It measures client-visible recovery; the interruption gate in `scripts/validate-api.sh disconnect` separately exercises cancellation during prefill. A failed probe exits nonzero. Save the stage/error with the same inputs.
 
 For a separate Open WebUI qualification, pin the image tag and record its digest (for example [v0.13.5](https://github.com/open-webui/open-webui/releases/tag/v0.13.5) as a candidate). Follow the connection steps above. Use a workspace model backed by the discovered GGUF and turn off its built-in tools capability so their schemas do not consume the small model's context. In a new chat select that model, ask for a long count, observe incremental text, press **Stop**, then send a short prompt and record whether it completes. With Native function calling enabled, use **More → Tools** to select only a reviewed local `get_weather(city)` fixture returning `18 C, light rain`. Ask for the weather in Paris and inspect the proposed name, arguments and displayed follow-up. Record the version/digest, connection mode, enabled tools, model, package, device, observed outcomes and redacted transcript. Mark absent or unobservable steps explicitly. SDK fixture results do not qualify Open WebUI or console execution.
 
@@ -836,7 +836,10 @@ write sets the request's abort flag, which ends the prefill inside its batch
 (#580) and releases the session and the compute permit. With TCP the first
 write after the peer closed usually still succeeds, so a disconnect is seen
 within about two intervals. `validate-api.sh disconnect` measures it, for plain
-chat and for a streamed tool proposal.
+chat and for a streamed tool proposal, against `kClientGoneRecoveryLimit`
+(`include/xllama/sse.h`, 30 s: 6 keepalive intervals) against a measured
+8-10 s on the console. The LAN harnesses read that limit and the default port
+from the headers through `scripts/lan_api_defaults.py`.
 
 **Reasoning (#564).** For a thinking model (`capabilities.reasoning` in
 `/v1/models`), the `<think>…</think>` block is returned apart from the answer,
