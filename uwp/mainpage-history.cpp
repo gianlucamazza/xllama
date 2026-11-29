@@ -326,8 +326,20 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
     }
 
     // Build a ListView — each row: [title TextBlock | ✕ Delete button]
+    //
+    // Gamepad (Microsoft "Designing for Xbox and TV", gamepad-and-remote-interactions:
+    // A activates the focused element, in the fewest steps; every function is
+    // reachable with the pad). A ListView moves pad focus between whole items, so
+    // a Button inside an item never takes D-pad focus: on the Series S (1.11.1.2785)
+    // the per-row ✕ was unreachable and A only selected the row. So:
+    // - A on a row opens it (item click), the same action as the Open button;
+    // - the X button on the focused row deletes it, through the same confirmation
+    //   as ✕ (the accelerator pattern of Microsoft's "collection commanding" guidance:
+    //   inline buttons stay for pointer and touch; the pad and keyboard get a key);
+    // - B is the dialog's Close button (Cancel).
     winrt::Windows::UI::Xaml::Controls::ListView lv;
     lv.SelectionMode(winrt::Windows::UI::Xaml::Controls::ListViewSelectionMode::Single);
+    lv.IsItemClickEnabled(true);
     lv.Height(400);
     // A ContentDialog caps its content near 548 effective px: the old 580 px list
     // with wrapping titles pushed the delete button past the dialog edge (seen
@@ -337,6 +349,11 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
 
     // Shared state: when a Delete button fires it sets this and hides the dialog
     auto delete_pending = std::make_shared<std::string>();
+    // Set by A on a row (ItemClick); the dialog hides and the row opens.
+    auto open_pending = std::make_shared<std::string>();
+    auto row_ids = std::make_shared<std::vector<std::string>>();
+    for (const auto& meta : index)
+        row_ids->push_back(meta.id);
 
     for (const auto& meta : index) {
         winrt::Windows::UI::Xaml::Controls::Grid row;
@@ -388,7 +405,71 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
         lv.Items().Append(row);
     }
 
-    dlg.Content(lv);
+    // Both handlers use the sender (the ListView) and a weak dialog: a strong
+    // capture of either would close the same refcount cycle as #219.
+    auto weak_dlg = winrt::make_weak(dlg);
+    lv.ItemClick([open_pending, row_ids,
+                  weak_dlg](IInspectable const& sender,
+                            winrt::Windows::UI::Xaml::Controls::ItemClickEventArgs const& args) {
+        uint32_t i = 0;
+        if (!sender.as<winrt::Windows::UI::Xaml::Controls::ListView>().Items().IndexOf(
+                args.ClickedItem(), i) ||
+            i >= row_ids->size())
+            return;
+        *open_pending = (*row_ids)[i];
+        if (auto d = weak_dlg.get())
+            d.Hide();
+    });
+    // handledEventsToo: the ListViewItem may mark the key handled before it bubbles.
+    lv.AddHandler(
+        winrt::Windows::UI::Xaml::UIElement::KeyDownEvent(),
+        winrt::box_value(winrt::Windows::UI::Xaml::Input::KeyEventHandler(
+            [delete_pending, row_ids,
+             weak_dlg](IInspectable const& sender,
+                       winrt::Windows::UI::Xaml::Input::KeyRoutedEventArgs const& e) {
+                using winrt::Windows::System::VirtualKey;
+                if (e.Key() != VirtualKey::GamepadX && e.Key() != VirtualKey::Delete)
+                    return;
+                auto list = sender.as<winrt::Windows::UI::Xaml::Controls::ListView>();
+                // Walk up from what has focus to its ListViewItem container.
+                auto node = e.OriginalSource().try_as<winrt::Windows::UI::Xaml::DependencyObject>();
+                while (node && !node.try_as<winrt::Windows::UI::Xaml::Controls::ListViewItem>())
+                    node = winrt::Windows::UI::Xaml::Media::VisualTreeHelper::GetParent(node);
+                if (!node)
+                    return;
+                const int i = list.IndexFromContainer(node);
+                if (i < 0 || i >= static_cast<int>(row_ids->size()))
+                    return;
+                e.Handled(true);
+                *delete_pending = (*row_ids)[static_cast<size_t>(i)];
+                if (auto d = weak_dlg.get())
+                    d.Hide();
+            })),
+        true);
+    // Focus starts on the first row (the most recent chat), with the pad focus
+    // visual, not on a dialog button.
+    dlg.Opened([weak_lv = winrt::make_weak(lv)](
+                   winrt::Windows::UI::Xaml::Controls::ContentDialog const&,
+                   winrt::Windows::UI::Xaml::Controls::ContentDialogOpenedEventArgs const&) {
+        auto list = weak_lv.get();
+        if (!list)
+            return;
+        if (auto first =
+                list.ContainerFromIndex(0).try_as<winrt::Windows::UI::Xaml::Controls::Control>())
+            first.Focus(winrt::Windows::UI::Xaml::FocusState::Keyboard);
+        else
+            list.Focus(winrt::Windows::UI::Xaml::FocusState::Keyboard);
+    });
+
+    winrt::Windows::UI::Xaml::Controls::TextBlock pad_hint;
+    pad_hint.Text(L"(A) open  \u2022  (X) delete  \u2022  (B) cancel");
+    pad_hint.FontSize(14);
+    pad_hint.Opacity(0.85);
+    pad_hint.Margin(winrt::Windows::UI::Xaml::ThicknessHelper::FromLengths(0, 8, 0, 0));
+    winrt::Windows::UI::Xaml::Controls::StackPanel content;
+    content.Children().Append(lv);
+    content.Children().Append(pad_hint);
+    dlg.Content(content);
     dlg.PrimaryButtonText(L"Open");
     dlg.SecondaryButtonText(L"Clear all");
     dlg.CloseButtonText(L"Cancel");
@@ -450,6 +531,12 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
             self->NewChat();
             self->SetStatus(L"All conversations cleared");
         }
+        co_return;
+    }
+
+    // A on a row: the dialog was hidden by ItemClick, so result is None.
+    if (!open_pending->empty()) {
+        self->LoadConversation(*open_pending);
         co_return;
     }
 
