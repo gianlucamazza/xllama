@@ -6,8 +6,11 @@
 #include "xllama/inference.h"
 #include "xllama/session.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <thread>
 
 using namespace xllama;
 
@@ -21,6 +24,7 @@ struct Script {
     int rc = -3;
     bool rewind = true;
     bool pending = false;
+    bool weight_copy_failed = false;
 };
 Script script;
 bool real_model = false;
@@ -32,6 +36,10 @@ int32_t __wrap_llama_decode(llama_context* ctx, llama_batch batch) {
     if (real_model)
         script.pending = true;
     if (++script.calls == script.fail_call) {
+        if (script.weight_copy_failed) {
+            ++ggml_transfer_failures;
+            return 0; // Raw GGML/llama reports a successful CPU split.
+        }
         // llama.cpp can retain processed ubatches on abort/fatal. Exercise
         // callers against an already mutated context on those returns.
         if (script.rc == 2 || script.rc < -1) {
@@ -112,6 +120,18 @@ bool __wrap_llama_memory_seq_rm(llama_memory_t mem, llama_seq_id seq, llama_pos 
 }
 }
 
+TEST_CASE("prefill rejects a void weight transfer failure before accepting the next batch") {
+    script = Script{};
+    script.fail_call = 1;
+    script.weight_copy_failed = true;
+    const llama_token token = 'A';
+    int rc = 0;
+    CHECK_FALSE(prefill_chunked(nullptr, &token, 1, nullptr, 0, &rc));
+    CHECK(rc == -3);
+    CHECK(prefill_chunked(nullptr, &token, 1));
+    CHECK(script.calls == 2);
+}
+
 TEST_CASE("decode failure reaches the shared result from every llama_decode call site") {
     for (int call : {1, 2, 3}) { // lead, verify batch, rejected draft replacement
         for (auto [rc, reason] : {std::pair{1, DecodeTermination::NoKvSlot},
@@ -144,11 +164,44 @@ TEST_CASE("decode failure reaches the shared result from every llama_decode call
             CHECK(result.output_text == streamed);
             CHECK(streamed == (call == 3 ? "ABX" : "A"));
             CHECK(result.n_eval == static_cast<int>(streamed.size()));
+            // One ITL instant per counted token, on every commit path.
+            CHECK(result.token_times.size() == static_cast<size_t>(result.n_eval));
             if (rc == 2 || rc < -1)
                 CHECK(history.size() + 1 == script.cells.size());
             else
                 CHECK(history == script.cells);
         }
+    }
+}
+
+// The default script commits A on the classic path, B as an accepted draft and
+// X as the classic replacement of a rejected draft. Each ITL instant must be
+// taken before that token reaches on_token, on both commit paths, so a slow
+// streaming callback always falls inside the following gap.
+TEST_CASE("decode loop stamps each token before on_token on every commit path") {
+    script = Script{};
+    auto history = script.cells;
+    DecodeLoopParams p;
+    p.n_predict = 3;
+    p.prompt_lookup = true;
+    p.spec_n_gram = 1;
+    p.token_history = &history;
+    std::vector<std::chrono::steady_clock::time_point> streamed_at;
+    p.on_token = [&](std::string_view) {
+        streamed_at.push_back(std::chrono::steady_clock::now());
+        std::this_thread::sleep_for(std::chrono::milliseconds(2)); // a slow stream reader
+    };
+    std::string text;
+    const DecodeLoopResult loop = decode_loop(p, text);
+    REQUIRE(text == "ABX");
+    REQUIRE(loop.n_accepted == 1); // B really took the draft-commit path
+    REQUIRE(loop.token_times.size() == 3);
+    REQUIRE(streamed_at.size() == 3);
+    for (size_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        CHECK(loop.token_times[i] <= streamed_at[i]);
+        if (i > 0) // the previous token's callback is inside this gap
+            CHECK(loop.token_times[i] - loop.token_times[i - 1] >= std::chrono::milliseconds(2));
     }
 }
 
@@ -210,6 +263,8 @@ TEST_CASE("decode natural stops and speculative rewinds keep history aligned wit
     CHECK(result.termination == reason);
     CHECK(result.output_text == expected_text);
     CHECK(result.n_eval == expected_count);
+    CHECK(result.token_times.size() == static_cast<size_t>(expected_count));
+    CHECK(std::is_sorted(result.token_times.begin(), result.token_times.end()));
     CHECK(result.hit_token_limit(p.n_predict) == (reason == DecodeTermination::TokenLimit));
     CHECK(result.success == (reason != DecodeTermination::RewindFailure));
     if (result.success) {

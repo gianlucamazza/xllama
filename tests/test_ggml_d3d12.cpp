@@ -275,11 +275,42 @@ TEST_CASE("ggml_d3d12: selftest CSV and non-Windows behaviour") {
 #endif
 }
 
+TEST_CASE("ggml_d3d12: first F32 mismatch names the element or padding and both bit patterns") {
+    // The bias ADD case layout: two columns, stride 133, view offset 1, width 129.
+    constexpr std::size_t stride = 133, offset = 1, width = 129, count = 2 * stride;
+    std::vector<float> expected(count, -4095.0f), actual;
+    expected[4] = 2 * std::numeric_limits<float>::denorm_min(); // column 0, x[3]
+    actual = expected;
+    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width)
+              .empty());
+    // A flushed denormal (the Series S #757 failure) is a view element.
+    actual[4] = 0.0f;
+    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width) ==
+          "i=4 col=0 elem=3 expected=0x00000002 got=0x00000000");
+    // -0.0 against +0.0 differs in bits only.
+    actual = expected;
+    actual[stride + offset] = -0.0f;
+    expected[stride + offset] = 0.0f;
+    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width) ==
+          "i=134 col=1 elem=0 expected=0x00000000 got=0x80000000");
+    // A write past the view lands in padding: after the last element, and before the first.
+    actual = expected;
+    actual[offset + width] = 1.0f;
+    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width) ==
+          "i=130 col=0 pad=130 expected=0xc57ff000 got=0x3f800000");
+    actual = expected;
+    actual[stride] = 1.0f;
+    const std::string pad =
+        d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width);
+    CHECK(pad == "i=133 col=1 pad=0 expected=0xc57ff000 got=0x3f800000");
+    CHECK(pad.find(',') == std::string::npos);
+}
+
 TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero") {
     using nlohmann::json;
     D3d12DeviceCapabilities caps;
     const auto empty = json::parse(format_d3d12_capabilities_json(caps));
-    CHECK(empty.at("schema_version") == 1);
+    CHECK(empty.at("schema_version") == 2);
     CHECK(empty.at("backend_ready") == false);
     for (const char* field :
          {"device_created", "adapter_luid", "software_adapter", "feature_level_through_12_1",
@@ -290,8 +321,8 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
           "copy_queue_timestamp_queries_supported", "backend_timestamp_resources_ready"})
         CHECK(empty.at(field).is_null());
     for (const char* queue : {"direct_queue", "compute_queue", "copy_queue"})
-        for (const char* field :
-             {"created", "create_hresult", "timestamp_frequency_hresult", "timestamp_frequency_hz"})
+        for (const char* field : {"created", "create_hresult", "timestamp_frequency_hresult",
+                                  "timestamp_frequency_hz", "device_removed_reason_hresult"})
             CHECK(empty.at(queue).at(field).is_null());
 #if !defined(_WIN32)
     CHECK(json::parse(format_d3d12_capabilities_json(ggml_d3d12_device_capabilities())) == empty);
@@ -332,9 +363,10 @@ TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signatu
     caps.root_signature_through_1_1 = "1.0";
     caps.copy_queue_timestamp_queries_supported = false;
     caps.backend_timestamp_resources_ready = true;
-    caps.direct_queue = {true, 0, 0, 10000000};
-    caps.compute_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt};
-    caps.copy_queue = {true, 0, std::nullopt, std::nullopt};
+    caps.direct_queue = {true, 0, 0, 10000000, 0};
+    caps.compute_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt, 0};
+    // The #824 Series S receipt: COPY creation failed and the device was then removed.
+    caps.copy_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt, 0x887A0006u};
     const auto report = nlohmann::json::parse(format_d3d12_capabilities_json(caps));
     CHECK(report.at("resource_binding_tier") == 2);
     CHECK(report.at("resource_heap_tier") == 1);
@@ -345,9 +377,12 @@ TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signatu
     CHECK(report.at("direct_queue").at("timestamp_frequency_hz") == 10000000);
     CHECK(report.at("compute_queue").at("created") == false);
     CHECK(report.at("compute_queue").at("create_hresult") == 0x8007000Eu);
-    CHECK(report.at("copy_queue").at("created") == true);
+    CHECK(report.at("copy_queue").at("created") == false);
     CHECK(report.at("copy_queue").at("timestamp_frequency_hresult").is_null());
     CHECK(report.at("copy_queue").at("timestamp_frequency_hz").is_null());
+    CHECK(report.at("direct_queue").at("device_removed_reason_hresult") == 0);
+    CHECK(report.at("compute_queue").at("device_removed_reason_hresult") == 0);
+    CHECK(report.at("copy_queue").at("device_removed_reason_hresult") == 0x887A0006u);
 }
 
 // The one place llama params get the GPU-layer request (src/bridge/llama_gpu.h).

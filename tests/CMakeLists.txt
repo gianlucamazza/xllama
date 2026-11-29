@@ -19,6 +19,7 @@ add_executable(xllama-tests
     test_utf8.cpp
     test_path.cpp
     test_bench.cpp
+    test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
     test_atomic_file.cpp
@@ -45,6 +46,7 @@ add_executable(xllama-tests
     test_tool_budget.cpp
     test_manifest_merge.cpp
     test_ggml_d3d12.cpp
+    test_d3d12_shader_model.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -127,6 +129,29 @@ foreach(symbol llama_decode llama_sampler_sample llama_vocab_is_eog llama_token_
     target_link_options(test-decode-faults PRIVATE "LINKER:--wrap=${symbol}")
 endforeach()
 add_test(NAME test-decode-faults COMMAND test-decode-faults)
+
+# The queue is synthetic. The scheduler, CPU SCALE, weight callbacks and checked
+# xLlama entry points are the ones in this checkout, also in shallow CI clones.
+# d3d12_weight_transfer_source.py takes the transfer definitions from the
+# backend source at build time, so the test follows ggml_d3d12.cpp.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(weight_backend "${PROJECT_SOURCE_DIR}/src/bridge/ggml_d3d12.cpp")
+set(weight_extractor "${CMAKE_CURRENT_SOURCE_DIR}/d3d12_weight_transfer_source.py")
+set(weight_include "${CMAKE_CURRENT_BINARY_DIR}/production.inc")
+add_custom_command(OUTPUT "${weight_include}"
+    COMMAND "${Python3_EXECUTABLE}" "${weight_extractor}" "${weight_backend}" "${weight_include}"
+    DEPENDS "${weight_extractor}" "${weight_backend}"
+    VERBATIM)
+add_executable(test-d3d12-weight-transfer test_d3d12_weight_transfer.cpp "${weight_include}")
+target_compile_features(test-d3d12-weight-transfer PRIVATE cxx_std_17)
+target_compile_definitions(test-d3d12-weight-transfer PRIVATE XLLAMA_CHECKED_WEIGHTS)
+target_compile_options(test-d3d12-weight-transfer PRIVATE -UNDEBUG)
+target_include_directories(test-d3d12-weight-transfer PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/bridge"
+    "${PROJECT_SOURCE_DIR}/llama.cpp/include" "${PROJECT_SOURCE_DIR}/llama.cpp/ggml/src")
+target_link_libraries(test-d3d12-weight-transfer PRIVATE ggml ggml-cpu ggml-base)
+add_test(NAME test-d3d12-weight-transfer COMMAND test-d3d12-weight-transfer)
+set_tests_properties(test-d3d12-weight-transfer PROPERTIES TIMEOUT 30)
 
 # Isolate payload lifetime accounting from the main runner. The CI fixture is a tiny hybrid GGUF.
 add_executable(test-state-restore-memory test_state_restore_memory.cpp)

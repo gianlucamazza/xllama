@@ -83,6 +83,15 @@ ComPtr<ID3D12Resource> create_buffer_props(ID3D12Device* device, UINT64 bytes,
     return res;
 }
 
+D3d12ShaderModelResult query_shader_model(ID3D12Device* device) {
+    return d3d12_query_shader_model([device](unsigned requested, unsigned* highest) {
+        D3D12_FEATURE_DATA_SHADER_MODEL sm = {static_cast<D3D_SHADER_MODEL>(requested)};
+        const HRESULT hr = device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm));
+        *highest = static_cast<unsigned>(sm.HighestShaderModel);
+        return static_cast<std::int32_t>(hr);
+    });
+}
+
 ComPtr<ID3D12Resource> create_buffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heap,
                                      D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,
                                      const char* name, std::string* err) {
