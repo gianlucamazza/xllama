@@ -43,11 +43,18 @@ bool MainPageController::SelectModel(const std::wstring& name) {
     m_modelText.Text(name);
     m_active_model.clear();
     ApplyCatalogueModelKnobs(name);
-    {
+    // Free the model being switched away from, but never wait for hub.mtx on
+    // the UI thread: a LAN request holds it for its whole generation and a
+    // preload for the whole load, so Save in Settings froze the pad UI (and
+    // B with it) for that long. The release runs on its own thread and drops
+    // only a model that is not the one just selected, so it cannot undo the
+    // preload EnsureModelNamedAsync starts below if that wins the lock first.
+    std::thread([selected = ::xllama::wstring_to_utf8(name)]() {
         auto& hub = ::xllama::session_hub();
         std::lock_guard<std::mutex> lock(hub.mtx);
-        hub.reset_locked();
-    }
+        if (hub.session && hub.model != selected)
+            hub.reset_locked();
+    }).detach();
     m_kv_valid = false;
     m_model_ready.store(false);
     m_runButton.IsEnabled(false);
