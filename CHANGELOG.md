@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- The D3D12 selftest captures device capabilities after its numerical cases. The capture creates temporary COMPUTE and COPY queues on the backend's device; on the Series S a failed COPY creation was followed by a removed device, which failed every case of a run. Each queue in the receipt (schema 2) now records the device-removed reason read right after it.
 - **Saves are flushed through the rename, so a power loss cannot undo a completed save.** Chat history, personalized model publication, KV snapshots, model rollback and generated images used to be replaced with a rename whose directory update could still be cached when the save reported success. On Windows the replace is now a write-through `MoveFileExW` that never falls back to copy and delete; on Linux the parent directory is flushed after the rename. A failed flush is reported as a failed save. A model rollback no longer deletes the current file before moving the previous one into place.
 - `bench/configs/settings-modern.json` now holds only the settings it changes: routing Auto and the TAESD decoder. Copying it no longer pins the four sampling values as your own, so each model keeps its catalogue sampling. `xllama-cli --help` prints its defaults from the same constants the engine uses.
 - The console scripts honour `WDP_PORT` for the Device Portal. `scripts/wdp-curl-auth.sh` builds the URL in `wdp_base_url` (default port 11443), and `check-coherence.py` fails when a script writes the port itself.

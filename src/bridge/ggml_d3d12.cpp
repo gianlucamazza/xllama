@@ -524,10 +524,11 @@ std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps) 
         return nlohmann::json{{"created", q.created},
                               {"create_hresult", q.create_hresult},
                               {"timestamp_frequency_hresult", q.timestamp_frequency_hresult},
-                              {"timestamp_frequency_hz", q.timestamp_frequency_hz}};
+                              {"timestamp_frequency_hz", q.timestamp_frequency_hz},
+                              {"device_removed_reason_hresult", q.device_removed_reason_hresult}};
     };
     return nlohmann::json{
-        {"schema_version", 1},
+        {"schema_version", 2},
         {"device_created", caps.device_created},
         {"backend_ready", caps.backend_ready},
         {"adapter_luid", caps.adapter_luid},
@@ -2387,7 +2388,9 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     if (SUCCEEDED(g.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, &opt3, sizeof(opt3))))
         caps.copy_queue_timestamp_queries_supported =
             opt3.CopyQueueTimestampQueriesSupported != FALSE;
-    const auto inspect_queue = [](HRESULT create_hr, ID3D12CommandQueue* q, bool query_frequency) {
+    ID3D12Device* device = g.device.Get();
+    const auto inspect_queue = [device](HRESULT create_hr, ID3D12CommandQueue* q,
+                                        bool query_frequency) {
         D3d12QueueCapabilities report;
         report.create_hresult = static_cast<std::uint32_t>(create_hr);
         report.created = SUCCEEDED(create_hr) && q != nullptr;
@@ -2398,19 +2401,23 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
             if (SUCCEEDED(hr))
                 report.timestamp_frequency_hz = hz;
         }
+        report.device_removed_reason_hresult =
+            static_cast<std::uint32_t>(device->GetDeviceRemovedReason());
         return report;
     };
     if (g.direct_queue_create_hr)
         caps.direct_queue = inspect_queue(*g.direct_queue_create_hr, g.queue.Get(), true);
     if (g.ok)
         caps.backend_timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
-    // These temporary queues receive no commands and are released before the
-    // numerical tests. Only DIRECT is the backend's execution queue.
+    // These temporary queues receive no commands; only DIRECT is the backend's
+    // execution queue. They are created on the backend's own device, so the
+    // selftest captures them after its numerical cases: on the Series S a
+    // failed COPY creation (E_OUTOFMEMORY) was followed by a removed device.
     const auto probe_queue = [&](D3D12_COMMAND_LIST_TYPE type, bool query_frequency) {
         D3D12_COMMAND_QUEUE_DESC desc = {};
         desc.Type = type;
         ComPtr<ID3D12CommandQueue> queue;
-        const HRESULT hr = g.device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue));
+        const HRESULT hr = device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue));
         return inspect_queue(hr, queue.Get(), query_frequency);
     };
     caps.compute_queue = probe_queue(D3D12_COMMAND_LIST_TYPE_COMPUTE, true);
