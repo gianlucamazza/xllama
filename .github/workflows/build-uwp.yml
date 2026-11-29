@@ -57,6 +57,16 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify D3D12 probe timeout and recovery on WARP
+        if: matrix.variant == 'llamacpp'
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_dir=build/warp-probe-ownership
+          cmake -S tests/windows/probe-ownership -B "$build_dir" -A x64
+          cmake --build "$build_dir" --config Release
+          ctest --test-dir "$build_dir" -C Release --verbose --no-tests=error
+
       - uses: ./.github/actions/build-uwp-package
         if: steps.scope.outputs.docs_only != 'true'
         with:
