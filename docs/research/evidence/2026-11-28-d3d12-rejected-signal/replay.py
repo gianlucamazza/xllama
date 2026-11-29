@@ -29,14 +29,21 @@ def function_body(source, signature):
 
 def checked_source(backend):
     # This is also the ordinary CTest input. No Git history is needed.
-    wait = backend[backend.index("std::atomic<bool> unresolved_weight"):
+    wait = backend[backend.index("std::atomic<bool> unresolved_submission"):
                    backend.index("// Record into the shared list")]
     record = backend.index("bool run_now(")
     template = backend.rindex("template <typename F>", 0, record)
     methods = [wait, function_body(backend, backend[template:record] + "bool run_now(")]
     methods += [function_body(backend, signature) for signature in (
         "void* buf_base(", "void buf_free(", "std::size_t tensor_offset(", "void weights_write(",
-        "void weights_set(", "void weights_get(", "void poll_ggml_weight_retirement(")]
+        "void weights_set(", "void weights_get(", "void poll_ggml_submission_retirement(",
+        "D3D12_GPU_VIRTUAL_ADDRESS bind_tensor(", "const ggml_tensor* dispatch_weight(",
+        "bool pending_host_access(", "void host_memset(", "void host_set(", "void host_get(",
+        "bool host_cpy(", "void host_clear(")]
+    op = backend.index("struct Op {")
+    methods.append(backend[op:backend.index("\n};", op) + 3])
+    methods.append(function_body(backend, "void bind_dispatch("))
+    methods.append(function_body(backend[op:], "bool ggml_d3d12_take_stats("))
     return "\n".join(methods)
 
 

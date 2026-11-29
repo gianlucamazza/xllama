@@ -152,7 +152,7 @@ void run_case(bool reject) {
     assert(g.queue_state.executes == 2 && g.queue_state.signals == 2);
 #ifdef XLLAMA_CHECKED_WEIGHTS
     assert(value == 2.0f * (reject ? old_host : expected_input));
-    assert(g.disabled == reject && static_cast<bool>(g.pending_weight) == reject);
+    assert(g.disabled == reject && g.submitted == reject);
     if (reject) {
         // A read into an already initialized caller destination leaves it intact.
         float untouched = old_host;
@@ -185,9 +185,9 @@ void run_case(bool reject) {
     assert(observer.expired() == !reject);
     if (reject) {
         // Try another rejected marker, then accept one behind the same work.
-        assert(poll_weight(g) == WeightCompletion::rejected && !observer.expired());
+        assert(poll_submission(g) == SubmissionCompletion::rejected && !observer.expired());
         g.queue_state.reject = false;
-        assert(poll_weight(g) == WeightCompletion::complete && observer.expired());
+        assert(poll_submission(g) == SubmissionCompletion::complete && observer.expired());
         assert(g.queue_state.outstanding == 0 && g.queue_state.executes == 2 && g.disabled);
     }
     std::cout << "checked-scheduler/" << (reject ? "rejected" : "accepted")
@@ -213,27 +213,50 @@ void recording_and_retirement() {
         g.list.fail_reset = fault == 1;
         g.list.fail_close = fault == 2;
         unsigned recordings = 0;
-        assert(!run_now(g, [&](auto*) { ++recordings; }, nullptr, weight.get()));
+        assert(!run_now(
+            g,
+            [&](auto*) {
+                ++recordings;
+                return true;
+            },
+            nullptr, weight.get()));
         assert(recordings == static_cast<unsigned>(fault == 2));
-        assert(g.disabled && !g.pending_weight && g.queue_state.executes == 0);
+        assert(g.disabled && !g.submitted && g.queue_state.executes == 0);
     }
     std::cout << "checked-recording/allocator_reset,list_reset,close execute=0 retained=0\n";
 
+    for (bool allocation_failed : {false, true}) {
+        Gpu failed;
+        auto resource = std::make_shared<Resource>();
+        const std::weak_ptr<Resource> observer = resource;
+        assert(!run_now(failed, [&](auto*) {
+            retain_resource(failed, resource.get());
+            if (allocation_failed)
+                throw std::bad_alloc();
+            return false; // e.g. missing PSO after an earlier dispatch was recorded
+        }));
+        resource.reset();
+        assert(observer.expired() && !failed.submitted && failed.queue_state.executes == 0);
+    }
+    Gpu exhausted;
+    exhausted.submission_target = UINT64_MAX - 1;
+    assert(!run_now(exhausted, [](auto*) { return true; }));
+    assert(exhausted.disabled && !exhausted.submitted && exhausted.queue_state.executes == 0);
     Gpu g;
     auto weight = std::make_shared<Resource>();
     std::weak_ptr<Resource> observer = weight;
     g.queue_state.reject = false;
     g.queue_state.stall = true;
     const auto begin = std::chrono::steady_clock::now();
-    assert(!run_now(g, [](auto*) {}, nullptr, weight.get()));
-    assert(std::chrono::steady_clock::now() - begin >= kWeightWaitLimit);
+    assert(!run_now(g, [](auto*) { return true; }, nullptr, weight.get()));
+    assert(std::chrono::steady_clock::now() - begin >= kSubmissionWaitLimit);
     weight.reset();
     assert(g.disabled && !observer.expired());
-    assert(poll_weight(g) == WeightCompletion::pending && g.queue_state.signals == 1);
-    g.queue_state.complete(g.weight_fence.Get(), g.weight_target);
-    assert(poll_weight(g) == WeightCompletion::complete && observer.expired());
+    assert(poll_submission(g) == SubmissionCompletion::pending && g.queue_state.signals == 1);
+    g.queue_state.complete(g.submission_fence.Get(), g.submission_target);
+    assert(poll_submission(g) == SubmissionCompletion::complete && observer.expired());
     std::cout << "checked-retirement/accepted_stall timeout_ms="
-              << std::chrono::duration_cast<std::chrono::milliseconds>(kWeightWaitLimit).count()
+              << std::chrono::duration_cast<std::chrono::milliseconds>(kSubmissionWaitLimit).count()
               << " execute=1 signals=1 released_after_original_marker=1\n";
 
     for (bool initially_rejected : {false, true}) {
@@ -241,8 +264,8 @@ void recording_and_retirement() {
         auto next = std::make_shared<Resource>();
         removed.queue_state.removed = true;
         removed.queue_state.reject = initially_rejected;
-        assert(!run_now(removed, [](auto*) {}, nullptr, next.get()));
-        assert(removed.disabled && !removed.pending_weight);
+        assert(!run_now(removed, [](auto*) { return true; }, nullptr, next.get()));
+        assert(removed.disabled && !removed.submitted);
     }
     std::cout << "checked-retirement/device_removed accepted_or_rejected released=1\n";
 }
@@ -290,13 +313,210 @@ void chunk_boundaries() {
             ggml_backend_buffer_free(buffer);
             assert(!observer.expired() && g.queue_state.outstanding == 1);
             // The next model-load poll uses the same queue behind the old list.
-            assert(unresolved_weight);
-            poll_ggml_weight_retirement();
-            assert(!unresolved_weight && observer.expired() && !g.queue_state.outstanding);
+            assert(unresolved_submission);
+            poll_ggml_submission_retirement();
+            assert(!unresolved_submission && observer.expired() && !g.queue_state.outstanding);
             ggml_free(ctx);
         }
     }
     std::cout << "checked-chunks/read,write failed_chunk=1,2 untouched_suffix=1 staging_reuse=0\n";
+}
+
+// The raw GGML graph entry uses the production root-binding and submission code.
+// GPU arithmetic is represented by a queued copy of one bound word. The resource
+// observer lets us destroy every GGML buffer/view before retiring a failed call.
+enum class GraphFault { none, rejected, stalled, removed };
+void graph_recording(GraphFault fault) {
+    Gpu g;
+    current = &g;
+    g.queue_state.reject = fault == GraphFault::rejected;
+    g.queue_state.stall = fault == GraphFault::stalled;
+    g.queue_state.removed = fault == GraphFault::removed;
+
+    ggml_backend_buffer_type type{};
+    type.iface.get_name = [](ggml_backend_buffer_type_t) { return "GraphBuffer"; };
+    type.iface.get_alignment = [](ggml_backend_buffer_type_t) -> size_t { return 4; };
+    auto host_type = type;
+    host_type.iface.is_host = [](ggml_backend_buffer_type_t) { return true; };
+    ggml_backend_buffer_i iface{};
+    iface.get_base = buf_base;
+    iface.free_buffer = buf_free;
+    auto host_iface = iface;
+    host_iface.clear = host_clear;
+    host_iface.memset_tensor = host_memset;
+    host_iface.get_tensor = host_get;
+    host_iface.set_tensor = host_set;
+    host_iface.cpy_tensor = host_cpy;
+    auto* ctx = ggml_init({128 * 1024, nullptr, true});
+    assert(ctx);
+    std::array<ggml_backend_buffer_t, 4> buffers{};
+    std::array<std::weak_ptr<Resource>, 4> observers;
+    std::array<ggml_tensor*, 4> view{};
+    for (size_t i = 0; i < buffers.size(); ++i) {
+        auto* owner = new BufCtx;
+        owner->is_host = i != 0;
+        owner->host = owner->is_host ? owner->owner->bytes.data() : nullptr;
+        observers[i] = owner->owner;
+        buffers[i] =
+            ggml_backend_buffer_init(i ? &host_type : &type, i ? host_iface : iface, owner, 8);
+        auto* base = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 2);
+        assert(ggml_backend_tensor_alloc(buffers[i], base, buf_base(buffers[i])) ==
+               GGML_STATUS_SUCCESS);
+        view[i] = ggml_view_1d(ctx, base, 1, sizeof(float));
+        assert(ggml_backend_view_init(view[i]) == GGML_STATUS_SUCCESS);
+    }
+    auto* node = view[2];
+    node->op = GGML_OP_ADD;
+    node->src[0] = view[1]; // direct, mapped source
+    node->src[1] = view[0]; // DEFAULT-heap bias
+    constexpr float input = 3.0f;
+    std::memcpy(view[1]->data, &input, sizeof(input));
+    auto* graph = ggml_new_graph_custom(ctx, 16, false);
+    ggml_build_forward_expand(graph, node);
+
+    ggml_backend backend{};
+    backend.context = &g;
+    backend.iface.graph_compute = [](ggml_backend_t b, ggml_cgraph* graph) {
+        Gpu& gpu = *static_cast<Gpu*>(b->context);
+        auto* out = ggml_graph_node(graph, ggml_graph_n_nodes(graph) - 1);
+        bool ok = run_now(
+            gpu,
+            [&](auto* list) {
+                // Exercise each production binding layout. Every root address must
+                // include the view offset. CPU-side inputs staged into xq never bind.
+                const auto addr = [](const ggml_tensor* t) {
+                    return reinterpret_cast<std::uintptr_t>(t->data);
+                };
+                constexpr std::uintptr_t scratch = 0x1000;
+                ggml_tensor variant = *out;
+                Op op{&variant, 256, 0, true, 512};
+                for (auto kind : {GGML_OP_MUL_MAT, GGML_OP_GET_ROWS, GGML_OP_ADD, GGML_OP_ROPE}) {
+                    variant.op = kind;
+                    variant.src[0] =
+                        kind == GGML_OP_ADD || kind == GGML_OP_ROPE ? out->src[0] : out->src[1];
+                    list->roots = {};
+                    bind_dispatch(gpu, list, op, scratch);
+                    assert(list->roots[1] == (kind == GGML_OP_ROPE ? 0 : addr(out->src[1])));
+                    assert(list->roots[2] == addr(out) && list->roots[3] == scratch + op.xq_off);
+                    assert(list->roots[4] == (kind == GGML_OP_ROPE ? scratch + op.tab_off : 0));
+                }
+                assert(gpu.bound_resources.size() ==
+                       2); // repeated views pin one owner per allocation
+                for (auto kind : {GGML_OP_ROPE, GGML_OP_ADD}) {
+                    variant.op = kind;
+                    op.staged = false;
+                    bind_dispatch(gpu, list, op, scratch);
+                    assert(list->roots[2] == addr(out) && list->roots[3] == addr(out->src[0]));
+                }
+                assert(gpu.bound_resources.size() == 3);
+                auto* src = static_cast<BufCtx*>(out->src[0]->buffer->context);
+                auto* dst = static_cast<BufCtx*>(out->buffer->context);
+                list->CopyBufferRegion(dst->res.Get(), list->roots[2] - dst->va, src->res.Get(),
+                                       list->roots[3] - src->va, sizeof(float));
+                return true;
+            },
+            &gpu.phase);
+        return ok ? GGML_STATUS_SUCCESS : GGML_STATUS_FAILED;
+    };
+    const auto start = std::chrono::steady_clock::now();
+    const auto raw = ggml_backend_graph_compute(&backend, graph);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    const bool success = fault == GraphFault::none;
+    const bool pending = fault == GraphFault::rejected || fault == GraphFault::stalled;
+    assert(raw == (success ? GGML_STATUS_SUCCESS : GGML_STATUS_FAILED));
+    assert(g.submitted == pending && g.disabled == !success);
+    if (fault == GraphFault::stalled)
+        assert(elapsed >= kSubmissionWaitLimit && elapsed < kSubmissionWaitLimit * 3);
+    if (success) {
+        float value = 0;
+        std::memcpy(&value, node->data, sizeof(value));
+        assert(value == input);
+    } else {
+        assert(ggml_backend_graph_compute(&backend, graph) == GGML_STATUS_FAILED);
+    }
+
+    D3d12PhaseStats phase;
+    assert(ggml_d3d12_take_stats(&phase) == success && phase.submissions == (success ? 1u : 0u));
+    float expected = input;
+    if (pending) {
+        constexpr float other = 55.0f;
+        const auto rejected = [](auto action) {
+            xllama::GgmlTransferCheck check;
+            action();
+            assert(check.failed());
+        };
+        float out = other;
+        rejected([&] { ggml_backend_tensor_get(node, &out, 0, sizeof(out)); });
+        assert(out == other);
+        rejected([&] { ggml_backend_tensor_set(view[1], &other, 0, sizeof(other)); });
+        rejected([&] { ggml_backend_tensor_memset(view[1], 0, 0, sizeof(float)); });
+        rejected([&] { ggml_backend_buffer_clear(buffers[1], 0); });
+        rejected([&] { assert(!ggml_backend_buffer_copy_tensor(view[1], view[3])); });
+        rejected([&] { assert(!ggml_backend_buffer_copy_tensor(view[3], node)); });
+        rejected([&] { ggml_backend_tensor_set(view[3], view[1]->data, 0, sizeof(float)); });
+        rejected([&] { ggml_backend_tensor_get(view[3], view[1]->data, 0, sizeof(float)); });
+        const auto first = reinterpret_cast<std::uintptr_t>(buf_base(buffers[1]));
+        assert(pending_host_access(reinterpret_cast<void*>(first - 2), 3));
+        assert(!pending_host_access(reinterpret_cast<void*>(first - 2), 2));
+        assert(!pending_host_access(view[1]->data, 0));
+        xllama::GgmlTransferCheck unrelated;
+        ggml_backend_tensor_set(view[3], &other, 0, sizeof(other));
+        ggml_backend_tensor_get(view[3], &out, 0, sizeof(out));
+        assert(!unrelated.failed() && out == other);
+        assert(std::memcmp(view[1]->data, &input, sizeof(float)) == 0);
+        // GGML copies a host source directly into a CPU destination. This
+        // bypasses our get_tensor. A previously exposed mapped pointer can
+        // also change a late command's input without calling any backend.
+        auto* cpu_dst = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 1);
+        auto* cpu_buffer = ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), 64);
+        assert(ggml_backend_tensor_alloc(cpu_buffer, cpu_dst,
+                                         ggml_backend_buffer_get_base(cpu_buffer)) ==
+               GGML_STATUS_SUCCESS);
+        ggml_backend_tensor_set(cpu_dst, &other, 0, sizeof(other));
+        ggml_backend_tensor_copy(node, cpu_dst);
+        ggml_backend_tensor_get(cpu_dst, &out, 0, sizeof(out));
+        assert(out == 0 && !unrelated.failed());
+        ggml_backend_buffer_free(cpu_buffer);
+        expected = 9.0f;
+        std::memcpy(view[1]->data, &expected, sizeof(expected)); // stalled mock has not executed
+    }
+    ggml_free(ctx);
+    for (auto buffer : buffers)
+        ggml_backend_buffer_free(buffer);
+    for (size_t i = 0; i < observers.size(); ++i)
+        assert(observers[i].expired() == (!pending || i == 3));
+
+    if (pending) {
+        poll_ggml_submission_retirement();
+        for (size_t i = 0; i < 3; ++i)
+            assert(!observers[i].expired());
+        const auto signals = g.queue_state.signals;
+        if (fault == GraphFault::stalled)
+            g.queue_state.complete(g.submission_fence.Get(), g.submission_target);
+        else
+            g.queue_state.reject = false;
+        // Independent observer verifies the eventual write after GGML teardown.
+        auto observed_output = observers[2].lock();
+        poll_ggml_submission_retirement();
+        float value = 0;
+        std::memcpy(&value, observed_output->bytes.data() + sizeof(float), sizeof(value));
+        assert(value == expected);
+        observed_output.reset();
+        assert(g.queue_state.signals == signals + (fault == GraphFault::rejected ? 1u : 0u));
+        assert(g.disabled && !g.submitted && !unresolved_submission);
+        for (const auto& observer : observers)
+            assert(observer.expired());
+    }
+    assert(g.queue_state.executes == 1 && g.allocator.unsafe_resets == 0);
+    std::cout << "checked-graph/"
+              << (success                         ? "accepted"
+                  : fault == GraphFault::rejected ? "rejected"
+                  : fault == GraphFault::stalled  ? "stalled"
+                                                  : "removed")
+              << " raw_ggml=" << (success ? "success" : "failed")
+              << " retained_owners=" << (pending ? 3 : 0) << " executes=1 unsafe_resets=0"
+              << (pending ? " intercepted_callbacks=8 raw_cpu_copy=0 late_alias_input=9" : "")
+              << '\n';
 }
 
 void independent_cpu_request() {
@@ -325,6 +545,9 @@ int main() {
 #ifdef XLLAMA_CHECKED_WEIGHTS
     recording_and_retirement();
     chunk_boundaries();
+    for (auto fault :
+         {GraphFault::none, GraphFault::rejected, GraphFault::stalled, GraphFault::removed})
+        graph_recording(fault);
     independent_cpu_request();
 #endif
 }
