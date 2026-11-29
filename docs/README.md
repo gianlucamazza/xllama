@@ -18,7 +18,7 @@ Technical notes and design decisions for xllama.
 5. **English only** for docs, code comments, and commit messages (project
    convention).
 
-The active consolidation program is [Engineering excellence execution — 2026-11-07](audit/excellence/execution-2026-11-07.md). Its dated discovery receipt does not replace the owners below. The [November standards review](audit/excellence/standards-2026-11-27/README.md) applies [proposed ADR 0011](adr/0011-standard-first-and-upstream-first.md) to the v1.10 release. The [hardware-aware performance report](research/gpu-acceleration-report.md) links the critical path, measured opportunities, host replay and open device gates in [#694](https://github.com/gianlucamazza/xllama/issues/694).
+The active consolidation program is [Engineering excellence execution — 2026-11-07](audit/excellence/execution-2026-11-07.md). Its dated discovery receipt does not replace the owners below. The [November standards review](audit/excellence/standards-2026-11-27/README.md) applies [proposed ADR 0011](adr/0011-standard-first-and-upstream-first.md) to the v1.10 release. The [28 November architecture review](audit/excellence/architecture-2026-11-28/README.md) records the storage, compute-admission and personalization fixes with their Series S tests. The [hardware-aware performance report](research/gpu-acceleration-report.md) links the critical path, measured opportunities, host replay and open device gates in [#694](https://github.com/gianlucamazza/xllama/issues/694).
 
 ## Documentation ownership
 
@@ -108,6 +108,7 @@ path checklist for discovery — descriptions are not repeated.
 [crossbuild-console.md](./crossbuild-console.md) (Windows host MSVC, or Linux → Xbox via uwp-crossbuild + openappx) ·
 [console-validation-runbook.md](./console-validation-runbook.md) ·
 [release-readiness.md](./release-readiness.md) · [privacy.md](./privacy.md) ·
+[releases/v1.11.1.md](./releases/v1.11.1.md) ·
 [releases/v1.11.0.md](./releases/v1.11.0.md) ·
 [releases/v1.10.0.md](./releases/v1.10.0.md) ·
 [releases/v1.9.0.md](./releases/v1.9.0.md) ·
@@ -174,7 +175,7 @@ Spot-checked against code + evidence:
 | GPU allowlist `-v2` only                            | `dml_text_model_ok`                                       | OK                                                           |
 | NuGet 0.14.1 / 1.24.4 / DML 1.15.4                  | `packages.config`                                         | OK                                                           |
 | Decode table (97.9 / 40.0 / 17.9 / 74.8 / 41.2 / …) | `generate-benchmark-summary.py --check`                   | OK (2026-10-11: five Series S rows remeasured on 1.6.0.1163) |
-| Package identity `GianlucaMazza.xllama` (1.11.0.0)  | `uwp/AppxManifest.xml`; migration in `install-release.md` | OK (in-place from 1.5.x; breaking vs ≤1.4.x)                 |
+| Package identity `GianlucaMazza.xllama` (1.11.1.0)  | `uwp/AppxManifest.xml`; migration in `install-release.md` | OK (in-place from 1.5.x; breaking vs ≤1.4.x)                 |
 | One resident Session (GUI+API)                      | `include/xllama/session_hub.h`                            | OK (PR #161/#164)                                            |
 | H9 6/8 · 7/8 · 4/8 · 5/8                            | `2026-09-30-h9-rescore.jsonl` (#243 scorer)               | OK                                                           |
 | Lane B peak_ws 1195 MiB, wall 446 s                 | `phase10-console-devtrain-result.json`                    | OK                                                           |

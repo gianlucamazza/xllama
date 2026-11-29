@@ -379,14 +379,14 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
     const std::vector<::xllama::ChatTurn> plan_turns = plan.turns;
     const std::string system_prompt = m_system_prompt;
     int plan_n_ctx = plan.n_ctx; // replaced by the loaded session's n_ctx in the worker
-    const int plan_n_predict = m_n_predict;
+    const int reply_setting = m_n_predict;
     // The same layers the LAN API applies (model_sampling.h), resolved here on
     // the UI thread, where the catalogue cache and m_sampling live.
     const ::xllama::ResolvedSampling sampling = ModelSampling(::xllama::utf8_to_wstring(model));
 
     std::thread([self, full_prompt, delta_prompt, do_reuse, kv_reuse, ep_kv_ok, model, fmt,
                  sys_prefix, kv_path, dispatcher, plan_turns, user_text, system_prompt, plan_n_ctx,
-                 plan_n_predict, sampling, compute_permit, prompt_w]() mutable {
+                 reply_setting, sampling, compute_permit, prompt_w]() mutable {
         try {
             if (!compute_permit) {
                 compute_permit = ::xllama::try_acquire_compute_job_while_preloading(
@@ -442,6 +442,7 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
             // at its trained context (#570).
             const int loaded_n_ctx = hub.session ? hub.session->context_length() : 0;
             plan_n_ctx = loaded_n_ctx > 0 ? loaded_n_ctx : hub.params.n_ctx;
+            const int plan_n_predict = ::xllama::gui_max_tokens(reply_setting, plan_n_ctx);
 
             // #170b: this conversation's KV is not resident (switched away and
             // back, or the app was restarted). Restoring the snapshot does not
@@ -487,7 +488,7 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
             auto run_turn = [&](const std::string& p, bool reuse, bool reset) {
                 xllama::GenerateParams gp;
                 gp.prompt = p;
-                gp.n_predict = self->m_n_predict;
+                gp.n_predict = plan_n_predict;
                 ::xllama::apply_resolved_sampling(sampling, gp);
                 gp.abort_flag = &self->m_abort;
                 gp.stop_sequences = fmt.stop_sequences;
@@ -563,7 +564,10 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
             };
 
             xllama::InferenceResult res;
-            if (do_reuse) {
+            // On a sub-catalogue context, KV + delta can leave only one token
+            // for the reply. Fit the whole turn first; llama.cpp can still reuse
+            // its resident prefix when generating from the fitted prompt.
+            if (do_reuse && plan_n_ctx >= ::xllama::kMinSessionNCtx) {
                 res = run_turn(delta_prompt, /*reuse=*/true, /*reset=*/false);
                 // Retry only a refused continuation. A backend error can precede the
                 // first token and must reach the UI even when a fresh prefill could run.
