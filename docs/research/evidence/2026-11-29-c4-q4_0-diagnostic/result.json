@@ -1,0 +1,142 @@
+{
+ "scope": "#778 gate 1: per-dispatch GPU timing of the rebuilt four-column Q4_0 prefill kernel (#779) on the Series S; diagnostic, not a benchmark",
+ "package": {
+  "filename": "xllama_1.11.1.2759_x64.msix",
+  "sha256": "71d911eb6353add1bb644c4a40e95d59787acb7b1f128c04218a47bbf5d0783e",
+  "source": "6c6e48ef (draft #824 integration/v1.12-console: main with the D3D12 PRs, #825 and #779), workflow run 46304021081",
+  "designation": "Game"
+ },
+ "settings": "bench-xbox-ort.sh, long-1k prompt (1000 tokens), ctx 2048, n_predict 128 with ignore-eog, 6 threads, 99 GPU layers, run 1 dropped as warmup; d3d12-dispatch-timing.txt = 1 in both arms; arm A without d3d12-prefill-columns.txt, arm B with 4",
+ "gate": {
+  "rule": "four-column / single-column Q4_0 ms per dispatch <= 0.65 at 64 and 128 threads (#778); >= 1.0 falsifies",
+  "ratios_512_plus": {
+   "64": 0.6178905158927576,
+   "128": 0.5539339285890856
+  },
+  "verdict": "PASS"
+ },
+ "recorded_run": {
+  "prefill_gpu_ms": {
+   "single_column": 3302.16,
+   "four_column": 1984.01,
+   "ratio": 0.6008218862804953
+  },
+  "prefill_wall_ms": {
+   "single_column": 3440.04,
+   "four_column": 2123.469,
+   "ratio": 0.6172803223218335
+  },
+  "kinds": [
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 64,
+    "cols": "512+",
+    "count": 74,
+    "single_column_ms_per": 16.6837,
+    "four_column_ms_per": 10.3087,
+    "ratio": 0.6178905158927576,
+    "single_column_gpu_ms": 1234.593,
+    "four_column_gpu_ms": 762.845
+   },
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 64,
+    "cols": "64-511",
+    "count": 74,
+    "single_column_ms_per": 15.9195,
+    "four_column_ms_per": 9.8257,
+    "ratio": 0.6172115958415779,
+    "single_column_gpu_ms": 1178.043,
+    "four_column_gpu_ms": 727.103
+   },
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 128,
+    "cols": "512+",
+    "count": 15,
+    "single_column_ms_per": 30.3399,
+    "four_column_ms_per": 16.8063,
+    "ratio": 0.5539339285890856,
+    "single_column_gpu_ms": 455.099,
+    "four_column_gpu_ms": 252.095
+   },
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 128,
+    "cols": "64-511",
+    "count": 15,
+    "single_column_ms_per": 28.8523,
+    "four_column_ms_per": 16.0226,
+    "ratio": 0.5553318106355473,
+    "single_column_gpu_ms": 432.784,
+    "four_column_gpu_ms": 240.339
+   }
+  ]
+ },
+ "warmup_run": {
+  "prefill_gpu_ms": {
+   "single_column": 3298.26,
+   "four_column": 1983.379,
+   "ratio": 0.60134101010836
+  },
+  "prefill_wall_ms": {
+   "single_column": 3439.211,
+   "four_column": 2132.209,
+   "ratio": 0.6199703943724302
+  },
+  "kinds": [
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 64,
+    "cols": "512+",
+    "count": 74,
+    "single_column_ms_per": 16.6659,
+    "four_column_ms_per": 10.3063,
+    "ratio": 0.618406446696548,
+    "single_column_gpu_ms": 1233.28,
+    "four_column_gpu_ms": 762.669
+   },
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 64,
+    "cols": "64-511",
+    "count": 74,
+    "single_column_ms_per": 15.8943,
+    "four_column_ms_per": 9.82,
+    "ratio": 0.6178315496750407,
+    "single_column_gpu_ms": 1176.178,
+    "four_column_gpu_ms": 726.684
+   },
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 128,
+    "cols": "512+",
+    "count": 15,
+    "single_column_ms_per": 30.3075,
+    "four_column_ms_per": 16.8155,
+    "ratio": 0.5548296626247629,
+    "single_column_gpu_ms": 454.612,
+    "four_column_gpu_ms": 252.232
+   },
+   {
+    "op": "mul_mat",
+    "type": "q4_0",
+    "threads": 128,
+    "cols": "64-511",
+    "count": 15,
+    "single_column_ms_per": 28.839,
+    "four_column_ms_per": 16.0105,
+    "ratio": 0.5551683484170742,
+    "single_column_gpu_ms": 432.585,
+    "four_column_gpu_ms": 240.158
+   }
+  ]
+ }
+}
