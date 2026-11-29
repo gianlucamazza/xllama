@@ -268,8 +268,8 @@ nothing at this shape. CSV `bench/results/phase15-gpugemv-h63.csv`.
 
 What K3 does **not** say: no tok/s. One GEMV tile is not a decode step
 (attention, norms, RoPE, KV, sampling, per-token dispatch and host↔GPU sync
-are all unmeasured), and the 3801 MB GPU budget ([uwp-constraints.md](uwp-constraints.md)
-§5) bounds which GGUF fits. The next step is a decode **design** doc with its
+are all unmeasured), and the GPU budget ([uwp-constraints.md](uwp-constraints.md)
+§7) bounds which GGUF fits. The next step is a decode **design** doc with its
 own predeclared gate; SessionHub and the CPU default are unchanged.
 
 ## Milestones

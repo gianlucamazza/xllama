@@ -19,7 +19,7 @@
 # dropped or replaced.
 #
 # Usage:
-#   scripts/measure-api-ttfb.py --host <ip> [--port 11434] --model <id>
+#   scripts/measure-api-ttfb.py --host <ip> [--port <API_PORT>] --model <id>
 #       --prompt <text> [--repeats N] [--max-tokens N] [--timeout S]
 #       [--hardware <label>] --json-out <path>
 #
@@ -35,6 +35,10 @@ import socket
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lan_api_defaults  # noqa: E402  (defaults read from include/xllama)
 
 
 STAGES = ("connect_ms", "headers_ms", "first_byte_ms", "first_content_ms", "done_ms")
@@ -228,7 +232,8 @@ def one_attempt(host, port, model, prompt, max_tokens, timeout):
 def main() -> int:
     ap = argparse.ArgumentParser(description="Client-side LAN API stream timing.")
     ap.add_argument("--host", required=True)
-    ap.add_argument("--port", type=int, default=11434)
+    ap.add_argument("--port", type=int, default=None,
+                    help="default: API_PORT, else kDefaultApiPort (include/xllama/api_port.h)")
     ap.add_argument("--model", required=True)
     ap.add_argument("--prompt", required=True)
     ap.add_argument("--repeats", type=int, default=5)
@@ -238,6 +243,11 @@ def main() -> int:
                     help="operator-declared label, e.g. xbox-series-s-declared")
     ap.add_argument("--json-out", required=True)
     args = ap.parse_args()
+    if args.port is None:
+        try:
+            args.port = lan_api_defaults.api_port()
+        except ValueError as exc:
+            ap.error(str(exc))
     if (args.repeats < 1 or args.max_tokens < 1 or not 0 < args.port < 65536
             or not math.isfinite(args.timeout) or args.timeout <= 0 or not args.prompt):
         ap.error("repeats/max-tokens >= 1, port 1..65535, timeout > 0, non-empty prompt")

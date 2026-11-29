@@ -31,9 +31,9 @@ TOLERANCE="${TOLERANCE:-0.01}"
 # path (compiled DML_GRAPH partitions), the suspected #91 trigger.
 OPT_LEVEL="${OPT_LEVEL:-disable}"
 
-BASE_URL="https://${XBOX_IP}:11443"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
