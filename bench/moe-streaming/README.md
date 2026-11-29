@@ -59,12 +59,44 @@ The two [24B console profiles](../../docs/research/evidence/2026-11-16-moe-24b-c
 
 ```bash
 python3 scripts/replay-moe-cache.py docs/research/evidence/2026-11-16-moe-24b-console
-python3 -m unittest tests/test_replay_moe_cache.py
+python3 -m unittest tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py
 ```
 
-The reader supports the contributor's `UA50TRC1` binary format at the project's [archived package source](https://github.com/gianlucamazza/xllama/blob/75fe271ecb695e05288292aa6f2ee056b5beae56/patches/0005-ua50-cache-ab-llama.patch). Use the version-controlled `result.json` as the trusted receipt. Exit 0 requires matching output and trace SHA-256 digests, checkpoint identity, complete frames and identical ordered slice requests and lengths across profiles. The script compares reconstructed requests, hits, evictions and logical Reader bytes with the binary footer and the output counters. Exit 2 rejects incomplete or inconsistent inputs, including the [partial 8B captures](../../docs/research/evidence/2026-11-16-moe-8b-console/README.md).
+The reader supports the contributor's `UA50TRC1` binary format at the project's [archived package source](https://github.com/gianlucamazza/xllama/blob/75fe271ecb695e05288292aa6f2ee056b5beae56/patches/0005-ua50-cache-ab-llama.patch); `scripts/moe_trace.py` holds its layout. Use the version-controlled `result.json` as the trusted receipt. Exit 0 requires matching output and trace SHA-256 digests, checkpoint identity, complete frames and identical ordered slice requests and lengths across profiles. The script compares reconstructed requests, hits, evictions and logical Reader bytes with the binary footer and the output counters, and the cumulative hits and misses with every frame record. Exit 2 rejects incomplete or inconsistent inputs, including the [partial 8B captures](../../docs/research/evidence/2026-11-16-moe-8b-console/README.md). Add `--json` for a machine-readable report.
 
-The replay counts demand requests for each recorded slot capacity. Add `--reader-timing` to attribute the original synchronous Reader measurements to the prompt and the remainder of the same generation. It checks the one-worker CPU mode, bound token IDs, non-overlapping native frames, cumulative Reader/acquire times, footer and common workload. The [archived timing breakdown](../../docs/research/evidence/2026-11-16-moe-24b-console/README.md#where-the-single-cpu-worker-spent-time) uses application clocks. Lease intervals, physical I/O, performance on held-out routes and timings of a new runtime require additional measurement.
+The replay counts demand requests for each recorded slot capacity. Add `--reader-timing` to attribute the original synchronous Reader measurements to the prompt and the remainder of the same generation. It checks the one-worker CPU mode, bound token IDs, non-overlapping native frames, cumulative Reader/acquire times, footer and common workload. The trace keeps cumulative Reader time per frame, not per read, so the only latency it reports is the percentiles of each frame's mean Reader time per miss. The [archived timing breakdown](../../docs/research/evidence/2026-11-16-moe-24b-console/README.md#where-the-single-cpu-worker-spent-time) uses application clocks. Lease intervals, physical I/O, performance on held-out routes and timings of a new runtime require additional measurement.
+
+## Offline replacement policies
+
+After both arms pass, `--slots N`, `--byte-budget BYTES` (both repeatable) or `--sweep` replay the verified route through the policies of `scripts/moe_cache_policies.py`: `lru`, `lfu-decay`, `arc`, `w-tinylfu`, `role-lru` and `belady`. `--policy` restricts the set. Each row reports request and byte hit rates, requested and missed logical bytes per token, evictions, and two bounds. The module docstring defines each policy and its parameters.
+
+```bash
+python3 scripts/replay-moe-cache.py docs/research/evidence/2026-11-16-moe-24b-console --sweep --json
+```
+
+- Every miss is admitted, as the runtime reads every miss into a slot. On slots, `lru` is bit-exact with `include/xllama/moe_expert_cache.h`; the replay's own counter check uses it.
+- `--leases` mirrors pinned slots: a leased key is never a victim, and a budget where every candidate is leased is reported as refused, like the runtime's "all expert slots are leased". The default 0 is the recorded fork provider, which released its single lease before each acquire. `frame` keeps every earlier request of a frame leased, as a native hook holding leases until graph drain would.
+- A byte budget charges each slice its length. The runtime has no such mode: it sizes every slot for the largest slice, and `runtime_fixed_slots_at_budget` gives that slot count.
+- `belady` is the exact optimum only on slots without leases. On bytes it is a furthest-next-use heuristic that other policies can beat. `request_hit_upper_bound` (Belady at the largest slice count the budget can hold, without leases) and `hit_bytes_upper_bound` (compulsory misses only) are true bounds.
+- One archived route is one workload. A2 and B512 share it, so there is no held-out set. Results bound policy headroom on that route; they do not select a runtime policy or predict tokens per second.
+
+## Route trace v2
+
+`xllama-moe-route-trace-v2` is the self-describing JSON form of one complete capture (M3.1). `scripts/moe_trace.py` converts a complete v1 trace (`v1_to_v2`) and validates a document (`v2_frames`); `--write-v2 DIR` writes each verified arm. A native v2 writer belongs to the #480 integration.
+
+| Field                | Meaning                                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `complete` | `xllama-moe-route-trace-v2`; only a complete capture is a v2 document                                                                                 |
+| `source`             | Original format, version, file SHA-256 and that format's route digest                                                                                 |
+| `model.sha256`       | Checkpoint identity                                                                                                                                   |
+| `bounds`             | `max_frames`, `max_requests` the writer allocated; a document may not exceed them                                                                     |
+| `recorded_cache`     | Policy and slot count of the capture, and its recorded counters                                                                                       |
+| `roles[]`            | `role` (0..n-1), `layer`, `tensor`, `slice_bytes`. v1 records only the slice length, so a converted trace has null `layer` and `tensor`               |
+| `frames[]`           | One per fed token: `phase` (`prefill`, `decode` or `unknown` when the prompt length is not supplied) and ordered `requests` as `[role, expert]` pairs |
+| `frames[].recorded`  | Optional frame clocks and per-frame deltas of acquire time, Reader time, hits and misses                                                              |
+| `route_sha256`       | SHA-256 of the compact JSON of `[[slice_bytes...], [requests per frame...]]`                                                                          |
+
+A v2 document carries no prompt text, token IDs or token fingerprints. The prompt length is the only workload detail used, and only to label phases.
 
 ## Prepared numerical campaign
 

@@ -87,6 +87,10 @@ The published `ua50/PROVENANCE.json` explicitly excludes the author's private te
 
 The [review harness and reproduction recipe](../../bench/moe-streaming/README.md), [prepared campaign](../../bench/moe-streaming/parity-preparation.json) and [machine-readable receipt](evidence/2026-11-16-moe-preparation/receipt.json) keep these checks reproducible. This work does not add native provider code to xLlama or alter its shipping build.
 
+## Offline cache-policy replay (2026-11-29)
+
+`scripts/replay-moe-cache.py` first verifies both archived 24B arms with LRU, including every per-frame hit and miss record, and then replays their shared route through LFU/decay, ARC, W-TinyLFU, role-partitioned LRU and Belady on slot and byte budgets. This is an offline bound on one workload. The two arms share one prompt and route, so there is no held-out set, and no runtime policy or speed claim follows. At the recorded 512 slots, LRU hits 35.1 % of requests and the exact oracle 56.9 %. Above that size the leading deployable policy changes with the budget; none leads at every one. Rows, bounds and limits: [policy evidence](evidence/2026-11-29-moe-cache-policies/README.md). The v2 route schema it converts to is in the [review harness](../../bench/moe-streaming/README.md#route-trace-v2). The decision stays with [M3](../superpowers/plans/2026-11-24-moe-engineering-program.md#m3--adaptive-expert-cache-and-io-research-p2).
+
 ## CPU console inputs resolved from source
 
 | Input                | Source-derived value / qualification                                                                                                                                               |
