@@ -381,6 +381,19 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                         co_await file.CopyAsync(folder, file.Name(),
                                                 NameCollisionOption::ReplaceExisting);
                     }
+                    // #729: complete() publishes what was verified. Check the copied
+                    // LocalState files against the catalogue pins (presence, size and
+                    // SHA-256 where pinned) off the UI thread before publishing.
+                    std::wstring unverified;
+                    if (entry) {
+                        co_await resume_background();
+                        unverified =
+                            ModelDownloader::FirstUnverifiedFile(local_model_dir, entry->files);
+                        co_await resume_foreground(dispatcher);
+                    }
+                    if (!unverified.empty())
+                        throw std::runtime_error("USB copy does not match the catalogue: " +
+                                                 wstring_to_utf8(unverified));
                     std::error_code complete_ec;
                     if (!writer.complete(expected_files, complete_ec))
                         throw std::runtime_error("Cannot complete USB model write: " +

@@ -410,3 +410,24 @@ TEST_CASE("download_space_error states both numbers without flattering either") 
     CHECK(download_space_error(c) ==
           "Not enough storage for this model: needs 1 MB, 0 MB available");
 }
+
+TEST_CASE("first_unsatisfied_pin names the copied file that fails its pin (#729)") {
+    const std::string sha(64, 'a');
+    const Pins pins = {make_file_pin(L"genai_config.json", 100, "", ""),
+                       make_file_pin(L"decoder/model.onnx", 4096, sha, "")};
+    CHECK(first_unsatisfied_pin(
+              {{L"genai_config.json", 100, ""}, {L"decoder\\model.onnx", 4096, sha}}, pins)
+              .empty());
+    // Missing, truncated, mismatched hash, and an unreadable pinned hash all refuse.
+    CHECK(first_unsatisfied_pin({{L"genai_config.json", 100, ""}}, pins) == L"decoder/model.onnx");
+    CHECK(
+        first_unsatisfied_pin({{L"genai_config.json", 99, ""}, {L"decoder/model.onnx", 4096, sha}},
+                              pins) == L"genai_config.json");
+    CHECK(first_unsatisfied_pin({{L"genai_config.json", 100, ""},
+                                 {L"decoder/model.onnx", 4096, std::string(64, 'b')}},
+                                pins) == L"decoder/model.onnx");
+    Have unreadable = {{L"genai_config.json", 100, ""}, {L"decoder/model.onnx", 4096, ""}};
+    unreadable[1].hash_unreadable = true;
+    CHECK(first_unsatisfied_pin(unreadable, pins) == L"decoder/model.onnx");
+    CHECK(first_unsatisfied_pin({}, {}).empty());
+}
