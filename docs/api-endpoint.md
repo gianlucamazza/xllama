@@ -626,7 +626,7 @@ paragraph under [Protocol (v1)](#protocol-v1).
 
 Besides `messages`, the token limits and the sampling numbers above, the server
 validates these fields before compute admission, and a bad value is `400`:
-`stream` (a boolean), `response_format` ([Chat response format](#chat-response-format)),
+`stream` (a boolean; `null` is `false`), `response_format` ([Chat response format](#chat-response-format)),
 `stream_options` (only with `stream: true`; `include_usage` a boolean),
 `reasoning_effort` and `chat_template_kwargs`
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)),
