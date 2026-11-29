@@ -71,6 +71,10 @@ The xllama library and CLI build with `-Wall -Wextra`. The `linux-test` preset,
 which required Linux CI uses, also sets `XLLAMA_WARNINGS_AS_ERRORS=ON`.
 Upstream llama.cpp and ggml headers are system includes and do not count.
 
+A new `src/bridge/*.cpp` goes into both `CMakeLists.txt` and
+`uwp/xllama.vcxproj`. The `check-bridge-sources` CTest fails when one misses it;
+Linux-only exclusions are listed in `scripts/check-bridge-sources.py`.
+
 ```bash
 cmake --preset linux-test
 cmake --build build/linux-test -j"$(nproc)"
