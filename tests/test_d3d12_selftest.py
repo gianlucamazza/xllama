@@ -313,6 +313,27 @@ esac
             with self.subTest(args=args, first=rows[0]), self.assertRaises(ValueError):
                 verify(rows, **args)
 
+    def test_prefill_columns_profile(self):
+        # Synthesize the 36 tail rows from a real decode row of each quant.
+        rows = receipt("off")
+        tails = []
+        for quant, n, k, cols in sorted(gate.PREFILL_COLUMNS):
+            row = dict(next(r for r in rows if r["type"] == quant))
+            row.update(n=str(n), k=str(k), ncols=str(cols))
+            tails.append(row)
+        log = gate.PREFILL_COLUMNS_LOG + "\n"
+        self.assertEqual(verify(rows + tails, log=log, prefill_columns=True), len(rows) + 36)
+        for candidate, args in [(rows + tails, {}),                                  # knob on, profile off
+                                (rows, dict(log=log, prefill_columns=True)),          # tails missing
+                                (rows + tails[1:], dict(log=log, prefill_columns=True)),
+                                (rows + tails, dict(prefill_columns=True))]:          # pipelines not proven
+            with self.subTest(n=len(candidate), args=args), self.assertRaises(ValueError):
+                verify(candidate, **args)
+        bad = [dict(r) for r in tails]
+        bad[0]["rel_err"] = "2e-05"
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            verify(rows + bad, log=log, prefill_columns=True)
+
     def test_optional_pipeline_diagnostic(self):
         rows = receipt("off")
         for typ in ("q5_k", "iq4_xs", "iq3_xxs"):
