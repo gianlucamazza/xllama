@@ -235,6 +235,192 @@ def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
         good("uwp-constraints §14d hardware peaks match bench/hardware-peaks.json")
 
 
+CAPABILITY_BEGIN = "<!-- BEGIN CAPABILITY MATRIX -->"
+CAPABILITY_END = "<!-- END CAPABILITY MATRIX -->"
+CAPABILITY_COLUMNS = [
+    "Area",
+    "Capability",
+    "Nominal spec",
+    "Exposed by API",
+    "App / Game",
+    "Measured",
+]
+CAPABILITY_SKUS = ("Xbox Series S", "Xbox Series X")
+# SKUs with no project receipt yet: every cell outside "Nominal spec" must be
+# NOT_MEASURED or NOT_APPLICABLE. External operators' runs are not inputs to the
+# matrix; a project receipt that fills a cell must also remove the SKU from here.
+CAPABILITY_UNMEASURED_SKUS = frozenset({"Xbox Series X"})
+CAPABILITY_AREAS = ("CPU", "GPU", "Memory", "Peaks", "Storage")
+CAPABILITY_PEAKS_ANCHOR = "#14d--hardware-peaks-roofline-denominators"
+# Peak rates live in bench/hardware-peaks.json (§14d); only Storage rows state a rate.
+CAPABILITY_RAW_RATE = re.compile(r"\d\s*(?:GB/s|TFLOPS|TOPS)\b")
+MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def github_heading_slugs(text: str) -> set[str]:
+    """Anchors GitHub generates for the Markdown headings in ``text``."""
+    slugs: set[str] = set()
+    seen: dict[str, int] = defaultdict(int)
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        m = None if in_fence else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not m:
+            continue
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m.group(1))
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        n = seen[slug]
+        seen[slug] += 1
+        slugs.add(slug if n == 0 else f"{slug}-{n}")
+    return slugs
+
+
+def _capability_link_errors(cell: str, doc: Path, root: Path, slug_cache: dict) -> list[str]:
+    problems = []
+    for target in MD_LINK.findall(cell):
+        if "://" in target or target.startswith("mailto:"):
+            problems.append(f"links outside the repo ({target})")
+            continue
+        path_part, _, frag = target.partition("#")
+        dest = (doc.parent / path_part).resolve() if path_part else doc
+        try:
+            dest.relative_to(root.resolve())
+        except ValueError:
+            problems.append(f"links outside the repo ({target})")
+            continue
+        if not dest.exists():
+            problems.append(f"links a missing file ({target})")
+            continue
+        if frag and dest.suffix == ".md":
+            if dest not in slug_cache:
+                slug_cache[dest] = github_heading_slugs(dest.read_text(encoding="utf-8"))
+            if frag not in slug_cache[dest]:
+                problems.append(f"links a missing heading ({target})")
+    return problems
+
+
+def _capability_part_errors(part: str, area: str, sku: str, column: str) -> tuple[str, list[str]]:
+    """Classify one cell (or App/Game half) and return its grammar problems."""
+    problems = []
+    if part.startswith("NOT_APPLICABLE"):
+        kind = "na"
+        rest = part[len("NOT_APPLICABLE") :]
+        if rest and not rest.startswith(" — "):
+            problems.append("NOT_APPLICABLE must stand alone or be followed by ' — reason'")
+    elif part.startswith("NOT_MEASURED"):
+        kind = "nm"
+        rest = part[len("NOT_MEASURED") :]
+        if not rest.startswith(" — ") or ("`" not in rest and not MD_LINK.search(rest)):
+            problems.append(
+                "NOT_MEASURED must be followed by ' — ' and the `command` or link that would fill it"
+            )
+    else:
+        kind = "value"
+        if not MD_LINK.search(part):
+            problems.append("a value must link where the repo establishes it")
+        if area == "Peaks" and CAPABILITY_PEAKS_ANCHOR not in part:
+            problems.append("a Peaks value must link §14d")
+        if sku in CAPABILITY_UNMEASURED_SKUS and column != "Nominal spec":
+            problems.append(
+                f"{sku} has no project receipt; only Nominal spec may hold a value "
+                "(CAPABILITY_UNMEASURED_SKUS)"
+            )
+    return kind, problems
+
+
+def check_capability_matrix(err, good, root: Path = ROOT) -> None:
+    """uwp-constraints §15: every cell is a linked value, NOT_MEASURED with its
+    probe, or NOT_APPLICABLE; peak rates are referenced through §14d only."""
+    doc = root / "docs/uwp-constraints.md"
+    block = bench_roofline.extract_block(
+        doc.read_text(encoding="utf-8"), CAPABILITY_BEGIN, CAPABILITY_END
+    )
+    if block is None:
+        err("uwp-constraints.md §15 has no capability matrix block")
+        return
+    tables: dict[str, list[list[str]]] = {}
+    sku = None
+    for line in block.splitlines():
+        if line.startswith("#"):
+            sku = next((s for s in CAPABILITY_SKUS if s in line), None)
+            if sku is None:
+                err(f"capability matrix heading names no known SKU: {line!r}")
+            elif sku in tables:
+                err(f"capability matrix has two {sku} tables")
+            else:
+                tables[sku] = []
+        elif line.startswith("|") and sku is not None:
+            tables[sku].append([c.strip() for c in line.strip().strip("|").split("|")])
+    missing = [s for s in CAPABILITY_SKUS if s not in tables]
+    if missing:
+        err(f"capability matrix has no table for {', '.join(missing)}")
+        return
+    slug_cache: dict = {}
+    bad = 0
+    counts: dict[str, dict[str, int]] = {}
+    rows_by_sku: dict[str, list[tuple[str, str]]] = {}
+    for sku, rows in tables.items():
+        if len(rows) < 3 or rows[0] != CAPABILITY_COLUMNS:
+            err(f"capability matrix {sku}: header must be {' | '.join(CAPABILITY_COLUMNS)}")
+            bad += 1
+            continue
+        tally = {"value": 0, "nm": 0, "na": 0}
+        keys = []
+        for cells in rows[2:]:
+            if len(cells) != len(CAPABILITY_COLUMNS):
+                err(f"capability matrix {sku}: row has {len(cells)} cells: {cells[:2]}")
+                bad += 1
+                continue
+            area, cap = cells[0], cells[1]
+            keys.append((area, cap))
+            where = f"capability matrix {sku} / {cap}"
+            if area not in CAPABILITY_AREAS:
+                err(f"{where}: area {area!r} is not one of {', '.join(CAPABILITY_AREAS)}")
+                bad += 1
+            for column, cell in zip(CAPABILITY_COLUMNS[2:], cells[2:]):
+                if area != "Storage" and CAPABILITY_RAW_RATE.search(cell):
+                    err(
+                        f"{where} / {column}: states a GB/s, TFLOPS or TOPS figure; "
+                        "peak rates live in bench/hardware-peaks.json (§14d)"
+                    )
+                    bad += 1
+                for problem in _capability_link_errors(cell, doc, root, slug_cache):
+                    err(f"{where} / {column}: {problem}")
+                    bad += 1
+                if column == "App / Game":
+                    halves = cell.split(" · ")
+                    if len(halves) != 2 or not (
+                        halves[0].startswith("App: ") and halves[1].startswith("Game: ")
+                    ):
+                        err(f"{where} / {column}: must read 'App: … · Game: …'")
+                        bad += 1
+                        continue
+                    parts = [halves[0][len("App: ") :], halves[1][len("Game: ") :]]
+                else:
+                    parts = [cell]
+                for part in parts:
+                    kind, problems = _capability_part_errors(part, area, sku, column)
+                    tally[kind] += 1
+                    for problem in problems:
+                        err(f"{where} / {column}: {problem}")
+                        bad += 1
+        counts[sku] = tally
+        rows_by_sku[sku] = keys
+    first, *others = CAPABILITY_SKUS
+    for other in others:
+        if first in rows_by_sku and other in rows_by_sku and rows_by_sku[first] != rows_by_sku[other]:
+            err(f"capability matrix: {other} rows differ from {first} rows")
+            bad += 1
+    if not bad:
+        summary = "; ".join(
+            f"{s} {c['value']} linked values, {c['nm']} NOT_MEASURED, {c['na']} NOT_APPLICABLE"
+            for s, c in counts.items()
+        )
+        good(f"uwp-constraints §15 capability matrix: {summary}")
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -1554,6 +1740,7 @@ def main() -> int:
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
     check_hardware_peaks(err, good)
+    check_capability_matrix(err, good)
 
     # --- report ---
     print("=" * 60)
