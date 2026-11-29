@@ -608,6 +608,93 @@ and API gates below. [Device receipt](https://github.com/weiting-tw/xllama/blob/
    canonical model/hardware status and public wording. Do not pool Series X,
    Series S, Linux or WARP results.
 
+## Capability discovery package
+
+This package fills cells of the hardware capability matrix,
+[uwp-constraints.md §15](uwp-constraints.md#15-hardware-capability-matrix).
+**Hardware validation is open on both SKUs.** No run of this package is
+committed: Series S App, Series S Game, Series X App and Series X Game are all
+`NOT_RUN`. The Series S values already in the matrix come from earlier
+receipts, which it cites one by one.
+
+Run it four times, once per SKU and designation, on one fixed CI MSVC unified
+`xllama-appx` package. Never pool the runs, and never fill a cell from an
+external operator's run.
+
+### Binding for every run
+
+1. Package. Set `XLLAMA_EXPECTED_PFN` to the installed package full name and
+   keep the MSIX SHA-256 and CI run, as in
+   [Independent Series X acceptance](#independent-series-x-acceptance-374).
+2. SKU. Keep the Device Portal platform and OS, without serial or computer
+   name:
+
+   ```bash
+   source ~/.config/xllama/xbox-env
+   source scripts/wdp-curl-auth.sh
+   wdp_setup_curl_auth
+   curl --fail "${CURL_AUTH[@]}" "$(wdp_base_url)/api/os/info" |
+       python3 -c 'import json, sys; d = json.load(sys.stdin); print(json.dumps({k: d[k] for k in ("Platform", "OsVersion")}))' >os-info.json
+   ```
+
+3. Designation. Set App or Game in Dev Home (tile, View details, App type),
+   start the UI process and keep its `[resources]` line. Headless probe
+   processes do not print it; the D3D12 selftest logs its own
+   `app_memory_limit_mb` line.
+
+   ```bash
+   ./scripts/deploy.sh start-app
+   ./scripts/deploy.sh get-log | grep '\[resources\]' | tail -n 1 >resources.txt
+   ```
+
+   `app_memory_limit_mb=1024` is App and `5120` is Game
+   ([uwp-constraints.md §14c](uwp-constraints.md#14c--app-versus-game-designation-gpu-budget-and-available-memory-2026-08-21)).
+   Repeat this step after every probe: an install or upgrade can reset the
+   designation (§5 continued).
+
+### Probes and the cells they fill
+
+Run from the repository root with `xbox-env` sourced. `<run>` is the campaign
+directory for this SKU and designation. Pass `--hardware xbox-series-x` on a
+Series X.
+
+| Probe                                        | Command                                                                                                                                                                                                                                                                     | Output and fields                                                                                                                                                              | Matrix cells                                                                                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[resources]` line                           | Binding step 3                                                                                                                                                                                                                                                              | `exclusive_cpus`, `logical_cpus`, `app_memory_limit_mb`                                                                                                                        | Cores and logical processors; Capacity and process limit (Exposed by API, App / Game)                                                                                 |
+| D3D12 selftest with capability report        | `./scripts/bench-d3d12-selftest.sh --hardware xbox-series-s --capabilities --out <run>/d3d12-selftest.csv`                                                                                                                                                                  | `<run>/d3d12-selftest.capabilities.json`: feature level, shader model, UMA and coherence, wave ops, lane counts, native 16-bit ops, queues, local-segment memory; the CSV rows | Feature level, Shader model, Binding, heap tiers and root signature, Wave ops, Wave lane count, Native 16-bit shader ops, Compute and copy queues, Cache-coherent UMA |
+| Q4_K GEMV density (`gpugemv.flag`)           | `./scripts/bench-gpugemv.sh --out <run>/gpugemv.csv`                                                                                                                                                                                                                        | `kernel`, `packed_gbs`, `checksum_ok`, `d3d12_ran`, `gpu_timestamp`, `host`; the `xllama.log` line `gpugemv: kernel=… WaveOps=… WaveLaneCountMin=… WaveLaneCountMax=…`         | Packed int8 dot product, Shader model (Measured); GPU read                                                                                                            |
+| GPU STREAM (`gpubw.flag`)                    | `./scripts/bench-gpubw.sh --out <run>/gpubw.csv`                                                                                                                                                                                                                            | `read_gbs`, `checksum_ok`, `d3d12_ran`, `host`                                                                                                                                 | GPU read (the STREAM cross-check in the §14d notes)                                                                                                                   |
+| GPU decode step D1 (`gpustep.flag`)          | `./scripts/bench-gpustep.sh --out <run>/gpustep.csv`                                                                                                                                                                                                                        | `kind`, `variant`, `process`, `median`, `uma`, `cc_uma`, `host`                                                                                                                | Cache-coherent UMA                                                                                                                                                    |
+| CPU STREAM (`membw.flag`, no wrapper script) | `: >membw.flag`, then `./scripts/deploy.sh upload-file membw.flag "$(./scripts/deploy.sh pfn)"`, `./scripts/deploy.sh start-app`, and after `membw-result.csv.done` appears, `./scripts/deploy.sh fetch-file "$(./scripts/deploy.sh pfn)" membw-result.csv <run>/membw.csv` | Read, copy and triad GB/s at 1 thread and full width                                                                                                                           | CPU read                                                                                                                                                              |
+| Heap ceiling (`ramceil.flag`)                | `./scripts/bench-ramceil.sh --out <run>/ramceil.csv`                                                                                                                                                                                                                        | `committed_mb`, `working_set_mb`, `avail_phys_mb`, `gpu_budget_mb`, `host`                                                                                                     | Heap ceiling; GPU LOCAL budget; Capacity and process limit (Measured)                                                                                                 |
+| NVMe read (`diskbw.flag`)                    | `./scripts/bench-diskbw.sh --out <run>/diskbw.csv`                                                                                                                                                                                                                          | `pattern`, `threads`, `unbuffered`, `read_gbs_first`, `read_gbs_best`, `host`                                                                                                  | Sequential read, Random 2 MiB read                                                                                                                                    |
+| CPU thread sweep                             | `./scripts/bench-xbox-ort.sh <model-dir-name> --threads N` for each N; an App run instead needs the UI process more than 20 seconds after launch (§5 continued)                                                                                                             | One CSV row per thread count                                                                                                                                                   | Usable worker threads                                                                                                                                                 |
+
+Replay the selftest receipt with
+`python3 scripts/verify-d3d12-selftest.py <run>/d3d12-selftest.csv --hardware xbox-series-s --run-log <run>/d3d12-selftest.log --capabilities <run>/d3d12-selftest.capabilities.json`.
+Under App only its correctness gates apply (`GATE=CORRECTNESS-PASS`).
+
+These cells have no probe in the repo and stay `NOT_MEASURED` after this
+package: DirectStorage, vector ISA and caches (no CPUID or cache-topology
+capture), fp16 and int8 arithmetic throughput, and COMPUTE/COPY engine
+overlap.
+
+### Acceptance
+
+- A cell changes from `NOT_MEASURED` only with a committed receipt under
+  `bench/results/` that binds the package version and SHA-256, the SKU
+  (`os-info.json`) and the designation (`resources.txt`, or the selftest's own
+  `app_memory_limit_mb` line). A receipt missing any of the three leaves the
+  App / Game cell `NOT_MEASURED`; that is why several Series S Game cells are
+  `NOT_MEASURED` although a result exists.
+- A bandwidth or arithmetic result goes into `bench/hardware-peaks.json`
+  (§14d). The matrix names the JSON path and never restates the rate.
+- The first project Series X receipt also removes Series X from
+  `CAPABILITY_UNMEASURED_SKUS` in `scripts/check-coherence.py`, in the same PR.
+- Run `python3 scripts/check-coherence.py` after editing the matrix: it checks
+  every cell's grammar, that links resolve, and that peak rates are referenced
+  through §14d only.
+
 ## Diffusion peak-memory receipt
 
 For new packages exposing `process_peak_ws_mb` in `diffuse-result.csv`, retain
