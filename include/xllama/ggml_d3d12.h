@@ -467,6 +467,10 @@ struct D3d12QueueCapabilities {
     std::optional<bool> created; // false: creation failed; empty: not attempted
     std::optional<std::uint32_t> create_hresult, timestamp_frequency_hresult;
     std::optional<std::uint64_t> timestamp_frequency_hz;
+    // GetDeviceRemovedReason right after this queue was inspected (or its
+    // creation attempted): 0 while the device is intact. Removal is sticky, so
+    // the first non-zero queue names the probe after which the device was lost.
+    std::optional<std::uint32_t> device_removed_reason_hresult;
 };
 
 struct D3d12DeviceCapabilities {
@@ -514,6 +518,13 @@ inline constexpr double kD3d12SelftestRelTol = 1e-5;
 
 const char* d3d12_selftest_csv_header();
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label);
+
+// The first bit difference of a strided F32 view, for a selftest failure note:
+// "i=4 col=0 elem=3 expected=0x00000002 got=0x00000000", or "… pad=…" when the
+// differing float lies outside the view [offset, offset + width) of its column.
+// Empty when the two buffers are bit-identical. No commas (the CSV field).
+std::string d3d12_first_f32_mismatch(const float* actual, const float* expected, std::size_t count,
+                                     std::size_t stride, std::size_t offset, std::size_t width);
 
 // Windows: run every type x shape through the backend and append rows.
 // Non-Windows: one row with d3d12_ran=false.
