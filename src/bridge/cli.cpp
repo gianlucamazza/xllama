@@ -27,6 +27,29 @@ namespace xllama {
 // kDefaultNCtx, the progress knobs in inference_params.h).
 std::string cli_help_text(const char* prog) {
     const InferenceParams d;
+#ifdef XLLAMA_BUILD_PROBES
+    // The probe options exist only when the probes are built (#759).
+    const char* const probe_help =
+        "      --membw          Run the CPU memory-bandwidth micro-bench and\n"
+        "                       exit (no model needed); prints read/copy/triad GB/s\n"
+        "      --diskbw         Run the disk read-bandwidth micro-bench and exit\n"
+        "                       (no model needed); seq+rnd read GB/s, 4 GiB test file\n"
+        "      --gpubw          Phase 15 W3 (#211) GPU STREAM probe (D3D12; host\n"
+        "                       without D3D12 reports unavailable — no fake GB/s)\n"
+        "      --gpugemv        Phase 15 H6.2 (#228) Q4_K GEMV density probe\n"
+        "                       (host: tiny-tile wave32 TDD; Linux reports d3d12\n"
+        "                       unavailable — no fake GB/s. Console A/B is gpugemv.flag)\n"
+        "      --gpustep        GGUF GPU decode probe D1 (docs/gguf-gpu-decode.md):\n"
+        "                       prints the cost-model projection per model; Linux\n"
+        "                       reports d3d12 unavailable. Console run is gpustep.flag\n"
+        "      --gpustep-verdict <csv>\n"
+        "                       Evaluate a gpustep CSV against the D1 gates and print\n"
+        "                       the ladder. Incomplete evidence returns exit status 1.\n"
+        "      --ramceil        Probe how much heap this process can commit and\n"
+        "                       exit (no model needed); prints the CSV rows\n";
+#else
+    const char* const probe_help = "";
+#endif
     const auto render = [&](char* buf, std::size_t len) {
         return std::snprintf(
             buf, len,
@@ -60,25 +83,9 @@ std::string cli_help_text(const char* prog) {
             "      --prompt-lookup  Draft-free n-gram speculative decoding (GGUF;\n"
             "                       Phase 15 W2 #210). Default off; host timings are\n"
             "                       not product claims — console A/B decides ship\n"
-            "      --membw          Run the CPU memory-bandwidth micro-bench and\n"
-            "                       exit (no model needed); prints read/copy/triad GB/s\n"
-            "      --diskbw         Run the disk read-bandwidth micro-bench and exit\n"
-            "                       (no model needed); seq+rnd read GB/s, 4 GiB test file\n"
-            "      --gpubw          Phase 15 W3 (#211) GPU STREAM probe (D3D12; host\n"
-            "                       without D3D12 reports unavailable — no fake GB/s)\n"
-            "      --gpugemv        Phase 15 H6.2 (#228) Q4_K GEMV density probe\n"
-            "                       (host: tiny-tile wave32 TDD; Linux reports d3d12\n"
-            "                       unavailable — no fake GB/s. Console A/B is gpugemv.flag)\n"
             "      --gpu-layers <n> GGUF layers on the d3d12 backend (0 = CPU; Windows\n"
             "                       only — Linux has no D3D12 device and stays on CPU)\n"
-            "      --gpustep        GGUF GPU decode probe D1 (docs/gguf-gpu-decode.md):\n"
-            "                       prints the cost-model projection per model; Linux\n"
-            "                       reports d3d12 unavailable. Console run is gpustep.flag\n"
-            "      --gpustep-verdict <csv>\n"
-            "                       Evaluate a gpustep CSV against the D1 gates and print\n"
-            "                       the ladder (no model needed)\n"
-            "      --ramceil        Probe how much heap this process can commit and\n"
-            "                       exit (no model needed); prints the CSV rows\n"
+            "%s"
             "      --greedy         Deterministic argmax decode (implies logit parity);\n"
             "                       overrides --temp/--seed for reproducible output\n"
             "      --dump-logits <path>\n"
@@ -123,8 +130,8 @@ std::string cli_help_text(const char* prog) {
             "  -h, --help           Show this message\n",
             prog, d.n_predict, d.n_ctx, static_cast<double>(d.temperature),
             static_cast<double>(d.top_p), d.top_k, sampling_defaults::kPenaltyLastN,
-            static_cast<double>(d.repetition_penalty), d.decode_log_every_n, d.decode_log_every_ms,
-            d.stall_timeout_s);
+            static_cast<double>(d.repetition_penalty), probe_help, d.decode_log_every_n,
+            d.decode_log_every_ms, d.stall_timeout_s);
     };
     const int n = render(nullptr, 0);
     if (n <= 0)
@@ -415,20 +422,15 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
         }
     }
 
-    // --membw / --gpubw / --gpugemv / --gpustep / --diskbw / --ramceil / train-job / --embed:
-    // model/prompt not required.
-    if (out.run_membw)
+    if (out.run_membw || out.run_gpubw || out.run_gpugemv || out.run_gpustep ||
+        !out.gpustep_verdict_csv.empty() || out.run_diskbw || out.run_ramceil) {
+#ifdef XLLAMA_BUILD_PROBES
         return true;
-    if (out.run_gpubw)
-        return true;
-    if (out.run_gpugemv)
-        return true;
-    if (out.run_gpustep || !out.gpustep_verdict_csv.empty())
-        return true;
-    if (out.run_diskbw)
-        return true;
-    if (out.run_ramceil)
-        return true;
+#else
+        std::cerr << "benchmark probes are disabled in this build (XLLAMA_BUILD_PROBES=OFF)\n";
+        return false;
+#endif
+    }
     if (out.run_training_capabilities)
         return true;
     if (out.run_validate_train_job || out.run_train_job) {

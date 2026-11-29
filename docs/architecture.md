@@ -721,6 +721,10 @@ A family of micro-bench probes that pin the platform's physical ceilings:
 | **GPU step**      | `gpustep.h`    | GGUF GPU decode D1: round trip, simulated token per model, heap BW                                                    | `gpustep.flag` / `--gpustep` |
 | **d3d12 backend** | `ggml_d3d12.h` | Selftest: MUL_MAT vs CPU q8 vec_dot (rel ≤ 1e-5), GET_ROWS and ADD exact, ROPE NMSE ≤ 1e-7, decode GB/s (median of 5) | `d3d12be.flag`               |
 
+The Linux CLI builds these benchmark commands by default. Configuring with
+`-DXLLAMA_BUILD_PROBES=OFF` omits them from `--help` and reports the disabled
+build option when a probe is requested.
+
 All probes share the same design: pure helpers (pattern fill, checksum, CSV
 serialization) are host-testable on Linux; the D3D12/Windows path returns
 `d3d12_ran=false` on non-Windows. Results are CSV-serialised with self-contained
