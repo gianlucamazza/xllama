@@ -371,8 +371,7 @@ Commit subjects use those conventional prefixes, or `perf`, `bench`, `test` or
 prefix too; `.github/workflows/pr-title.yml` checks it. Keep a PR to one change;
 put unrelated infra in its own PR.
 
-`main` only changes through a squash-merged PR. PRs land through the merge queue (ADR 0002, 2026-11-29 amendment), which re-runs
-the four required checks on each queued group. Ruleset
+`main` only changes through a squash-merged PR. Ruleset
 [ADR 0002](docs/adr/0002-main-branch-governance.md) requires `build (linux)`,
 both `build (…)` UWP variants and `analyze (c-cpp)` green on an up-to-date
 head. Renaming one of those jobs means updating the ruleset in the same PR.
