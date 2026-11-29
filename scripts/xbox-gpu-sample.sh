@@ -79,8 +79,8 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
-BASE_URL="https://${XBOX_IP}:11443"
 
 summary() {
 	[[ -s "$OUT" ]] || return 0

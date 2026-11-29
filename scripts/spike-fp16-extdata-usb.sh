@@ -110,7 +110,7 @@ cat >"${TMPDIR_LOCAL}/settings.json" <<EOF
 EOF
 # Clear the log so the verdict grep only sees this attempt.
 curl "${CURL_AUTH[@]}" -X DELETE \
-	"https://${XBOX_IP}:11443/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState&filename=xllama.log" \
+	"$(wdp_base_url)/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState&filename=xllama.log" \
 	>/dev/null 2>&1 || true
 "${DEPLOY}" upload-file "${TMPDIR_LOCAL}/settings.json" "$PFN" >/dev/null 2>&1 || true
 "${DEPLOY}" start-app "$PFN" >/dev/null || true

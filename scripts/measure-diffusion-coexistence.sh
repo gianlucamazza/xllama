@@ -33,6 +33,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-file-upload.sh"
 
@@ -46,7 +47,6 @@ mkdir -p "$OUT"
 
 wdp_setup_curl_auth
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
-BASE_URL="https://${XBOX_IP}:11443"
 API_URL="http://${XBOX_IP}:11434"
 PROMPT="a red sports car on a mountain road at sunset"
 SAMPLE_S="${XLLAMA_COEXIST_WS_SAMPLE_S:-2}"

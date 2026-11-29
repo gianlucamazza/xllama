@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- The console scripts honour `WDP_PORT` for the Device Portal. `scripts/wdp-curl-auth.sh` builds the URL in `wdp_base_url` (default port 11443), and `check-coherence.py` fails when a script writes the port itself.
 - GGML D3D12 waits for pending writes through overlapping mapped tensors before reusing a quantized activation. The bias selftest checks both projections, the in-place write and a fresh graph after a CPU edit ([#753](https://github.com/gianlucamazza/xllama/issues/753)).
 
 ## [1.11.1]
