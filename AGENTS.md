@@ -362,7 +362,9 @@ boundary (new app, fresh LocalState). `scripts/deploy.sh` keeps
 ## Pull request guidelines
 
 Branch from `main` as `feat/…`, `fix/…`, `docs/…`, `chore/…`, or `ci/…`.
-Commit subjects use those conventional prefixes. Keep a PR to one change;
+Commit subjects use those conventional prefixes, or `perf`, `bench`, `test` or
+`refactor`. The squash commit takes the PR title, so the title needs the
+prefix too; `.github/workflows/pr-title.yml` checks it. Keep a PR to one change;
 put unrelated infra in its own PR.
 
 `main` only changes through a squash-merged PR. Ruleset
