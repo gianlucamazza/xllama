@@ -31,6 +31,60 @@ def mainpage_sources() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in files)
 
 
+WITHDRAWN_REPLAY_MARKER = "withdrawn-model-replay:"
+
+
+def check_withdrawn_ids_not_live(withdrawn: set[str], err, good) -> None:
+    """A withdrawn catalogue id may appear in code only to replay recorded
+    evidence. Such a file carries the withdrawn-model-replay: marker with the
+    receipt it replays; any other script or source naming the id fails.
+    tests/ (which prove the withdrawal), bench/ and docs/ are records."""
+    if not withdrawn:
+        return
+    pattern = re.compile(
+        r"(?<![\w.-])(" + "|".join(re.escape(w) for w in sorted(withdrawn)) + r")(?![\w.])"
+    )
+    owner = ROOT / "include/xllama/withdrawn_models.h"
+    exts = {".sh", ".py", ".cpp", ".h", ".c", ".ps1", ".json", ".xaml"}
+    replay: list[str] = []
+    bad = 0
+    for top in ("scripts", "src", "include", "uwp"):
+        for path in sorted((ROOT / top).rglob("*")):
+            if not path.is_file() or path.suffix not in exts or path == owner:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if not pattern.search(text):
+                continue
+            rel = str(path.relative_to(ROOT))
+            if WITHDRAWN_REPLAY_MARKER in text:
+                replay.append(rel)
+                continue
+            line = text.count("\n", 0, pattern.search(text).start()) + 1
+            err(
+                f"{rel}:{line} names a withdrawn model id; drop it or mark the "
+                f"file '{WITHDRAWN_REPLAY_MARKER} <receipt it replays>'"
+            )
+            bad += 1
+    if not bad:
+        good(f"withdrawn ids only in marked replay files: {', '.join(replay) or 'none'}")
+
+
+def check_manifest_comments_carry_no_figures(cat: dict, err, good) -> None:
+    """Measured figures ship from bench/results through docs/benchmarks.md; a
+    catalogue _comment that copies a tok/s number goes stale silently."""
+    figure = re.compile(
+        r"\d+(?:\.\d+)?\s*(?:tok/s|MB peak)|\d+\.\d+\s*(?:prefill|decode)\b", re.I
+    )
+    stale = [n for n, e in cat.items() if figure.search(e.get("_comment", ""))]
+    if stale:
+        err(
+            "manifest _comment carries a measured figure (link docs/benchmarks.md "
+            "instead): " + ", ".join(sorted(stale))
+        )
+    else:
+        good("manifest _comment fields carry no tok/s or peak figures")
+
+
 def check_wdp_base_url(err, good) -> None:
     """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
     scripts/wdp-curl-auth.sh. A console script that builds the URL itself
@@ -203,6 +257,8 @@ def main() -> int:
         good(
             "catalogue omits withdrawn models: " + ", ".join(sorted(bench_only_models))
         )
+    check_withdrawn_ids_not_live(bench_only_models, err, good)
+    check_manifest_comments_carry_no_figures(cat, err, good)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
