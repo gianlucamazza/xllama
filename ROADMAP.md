@@ -21,15 +21,16 @@ a gamepad UI and an opt-in LAN integration surface. The
    main has the robustness fixes from the 2026-11-28 architecture review
    ([report](docs/audit/excellence/architecture-2026-11-28/README.md)): chat
    saves, personalized publication, LAN slot release, model update space, USB
-   import and PNG output (#726–#731, #762), and the hybrid context-shift
-   rebuild ([#723](https://github.com/gianlucamazza/xllama/issues/723)). They
+   import and PNG output (#726–#731, #762), the hybrid context-shift
+   rebuild ([#723](https://github.com/gianlucamazza/xllama/issues/723)), and
+   OpenAI chat fields that are now refused instead of ignored
+   ([#665](https://github.com/gianlucamazza/xllama/issues/665), open until the
+   package receipt of `scripts/validate-api-response-format.py`). They
    are listed under Unreleased in the [changelog](CHANGELOG.md) and ship as a
    1.11.x patch release after the usual Series S release validation. Keep the
    reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
-   chat fields that are ignored instead of refused
-   ([#665](https://github.com/gianlucamazza/xllama/issues/665)), Gemma 4
-   reasoning split ([#671](https://github.com/gianlucamazza/xllama/issues/671)),
+   Gemma 4 reasoning split ([#671](https://github.com/gianlucamazza/xllama/issues/671)),
    a per-request reasoning token budget
    ([#680](https://github.com/gianlucamazza/xllama/issues/680)), repeated hybrid
    shifts in one conversation
