@@ -67,6 +67,11 @@ void MainPageController::BuildUI() {
     m_statusText.FontSize(18);
     m_statusText.Opacity(0.85);
     m_statusText.Margin(ThicknessHelper::FromLengths(0, 4, 0, 0));
+    // Errors carry the next step ("shorten it, or lower Max new tokens in
+    // Settings", a load failure's reason); on one line they were cut at the
+    // column edge.
+    m_statusText.TextWrapping(TextWrapping::Wrap);
+    m_statusText.MaxLines(3);
     m_statusText.Text(L"Loading model...");
 
     m_loadingBar = ProgressBar();

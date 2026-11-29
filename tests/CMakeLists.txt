@@ -28,6 +28,7 @@ add_executable(xllama-tests
     test_stability_attribution.cpp
     test_routing_policy.cpp
     test_cancel_policy.cpp
+    test_chat_turn_outcome.cpp
     test_sampling.cpp
     test_decode_loop.cpp
     test_inference_progress.cpp
