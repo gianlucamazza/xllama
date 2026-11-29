@@ -11,26 +11,40 @@
 //   register_oga_logging()   — redirects ORT GenAI internal log messages
 //                              (via OgaSetLogCallback) into xllama.log.
 //
-// Both are Windows-only (SEH + ORT). Included only inside #ifdef XLLAMA_USE_ORT.
+// This header is the one include of the ORT GenAI C API for the bridge: on
+// Windows, windows.h must precede ort_genai_c.h in WINAPI_FAMILY_APP builds.
+// Included only inside #ifdef XLLAMA_USE_ORT (UWP, and the Linux CPU build
+// with XLLAMA_ENABLE_ORT).
 
 #pragma once
 
-#include <Windows.h>
+// clang-format off
+#ifdef _WIN32
+    #include <Windows.h>
+    #include <eh.h>
+#endif
+#include "ort_genai_c.h"
+// clang-format on
+
 #include <cstdio>
-#include <eh.h>
 #include <exception>
+#include <stdexcept>
 
 #include "xllama/platform.h" // log_output
 
 namespace xllama {
 
-// Convert SEH (D3D12/DML OOM/AV) → std::runtime_error.
+// Convert SEH (D3D12/DML OOM/AV) → std::runtime_error. Structured exceptions
+// exist only on Windows; elsewhere ORT reports failures as OgaResult errors and
+// a fault stays a signal, so there is nothing to translate.
 inline void install_se_translator() {
+#ifdef _WIN32
     _set_se_translator([](unsigned int code, EXCEPTION_POINTERS*) {
         char b[48];
         std::snprintf(b, sizeof(b), "SEH 0x%08X", code);
         throw std::runtime_error(b);
     });
+#endif
 }
 
 // Redirect ORT GenAI internal log messages into xllama.log.

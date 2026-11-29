@@ -33,12 +33,8 @@
 #ifdef XLLAMA_USE_ORT
 
 // clang-format off
-#include <windows.h>
-#include <eh.h>
-#include "ort_genai_c.h"
-
+#include "ort_common.h" // ORT GenAI C API, after windows.h on Windows
 #include "decode_loop_ort.h"
-#include "ort_common.h"
 #include "ort_sampling.h" // shared ORT search-param builder (#125); needs ort_genai_c.h
 #include "xllama/ort_raii.h"
 // clang-format on

@@ -71,6 +71,15 @@ The xllama library and CLI build with `-Wall -Wextra`. The `linux-test` preset,
 which required Linux CI uses, also sets `XLLAMA_WARNINGS_AS_ERRORS=ON`.
 Upstream llama.cpp and ggml headers are system includes and do not count.
 
+The ORT GenAI backend also builds on Linux (CPU), as the unified package does:
+
+```bash
+python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+cmake --preset linux-ort
+cmake --build build/linux-ort -j"$(nproc)"
+XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" ctest --preset linux-ort
+```
+
 A new `src/bridge/*.cpp` goes into both `CMakeLists.txt` and
 `uwp/xllama.vcxproj`. The `check-bridge-sources` CTest fails when one misses it;
 Linux-only exclusions are listed in `scripts/check-bridge-sources.py`.
@@ -319,6 +328,13 @@ and runs ctest. It always runs in full. For a pull request that changes only
 documentation or recorded evidence (the allow-list in
 `scripts/ci-change-scope.py`), the UWP package build and the CodeQL analysis
 are skipped; pushes to `main` always run them.
+
+The same workflow has a second job, `build (linux-ort)`: the `linux-ort`
+preset with the fetched ORT GenAI SDK, and ctest with `XLLAMA_TEST_ORT_MODEL`
+set. It fails if a `session_ort` case runs without assertions, so the ORT cases
+cannot pass by skipping. It skips documentation-only pull requests (same
+allow-list) and is an additional check, not a required one: see
+[ADR 0002](docs/adr/0002-main-branch-governance.md) for why.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 

@@ -45,13 +45,8 @@ InferenceResult run_inference_llama(const InferenceParams& params);
 #ifdef XLLAMA_USE_ORT
 
 // clang-format off
-    // windows.h must precede ort_genai_c.h in WINAPI_FAMILY_APP builds.
-    #include <windows.h>
-    #include <eh.h>
-    #include "ort_genai_c.h"
-
+#include "ort_common.h" // ORT GenAI C API, after windows.h on Windows
 #include "decode_loop_ort.h"
-#include "ort_common.h"
 #include "ort_sampling.h" // shared ORT search-param builder (#125); needs ort_genai_c.h
     #include "xllama/ort_raii.h"
 // clang-format on
@@ -111,14 +106,11 @@ InferenceResult run_inference_ort(const InferenceParams& params) {
 
         // Log memory state before the large ORT allocation for OOM diagnostics.
         {
-            MEMORYSTATUSEX ms{};
-            ms.dwLength = sizeof(ms);
-            GlobalMemoryStatusEx(&ms);
             char mem_buf[256];
             snprintf(mem_buf, sizeof(mem_buf),
                      "[xllama] pre-OgaCreateModel: avail_phys=%.1f GB current_ws=%zu MB model=%s\n",
-                     static_cast<double>(ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0),
-                     peak_working_set_mb(), model_dir.c_str());
+                     static_cast<double>(avail_phys_mb()) / 1024.0, peak_working_set_mb(),
+                     model_dir.c_str());
             log_output(mem_buf);
             // NB: do NOT query GPU memory here. gpu_mem_info() opens and caches an
             // IDXGIAdapter3 on adapter 0; on the Xbox shared-GPU sandbox that blocks

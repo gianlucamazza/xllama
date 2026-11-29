@@ -333,3 +333,167 @@ jobs:
           name: xllama-cli-linux
           path: build/linux-test/bin/xllama-cli
           retention-days: 14
+
+  # The ORT GenAI backend on the CPU (the unified composition of the UWP
+  # package: llama.cpp plus ONNX Runtime GenAI), with test_session_ort.cpp on
+  # the catalogue's smollm2-360m-cpu-int4. Not a required check yet (ADR 0002):
+  # it runs on every pull request that is not documentation-only and reports
+  # beside the four required checks until it has a track record.
+  build-ort:
+    name: build (linux-ort)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 2
+
+      # Same allow-list as the UWP fast path (scripts/ci-change-scope.py):
+      # a documentation-only pull request skips the build. Pushes to main and
+      # manual runs always build.
+      - name: Classify the change scope
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            python3 scripts/ci-change-scope.py --base HEAD^1 >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v7
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          python-version-file: .python-version
+
+      - name: Install dependencies
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential libcurl4-openssl-dev ccache
+
+      # The SDK follows uwp/packages.config and the pinned hashes in
+      # fetch-ort-genai.py; the model follows its manifest entry. The script
+      # re-verifies what it finds, so a restored cache is only a download saved.
+      - name: Key the ORT GenAI SDK and test model cache
+        id: ortkey
+        if: steps.scope.outputs.docs_only != 'true'
+        run: echo "model=$(python3 scripts/fetch-ort-genai.py --model-entry-sha256)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the ORT GenAI SDK and test model
+        id: ortcache
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            build/ort-genai
+            build/ort-model
+          key: ort-genai-${{ hashFiles('uwp/packages.config', 'scripts/fetch-ort-genai.py') }}-${{ steps.ortkey.outputs.model }}
+
+      - name: Fetch the ORT GenAI SDK and test model
+        if: steps.scope.outputs.docs_only != 'true'
+        run: python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+
+      - name: Save the ORT GenAI SDK and test model
+        if: >-
+          steps.scope.outputs.docs_only != 'true' &&
+          steps.ortcache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            build/ort-genai
+            build/ort-model
+          key: ort-genai-${{ hashFiles('uwp/packages.config', 'scripts/fetch-ort-genai.py') }}-${{ steps.ortkey.outputs.model }}
+
+      - name: Apply llama.cpp patches
+        if: steps.scope.outputs.docs_only != 'true'
+        run: bash scripts/apply-llama-patches.sh
+
+      # As in build (linux). The llama.cpp objects match the linux-test ones,
+      # so a cold linux-ort cache falls back to main's linux-test cache.
+      - name: Configure the compiler cache
+        id: ccache
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          {
+            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_COMPRESS=true"
+            echo "CCACHE_MAXSIZE=500M"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          echo "pin=$(git -C llama.cpp rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the compiler cache
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.ccache
+          key: ccache-linux-ort-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-ort-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-
+            ccache-linux-ort-${{ steps.ccache.outputs.pin }}-
+            ccache-linux-test-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-
+
+      - name: Reset compiler cache statistics
+        if: steps.scope.outputs.docs_only != 'true'
+        run: ccache --zero-stats
+
+      - name: Configure
+        if: steps.scope.outputs.docs_only != 'true'
+        run: cmake --preset linux-ort
+
+      - name: Build
+        if: steps.scope.outputs.docs_only != 'true'
+        run: cmake --build build/linux-ort -j$(nproc)
+
+      - name: Compiler cache statistics
+        if: steps.scope.outputs.docs_only != 'true'
+        run: ccache --show-stats
+
+      - name: Save the compiler cache
+        if: >-
+          steps.scope.outputs.docs_only != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.ccache
+          key: ccache-linux-ort-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
+
+      - name: Run unit tests with the ORT model
+        if: steps.scope.outputs.docs_only != 'true'
+        run: XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" ctest --preset linux-ort --no-tests=error
+
+      # test_session_ort.cpp returns early, with zero assertions, when
+      # XLLAMA_TEST_ORT_MODEL is unset or empty. Fail unless every session_ort
+      # case ran assertions and none failed, so a skipped suite cannot pass.
+      - name: Verify the ORT cases executed
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" \
+            ./build/linux-ort/tests/xllama-tests --test-case='session_ort:*' --reporters=xml \
+            > "$RUNNER_TEMP/session_ort.xml"
+          python3 - "$RUNNER_TEMP/session_ort.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          # The XML reporter lists every case; filtered-out ones carry skipped="true".
+          ran = [
+              (c.get("name"), c.find("OverallResultsAsserts"))
+              for c in ET.parse(sys.argv[1]).getroot().iter("TestCase")
+              if c.get("name", "").startswith("session_ort:") and c.get("skipped") != "true"
+          ]
+          if not ran:
+              sys.exit("no session_ort test case ran")
+          bad = 0
+          for name, res in ran:
+              ok, ko = int(res.get("successes")), int(res.get("failures"))
+              print(f"{name}: {ok} assertions passed, {ko} failed")
+              if ok == 0 or ko:
+                  bad += 1
+          if bad:
+              sys.exit(f"{bad} session_ort case(s) skipped or failed")
+          print(f"session_ort: {len(ran)} cases executed")
+          PY

@@ -51,6 +51,15 @@
         "XLLAMA_BUILD_TESTS": "ON",
         "CMAKE_POLICY_VERSION_MINIMUM": "3.5"
       }
+    },
+    {
+      "name": "linux-ort",
+      "inherits": "linux-test",
+      "displayName": "Linux with tests, llama.cpp and ORT GenAI (CPU)",
+      "cacheVariables": {
+        "XLLAMA_ENABLE_ORT": "ON",
+        "XLLAMA_ORT_GENAI_ROOT": "${sourceDir}/build/ort-genai"
+      }
     }
   ],
   "buildPresets": [
@@ -73,6 +82,11 @@
       "name": "linux-asan",
       "configurePreset": "linux-asan",
       "jobs": 0
+    },
+    {
+      "name": "linux-ort",
+      "configurePreset": "linux-ort",
+      "jobs": 0
     }
   ],
   "testPresets": [
@@ -86,6 +100,13 @@
     {
       "name": "linux-asan",
       "configurePreset": "linux-asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-ort",
+      "configurePreset": "linux-ort",
       "output": {
         "outputOnFailure": true
       }
