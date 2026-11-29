@@ -103,6 +103,18 @@ A discrete adapter fails the custom backend's coherent-UMA gate. Use matched PIX
 queue and CPU timelines where available. Segment placement, cache hit rates and sustained
 model bandwidth require separate measurements.
 
+The [Windows capability reference](../../tests/windows/d3d12-capabilities/) selects WARP
+explicitly and calls the same collector and serializer used for the UWP receipt. Its
+CTest log contains the software adapter's JSON and compares its adapter LUID and DIRECT
+queue clock with independent API reads on that device. Run with the pinned submodule
+initialized in a Windows x64 checkout.
+
+```powershell
+cmake -S tests/windows/d3d12-capabilities -B build/warp-capabilities -A x64
+cmake --build build/warp-capabilities --config Release
+ctest --test-dir build/warp-capabilities -C Release --verbose --no-tests=error
+```
+
 **Runtime capability receipt.** In a unified or llama.cpp UWP package, the
 `d3d12be.flag` and UI `gpu_selftest` paths write `LocalState/d3d12be-capabilities.json`
 from the backend's actual D3D12 device after the numerical cases. The probe creates
