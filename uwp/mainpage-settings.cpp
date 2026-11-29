@@ -280,9 +280,20 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         scope.Names().Append(name);
         return scope;
     }());
-    apiToggle.Toggled([apiPortBox](IInspectable const& sender, RoutedEventArgs const&) {
-        apiPortBox.IsEnabled(sender.as<ToggleSwitch>().IsOn());
-    });
+    // The port's validation line under the box (field_error_line, shared with
+    // the Image seed). Valid means: the API is off, or typed_api_port accepts it.
+    auto apiPortError = field_error_line();
+    auto api_port_ok = [apiToggle](std::string const& text) {
+        return !apiToggle.IsOn() || ::xllama::api::typed_api_port(text).has_value();
+    };
+    revalidate_on_edit(apiPortBox, apiPortError, api_port_ok);
+    apiToggle.Toggled(
+        [apiPortBox, apiPortError](IInspectable const& sender, RoutedEventArgs const&) {
+            const bool on = sender.as<ToggleSwitch>().IsOn();
+            apiPortBox.IsEnabled(on);
+            if (!on) // nothing to bind: the port no longer blocks Save
+                clear_field_error(apiPortError);
+        });
 
     winrt::Windows::UI::Xaml::Controls::TextBlock apiStatus;
     apiStatus.TextWrapping(TextWrapping::Wrap);
@@ -373,6 +384,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(apiToggle);
     panel.Children().Append(apiPortBox);
+    panel.Children().Append(apiPortError);
     panel.Children().Append(apiStatus);
     #endif
 
@@ -403,19 +415,16 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     // Checked after it closed, it used to end Save halfway: the model switch,
     // sampling and toggles above it applied, settings.json not written, and the
     // dialog gone with every edit in it.
-    dlg.PrimaryButtonClick([apiToggle, apiPortBox,
-                            apiStatus](ContentDialog const&,
-                                       ContentDialogButtonClickEventArgs const& args) {
-        if (!apiToggle.IsOn() || ::xllama::api::typed_api_port(::xllama::wstring_to_utf8(
-                                     std::wstring(apiPortBox.Text().c_str()))))
-            return;
-        args.Cancel(true);
-        apiStatus.Opacity(1.0);
-        apiStatus.Foreground(winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 240, 80, 70}));
-        apiStatus.Text(L"The port must be a whole number from 1025 to 49151, except 11443. "
-                       L"Change it or turn the LAN API off, then Save.");
-        apiPortBox.Focus(FocusState::Programmatic);
-    });
+    dlg.PrimaryButtonClick(
+        [apiPortBox, apiPortError, api_port_ok](ContentDialog const&,
+                                                ContentDialogButtonClickEventArgs const& args) {
+            if (api_port_ok(::xllama::wstring_to_utf8(std::wstring(apiPortBox.Text().c_str()))))
+                return;
+            args.Cancel(true);
+            refuse_field(apiPortBox, apiPortError,
+                         L"The port must be a whole number from 1025 to 49151, except 11443. "
+                         L"Change it or turn the LAN API off, then Save.");
+        });
     #endif
 
     auto result = co_await dlg.ShowAsync();

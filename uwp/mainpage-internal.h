@@ -52,6 +52,7 @@
     #include <cstdio>
     #include <ctime>
     #include <filesystem>
+    #include <functional>
     #include <limits>
     #include <mutex>
     #include <optional>
@@ -82,6 +83,52 @@ inline std::wstring local_wpath(const wchar_t* filename_w) {
 // save path; every reader tolerates its absence.
 inline ::xllama::KvStore kv_store() {
     return ::xllama::KvStore{::xllama::wstring_to_utf8(local_wpath(L"kv"))};
+}
+
+// One home for a dialog field's validation message (Settings → LAN API port,
+// Image → Seed): a red line directly under the field, collapsed until a submit
+// is refused. Before this the seed only changed its header text in the normal
+// style, and on the Series S (1.11.1.2785) the owner did not notice anything had
+// happened; the port message stayed up after the value was corrected, until the
+// next Save.
+//
+// Use: put field_error_line() in the panel right after the field, call
+// revalidate_on_edit() once with the same core validator the submit uses, and
+// on a refused submit cancel the dialog close and call refuse_field().
+inline TextBlock field_error_line() {
+    TextBlock line;
+    line.TextWrapping(TextWrapping::Wrap);
+    line.Foreground(winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 240, 80, 70}));
+    line.Margin(ThicknessHelper::FromLengths(0, 4, 0, 0));
+    line.Visibility(Visibility::Collapsed);
+    return line;
+}
+
+inline void clear_field_error(TextBlock const& line) {
+    line.Visibility(Visibility::Collapsed);
+    line.Text(L"");
+}
+
+// Shows the message under the field and keeps the focus on the field.
+inline void refuse_field(TextBox const& box, TextBlock const& line, std::wstring const& message) {
+    line.Text(message);
+    line.Visibility(Visibility::Visible);
+    box.Focus(FocusState::Programmatic);
+}
+
+// On every edit, re-run `valid` on the text; the message goes away as soon as
+// the value is valid and stays while it is not. Nothing is shown while typing
+// before a refused submit. The handler reads the sender, so the box holds no
+// reference to itself.
+inline void revalidate_on_edit(TextBox const& box, TextBlock const& line,
+                               std::function<bool(std::string const&)> valid) {
+    box.TextChanged(
+        [line, valid = std::move(valid)](IInspectable const& sender, TextChangedEventArgs const&) {
+            if (line.Visibility() == Visibility::Collapsed)
+                return;
+            if (valid(::xllama::wstring_to_utf8(std::wstring(sender.as<TextBox>().Text().c_str()))))
+                clear_field_error(line);
+        });
 }
 
 inline std::wstring format_diffuse_stage(const std::string& stage) {

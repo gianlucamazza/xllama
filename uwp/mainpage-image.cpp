@@ -91,6 +91,14 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
         return scope;
     }());
     panel.Children().Append(seedBox);
+    // Same validation line as the Settings port (field_error_line), right under
+    // the box, re-checked on every edit with the core dialog_seed.
+    auto seedError = field_error_line();
+    auto seed_ok = [](std::string const& text) {
+        return ::xllama::diffusion::dialog_seed(text).has_value();
+    };
+    revalidate_on_edit(seedBox, seedError, seed_ok);
+    panel.Children().Append(seedError);
 
     winrt::Windows::UI::Xaml::Controls::ToggleSwitch taesdToggle;
     taesdToggle.Header(winrt::box_value(L"TAESD fast VAE (smaller decoder, ~4.5 s total)"));
@@ -130,18 +138,18 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
     dlg.CloseButtonText(L"Close");
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
-    // A seed outside uint32 keeps the dialog open with the reason in the box's
-    // header. Checked after it closed, it dropped the prompt the user had just
+    // A seed outside uint32 keeps the dialog open with the reason in red under
+    // the box. Checked after it closed, it dropped the prompt the user had just
     // typed on the pad keyboard and generated nothing.
-    dlg.PrimaryButtonClick([seedBox](ContentDialog const&,
-                                     ContentDialogButtonClickEventArgs const& args) {
-        if (::xllama::diffusion::dialog_seed(
-                ::xllama::wstring_to_utf8(std::wstring(seedBox.Text().c_str()))))
-            return;
-        args.Cancel(true);
-        seedBox.Header(winrt::box_value(L"Seed: a whole number from 0 to 4294967295 (0 = random)"));
-        seedBox.Focus(FocusState::Programmatic);
-    });
+    dlg.PrimaryButtonClick(
+        [seedBox, seedError, seed_ok](ContentDialog const&,
+                                      ContentDialogButtonClickEventArgs const& args) {
+            if (seed_ok(::xllama::wstring_to_utf8(std::wstring(seedBox.Text().c_str()))))
+                return;
+            args.Cancel(true);
+            refuse_field(seedBox, seedError,
+                         L"The seed must be a whole number from 0 to 4294967295 (0 = random).");
+        });
 
     auto result = co_await dlg.ShowAsync();
     if (result != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
