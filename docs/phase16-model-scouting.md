@@ -83,8 +83,9 @@ curl -s "https://huggingface.co/api/models/<repo>/tree/main?recursive=1" \
 GGUF load overhead already on record (Coder-3B 1840 → 2116, LFM2-2.6B
 1491 → 1623 — [phase7-hypotheses.md](phase7-hypotheses.md)).
 
-- Gate: **≤ 3584 MiB** (the 3.5 GB product peak gate).
-- The 4864 MB heap ceiling (`bench/results/phase15-ramceil.csv`) is a physics
+- Gate: the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b
+  (written `3584` in the cards below).
+- The heap ceiling ([uwp-constraints.md](uwp-constraints.md) §14a) is a physics
   bound, **not headroom** — cite it, never quote it as budget.
 - ONNX only: merged `model.onnx` < 2 GB ([uwp-constraints.md](uwp-constraints.md)
   §8). This does **not** apply to GGUF (`gemma4-e2b` is 2.45 GB and loads).
@@ -650,7 +651,7 @@ whole budget), **one** session across WS-E/WS-F/WS-G, and it is H16.6a's mic pro
 
 - **Claim (S-gate first, not tok/s):** there is **no VLM incumbent and no image input path**, so the claim is about the surface — an OCR turn on a console with no file picker, no camera and no text input is a product surface reachable without a new backend. Only if H16.7's S-gate PASSes does this candidate claim the newly created OCR axis (1316 MiB resident, **1474 MiB** predicted peak), displacing nothing. **Nothing is downloaded before the S-gate is written and passed.**
 - **Measure:** the S-gate is a written argument — (1) a named **shipping** (non-Developer-Mode) path that puts a document image into `LocalState`; (2) a new-C++-surface ledger; (3) a memory plan under the one-resident-model rule (`session_hub.h`). Only on PASS: `bench-xbox-ort.sh paddleocr-vl16-0.9b --runs 4 --n-predict 96 --out bench/results/phase16-wsg.csv` (3 `run_index`, median + min–max, `peak_ws_mb`) — **text-only**, it proves the projector is resident, it does not measure OCR. Accuracy has **no harness**: `eval-xbox-models.sh` is a text suite (H9 **N/A**) and host smoke cannot load an mmproj (zero `mtmd` hits across `CMakeLists.txt`, `src/`, `uwp/`, `scripts/`), so a 20-page CER harness is counted as cost.
-- **PASS:** S-gate — one named non-Developer-Mode input path **and** a ledger of exactly **1** new C++ surface **and** a memory plan ≤3584 MiB with one resident model. Then T3: `peak_ws_mb` ≤ **1600** (median of 3), decode ≥ **15 tok/s**, CER ≤ **5%** on the 20-page desk set.
+- **PASS:** S-gate — one named non-Developer-Mode input path **and** a ledger of exactly **1** new C++ surface **and** a memory plan within the product peak gate (uwp-constraints §14b) with one resident model. Then T3: `peak_ws_mb` ≤ **1600** (median of 3), decode ≥ **15 tok/s**, CER ≤ **5%** on the 20-page desk set.
 - **FAIL:** S-gate — the only input path is Device Portal / Developer Mode, or the ledger exceeds 1 surface, or the 840.9 MiB BF16 projector plus a resident chat model needs two contexts. T3 — `peak_ws_mb` > 1600, decode < **12 tok/s** (a 1200-token page > 100 s), or CER > **10%**.
 - **Kill:** by **2026-08-17** the S-gate must name one shipping input path and count ≤1 new C++ surface. The honest count today is **5**: mtmd/clip build integration (hand-maintained `ggml-uwp.vcxproj` + `CMakeLists.txt`), a fifth renderer (ERNIE-4.5 `User:`/`Assistant:`, EOG `</s>`, bare system) **plus an image slot `ChatFormat` does not have**, an image input path in `api-server.cpp`/`MainPage`, a two-publisher two-file catalogue entry, and the OCR/CER harness.
 - **Editor:** this kill is **written as already firing**, so treat H16.7a as a **desk close, not an open test** — the deliverable is one decision-log line by 2026-08-17 recording that OCR has a model and no surface, at zero downloads and zero console sessions. Its value is that it retires the VLM question for the campaign and frees the E/F/G allocation before any console time is booked. Reopen only on a _new input path_, not on a better model.
