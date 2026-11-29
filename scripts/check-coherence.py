@@ -655,6 +655,45 @@ def main() -> int:
     if not missing_dirs and not stale_tree_exempt:
         good(f"AGENTS.md maps every tracked top-level directory ({len(top_dirs)})")
 
+    # --- uwp-constraints §14: memory limits equal their raw CSVs ---
+    # Platform limits have one home (uwp-constraints.md); the numbers there must
+    # still be the ones the probes recorded.
+    uc = (ROOT / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    rc_lines = (
+        (ROOT / "bench/results/phase15-ramceil.csv")
+        .read_text(encoding="utf-8")
+        .strip()
+        .splitlines()
+    )
+    rc_head = rc_lines[0].split(",")
+    rc_rows = [dict(zip(rc_head, r.split(","))) for r in rc_lines[1:]]
+    ceil = max(int(r["committed_mb"]) for r in rc_rows)
+    ag_lines = (
+        (ROOT / "bench/results/store-app-vs-game-2026-08-21.csv")
+        .read_text(encoding="utf-8")
+        .strip()
+        .splitlines()
+    )
+    ag_head = ag_lines[0].split(",")
+    ag = {}
+    for r in ag_lines[1:]:
+        c = dict(zip(ag_head, r.split(",")))
+        ag[c["designation"]] = (c["gpu_budget_mb"], c["ramceil_avail_phys_mb"])
+    sec14 = uc[uc.find("### §14c") :]
+    rows14 = {}
+    for line in sec14.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(cells) == 3 and cells[0] in ag:
+            rows14[cells[0]] = tuple(c.removesuffix(" MB") for c in cells[1:])
+    miss14 = [] if f"**{ceil} MB of heap committed" in uc else [f"{ceil} MB heap ceiling"]
+    miss14 += [
+        f"{d} {gpu}/{av} MB" for d, (gpu, av) in ag.items() if rows14.get(d) != (gpu, av)
+    ]
+    for w in miss14:
+        err(f"uwp-constraints §14 does not state {w!r} from its CSV")
+    if not miss14:
+        good("uwp-constraints §14 memory limits match their CSVs")
+
     # --- benchmark summary ---
     r = subprocess.run(
         [

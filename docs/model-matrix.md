@@ -184,16 +184,16 @@ person who wonders.
 | ------------- | -------------- | -------- | ------: | -----------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | LFM2.5-8B-A1B | `lfm25-8b-a1b` | UD-IQ3_S | 3571 MB | **3553 MiB** | **H2 FAIL** (2026-07-30) · 32 experts / 4 active · 14.50 tok/s = the dense 3B at +1437 MiB, and ~4× worse perceived latency · n_ctx 8192: 3647 MB peak (#649) |
 
-Why it is admissible at all: the console heap ceiling was measured at 4864 MB
-committed (`phase15-ramceil`), and that is what decided IQ3_S over Q2 — a Q2 result
+Why it is admissible at all: the console heap ceiling
+([uwp-constraints.md](uwp-constraints.md) §14a) had been measured, and that is what decided IQ3_S over Q2 — a Q2 result
 would have indicted the quantization rather than the architecture. The arch already
 compiles into the UWP static lib via the `src/models/*.cpp` wildcard. Two risks are
-on record before the run: the ~4.0 GB estimate **breaks the 3.5 GB product gate**
+on record before the run: the ~4.0 GB estimate **breaks the product peak gate** (uwp-constraints §14b)
 even though it clears H2's 4 GB one, and the model reasons on every turn without
 saying so in its name, so it is wired as a thinking model.
 
 **Context (2026-11-27, #649).** The entry opens at `n_ctx` 8192. On Series S the peak is 3647 MB
-with a 7809-token prompt (3508 MB at 2048), against the 4864 MB heap ceiling. Only six of the 24
+with a 7809-token prompt (3508 MB at 2048), against the heap ceiling ([uwp-constraints.md](uwp-constraints.md) §14a). Only six of the 24
 layers hold KV, at 12 KiB per token, so the window costs about 140 MB. Prefill runs at about
 60 tokens/s. Decode past 2048 tokens is not measured
 ([`2026-11-27-lfm25-8b-nctx/`](../bench/results/2026-11-27-lfm25-8b-nctx/)).
@@ -320,7 +320,7 @@ models.
 Release CPU smoke on 2026-09-23 used `xllama-cli --embed`, a retrieval-style
 input, and `/proc/<pid>/status` `VmHWM` for peak RSS. All three candidates
 loaded and returned finite, unit-normalized native-width vectors. Only the two
-under the 3584 MiB host gate are catalogued. These host figures are not Series S
+under the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b) are catalogued. These host figures are not Series S
 measurements. Series S protocol and maximum-input memory validation passed on
 2026-09-28; the source/package-bound outcomes live in
 [`2026-09-28-console-api-validation.json`](../bench/results/2026-09-28-console-api-validation.json).
@@ -437,8 +437,8 @@ None of this enters a product tier while the rate is below the dense peer.
 
 **F0 desk, 2026-11-24 — Granite-4.0-H-Tiny (`granitehybrid`), #525.** Official
 GGUF on the current pin (`d812350`, arch in `src/llama-arch.cpp`). Q3_K_S is
-3,062,452,832 bytes (the reopen quant); Q4_K_M is over the 3584 MiB gate as a
-file. Apache 2.0. Chat template is Granite 4.x (`ChatFormatKind::Granite`),
+3,062,452,832 bytes (the reopen quant); Q4_K_M is over the product peak gate
+([uwp-constraints.md](uwp-constraints.md) §14b) as a file. Apache 2.0. Chat template is Granite 4.x (`ChatFormatKind::Granite`),
 shared with #521. Hits against this page: granite-3.1-3b-a800m was rejected
 on the same H2 pass (different checkpoint, 800M-active quality class);
 §F “Granite 3.1 2B / 4.0 micro” is a low-priority defer, not this model;

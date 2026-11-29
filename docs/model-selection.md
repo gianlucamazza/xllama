@@ -102,7 +102,7 @@ sequence above.
 patched ORT DLL (`uwp-constraints.md §8` Fix B) loads external-`.onnx.data` models
 directly, console-validated with a 1.86 GB int4 model. **But this does not make big
 fp16 models viable on the GPU**: a native-DML 1B fp16 (2.49 GB) loads yet OOMs
-inference within the 3801 MB budget (`uwp-constraints.md §7`). Practical takeaway:
+inference within the GPU budget (`uwp-constraints.md §7`). Practical takeaway:
 the >2 GB path is a **CPU/int4** enabler; DML-fp16 stays ≤~360-500 M
 (`smollm2-360m-dml-fp16-v2` — the RMSNorm-decomposed graph that passes the
 parity gate, `#91`/`dml-rmsnorm-fix-runbook.md`). Build DML models
@@ -355,7 +355,7 @@ model-matrix §I3.
 **overturned**. E2B is ~5B raw params (2B effective, MatFormer). Key findings
 (full numbers in [`benchmarks.md`](benchmarks.md)):
 
-- ✅ **The ~2 GB Developer Mode per-file limit does not apply to GGUF** — a >2 GB single
+- ✅ **The Developer Mode per-file limit ([uwp-constraints.md](uwp-constraints.md) §8) does not apply to GGUF** — a >2 GB single
   `.gguf` loads with no OOM under the Game budget.
 - ✅ **Generates coherently** and stops on `<end_of_turn>`.
 - ⚠️ **Load is slow** (a few seconds). ⚠️ The old "load is repack-bound"

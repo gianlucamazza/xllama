@@ -270,7 +270,7 @@ median 79.92 tok/s / 366 MiB).
 table is the 2026-10-11 median 15.30 tok/s / 2741 MiB; the IQ2_M row above is
 the earlier 2-bit build):
 
-- ✅ **The ~2 GB Developer Mode per-file limit does not apply to GGUF** — a >2 GB single
+- ✅ **The Developer Mode per-file limit ([uwp-constraints.md](uwp-constraints.md) §8) does not apply to GGUF** — a >2 GB single
   `.gguf` loads with no OOM under the Game budget. (This was the project's main
   open unknown.)
 - ✅ Generates coherently on-device, faster than the i7-1165G7 host.
@@ -378,7 +378,8 @@ The AppContainer external-data blocker is fixed (patched ORT DLL, `uwp-constrain
 Fix B): a 1.86 GB-extdata **int4/CPU** model loads and runs (6/6 restarts, 0×
 `weakly_canonical`, 0× `errcode 1450`). But the **fp16-at-scale GPU prefill
 crossover has no measurable point on Series S**: a native-DML Llama-3.2-1B fp16
-(2.49 GB, GQA) loads (`gpu-mem 2878/3801 MB`) then OOMs every inference call
+(2.49 GB, GQA) loads (2878 MB of GPU memory in use, against the budget in
+`uwp-constraints.md §7`) then OOMs every inference call
 (`AppendTokenSequences … DmlCommittedResourceAllocator … 8007000E`, even at
 ctx 2048 — `uwp-constraints.md §7`). Weights fit; the ~900 MB headroom is too small
 for the DML inference working set. Any fp16 >2 GB is ≥~1B → same wall. So the

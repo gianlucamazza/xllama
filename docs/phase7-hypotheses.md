@@ -104,7 +104,8 @@ Closed negative: DML int4 decode, 1B fp16 DML inference, llama≫ORT BW, AppCont
 
   **Ceiling measured on console 2026-07-29** (MSIX 1.5.1.762, `ramceil.flag` via
   `scripts/bench-ramceil.sh`, raw `bench/results/phase15-ramceil.csv`):
-  **4864 MB of heap committed, 4893 MiB peak working set**, 38 × 128 MB steps with
+  **4864 MB of heap committed, 4893 MiB peak working set** (the platform
+  limit is kept in [uwp-constraints.md](uwp-constraints.md) §14a), 38 × 128 MB steps with
   every page faulted in. Process overhead held at exactly 29 MB across all 38
   steps, so committed tracks resident 1:1. `avail_phys` fell linearly from
   ~5113 MB to 240 MB — which both confirms the historical 5.0 GB figure and shows
