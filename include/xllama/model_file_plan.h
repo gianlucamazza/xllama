@@ -207,6 +207,20 @@ inline const PresentFile* find_present_file(const std::vector<PresentFile>& pres
     return nullptr;
 }
 
+// First catalogue file whose observation does not classify Ok: missing, wrong
+// size, or a pinned hash that mismatched or could not be read (Unverified).
+// Empty when every pin is satisfied. A copied model (USB import, #729) is
+// published only when this is empty; observations must carry the hash for
+// every pin that has one.
+inline std::wstring first_unsatisfied_pin(const std::vector<PresentFile>& present,
+                                          const std::vector<ManifestFilePin>& expected) {
+    for (const auto& pin : expected) {
+        if (classify_file_pin(find_present_file(present, pin.filename), pin) != PinCheck::Ok)
+            return pin.filename;
+    }
+    return {};
+}
+
 // Filenames to HTTP-fetch, in catalogue order. Refetch only — Unverified is kept.
 inline std::vector<std::wstring> files_needing_fetch(const std::vector<PresentFile>& present,
                                                      const std::vector<ManifestFilePin>& expected) {

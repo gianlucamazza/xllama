@@ -67,7 +67,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `withdrawn_models.h`               | Catalogue ids that must not be downloadable; the manifest loader and `api_pull_model_allowed` drop them                                                                                               |
 | `model_write.h`                    | Shared atomic RAII writer permit; guarded marker publication and stale-base cleanup                                                                                                                   |
 | `model_provision.h`                | `dir_satisfies_expected_files`, `normalize_model_path`                                                                                                                                                |
-| `model_file_plan.h`                | Per-file catalogue pin check; `files[].role`; `weight_pins_verified`; `gpu_tree_ready_for_routing`                                                                                                    |
+| `model_file_plan.h`                | Per-file catalogue pin check; `files[].role`; `weight_pins_verified`; `gpu_tree_ready_for_routing`; `first_unsatisfied_pin` (USB import)                                                              |
 | `moe_expert_cache.h`               | Portable Reader, byte budget, read-only leases. One coordinator thread acquires and releases; workers only read. Storage outlives the cache until the last lease is released.                         |
 | `moe_streaming.h`                  | Optional SSD expert streaming: routed tensor roles per architecture, checkpoint pins admitted only from the bundled catalogue (plan: `docs/superpowers/plans/2026-11-16-moe-streaming-all-models.md`) |
 | `manifest_merge.h`                 | `merge_manifest_entries` (per-entry catalogue override)                                                                                                                                               |
@@ -621,7 +621,11 @@ filename set (via `publish_files`) even when only sidecars were fetched. An
 Unverified pin skips the marker and returns `done(false)`; the next GPU
 ensure retries because the marker is still missing. `EnsureModelNamedAsync`
 and the API do not prune outside that permit. When there is no catalogue
-entry the check falls back to the historical loose behavior. The pure
+entry the check falls back to the historical loose behavior. A USB import
+copies under the same permit and publishes `.complete` only when
+`first_unsatisfied_pin` is empty for the copied LocalState files: present,
+the catalogue size, and the pinned SHA-256 when there is one (Unverified
+refuses too). The pure
 predicates have host doctest coverage (`tests/test_model_provision.cpp`,
 `tests/test_model_file_plan.cpp`).
 
