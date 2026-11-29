@@ -309,7 +309,13 @@ the baseline and the Linux CPU arm supplies the measured reference spread.
 This synthetic software-adapter control provides host evidence. Console
 model qualification still uses its declared Xbox models, prompts and hardware.
 The [2026-11-28 hosted run](research/evidence/2026-11-28-warp-model-logits/README.md)
-failed the frozen KL-ratio bound. All 136 top tokens matched.
+failed the frozen KL-ratio bound. All 136 top tokens matched. The two CPU
+arms were byte-identical, so that bound was zero. The workflow now judges
+the [v3 declaration](../tests/windows/d3d12-model/declaration-v3.json),
+which adds the float32 KL floor of the
+[2026-11-29 amendment](adr/0010-logit-parity-reference-spread.md#amendment-2026-11-29)
+(2⁻⁴³ nats, two ulps below a logit magnitude of 4) for a zero spread. The
+v2 declaration stays unchanged and still reproduces the 2026-11-28 FAIL.
 
 ### D2a result (2026-10-01/02, three console runs)
 

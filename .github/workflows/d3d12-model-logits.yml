@@ -57,7 +57,7 @@ jobs:
           arms=(linux-cpu)
           if [[ "$RUNNER_OS" == Windows ]]; then arms=(windows-cpu windows-warp); fi
           for arm in "${arms[@]}"; do
-            build/model/capture/model-logits build/fixture.gguf tests/windows/d3d12-model/declaration.json \
+            build/model/capture/model-logits build/fixture.gguf tests/windows/d3d12-model/declaration-v3.json \
               "$arm" "build/receipts/$arm"
           done
       - uses: actions/upload-artifact@v7
@@ -81,10 +81,10 @@ jobs:
           pattern: model-*
           path: captures
           merge-multiple: true
-      - run: python tests/windows/d3d12-model/report.py captures tests/windows/d3d12-model/declaration.json
+      - run: python tests/windows/d3d12-model/report.py captures tests/windows/d3d12-model/declaration-v3.json
       - name: Apply the frozen ADR 0010 distribution criterion
         run: |
-          python scripts/control-parity.py distribution --declaration tests/windows/d3d12-model/declaration.json \
+          python scripts/control-parity.py distribution --declaration tests/windows/d3d12-model/declaration-v3.json \
             --cpu-console captures/windows-cpu --cpu-host captures/linux-cpu --gpu captures/windows-warp \
             --json-out captures/verdict.json
       - uses: actions/upload-artifact@v7

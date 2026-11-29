@@ -827,6 +827,12 @@ further modes with declaration schema v2:
   GPU arm's mean KL divergence from the console CPU arm, and its top-token
   agreement, with a host CPU build's, by a bootstrap over prompts.
 
+A schema v3 declaration (ADR 0010 amendment of 2026-11-29) adds
+`distribution.kld_floor`, an absolute KL bound derived from float32
+precision. `distribution` judges against it when the two CPU references agree
+bit for bit (spread 0), and against the declared multiple of the spread
+otherwise. v2 declarations are judged as before.
+
 `kernel` and `spread` remain so the first control's verdict can be reproduced.
 
 `scripts/check-matmul-reference.py <model.gguf> <capture>...` is a diagnostic
