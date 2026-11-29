@@ -1,7 +1,7 @@
 # bench/
 
 Benchmark suite for xllama. Results are stored as CSV files in `results/`.
-Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
+Series S and Series X are supported. The project measures on Series S. Independent testers have published [Series X campaign receipts](../docs/console-validation-runbook.md#independent-series-x-acceptance-374).
 
 ## Probe list
 
@@ -58,7 +58,7 @@ this structural check does not verify provenance or reproduce a measurement.
   - `prompt_tok_s`: tokens/second during prompt processing
   - `decode_tok_s`: tokens/second during generation (excluding prompt)
   - `peak_ws_mb`: peak working set / RSS in MiB
-  - `load_ms`: model load time in milliseconds
+  - `load_ms`: elapsed model-open call in milliseconds. GGUF times `llama_model_load_from_file`; context creation, LoRA attachment, tokenization and prefill follow it. With mmap, later page faults are charged to the phase that touches those pages. GGUF packages built before this change, including the v1.11.0.0 release package 1.11.0.2203 and later `main` CI packages, used `llama_perf_context().t_load_ms`, which extends into the first evaluated batch. Compare those historical load figures only with the same implementation and prompt/batch settings. ORT times model creation separately.
   - `gpu_mem_mb` / `gpu_budget_mb`: per-process GPU memory CurrentUsage/Budget after model load (`QueryVideoMemoryInfo`, LOCAL segment); 0 on CPU-only runs and Linux builds
   - `n_prompt_tok`: prefill token count actually measured. Without it a row cannot be compared with one taken at another prompt length — the reason the pre-2026-07 DirectML rows are not re-readable.
   - ⚠️ **GGUF pre/post-repack boundary (2026-07-25)**: every llama.cpp row written before build 675 predates `GGML_USE_CPU_REPACK` (PR #155 — it was dead code on Series S), so its `prompt_tok_s` is **not comparable** with post-675 rows: the identical model+prompt measures 241.9 pre vs 393.2 post (`phase13-repack-{before,after}.csv`). Decode columns are unaffected.
@@ -173,8 +173,12 @@ as Series X evidence. This change does not establish hardware validation.
 Other XAB workloads are blocked under the Series X profile until their identity
 paths are qualified. The direct KV driver also uses explicit hardware labels,
 but does not implement the text harness's echo validation or manifest contract.
-Existing probes remain outside this identity contract. New labels alone do not
-establish console validation or admit results as Series X evidence.
+The direct D3D12 selftest accepts the same optional hardware declaration and
+checks its echo in every CSV row. Its one-shot `d3d12be.flag` contains the
+declaration. The package consumes it before running the probe. An empty or
+invalid declaration yields `xbox-unknown`. Other probes keep their existing
+identity conventions. The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
+describes the selftest receipt and separate physical SKU evidence.
 
 Direct text-harness callers must now pass the hardware declaration. The
 Series S prompt sweep, speculative-decoding campaign and fp16 external-data
@@ -403,7 +407,29 @@ python3 scripts/paired-bench-summary.py bench/results/<campaign>/<cell> --gates 
 
 The summary gives each gate's median paired ratio (or memory delta) with a
 paired percentile bootstrap 95 % interval and the preregistered margins of
-#313; a gate whose interval crosses its margin is inconclusive.
+#313. A gate whose interval crosses its margin is inconclusive. For a verdict,
+the ledger must identify all 20 complete pairs in alternating order, with
+exactly 20 measured CSV rows per arm, the campaign model, hardware tag and
+fixed run settings. Each ratio requires a positive observation in both arms.
+The peak-memory delta also requires two positive readings because the probe
+returns zero when the operating system cannot read the working set.
+The bias ADD control and ROPE profiles also require positive measured D3D12
+calls, submissions and dispatches for prefill and decode in both arms. A
+fallback with zero GPU work cannot establish submission equivalence or a
+reduction.
+Select the gates for each cell from the
+[frozen manifest](../docs/research/evidence/2026-11-16-c4-performance/manifest.json).
+The CI test replays all six cells against the recorded intervals and verdicts.
+
+```bash
+python3 -m unittest tests.test_paired_bench_summary.PairedSummaryTests.test_published_pairs_reproduce_the_six_frozen_verdicts
+```
+
+Use the separate model, prompt and configuration cells when assessing a change.
+For example, the captured C4 experiment passed all three Coder-3B cells and
+failed all three LFM2.5-1.2B cells. Replaying the CSVs checks the analysis.
+The [campaign report](../docs/research/evidence/2026-11-16-c4-performance/README.md)
+records the original console, package, verification and measurement limits.
 
 A knob that `bench-xbox-ort.sh` owns (`--flash-attn`, `--ubatch`, `--kv-q8`)
 goes to one arm with `--b-arg` (or `--a-arg`), repeated once per word, instead
