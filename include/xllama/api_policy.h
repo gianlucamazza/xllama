@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "xllama/inference_params.h" // kDefaultNPredict
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -193,18 +195,12 @@ inline std::string validate_context_override(double value, int configured) {
     return validate_api_number("options.num_ctx", value, kMinContextOverride, configured, true);
 }
 
-// The reply limit of a request that sets none at a full context. It must equal
-// the GUI's kDefaultNPredict (app_settings.h): gui_max_tokens recognises the
-// untouched GUI setting by that value and hands it to default_max_tokens, so
-// the two surfaces agree on a small context. tests/test_prompt_budget.cpp pins
-// the equality; this header stays free of the settings model.
-inline constexpr int kDefaultMaxTokens = 512;
-
-// The reply limit of a request that sets none: kDefaultMaxTokens, or half the
-// context when a reduced context is 1024 or less, so the reply reserve
-// (prompt_budget.h) still leaves the prompt room.
+// The reply limit of a request that sets none: kDefaultNPredict
+// (inference_params.h, shared with the GUI setting), or half the context when
+// a reduced context is 1024 or less, so the reply reserve (prompt_budget.h)
+// still leaves the prompt room.
 inline int default_max_tokens(int n_ctx) {
-    return n_ctx > 1024 ? kDefaultMaxTokens : std::max(1, n_ctx / 2);
+    return n_ctx > 1024 ? kDefaultNPredict : std::max(1, n_ctx / 2);
 }
 
 } // namespace xllama

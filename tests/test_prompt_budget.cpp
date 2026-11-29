@@ -4,7 +4,6 @@
 #include <doctest/doctest.h>
 
 #include "xllama/api_policy.h"
-#include "xllama/app_settings.h"     // kDefaultNPredict
 #include "xllama/inference_params.h" // kDefaultNCtx
 #include "xllama/prompt_budget.h"
 #include "xllama/routing_policy.h" // kReservedGenerationTokens
@@ -222,10 +221,8 @@ TEST_CASE("prompt-too-long messages: one wording for every surface") {
 
 TEST_CASE("GUI and API reply defaults agree: one value behind gui_max_tokens") {
     // gui_max_tokens treats the untouched GUI setting (kDefaultNPredict) as
-    // "no limit set" and asks default_max_tokens instead. If the two values
-    // drifted, an untouched GUI setting would stop being recognised and a
-    // small context would keep the full GUI reply limit.
-    CHECK(kDefaultMaxTokens == kDefaultNPredict);
+    // "no limit set" and asks default_max_tokens instead; both read the one
+    // constant in inference_params.h.
     for (int n_ctx : {32, 128, 256, 511}) {
         CAPTURE(n_ctx);
         CHECK(gui_max_tokens(kDefaultNPredict, n_ctx) == default_max_tokens(n_ctx));
