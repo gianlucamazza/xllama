@@ -122,12 +122,13 @@ class CapabilityMatrix(unittest.TestCase):
         text = doc().replace("### §15b — Xbox Series X", "### §15b — Other")
         self.assert_fails(text, "names no known SKU")
 
-    def test_github_slugs(self):
-        slugs = COHERENCE.github_heading_slugs(
-            "## 7. GPU Memory Pool — Detail\n## A\n## A\n```\n## Fenced\n```\n"
+    def test_links_resolve_through_the_shared_anchor_helper(self):
+        self.assertIs(COHERENCE.bench_roofline.heading_anchors.__module__, "bench_roofline")
+        self.assertFalse(hasattr(COHERENCE, "github_heading_slugs"))
+        slugs = COHERENCE.bench_roofline.heading_anchors(
+            "## 7. GPU Memory Pool — Detail\n## [A](x.md)\n## A\n```\n## Fenced\n```\n"
         )
         self.assertEqual(slugs, {"7-gpu-memory-pool--detail", "a", "a-1"})
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -58,16 +58,24 @@ def _positive_number(value) -> bool:
 
 
 def heading_anchors(markdown: str) -> set[str]:
-    """GitHub-style heading anchors: lowercase, punctuation dropped, spaces to hyphens."""
+    """GitHub-style heading anchors: lowercase, punctuation dropped, spaces to
+    hyphens; link text kept, fenced code skipped, repeats suffixed -1, -2, ...
+
+    The one heading-slug helper: check-coherence.py resolves matrix links with it.
+    """
     anchors = set()
+    seen: dict[str, int] = {}
     fenced = False
     for line in markdown.splitlines():
         if line.lstrip().startswith("```"):
             fenced = not fenced
         match = None if fenced else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
         if match:
-            text = re.sub(r"[^\w\- ]", "", match.group(1).lower().replace("`", ""))
-            anchors.add(text.replace(" ", "-"))
+            title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", match.group(1))
+            slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+            n = seen.get(slug, 0)
+            seen[slug] = n + 1
+            anchors.add(slug if n == 0 else f"{slug}-{n}")
     return anchors
 
 

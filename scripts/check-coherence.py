@@ -257,26 +257,6 @@ CAPABILITY_RAW_RATE = re.compile(r"\d\s*(?:GB/s|TFLOPS|TOPS)\b")
 MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 
 
-def github_heading_slugs(text: str) -> set[str]:
-    """Anchors GitHub generates for the Markdown headings in ``text``."""
-    slugs: set[str] = set()
-    seen: dict[str, int] = defaultdict(int)
-    in_fence = False
-    for line in text.splitlines():
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        m = None if in_fence else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
-        if not m:
-            continue
-        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m.group(1))
-        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
-        n = seen[slug]
-        seen[slug] += 1
-        slugs.add(slug if n == 0 else f"{slug}-{n}")
-    return slugs
-
-
 def _capability_link_errors(cell: str, doc: Path, root: Path, slug_cache: dict) -> list[str]:
     problems = []
     for target in MD_LINK.findall(cell):
@@ -295,7 +275,7 @@ def _capability_link_errors(cell: str, doc: Path, root: Path, slug_cache: dict) 
             continue
         if frag and dest.suffix == ".md":
             if dest not in slug_cache:
-                slug_cache[dest] = github_heading_slugs(dest.read_text(encoding="utf-8"))
+                slug_cache[dest] = bench_roofline.heading_anchors(dest.read_text(encoding="utf-8"))
             if frag not in slug_cache[dest]:
                 problems.append(f"links a missing heading ({target})")
     return problems
