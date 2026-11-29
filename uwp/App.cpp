@@ -7,6 +7,7 @@
 // pch.h must be first: it includes <unknwn.h> before WinRT headers (COM IUnknown guard).
 #include "pch.h"
 #include "App.h"
+#include "xllama/personalize.h"
 #include "MainPage.h"
 #include "inference-bridge.h"
 #include "xllama/compute_admission.h"
@@ -17,8 +18,11 @@
 #include <roapi.h> // RoInitialize — WinRT MTA (see wWinMain)
 #ifndef XLLAMA_STORE_SKU
 #include "api-server.h"
+#include "xllama/benchmark_identity.h"
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <filesystem>
+#include <fstream>
+#include <functional>
 #include <system_error>
 #endif
 // clang-format on
@@ -295,6 +299,12 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
 
     try {
         if (!m_controller) {
+            const auto root =
+                winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
+            std::string recovery_error;
+            if (!::xllama::recover_personalized_publication(std::filesystem::path(root.c_str()),
+                                                            &recovery_error))
+                ::xllama::log_output("[xllama] personalized model recovery: " + recovery_error);
             log_write("[xllama] building MainPageController\n");
             m_controller = std::make_shared<::xllama::MainPageController>();
             log_write("[xllama] MainPageController built\n");
@@ -457,9 +467,10 @@ static std::wstring flag_path_if_present(const wchar_t* name) {
 struct HeadlessView
     : winrt::implements<HeadlessView, winrt::Windows::ApplicationModel::Core::IFrameworkViewSource,
                         winrt::Windows::ApplicationModel::Core::IFrameworkView> {
-    void (*m_entry)() = nullptr;
+    std::function<void()> m_entry;
     const char* m_label = "headless";
-    explicit HeadlessView(void (*entry)(), const char* label) : m_entry(entry), m_label(label) {}
+    explicit HeadlessView(std::function<void()> entry, const char* label)
+        : m_entry(std::move(entry)), m_label(label) {}
 
     winrt::Windows::ApplicationModel::Core::IFrameworkView CreateView() {
         return *this;
@@ -472,9 +483,7 @@ struct HeadlessView
         auto window = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread();
         window.Activate();
         auto dispatcher = window.Dispatcher();
-        void (*entry)() = m_entry;
-        const char* label = m_label;
-        std::thread([dispatcher, entry, label]() {
+        std::thread([dispatcher, entry = m_entry, label = m_label]() {
             winrt::init_apartment(); // MTA: entry uses ApplicationData (WinRT)
             ::xllama::log_output(std::string("[xllama] headless ") + label + ": starting\n");
             entry();
@@ -509,8 +518,8 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (!diffuse_flag.empty()) {
             _wremove(diffuse_flag.c_str());
             ::xllama::log_output("[xllama] diffuse.flag detected -> headless diffusion mode\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&::xllama::bridge::run_diffuse, "diffuse"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                +[] { (void)::xllama::bridge::run_diffuse(); }, "diffuse"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring bench_flag = flag_path_if_present(L"bench.flag");
@@ -556,11 +565,17 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         std::wstring d3d12be_flag = flag_path_if_present(L"d3d12be.flag");
         if (!d3d12be_flag.empty()) {
-            _wremove(d3d12be_flag.c_str());
+            std::ifstream flag(std::filesystem::path(d3d12be_flag), std::ios::binary);
+            const std::string hardware = ::xllama::read_benchmark_hardware_flag(flag);
+            flag.close();
+            if (_wremove(d3d12be_flag.c_str()) != 0) {
+                ::xllama::log_output("[xllama] d3d12be: could not consume d3d12be.flag\n");
+                return 1;
+            }
             ::xllama::log_output("[xllama] d3d12be.flag detected -> headless d3d12 backend "
                                  "selftest\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&::xllama::bridge::run_d3d12_selftest, "d3d12be"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware] { ::xllama::bridge::run_d3d12_selftest(hardware); }, "d3d12be"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring gpustep_flag = flag_path_if_present(L"gpustep.flag");

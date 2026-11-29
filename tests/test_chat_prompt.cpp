@@ -104,7 +104,7 @@ TEST_CASE("strip_thinking_blocks handles a closer with no opener") {
     CHECK(strip_thinking_blocks("answer</think>trailing").find("</think>") == std::string::npos);
 }
 
-TEST_CASE("apply_stop_sequences: suffix match trims and reports") {
+TEST_CASE("apply_stop_sequences: a match trims and reports") {
     // Ends with the stop -> true, trailing match trimmed.
     std::string a = "Hello there<end_of_turn>";
     CHECK(apply_stop_sequences(a, {"<end_of_turn>"}));
@@ -120,13 +120,33 @@ TEST_CASE("apply_stop_sequences: suffix match trims and reports") {
     CHECK_FALSE(apply_stop_sequences(c, {"<end_of_turn>"}));
     CHECK(c == "still going");
 
-    // The divergence fix: a stop that appears MID-output (not at the end) must
-    // NOT trigger (substring find() would have wrongly truncated here).
+    // A stop inside the last piece ends the reply there; the rest of the piece
+    // is dropped (OpenAI `stop` semantics). Before, only a suffix matched, so
+    // " bl" never stopped a model that emits " blue" as one token.
     std::string d = "a<end_of_turn>b";
-    CHECK_FALSE(apply_stop_sequences(d, {"<end_of_turn>"}));
-    CHECK(d == "a<end_of_turn>b");
+    CHECK(apply_stop_sequences(d, {"<end_of_turn>"}));
+    CHECK(d == "a");
+    std::string word = "red, blue";
+    CHECK(apply_stop_sequences(word, {" bl"}, std::string("red,").size()));
+    CHECK(word == "red,");
 
-    // Empty stop ignored; multiple stops, first suffix match wins.
+    // Only text that ends at or after new_from is searched: a stop wholly in
+    // text an earlier call already checked is not re-reported.
+    std::string old = "x<end_of_turn>y";
+    CHECK_FALSE(apply_stop_sequences(old, {"<end_of_turn>"}, old.size() - 1));
+    CHECK(old == "x<end_of_turn>y");
+    // A stop that straddles new_from (split across pieces) still matches.
+    std::string split = "hi<end_of";
+    split += "_turn>";
+    CHECK(apply_stop_sequences(split, {"<end_of_turn>"}, std::string("hi<end_of").size()));
+    CHECK(split == "hi");
+
+    // The earliest stop wins, whatever the list order.
+    std::string order = "one<B>two<A>";
+    CHECK(apply_stop_sequences(order, {"<A>", "<B>"}));
+    CHECK(order == "one");
+
+    // Empty stop ignored; multiple stops, the one that matches wins.
     std::string e = "done<|im_end|>";
     CHECK(apply_stop_sequences(e, {"", "<end_of_turn>", "<|im_end|>"}));
     CHECK(e == "done");

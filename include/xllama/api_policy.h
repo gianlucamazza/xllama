@@ -3,10 +3,13 @@
 
 #pragma once
 
+#include "xllama/inference_params.h" // kDefaultNPredict
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <variant>
 
 namespace xllama {
 
@@ -32,6 +35,35 @@ inline bool api_response_format_supported(const ApiResponseFormat& f) {
         return true;
     return f.kind == Kind::Object && f.members == 1 && f.type_is_string &&
            f.type == kTextResponseFormat;
+}
+
+// Values of OpenAI generation fields. Absent and JSON null both map to nullptr.
+// Strings, arrays and objects map to monostate so they cannot match a default.
+using ApiGenerationValue = std::variant<std::nullptr_t, bool, double, std::monostate>;
+
+// These proposed aliases have no budget sampler on either shipping backend (#680).
+inline constexpr const char* kReasoningBudgetFields[] = {"reasoning_budget_tokens",
+                                                         "max_reasoning_tokens"};
+
+template <typename Lookup> const char* unsupported_openai_generation_field(Lookup lookup) {
+    static constexpr struct {
+        const char* key;
+        ApiGenerationValue value;
+    } defaults[] = {{"n", 1.0},
+                    {"logprobs", false},
+                    {"top_logprobs", 0.0},
+                    {"presence_penalty", 0.0},
+                    {"frequency_penalty", 0.0}};
+    for (const auto& field : defaults) {
+        const ApiGenerationValue value = lookup(field.key);
+        if (!std::holds_alternative<std::nullptr_t>(value) && value != field.value)
+            return field.key;
+    }
+    for (const char* key : kReasoningBudgetFields) {
+        if (!std::holds_alternative<std::nullptr_t>(lookup(key)))
+            return key;
+    }
+    return nullptr;
 }
 
 // How a chat request names tools. The JSON parser fills this; the classifier
@@ -163,11 +195,12 @@ inline std::string validate_context_override(double value, int configured) {
     return validate_api_number("options.num_ctx", value, kMinContextOverride, configured, true);
 }
 
-// The reply limit of a request that sets none: 512, or half the context when
+// The reply limit of a request that sets none: kDefaultNPredict
+// (inference_params.h, shared with the GUI setting), or half the context when
 // a reduced context is 1024 or less, so the reply reserve (prompt_budget.h)
 // still leaves the prompt room.
 inline int default_max_tokens(int n_ctx) {
-    return n_ctx > 1024 ? 512 : std::max(1, n_ctx / 2);
+    return n_ctx > 1024 ? kDefaultNPredict : std::max(1, n_ctx / 2);
 }
 
 } // namespace xllama

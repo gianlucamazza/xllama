@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include "xllama/api_policy.h"
 #include "xllama/inference_params.h" // kDefaultNCtx
 #include "xllama/prompt_budget.h"
 #include "xllama/routing_policy.h" // kReservedGenerationTokens
@@ -177,6 +178,26 @@ TEST_CASE("budget_fits: 64-bit arithmetic at the boundaries (F01)") {
     CHECK_FALSE(budget_fits(INT_MIN, 0, 2048));
 }
 
+TEST_CASE("trained context admits short chat replies and preserves explicit limits") {
+    const int n_ctx = bound_gguf_n_ctx(kDefaultNCtx, 256);
+    const auto fmt = chat_format_for("smollm2-360m");
+    const auto count = [](const std::string&) { return 29; };
+    CHECK(gui_max_tokens(512, n_ctx) == 128);
+    CHECK(gui_max_tokens(32, n_ctx) == 32);
+    CHECK(gui_max_tokens(227, n_ctx) == 227);
+    CHECK(gui_max_tokens(512, 512) == 512);
+    for (int reply : {gui_max_tokens(512, n_ctx), default_max_tokens(n_ctx),
+                      validate_max_tokens("max_tokens", 32, n_ctx).value}) {
+        CHECK(fit_prompt(fmt, "", {}, "Say hi", n_ctx, reply, count).fits);
+    }
+    CHECK(budget_fits(127, 32, n_ctx));
+    CHECK_FALSE(budget_fits(128, 32, n_ctx));
+    CHECK(prompt_too_long_message("final user message", 128, 32, n_ctx)
+              .find("129 tokens are reserved for generation") != std::string::npos);
+    CHECK_FALSE(fit_prompt(fmt, "", {}, "Say hi", n_ctx, 227, count).fits);
+    CHECK_FALSE(validate_max_tokens("max_tokens", 512, n_ctx).error.empty());
+}
+
 TEST_CASE("fit_prompt: an INT_MAX reply does not fit and does not overflow (F01)") {
     const auto fmt = chat_format_for("lfm25-350m");
     // The audit reproduced signed overflow here under UBSan with a ten-token counter.
@@ -196,4 +217,21 @@ TEST_CASE("prompt-too-long messages: one wording for every surface") {
           "2048");
     CHECK(xllama::context_overflow_message(600, 512) ==
           "prompt too long: 600 tokens exceed n_ctx=512");
+}
+
+TEST_CASE("GUI and API reply defaults agree: one value behind gui_max_tokens") {
+    // gui_max_tokens treats the untouched GUI setting (kDefaultNPredict) as
+    // "no limit set" and asks default_max_tokens instead; both read the one
+    // constant in inference_params.h.
+    for (int n_ctx : {32, 128, 256, 511}) {
+        CAPTURE(n_ctx);
+        CHECK(gui_max_tokens(kDefaultNPredict, n_ctx) == default_max_tokens(n_ctx));
+    }
+    // From the catalogue floor up, the GUI keeps its setting; the API default
+    // is the same value once the context is above 1024.
+    for (int n_ctx : {kMinSessionNCtx, kDefaultNCtx, 8192}) {
+        CAPTURE(n_ctx);
+        CHECK(gui_max_tokens(kDefaultNPredict, n_ctx) == kDefaultNPredict);
+    }
+    CHECK(default_max_tokens(kDefaultNCtx) == kDefaultNPredict);
 }

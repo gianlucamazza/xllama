@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 #include "xllama/personalize.h"
+#include "xllama/atomic_file.h"
 #include "xllama/json_utils.h"
 #include "xllama/training.h"
+#include <nlohmann/json.hpp>
 
 #include <cctype>
 #include <cstdio>
@@ -152,6 +154,175 @@ std::string format_personalize_job_json(const TrainingJob& job) {
     }
     os << "\n}\n";
     return os.str();
+}
+
+bool publish_personalized_manifest(const std::filesystem::path& path, uint64_t model_bytes,
+                                   std::string* err) {
+    using Json = nlohmann::ordered_json;
+    std::error_code ec;
+    Json root = Json::object();
+    if (std::filesystem::exists(path, ec)) {
+        std::ifstream input(path, std::ios::binary);
+        if (!input) {
+            set_err(err, "Could not open the local manifest");
+            return false;
+        }
+        root = Json::parse(input, nullptr, false);
+        if (input.bad() || !root.is_object() || !root.contains("models") ||
+            !root["models"].is_array()) {
+            set_err(err, "Could not read the existing local manifest");
+            return false;
+        }
+    } else if (ec) {
+        set_err(err, "Could not inspect the local manifest: " + ec.message());
+        return false;
+    } else {
+        root["models"] = Json::array();
+    }
+    auto& models = root["models"];
+    auto entry = Json::parse(personalized_manifest_override_json(kPersonalizedModelId,
+                                                                 kPersonalizedDisplay, model_bytes))
+                     .at("models")
+                     .at(0);
+    for (auto it = models.begin(); it != models.end();) {
+        if (it->is_object() && it->contains("name") && it->at("name") == kPersonalizedModelId)
+            it = models.erase(it);
+        else
+            ++it;
+    }
+    models.push_back(std::move(entry));
+    if (!replace_file_bytes(path, root.dump(2))) {
+        set_err(err, "Could not replace the local manifest");
+        return false;
+    }
+    return true;
+}
+
+namespace {
+namespace fs = std::filesystem;
+
+// Every step of a publication is durable before the next one starts
+// (atomic_file.h), so the journal a restart reads is the one on the device.
+void move_durably(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    if (!durable_rename(from, to, ec))
+        throw std::runtime_error("Could not move " + from.filename().string() + " to " +
+                                 to.filename().string() + ": " + ec.message());
+}
+
+void copy_durably(const fs::path& from, const fs::path& to) {
+    fs::copy_file(from, to);
+    std::error_code ec;
+    if (!sync_file(to, ec))
+        throw std::runtime_error("Could not flush " + to.filename().string() + ": " + ec.message());
+}
+
+void remove_durably(const fs::path& path) {
+    std::error_code ec;
+    if (!remove_file_durable(path, ec))
+        throw std::runtime_error("Could not remove " + path.filename().string() + ": " +
+                                 ec.message());
+}
+
+// Move the journal out of the recovery path before deleting any of its contents.
+// A restart then sees either a complete rollback journal or a committed generation.
+void finish_publication(const fs::path& dir) {
+    const auto done = dir / ".publish-done";
+    move_durably(dir / ".publish-pending", done);
+    std::error_code ignored;
+    fs::remove_all(done, ignored);
+}
+
+void restore_publication_file(const fs::path& journal, const char* name, const fs::path& target) {
+    const auto backup = journal / name;
+    if (fs::exists(backup))
+        move_durably(backup, target);
+    else if (fs::exists(journal / (std::string(name) + ".absent")))
+        remove_durably(target);
+    // An existing target with neither record was never moved, or already restored.
+}
+
+void prepare_backup(const fs::path& stage, const char* name, const fs::path& target, bool copy) {
+    if (!fs::exists(target)) {
+        if (!replace_file_bytes(stage / (std::string(name) + ".absent"), ""))
+            throw std::runtime_error("Could not record prior publication state");
+    } else if (!fs::is_regular_file(target)) {
+        throw std::runtime_error("Unexpected directory in model publication");
+    } else if (copy) {
+        copy_durably(target, stage / name);
+    }
+}
+} // namespace
+
+bool recover_personalized_publication(const fs::path& local, std::string* err) {
+    const auto dir = local / "models" / kPersonalizedModelId;
+    const auto pending = dir / ".publish-pending";
+    try {
+        // These two directories contain no rollback state needed by the live generation.
+        fs::remove_all(dir / ".publish-stage");
+        fs::remove_all(dir / ".publish-done");
+        if (!fs::exists(pending))
+            return true;
+        restore_publication_file(pending, "old-model", dir / "model.gguf");
+        restore_publication_file(pending, "old-manifest", local / "manifest.json");
+        restore_publication_file(pending, "old-marker", dir / ".complete");
+        finish_publication(dir);
+        return true;
+    } catch (const std::exception& e) {
+        set_err(err, e.what());
+        return false;
+    }
+}
+
+bool publish_personalized_model(const fs::path& local, const fs::path& merged, std::string* err) {
+    const auto dir = local / "models" / kPersonalizedModelId;
+    const auto stage = dir / ".publish-stage";
+    const auto pending = dir / ".publish-pending";
+    const auto model = dir / "model.gguf";
+    const auto manifest = local / "manifest.json";
+    const auto marker = dir / ".complete";
+    if (!recover_personalized_publication(local, err))
+        return false;
+    try {
+        fs::create_directories(stage);
+        prepare_backup(stage, "old-model", model, false);
+        prepare_backup(stage, "old-marker", marker, true);
+        prepare_backup(stage, "old-manifest", manifest, true);
+        if (fs::exists(stage / "old-manifest"))
+            copy_durably(stage / "old-manifest", stage / "new-manifest");
+        const auto size = fs::file_size(merged);
+        if (size == 0)
+            throw std::runtime_error("Empty merged model");
+        std::string manifest_error;
+        if (!publish_personalized_manifest(stage / "new-manifest", size, &manifest_error))
+            throw std::runtime_error(manifest_error);
+        copy_durably(merged, stage / "new-model");
+        if (fs::file_size(stage / "new-model") != size ||
+            !replace_file_bytes(stage / "new-marker", "ok"))
+            throw std::runtime_error("Could not stage the complete personalized model");
+        std::error_code sync_ec;
+        if (!sync_directory(stage, sync_ec))
+            throw std::runtime_error("Could not flush the publication stage: " + sync_ec.message());
+        move_durably(stage, pending);
+        // On Windows a removal is not write-through; a marker that survives a
+        // power loss is still rolled back from the journal on restart.
+        remove_durably(marker);
+        if (fs::exists(model))
+            move_durably(model, pending / "old-model");
+        move_durably(pending / "new-model", model);
+        move_durably(pending / "new-manifest", manifest);
+        move_durably(pending / "new-marker", marker);
+        finish_publication(dir);
+        return true;
+    } catch (const std::exception& e) {
+        set_err(err, e.what());
+        std::error_code ignored;
+        fs::remove_all(stage, ignored);
+        std::string recovery_error;
+        if (!recover_personalized_publication(local, &recovery_error) && err)
+            *err += "; recovery: " + recovery_error;
+        return false;
+    }
 }
 
 std::string personalized_manifest_override_json(const std::string& model_id,

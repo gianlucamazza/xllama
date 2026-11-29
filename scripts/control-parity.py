@@ -73,6 +73,16 @@
 #                       "prompts": [ "p1" ] },
 #     "prompts": [ { "id": "p1", "sha256": "<sha256 of the UTF-8 prompt>" } ] }
 #
+#   Schema v3 (ADR 0010 amendment of 2026-11-29) is v2 plus a required
+#   `distribution.kld_floor`: { "ulps": <k>, "logit_abs_limit": <float>,
+#   "nats": <the floor> }. The KL bound is kld_ratio_limit x the
+#   host spread when that spread is above 0, else the floor
+#   1/2 (ulps x float32 ulp below logit_abs_limit)^2, the Hoeffding bound on
+#   the KL of a perturbation of at most that size on every logit. `nats` must
+#   equal that formula, and every logit of every arm must stay below
+#   logit_abs_limit. The rule applies to each bootstrap resample, and the
+#   judged score (mean KLD gpu / bound) is always finite.
+#
 # This is not scripts/compare-logits.py, whose frozen gate and defaults are
 # unchanged. Exit 0 = PASS, 1 = FAIL, 2 = invalid input or declaration.
 
@@ -80,6 +90,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -88,6 +99,7 @@ import numpy as np
 
 SCHEMA = "xllama.control-declaration/v1"
 SCHEMA_V2 = "xllama.control-declaration/v2"
+SCHEMA_V3 = "xllama.control-declaration/v3"
 QK_K = 256
 # Weight types whose CPU kernels quantize the activation operand with q8_K.
 Q8_K_WEIGHTS = {"q2_K", "q3_K", "q4_K", "q5_K", "q6_K"}
@@ -112,9 +124,10 @@ def load_declaration(path: Path, need: str):
         decl = json.loads(raw)
     except (OSError, ValueError) as e:
         raise Invalid(f"cannot read declaration {path}: {e}") from None
-    want = SCHEMA_V2 if need in ("reference", "distribution") else SCHEMA
-    if not isinstance(decl, dict) or decl.get("schema") != want:
-        raise Invalid(f"declaration schema must be {want} for the {need} mode")
+    want = {"reference": (SCHEMA_V2, SCHEMA_V3), "distribution": (SCHEMA_V2, SCHEMA_V3)}.get(
+        need, (SCHEMA,))
+    if not isinstance(decl, dict) or decl.get("schema") not in want:
+        raise Invalid(f"declaration schema must be {' or '.join(want)} for the {need} mode")
     if not isinstance(decl.get("model"), str) or not decl["model"]:
         raise Invalid("declaration model must be a non-empty string")
     out = {"model": decl["model"], "sha256": hashlib.sha256(raw).hexdigest()}
@@ -156,6 +169,7 @@ def load_declaration(path: Path, need: str):
                 or any(i not in declared for i in ids)):
             raise Invalid("declaration distribution.prompts must list distinct declared prompt ids")
         out["prompts"] = {i: declared[i] for i in ids}
+        out["kld_floor"] = _kld_floor(d) if decl["schema"] == SCHEMA_V3 else None
     else:
         s = decl.get("spread")
         out["margin"] = _number(s, "margin", "spread", 1.0, 1e6)
@@ -166,6 +180,46 @@ def load_declaration(path: Path, need: str):
         out["top_k"] = top_k
         out["prompts"] = _prompts(decl)
     return out
+
+
+def float32_kld_floor(ulps: int, logit_abs_limit: float):
+    """Float32 spacing below the limit, and the KL bound 1/2 (ulps x spacing)^2.
+
+    If every logit moves by at most d, KL(softmax(z) || softmax(z + delta))
+    = log E_p[exp(delta - E_p delta)] <= (2d)^2 / 8 by Hoeffding's lemma, for
+    any distribution and vocabulary size."""
+    ulp = float(np.spacing(np.nextafter(np.float32(logit_abs_limit), np.float32(0))))
+    return ulp, 0.5 * (ulps * ulp) ** 2
+
+
+def _kld_floor(d):
+    f = d.get("kld_floor")
+    if not isinstance(f, dict):
+        raise Invalid("declaration distribution.kld_floor is required by schema v3")
+    ulps = f.get("ulps")
+    if type(ulps) is not int or not 1 <= ulps <= 1024:
+        raise Invalid("declaration distribution.kld_floor.ulps must be an integer in [1, 1024]")
+    limit = _number(f, "logit_abs_limit", "distribution.kld_floor", 0.0, 3.0e38, lo_open=True)
+    nats = _number(f, "nats", "distribution.kld_floor", 0.0, 1.0, lo_open=True)
+    ulp, want = float32_kld_floor(ulps, limit)
+    if want <= 0 or not math.isclose(nats, want, rel_tol=1e-12, abs_tol=0.0):
+        raise Invalid(f"declaration distribution.kld_floor.nats {nats!r} is not "
+                      f"1/2 ({ulps} x {ulp!r})^2 = {want!r}")
+    return {"ulps": ulps, "logit_abs_limit": limit, "ulp": ulp, "nats": nats}
+
+
+def kld_bound(kld_host: float, ratio_limit: float, floor):
+    """ADR 0010 part 2 bound: ratio x spread above 0, else the declared floor (0 without one)."""
+    if kld_host > 0:
+        return ratio_limit * kld_host
+    return floor["nats"] if floor else 0.0
+
+
+def kld_score(kld_gpu: float, bound: float) -> float:
+    """Mean GPU KLD over its bound; pass at <= 1. Finite whenever the bound is positive."""
+    if bound > 0:
+        return kld_gpu / bound
+    return 0.0 if kld_gpu == 0 else math.inf
 
 
 def _prompts(decl):
@@ -521,12 +575,16 @@ def load_positions(directory: Path, pid: str, sha: str):
     if positions[0] < 0 or any(b <= a for a, b in zip(positions, positions[1:])):
         raise Invalid(f"{base}.json: positions must be distinct and increasing")
     path = Path(str(base) + ".bin")
+    count = len(positions) * vocab
     try:
-        data = np.fromfile(path, dtype=np.float32)
+        with path.open("rb") as dump:
+            if os.fstat(dump.fileno()).st_size != count * np.dtype(np.float32).itemsize:
+                raise Invalid(f"{path}: size does not match {len(positions)} x {vocab} float32")
+            data = np.fromfile(dump, dtype=np.float32, count=count)
+            if data.size != count or dump.read(1):
+                raise Invalid(f"{path}: size changed while reading the dump")
     except OSError as e:
-        raise Invalid(f"missing dump {path}: {e}") from None
-    if data.size != vocab * len(positions):
-        raise Invalid(f"{path}: size does not match {len(positions)} x {vocab}")
+        raise Invalid(f"unable to read dump {path}: {e}") from None
     if not np.all(np.isfinite(data)):
         raise Invalid(f"non-finite logits: {path}")
     return data.reshape(len(positions), vocab), positions
@@ -547,6 +605,8 @@ def position_stats(ref, other):
 
 def run_distribution(args) -> int:
     decl = load_declaration(args.declaration, "distribution")
+    floor = decl["kld_floor"]
+    logit_abs_max = 0.0
     per = []  # per prompt: n, sums of kld and agreement for gpu and host
     for pid, sha in decl["prompts"].items():
         c, pc = load_positions(args.cpu_console, pid, sha)
@@ -554,6 +614,7 @@ def run_distribution(args) -> int:
         g, pg = load_positions(args.gpu, pid, sha)
         if not (pc == ph == pg) or not (c.shape == h.shape == g.shape):
             raise Invalid(f"prompt {pid}: the three dumps cover different positions")
+        logit_abs_max = max(logit_abs_max, *(float(np.abs(a).max()) for a in (c, h, g)))
         kg, ag = position_stats(c, g)
         kh, ah = position_stats(c, h)
         per.append({"prompt": pid, "positions": len(pc), "kld_gpu": float(kg.sum()),
@@ -564,24 +625,34 @@ def run_distribution(args) -> int:
     cols = {k: np.array([p[k] for p in per], dtype=np.float64)
             for k in ("kld_gpu", "kld_host", "top1_gpu", "top1_host")}
     total = int(n.sum())
+    if floor and logit_abs_max >= floor["logit_abs_limit"]:
+        raise Invalid(f"a logit reaches {logit_abs_max!r}, not below the declared "
+                      f"kld_floor.logit_abs_limit {floor['logit_abs_limit']!r}: the floor's ulp "
+                      "premise does not hold")
 
     def stats(idx):
         m = n[idx].sum()
         kg, kh = cols["kld_gpu"][idx].sum() / m, cols["kld_host"][idx].sum() / m
         ratio = kg / kh if kh > 0 else (1.0 if kg == 0 else math.inf)
         deficit = (cols["top1_host"][idx].sum() - cols["top1_gpu"][idx].sum()) / m
-        return ratio, deficit, kg, kh
+        score = kld_score(kg, kld_bound(kh, decl["kld_ratio_limit"], floor))
+        return ratio, deficit, kg, kh, score
 
     everything = np.arange(len(per))
-    ratio, deficit, kld_gpu, kld_host = stats(everything)
+    ratio, deficit, kld_gpu, kld_host, score = stats(everything)
     rng = np.random.default_rng(decl["seed"])
-    boot = np.array([stats(rng.integers(0, len(per), len(per)))[:2]
-                     for _ in range(decl["bootstrap"])])
-    ratio_ub = float(np.quantile(boot[:, 0], decl["confidence"]))
+    boot = np.array([[s[0], s[1], s[4]] for s in (
+        stats(rng.integers(0, len(per), len(per))) for _ in range(decl["bootstrap"]))])
+    with np.errstate(invalid="ignore"):  # an infinite ratio is reported, not judged, under v3
+        ratio_ub = float(np.quantile(boot[:, 0], decl["confidence"]))
     deficit_ub = float(np.quantile(boot[:, 1], decl["confidence"]))
+    score_ub = float(np.quantile(boot[:, 2], decl["confidence"]))
     enough = total >= decl["min_positions"]
-    passed = (enough and math.isfinite(ratio_ub) and ratio_ub <= decl["kld_ratio_limit"]
-              and deficit_ub <= decl["top1_margin"])
+    if floor:
+        kld_ok = math.isfinite(score_ub) and score_ub <= 1.0
+    else:
+        kld_ok = math.isfinite(ratio_ub) and ratio_ub <= decl["kld_ratio_limit"]
+    passed = enough and kld_ok and deficit_ub <= decl["top1_margin"]
 
     print(f"declaration {decl['sha256']}  model={decl['model']}  prompts={len(per)}  "
           f"positions={total} (declared minimum {decl['min_positions']})")
@@ -593,11 +664,18 @@ def run_distribution(args) -> int:
               f"{p['top1_host'] / p['positions']:>9.4f}")
     print(f"  mean KLD: gpu {kld_gpu:.4e}, host {kld_host:.4e}; ratio {ratio:.3f}, "
           f"upper bound {ratio_ub:.3f} (limit {decl['kld_ratio_limit']:g})")
+    if floor:
+        bound = kld_bound(kld_host, decl["kld_ratio_limit"], floor)
+        rule = "ratio" if kld_host > 0 else "floor"
+        print(f"  KLD bound ({rule}): {bound:.4e} (floor {floor['nats']:.4e} = 1/2 "
+              f"({floor['ulps']} ulp of {floor['ulp']:.4e})^2; max |logit| {logit_abs_max:.4g} "
+              f"< {floor['logit_abs_limit']:g}); score {score:.4g}, upper bound {score_ub:.4g} "
+              "(limit 1)")
     print(f"  top-token agreement deficit: {deficit:+.4f}, upper bound {deficit_ub:+.4f} "
           f"(margin {decl['top1_margin']:g})")
     if not enough:
         print("  too few positions for the declared minimum")
-    return finish(args, {
+    summary = {
         "mode": "distribution", "adr": "0010 amendment part 2",
         "declaration_sha256": decl["sha256"], "model": decl["model"],
         "positions": total, "min_positions": decl["min_positions"],
@@ -608,7 +686,18 @@ def run_distribution(args) -> int:
         "top1_agreement_host": float(cols["top1_host"].sum() / total),
         "top1_deficit": deficit, "top1_deficit_upper_bound": deficit_ub,
         "top1_margin": decl["top1_margin"], "pass": passed, "rows": per,
-    })
+    }
+    if floor:  # v2 verdicts keep their exact form, so archived ones still replay byte for byte
+        summary.update({
+            "adr": "0010 amendment 2026-11-29 part 2",
+            "kld_rule": "ratio" if kld_host > 0 else "floor",
+            "kld_floor": floor["nats"], "kld_floor_ulps": floor["ulps"],
+            "kld_floor_ulp": floor["ulp"], "logit_abs_limit": floor["logit_abs_limit"],
+            "logit_abs_max": logit_abs_max,
+            "kld_bound": kld_bound(kld_host, decl["kld_ratio_limit"], floor),
+            "kld_score": score, "kld_score_upper_bound": score_ub, "kld_score_limit": 1.0,
+        })
+    return finish(args, summary)
 
 
 def _finite(value):

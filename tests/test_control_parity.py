@@ -327,6 +327,22 @@ class AmendmentTests(Base):
                  "min_positions": 60, "bootstrap": 200, "seed": 1, **bad}
             self.assertEqual(self.run_cmp(*base, self.decl2(distribution=d)).returncode, 2, bad)
 
+    def test_distribution_requires_exact_float32_dump_length(self):
+        console = self.arm("console", 0.0)
+        host = self.arm("host", 0.05)
+        gpu = self.arm("gpu", 0.0)
+        args = ("distribution", "--cpu-console", console, "--cpu-host", host,
+                "--gpu", gpu, "--declaration", self.decl2())
+        self.assertEqual(self.run_cmp(*args).returncode, 0)
+        path = gpu / "p3.bin.positions.bin"
+        valid = path.read_bytes()
+        for delta in (-4, -3, -2, -1, 1, 2, 3, 4):
+            with self.subTest(byte_delta=delta):
+                path.write_bytes(valid[:delta] if delta < 0 else valid + bytes(delta))
+                result = self.run_cmp(*args)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("size does not match", result.stdout)
+
     def test_an_undefined_ratio_is_written_as_standard_json(self):
         self.arm("console", 0.0)
         self.arm("host", 0.0)  # identical to the console arm: the floor is zero
@@ -337,6 +353,127 @@ class AmendmentTests(Base):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertNotIn("Infinity", out.read_text())
         self.assertIsNone(json.loads(out.read_text())["kld_ratio"])
+
+    # --- schema v3: the float32 KL floor for a zero reference spread ----------
+
+    def decl3(self, floor=None, **over):
+        """v3: the v2 test declaration plus a floor; the test logits stay below 32."""
+        path = self.decl2(**over)
+        decl = json.loads(path.read_text())
+        decl["schema"] = "xllama.control-declaration/v3"
+        mod = load_module()
+        if floor is None:
+            floor = {"ulps": 2, "logit_abs_limit": 32.0,
+                     "nats": mod.float32_kld_floor(2, 32.0)[1]}
+        if floor != "absent":
+            decl["distribution"]["kld_floor"] = floor
+        path.write_text(json.dumps(decl))
+        return path
+
+    def ulp_arm(self, name, source):
+        """`source` with roughly half of its logits moved by one float32 ulp."""
+        d = self.root / name
+        d.mkdir()
+        rng = np.random.default_rng(11)
+        for f in source.glob("*.json"):
+            (d / f.name).write_text(f.read_text())
+        for f in source.glob("*.bin"):
+            x = np.fromfile(f, dtype=np.float32)
+            up = rng.random(x.size) < 0.5
+            x[up] = np.nextafter(x[up], np.float32(np.inf))
+            x.tofile(d / f.name)
+        return d
+
+    def judge(self, decl, gpu):
+        out = self.root / f"v3-{gpu.name}-{decl.name}.json"
+        r = self.run_cmp("distribution", "--declaration", decl, "--cpu-console",
+                         self.root / "console", "--cpu-host", self.root / "host", "--gpu", gpu,
+                         "--json-out", out)
+        return r, (json.loads(out.read_text()) if out.exists() else None)
+
+    def test_zero_spread_uses_the_float32_floor(self):
+        console = self.arm("console", 0.0)
+        self.arm("host", 0.0)  # byte-identical CPU references: spread 0
+        decl = self.decl3()
+        r, v = self.judge(decl, self.ulp_arm("gpu-ulp", console))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(v["kld_rule"], "floor")
+        self.assertEqual(v["mean_kld_host"], 0.0)
+        self.assertGreater(v["mean_kld_gpu"], 0.0)
+        self.assertEqual(v["kld_bound"], v["kld_floor"])
+        self.assertLessEqual(v["kld_score_upper_bound"], 1.0)
+        self.assertIsNone(v["kld_ratio"])  # reported as undefined, never judged
+        r, v = self.judge(decl, self.arm("gpu-noisy", 0.05))  # far above a few ulps
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(v["kld_rule"], "floor")
+        self.assertGreater(v["kld_score_upper_bound"], 1.0)
+
+    def test_zero_spread_judged_values_are_always_finite(self):
+        console = self.arm("console", 0.0)
+        self.arm("host", 0.0)
+        for gpu in (self.arm("gpu-same", 0.0), self.ulp_arm("gpu-ulp", console),
+                    self.arm("gpu-noisy", 0.5)):
+            r, v = self.judge(self.decl3(), gpu)
+            self.assertIn(r.returncode, (0, 1), r.stdout)
+            self.assertNotIn("nan", r.stdout.split("KLD bound")[1].lower())
+            for key in ("kld_bound", "kld_floor", "kld_score", "kld_score_upper_bound"):
+                self.assertIsInstance(v[key], float, (gpu.name, key))  # null would mean non-finite
+            self.assertGreater(v["kld_bound"], 0.0)
+
+    def test_nonzero_spread_keeps_the_ratio_rule(self):
+        r, v = self.distribution(0.05, self.decl3())
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(v["kld_rule"], "ratio")
+        self.assertAlmostEqual(v["kld_bound"], 1.5 * v["mean_kld_host"], places=15)
+        self.assertGreater(v["kld_bound"], v["kld_floor"])
+        r, v = self.distribution(0.1, self.decl3())  # fails exactly as under v2
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(v["kld_rule"], "ratio")
+        self.assertGreater(v["kld_score_upper_bound"], 1.0)
+
+    def test_bound_and_score_helpers(self):
+        mod = load_module()
+        floor = {"nats": 2.0 ** -43}
+        self.assertEqual(mod.kld_bound(0.0, 2.0, floor), 2.0 ** -43)
+        self.assertEqual(mod.kld_bound(1e-20, 2.0, floor), 2e-20)  # never loosens a spread
+        self.assertEqual(mod.kld_bound(0.0, 2.0, None), 0.0)  # v2: no floor
+        self.assertEqual(mod.kld_score(0.0, 0.0), 0.0)
+        self.assertEqual(mod.kld_score(1e-16, 0.0), float("inf"))
+        rng = np.random.default_rng(4)
+        for kg, kh in [(0.0, 0.0), (1e-300, 0.0), (5.0, 0.0), *rng.random((50, 2)) ** 30]:
+            s = mod.kld_score(kg, mod.kld_bound(kh, 2.0, floor))
+            self.assertTrue(np.isfinite(s), (kg, kh))
+
+    def test_floor_comes_from_the_frozen_declaration(self):
+        mod = load_module()
+        frozen = ROOT / "tests/windows/d3d12-model/declaration-v3.json"
+        decl = mod.load_declaration(frozen, "distribution")
+        floor = decl["kld_floor"]
+        self.assertEqual((floor["ulps"], floor["logit_abs_limit"]), (2, 4.0))
+        self.assertEqual(floor["ulp"], 2.0 ** -22)
+        self.assertEqual(floor["nats"], 2.0 ** -43)
+        self.assertEqual(floor["nats"], json.loads(frozen.read_text())["distribution"]
+                         ["kld_floor"]["nats"])
+        self.assertNotIn(repr(floor["nats"]), SCRIPT.read_text())  # one home: the declaration
+        v2 = mod.load_declaration(ROOT / "tests/windows/d3d12-model/declaration.json",
+                                  "distribution")
+        self.assertIsNone(v2["kld_floor"])  # the 2026-11-28 criterion is unchanged
+
+    def test_v3_floor_declaration_fails_closed(self):
+        self.arm("console", 0.0)
+        self.arm("host", 0.0)
+        gpu = self.arm("gpu", 0.0)
+        mod = load_module()
+        good = mod.float32_kld_floor(2, 32.0)[1]
+        for bad in ("absent", {"ulps": 2, "logit_abs_limit": 32.0, "nats": good * 2},
+                    {"ulps": 0, "logit_abs_limit": 32.0, "nats": good},
+                    {"ulps": 2.0, "logit_abs_limit": 32.0, "nats": good},
+                    {"ulps": 2, "logit_abs_limit": 0.0, "nats": good},
+                    {"ulps": 2, "logit_abs_limit": 32.0},
+                    # a premise the logits break: the arms reach about 15
+                    {"ulps": 2, "logit_abs_limit": 4.0, "nats": mod.float32_kld_floor(2, 4.0)[1]}):
+            r, _ = self.judge(self.decl3(floor=bad), gpu)
+            self.assertEqual(r.returncode, 2, (bad, r.stdout))
 
     def test_reference_rows_judge_every_column_of_one_arm(self):
         mod = load_module()

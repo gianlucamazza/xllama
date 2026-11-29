@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 #include "xllama/device_train.h"
 #include "xllama/inference.h"
 #include "xllama/inference_params.h"
@@ -47,9 +49,9 @@ void run_gpugemv();
 void run_gpustep(bool inproc);
 
 // d3d12 ggml backend selftest (docs/gguf-gpu-decode.md, D2a). Triggered by
-// LocalFolder\d3d12be.flag; writes d3d12be-result.csv (+ .done). Every Q4_0 /
-// Q4_K / Q6_K shape against ggml's dequantizers. llama builds only.
-void run_d3d12_selftest();
+// LocalFolder\d3d12be.flag, with optional operator-declared hardware name.
+// Writes d3d12be-result.csv (+ .done). llama builds only.
+void run_d3d12_selftest(const std::string& hardware = {});
 
 // Operator override for GGUF GPU layers in interactive sessions (GUI and LAN
 // API): the value in LocalState\gguf_gpu_layers.txt, or
@@ -85,7 +87,7 @@ void run_mic_probe();
 // Diffusion pipeline (SD-Turbo on plain ORT DirectML). Triggered by
 // LocalFolder\diffuse.flag (headless) or diffuse-inproc.flag (in-process
 // experiment) — see diffuse.cpp for the model contract.
-void run_diffuse();
+std::size_t run_diffuse();
 
 // Logit-parity dump: greedy 1-token forward pass on the ORT backend, writing the
 // last prefill-token logits to LocalState\logits.bin (+ .json sidecar, + a

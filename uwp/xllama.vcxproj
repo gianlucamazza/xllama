@@ -360,6 +360,8 @@
   <ItemGroup>
     <ClCompile Include="..\src\bridge\inference.cpp" />
     <ClCompile Include="..\src\bridge\session.cpp" />
+    <ClCompile Include="..\src\bridge\session_llama.cpp" />
+    <ClCompile Include="..\src\bridge\session_ort.cpp" />
     <ClCompile Include="..\src\bridge\embedding.cpp" />
     <ClCompile Include="..\src\bridge\kv_store.cpp" />
     <ClCompile Include="..\src\bridge\bench.cpp" />
@@ -385,6 +387,8 @@
     <ClCompile Include="..\src\bridge\memory_admission.cpp" />
     <ClCompile Include="..\src\bridge\api_discovery.cpp" />
     <ClCompile Include="..\src\bridge\api_ollama.cpp" />
+    <ClCompile Include="..\src\bridge\api_chat_wire.cpp" />
+    <ClCompile Include="..\src\bridge\api_request_fields.cpp" />
     <ClCompile Include="..\src\bridge\reasoning_control.cpp" />
     <ClCompile Include="..\src\bridge\thinking_split.cpp" />
     <ClCompile Include="..\src\bridge\tool_budget.cpp" />
@@ -399,6 +403,7 @@
     <ClCompile Include="..\src\bridge\device_train.cpp" />
     <ClCompile Include="..\src\bridge\preference_capture.cpp" />
     <ClCompile Include="..\src\bridge\capture_probe.cpp" />
+    <ClCompile Include="..\src\bridge\catalogue.cpp" />
     <ClCompile Include="..\src\bridge\personalize.cpp" />
     <ClCompile Include="..\src\bridge\autopilot.cpp" />
     <!-- cli.cpp uses POSIX getopt — Linux only, excluded from UWP target -->

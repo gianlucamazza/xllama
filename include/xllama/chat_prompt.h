@@ -5,6 +5,7 @@
 
 #include "xllama/thinking_split.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -103,13 +104,28 @@ std::string strip_empty_thinking_tags(std::string text);
 // Leading/trailing whitespace cleaned.
 std::string strip_thinking_blocks(std::string text);
 
-// Stop-sequence check for streamed generation. Call after each token is appended
-// to `output`: if `output` now ENDS WITH any (non-empty) stop sequence, trim that
-// trailing match off `output` and return true. Suffix-match (not substring) is
-// the correct streaming semantics and handles multi-piece stop tokens (e.g.
-// Gemma's <end_of_turn>, split across llama_token_to_piece calls). Shared by the
-// llama and ORT decode loops so their stop behaviour can't diverge.
-bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops);
+// The earliest occurrence of any non-empty stop in `text` that ends at or after
+// byte `new_from`, as {position, stop length}; position is npos when none.
+// The earliest start wins; at the same start, the first stop in the list.
+// `new_from` is where the text appended since the last check begins: a match
+// that ended before it would already have been found then.
+struct StopMatch {
+    std::size_t pos = std::string::npos;
+    std::size_t length = 0;
+};
+StopMatch find_stop_sequence(std::string_view text, const std::vector<std::string>& stops,
+                             std::size_t new_from = 0);
+
+// Stop-sequence check for streamed generation. Call after each piece is
+// appended to `output`, with `new_from` = output's size before the append. A
+// stop matches anywhere in the text, including inside a token piece (" bl" in
+// " blue") and across pieces (Gemma's <end_of_turn>, split across
+// llama_token_to_piece calls). On a match, `output` is cut where the stop
+// starts, dropping the stop and anything after it, and the call returns true.
+// Shared by the llama and ORT decode loops and mirrored by StopSequenceFilter,
+// so their stop behaviour can't diverge.
+bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops,
+                          std::size_t new_from = 0);
 
 // ---------------------------------------------------------------------------
 // Per-architecture chat template

@@ -6,21 +6,63 @@ names its evidence and what would reopen it. Two independent agent reviews
 (Codex, Grok) challenged the first draft; their corrections are folded in below.
 vetax-by and EgbertJiang were reviewed on 2026-11-15 against `main` `289b51b`
 by reading their diffs; nothing from either fork was built or run.
-All forks keep the MIT licence.
+The [2026-11-28 review](#pinned-branch-review-2026-11-28) covers every advertised public branch and records the current dispositions. All 19 fork repositories declare the MIT licence. The [2026-11-29 addendum](#inventory-addendum-2026-11-29) adds a 20th, Sco-a.
 
-| Fork                                                   | Taken                                                                                                                                   | Not taken                                                |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| [SamirCharleston](#samircharleston-vision-spike)       | llama.cpp warnings on every load (credited in the commit)                                                                               | batch cap, repack opt-out, mmap revival, vision code     |
-| [bjoern2088](#bjoern2088-xbox-one-x)                   | hybrid-cache prefix snapshots (rebuilt in-tree, 2026-11-23)                                                                             | Xbox One X port                                          |
-| [http-hadi](#http-hadi-d3d12f)                         | evidence for [#273], [#274], [#275] and the [#313] design                                                                               | the vendored D3D12F backend                              |
-| miguelenes                                             | already in `main` (#261, `4100bc2`)                                                                                                     | —                                                        |
-| nyzxor, hjotha, mr-wfj                                 | —                                                                                                                                       | no commits ahead                                         |
-| [maxmorrison74](#maxmorrison74-xllama-on-steroids)     | optional debug dashboard idea (rebuilt in-tree)                                                                                         | rebrand, background, soundtrack, footer credit           |
-| [Chorss](#november-21-contributor-updates)             | opt-in F32 bias ADD on D3D12 ([#504](https://github.com/gianlucamazza/xllama/pull/504)); GGUF thread knob (rebuilt in-tree, 2026-11-23) | —                                                        |
-| [vetax-by](#vetax-by-demand-loaded-moe-experts)        | a data point for [#273] and the SSD assessment                                                                                          | the expert-loading runtime and its llama.cpp patches     |
-| [EgbertJiang](#egbertjiang-xbox-one-s)                 | Gemma 4 chat template (rebuilt in-tree, credited)                                                                                       | Xbox One S port, `/chat` page, second model root         |
-| [christopherbearman](#2026-11-23-d3d12-mmv-iq3-iq4-q5) | D3D12 MMV for IQ3_XXS, IQ4_XS, Q5_K (rebuilt in-tree, 2026-11-23); LCM scheduler (rebuilt in-tree, 2026-11-23)                          | browser chat UI                                          |
-| [xdrury-du](#xdrury-du-xbox-one-x)                     | —                                                                                                                                       | Xbox One X port, Ministral 3 3B profile, One X GPU probe |
+| Fork                                                                | Taken                                                                                                                                                                                                    | Not taken                                                                                                 |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [SamirCharleston](#samircharleston-vision-spike)                    | llama.cpp warnings on every load (credited in the commit)                                                                                                                                                | batch cap, repack opt-out, mmap revival, vision code                                                      |
+| [bjoern2088](#bjoern2088-xbox-one-x)                                | hybrid-cache prefix snapshots (rebuilt in-tree, 2026-11-23)                                                                                                                                              | Xbox One X port                                                                                           |
+| [http-hadi](#http-hadi-d3d12f)                                      | evidence for [#273], [#274], [#275] and the [#313] design                                                                                                                                                | the vendored D3D12F backend                                                                               |
+| miguelenes                                                          | already in `main` (#261, `4100bc2`)                                                                                                                                                                      | —                                                                                                         |
+| nyzxor, hjotha, mr-wfj                                              | —                                                                                                                                                                                                        | no original default-branch change                                                                         |
+| [maxmorrison74](#maxmorrison74-xllama-on-steroids)                  | optional debug dashboard idea (rebuilt in-tree)                                                                                                                                                          | rebrand, background, soundtrack, footer credit                                                            |
+| [Chorss](#november-21-contributor-updates)                          | opt-in F32 bias ADD on D3D12 ([#504](https://github.com/gianlucamazza/xllama/pull/504)); RoPE ([#511](https://github.com/gianlucamazza/xllama/pull/511)); GGUF thread knob (rebuilt in-tree, 2026-11-23) | —                                                                                                         |
+| [vetax-by](#vetax-by-demand-loaded-moe-experts)                     | SSD evidence and the attributed portable Reader/cache/lease foundation ([#668](https://github.com/gianlucamazza/xllama/pull/668))                                                                        | fork-native loading and qualification patches                                                             |
+| [EgbertJiang](#egbertjiang-xbox-one-s)                              | Gemma 4 chat template (rebuilt in-tree, credited)                                                                                                                                                        | Xbox One S port, `/chat` page, second model root                                                          |
+| [christopherbearman](#2026-11-23-d3d12-mmv-for-iq3_xxs-iq4_xs-q5_k) | D3D12 MMV for IQ3_XXS, IQ4_XS, Q5_K (rebuilt in-tree, 2026-11-23); LCM scheduler (rebuilt in-tree, 2026-11-23)                                                                                           | browser chat UI                                                                                           |
+| [xdrury-du](#xdrury-du-xbox-one-x)                                  | —                                                                                                                                                                                                        | Xbox One X port, Ministral 3 3B profile, One X GPU probe                                                  |
+| [Sco-a](#sco-a-xbox-one-s-d3d12-ops-and-vision)                     | —                                                                                                                                                                                                        | Xbox One S port, global AVX2 removal, `lfm25-vl-1.6b` catalogue entry (D3D12 ops and vision are RESEARCH) |
+
+## Pinned branch review, 2026-11-28
+
+At upstream [e2abab1](https://github.com/gianlucamazza/xllama/commit/e2abab1f4510ca8cc96fa47f378bc00f7b4bc7e8), GitHub returned 19 public direct forks. Querying the fork collection of each of the 19 returned an empty list. Their 108 advertised branch names resolve to 93 distinct commits. GitHub reports MIT for each repository. The inventory includes renamed repositories such as `hjotha/xllama-1` and the Xbox One, Matrix and Steroids forks. [Fork collection](https://api.github.com/repos/gianlucamazza/xllama/forks?per_page=100) · [Branch inventory and review decisions (TSV)](audit/excellence/fork-branches-2026-11-28.tsv)
+
+Fifteen branch tips are ancestors of the baseline. Fifty-seven have a common ancestor and commits unique by ancestry. The remaining 36 are http-hadi's orphan `ci-logs-*` trees. Ahead, behind and merge base are empty for those trees. Their pinned links open the actual files. The other rows link the merge-base diff or the upstream ancestor. Each row records the fork's last push, branch tip and commit date, changed path count, files under `tests/`, files under `bench/results/` or `docs/research/evidence/`, any upstream PR with the same head and the proposed disposition for adopting that branch or reviewing its evidence. For an orphan they count paths in the stored tree. Fork software execution and hardware replay are `NOT_RUN`. Source comparisons, digest checks and the historical CSV schema validation below are `VERIFIED`.
+
+### Contributions already present in upstream history
+
+For these seven branches the entire change from the merge base to the fork tip matches the named upstream commit's change from its first parent. Paths, old and new modes, and both object IDs match for **every** changed entry. This also verifies whitespace and binary changes. The file-count column covers the full delta. The qualification attached to an upstream PR still applies to that PR's own package and device.
+
+| Fork and change                                   | Fork tip   | Upstream commit                                                    | Files |
+| ------------------------------------------------- | ---------- | ------------------------------------------------------------------ | ----: |
+| Chorss, Series X App designation                  | `1e68fcd3` | [ef16eccd, #476](https://github.com/gianlucamazza/xllama/pull/476) |     1 |
+| Chorss, optional F32 bias ADD                     | `6ed22c41` | [31af4f05, #504](https://github.com/gianlucamazza/xllama/pull/504) |    13 |
+| Chorss, optional F32 RoPE and receipts            | `de912137` | [d98220f1, #511](https://github.com/gianlucamazza/xllama/pull/511) |    16 |
+| EidonLabsInc, operator-declared Series X campaign | `04a5a5cb` | [1a2450f8, #491](https://github.com/gianlucamazza/xllama/pull/491) |    78 |
+| tayhill1, KV benchmark settings                   | `67d413ba` | [02102431, #489](https://github.com/gianlucamazza/xllama/pull/489) |     6 |
+| duranlisandro, streaming chat                     | `6add2a55` | [45b12c9f, #348](https://github.com/gianlucamazza/xllama/pull/348) |    15 |
+| duranlisandro, run-scoped console logs            | `83862564` | [ba698714, #358](https://github.com/gianlucamazza/xllama/pull/358) |     9 |
+
+`individual_stable_patch_matches` in the TSV compares individual non-merge commits against the baseline's history with `git patch-id --stable`. For example, Vetax's history includes `4db51522`, whose patch matches upstream `53a9493f` (#419). A missing match leaves semantic equivalence open. The independently implemented thread knob, debug dashboard and hybrid prefix snapshots have separate implementation credits. Historical PR head refs also identify upstream topics that survive in forks. Six forks still advertise the same FloppyLM topic at `ba0ebced`, the head of closed, unmerged upstream #301. [PR #419](https://github.com/gianlucamazza/xllama/pull/419) · [PR #301](https://github.com/gianlucamazza/xllama/pull/301) · [Contributor credits](../CONTRIBUTORS.md)
+
+### Decisions that affect the engineering queue
+
+- **Chorss — RESEARCH.** The remaining `feat/d3d12-perf` candidates include GPU q8 activation quantization, SwiGLU, FMA edge cases and per-op CPU timing. Qualify the counters first, then compare one opt-in candidate at a time against the current CPU reference, device limits and paired timings. The RoPE tip in the table is already integrated. [Pinned perf tip](https://github.com/Chorss/xllama/commit/d67a8fa93758cd55ee0a4632d18b8ef943e34e95) · [#590](https://github.com/gianlucamazza/xllama/issues/590)
+- **Christopher Bearman — RESEARCH.** Evaluate the GPU small-op path with both the overlapping-write invalidation of quantized inputs and the guard for submissions with no activation buffer. Review flash attention independently. Previously credited MMV types and LCM are already represented. The browser UI, key-handling endpoints and queue policy change the LAN service contract and require separate decisions. [Code range](https://github.com/christopherbearman/xllama/compare/bbf0104b7caa9096c48d014c3b983d0f98d29dce...c9e7e6c7a9735de693a3452a0d4837a083b9eb29) · [#589](https://github.com/gianlucamazza/xllama/issues/589)
+- **Stan / vetax-by — RESEARCH.** The default tip documents a bounded L34/L2 drift investigation. A separate worker-reuse branch retains selected diagnostic bindings across graph reuse. The Windows `CreateFile2` probe distinguishes a flushed open writer from a closed writer. The build and signing refs identify specific candidates. Keep the existing portable Reader credit in #668 and test the native CPU and Windows paths under their own gates. [Arithmetic report](https://github.com/vetax-by/xllama/blob/9b155911ca7e1364b659c8386eca9714d5bda8c5/docs/bounded-diagnostics.md) · [Worker reuse](https://github.com/vetax-by/xllama/commit/1b88fd5b644726b415a1fb660f06870b8b41cbcc) · [Windows probe](https://github.com/vetax-by/xllama/blob/f9d120fda170cee8839a9480e670c61dfe817e0b/.github/workflows/build-linux.yml) · [Acceptance sequence](research/moe-upstream-readiness.md)
+- **weiting-tw — ACCEPT WITH CHANGES as historical evidence.** All 23 payloads in the contributor's SHA-256 manifest match the stored Git bytes. Its device receipt records Series X and package `1.7.0.1495`. The `provenance.json` MSIX digest matches the upstream release asset. None of the 24 files, including the manifest, has a blob ID already present under `bench/results/` on the baseline. Keep the externally reported rows and device receipt together. The nine reported weight digests match the tagged catalogue. The prompt matches its declared harness base. The upstream CSV validator accepted all 11 inference CSVs (33 rows, schema v2). The contributor explicitly marks full console/API validation, benchmark sidecars and power/thermal capture as unrun. Preserve operator-declared labels and per-row generation lengths. Qualify any subset against the open #422 comparison protocol before publication, and preserve EidonLabsInc's separately attributed campaign. [Pinned campaign](https://github.com/weiting-tw/xllama/tree/d42e60157d56ca2a663a70b1255ab4ffc41ce84f/bench/results/2026-11-15-series-x) · [Official asset digests](https://api.github.com/repos/gianlucamazza/xllama/releases/tags/v1.7.0.0) · [Tagged catalogue](https://github.com/gianlucamazza/xllama/blob/8dbb8889f79842d2692289c91972df501cfc676d/uwp/models/manifest.json) · [Series X protocol](console-validation-runbook.md#independent-series-x-acceptance-374) · [#422](https://github.com/gianlucamazza/xllama/issues/422)
+
+To reproduce an exact-squash check, fetch the pinned baseline, fork tip and named squash into one Git object store. Set `baseline` to the upstream SHA above and `fork_tip` and `squash` to the full IDs in the TSV row. The final comparison must exit 0. This reads Git objects without checking out or executing the fork.
+
+```bash
+set -eu
+evidence_dir=$(mktemp -d)
+trap 'rm -r "$evidence_dir"' EXIT
+merge_base=$(git merge-base "$baseline" "$fork_tip")
+git diff --no-renames --raw --abbrev=40 -z "$merge_base" "$fork_tip" >"$evidence_dir/fork"
+git diff --no-renames --raw --abbrev=40 -z "$squash^1" "$squash" >"$evidence_dir/main"
+cmp "$evidence_dir/fork" "$evidence_dir/main"
+```
 
 ## 2026-11-23: interactive GGUF thread knob
 
@@ -84,7 +126,7 @@ without a lock.
   sized by it, so the cap buys chat nothing.
 - It would cost two things:
   - Embeddings set `n_ubatch = n_batch` and truncate input to `n_batch`
-    (`src/bridge/session.cpp`), so `embed-bge-m3` would drop from 2048 to 512
+    (`src/bridge/session_llama.cpp`), so `embed-bge-m3` would drop from 2048 to 512
     input tokens.
   - llama.cpp clamps an explicit `n_ubatch` to `n_batch`, so the cap would
     silently disable the `--ubatch` and `bench_ubatch.txt` knob above 512
@@ -756,3 +798,29 @@ The [distributed program](research/distributed/README.md) enumerated the reposit
 | [Tommy90Four, 16a58a9](https://github.com/Tommy90Four/xllama/commit/16a58a995ded56bc40e38a9e2234c490681d41b5)               | Default head was an ancestor of the review base, with zero commits ahead.                                                                                                                                                           |
 
 No reviewed head supplied a demonstrated multi-Xbox inference implementation. A discoverable branch with reproducible networked receipts would reopen this search. Existing contributors retain credit and their own issue owners.
+
+## Inventory addendum, 2026-11-29
+
+Compared against upstream [b4a0217](https://github.com/gianlucamazza/xllama/commit/b4a0217e204046181cd8c84126cc37402de486d9). Every branch tip of the 19 forks in the [2026-11-28 TSV](audit/excellence/fork-branches-2026-11-28.tsv) is unchanged, so those dispositions stand. One new fork appeared after that review. It was found by a repository search for forks named `xllama`, not through the fork collection, so a renamed fork created after 2026-11-28 could still be missing. Only Git objects were read; nothing from the fork was built or run (`NOT_RUN`).
+
+| Fork / branch                                 | SHA                                        | Ahead / behind |
+| --------------------------------------------- | ------------------------------------------ | -------------- |
+| `Sco-a/xllama` / `main`                       | `5e39191a74ad28416cf52699e073af1493184611` | 12 / 22        |
+| `Sco-a/xllama` / `feat/ones-gpu-vision-cols2` | `182d740ad10a12f0c909c8c286f3e7afe181d57b` | 42 / 22        |
+
+### Sco-a: Xbox One S, D3D12 ops and vision
+
+Created 2026-11-28 from [44a18cc](https://github.com/gianlucamazza/xllama/commit/44a18cc120) (#769). `main` is an ancestor of `feat/ones-gpu-vision-cols2`. No upstream PR. The `LICENSE` file is unchanged (MIT). The branch changes 78 paths, 53 of them under `shaders/`, and adds no `tests/` file, no `bench/results/` row and no device receipt. [Code range](https://github.com/Sco-a/xllama/compare/44a18cc120...e3b15908473a05a14db7d14110815382c54a4765)
+
+- **Xbox One S port.** Compute shaders are compiled as DXBC `cs_5_1` with native `fxc /Od` from a new PowerShell build step, because the commits report `/O2` miscompiles. `/arch:AVX2` is removed from `uwp/ggml-uwp.vcxproj` and `uwp/llama-common-uwp.vcxproj` for every target, not behind a One S profile.
+- **D3D12 op coverage.** RMSNorm for any hidden size, SiLU, ADD, MUL, SSM_CONV, softmax, SWIGLU, a tiled Q4_K GEMM, `cols2` and F32X matmul variants for Q4_0 and Q4_K, and an opt-in flash attention prefill path. `src/bridge/ggml_d3d12.cpp` grows by about 1,300 lines.
+- **Vision.** `llama.cpp/tools/mtmd` is compiled into the UWP project, with `src/bridge/vision_session.cpp`, an API route and a catalogue entry `lfm25-vl-1.6b` with its mmproj, optionally bundled into the MSIX.
+- **Package.** `Identity` `Version` moves to `1.11.2.0`.
+
+**Update, 2026-11-29 15:34 UTC.** The branch moved from `e3b1590` to `182d740` (11 commits, [range](https://github.com/Sco-a/xllama/compare/e3b15908473a05a14db7d14110815382c54a4765...182d740ad10a12f0c909c8c286f3e7afe181d57b)); the table above is the new tip. Against 44a18cc it now changes 138 paths, 59 under `shaders/`. The new commits add:
+
+- **A second inference engine, "Pithos".** A separate D3D12 forward pass in C under `src/bridge/pithos/` with its own `fxc` kernels in `shaders/pithos/`, Q4_K_M/Q6_K weight uploads and a kernel selftest.
+- **SmolVLM** chat template and vision phase timings, and a **TV view** in the UWP app.
+- **Tests:** Python parity, state and bench harnesses (`tests/pithos_parity.py`, `pithos_state.py`, `pithos_bench.py`), not `test_*` modules CI runs, plus edits to existing doctest files. Still no `bench/results/` row and no device receipt; `/arch:AVX2` is still removed for every target and `Identity` `Version` is still `1.11.2.0`.
+
+**Verdict — not taken; flash attention, softmax, GEMM and mtmd vision are RESEARCH.** The global AVX2 removal would change the Series S and Series X CPU baseline, and the catalogue entry skips host smoke and console bench ([Measured is not shipped](../AGENTS.md#invariants)). The op work overlaps [#589](https://github.com/gianlucamazza/xllama/issues/589) and [#590](https://github.com/gianlucamazza/xllama/issues/590): qualify one opt-in op at a time against the CPU reference and paired timings, with the same selftest receipts. What would reopen it: host tests for the new op paths and a Series S receipt with the knobs off showing no change. The Pithos engine is a second backend beside llama.cpp and ORT GenAI, so it would also need its own case against the [one sampler chain per backend and single-home invariants](../AGENTS.md#invariants) before any review.

@@ -31,5 +31,14 @@ int main() {
                             SystemStyle::DedicatedTurn, {}, "", false, "", true, true};
     if (format.reasoning_prefill() != kThinkOpenTag)
         return 1;
+    SessionParams gguf;
+    gguf.model_path = "model.gguf";
+    if (Session::backend_for(gguf) != Backend::LlamaCpp)
+        return 1;
+#ifdef XLLAMA_USE_ORT
+    // Unified build (XLLAMA_ENABLE_ORT): a path without a GGUF goes to ORT GenAI.
+    return Session::backend_for({}) == Backend::OrtGenAI ? 0 : 1;
+#else
     return Session::backend_for({}) == Backend::LlamaCpp ? 0 : 1;
+#endif
 }

@@ -18,7 +18,7 @@ Technical notes and design decisions for xllama.
 5. **English only** for docs, code comments, and commit messages (project
    convention).
 
-The active consolidation program is [Engineering excellence execution — 2026-11-07](audit/excellence/execution-2026-11-07.md). Its dated discovery receipt does not replace the owners below. The [November standards review](audit/excellence/standards-2026-11-27/README.md) applies [proposed ADR 0011](adr/0011-standard-first-and-upstream-first.md) to the v1.10 release. The [hardware-aware performance report](research/gpu-acceleration-report.md) links the critical path, measured opportunities, host replay and open device gates in [#694](https://github.com/gianlucamazza/xllama/issues/694).
+The active consolidation program is [Engineering excellence execution — 2026-11-07](audit/excellence/execution-2026-11-07.md). Its dated discovery receipt does not replace the owners below. The [November standards review](audit/excellence/standards-2026-11-27/README.md) applies [proposed ADR 0011](adr/0011-standard-first-and-upstream-first.md) to one release. The [28 November architecture review](audit/excellence/architecture-2026-11-28/README.md) records the storage, compute-admission and personalization fixes with their Series S tests. The [28 November engineering consolidation](audit/excellence/consolidation-2026-11-28/README.md) is a dated checkpoint of release gates and backlog that points each finding to its owner. The [hardware-aware performance report](research/gpu-acceleration-report.md) links the critical path, measured opportunities, host replay and open device gates in [#694](https://github.com/gianlucamazza/xllama/issues/694).
 
 ## Documentation ownership
 
@@ -108,6 +108,7 @@ path checklist for discovery — descriptions are not repeated.
 [crossbuild-console.md](./crossbuild-console.md) (Windows host MSVC, or Linux → Xbox via uwp-crossbuild + openappx) ·
 [console-validation-runbook.md](./console-validation-runbook.md) ·
 [release-readiness.md](./release-readiness.md) · [privacy.md](./privacy.md) ·
+[releases/v1.11.1.md](./releases/v1.11.1.md) ·
 [releases/v1.11.0.md](./releases/v1.11.0.md) ·
 [releases/v1.10.0.md](./releases/v1.10.0.md) ·
 [releases/v1.9.0.md](./releases/v1.9.0.md) ·
@@ -122,12 +123,19 @@ path checklist for discovery — descriptions are not repeated.
 [phase7-hypotheses.md](./phase7-hypotheses.md) ·
 [phase15-re-opt.md](./phase15-re-opt.md) (RE + optimization campaign) ·
 [phase16-model-scouting.md](./phase16-model-scouting.md) (model-scouting campaign) ·
-[technical-report.md](./technical-report.md) (frozen v1.0) ·
+[technical-report.md](./technical-report.md) (frozen July 2026 snapshot) ·
 [phase1-runbook.md](./phase1-runbook.md) (compat redirect) ·
 [../CHANGELOG.md](../CHANGELOG.md) · [../ROADMAP.md](../ROADMAP.md) ·
 [../diffusion/README.md](../diffusion/README.md)
 
-**Audits:** [2026-09-30 excellence audit](audit/excellence/README.md) (dated findings and evidence, not a replacement for current contracts).
+**Audits:** [2026-09-30 excellence audit](audit/excellence/README.md) (dated findings and evidence, not a replacement for current contracts) ·
+[audit/excellence/](audit/excellence/) (every dated audit directory).
+
+**Plans and evidence:** [superpowers/plans/](superpowers/plans/) (implementation
+plans; only the MoE program above is a plan of record) ·
+[2026-11-19-tool-budget-architecture.md](superpowers/plans/2026-11-19-tool-budget-architecture.md) ·
+[2026-11-28-architecture-review.md](superpowers/plans/2026-11-28-architecture-review.md) ·
+[research/evidence/](research/evidence/) (dated console and host evidence bundles).
 
 **Research:** [Distributed computing and multi-Xbox inference](research/distributed/README.md) · [`../paper/`](../paper/) (current citable report, provenance and release runbook) ·
 [technical-report.md](technical-report.md) (frozen July 2026 historical snapshot) ·
@@ -161,21 +169,22 @@ Both gates run in CI on every PR (`build-linux.yml`).
 
 `check-coherence.py` fails closed on drift (default model, routing threshold,
 NuGet pins, API routes, personalize paths, stale download sizes, H9 / Phase 10
-evidence, generated decode headlines, broken doc links). Spot matrix below is
+evidence, generated decode headlines, broken doc links, docs not reachable
+from this index, tok/s figures or release versions written in this file). Spot matrix below is
 the **2026-07-25** baseline (post perf campaign + identity migration; the
 original 2026-07-24 matrix seeded the script):
 
 Spot-checked against code + evidence:
 
-| Fact                                                | SSOT                                                      | Status                                                       |
-| --------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------ |
-| Default chat `lfm25-350m` (unified)                 | `MainPage.cpp` `DefaultChatModelId`                       | OK                                                           |
-| `token_threshold` 1550                              | `routing_policy.h`                                        | OK                                                           |
-| GPU allowlist `-v2` only                            | `dml_text_model_ok`                                       | OK                                                           |
-| NuGet 0.14.1 / 1.24.4 / DML 1.15.4                  | `packages.config`                                         | OK                                                           |
-| Decode table (97.9 / 40.0 / 17.9 / 74.8 / 41.2 / …) | `generate-benchmark-summary.py --check`                   | OK (2026-10-11: five Series S rows remeasured on 1.6.0.1163) |
-| Package identity `GianlucaMazza.xllama` (1.11.0.0)  | `uwp/AppxManifest.xml`; migration in `install-release.md` | OK (in-place from 1.5.x; breaking vs ≤1.4.x)                 |
-| One resident Session (GUI+API)                      | `include/xllama/session_hub.h`                            | OK (PR #161/#164)                                            |
-| H9 6/8 · 7/8 · 4/8 · 5/8                            | `2026-09-30-h9-rescore.jsonl` (#243 scorer)               | OK                                                           |
-| Lane B peak_ws 1195 MiB, wall 446 s                 | `phase10-console-devtrain-result.json`                    | OK                                                           |
-| Catalogue download sizes                            | `manifest.json` `approx_bytes`                            | Docs corrected to match (was 218/697/1.46 stale)             |
+| Fact                                    | SSOT                                                      | Status                                           |
+| --------------------------------------- | --------------------------------------------------------- | ------------------------------------------------ |
+| Default chat `lfm25-350m` (unified)     | `MainPage.cpp` `DefaultChatModelId`                       | OK                                               |
+| `token_threshold` 1550                  | `routing_policy.h`                                        | OK                                               |
+| GPU allowlist `-v2` only                | `dml_text_model_ok`                                       | OK                                               |
+| NuGet 0.14.1 / 1.24.4 / DML 1.15.4      | `packages.config`                                         | OK                                               |
+| Decode table                            | `generate-benchmark-summary.py --check`                   | OK                                               |
+| Package identity `GianlucaMazza.xllama` | `uwp/AppxManifest.xml`; migration in `install-release.md` | OK (in-place from 1.5.x; breaking vs ≤1.4.x)     |
+| One resident Session (GUI+API)          | `include/xllama/session_hub.h`                            | OK (PR #161/#164)                                |
+| H9 6/8 · 7/8 · 4/8 · 5/8                | `2026-09-30-h9-rescore.jsonl` (#243 scorer)               | OK                                               |
+| Lane B peak_ws 1195 MiB, wall 446 s     | `phase10-console-devtrain-result.json`                    | OK                                               |
+| Catalogue download sizes                | `manifest.json` `approx_bytes`                            | Docs corrected to match (was 218/697/1.46 stale) |

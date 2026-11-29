@@ -72,7 +72,7 @@ persistent contract. `api.flag` is not consumed: `App::OnLaunched` applies it,
 and the Settings toggle writes or removes it. The listener coexists with the
 live XAML chat UI.
 
-- **Port:** `LocalState\api-port.txt` if present, else **11434** (Ollama's default port).
+- **Port:** `LocalState\api-port.txt` if present, else **11434** (`kDefaultApiPort` in `include/xllama/api_port.h`, Ollama's default port).
   Xbox silently drops traffic for ports in **[57344, 65535]** and reserves **11443** for the
   Device Portal, so the server only honors an override in the bindable app range
   **[1025, 49151]** (and not 11443); anything else, including text that is not a whole
@@ -146,16 +146,16 @@ python3 -m venv "$sdk_env"
 "$sdk_env/bin/python" tests/sdk_chat_journey.py
 ```
 
-The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install.
+The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install. The SDK pins (`OPENAI_PYTHON_VERSION`, `OPENAI_NODE_VERSION`) live in [`.github/tool-versions.conf`](../.github/tool-versions.conf); `scripts/check-coherence.py` fails when a version on this page differs.
 
 The offline test uses synthetic HTTP/SSE frames to exercise SDK serialization, tool-call validation, tool-result IDs, streaming and typed HTTP errors. For a live run, keep the console in the foreground on a trusted LAN, choose an installed tool-capable GGUF and use the expected package revision from the MSIX validation receipt:
 
 ```bash
 "$sdk_env/bin/python" scripts/check-sdk-chat-journey.py \
-  --origin "http://${XBOX_IP}:11434" --model lfm25-350m --package 1.10.0.2000
+  --origin "http://${XBOX_IP}:${API_PORT:-11434}" --model lfm25-350m --package 1.10.0.2000
 ```
 
-The probe discovers models, requests one harmless named function, validates its arguments, supplies a fixed result and consumes a streamed answer. It closes another stream after its first chunk, which is usually still during prefill, and requires a subsequent chat within 30 seconds. Keep its JSON result alongside the package SHA-256, device/OS, model hash, UTC timestamp and gate logs. It measures client-visible recovery; the interruption gate in `scripts/validate-api.sh disconnect` separately exercises cancellation during prefill. A failed probe exits nonzero. Save the stage/error with the same inputs.
+The probe discovers models, requests one harmless named function, validates its arguments, supplies a fixed result and consumes a streamed answer. It closes another stream after its first chunk, which is usually still during prefill, and requires a subsequent chat within `kClientGoneRecoveryLimit` (30 s, `include/xllama/sse.h`). Keep its JSON result alongside the package SHA-256, device/OS, model hash, UTC timestamp and gate logs. It measures client-visible recovery; the interruption gate in `scripts/validate-api.sh disconnect` separately exercises cancellation during prefill. A failed probe exits nonzero. Save the stage/error with the same inputs.
 
 For a separate Open WebUI qualification, pin the image tag and record its digest (for example [v0.13.5](https://github.com/open-webui/open-webui/releases/tag/v0.13.5) as a candidate). Follow the connection steps above. Use a workspace model backed by the discovered GGUF and turn off its built-in tools capability so their schemas do not consume the small model's context. In a new chat select that model, ask for a long count, observe incremental text, press **Stop**, then send a short prompt and record whether it completes. With Native function calling enabled, use **More → Tools** to select only a reviewed local `get_weather(city)` fixture returning `18 C, light rain`. Ask for the weather in Paris and inspect the proposed name, arguments and displayed follow-up. Record the version/digest, connection mode, enabled tools, model, package, device, observed outcomes and redacted transcript. Mark absent or unobservable steps explicitly. SDK fixture results do not qualify Open WebUI or console execution.
 
@@ -211,7 +211,9 @@ failed` line with the cause. `malformed request body` (400) means only that a
 ### Discovery (`/health` and `/v1/models`)
 
 `GET /health` keeps its original two fields first and adds what a client needs
-to branch on (`include/xllama/api_discovery.h`):
+to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
+`version` and `llama_cpp` are whatever the installed build reports. The
+`patches` list is kept equal to `patches/0*.patch` by `check-coherence.py`.
 
 ```json
 {
@@ -280,15 +282,15 @@ absent from a build without llama.cpp.
 Each `/v1/models` entry keeps OpenAI's `id`, `object`, `created` and `owned_by`
 and adds non-standard fields that clients may ignore:
 
-| Field          | Meaning                                                                                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                       |
-| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                       |
-| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                      |
-| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                                           |
-| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192) |
-| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `embedding`, `ollama_chat` (see below)  |
-| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)   |
+| Field          | Meaning                                                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                          |
+| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                          |
+| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                         |
+| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                                                              |
+| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
+| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below) |
+| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                      |
 
 `tools` is read from the GGUF header's chat template without loading weights,
 and cached per file, size and write time. `ollama_chat` is what the native
@@ -613,7 +615,8 @@ Request body (subset): `model`, `messages[]`, optional `max_completion_tokens` /
 `max_tokens` (default 512, less on a [reduced context](#reduced-context-optionsnum_ctx); the former wins — `max_tokens` is the deprecated OpenAI
 alias), the sampling fields `temperature`, `top_p`, `top_k`, `repetition_penalty`
 (or llama.cpp's spelling `repeat_penalty`, not both) and `seed`, and `stop` (string
-or array). Numbers are checked before the model loads, and a bad one is `400`
+or array of strings). A field of the wrong JSON type is `400` naming it, before
+compute admission, and a `null` field counts as absent. Numbers are checked before the model loads, and a bad one is `400`
 naming the field: the token count is a whole number from 1 to the catalogue `n_ctx`
 minus 1, `temperature` is 0–2, `top_p` is 0–1, `top_k` is a whole number ≥ 0 (0
 keeps every token), `repetition_penalty` is 0–2 (1 is no penalty, 0 drops the
@@ -627,16 +630,24 @@ paragraph under [Protocol (v1)](#protocol-v1).
 
 Besides `messages`, the token limits and the sampling numbers above, the server
 validates these fields before compute admission, and a bad value is `400`:
-`stream` (a boolean), `response_format` ([Chat response format](#chat-response-format)),
+`stream` (a boolean; `null` is `false`), `response_format` ([Chat response format](#chat-response-format)),
 `stream_options` (only with `stream: true`; `include_usage` a boolean),
 `reasoning_effort` and `chat_template_kwargs`
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)),
 `options.num_ctx` ([Reduced context](#reduced-context-optionsnum_ctx)), and
 `tools`, `functions` and `tool_choice` (below). The native Ollama routes refuse
 any field or option they cannot apply
-([Native Ollama](#native-ollama-generation-apichat-apigenerate)). Other unknown
-fields on `/v1/chat/completions`, such as `n`, `logprobs` and the penalty
-fields, are ignored ([#665](https://github.com/gianlucamazza/xllama/issues/665)).
+([Native Ollama](#native-ollama-generation-apichat-apigenerate)). On `/v1/chat/completions` the server accepts one choice (`n: 1`), `logprobs: false`,
+`top_logprobs: 0`, `presence_penalty: 0` and `frequency_penalty: 0`.
+Clients may omit these fields or send `null`. Other values and wrong JSON types
+return HTTP 400 before admission or streaming, with `unsupported_openai_generation_field`
+in `error.code` and the field name in `error.param`.
+The proposed `reasoning_budget_tokens` and `max_reasoning_tokens` aliases from
+[#680](https://github.com/gianlucamazza/xllama/issues/680) also return HTTP 400 for any
+non-null value on OpenAI chat and both Ollama text routes. Model discovery reports
+`capabilities.reasoning_budget: false`. `max_completion_tokens` still bounds
+the whole reply, including reasoning. Per-model `reasoning_control` describes
+the independently supported on/off switch.
 
 Plain chat (no tool schema, `tools: []`, or `tool_choice` `"none"`) keeps
 `ChatFormat::render_prompt` (`include/xllama/chat_prompt.h`). Roles are system,
@@ -747,8 +758,11 @@ requests whose call was identical with and without it, total latency moved from
 
 **Context budget.** Plain chat is fitted with `xllama::fit_prompt`
 (`include/xllama/prompt_budget.h`) and the model's own tokenizer: the **oldest**
-turns are dropped until the prompt plus the requested reply
-(`max(n_predict, 250) + 1`) fits, and the trailing user message is never dropped.
+turns are dropped until the prompt plus the reply reservation fits, and the
+trailing user message is never dropped. The reservation includes one decode slot
+and the larger of the requested reply and the reply floor. The floor is 250
+tokens or half the loaded context, whichever is smaller. An explicit reply
+limit that does not fit the protected prompt returns `400`.
 A LAN tool proposal uses `fit_tool_template` in the same header, the same tokenizer,
 and the same reserve. It never drops the tool schema or the final user or tool
 message, and it drops an assistant message that carries `tool_calls` together
@@ -756,7 +770,8 @@ with the tool results that follow it. The selected render supplies the prompt,
 grammar, stop sequences and preserved tokens together. Trimming can skip a
 suffix that the template rejects. Dropped messages are
 logged. When the protected tail still does not fit, the request is `400`. Plain chat says
-the final user message needs the three numbers. A proposal keeps
+the final user message needs the three numbers. On short contexts it also shows
+the effective reserve when the floor raises it above the requested reply. A proposal keeps
 `prompt too long: the request needs X tokens plus Y for the reply, but n_ctx is Z`
 (Y is `n_predict`) and reports the effective reply reserve. On overflow, the server can also report the token count of
 the retained transcript rendered without tools and how many tokens the tool
@@ -824,7 +839,10 @@ write sets the request's abort flag, which ends the prefill inside its batch
 (#580) and releases the session and the compute permit. With TCP the first
 write after the peer closed usually still succeeds, so a disconnect is seen
 within about two intervals. `validate-api.sh disconnect` measures it, for plain
-chat and for a streamed tool proposal.
+chat and for a streamed tool proposal, against `kClientGoneRecoveryLimit`
+(`include/xllama/sse.h`, 30 s: 6 keepalive intervals) against a measured
+8-10 s on the console. The LAN harnesses read that limit and the default port
+from the headers through `scripts/lan_api_defaults.py`.
 
 **Reasoning (#564).** For a thinking model (`capabilities.reasoning` in
 `/v1/models`), the `<think>…</think>` block is returned apart from the answer,
@@ -885,7 +903,7 @@ For a live response-format check, keep the app in the foreground, install
 `openai==3.60.0` in a host Python environment and run
 `python scripts/validate-api-response-format.py http://<console-ip>:11434/v1 lfm25-350m`.
 The SDK checks successful default and explicit-text chat and inspects the HTTP
-400 code and parameter for malformed and unsupported formats with streaming requested.
+400 code and parameter for malformed formats and unsupported generation fields, including streaming requests.
 
 ### Embeddings (`/api/embed`, `/api/embeddings`, `/v1/embeddings`)
 
@@ -924,7 +942,7 @@ curl -s http://<ip-xbox>:11434/v1/embeddings \
 - **embed-bge-m3**: BAAI/bge-m3 (Q8_0, 1024 dim, 8192 ctx). Dense retrieval, no required prefix. Not Matryoshka — `dimensions` must be 0 or 1024.
 - **embed-nomic-v2-moe**: nomic-ai/nomic-embed-text-v2-moe (Q8_0, 768 dim, 512 ctx). Client must prepend `search_query:` or `search_document:` to inputs.
 
-Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the 3584 MiB host gate. The listed models pass host Release smoke and the Series S contract check.
+Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). The listed models pass host Release smoke and the Series S contract check.
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
 passed the Series S contract check only; throughput and retrieval quality are
 not yet measured.
@@ -1084,9 +1102,32 @@ records the connection, the complete response header, the first body byte, the
 first non-empty content delta and `[DONE]`, all measured from the start of the
 request. It writes `xllama-api-ttfb/1` JSON. Failed attempts are kept with
 their error: timeouts, non-200 status, stream error records, malformed SSE, no
-content or a missing `[DONE]`. These times include the network, HTTP handling
+content, missing or repeated `[DONE]`, or incomplete HTTP framing. A fixed-length
+response ends after the declared number of body bytes. A complete chunked
+response includes the final chunk and trailers. The probe waits for connection
+close only when the response has neither framing header. These times include the network, HTTP handling
 and any model load. They are not the in-app `ttft_ms` and not a throughput
 result. The hardware label is a declaration made by the operator.
+
+`latency_distribution.percentiles_ms` records P50, P95 and P99 for each
+request milestone across the `completed_requests` successful attempts.
+Sort the observations, take zero-based rank `(n - 1) * p`, and interpolate
+linearly between adjacent values (R-7). Durations are in milliseconds to three
+decimal places. `median_ms` exposes the same P50 as before. With one completion
+all three percentiles equal the observed time. With none, each is null.
+`error_rate` is the fraction of all attempted requests that failed. A run with
+four completions and two HTTP 503 responses therefore records four latency
+samples, six raw attempts and an error rate of 2/6. Small batches describe
+their own observations. Tail-latency comparisons need repeated requests under
+matched load and startup conditions. Each measured milestone belongs to a
+request. Token emission intervals require per-token observations.
+
+The loopback test exercises that mixed six-request example and recomputes the
+percentiles from the raw timestamps.
+
+```bash
+python3 -m unittest tests.test_measure_api_ttfb.MeasureApiTtfbTests.test_request_quantiles_include_only_completions_and_failures_count_towards_error_rate
+```
 
 Images are not in `all` (need SD-Turbo on device; use the curl example above). Chat round-trip:
 
