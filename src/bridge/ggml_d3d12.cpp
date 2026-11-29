@@ -3056,10 +3056,14 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     if (gpu().prefill_columns == 4) {
         // #778: row and column tails of the four-column kernels, each
         // quantizer, both thread widths (K 4096 and 4352 take 128 threads).
-        for (const auto type : {GGML_TYPE_Q4_0, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K})
+        // Same case names as the table above (lower-case "q4_k", not
+        // ggml_type_name's "q4_K"): the verifier keys every row by that name.
+        const std::pair<ggml_type, const char*> tail_types[] = {
+            {GGML_TYPE_Q4_0, "q4_0"}, {GGML_TYPE_Q4_K, "q4_k"}, {GGML_TYPE_Q6_K, "q6_k"}};
+        for (const auto& [type, name] : tail_types)
             for (const int k : {256, 4096, 4352})
                 for (const int cols : {2, 3, 5, 9}) {
-                    const SelftestCase tail{type, ggml_type_name(type), 5, k, cols};
+                    const SelftestCase tail{type, name, 5, k, cols};
                     out->push_back(run_case(backend, tail));
                 }
     }
