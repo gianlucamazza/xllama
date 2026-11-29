@@ -51,6 +51,9 @@ class ApiActivity {
         uint64_t busy = 0;      // rejected with 503 because the slot was taken
         uint64_t connected = 0; // sockets currently inside handle_connection
         std::optional<Outcome> last;
+        // The most recent outcome when it was a failure. A later 2xx clears it,
+        // so the panel never shows an error older than a success as current;
+        // `failed` keeps the count.
         std::optional<Failure> last_error;
     };
 
@@ -199,6 +202,7 @@ class ApiActivity {
                         prompt_tokens,       completion_tokens};
         if (http_status >= 200 && http_status < 300) {
             ++m_ok;
+            m_last_error.reset();
         } else {
             ++m_failed;
             m_last_error =

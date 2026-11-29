@@ -47,7 +47,8 @@ the LAN API is on, a panel on the right shows what the endpoint is doing:
   (green listening, amber starting, red bind error);
 - the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
-- the last failed request in red for 10 minutes.
+- the last failed request in red, until a later request succeeds or for at
+  most 10 minutes.
 
 LAN requests may load another model than the chat model; the panel shows the
 model each request used. If you press **Run** while a LAN request holds the

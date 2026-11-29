@@ -49,6 +49,30 @@ TEST_CASE("API activity records failures with message and age") {
     CHECK(s.last_error->age_s == doctest::Approx(60.0));
 }
 
+TEST_CASE("API activity shows an error only while it is the most recent outcome") {
+    ApiActivity activity;
+    const auto t0 = ApiActivity::Clock::now();
+
+    activity.begin("chat", t0).done(400, "max_tokens must be less than the model context", t0);
+    REQUIRE(activity.snapshot(t0 + 1s).last_error.has_value());
+
+    // A later success clears the error; the counter keeps the history.
+    activity.begin("chat", t0 + 2s).done(200, "", t0 + 3s);
+    auto cleared = activity.snapshot(t0 + 4s);
+    CHECK_FALSE(cleared.last_error.has_value());
+    CHECK(cleared.failed == 1);
+    CHECK(cleared.ok == 1);
+    REQUIRE(cleared.last.has_value());
+    CHECK(cleared.last->http_status == 200);
+
+    // An error after a success is shown again.
+    activity.begin("embeddings", t0 + 5s).done(503, "busy", t0 + 6s);
+    auto shown = activity.snapshot(t0 + 7s);
+    REQUIRE(shown.last_error.has_value());
+    CHECK(shown.last_error->message == "HTTP 503 embeddings: busy");
+    CHECK(shown.last_error->age_s == doctest::Approx(1.0));
+}
+
 TEST_CASE("API activity treats an abandoned ticket as an aborted request") {
     ApiActivity activity;
     {

@@ -61,7 +61,8 @@ restart, and the dialog shows its current state and base URL.
 While the endpoint is on, the main screen shows a **LAN API panel** (header,
 right): base URL `http://<console IP>:<port>/v1`, the in-flight request
 (endpoint, model, elapsed), counters (requests, `busy` rejections), the last
-request's time and tokens, and the last failed request for 10 minutes. The
+request's time and tokens, and the last failed request until a later request
+succeeds (at most 10 minutes). The
 counters live in `xllama::api::activity()` (`include/xllama/api_activity.h`),
 recorded for chat, embeddings and image requests. A pad turn that finds the
 slot taken shows "Waiting for LAN API request to finish..." instead of
