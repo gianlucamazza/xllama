@@ -106,6 +106,7 @@ add_library(xllama STATIC
     src/bridge/memory_admission.cpp
     src/bridge/api_discovery.cpp
     src/bridge/api_ollama.cpp
+    src/bridge/api_chat_wire.cpp
     src/bridge/api_request_fields.cpp
     src/bridge/reasoning_control.cpp
     src/bridge/thinking_split.cpp
