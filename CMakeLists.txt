@@ -1,6 +1,15 @@
 cmake_minimum_required(VERSION 3.22)
 project(xllama LANGUAGES CXX C)
 
+# The language is C++17 on every build (AGENTS.md; the UWP projects set
+# stdcpp17). cxx_std_17 below is only a minimum: without this a compiler whose
+# default is newer (GCC 16 defaults to gnu++20) builds another dialect, where
+# for example std::filesystem::u8path is deprecated and -Werror fails a build
+# that CI on an older default never sees.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 # ------------------------------------------------------------------
 # Options
 # ------------------------------------------------------------------
@@ -10,6 +19,7 @@ set_property(CACHE XLLAMA_TARGET PROPERTY STRINGS linux uwp)
 option(XLLAMA_BUILD_TESTS    "Build unit tests" OFF)
 option(XLLAMA_ENABLE_ASAN    "Enable AddressSanitizer" OFF)
 option(XLLAMA_ENABLE_UBSAN   "Enable UndefinedBehaviourSanitizer" OFF)
+option(XLLAMA_WARNINGS_AS_ERRORS "Treat compiler warnings in xllama's own sources as errors (the linux-test preset sets ON)" OFF)
 option(XLLAMA_BUILD_PROBES   "Build benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)" ON)
 
 # ------------------------------------------------------------------
@@ -126,6 +136,7 @@ add_library(xllama STATIC
 
 # Optional benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)
 if(XLLAMA_BUILD_PROBES)
+    target_compile_definitions(xllama PUBLIC XLLAMA_BUILD_PROBES=1)
     target_sources(xllama PRIVATE
         src/bridge/membw.cpp
         src/bridge/diskbw.cpp
@@ -137,6 +148,23 @@ if(XLLAMA_BUILD_PROBES)
 endif()
 
 target_compile_features(xllama PUBLIC cxx_std_17)
+
+# Warnings for xllama's own sources only: llama.cpp and ggml keep their flags.
+# The linux-test preset (required CI) sets XLLAMA_WARNINGS_AS_ERRORS=ON.
+set(XLLAMA_WARNING_FLAGS -Wall -Wextra)
+if(XLLAMA_WARNINGS_AS_ERRORS)
+    list(APPEND XLLAMA_WARNING_FLAGS -Werror)
+endif()
+target_compile_options(xllama PRIVATE ${XLLAMA_WARNING_FLAGS})
+# Upstream headers (llama, ggml, llama-common's jinja) are included as system
+# headers so their own warnings do not count against xllama. GCC and Clang drop
+# a -I that duplicates an -isystem directory.
+foreach(upstream llama llama-common ggml)
+    get_target_property(upstream_includes ${upstream} INTERFACE_INCLUDE_DIRECTORIES)
+    if(upstream_includes)
+        target_include_directories(xllama SYSTEM PRIVATE ${upstream_includes})
+    endif()
+endforeach()
 
 target_include_directories(xllama PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # The d3d12 ggml backend implements ggml-backend-impl.h, which ggml keeps internal.
@@ -168,6 +196,7 @@ target_link_libraries(xllama-cli PRIVATE xllama)
 
 target_compile_options(xllama-cli PRIVATE
     -fno-omit-frame-pointer
+    ${XLLAMA_WARNING_FLAGS}
 )
 
 set_target_properties(xllama-cli PROPERTIES
