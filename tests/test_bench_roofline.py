@@ -386,9 +386,9 @@ class Coherence(unittest.TestCase):
 
     def test_weight_pins_checked_against_git(self):
         errors, warnings, oks = [], [], []
-        COHERENCE.check_weight_pins(errors.append, warnings.append, oks.append)
+        COHERENCE.check_weight_pins(errors.append, warnings.append, oks.append, ROOT, {})
         self.assertEqual(errors, [])
-        self.assertEqual(len(oks) + len(warnings), 1)
+        self.assertEqual(len(oks) + len(warnings), 1)  # warns only in a shallow clone
 
     def test_missing_history_is_an_error_under_ci_only(self):
         policy = {"rows": [{"weights": dict(BINDING)}]}
