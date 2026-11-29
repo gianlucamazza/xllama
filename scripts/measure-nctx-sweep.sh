@@ -58,7 +58,9 @@ mkdir -p "$OUT"
 wdp_setup_curl_auth
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
 BASE_URL="https://${XBOX_IP}:11443"
-API_URL="http://${XBOX_IP}:11434"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/lan-api-defaults.sh" # API_PORT, XLLAMA_DEFAULT_API_PORT
+API_URL="http://${XBOX_IP}:${API_PORT}"
 SAMPLE_S="${XLLAMA_NCTX_WS_SAMPLE_S:-2}"
 REQUEST_TIMEOUT_S="${XLLAMA_NCTX_TIMEOUT_S:-1800}"
 
