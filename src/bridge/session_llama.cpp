@@ -7,6 +7,7 @@
 #include "xllama/chat_prompt.h"
 #include "xllama/context_shift.h"
 #include "xllama/inference_params.h"
+#include "xllama/kv_store.h"
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
 #include "xllama/prefix_snapshot.h"
@@ -1111,8 +1112,8 @@ class LlamaSession final : public Session {
     // under the known-good bound.
     static constexpr size_t kIoChunk = 8u << 20;
     // A sane ceiling for a declared blob size: refuse to allocate for a
-    // corrupt or hostile header instead of trying and dying.
-    static constexpr size_t kMaxStateBytes = 512u << 20;
+    // corrupt or hostile header instead of trying and dying (kv_store.h).
+    static constexpr size_t kMaxStateBytes = static_cast<size_t>(kKvStateMaxBytes);
 
     static FILE* open_state_file(const std::string& path, const char* mode) {
     #ifdef XLLAMA_UWP
