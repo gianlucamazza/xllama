@@ -6,6 +6,7 @@
 import csv
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -21,6 +22,21 @@ SPEC.loader.exec_module(gate)
 RECEIPTS = ROOT / "bench/results/2026-11-24-v181-series-s-release/receipts"
 BIAS_LOG = "[xllama] d3d12be: bias ADD cold_scratch=1\n[xllama] d3d12be: add_f32 n=129 ok=1 err=-\n"
 ROPE_LOG = "[xllama] d3d12be: rope cold_scratch=1\n"
+CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
+        "adapter_luid": "00000001:00000002", "software_adapter": False,
+        "feature_level_through_12_1": "11.0", "shader_model_through_6_4": "6.4",
+        "uma": True, "cache_coherent_uma": True, "wave_ops": False,
+        "wave_lane_count_min": 0, "wave_lane_count_max": 0, "native_16bit_shader_ops": None,
+        "local_budget_bytes": 8 << 30, "local_usage_bytes": 0,
+        "resource_binding_tier": 2, "resource_heap_tier": 1, "root_signature_query_hresult": 0,
+        "root_signature_through_1_1": "1.1", "copy_queue_timestamp_queries_supported": False,
+        "backend_timestamp_resources_ready": True,
+        "direct_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": 0,
+                         "timestamp_frequency_hz": 10000000},
+        "compute_queue": {"created": False, "create_hresult": 0x8007000E, "timestamp_frequency_hresult": None,
+                          "timestamp_frequency_hz": None},
+        "copy_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": None,
+                       "timestamp_frequency_hz": None}}
 
 
 def receipt(profile):
@@ -65,6 +81,7 @@ fetch-file)
     case "$3" in
     xllama.log) cp "$RUN_LOG" "$4" ;;
     *.done) echo done >"$4" ;;
+    d3d12be-capabilities.json) cp "$CAPS_FILE" "$4" ;;
     *) cp "$RECEIPT" "$4" ;;
     esac ;;
 stop-app|delete-file|upload-file) ;;
@@ -76,24 +93,79 @@ esac
             (work / "sleep").chmod(0o755)
             started = work / "started"
             run_log = work / "current.log"
+            caps_file = work / "input.json"
+            caps_file.write_text(json.dumps(CAPS))
             run_log.write_text("[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n" + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
-                       XBOX_IP="fake", STARTED=str(started), RUN_LOG=str(run_log),
+                       XBOX_IP="fake", STARTED=str(started), RUN_LOG=str(run_log), CAPS_FILE=str(caps_file),
                        RECEIPT=str(RECEIPTS / "d3d12-selftest-b47fe34-rope.csv"))
-            def run(listing):
-                return subprocess.run([driver, "--out", work / "out.csv", "--force", "--require-rope"],
+            def run(listing, *flags):
+                return subprocess.run([driver, "--out", work / "out.csv", "--force", "--require-rope", *flags],
                                       env=dict(env, LISTING=listing), capture_output=True, text=True)
             for name in ("d3d12be-result.csv.done", "d3d12be-result.csv"):
                 result = run('{"Items":[{"Name":"' + name + '"}]}')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(started.exists())
+            result = run('{"Items":[{"Name":"d3d12be-capabilities.json"}]}', "--capabilities")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(started.exists())
             result = run('{"Items":[]}')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("GATE=PASS", result.stdout)
+            self.assertFalse((work / "out.capabilities.json").exists())
+            result = run('{"Items":[]}', "--capabilities")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads((work / "out.capabilities.json").read_text()), CAPS)
+            caps_file.write_text("{}")
+            result = run('{"Items":[]}', "--capabilities")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unknown D3D12 capability schema", result.stderr)
+            caps_file.write_text(json.dumps(CAPS)[:-1] + ', "wave_ops": false}')
+            result = run('{"Items":[]}', "--capabilities")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("duplicate D3D12 capability field", result.stderr)
             # A historical marker alone cannot authenticate a newly fetched receipt.
             result = run('{"Items":[{"Name":"xllama.log"}]}')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("expected exactly one new headless d3d12 marker", result.stderr)
+
+    def test_capability_queries_are_typed_and_can_be_unavailable(self):
+        gate.verify_capabilities(CAPS)
+        gate.verify_capabilities(dict(CAPS, wave_ops=True, wave_lane_count_min=32, wave_lane_count_max=64))
+        gate.verify_capabilities(dict(CAPS, wave_ops=None, wave_lane_count_min=None, wave_lane_count_max=None,
+                                      feature_level_through_12_1=None, shader_model_through_6_4=None,
+                                      software_adapter=None, local_budget_bytes=None, local_usage_bytes=None))
+        for field in CAPS:
+            with self.subTest(missing=field), self.assertRaises(ValueError):
+                gate.verify_capabilities({k: v for k, v in CAPS.items() if k != field})
+        for key, value in (("schema_version", True), ("device_created", False), ("backend_ready", False),
+                           ("adapter_luid", None), ("software_adapter", True), ("uma", 1),
+                           ("cache_coherent_uma", None), ("wave_ops", 0), ("wave_ops", True),
+                           ("native_16bit_shader_ops", "false"), ("wave_lane_count_min", None),
+                           ("wave_lane_count_min", False), ("local_usage_bytes", -1),
+                           ("shader_model_through_6_4", "7.0"), ("feature_level_through_12_1", "12.2")):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS, **{key: value}))
+
+    def test_binding_root_and_queue_query_evidence(self):
+        gate.verify_capabilities(dict(CAPS, resource_binding_tier=None, resource_heap_tier=None,
+                                      root_signature_query_hresult=0x80070057, root_signature_through_1_1="1.0",
+                                      copy_queue_timestamp_queries_supported=None))
+        failed_frequency = dict(CAPS["direct_queue"], timestamp_frequency_hresult=0x80004005,
+                                timestamp_frequency_hz=None)
+        gate.verify_capabilities(dict(CAPS, root_signature_query_hresult=0x80004005,
+                                      root_signature_through_1_1=None, compute_queue=failed_frequency,
+                                      copy_queue_timestamp_queries_supported=True, copy_queue=failed_frequency))
+        for changes in ({"resource_heap_tier": 3}, {"resource_binding_tier": True}, {"resource_binding_tier": None},
+                        {"root_signature_query_hresult": 0x80070057}, {"root_signature_query_hresult": 0x80004005},
+                        {"compute_queue": dict(CAPS["compute_queue"], created=True)},
+                        {"compute_queue": dict(CAPS["compute_queue"], timestamp_frequency_hz=1)},
+                        {"copy_queue": CAPS["direct_queue"]}, {"copy_queue_timestamp_queries_supported": True},
+                        {"compute_queue": dict(failed_frequency, timestamp_frequency_hz=123)},
+                        {"direct_queue": dict(CAPS["direct_queue"], timestamp_frequency_hz=None)},
+                        {"backend_timestamp_resources_ready": False}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS, **changes))
 
     def test_truncated_receipts(self):
         rows = receipt("off")
