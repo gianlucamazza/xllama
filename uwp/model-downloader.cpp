@@ -9,6 +9,7 @@
 #include <bcrypt.h>
 // clang-format on
 
+    #include "xllama/atomic_file.h"
     #include "xllama/catalog_trust.h"
     #include "xllama/manifest_merge.h"
     #include "xllama/model_file_plan.h"
@@ -745,11 +746,10 @@ IAsyncAction ModelDownloader::RollbackAsync(std::wstring local_dir, std::vector<
         co_return;
     }
     for (const auto& [current, previous] : moves) {
+        // One write-through replace: no window without either generation.
         std::error_code ec;
-        if (std::filesystem::is_regular_file(current, ec))
-            std::filesystem::remove(current, ec);
-        std::filesystem::rename(previous, current, ec);
-        if (ec) {
+        if (!durable_rename(previous, current, ec)) {
+            log_output(("[downloader] rollback move failed: " + ec.message() + "\n").c_str());
             if (dispatcher)
                 co_await winrt::resume_foreground(dispatcher);
             done(false, L"Cannot restore rollback generation");
@@ -916,6 +916,33 @@ bool dir_provisioned(const std::filesystem::path& dir, const std::vector<std::ws
 }
 
 } // namespace
+
+std::wstring ModelDownloader::FirstUnverifiedFile(std::wstring const& local_dir,
+                                                  std::vector<ModelFile> const& files) {
+    const std::filesystem::path dir(local_dir);
+    std::vector<PresentFile> present;
+    std::vector<ManifestFilePin> pins;
+    for (const auto& f : files) {
+        const std::string sha = ::xllama::wstring_to_utf8(f.sha256);
+        pins.push_back(
+            make_file_pin(f.filename, f.approx_bytes, sha, ::xllama::wstring_to_utf8(f.role)));
+        PresentFile obs{f.filename, local_file_size(dir, f.filename), {}};
+        if (obs.size != 0 && !f.sha256.empty()) {
+            switch (file_sha256_result(dir / f.filename, f.sha256)) {
+            case FileHashResult::Match:
+                obs.sha256 = sha;
+                break;
+            case FileHashResult::Mismatch:
+                return f.filename;
+            case FileHashResult::Unavailable:
+                obs.hash_unreadable = true;
+                break;
+            }
+        }
+        present.push_back(std::move(obs));
+    }
+    return first_unsatisfied_pin(present, pins);
+}
 
 bool IsModelProvisioned(std::wstring const& model_name) {
     return IsModelProvisioned(model_name, {});

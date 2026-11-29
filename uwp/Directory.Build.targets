@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2024 Gianluca Mazza
+     SPDX-License-Identifier: MIT
+
+     Compile settings ccache needs, applied only with XllamaCompilerCache (see
+     Directory.Build.props). Imported after the projects' ItemDefinitionGroups,
+     so these definitions win; per-file ObjectFileName overrides (ggml_cxx.obj,
+     build-info.obj) are item metadata and still win over both.
+
+     - ObjectFileName: the same .obj path as before, $(IntDir)%(RelativeDir)
+       plus the name cl.exe would pick, written as a file so each cached call
+       has a single output.
+     - DebugInformationFormat OldStyle (/Z7): debug info goes into each .obj
+       instead of a shared vc143.pdb that ccache cannot cache (/Zi). The
+       linker still writes the app PDB from the objects.
+     - No precompiled headers and no forced includes; the projects already
+       use neither. -->
+<Project>
+  <ItemDefinitionGroup Condition="'$(XllamaCompilerCache)' != ''">
+    <ClCompile>
+      <ObjectFileName>$(IntDir)%(RelativeDir)%(FileName).obj</ObjectFileName>
+      <DebugInformationFormat>OldStyle</DebugInformationFormat>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <ForcedIncludeFiles />
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

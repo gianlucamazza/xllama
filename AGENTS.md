@@ -36,7 +36,9 @@ CMake 3.22 or newer. Presets live in `CMakePresets.json`. Linux CI checks the
 floor with CMake 3.22.0: it lists every preset, configures `linux-test`
 (doctest through FetchContent), and configures and builds `linux-debug`.
 
-Formatter pins, same versions CI installs:
+Formatter pins, same versions CI installs. Their home is
+[`.github/tool-versions.conf`](.github/tool-versions.conf) (Python in
+`.python-version`); `check-coherence.py` fails if this file disagrees:
 
 ```bash
 pip3 install --user 'clang-format==22.1.5'
@@ -139,7 +141,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_wdp_curl_auth.py tests/test_package_identity.py \
   tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
-  tests/test_measure_api_ttfb.py \
+  tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
   tests/test_catalog_licenses.py tests/test_package_notices.py \
   tests/test_diffusion_export.py \
   tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
@@ -148,7 +150,8 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_prepare_genai_source.py \
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py \
-  tests/test_bench_kv_driver.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
+  tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py \
+  tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
   tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py \
   tests/test_ci_change_scope.py
@@ -263,6 +266,7 @@ Load-bearing headers agents usually touch:
 | `platform.h` / `path_utils.h`        | Threads, logging, LocalState and model path resolution                                       |
 | `compute_admission.h`                | Process-wide RAII permit for resource-heavy GUI and API jobs                                 |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
+| `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
 | `session_residency.h`                | Who holds the resident session; what an Ollama `keep_alive` may do (the app keeps its model) |

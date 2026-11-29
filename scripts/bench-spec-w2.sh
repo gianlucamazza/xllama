@@ -71,9 +71,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$MODEL" ]]; then
-	# Prefer the shipping coding 3B pin if present; else 0.5B for a fast smoke.
+	# Prefer the catalogue coding model if present; else 0.5B for a fast smoke.
 	for cand in \
-		build/coding-models/qwen25-coder-3b-Q4_K_M.gguf \
+		build/coding-models/qwen25-coder-1.5b-Q4_K_M.gguf \
 		build/coding-models/qwen25-coder-0.5b-Q4_K_M.gguf; do
 		if [[ -f "$cand" ]]; then
 			MODEL="$cand"
