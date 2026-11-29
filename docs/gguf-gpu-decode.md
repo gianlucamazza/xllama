@@ -159,7 +159,7 @@ simulated as bytes-equivalent Q4_K rows.
 | D1c   | decision only: best CPU-visible heap ≥ 0.9× DEFAULT GEMV BW → host-visible buffers in D2, else DEFAULT + copies                 |
 | D1d   | in-XAML run: D1-G1 holds and no device-removed / HRESULT error                                                                  |
 
-Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`):
+Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`; the command exits 1 on `NotAVerdict`):
 
 | Verdict          | Condition                                                    | Next                                           |
 | ---------------- | ------------------------------------------------------------ | ---------------------------------------------- |
@@ -296,6 +296,32 @@ span before reusing or creating that copy. A padded write conservatively
 includes its stride gaps. This follows Christopher Bearman's overlap work
 ([fork commit](https://github.com/christopherbearman/xllama/commit/5d797e1))
 and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/issues/753).
+
+### Windows WARP full-model logit control
+
+The [model-logit workflow](../.github/workflows/d3d12-model-logits.yml) loads a
+2.1 MiB, one-layer GGUF through llama.cpp. The 256-wide model has Q4_0 weights
+for the FFN gate and output projection. All three arms read the same model
+bytes. The Windows CPU and WARP arms use the same executable, and Linux
+builds an independent CPU reference from the same pin. Each of eight prompts
+uses a 12-token prefill and five teacher-forced decode calls. Every WARP call
+must execute two D3D12 dispatches. Both CPU arms require zero GPU dispatches.
+
+The [frozen declaration](../tests/windows/d3d12-model/declaration.json) applies
+the [ADR 0010](adr/0010-logit-parity-reference-spread.md) distribution test to 136 complete
+19-logit rows per arm. CI retains the F32 rows, SHA-256 digests, per-position
+errors, phase counters and bootstrap verdict. The Windows CPU arm supplies
+the baseline and the Linux CPU arm supplies the measured reference spread.
+This synthetic software-adapter control provides host evidence. Console
+model qualification still uses its declared Xbox models, prompts and hardware.
+The [2026-11-28 hosted run](research/evidence/2026-11-28-warp-model-logits/README.md)
+failed the frozen KL-ratio bound. All 136 top tokens matched. The two CPU
+arms were byte-identical, so that bound was zero. The workflow now judges
+the [v3 declaration](../tests/windows/d3d12-model/declaration-v3.json),
+which adds the float32 KL floor of the
+[2026-11-29 amendment](adr/0010-logit-parity-reference-spread.md#amendment-2026-11-29)
+(2⁻⁴³ nats, two ulps below a logit magnitude of 4) for a zero spread. The
+v2 declaration stays unchanged and still reproduces the 2026-11-28 FAIL.
 
 ### D2a result (2026-10-01/02, three console runs)
 
