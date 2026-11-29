@@ -100,21 +100,18 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Xbox GPU acceleration program
 
-Complete attributable profiling in
-[#421](https://github.com/gianlucamazza/xllama/issues/421) and the matched
-device matrix in [#422](https://github.com/gianlucamazza/xllama/issues/422).
-Both still have Series X evidence gates. Review upstream or fork candidates
-under [#589](https://github.com/gianlucamazza/xllama/issues/589) and
-[#590](https://github.com/gianlucamazza/xllama/issues/590) against the
-[GPU baseline](docs/research/gpu-acceleration-baseline.md) and
-[GGUF GPU decode gates](docs/gguf-gpu-decode.md) before proposing promotion.
-Operator qualification on the D3D12 backend is tracked per bounded
-configuration: a contiguous GGML segment across writes to cached activations
-([#753](https://github.com/gianlucamazza/xllama/issues/753)) and
-`FLASH_ATTN_EXT` with resident KV
-([#754](https://github.com/gianlucamazza/xllama/issues/754)). Resource lifetime
-when fence completion cannot be observed is
-[#714](https://github.com/gianlucamazza/xllama/issues/714).
+The [GPU program milestone](https://github.com/gianlucamazza/xllama/milestone/3) owns the GGUF D3D12 work. GPU M1–M6 below are qualification stages within the existing milestones. [#694](https://github.com/gianlucamazza/xllama/issues/694) coordinates the program with #395. Ship decisions apply to an identified model, quantization, context, package, designation and device. The ONNX path continues to use ORT and DirectML.
+
+| Stage                                   | Technical owner and first dependency                                                                                                                                                                                                                       | Evidence needed for the decision                                                                                                                                                                                                                                                               |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1 · GPU runtime foundations (P0)       | [#714](https://github.com/gianlucamazza/xllama/issues/714) for fence/resource ownership, [#421](https://github.com/gianlucamazza/xllama/issues/421) for capability and timing attribution.                                                                 | Distinguish accepted markers, live rejected signals and device removal. Exercise an exact Windows queue, then the package on each console. Keep every submitted resource live until completion or confirmed removal. Record actual adapter features, submission counts and timestamp coverage. |
+| M2 · GPU graph residency (P0)           | [#753](https://github.com/gianlucamazza/xllama/issues/753) owns the first measured contiguous segment. [#589](https://github.com/gianlucamazza/xllama/issues/589) and [#590](https://github.com/gianlucamazza/xllama/issues/590) own community provenance. | Use the [operator coverage matrix](docs/gguf-gpu-decode.md#ggml-operator-coverage) to choose an observed boundary. Prove cache ownership across strided views and overlapping writes, CPU/GPU parity, and the change in submissions with the same token trajectory.                            |
+| M3 · RDNA 2 kernel optimization (P0/P1) | #421, with a qualifying M1 trace and reference kernel.                                                                                                                                                                                                     | Evaluate quantized GEMV and prefill GEMM separately. Record per-format/shape dispatch, scratch and bandwidth. The single-column control and the unsuccessful four-column LFM cells remain in the [paired campaign](docs/research/evidence/2026-11-16-c4-performance/README.md).                |
+| M4 · GPU attention and memory (P1)      | [#754](https://github.com/gianlucamazza/xllama/issues/754) uses M1/M2, #589 and memory admission.                                                                                                                                                          | Qualify one opt-in dense F16-KV shape before extending to Q8, GQA or sliding windows. Demonstrate actual placement, bounded scratch and context capacity, logits against CPU, and clean refusal/recovery.                                                                                      |
+| M5 · GPU out-of-core MoE                | [SSD MoE milestone](https://github.com/gianlucamazza/xllama/milestone/6) and #479 → #480 → [#481](https://github.com/gianlucamazza/xllama/issues/481).                                                                                                     | Portable leases, native CPU integration and streamed logits precede integrated Xbox CPU acceptance. GPU expert compute needs its own MUL_MAT_ID dispatch, residency, eviction, byte and timing evidence. The CPU track proceeds independently of GPU staging.                                  |
+| M6 · Xbox GPU production readiness      | [#422](https://github.com/gianlucamazza/xllama/issues/422) and [#704](https://github.com/gianlucamazza/xllama/issues/704) after numerical and memory gates.                                                                                                | Bind the signed package and device receipt, test UI/LAN cancellation, model switch and recovery, then perform matched cold/warm S and X trials. Keep Windows and external Series X observations identifiable. Record the CPU, GPU or hybrid route qualified by each cell.                      |
+
+The [hardware matrix](docs/research/gpu-acceleration-baseline.md) distinguishes nominal silicon figures from UWP observations. The [benchmark protocol](bench/README.md) and [ADR 0010](docs/adr/0010-logit-parity-reference-spread.md) define the paired and teacher-forced gates. Freeze the comparison before collecting a candidate arm. Stop on incomplete captures, non-finite output, memory refusal, or a failed preregistered cell and retain the raw outcome.
 
 ## Optional SSD MoE contribution
 

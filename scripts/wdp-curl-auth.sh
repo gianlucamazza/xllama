@@ -7,9 +7,20 @@
 #   source wdp-curl-auth.sh
 #   wdp_setup_curl_auth            # CURL_AUTH=(--basic -K "$WDP_CURL_CONFIG" -k -sS)
 #   wdp_setup_curl_auth -m 20      # extra curl flags appended
+#   BASE_URL=$(wdp_base_url)       # https://$XBOX_IP:$WDP_PORT
 # The curl -K file lives in a 0700 mktemp directory (file mode 0600) and is
 # removed on EXIT/INT/TERM. Do not set -x around this helper: it turns xtrace
 # off while the password is expanded.
+
+# Device Portal endpoint: the one place the scripts build it. The console's
+# portal listens on 11443 (the LAN API rejects that port, uwp/api-server.h);
+# WDP_PORT overrides it for a forwarded or proxied portal.
+WDP_PORT="${WDP_PORT:-11443}"
+
+wdp_base_url() {
+	: "${XBOX_IP:?XBOX_IP not set}"
+	printf 'https://%s:%s' "$XBOX_IP" "$WDP_PORT"
+}
 
 wdp_curl_config_escape() {
 	# Escape \ and " for a curl --config double-quoted value.

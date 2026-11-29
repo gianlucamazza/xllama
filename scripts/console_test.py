@@ -6,11 +6,25 @@ import os
 import re
 import ssl
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lan_api_defaults  # noqa: E402  (defaults read from include/xllama)
+
+
+def wdp_base_url():
+    """Device Portal base URL. The default port has one home,
+    scripts/wdp-curl-auth.sh; WDP_PORT overrides it as it does there."""
+    port = os.environ.get("WDP_PORT")
+    if not port:
+        helper = Path(__file__).with_name("wdp-curl-auth.sh").read_text(encoding="utf-8")
+        port = re.search(r'^WDP_PORT="\$\{WDP_PORT:-(\d+)\}"$', helper, re.M).group(1)
+    return f"https://{os.environ['XBOX_IP']}:{port}"
 
 
 class Console:
@@ -21,7 +35,7 @@ class Console:
         self.pfn = self.command("pfn").strip()
         expected = os.environ["XLLAMA_EXPECTED_PFN"]
         assert self.pfn == expected, (self.pfn, expected)
-        self.url = f"http://{os.environ['XBOX_IP']}:11434"
+        self.url = lan_api_defaults.api_origin()
         self.original = {}
         self.counter = 0
         self.log_start = ""
@@ -59,7 +73,7 @@ class Console:
             f"{os.environ['XBOX_USER']}:{os.environ['XBOX_PASS']}".encode()
         ).decode()
         request = urllib.request.Request(
-            f"https://{os.environ['XBOX_IP']}:11443/api/filesystem/apps/files?{params}",
+            f"{wdp_base_url()}/api/filesystem/apps/files?{params}",
             headers={"Authorization": "Basic " + auth},
         )
         try:

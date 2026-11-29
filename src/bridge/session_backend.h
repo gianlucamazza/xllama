@@ -27,7 +27,7 @@
 
 namespace xllama {
 namespace detail {
-// Backend factories, each defined in its own #ifdef block below. The public
+// Backend factories, defined in session_ort.cpp and session_llama.cpp. The public
 // Session::create dispatches to one of these.
 #ifdef XLLAMA_USE_ORT
 std::unique_ptr<Session> create_ort(const SessionParams& sp, std::string* err);
