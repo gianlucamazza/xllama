@@ -12,7 +12,7 @@ option(XLLAMA_ENABLE_ASAN    "Enable AddressSanitizer" OFF)
 option(XLLAMA_ENABLE_UBSAN   "Enable UndefinedBehaviourSanitizer" OFF)
 option(XLLAMA_WARNINGS_AS_ERRORS "Treat compiler warnings in xllama's own sources as errors (the linux-test preset sets ON)" OFF)
 option(XLLAMA_ENABLE_ORT "Also build the ONNX Runtime GenAI backend (CPU), as the unified UWP package does" OFF)
-set(XLLAMA_ORT_GENAI_ROOT "" CACHE PATH "ONNX Runtime GenAI prefix with include/ort_genai_c.h and lib/libonnxruntime-genai.so (scripts/fetch-ort-genai.sh)")
+set(XLLAMA_ORT_GENAI_ROOT "" CACHE PATH "ONNX Runtime GenAI prefix with include/ort_genai_c.h and lib/libonnxruntime-genai.so (scripts/fetch-ort-genai.py)")
 option(XLLAMA_BUILD_PROBES   "Build benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)" ON)
 
 # ------------------------------------------------------------------
@@ -186,7 +186,7 @@ target_compile_definitions(xllama PUBLIC
 # version the package pins (uwp/packages.config); DirectML stays UWP-only.
 if(XLLAMA_ENABLE_ORT)
     if(NOT XLLAMA_ORT_GENAI_ROOT)
-        message(FATAL_ERROR "XLLAMA_ENABLE_ORT needs XLLAMA_ORT_GENAI_ROOT; run scripts/fetch-ort-genai.sh")
+        message(FATAL_ERROR "XLLAMA_ENABLE_ORT needs XLLAMA_ORT_GENAI_ROOT; run scripts/fetch-ort-genai.py")
     endif()
     find_path(XLLAMA_ORT_GENAI_INCLUDE ort_genai_c.h PATHS "${XLLAMA_ORT_GENAI_ROOT}/include"
               NO_DEFAULT_PATH REQUIRED)

@@ -5,7 +5,7 @@
 // Built only with XLLAMA_ENABLE_ORT (the unified build, as in the UWP package).
 // The model-backed cases run when XLLAMA_TEST_ORT_MODEL names an ORT GenAI
 // model directory (CI: the catalogue's smollm2-360m-cpu-int4, fetched and
-// hash-checked by scripts/fetch-ort-genai.sh --model).
+// hash-checked by scripts/fetch-ort-genai.py --model).
 
 #include "xllama/session.h"
 
