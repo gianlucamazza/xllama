@@ -201,11 +201,34 @@ bool publish_personalized_manifest(const std::filesystem::path& path, uint64_t m
 namespace {
 namespace fs = std::filesystem;
 
+// Every step of a publication is durable before the next one starts
+// (atomic_file.h), so the journal a restart reads is the one on the device.
+void move_durably(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    if (!durable_rename(from, to, ec))
+        throw std::runtime_error("Could not move " + from.filename().string() + " to " +
+                                 to.filename().string() + ": " + ec.message());
+}
+
+void copy_durably(const fs::path& from, const fs::path& to) {
+    fs::copy_file(from, to);
+    std::error_code ec;
+    if (!sync_file(to, ec))
+        throw std::runtime_error("Could not flush " + to.filename().string() + ": " + ec.message());
+}
+
+void remove_durably(const fs::path& path) {
+    std::error_code ec;
+    if (!remove_file_durable(path, ec))
+        throw std::runtime_error("Could not remove " + path.filename().string() + ": " +
+                                 ec.message());
+}
+
 // Move the journal out of the recovery path before deleting any of its contents.
 // A restart then sees either a complete rollback journal or a committed generation.
 void finish_publication(const fs::path& dir) {
     const auto done = dir / ".publish-done";
-    fs::rename(dir / ".publish-pending", done);
+    move_durably(dir / ".publish-pending", done);
     std::error_code ignored;
     fs::remove_all(done, ignored);
 }
@@ -213,9 +236,9 @@ void finish_publication(const fs::path& dir) {
 void restore_publication_file(const fs::path& journal, const char* name, const fs::path& target) {
     const auto backup = journal / name;
     if (fs::exists(backup))
-        fs::rename(backup, target);
+        move_durably(backup, target);
     else if (fs::exists(journal / (std::string(name) + ".absent")))
-        fs::remove(target);
+        remove_durably(target);
     // An existing target with neither record was never moved, or already restored.
 }
 
@@ -226,7 +249,7 @@ void prepare_backup(const fs::path& stage, const char* name, const fs::path& tar
     } else if (!fs::is_regular_file(target)) {
         throw std::runtime_error("Unexpected directory in model publication");
     } else if (copy) {
-        fs::copy_file(target, stage / name);
+        copy_durably(target, stage / name);
     }
 }
 } // namespace
@@ -266,24 +289,29 @@ bool publish_personalized_model(const fs::path& local, const fs::path& merged, s
         prepare_backup(stage, "old-marker", marker, true);
         prepare_backup(stage, "old-manifest", manifest, true);
         if (fs::exists(stage / "old-manifest"))
-            fs::copy_file(stage / "old-manifest", stage / "new-manifest");
+            copy_durably(stage / "old-manifest", stage / "new-manifest");
         const auto size = fs::file_size(merged);
         if (size == 0)
             throw std::runtime_error("Empty merged model");
         std::string manifest_error;
         if (!publish_personalized_manifest(stage / "new-manifest", size, &manifest_error))
             throw std::runtime_error(manifest_error);
-        fs::copy_file(merged, stage / "new-model");
+        copy_durably(merged, stage / "new-model");
         if (fs::file_size(stage / "new-model") != size ||
             !replace_file_bytes(stage / "new-marker", "ok"))
             throw std::runtime_error("Could not stage the complete personalized model");
-        fs::rename(stage, pending);
-        fs::remove(marker);
+        std::error_code sync_ec;
+        if (!sync_directory(stage, sync_ec))
+            throw std::runtime_error("Could not flush the publication stage: " + sync_ec.message());
+        move_durably(stage, pending);
+        // On Windows a removal is not write-through; a marker that survives a
+        // power loss is still rolled back from the journal on restart.
+        remove_durably(marker);
         if (fs::exists(model))
-            fs::rename(model, pending / "old-model");
-        fs::rename(pending / "new-model", model);
-        fs::rename(pending / "new-manifest", manifest);
-        fs::rename(pending / "new-marker", marker);
+            move_durably(model, pending / "old-model");
+        move_durably(pending / "new-model", model);
+        move_durably(pending / "new-manifest", manifest);
+        move_durably(pending / "new-marker", marker);
         finish_publication(dir);
         return true;
     } catch (const std::exception& e) {
