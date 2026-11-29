@@ -28,6 +28,13 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      # check-coherence.py's weights.pinned check (and its unit test) reads
+      # catalogue history with git log -S, and fails under CI without it.
+      # Unshallowing this repository only (not submodules) is cheaper than a
+      # blob-less clone, which fetches each manifest revision lazily.
+      - name: Fetch full history for the catalogue pin check
+        run: git fetch --unshallow --no-tags --recurse-submodules=no --quiet origin
+
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
@@ -92,8 +99,8 @@ jobs:
           python3 -m pip install "numpy==$NUMPY_VERSION" "pyyaml==$PYYAML_VERSION"
           python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py tests/test_control_parity.py tests/test_check_matmul_reference.py tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py tests/test_adr0010_maincoder_declaration.py
 
-      - name: Replay the recorded MoE cache profiles
-        run: python3 -m unittest tests/test_replay_moe_cache.py
+      - name: Replay the recorded MoE cache profiles and policies
+        run: python3 -m unittest tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py
 
       - name: Test ORT profile integrity
         run: python3 -m unittest tests/test_ort_profile.py
@@ -151,7 +158,7 @@ jobs:
         run: python3 -m unittest tests/test_distributed_inference_model.py
 
       - name: Test research package tooling
-        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py tests/test_msix_sbom.py tests/test_console_hybrid_shifts.py
+        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py tests/test_bench_roofline.py tests/test_capability_matrix.py tests/test_msix_sbom.py tests/test_console_hybrid_shifts.py
 
       - name: Verify release metadata synchronization
         run: python3 scripts/check-release-metadata.py

@@ -1087,6 +1087,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_autopilot.cpp`               | `autopilot.h`                                                                                                                                         |
 | `test_bench.cpp`                   | bench CSV (`inference.h`), `platform.h`, `benchmark_identity.h`                                                                                       |
 | `test_cancel_policy.cpp`           | `cancel_policy.h`                                                                                                                                     |
+| `test_chat_turn_outcome.cpp`       | `chat_turn_outcome.h` — pad status line and message withdrawal when a chat turn ends                                                                  |
 | `test_capture_probe.cpp`           | `capture_probe.h`                                                                                                                                     |
 | `test_chat_history.cpp`            | `uwp/chat-history.h`                                                                                                                                  |
 | `test_chat_prompt.cpp`             | `chat_prompt.h`                                                                                                                                       |
@@ -1094,12 +1095,15 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_cli.cpp`                     | `cli.h`                                                                                                                                               |
 | `test_decode_loop.cpp`             | `decode_loop.h` via `run_inference` (opt-in model)                                                                                                    |
 | `test_decode_faults.cpp`           | GGUF decode outcomes, speculative KV alignment, and model-backed Session recovery under injected backend faults                                       |
+| `test_d3d12_weight_transfer.cpp`   | D3D12 transfer, fence and graph-binding code from `ggml_d3d12.cpp` on a queue double, real GGML scheduler                                             |
 | `test_inference_progress.cpp`      | `inference_progress.h` cadence, stall policy, watchdog                                                                                                |
+| `test_latency_stats.cpp`           | `latency_stats.h` ITL samples (first token excluded) and nearest-rank p50/p95/p99                                                                     |
 | `test_local_knob.cpp`              | `local_knob.h` LocalState file read/write, CRLF/trim normalisation, strict integer knobs                                                              |
 | `test_device_train.cpp`            | `device_train.h`                                                                                                                                      |
 | `test_diffusion.cpp`               | `diffusion/` (Euler golden vectors, LCM step table, LCM-off = Euler, request contract, residency rule)                                                |
 | `test_diskbw.cpp`                  | `diskbw.h`                                                                                                                                            |
 | `test_embedding.cpp`               | `embedding.h`                                                                                                                                         |
+| `test_d3d12_shader_model.cpp`      | `d3d12_shader_model.h` E_INVALIDARG step-down and the SM 6.4 device requirement (#796)                                                                |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                             |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
