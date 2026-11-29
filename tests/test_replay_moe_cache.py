@@ -19,7 +19,7 @@ PARTIAL = EVIDENCE / "2026-11-16-moe-8b-console"
 
 def replay(directory, *options):
     return subprocess.run(
-        [sys.executable, ROOT / "scripts/replay-moe-cache.py", directory, *options],
+        [sys.executable, ROOT / "scripts/replay-moe-cache.py", directory, "--json", *options],
         capture_output=True, text=True,
     )
 
@@ -45,6 +45,47 @@ class RecordedReplayTests(unittest.TestCase):
         self.assertEqual(small["prefill"], {"wall_ns": 67613298065, "reader_ns": 59149058300})
         self.assertEqual(large["after_prefill"], {"wall_ns": 198529460569, "reader_ns": 163640452120})
         self.assertEqual(small["workload_sha256"], large["workload_sha256"])
+        # Only per-frame Reader totals are recorded, so latency is a per-frame mean per miss.
+        latency = large["frame_mean_reader_ns_per_miss"]
+        self.assertEqual(latency["frames"], 246)
+        self.assertLessEqual(latency["p50"], latency["p95"])
+        self.assertLessEqual(latency["p95"], latency["p99"])
+
+    def test_policy_evaluation_follows_verification(self):
+        result = replay(COMPLETE, "--slots", "512", "--byte-budget", str(1280 * 2**20),
+                        "--policy", "lru", "--policy", "belady")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        evaluation = json.loads(result.stdout)["policies"]
+        self.assertIn("not held out", evaluation["scope"])
+        self.assertEqual(evaluation["distinct_keys"], 6447)
+        rows = {(row["mode"], row["policy"]): row for row in evaluation["results"]}
+        self.assertEqual(rows["slots", "lru"]["hits"], 39330)
+        self.assertEqual(rows["slots", "lru"]["evictions"], 72334)
+        self.assertTrue(rows["slots", "belady"]["exact_optimum"])
+        self.assertEqual(rows["slots", "belady"]["hits"], rows["slots", "lru"]["request_hit_upper_bound"])
+        self.assertEqual(rows["bytes", "lru"]["runtime_fixed_slots_at_budget"], 520)
+        self.assertFalse(rows["bytes", "belady"]["exact_optimum"])
+
+    def test_leased_budget_is_reported_as_refused(self):
+        result = replay(COMPLETE, "--slots", "1", "--policy", "lru", "--leases", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (row,) = json.loads(result.stdout)["policies"]["results"]
+        self.assertEqual(row["refused"], "all expert slots are leased")
+
+    def test_policy_needs_a_budget(self):
+        result = replay(COMPLETE, "--policy", "arc")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--policy needs", result.stderr)
+
+    def test_write_v2_documents(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = replay(COMPLETE, "--write-v2", temp)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            document = json.loads((Path(temp) / "a2.route-v2.json").read_text())
+            self.assertEqual(document["schema"], "xllama-moe-route-trace-v2")
+            self.assertEqual(document["recorded_cache"]["slots"], 2)
+            self.assertEqual(document["source"]["route_sha256"],
+                             json.loads(result.stdout)["a2"]["route_sha256"])
 
     def test_timing_rejects_rehashed_inconsistent_sources(self):
         def negative(directory, expected):
@@ -92,6 +133,23 @@ class RecordedReplayTests(unittest.TestCase):
                 receipt["runs"]["a2"]["output_sha256"] = hashlib.sha256(output.read_bytes()).hexdigest()
                 (directory / "result.json").write_text(json.dumps(receipt))
                 negative(directory, expected)
+
+    def test_recorded_frame_counters_are_checked(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name in ("result.json", "a2.trace.bin", "a2.output.json"):
+                shutil.copy(COMPLETE / name, directory / name)
+            trace = directory / "a2.trace.bin"
+            data = bytearray(trace.read_bytes())
+            # Frame 10's cumulative miss count; the footer and output record stay intact.
+            struct.pack_into("<Q", data, 1040 + 10 * 64 + 56, 1)
+            trace.write_bytes(data)
+            meta = json.loads((directory / "result.json").read_text())
+            meta["runs"]["a2"]["trace_sha256"] = hashlib.sha256(data).hexdigest()
+            (directory / "result.json").write_text(json.dumps(meta))
+            result = replay(directory)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("hits or misses at frame 10", result.stderr)
 
     def test_partial_8b_trace_refused(self):
         result = replay(PARTIAL)
