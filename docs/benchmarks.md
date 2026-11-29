@@ -85,9 +85,10 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
   were remeasured on package 1.7.0.1563 with a fixed 512-token decode
   ([campaign README](../bench/results/2026-11-15-remeasure-1563/README.md)).
   The earlier 132.4 and 101.6 tok/s came from the 1.6.0 package and from runs
-  that stopped after 33 to 273 tokens, where decode is faster. Current
-  medians in the table above: LFM2.5-230M **127.1** tok/s / 237 MiB;
-  LFM2.5-350M **97.9** tok/s / 311 MiB.
+  that stopped after 33 to 273 tokens, where decode is faster. The 1.7.0.1563 medians were then
+  LFM2.5-230M **127.1** tok/s / 237 MiB and LFM2.5-350M **97.9** tok/s /
+  311 MiB; the table above has since moved to the 2026-11-27 v1.11.0.2203
+  remeasure.
 - **2026-10-11 remeasure (build 1.6.0.1163):** Gemma-3-270M Q4_K_M CPU t6,
   LFM2-2.6B Q4_K_M CPU t6 (the `-rerun` CSV, not the incomplete first
   attempt), Gemma-4-E2B Q3_K_S CPU t6, Llama-3.2-3B Q3_K_S CPU t6 (CSV model
@@ -95,7 +96,7 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
   remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not
   reproductions of the July rows
   ([campaign README](../bench/results/2026-10-11-remeasure-1163/README.md)).
-  Current medians (decode / prefill / load ms / peak MiB): 79.92 / 486.11 /
+  Medians on 1.6.0.1163 (decode / prefill / load ms / peak MiB): 79.92 / 486.11 /
   1219 / 366; 17.85 / 54.93 / 8507 / 1623; 15.30 / 28.45 / 13533 / 2741;
   14.12 / 21.19 / 16775 / 1827; 41.23 / 231.29 / 2878 / 1206. July
   single-run history is kept below and in the original CSVs: Gemma-3-270M
@@ -127,15 +128,13 @@ Notes:
 - The **Qwen2.5-Coder-3B** rows above carry the label "benchmark; model under a non-commercial research licence". Its weights are under the [Qwen Research License (non-commercial)](https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct/blob/main/LICENSE), so it is **not in the model list** and can't be downloaded in the app or via `/api/pull`. The coding option is Qwen2.5-Coder-1.5B (Apache-2.0). The measured numbers are unchanged.
 - **Phase 7 H1 LFM campaign** (2026-07-17): LFM2.5-1.2B is the balanced tier at
   **37.9 tok/s / 811 MiB**; LFM2-2.6B is the quality tier at **18.4 tok/s /
-  1623 MiB** (July single-run; the current table is the 2026-10-11 median
-  17.85 — see above). On `long-1k.txt` they retain 35.4 and 17.7 tok/s respectively
+  1623 MiB** (July single-run; the 2026-10-11 median was then 17.85 — see above). On `long-1k.txt` they retain 35.4 and 17.7 tok/s respectively
   (`phase7-lfm-long.csv`). The deterministic eight-task H9 suite scores 6/8 and
   7/8, versus Gemma-4-E2B 6/8, Llama-3.2-3B 5/8 and LFM2.5-350M 4/8
   (`phase7-h9.jsonl`). Both pass H1 and are catalogue options; the 350M remains
   the fast first-launch default.
 - **Llama-3.2-3B Q3_K_S** (Phase 7 H4, 2026-07-16): dense 3B at **14.2 tok/s** /
-  1824 MiB peak (July single-run; the current table is the 2026-10-11 median
-  14.12 / 1827 MiB) — similar speed to Gemma-4-E2B Q3 (15.3) with ~900 MiB less RAM.
+  1824 MiB peak (July single-run; the 2026-10-11 median was then 14.12 / 1827 MiB) — similar speed to Gemma-4-E2B Q3 (15.3) with ~900 MiB less RAM.
   Catalogue id **`llama32-3b`** (HF direct, optional advanced; default stays
   LFM). See [phase7-hypotheses.md](phase7-hypotheses.md).
 - **Phi-3.5-mini Q3_K_S** (Phase 7 H4 A/B, 2026-07-16): **11.3 tok/s** / 2453 MiB
@@ -262,12 +261,12 @@ where the 2-bit IQ2_M collapsed to an immediate EOG (see below).
 
 Both use the Gemma template on-device (log: `bench prompt: <start_of_turn>user
 …`). **Gemma-3-270M** is a fast, tiny chat model (76.8 tok/s, 368 MiB on the
-2026-07-14 `phase6-gemma.csv` single-run; the current table is the 2026-10-11
-median 79.92 tok/s / 366 MiB).
+2026-07-14 `phase6-gemma.csv` single-run; the 2026-10-11 median was then
+79.92 tok/s / 366 MiB).
 
 **Gemma-4-E2B verdict — the "too big" call is overturned** (shipping default is
-**Q3_K_S**, 15.3 tok/s / 2742 MiB on the 2026-07-14 single-run; the current
-table is the 2026-10-11 median 15.30 tok/s / 2741 MiB; the IQ2_M row above is
+**Q3_K_S**, 15.3 tok/s / 2742 MiB on the 2026-07-14 single-run; the 2026-10-11
+median was then 15.30 tok/s / 2741 MiB; the IQ2_M row above is
 the earlier 2-bit build):
 
 - ✅ **The ~2 GB Developer Mode per-file limit does not apply to GGUF** — a >2 GB single
@@ -550,9 +549,9 @@ training/jobs/smollm2-360m-marker-partialft.json`. Console:
 
 ## Reproducing
 
-### Latest Series S capture (2026-08-26)
+### Series S capture (2026-08-26)
 
-The current Dev package was measured on an Xbox Series S after provisioning the
+The Dev package of that date was measured on an Xbox Series S after provisioning the
 catalogue model and discarding one cold-start warm-up. The three recorded rows
 are committed in [`phase17-console-2026-08-26.csv`](../bench/results/phase17-console-2026-08-26.csv):
 
