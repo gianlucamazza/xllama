@@ -58,6 +58,5 @@ unverified. [CodeQL run](https://github.com/gianlucamazza/xllama/actions/runs/46
 Dependabot is configured weekly for Actions and Git submodules, with the
 llama.cpp pin excluded. Both host Python environments suppress routine
 version PRs. Security alert and remediation status require separate evidence.
-The v1.11.0 package receipt covers the shipping MSIX and three extracted
-runtime DLLs. [Dependabot configuration](https://github.com/gianlucamazza/xllama/blob/09ad427d7336d7a3bbeb9f9c594596690008619a/.github/dependabot.yml)
-· [Release provenance](../../../releases/v1.11.0.md#package-provenance-verified-on-2026-11-28).
+[Dependabot configuration](https://github.com/gianlucamazza/xllama/blob/09ad427d7336d7a3bbeb9f9c594596690008619a/.github/dependabot.yml)
+· [v1.11.0 release receipt](../../../../bench/results/2026-11-27-v1110-series-s-release/README.md).
