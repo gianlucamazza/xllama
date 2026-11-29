@@ -846,6 +846,33 @@ bool dir_provisioned(const std::filesystem::path& dir, const std::vector<std::ws
 
 } // namespace
 
+std::wstring ModelDownloader::FirstUnverifiedFile(std::wstring const& local_dir,
+                                                  std::vector<ModelFile> const& files) {
+    const std::filesystem::path dir(local_dir);
+    std::vector<PresentFile> present;
+    std::vector<ManifestFilePin> pins;
+    for (const auto& f : files) {
+        const std::string sha = ::xllama::wstring_to_utf8(f.sha256);
+        pins.push_back(
+            make_file_pin(f.filename, f.approx_bytes, sha, ::xllama::wstring_to_utf8(f.role)));
+        PresentFile obs{f.filename, local_file_size(dir, f.filename), {}};
+        if (obs.size != 0 && !f.sha256.empty()) {
+            switch (file_sha256_result(dir / f.filename, f.sha256)) {
+            case FileHashResult::Match:
+                obs.sha256 = sha;
+                break;
+            case FileHashResult::Mismatch:
+                return f.filename;
+            case FileHashResult::Unavailable:
+                obs.hash_unreadable = true;
+                break;
+            }
+        }
+        present.push_back(std::move(obs));
+    }
+    return first_unsatisfied_pin(present, pins);
+}
+
 bool IsModelProvisioned(std::wstring const& model_name) {
     return IsModelProvisioned(model_name, {});
 }

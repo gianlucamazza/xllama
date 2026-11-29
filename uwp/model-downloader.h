@@ -27,6 +27,12 @@ class ModelDownloader {
     // Returns true if all files have been downloaded (marker file present).
     static bool IsComplete(std::wstring const& local_dir);
 
+    // First catalogue file under |local_dir| that is missing, has the wrong size,
+    // or whose pinned SHA-256 mismatches or cannot be read; empty when all pass.
+    // Blocking (hashes the files): call off the UI thread.
+    static std::wstring FirstUnverifiedFile(std::wstring const& local_dir,
+                                            std::vector<ModelFile> const& files);
+
     // The ONE process-wide gate, also used by the GUI USB importer.
     static ModelWriteGate& WriterGate();
     static constexpr const wchar_t* kBusyError = L"another model write is in progress";
