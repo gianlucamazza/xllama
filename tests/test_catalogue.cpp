@@ -1,0 +1,176 @@
+// Copyright (c) 2024 Gianluca Mazza
+// SPDX-License-Identifier: MIT
+// catalogue.h: the model catalogue entry type and its parser.
+
+#include "xllama/catalogue.h"
+#include "xllama/utf8_utils.h"
+
+#include <doctest/doctest.h>
+
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+using xllama::ManifestEntry;
+using xllama::parse_catalogue;
+
+namespace {
+
+std::string shipped_manifest() {
+    std::ifstream in(MANIFEST_JSON_PATH, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+} // namespace
+
+TEST_CASE("catalogue: the shipped manifest parses whole") {
+    const std::string text = shipped_manifest();
+    REQUIRE_FALSE(text.empty());
+    std::vector<std::string> skipped;
+    const std::vector<ManifestEntry> entries = parse_catalogue(text, &skipped);
+    INFO("skipped: " << (skipped.empty() ? std::string() : skipped.front()));
+    CHECK(skipped.empty());
+
+    // The same document read independently: one entry per model, fields intact.
+    const nlohmann::json doc = nlohmann::json::parse(text);
+    const auto& models = doc.at("models");
+    REQUIRE(entries.size() == models.size());
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const ManifestEntry& e = entries[i];
+        const auto& m = models[i];
+        CAPTURE(m.at("name").get<std::string>());
+        CHECK(xllama::wstring_to_utf8(e.name) == m.at("name").get<std::string>());
+        CHECK(xllama::wstring_to_utf8(e.kind) == m.value("kind", std::string("ort-genai")));
+        CHECK(e.n_ctx == m.value("n_ctx", 0));
+        CHECK(e.n_predict == m.value("n_predict", 0));
+        CHECK(e.gpu_layers == m.value("gpu_layers", 0));
+        REQUIRE(e.files.size() == m.value("files", nlohmann::json::array()).size());
+        for (size_t j = 0; j < e.files.size(); ++j) {
+            const auto& f = m.at("files")[j];
+            CHECK(xllama::wstring_to_utf8(e.files[j].filename) ==
+                  f.at("filename").get<std::string>());
+            CHECK(e.files[j].approx_bytes == f.value("approx_bytes", uint64_t{0}));
+            CHECK(xllama::wstring_to_utf8(e.files[j].sha256) == f.value("sha256", std::string()));
+        }
+    }
+    // Every downloadable file of the shipped catalogue is hash-pinned, as a
+    // signed (trusted) catalogue requires.
+    CHECK(xllama::trusted_entries_have_hashes(entries));
+    CHECK(xllama::FindManifestEntry(entries, L"smollm2-360m-cpu-int4") != nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"no-such-model") == nullptr);
+}
+
+TEST_CASE("catalogue: defaults for omitted fields") {
+    const auto entries = parse_catalogue(R"({"models":[{"name":"m"}]})");
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].display == L"m");
+    CHECK(entries[0].kind == L"ort-genai");
+    CHECK(entries[0].lora_scale == 1.0);
+    CHECK(entries[0].n_ctx == 0);
+    CHECK(entries[0].files.empty());
+}
+
+TEST_CASE("catalogue: a malformed entry is skipped, the others load") {
+    std::vector<std::string> skipped;
+    const auto entries = parse_catalogue(R"({"models":[
+        {"name":"good","n_ctx":4096},
+        {"name":"bad-type","n_ctx":"4096"},
+        {"name":"bad-count","n_predict":-1},
+        {"name":"bad-fraction","gpu_layers":1.5},
+        {"name":"bad-file","files":[{"filename":"a","approx_bytes":"big"}]},
+        {"name":"bad-files","files":{}},
+        {"name":"bad-sampling","sampling":{"temperature":9}},
+        {"name":"bad-scale","lora_scale":"x"},
+        {"name":42},
+        "not an object",
+        {"display":"no name"},
+        {"name":"also-good","files":[{"filename":""},{"filename":"model.gguf","approx_bytes":7}]}
+    ]})",
+                                         &skipped);
+    REQUIRE(entries.size() == 2);
+    CHECK(entries[0].name == L"good");
+    CHECK(entries[0].n_ctx == 4096);
+    CHECK(entries[1].name == L"also-good");
+    REQUIRE(entries[1].files.size() == 1); // the empty filename is dropped
+    CHECK(entries[1].files[0].approx_bytes == 7);
+
+    REQUIRE(skipped.size() == 9);
+    CHECK(skipped[0] == "bad-type: n_ctx must be a number");
+    CHECK(skipped[1] == "bad-count: n_predict must be a whole number from 0");
+    CHECK(skipped[2] == "bad-fraction: gpu_layers must be a whole number from 0");
+    CHECK(skipped[3] == "bad-file: approx_bytes must be a number");
+    CHECK(skipped[4] == "bad-files: files must be an array");
+    CHECK(skipped[5].rfind("bad-sampling: ", 0) == 0);
+    CHECK(skipped[6] == "bad-scale: lora_scale must be a number");
+    CHECK(skipped[7] == "models[8]: name must be a string");
+    CHECK(skipped[8] == "models[9]: not an object");
+}
+
+TEST_CASE("catalogue: a document without a models array is empty") {
+    for (const char* text : {"", "not json", "[]", "{}", R"({"models":{}})", R"({"models":null})"})
+        CHECK(parse_catalogue(text).empty());
+}
+
+TEST_CASE("catalogue: a document that cannot be parsed is reported, not silently empty") {
+    // A number beyond the range of a double fails the whole document, like a
+    // syntax error: the parse cannot keep it, so no entry can be read.
+    for (const char* text :
+         {"not json", R"({"models":[{"name":"good"},{"name":"bad","lora_scale":1e400}]})"}) {
+        std::vector<std::string> skipped;
+        CHECK(parse_catalogue(text, &skipped).empty());
+        REQUIRE(skipped.size() == 1);
+        CHECK(skipped[0].rfind("catalogue: cannot be parsed: ", 0) == 0);
+    }
+}
+
+TEST_CASE("catalogue: sampling defaults are read") {
+    const auto entries =
+        parse_catalogue(R"({"models":[{"name":"m","sampling":{"temperature":0.3,"top_k":20}}]})");
+    REQUIRE(entries.size() == 1);
+    REQUIRE(entries[0].sampling.temperature);
+    CHECK(*entries[0].sampling.temperature == doctest::Approx(0.3f));
+    REQUIRE(entries[0].sampling.top_k);
+    CHECK(*entries[0].sampling.top_k == 20);
+}
+
+TEST_CASE("catalogue: document kinds and the signed envelope") {
+    using xllama::CatalogueDocKind;
+    CHECK(xllama::read_catalogue_document("nope").kind == CatalogueDocKind::Invalid);
+    CHECK(xllama::read_catalogue_document("[1]").kind == CatalogueDocKind::Invalid);
+    CHECK(xllama::read_catalogue_document(R"({"models":[]})").kind == CatalogueDocKind::Plain);
+
+    const auto signed_doc = xllama::read_catalogue_document(
+        R"({"schema_version":2,"key_id":"release-v1","payload":"cGF5","signature":"c2ln",)"
+        R"("catalogue_version":"2026.11"})");
+    CHECK(signed_doc.kind == CatalogueDocKind::Signed);
+    CHECK(signed_doc.envelope.schema_version == 2.0);
+    CHECK(signed_doc.envelope.key_id == "release-v1");
+    CHECK(signed_doc.envelope.payload == "cGF5");
+    CHECK(signed_doc.envelope.signature == "c2ln");
+    CHECK(signed_doc.envelope.catalogue_version == "2026.11");
+
+    // A malformed envelope is still Signed (so it is verified, and refused),
+    // never read as a plain catalogue.
+    const auto broken = xllama::read_catalogue_document(R"({"signature":5,"models":[]})");
+    CHECK(broken.kind == CatalogueDocKind::Signed);
+    CHECK(broken.envelope.schema_version == 0.0);
+    CHECK(broken.envelope.signature.empty());
+}
+
+TEST_CASE("catalogue: trusted catalogues pin every downloadable file") {
+    auto entries = parse_catalogue(R"({"models":[
+        {"name":"usb-only","files":[{"filename":"a"}]},
+        {"name":"pinned","hf_base_url":"https://x","files":[{"filename":"a","sha256":
+         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]}]})");
+    REQUIRE(entries.size() == 2);
+    CHECK(xllama::trusted_entries_have_hashes(entries));
+    entries[1].files[0].sha256[0] = L'A'; // upper-case hex is not the pinned form
+    CHECK_FALSE(xllama::trusted_entries_have_hashes(entries));
+    entries[1].files[0].sha256 = L"abc";
+    CHECK_FALSE(xllama::trusted_entries_have_hashes(entries));
+}

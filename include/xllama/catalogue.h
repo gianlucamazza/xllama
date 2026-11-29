@@ -1,0 +1,120 @@
+// Copyright (c) 2024 Gianluca Mazza
+// SPDX-License-Identifier: MIT
+//
+// The model catalogue (uwp/models/manifest.json, and a LocalState override):
+// its entry type and its parser. The UWP app reads the files, verifies the
+// signed envelope and merges the override (model-downloader.cpp); the
+// document rules live here, so they are host-tested against the shipped
+// manifest instead of living in WinRT JsonObject accessors.
+//
+// WinRT-free, host-testable.
+#pragma once
+
+#include "xllama/model_sampling.h"
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace xllama {
+
+struct ModelFile {
+    // Local path under the model dir; may contain subdirs ("unet/model.onnx").
+    std::wstring filename;
+    // Asset name in the download source (release assets are flat); empty =
+    // same as filename.
+    std::wstring remote;
+    uint64_t approx_bytes = 0; // 0 = unknown; progress bar + skip-if-present completeness
+    // Lowercase SHA-256 of the complete file. Empty is permitted only for
+    // legacy/custom Dev Mode entries; trusted catalogue entries must provide it.
+    std::wstring sha256;
+    // files[].role: empty applies the documented filename default in
+    // model_file_plan.h. "weight"/"data" count for verification; "licence"/
+    // "notice"/"sidecar" fetch independently and never invalidate weights.
+    std::wstring role;
+};
+
+// One entry of the model catalogue. An empty hf_base_url means the model cannot
+// be auto-downloaded (USB/Device-Portal provisioning only). kind selects the
+// consumer AND the backend: "ort-genai" (default, chat picker, ORT GenAI
+// backend), "diffusion" (image dialog; hidden from the chat picker), or "gguf"
+// (chat picker, llama.cpp backend).
+struct ManifestEntry {
+    std::wstring name;
+    std::wstring display;
+    std::wstring kind{L"ort-genai"};
+    std::wstring hf_base_url;
+    std::vector<ModelFile> files;
+    // Optional GGUF LoRA relative to the model dir (llama.cpp only). Empty = none.
+    // Catalogue publish contract for fine-tuned adapters (training pillar Lane C).
+    std::wstring lora;
+    double lora_scale = 1.0;
+    // Optional session context size (0 = kDefaultNCtx). Coding models use 4096.
+    // Bounded per backend by catalogue_n_ctx() / bound_gguf_n_ctx() (routing_policy.h).
+    int n_ctx = 0;
+    // Optional Max-new-tokens default when the user (or autopilot) selects this
+    // model (0 = leave the UI/settings value alone). Thinking models ship 1024
+    // so a short CoT+answer fits more often than the global UI default 512 (#223).
+    int n_predict = 0;
+    // Optional workload role: "" (general chat) or "coding". Drives denser
+    // token estimates and the coding system-prompt default on the LAN API.
+    std::wstring role;
+    // Optional GGUF layers on the d3d12 backend by default (0 = CPU). Set only
+    // for models whose D2-r2 gate passed at this entry's n_ctx; the operator
+    // knob gguf_gpu_layers.txt overrides it (resolve_gguf_gpu_layers, D3).
+    int gpu_layers = 0;
+    // Optional per-model sampling defaults, the "model" layer of
+    // resolve_sampling (xllama/model_sampling.h). Empty = the global defaults.
+    SamplingOverrides sampling;
+};
+
+// Find an entry by model dir name; nullptr if absent.
+inline const ManifestEntry* FindManifestEntry(const std::vector<ManifestEntry>& m,
+                                              const std::wstring& name) {
+    for (const auto& e : m)
+        if (e.name == name)
+            return &e;
+    return nullptr;
+}
+
+// Parses a catalogue document {"models": [...]} (UTF-8). An entry that breaks
+// the schema (a field of the wrong type, a negative or fractional count, an
+// invalid sampling object) is skipped whole, and "<name>: <reason>" is appended
+// to |skipped| when given; the other entries still load. An entry without a
+// name and a file without a filename are dropped. Returns empty when the
+// document is not an object with a "models" array. A document that cannot be
+// parsed (a syntax error, or a number beyond the range of a double) has no
+// readable entry: "catalogue: cannot be parsed: <reason>" is appended to |skipped|.
+std::vector<ManifestEntry> parse_catalogue(std::string_view utf8,
+                                           std::vector<std::string>* skipped = nullptr);
+
+// The signed form of a catalogue file: {"schema_version", "key_id",
+// "payload" (base64 catalogue), "signature" (base64), "catalogue_version"}.
+// Fields absent or of another type read as 0 / empty, which verification
+// refuses.
+struct CatalogueEnvelope {
+    double schema_version = 0;
+    std::string key_id;
+    std::string payload;
+    std::string signature;
+    std::string catalogue_version;
+};
+
+enum class CatalogueDocKind { Invalid, Plain, Signed };
+
+struct CatalogueDocument {
+    CatalogueDocKind kind = CatalogueDocKind::Invalid;
+    CatalogueEnvelope envelope; // Signed only
+};
+
+// Classifies a catalogue file: Invalid when it is not a JSON object, Signed
+// when it has a "payload" or "signature" member (the envelope is then read),
+// Plain otherwise (parse it with parse_catalogue).
+CatalogueDocument read_catalogue_document(std::string_view utf8);
+
+// A trusted catalogue pins every downloadable file: each entry with a download
+// source has a 64-character lowercase hex SHA-256 on every file.
+bool trusted_entries_have_hashes(const std::vector<ManifestEntry>& entries);
+
+} // namespace xllama

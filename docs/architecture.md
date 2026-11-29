@@ -1068,6 +1068,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_discovery.cpp`           | `api_discovery.h` (`/health`, `/v1/models` and `/api/catalog` shapes)                                                                                 |
 | `cpu_smoke.cpp`                    | `session.h`, `decode_loop.h` (native CPU GGUF numerics; run by `scripts/run-cpu-smoke.py`, not ctest)                                                 |
 | `test_api_sampling.cpp`            | `api_sampling.h` (field ranges, `repeat_penalty` spelling, model values, negative seed)                                                               |
+| `test_catalogue.cpp`               | `catalogue.h` parse of the shipped manifest, malformed entries, signed envelope                                                                       |
 | `test_llama_patches.cpp`           | `llama_patches.h` (the list equals `patches/0*.patch`, in order)                                                                                      |
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |
 | `test_api_chat_wire.cpp`           | `api_chat_wire.h` (OpenAI completion and chunk bodies, native Ollama objects, usage, error object)                                                    |
@@ -1143,7 +1144,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_tool_budget.cpp`             | `tool_budget.h`                                                                                                                                       |
 | `test_tool_proposal.cpp`           | `api_policy.h`, `tool_request.h`, `tool_transcript.h`, `prompt_budget.h`, `tool_template.h`, `chat_prompt.h`                                          |
 | `test_training.cpp`                | `training.h` / `training_params.h`                                                                                                                    |
-| `test_utf8.cpp`                    | `utf8_utils.h`                                                                                                                                        |
+| `test_utf8.cpp`                    | `utf8_utils.h` (all platforms; invalid input → U+FFFD)                                                                                                |
 
 ## UWP headless flag registry
 
