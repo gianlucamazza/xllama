@@ -16,6 +16,7 @@
     #include <cstring>
     #include <ctime>
     #include <limits>
+    #include <nlohmann/json.hpp>
     #include <optional>
     #include <string>
     #include <string_view>
@@ -73,12 +74,68 @@ bool d3d12_get_rows_supported(const D3d12GetRowsDesc& d) {
 }
 
 bool d3d12_add_supported(const D3d12AddDesc& d) {
-    const std::int64_t groups_x = (d.ne00 + kD3d12AddThreads - 1) / kD3d12AddThreads;
     return d.src0_type == GGML_TYPE_F32 && d.src1_type == GGML_TYPE_F32 &&
            d.dst_type == GGML_TYPE_F32 && d.src1_in_weight_buffer && d.src0_rows_contiguous &&
            d.src1_contiguous && d.ne00 > 0 && d.ne10 == d.ne00 && d.ne11 == 1 && d.ne12 == 1 &&
            d.ne13 == 1 && d.ne01 >= 0 && d.ne02 == 1 && d.ne03 == 1 &&
-           groups_x <= kD3d12MaxGroups && d.ne01 <= kD3d12MaxGroups;
+           d.ne00 <= std::int64_t(kD3d12MaxGroups) * kD3d12AddThreads && d.ne01 <= kD3d12MaxGroups;
+}
+
+namespace {
+
+// The shader indexes four-byte structured elements with uint32 column * stride + i.
+bool add_view_addressable(const ggml_tensor* t) {
+    if (t->view_offs % sizeof(float) != 0 || t->nb[0] != sizeof(float))
+        return false;
+    if (t->ne[1] == 0)
+        return true;
+    // ggml_view_2d sets nb[1] after checking the dense byte count. Validate
+    // the strided extent against the owner before staging or binding the view.
+    const std::size_t bytes = ggml_nbytes(d3d12_tensor_owner(t));
+    const std::size_t row_bytes = std::size_t(t->ne[0]) * sizeof(float);
+    if (t->view_offs > bytes || row_bytes > bytes - t->view_offs)
+        return false;
+    if (t->ne[1] == 1)
+        return true;
+    const auto last_col = std::uint64_t(t->ne[1] - 1);
+    const auto max_index = std::numeric_limits<std::uint32_t>::max();
+    return t->nb[1] % sizeof(float) == 0 &&
+           t->nb[1] <= (bytes - t->view_offs - row_bytes) / last_col &&
+           t->nb[1] / sizeof(float) <= (max_index - std::uint64_t(t->ne[0] - 1)) / last_col;
+}
+
+} // namespace
+
+bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
+                         ggml_backend_buffer_type_t host_buft) {
+    if (!op || op->op != GGML_OP_ADD || !op->src[0] || !op->src[1])
+        return false;
+    const ggml_tensor* a = op->src[0];
+    const ggml_tensor* b = op->src[1];
+    const auto bbuf = d3d12_tensor_owner(b)->buffer;
+    D3d12AddDesc d;
+    d.src0_type = a->type;
+    d.ne00 = a->ne[0];
+    d.ne01 = a->ne[1];
+    d.ne02 = a->ne[2];
+    d.ne03 = a->ne[3];
+    d.src1_type = b->type;
+    d.ne10 = b->ne[0];
+    d.ne11 = b->ne[1];
+    d.ne12 = b->ne[2];
+    d.ne13 = b->ne[3];
+    d.dst_type = op->type;
+    d.src0_rows_contiguous = a->nb[0] == sizeof(float);
+    d.src1_contiguous = ggml_is_contiguous(b);
+    d.src1_in_weight_buffer = bbuf && ggml_backend_buffer_get_type(bbuf) == weights_buft;
+    if (!d3d12_add_supported(d) || !ggml_are_same_shape(a, op))
+        return false;
+    const auto abuf = d3d12_tensor_owner(a)->buffer;
+    const auto ybuf = d3d12_tensor_owner(op)->buffer;
+    return (!abuf || ggml_backend_buffer_is_host(abuf)) &&
+           (!ybuf || ggml_backend_buffer_get_type(ybuf) == host_buft) && add_view_addressable(a) &&
+           add_view_addressable(b) && add_view_addressable(op) &&
+           (op->ne[1] <= 1 || op->nb[1] >= std::size_t(op->ne[0]) * sizeof(float));
 }
 
 bool d3d12_rope_supported(const D3d12RopeDesc& d) {
@@ -460,7 +517,42 @@ void d3d12_get_rows_emulate(ggml_type t, const std::uint8_t* w, std::size_t w_ro
     }
 }
 
-// --- Selftest CSV ---
+// --- Selftest reports ---
+
+std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps) {
+    const auto queue = [](const D3d12QueueCapabilities& q) {
+        return nlohmann::json{{"created", q.created},
+                              {"create_hresult", q.create_hresult},
+                              {"timestamp_frequency_hresult", q.timestamp_frequency_hresult},
+                              {"timestamp_frequency_hz", q.timestamp_frequency_hz}};
+    };
+    return nlohmann::json{
+        {"schema_version", 1},
+        {"device_created", caps.device_created},
+        {"backend_ready", caps.backend_ready},
+        {"adapter_luid", caps.adapter_luid},
+        {"software_adapter", caps.software_adapter},
+        {"feature_level_through_12_1", caps.feature_level_through_12_1},
+        {"shader_model_through_6_4", caps.shader_model_through_6_4},
+        {"resource_binding_tier", caps.resource_binding_tier},
+        {"resource_heap_tier", caps.resource_heap_tier},
+        {"root_signature_query_hresult", caps.root_signature_query_hresult},
+        {"root_signature_through_1_1", caps.root_signature_through_1_1},
+        {"uma", caps.uma},
+        {"cache_coherent_uma", caps.cache_coherent_uma},
+        {"wave_ops", caps.wave_ops},
+        {"wave_lane_count_min", caps.wave_lane_count_min},
+        {"wave_lane_count_max", caps.wave_lane_count_max},
+        {"native_16bit_shader_ops", caps.native_16bit_shader_ops},
+        {"local_budget_bytes", caps.local_budget_bytes},
+        {"local_usage_bytes", caps.local_usage_bytes},
+        {"copy_queue_timestamp_queries_supported", caps.copy_queue_timestamp_queries_supported},
+        {"backend_timestamp_resources_ready", caps.backend_timestamp_resources_ready},
+        {"direct_queue", queue(caps.direct_queue)},
+        {"compute_queue", queue(caps.compute_queue)},
+        {"copy_queue", queue(caps.copy_queue)}}
+        .dump();
+}
 
 const char* d3d12_selftest_csv_header() {
     return "type,n,k,ncols,rel_err,gpu_ms,packed_gbs,ok,d3d12_ran,host,date,error\n";
@@ -742,6 +834,10 @@ bool ggml_d3d12_take_stats(D3d12PhaseStats* out) {
     return false;
 }
 
+D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
+    return {};
+}
+
 void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     if (!out)
         return;
@@ -760,9 +856,11 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include <memory>
         #include <mutex>
         #include <random>
+        #include <utility>
 
         #include <dxgi1_4.h>
 
+        #include "d3d12_cache_selftest.h"
         #include "d3d12_compute.h"
         #include "ggml-alloc.h"
         #include "ggml-backend-impl.h"
@@ -824,7 +922,9 @@ int pso_for(ggml_type t) {
 // Process-wide D3D12 state behind the ggml device. One queue, serialised.
 struct Gpu {
     ComPtr<ID3D12Device> device;
+    std::optional<D3D12_FEATURE_DATA_ARCHITECTURE1> architecture;
     ComPtr<ID3D12CommandQueue> queue;
+    std::optional<HRESULT> direct_queue_create_hr;
     ComPtr<ID3D12CommandAllocator> alloc;
     ComPtr<ID3D12GraphicsCommandList> cl;
     ComPtr<ID3D12RootSignature> root;
@@ -922,17 +1022,24 @@ bool init_gpu(Gpu& g) {
     g.device = d3d12c::create_device(&err);
     if (!g.device)
         return false;
+    g.luid = g.device->GetAdapterLuid();
     D3D12_FEATURE_DATA_ARCHITECTURE1 arch = {};
-    if (FAILED(g.device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1, &arch, sizeof(arch))) ||
-        !arch.CacheCoherentUMA) {
+    const HRESULT arch_hr =
+        g.device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1, &arch, sizeof(arch));
+    if (FAILED(arch_hr)) {
+        err = d3d12c::hr_message("CheckFeatureSupport(ARCHITECTURE1)", arch_hr);
+        return false;
+    }
+    g.architecture = arch;
+    if (!arch.CacheCoherentUMA) {
         // D3D12_Host relies on a CPU-cached GPU-visible heap (D1: cc_uma=1 on Series S).
         err = "adapter is not cache-coherent UMA";
         return false;
     }
-    g.luid = g.device->GetAdapterLuid();
     D3D12_COMMAND_QUEUE_DESC qd = {};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     HRESULT hr = g.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g.queue));
+    g.direct_queue_create_hr = hr;
     if (FAILED(hr)) {
         err = d3d12c::hr_message("CreateCommandQueue", hr);
         return false;
@@ -1383,13 +1490,6 @@ bool ensure_xq(Gpu& g, std::size_t bytes) {
     return true;
 }
 
-// The tensor that owns a node's memory (follows view chains).
-const ggml_tensor* base_of(const ggml_tensor* t) {
-    while (t->view_src)
-        t = t->view_src;
-    return t;
-}
-
 // One dispatch: a MUL_MAT (u1 = its quantized input) or a GET_ROWS (u1 = its
 // row ids), both staged in g.xq, or a bias ADD (u1 = its f32 input, read in
 // place from D3D12_Host, or staged in g.xq when it lives elsewhere).
@@ -1725,7 +1825,6 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     // chain) waits for that batch. Matmuls sharing an input (q/k/v, gate/up)
     // share one quantized copy.
     std::vector<Op> ops;
-    std::vector<const ggml_tensor*> produced; // outputs of `ops`
     D3d12QuantCache done;
     struct RopeTable { // a cos/sin table staged in this submission
         const void* pos;
@@ -1740,7 +1839,6 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             return true;
         const bool ok = submit_ops(g, ops);
         ops.clear();
-        produced.clear();
         done.clear();
         tables.clear();
         used = 0;
@@ -1812,17 +1910,17 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             }
             o.tab_off = tab->off;
             ops.push_back(o);
-            produced.push_back(base_of(node));
+            done.note_write(node);
             continue;
         }
         if (node->op == GGML_OP_ADD) {
             const ggml_tensor* a = node->src[0];
             const ggml_tensor* b = node->src[1];
             GGML_ASSERT(b->buffer && b->buffer->buft == &kWeightsBuft);
-            GGML_ASSERT(a->buffer && node->buffer && is_ours(node->buffer->buft));
+            GGML_ASSERT(a->buffer && node->buffer && node->buffer->buft == &kHostBuft);
             if (ggml_nelements(node) == 0)
                 continue;
-            if (is_ours(a->buffer->buft)) { // D3D12_Host: the GPU reads it in place
+            if (a->buffer->buft == &kHostBuft) {
                 ops.push_back({node, 0, 0, false});
             } else {
                 // Another host buffer: stage a dense copy. Not produced by this
@@ -1840,7 +1938,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
                 ops.push_back({node, used, 0, true});
                 used += (bytes + 255) & ~std::size_t(255);
             }
-            produced.push_back(base_of(node));
+            done.note_write(node);
             continue;
         }
         const ggml_tensor* w = node->src[0];
@@ -1863,25 +1961,19 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             for (std::int64_t i = 0; i < x->ne[0]; ++i)
                 GGML_ASSERT(ids[i] >= 0 && ids[i] < w->ne[1]);
             ops.push_back({node, used, 0, true});
-            produced.push_back(base_of(node));
+            done.note_write(node);
             used += (bytes + 255) & ~std::size_t(255);
             continue;
         }
-        const ggml_tensor* xb = base_of(x);
-        for (const ggml_tensor* p : produced)
-            if (p == xb) {
-                if (!flush())
-                    return GGML_STATUS_FAILED;
-                break;
-            }
+        // The CPU must see every earlier GPU write to the activation before it
+        // can reuse or regenerate the q8 copy. flush waits and drops all staged copies.
+        if (done.needs_flush(x) && !flush())
+            return GGML_STATUS_FAILED;
         const ggml_type at = d3d12_activation_type(w->type);
         const int k = static_cast<int>(x->ne[0]);
         const int ncols = static_cast<int>(x->ne[1]);
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
-        // Keyed by tensor identity (owner, data, stride, type, row), not address
-        // alone. The cache is correct on its own; it does not rely on flush()
-        // when a MUL_MAT consumes a tensor in `produced`.
-        const D3d12QuantKey qk{xb, x->data, x->nb[1], at, row};
+        const D3d12QuantKey qk{d3d12_tensor_owner(x), x->data, x->nb[1], at, row};
         std::optional<D3d12QuantHit> q = done.find(qk, ncols);
         if (!q) {
             const std::size_t bytes = static_cast<std::size_t>(row) * ncols;
@@ -1899,7 +1991,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             used += (bytes + 255) & ~std::size_t(255); // root UAV addresses stay aligned
         }
         ops.push_back({node, q->off, q->row, true});
-        produced.push_back(base_of(node));
+        done.note_write(node);
     }
     if (!flush())
         return GGML_STATUS_FAILED;
@@ -2093,28 +2185,8 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
         std::memcpy(&d.ext_factor, op->op_params + 7, sizeof(float));
         return d3d12_rope_supported(d);
     }
-    case GGML_OP_ADD: {
-        if (!gpu().bias_add)
-            return false;
-        const ggml_tensor* a = op->src[0];
-        const ggml_tensor* b = op->src[1];
-        D3d12AddDesc d;
-        d.src0_type = a->type;
-        d.ne00 = a->ne[0];
-        d.ne01 = a->ne[1];
-        d.ne02 = a->ne[2];
-        d.ne03 = a->ne[3];
-        d.src1_type = b->type;
-        d.ne10 = b->ne[0];
-        d.ne11 = b->ne[1];
-        d.ne12 = b->ne[2];
-        d.ne13 = b->ne[3];
-        d.dst_type = op->type;
-        d.src0_rows_contiguous = a->nb[0] == sizeof(float);
-        d.src1_contiguous = ggml_is_contiguous(b);
-        d.src1_in_weight_buffer = b->buffer && b->buffer->buft == &kWeightsBuft;
-        return d3d12_add_supported(d);
-    }
+    case GGML_OP_ADD:
+        return gpu().bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft);
     default:
         return false;
     }
@@ -2216,6 +2288,136 @@ ggml_backend_buffer_type_t ggml_d3d12_weights_buft() {
 }
 
 // --- Selftest ---
+
+D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
+    const Gpu& g = gpu();
+    D3d12DeviceCapabilities caps;
+    caps.device_created = g.device.Get() != nullptr;
+    caps.backend_ready = g.ok;
+    if (!g.device)
+        return caps;
+
+    char luid[18];
+    std::snprintf(luid, sizeof(luid), "%08x:%08x", static_cast<unsigned>(g.luid.HighPart),
+                  static_cast<unsigned>(g.luid.LowPart));
+    caps.adapter_luid = luid;
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) &&
+        SUCCEEDED(factory->EnumAdapterByLuid(g.luid, IID_PPV_ARGS(&adapter)))) {
+        DXGI_ADAPTER_DESC1 desc = {};
+        if (SUCCEEDED(adapter->GetDesc1(&desc)))
+            caps.software_adapter = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+        ComPtr<IDXGIAdapter3> memory_adapter;
+        DXGI_QUERY_VIDEO_MEMORY_INFO mem = {};
+        if (SUCCEEDED(adapter.As(&memory_adapter)) &&
+            SUCCEEDED(
+                memory_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mem))) {
+            caps.local_budget_bytes = mem.Budget;
+            caps.local_usage_bytes = mem.CurrentUsage;
+        }
+    }
+    if (g.architecture) {
+        caps.uma = g.architecture->UMA != FALSE;
+        caps.cache_coherent_uma = g.architecture->CacheCoherentUMA != FALSE;
+    }
+
+    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0,
+                                        D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+    D3D12_FEATURE_DATA_FEATURE_LEVELS fl = {};
+    fl.NumFeatureLevels = ARRAYSIZE(levels);
+    fl.pFeatureLevelsRequested = levels;
+    if (SUCCEEDED(g.device->CheckFeatureSupport(D3D12_FEATURE_FEATURE_LEVELS, &fl, sizeof(fl)))) {
+        const unsigned level = static_cast<unsigned>(fl.MaxSupportedFeatureLevel);
+        caps.feature_level_through_12_1 =
+            std::to_string(level >> 12) + "." + std::to_string((level >> 8) & 15);
+    }
+    // An older system runtime rejects an unknown input shader model with E_INVALIDARG.
+    // Only retry that error. A different failure provides no shader-model evidence.
+    const D3D_SHADER_MODEL models[] = {D3D_SHADER_MODEL_6_4, D3D_SHADER_MODEL_6_3,
+                                       D3D_SHADER_MODEL_6_2, D3D_SHADER_MODEL_6_1,
+                                       D3D_SHADER_MODEL_6_0, D3D_SHADER_MODEL_5_1};
+    for (D3D_SHADER_MODEL model : models) {
+        D3D12_FEATURE_DATA_SHADER_MODEL sm = {model};
+        const HRESULT hr =
+            g.device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm));
+        if (hr == E_INVALIDARG)
+            continue;
+        if (SUCCEEDED(hr)) {
+            const unsigned level = static_cast<unsigned>(sm.HighestShaderModel);
+            caps.shader_model_through_6_4 =
+                std::to_string(level >> 4) + "." + std::to_string(level & 15);
+        }
+        break;
+    }
+
+    D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
+    if (SUCCEEDED(g.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options,
+                                                sizeof(options)))) {
+        caps.resource_binding_tier = static_cast<unsigned>(options.ResourceBindingTier);
+        caps.resource_heap_tier = static_cast<unsigned>(options.ResourceHeapTier);
+    }
+    D3D12_FEATURE_DATA_ROOT_SIGNATURE root = {D3D_ROOT_SIGNATURE_VERSION_1_1};
+    const HRESULT root_hr =
+        g.device->CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &root, sizeof(root));
+    caps.root_signature_query_hresult = static_cast<std::uint32_t>(root_hr);
+    if (SUCCEEDED(root_hr)) {
+        if (root.HighestVersion == D3D_ROOT_SIGNATURE_VERSION_1_1)
+            caps.root_signature_through_1_1 = "1.1";
+        else if (root.HighestVersion == D3D_ROOT_SIGNATURE_VERSION_1_0)
+            caps.root_signature_through_1_1 = "1.0";
+    } else if (root_hr == E_INVALIDARG) {
+        // The D3D12 resource-binding spec defines 1.0 for runtimes predating
+        // this query. Keep the HRESULT so this fallback is visible in the receipt.
+        caps.root_signature_through_1_1 = "1.0";
+    }
+
+    D3D12_FEATURE_DATA_D3D12_OPTIONS1 opt1 = {};
+    if (SUCCEEDED(
+            g.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, &opt1, sizeof(opt1)))) {
+        caps.wave_ops = opt1.WaveOps != FALSE;
+        caps.wave_lane_count_min = opt1.WaveLaneCountMin;
+        caps.wave_lane_count_max = opt1.WaveLaneCountMax;
+    }
+    D3D12_FEATURE_DATA_D3D12_OPTIONS4 opt4 = {};
+    if (SUCCEEDED(g.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS4, &opt4, sizeof(opt4))))
+        caps.native_16bit_shader_ops = opt4.Native16BitShaderOpsSupported != FALSE;
+
+    D3D12_FEATURE_DATA_D3D12_OPTIONS3 opt3 = {};
+    if (SUCCEEDED(g.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, &opt3, sizeof(opt3))))
+        caps.copy_queue_timestamp_queries_supported =
+            opt3.CopyQueueTimestampQueriesSupported != FALSE;
+    const auto inspect_queue = [](HRESULT create_hr, ID3D12CommandQueue* q, bool query_frequency) {
+        D3d12QueueCapabilities report;
+        report.create_hresult = static_cast<std::uint32_t>(create_hr);
+        report.created = SUCCEEDED(create_hr) && q != nullptr;
+        if (*report.created && query_frequency) {
+            UINT64 hz = 0;
+            const HRESULT hr = q->GetTimestampFrequency(&hz);
+            report.timestamp_frequency_hresult = static_cast<std::uint32_t>(hr);
+            if (SUCCEEDED(hr))
+                report.timestamp_frequency_hz = hz;
+        }
+        return report;
+    };
+    if (g.direct_queue_create_hr)
+        caps.direct_queue = inspect_queue(*g.direct_queue_create_hr, g.queue.Get(), true);
+    if (g.ok)
+        caps.backend_timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
+    // These temporary queues receive no commands and are released before the
+    // numerical tests. Only DIRECT is the backend's execution queue.
+    const auto probe_queue = [&](D3D12_COMMAND_LIST_TYPE type, bool query_frequency) {
+        D3D12_COMMAND_QUEUE_DESC desc = {};
+        desc.Type = type;
+        ComPtr<ID3D12CommandQueue> queue;
+        const HRESULT hr = g.device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue));
+        return inspect_queue(hr, queue.Get(), query_frequency);
+    };
+    caps.compute_queue = probe_queue(D3D12_COMMAND_LIST_TYPE_COMPUTE, true);
+    caps.copy_queue = probe_queue(D3D12_COMMAND_LIST_TYPE_COPY,
+                                  caps.copy_queue_timestamp_queries_supported.value_or(false));
+    return caps;
+}
 
 namespace {
 
@@ -2443,6 +2645,8 @@ void log_cold_scratch(const char* what) {
 D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
     constexpr int width = 129;
     constexpr int columns = 2;
+    constexpr int stride = width + 4;
+    constexpr int input_offset = 1, bias_offset = 2;
     D3d12SelftestRow row;
     row.type = "add_f32";
     row.n = width;
@@ -2456,9 +2660,14 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
         row.error = "context allocation failed";
         return row;
     }
-    ggml_tensor* bias = ggml_new_tensor_1d(weights.get(), GGML_TYPE_F32, width);
-    ggml_tensor* input = ggml_new_tensor_2d(activations.get(), GGML_TYPE_F32, width, columns);
-    ggml_tensor* output = ggml_add(activations.get(), input, bias);
+    ggml_tensor* bias_storage =
+        ggml_new_tensor_1d(weights.get(), GGML_TYPE_F32, bias_offset + width);
+    ggml_tensor* bias =
+        ggml_view_1d(weights.get(), bias_storage, width, bias_offset * sizeof(float));
+    ggml_tensor* storage = ggml_new_tensor_1d(activations.get(), GGML_TYPE_F32, columns * stride);
+    ggml_tensor* input = ggml_view_2d(activations.get(), storage, width, columns,
+                                      stride * sizeof(float), input_offset * sizeof(float));
+    ggml_tensor* output = ggml_add_inplace(activations.get(), input, bias);
     const std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)> bias_buffer(
         ggml_backend_alloc_ctx_tensors_from_buft(weights.get(), &kWeightsBuft),
         ggml_backend_buffer_free);
@@ -2470,15 +2679,53 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
         return row;
     }
 
-    float bias_values[width], input_values[width * columns], expected[width * columns];
+    // A raw SRV/UAV requires a 16-byte-aligned root address. Both sources
+    // here start inside that boundary, and the output aliases the input.
+    // The weight buffer can be read as an SRV, but never bound as an input UAV.
+    ggml_tensor* invalid = ggml_add(activations.get(), bias, bias);
+    if (!ggml_backend_supports_op(backend, output) || ggml_backend_supports_op(backend, invalid)) {
+        row.error = "incorrect bias ADD buffer placement";
+        return row;
+    }
+
+    const ggml_init_params ref_params = {ggml_graph_overhead() + (1u << 20), nullptr, false};
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ref(ggml_init(ref_params), ggml_free);
+    if (!ref) {
+        row.error = "reference context allocation failed";
+        return row;
+    }
+    ggml_tensor* ref_bias = ggml_new_tensor_1d(ref.get(), GGML_TYPE_F32, width);
+    ggml_tensor* ref_input = ggml_new_tensor_2d(ref.get(), GGML_TYPE_F32, width, columns);
+    auto* bias_values = static_cast<float*>(ref_bias->data);
     for (int i = 0; i < width; ++i)
         bias_values[i] = static_cast<float>(i - 64) * 0.25f;
-    for (int i = 0; i < width * columns; ++i) {
-        input_values[i] = static_cast<float>(i - width) * 0.125f;
-        expected[i] = input_values[i] + bias_values[i % width];
+    bias_values[0] = -0.0f;
+    bias_values[1] = bias_values[2] = 0x1p-24f;
+    bias_values[3] = std::numeric_limits<float>::denorm_min();
+    float expected[stride * columns];
+    std::fill_n(expected, stride * columns, -4095.0f);
+    for (int c = 0; c < columns; ++c) {
+        float* x = static_cast<float*>(ref_input->data) + c * width;
+        for (int i = 0; i < width; ++i)
+            x[i] = static_cast<float>((c - 1) * width + i) * 0.125f;
+        x[0] = -0.0f;
+        x[1] = 1.0f;
+        x[2] = std::nextafter(1.0f, 2.0f); // these two rounding ties go in opposite directions
+        x[3] = std::numeric_limits<float>::denorm_min();
+        std::copy_n(x, width, expected + c * stride + input_offset);
     }
-    ggml_backend_tensor_set(bias, bias_values, 0, sizeof(bias_values));
-    ggml_backend_tensor_set(input, input_values, 0, sizeof(input_values));
+    ggml_backend_tensor_set(bias, bias_values, 0, width * sizeof(float));
+    ggml_backend_tensor_set(storage, expected, 0, sizeof(expected));
+    ggml_tensor* ref_output = ggml_add(ref.get(), ref_input, ref_bias);
+    ggml_cgraph* ref_graph = ggml_new_graph(ref.get());
+    ggml_build_forward_expand(ref_graph, ref_output);
+    if (ggml_graph_compute_with_ctx(ref.get(), ref_graph, 1) != GGML_STATUS_SUCCESS) {
+        row.error = "cpu reference failed";
+        return row;
+    }
+    for (int c = 0; c < columns; ++c)
+        std::copy_n(static_cast<const float*>(ref_output->data) + c * width, width,
+                    expected + c * stride + input_offset);
     ggml_cgraph* graph = ggml_new_graph(activations.get());
     ggml_build_forward_expand(graph, output);
     log_cold_scratch("bias ADD");
@@ -2489,13 +2736,13 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
     }
 
     row.gpu_ms = gpu().last_gpu_ms;
-    float actual[width * columns];
-    ggml_backend_tensor_get(output, actual, 0, sizeof(actual));
+    float actual[stride * columns];
+    ggml_backend_tensor_get(storage, actual, 0, sizeof(actual));
     row.ok = std::memcmp(actual, expected, sizeof(expected)) == 0;
     if (!row.ok) {
         double max_diff = 0.0;
         double max_ref = 0.0;
-        for (int i = 0; i < width * columns; ++i) {
+        for (int i = 0; i < stride * columns; ++i) {
             if (!std::isfinite(actual[i])) {
                 max_diff = std::numeric_limits<double>::infinity();
                 break;
@@ -2504,7 +2751,7 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
             max_ref = std::max(max_ref, std::fabs(static_cast<double>(expected[i])));
         }
         row.rel_err = max_ref > 0.0 ? max_diff / max_ref : max_diff;
-        row.error = "mismatch vs F32 reference";
+        row.error = "bias ADD differs from ggml-cpu or overwrote view padding";
     }
     return row;
 }
@@ -2637,6 +2884,48 @@ D3d12SelftestRow run_rope_case(ggml_backend_t backend, int mode, bool staged, in
 
 } // namespace
 
+D3d12SelftestRow run_d3d12_cache_graphs(ggml_backend_t backend) {
+    D3d12SelftestRow row;
+    row.type = "cache_add_q4_0";
+    row.n = row.ncols = 1;
+    row.k = kD3d12CacheTestWidth;
+    Gpu& g = gpu();
+    const auto counts = [&]() {
+        std::lock_guard<std::mutex> lock(g.mu);
+        return std::make_pair(g.phase.submissions, g.phase.dispatches);
+    };
+    for (const auto& scenario : kD3d12CacheGraphs) {
+        const auto start = counts();
+        D3d12CacheReadback readback;
+        row.error = d3d12_check_cache_graph(backend, &kWeightsBuft, &kHostBuft, scenario, readback);
+        row.d3d12_ran = readback.dispatched;
+        const auto finish = counts();
+        const auto submissions = finish.first - start.first,
+                   dispatches = finish.second - start.second;
+        const std::string layout = "offset=" + std::to_string(scenario.offset) +
+                                   " pitch=" + std::to_string(scenario.pitch) +
+                                   " same_owner=" + std::to_string(scenario.same_owner);
+        log_output("[xllama] d3d12be: activation cache " + layout +
+                   " before=" + std::to_string(readback.before) +
+                   " after=" + std::to_string(readback.after_write) +
+                   " replay=" + std::to_string(readback.after_host_edit) +
+                   " submissions=" + std::to_string(submissions) +
+                   " dispatches=" + std::to_string(dispatches) + "\n");
+        // One graph ends at each host read. The projection after an overlapping
+        // producer also needs to wait before the CPU uses its activation.
+        if (row.error.empty() &&
+            (submissions != (d3d12_cache_case_flush_expected(scenario) ? 3u : 2u) ||
+             dispatches != 4))
+            row.error = "incorrect graph submission or dispatch count";
+        if (!row.error.empty()) {
+            row.error += " " + layout;
+            return row;
+        }
+    }
+    row.ok = true;
+    return row;
+}
+
 void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     if (!out)
         return;
@@ -2701,6 +2990,10 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         out->push_back(run_rope_case(backend, mode, false, 128, 2, 512, 128));
         out->push_back(run_rope_case(backend, mode, true, 128, 16, 7, 128));
         out->push_back(run_rope_case(backend, mode, false, 128, 4, 3, 64)); // n_dims < head_dim
+    }
+    if (gpu().bias_add) {
+        log_output("[xllama] d3d12be: activation cache graph cases\n");
+        out->push_back(run_d3d12_cache_graphs(backend));
     }
     ggml_backend_free(backend);
 }
