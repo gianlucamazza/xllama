@@ -7,44 +7,22 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, gettempdir
 
 
 REVISION = "ce948e1036bad4843500409104c6481a09a1afbb"
 HERE = Path(__file__).resolve().parent
+# The ordinary CTest owns the fixture, the queue double and the extractor.
+TESTS = HERE.parents[3] / "tests"
+sys.path.insert(0, str(TESTS))
+from d3d12_weight_transfer_source import checked_source, function_body  # noqa: E402
 
 
 def read_source(filename):
     return subprocess.check_output(
         ["git", "show", f"{REVISION}:src/bridge/{filename}"], cwd=HERE, text=True
     )
-
-
-def function_body(source, signature):
-    # The named definitions in these fixed blobs end with a brace at column zero.
-    start = source.index("\n" + signature) + 1
-    end = source.index("\n}", start) + 2
-    return source[start:end] + "\n"
-
-
-def checked_source(backend):
-    # This is also the ordinary CTest input. No Git history is needed.
-    wait = backend[backend.index("std::atomic<bool> unresolved_submission"):
-                   backend.index("// Record into the shared list")]
-    record = backend.index("bool run_now(")
-    template = backend.rindex("template <typename F>", 0, record)
-    methods = [wait, function_body(backend, backend[template:record] + "bool run_now(")]
-    methods += [function_body(backend, signature) for signature in (
-        "void* buf_base(", "void buf_free(", "std::size_t tensor_offset(", "void weights_write(",
-        "void weights_set(", "void weights_get(", "void poll_ggml_submission_retirement(",
-        "D3D12_GPU_VIRTUAL_ADDRESS bind_tensor(", "const ggml_tensor* dispatch_weight(",
-        "bool pending_host_access(", "void host_memset(", "void host_set(", "void host_get(",
-        "bool host_cpy(", "void host_clear(")]
-    op = backend.index("struct Op {")
-    methods.append(backend[op:backend.index("\n};", op) + 3])
-    methods.append(function_body(backend, "void bind_dispatch("))
-    methods.append(function_body(backend[op:], "bool ggml_d3d12_take_stats("))
-    return "\n".join(methods)
 
 
 def main():
@@ -54,13 +32,7 @@ def main():
     parser.add_argument("--llama-src", type=Path, help="llama.cpp checkout used for that build")
     parser.add_argument("--checked", action="store_true",
                         help="also run the checked transfer functions from this checkout")
-    parser.add_argument("--emit-checked", type=Path, nargs=2, metavar=("BACKEND", "OUTPUT"),
-                        help="generate the checked fixture include for the normal Linux CTest")
     args = parser.parse_args()
-    if args.emit_checked:
-        backend, output = args.emit_checked
-        output.write_text(checked_source(backend.read_text()))
-        return
     if args.checked and not args.ggml_build:
         parser.error("--checked needs --ggml-build")
     repo = Path(subprocess.check_output(
@@ -84,7 +56,7 @@ def main():
         compiler = os.environ.get("CXX", "c++")
         subprocess.run(
             [compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(work),
-             str(HERE / "replay.cpp"), "-o", "replay"],
+             "-I", str(TESTS), str(HERE / "replay.cpp"), "-o", "replay"],
             cwd=work, check=True, timeout=60,
         )
         print(f"source={REVISION} platform=Linux queue=synthetic chunk_bytes=4", flush=True)
@@ -103,9 +75,9 @@ def main():
             (work / "production.inc").write_text("\n".join(more[:3] + methods + more[3:]))
             lib = args.ggml_build.resolve() / "bin"
             command = [compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                       "-I", str(work), "-I", str(llama / "include"), "-I", str(llama / "ggml/include"),
+                       "-I", str(work), "-I", str(TESTS), "-I", str(llama / "include"), "-I", str(llama / "ggml/include"),
                        "-I", str(llama / "ggml/src"), "-I", str(repo / "src/bridge"),
-                       str(HERE / "ggml-tail.cpp"), "-L", str(lib), f"-Wl,-rpath,{lib}",
+                       str(TESTS / "test_d3d12_weight_transfer.cpp"), "-L", str(lib), f"-Wl,-rpath,{lib}",
                        "-lggml", "-lggml-cpu", "-lggml-base", "-o", "ggml-tail"]
             subprocess.run(command, cwd=work, check=True, timeout=60)
             print(f"ggml={actual} scheduler=ggml CPU=ggml-cpu", flush=True)

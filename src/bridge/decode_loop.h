@@ -248,6 +248,7 @@ namespace detail {
 // ended generation (caller should still count the token).
 inline bool emit_token(const DecodeLoopParams& p, llama_token token, std::string& output_text) {
     char buf[256] = {};
+    const std::size_t new_from = output_text.size();
     const bool special = p.preserved_tokens && p.preserved_tokens->count(token) > 0;
     const int len = llama_token_to_piece(p.vocab, token, buf, sizeof(buf) - 1, 0, special);
     if (len > 0) {
@@ -260,7 +261,7 @@ inline bool emit_token(const DecodeLoopParams& p, llama_token token, std::string
             std::fflush(stdout);
         }
     }
-    return p.stop_sequences && apply_stop_sequences(output_text, *p.stop_sequences);
+    return p.stop_sequences && apply_stop_sequences(output_text, *p.stop_sequences, new_from);
 }
 
 // One token through the chain, checked against the grammar the way llama-server

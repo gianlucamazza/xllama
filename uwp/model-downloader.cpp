@@ -9,6 +9,7 @@
 #include <bcrypt.h>
 // clang-format on
 
+    #include "xllama/atomic_file.h"
     #include "xllama/catalog_trust.h"
     #include "xllama/manifest_merge.h"
     #include "xllama/model_file_plan.h"
@@ -22,8 +23,6 @@
     #include "inference-bridge.h" // gguf_gpu_layers_knob
     #include "xllama/platform.h"
     #include "xllama/utf8_utils.h"
-
-    #include <winrt/Windows.Data.Json.h>
 
     #include <chrono>
     #include <exception>
@@ -120,22 +119,24 @@ static constexpr uint8_t kCataloguePublicKeyBlob[412] = {
 };
 static constexpr wchar_t kCatalogueKeyId[] = L"release-v1";
 
-bool verify_catalogue_envelope(winrt::Windows::Data::Json::JsonObject const& envelope,
-                               winrt::hstring& payload_text, ManifestTrust* trust) {
+// The envelope's fields come from read_catalogue_document (catalogue.h); this
+// checks them and the RSA signature, and yields the signed catalogue text.
+bool verify_catalogue_envelope(const CatalogueEnvelope& envelope, std::string& payload_text,
+                               ManifestTrust* trust) {
     using namespace winrt::Windows::Security::Cryptography;
     using namespace winrt::Windows::Security::Cryptography::Core;
     try {
-        if (envelope.GetNamedNumber(L"schema_version", 0) != 2.0)
+        if (envelope.schema_version != 2.0)
             throw winrt::hresult_invalid_argument();
-        const auto key_id = envelope.GetNamedString(L"key_id", L"");
+        const std::wstring key_id = utf8_to_wstring(envelope.key_id);
         if (key_id != kCatalogueKeyId)
             throw winrt::hresult_invalid_argument();
-        const auto encoded_payload = envelope.GetNamedString(L"payload", L"");
-        const auto encoded_signature = envelope.GetNamedString(L"signature", L"");
-        if (encoded_payload.empty() || encoded_signature.empty())
+        if (envelope.payload.empty() || envelope.signature.empty())
             throw winrt::hresult_invalid_argument();
-        auto payload = CryptographicBuffer::DecodeFromBase64String(encoded_payload);
-        auto signature = CryptographicBuffer::DecodeFromBase64String(encoded_signature);
+        auto payload =
+            CryptographicBuffer::DecodeFromBase64String(winrt::to_hstring(envelope.payload));
+        auto signature =
+            CryptographicBuffer::DecodeFromBase64String(winrt::to_hstring(envelope.signature));
         auto key_bytes = CryptographicBuffer::CreateFromByteArray(
             winrt::array_view<const uint8_t>(kCataloguePublicKeyBlob));
         auto provider = AsymmetricKeyAlgorithmProvider::OpenAlgorithm(
@@ -146,13 +147,11 @@ bool verify_catalogue_envelope(winrt::Windows::Data::Json::JsonObject const& env
             throw winrt::hresult_invalid_argument();
         winrt::com_array<uint8_t> bytes;
         CryptographicBuffer::CopyToByteArray(payload, bytes);
-        payload_text = winrt::hstring(::xllama::utf8_to_wstring(
-            std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size())));
+        payload_text.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         if (trust) {
             trust->trusted = true;
-            trust->catalogue_version =
-                winrt::to_string(envelope.GetNamedString(L"catalogue_version", L""));
-            trust->key_id = winrt::to_string(key_id);
+            trust->catalogue_version = envelope.catalogue_version;
+            trust->key_id = envelope.key_id;
             trust->error.clear();
         }
         return true;
@@ -163,23 +162,6 @@ bool verify_catalogue_envelope(winrt::Windows::Data::Json::JsonObject const& env
         }
         return false;
     }
-}
-
-bool trusted_entries_have_hashes(const std::vector<ManifestEntry>& entries) {
-    for (const auto& entry : entries) {
-        if (entry.hf_base_url.empty())
-            continue;
-        for (const auto& file : entry.files) {
-            if (file.sha256.size() != 64)
-                return false;
-            for (wchar_t c : file.sha256) {
-                const bool hex = (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');
-                if (!hex)
-                    return false;
-            }
-        }
-    }
-    return true;
 }
 
 // On-disk size of local_dir/filename (subdir-aware). 0 if missing/unreadable.
@@ -745,11 +727,10 @@ IAsyncAction ModelDownloader::RollbackAsync(std::wstring local_dir, std::vector<
         co_return;
     }
     for (const auto& [current, previous] : moves) {
+        // One write-through replace: no window without either generation.
         std::error_code ec;
-        if (std::filesystem::is_regular_file(current, ec))
-            std::filesystem::remove(current, ec);
-        std::filesystem::rename(previous, current, ec);
-        if (ec) {
+        if (!durable_rename(previous, current, ec)) {
+            log_output(("[downloader] rollback move failed: " + ec.message() + "\n").c_str());
             if (dispatcher)
                 co_await winrt::resume_foreground(dispatcher);
             done(false, L"Cannot restore rollback generation");
@@ -774,63 +755,13 @@ IAsyncAction ModelDownloader::RollbackAsync(std::wstring local_dir, std::vector<
 
 namespace {
 
-// Parse a manifest JSON document into entries; returns empty on any shape error.
-std::vector<ManifestEntry> parse_manifest(winrt::hstring const& text) {
-    using winrt::Windows::Data::Json::JsonObject;
-    std::vector<ManifestEntry> out;
-    JsonObject root{nullptr};
-    if (!JsonObject::TryParse(text, root))
-        return out;
-    if (!root.HasKey(L"models"))
-        return out;
-    for (auto const& item : root.GetNamedArray(L"models")) {
-        auto obj = item.GetObject();
-        ManifestEntry e;
-        e.name = obj.GetNamedString(L"name", L"");
-        if (e.name.empty())
-            continue;
-        e.display = obj.GetNamedString(L"display", winrt::hstring(e.name));
-        e.kind = obj.GetNamedString(L"kind", L"ort-genai");
-        e.hf_base_url = obj.GetNamedString(L"hf_base_url", L"");
-        e.lora = obj.GetNamedString(L"lora", L"");
-        e.lora_scale = obj.GetNamedNumber(L"lora_scale", 1.0);
-        // 0 / absent → shipping default at session open (resolve_n_ctx).
-        e.n_ctx = static_cast<int>(obj.GetNamedNumber(L"n_ctx", 0));
-        // 0 / absent → keep Settings / UI n_predict (global default 512).
-        e.n_predict = static_cast<int>(obj.GetNamedNumber(L"n_predict", 0));
-        e.role = obj.GetNamedString(L"role", L"");
-        // 0 / absent → CPU; the operator knob still overrides (D3).
-        e.gpu_layers = static_cast<int>(obj.GetNamedNumber(L"gpu_layers", 0));
-        // An invalid sampling object refuses the entry: a model default the
-        // API would reject is no default (parse_sampling_overrides).
-        if (obj.HasKey(L"sampling")) {
-            std::string error;
-            const auto sampling = ::xllama::parse_sampling_overrides(
-                ::xllama::wstring_to_utf8(std::wstring(obj.GetNamedValue(L"sampling").Stringify())),
-                &error);
-            if (!sampling) {
-                log_output(
-                    ("[catalogue] skip " + ::xllama::wstring_to_utf8(e.name) + ": " + error + "\n")
-                        .c_str());
-                continue;
-            }
-            e.sampling = *sampling;
-        }
-        if (obj.HasKey(L"files")) {
-            for (auto const& f : obj.GetNamedArray(L"files")) {
-                auto fo = f.GetObject();
-                ModelFile mf;
-                mf.filename = fo.GetNamedString(L"filename", L"");
-                mf.remote = fo.GetNamedString(L"remote", L"");
-                mf.approx_bytes = (uint64_t)fo.GetNamedNumber(L"approx_bytes", 0);
-                mf.sha256 = fo.GetNamedString(L"sha256", L"");
-                mf.role = fo.GetNamedString(L"role", L"");
-                if (!mf.filename.empty())
-                    e.files.push_back(std::move(mf));
-            }
-        }
-        out.push_back(std::move(e));
-    }
+// Parse a catalogue document (catalogue.h). Entries that break the schema are
+// skipped with a log line; the rest load.
+std::vector<ManifestEntry> parse_manifest(const std::string& text) {
+    std::vector<std::string> skipped;
+    std::vector<ManifestEntry> out = parse_catalogue(text, &skipped);
+    for (const std::string& reason : skipped)
+        log_output(("[catalogue] skip " + reason + "\n").c_str());
     return out;
 }
 
@@ -845,14 +776,12 @@ std::vector<ManifestEntry> read_manifest_file(std::wstring const& path,
     while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
         bytes.append(buf, n);
     fclose(fp);
-    using winrt::Windows::Data::Json::JsonObject;
-    JsonObject root{nullptr};
-    const auto text = winrt::hstring(utf8_to_wstring(bytes));
-    if (!JsonObject::TryParse(text, root) || root == nullptr)
-        return {};
-    if (root.HasKey(L"payload") || root.HasKey(L"signature")) {
-        winrt::hstring payload;
-        if (!verify_catalogue_envelope(root, payload, trust))
+    const CatalogueDocument doc = read_catalogue_document(bytes);
+    if (doc.kind == CatalogueDocKind::Invalid)
+        return parse_manifest(bytes); // loads nothing; logs why the file cannot be parsed
+    if (doc.kind == CatalogueDocKind::Signed) {
+        std::string payload;
+        if (!verify_catalogue_envelope(doc.envelope, payload, trust))
             return {};
         return parse_manifest(payload);
     }
@@ -860,7 +789,7 @@ std::vector<ManifestEntry> read_manifest_file(std::wstring const& path,
         trust->trusted = false;
         trust->error = "catalogue is unsigned";
     }
-    return parse_manifest(text);
+    return parse_manifest(bytes);
 }
 
 bool dir_has_ort_or_gguf(const std::filesystem::path& dir) {
@@ -916,6 +845,33 @@ bool dir_provisioned(const std::filesystem::path& dir, const std::vector<std::ws
 }
 
 } // namespace
+
+std::wstring ModelDownloader::FirstUnverifiedFile(std::wstring const& local_dir,
+                                                  std::vector<ModelFile> const& files) {
+    const std::filesystem::path dir(local_dir);
+    std::vector<PresentFile> present;
+    std::vector<ManifestFilePin> pins;
+    for (const auto& f : files) {
+        const std::string sha = ::xllama::wstring_to_utf8(f.sha256);
+        pins.push_back(
+            make_file_pin(f.filename, f.approx_bytes, sha, ::xllama::wstring_to_utf8(f.role)));
+        PresentFile obs{f.filename, local_file_size(dir, f.filename), {}};
+        if (obs.size != 0 && !f.sha256.empty()) {
+            switch (file_sha256_result(dir / f.filename, f.sha256)) {
+            case FileHashResult::Match:
+                obs.sha256 = sha;
+                break;
+            case FileHashResult::Mismatch:
+                return f.filename;
+            case FileHashResult::Unavailable:
+                obs.hash_unreadable = true;
+                break;
+            }
+        }
+        present.push_back(std::move(obs));
+    }
+    return first_unsatisfied_pin(present, pins);
+}
 
 bool IsModelProvisioned(std::wstring const& model_name) {
     return IsModelProvisioned(model_name, {});

@@ -17,6 +17,12 @@
 
 namespace xllama {
 
+inline const ggml_tensor* d3d12_tensor_owner(const ggml_tensor* tensor) {
+    while (tensor->view_src)
+        tensor = tensor->view_src;
+    return tensor;
+}
+
 struct D3d12QuantKey {
     const void* owner = nullptr;
     const void* data = nullptr;
@@ -51,11 +57,42 @@ class D3d12QuantCache {
         return {off, key.row, ncols};
     }
 
+    void note_write(const ggml_tensor* tensor) {
+        writes_.push_back(region(tensor));
+    }
+
+    bool needs_flush(const ggml_tensor* input) const {
+        const Region read = region(input);
+        for (const Region& write : writes_) {
+            // Preserve the producer boundary for views of one GGML owner. Separately
+            // bound tensors may also share all or part of the same mapped storage.
+            if (write.owner == read.owner ||
+                (write.bytes && read.bytes &&
+                 (write.address <= read.address ? read.address - write.address < write.bytes
+                                                : write.address - read.address < read.bytes)))
+                return true;
+        }
+        return false;
+    }
+
     void clear() {
+        writes_.clear();
         entries_.clear();
     }
 
   private:
+    struct Region {
+        const ggml_tensor* owner;
+        std::uintptr_t address;
+        std::size_t bytes;
+    };
+
+    static Region region(const ggml_tensor* tensor) {
+        return {d3d12_tensor_owner(tensor), reinterpret_cast<std::uintptr_t>(tensor->data),
+                ggml_nbytes(tensor)};
+    }
+
+    std::vector<Region> writes_;
     struct Entry {
         D3d12QuantKey key;
         std::size_t off = 0;
