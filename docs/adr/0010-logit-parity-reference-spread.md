@@ -1,6 +1,6 @@
 # ADR 0010: Judge GPU logit parity against the measured CPU reference spread
 
-Status: Accepted (2026-11-15) by the owner, and amended the same day ([Amendment](#amendment-2026-11-15)). New controls are judged under the amendment; the first one, Coder-3B on 2026-11-15, [passed](../research/evidence/2026-11-15-adr0010-control-2/README.md). The control run before the amendment [failed](../research/evidence/2026-11-15-adr0010-control/README.md) under the original text and stays failed.
+Status: Accepted (2026-11-15) by the owner, and amended the same day ([Amendment](#amendment-2026-11-15)) and on 2026-11-29 ([zero-spread floor](#amendment-2026-11-29)). New controls are judged under the amendment; the first one, Coder-3B on 2026-11-15, [passed](../research/evidence/2026-11-15-adr0010-control-2/README.md). The control run before the amendment [failed](../research/evidence/2026-11-15-adr0010-control/README.md) under the original text and stays failed.
 
 It answers step 5 of the diagnostic protocol in
 [gpu-acceleration-baseline.md](../research/gpu-acceleration-baseline.md#c4-control-diagnosis)
@@ -197,3 +197,92 @@ measured, and recorded verdicts are not rewritten.
 schema `xllama.control-declaration/v2`; the per-position dump is
 `--dump-logits-stride` (CLI) or `logits_stride.txt` (console). The `kernel`
 and `spread` modes stay, so the 2026-11-15 verdict can be reproduced.
+
+## Amendment, 2026-11-29
+
+Decided by the owner after the Windows WARP full-model control
+([evidence](../research/evidence/2026-11-28-warp-model-logits/README.md),
+#768). It adds a floor to part 2 of the 2026-11-15 amendment for controls
+declared from now on. Everything else in that amendment stands, and the
+2026-11-28 verdict stays FAIL under the declaration it was measured with.
+
+### Why
+
+The two CPU references of that control, Windows and Linux, produced
+byte-identical logits, so the measured reference spread was exactly 0. The
+part 2 bound, a declared multiple of that spread, is then 0: any nonzero GPU
+divergence gives an infinite ratio and an undefined (NaN) confidence bound,
+and the check cannot pass however close the GPU arm is. WARP differed from
+the Windows CPU arm by at most 2.384e-7, one float32 ulp at the largest logit
+(2.099), with a largest per-position KL of 2.2e-15 and the same top-1 token
+and top-10 set at all 136 positions. Two CPU builds that agree bit for bit
+measure no noise floor; they do not show that a one-ulp difference is a
+defect.
+
+### Decision
+
+A schema v3 declaration (`xllama.control-declaration/v3`) declares an
+absolute KL floor, `distribution.kld_floor`, derived from float32 precision
+before the GPU arm is measured. The KL bound is
+
+- `kld_ratio_limit` × mean KL(console CPU, host CPU) when that spread is
+  greater than 0, exactly as before, and
+- the floor when the spread is 0.
+
+The rule is applied to the full prompt set and to every bootstrap resample,
+so a resample whose spread is 0 is judged against the floor. The GPU arm
+passes part 2 when, at the declared confidence, its mean KL is at most the
+bound and the top-token condition holds as before. The bound is always a
+positive finite number, so the verdict can no longer be NaN or infinite.
+The ratio and the margin are unchanged. A spread above 0 but below the floor
+still uses the ratio: the floor never loosens a measured spread.
+
+### Derivation
+
+Let `p = softmax(z)` be the reference distribution and `q = softmax(z + Δ)`
+the compared one. Then `KL(p ‖ q) = log E_p[exp(Δ − E_p Δ)]`. If every logit
+moves by at most `d`, `Δ` lies in `[−d, d]` and Hoeffding's lemma gives
+
+    KL(p ‖ q) ≤ (2d)² / 8 = d² / 2
+
+for any distribution and any vocabulary size, the 19 tokens of the WARP
+fixture included. The bound is reached, to second order, by two equally
+likely tokens moving in opposite directions (`KL = ln cosh d`).
+
+The floor takes `d = k · ulp`, where `ulp` is the float32 spacing in the
+binade of a declared logit magnitude limit, and `k = 2`: two arms that each
+round a result to within one ulp of the exact value can be two ulps apart.
+For the WARP fixture the declared limit is 4.0, so `ulp = 2⁻²² =
+2.384185791015625e-7`, `d = 2⁻²¹` and
+
+    floor = ½ (2 · 2⁻²²)² = 2⁻⁴³ = 1.1368683772161603e-13 nats.
+
+The limit is a premise, not a tolerance: the comparator rejects the input
+(exit 2) if any logit of any arm reaches it, because the ulp would then be
+larger than declared. The declaration records `ulps`, `logit_abs_limit` and
+`nats`; the comparator recomputes `nats` from the other two and rejects a
+declaration where they disagree.
+
+### Frozen declaration
+
+[`tests/windows/d3d12-model/declaration-v3.json`](../../tests/windows/d3d12-model/declaration-v3.json),
+committed before any capture under it. It keeps the model, prompts and every
+v2 value of the 2026-11-28 declaration
+([`declaration.json`](../../tests/windows/d3d12-model/declaration.json),
+unchanged, which still reproduces the FAIL) and adds the floor.
+
+### What is and is not claimed
+
+- Passing under the floor means: with a CPU reference spread of 0, the GPU
+  arm's mean KL from the console CPU arm is no larger than a perturbation of
+  at most two float32 ulps on every logit can produce.
+- The floor is chosen from float32 arithmetic and the declared magnitude, not
+  from the GPU arm's measured divergence.
+- It is a host-side bound for small synthetic controls. A real model whose CPU
+  references disagree keeps the ratio rule.
+
+### Implementation
+
+`scripts/control-parity.py distribution` accepts schema v3 and requires
+`distribution.kld_floor` there; schema v2 declarations are judged exactly as
+before.

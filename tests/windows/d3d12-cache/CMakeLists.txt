@@ -11,7 +11,7 @@ set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "")
 add_subdirectory("${ggml_root}" ggml)
 
 set(bridge "${root}/src/bridge")
-add_executable(cache-graph-test cache.cpp
+add_executable(cache-graph-test cache.cpp warp_device.cpp
     "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
 if(EXISTS "${bridge}/d3d12_capabilities.cpp")
