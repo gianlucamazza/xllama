@@ -35,6 +35,7 @@
 #ifdef XLLAMA_USE_LLAMA
 
     #include "llama.h"
+    #include "llama_transfer.h"
 
     #include "decode_loop.h" // shared prefill + generation loops; needs llama.h
     #include "llama_gpu.h"
@@ -104,7 +105,7 @@ std::optional<SessionMemory> estimate_session_memory(const std::string& path,
     llama_model_params dry = mparams;
     dry.no_alloc = true;
     dry.load_mode = LLAMA_LOAD_MODE_NONE;
-    LlamaModelPtr model(llama_model_load_from_file(path.c_str(), dry));
+    LlamaModelPtr model(gguf_load_checked(path.c_str(), dry));
     if (!model)
         return std::nullopt;
     LlamaContextPtr ctx(llama_init_from_model(model.get(), cparams));
@@ -240,6 +241,11 @@ class LlamaSession final : public Session {
     // points (#170b needs a context before the first turn). Returns false and
     // sets *err on failure; m_ctx stays null.
     bool ensure_ctx(std::string* err, bool for_embedding = false) {
+        if (m_gpu_layers > 0 && !ggml_d3d12_register()) {
+            if (err)
+                *err = "D3D12 session disabled after a failed submission; reload the model on CPU";
+            return false;
+        }
         if (m_ctx)
             return true;
         {
@@ -950,8 +956,8 @@ class LlamaSession final : public Session {
             batch.seq_id[i][0] = 0;
             batch.logits[i] = (i == batch.n_tokens - 1) ? 1 : 0;
         }
-        const int32_t rc = llama_model_has_encoder(m_model.get()) ? llama_encode(ctx, batch)
-                                                                  : llama_decode(ctx, batch);
+        const int32_t rc = llama_model_has_encoder(m_model.get()) ? gguf_encode_checked(ctx, batch)
+                                                                  : gguf_decode_checked(ctx, batch);
         llama_batch_free(batch);
         if (rc != 0) {
             result.error_msg =
@@ -1501,7 +1507,7 @@ std::unique_ptr<Session> create_llama(const SessionParams& sp, std::string* err)
             return nullptr;
         }
     }
-    llama_model* raw_model = llama_model_load_from_file(abs_path.c_str(), mparams);
+    llama_model* raw_model = gguf_load_checked(abs_path.c_str(), mparams);
     log_gguf_ws("after model load");
     if (!raw_model) {
         if (err)
@@ -1511,7 +1517,7 @@ std::unique_ptr<Session> create_llama(const SessionParams& sp, std::string* err)
 
     LlamaAdapterLoraPtr adapter;
     if (!sp.lora_path.empty()) {
-        llama_adapter_lora* raw_ad = llama_adapter_lora_init(raw_model, sp.lora_path.c_str());
+        llama_adapter_lora* raw_ad = gguf_adapter_checked(raw_model, sp.lora_path.c_str());
         if (!raw_ad) {
             llama_model_free(raw_model);
             if (err)
