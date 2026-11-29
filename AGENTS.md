@@ -303,10 +303,10 @@ Sampler chains are not headers under `include/`: `src/bridge/sampler_chain.h`
 Linux CI is `.github/workflows/build-linux.yml` on every pull request and on
 pushes to `main` (feature-branch pushes do not build). It formats, shellchecks, runs the
 Python gates above, configures `linux-test`, builds, validates training jobs,
-and runs ctest. A pull request that changes only documentation or recorded
-evidence (the allow-list in `scripts/ci-change-scope.py`) keeps the formatters
-and doc checks in every required job and skips the builds and tests; pushes to
-`main` always run in full.
+and runs ctest. It always runs in full. For a pull request that changes only
+documentation or recorded evidence (the allow-list in
+`scripts/ci-change-scope.py`), the UWP package build and the CodeQL analysis
+are skipped; pushes to `main` always run them.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 

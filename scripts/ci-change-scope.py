@@ -5,8 +5,9 @@
 
 Required checks cannot use a `paths:` filter (a skipped required check stays
 pending), so every required job still runs. For a pull request whose every
-changed path is documentation or recorded evidence, a job skips its build and
-test steps and keeps only the cheap documentation checks.
+changed path is documentation or recorded evidence, the UWP package build and
+the CodeQL analysis skip their one heavy step; `build (linux)` always runs in
+full, so the documentation checks and the unit tests still gate the PR.
 
 This file is the single home of that allow-list. It is an allow-list, not a
 deny-list: any path it does not name — code, scripts, workflows, the catalogue,
@@ -22,9 +23,9 @@ import fnmatch
 import subprocess
 import sys
 
-# Paths that no build, test or package consumes. Checked by the fast path's
-# documentation steps (prettier, check-coherence, generate-benchmark-summary
-# --check, build-research-package --check, validate-benchmark).
+# Paths that no build, test or package consumes. build (linux) still checks
+# them (prettier, check-coherence, generate-benchmark-summary --check,
+# build-research-package --check, validate-benchmark).
 DOCS_ONLY_PATTERNS = (
     "*.md",  # Markdown at the root (README, CHANGELOG, ROADMAP, AGENTS)
     "docs/*",

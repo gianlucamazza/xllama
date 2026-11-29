@@ -26,19 +26,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-          fetch-depth: 2
-
-      # Documentation-only pull requests keep the doc checks and skip builds
-      # and tests (scripts/ci-change-scope.py holds the allow-list). Pushes to
-      # main and manual runs always run everything.
-      - name: Classify the change scope
-        id: scope
-        run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            python3 scripts/ci-change-scope.py --base HEAD^1 >> "$GITHUB_OUTPUT"
-          else
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          fi
+          fetch-depth: 1
 
       - uses: actions/setup-python@v7
         with:
@@ -103,25 +91,20 @@ jobs:
           shellcheck scripts/*.sh
 
       - name: Verify logit parity and tensor comparator negative controls
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           python3 -m pip install 'numpy==2.3.5' 'pyyaml==6.0.2'
           python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py tests/test_control_parity.py tests/test_check_matmul_reference.py tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py tests/test_adr0010_maincoder_declaration.py
 
       - name: Replay the recorded MoE cache profiles
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_replay_moe_cache.py
 
       - name: Test ORT profile integrity
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_ort_profile.py
 
       - name: Test D3D12 layer log and selftest receipt
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py
 
       - name: Smoke test debug tooling (profile analyzer + GPU sampler parser)
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           python3 scripts/analyze_ort_profile.py tests/fixtures/ort_profile_sample.json |
             grep -q "VERDICT: MIXED"
@@ -153,7 +136,6 @@ jobs:
           done
 
       - name: Compile benchmark and catalogue tooling
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           python3 -m py_compile scripts/hash-model-artifacts.py \
             scripts/sign-model-manifest.py scripts/validate-benchmark.py \
@@ -168,38 +150,30 @@ jobs:
           bash -n scripts/run-xab.sh
 
       - name: Test distributed inference feasibility model
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_distributed_inference_model.py
 
       - name: Test research package tooling
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py
 
       - name: Verify release metadata synchronization
         run: python3 scripts/check-release-metadata.py
 
       - name: Verify host training model trust policy
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_host_model_trust.py tests/test_host_training_env.py
 
       - name: Verify ORT vendor source preparation
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_prepare_ort_source.py
 
       - name: Verify KV benchmark driver arguments
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_bench_kv_driver.py
 
       - name: Verify Python dependency monitoring coverage
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py
 
       - name: Verify GenAI vendor source preparation
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 -m unittest tests/test_prepare_genai_source.py
 
       - name: Verify pinned UWP source inventories
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 scripts/check-uwp-sources.py
 
       - name: Test the CI change-scope classifier
@@ -209,7 +183,6 @@ jobs:
         run: python3 scripts/check-coherence.py
 
       - name: Apply llama.cpp patches
-        if: steps.scope.outputs.docs_only != 'true'
         run: bash scripts/apply-llama-patches.sh
 
       # ccache was installed but never wired in, so every run compiled
@@ -220,7 +193,6 @@ jobs:
       # set; only main and manual runs save one, so pull requests reuse main's
       # cache without filling the repository quota.
       - name: Configure the compiler cache
-        if: steps.scope.outputs.docs_only != 'true'
         id: ccache
         run: |
           {
@@ -235,7 +207,6 @@ jobs:
           echo "pin=$(git -C llama.cpp rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the compiler cache
-        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
@@ -245,7 +216,6 @@ jobs:
             ccache-linux-test-${{ steps.ccache.outputs.pin }}-
 
       - name: Reset compiler cache statistics
-        if: steps.scope.outputs.docs_only != 'true'
         run: ccache --zero-stats
 
       # AGENTS.md promises CMake 3.22: read every preset, configure linux-test
@@ -253,7 +223,6 @@ jobs:
       # through its build preset. Runs before the linux-test build so the
       # compiler cache serves most of that build.
       - name: Configure and build with the minimum supported CMake
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/cmake-min" 'cmake==3.22.0'
           minimum="$RUNNER_TEMP/cmake-min/cmake/data/bin/cmake"
@@ -264,26 +233,22 @@ jobs:
           "$minimum" --build --preset linux-debug
 
       - name: Configure (with tests)
-        if: steps.scope.outputs.docs_only != 'true'
         run: cmake --preset linux-test
 
       - name: Build
-        if: steps.scope.outputs.docs_only != 'true'
         run: cmake --build build/linux-test -j$(nproc)
 
       - name: Compiler cache statistics
-        if: steps.scope.outputs.docs_only != 'true'
         run: ccache --show-stats
 
       - name: Save the compiler cache
-        if: steps.scope.outputs.docs_only != 'true' && (github.event_name != 'pull_request')
+        if: github.event_name != 'pull_request'
         uses: actions/cache/save@v6
         with:
           path: ~/.ccache
           key: ccache-linux-test-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
 
       - name: Hybrid GGUF snapshot memory and recovery
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 scripts/test-kv-restore-memory.py --build-dir build/linux-test
 
       # check-coherence.py runs before the build so docs-only PRs fail fast, and
@@ -291,7 +256,6 @@ jobs:
       # validation never ran on CI (#222). Keep the early SSOT audit; gate jobs
       # here once the binary exists (fail closed).
       - name: Validate training job JSON (requires built CLI)
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           cli=./build/linux-test/bin/xllama-cli
           shopt -s nullglob
@@ -307,14 +271,12 @@ jobs:
           echo "OK ${#jobs[@]} train job(s)"
 
       - name: Native CPU GGUF numerical smoke
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 scripts/run-cpu-smoke.py --build-dir build/linux-test --model build/cpu-smoke/model.gguf
 
       # The smoke's verified GGUF drives the model-backed decode-failure and
       # session-recovery cases (test-decode-faults and the opt-in Session case
       # in xllama-tests); without it they return early with zero assertions.
       - name: Run unit tests with the GGUF fixture
-        if: steps.scope.outputs.docs_only != 'true'
         env:
           XLLAMA_TEST_DECODE_FAULT_MODEL: ${{ github.workspace }}/build/cpu-smoke/model.gguf
         run: |
@@ -322,7 +284,6 @@ jobs:
           ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
       - name: Verify the test-suite size
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           out=$(./build/linux-test/tests/xllama-tests | tail -3)
           cases=$(sed -n 's/.*test cases: *\([0-9]*\) .*/\1/p' <<<"$out")
@@ -334,16 +295,17 @@ jobs:
           # If it changes, update the docs that cite it.
 
       - name: Smoke test
-        if: steps.scope.outputs.docs_only != 'true'
         run: ./build/linux-test/bin/xllama-cli --help
 
       - name: Compare Granite context shift against a cold session (offline fixture)
-        if: steps.scope.outputs.docs_only != 'true'
         run: python3 scripts/check-granite-shift.py --fixture
 
       - name: Compare the official Granite Q3_K_S checkpoint on CPU (opt-in)
         if: >-
-          steps.scope.outputs.docs_only != 'true' && ((github.event_name == 'workflow_dispatch' && inputs.granite_full_checkpoint) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'granite-full-checkpoint')))
+          (github.event_name == 'workflow_dispatch' && inputs.granite_full_checkpoint) ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.full_name == github.repository &&
+           contains(github.event.pull_request.labels.*.name, 'granite-full-checkpoint'))
         timeout-minutes: 35
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -356,7 +318,6 @@ jobs:
           python3 scripts/check-granite-shift.py --download-checkpoint
 
       - name: Verify UWP gate
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           output=$(cmake -B build-uwp-test -DXLLAMA_TARGET=uwp 2>&1 || true)
           if echo "$output" | grep -qi "build-uwp.ps1"; then
@@ -367,7 +328,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v7
-        if: steps.scope.outputs.docs_only != 'true' && (success())
+        if: success()
         with:
           name: xllama-cli-linux
           path: build/linux-test/bin/xllama-cli
