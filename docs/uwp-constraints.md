@@ -204,7 +204,7 @@ re-measure rather than annotate by hand.
    `max_length` at 1801 — reproduces the 2048 row to the digit (131.09 tok/s in
    both). This matches the code: on the ORT path `params.n_ctx` appears in exactly one
    place, the `min()` that computes `max_length` (`src/bridge/inference.cpp`,
-   `src/bridge/session.cpp`). It is never passed to ORT GenAI as a context size;
+   `src/bridge/session_ort.cpp`). It is never passed to ORT GenAI as a context size;
    the model's real context is `context_length: 8192` in `genai_config.json`.
 3. **The valley is interior, with both edges clean.** Fast at 1297–1400, fast
    again at 2048, slowest near 1800. It is a dip, not a step.
