@@ -1052,6 +1052,81 @@ def main() -> int:
     if not link_errors:
         good(f"relative links OK across {len(md_files)} Markdown files")
 
+    # --- every doc is reachable from docs/README.md ---
+    # docs/README.md is the index. A doc no link chain reaches from it is a fact
+    # nobody finds (two plans and two evidence bundles were orphaned this way).
+    # A link to a directory reaches its README.md, or, without one, every
+    # Markdown file in it and each subdirectory's README.md.
+    reach_exempt: tuple[str, ...] = ()  # generated/vendored trees only; none today
+    docs_md = {
+        p for p in md_files if p.is_relative_to(ROOT / "docs")
+    }
+
+    def doc_targets(md: Path) -> list[Path]:
+        text = md.read_text(encoding="utf-8")
+        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        out: list[Path] = []
+        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+            if link.startswith(("http", "#", "mailto:")):
+                continue
+            tgt = (md.parent / link.split("#")[0]).resolve()
+            if tgt.is_dir():
+                readme = tgt / "README.md"
+                if readme.exists():
+                    out.append(readme)
+                else:
+                    out += sorted(tgt.glob("*.md"))
+                    out += sorted(tgt.glob("*/README.md"))
+            elif tgt.suffix in (".md", ".markdown"):
+                out.append(tgt)
+        return out
+
+    reached: set[Path] = set()
+    todo = [ROOT / "docs/README.md"]
+    while todo:
+        cur = todo.pop()
+        if cur in reached or not cur.exists():
+            continue
+        reached.add(cur)
+        todo += doc_targets(cur)
+    orphans = sorted(
+        str(p.relative_to(ROOT))
+        for p in docs_md - reached
+        if not str(p.relative_to(ROOT)).startswith(reach_exempt)
+    )
+    for o in orphans:
+        err(f"{o} is not reachable from docs/README.md; add it to the index")
+    if not orphans:
+        good(f"every docs/ Markdown file is reachable from docs/README.md ({len(docs_md)})")
+
+    # --- docs/README.md is an index: no perf figures, no release versions ---
+    idx = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    idx_text = re.sub(r"\]\([^)]*\)", "]", idx)  # link targets name release files
+    idx_text = re.sub(r"releases/v[\d.]+\.md", "", idx_text)
+    idx_bad = re.findall(r"\d+(?:\.\d+)?\s*tok/s", idx_text)
+    idx_bad += re.findall(
+        r"\b\d+\.\d+\.\d+\.\d+\b|(?<![\w/.-])v\d+\.\d+(?:\.\d+)?\b", idx_text
+    )
+    for hit in idx_bad:
+        err(f"docs/README.md carries {hit!r}; link the owning doc instead")
+    if not idx_bad:
+        good("docs/README.md holds no tok/s figure or release version")
+
+    # --- api-endpoint /health example lists exactly the applied llama patches ---
+    # tests/test_llama_patches.cpp ties kLlamaPatches to patches/0*.patch; the
+    # documented example follows the same truth.
+    want_patches = sorted(p.stem for p in (ROOT / "patches").glob("0*.patch"))
+    api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
+    health = re.search(r'"patches":\s*\[(.*?)\]', api_doc, re.S)
+    doc_patches = re.findall(r'"([^"]+)"', health.group(1)) if health else []
+    if doc_patches != want_patches:
+        err(
+            f"api-endpoint.md /health patches {doc_patches} != patches/0*.patch "
+            f"{want_patches}"
+        )
+    else:
+        good(f"api-endpoint /health example lists the {len(want_patches)} llama patches")
+
     # --- CI gates ---
     wf = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
     if "clang-format" not in wf:
