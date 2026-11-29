@@ -149,7 +149,7 @@ simulated as bytes-equivalent Q4_K rows.
 | D1c   | decision only: best CPU-visible heap ≥ 0.9× DEFAULT GEMV BW → host-visible buffers in D2, else DEFAULT + copies                 |
 | D1d   | in-XAML run: D1-G1 holds and no device-removed / HRESULT error                                                                  |
 
-Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`):
+Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`; the command exits 1 on `NotAVerdict`):
 
 | Verdict          | Condition                                                    | Next                                           |
 | ---------------- | ------------------------------------------------------------ | ---------------------------------------------- |
