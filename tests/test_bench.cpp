@@ -8,7 +8,9 @@
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -33,7 +35,7 @@ static std::vector<std::string> split_csv(const std::string& line) {
 static const char* kExpectedHeader = "model,quant,backend,n_ctx,n_threads,prompt_tok_s,"
                                      "decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,"
                                      "n_prompt_tok,n_gen_tok,max_length,host,date,run_index,"
-                                     "prefill_ms,ttft_ms";
+                                     "prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms";
 
 static xllama::InferenceParams make_params() {
     xllama::InferenceParams p;
@@ -91,6 +93,10 @@ TEST_CASE("Bench CSV writer: basic output") {
     CHECK(f[16] == "0");     // run_index — unset params default to 0 (single-run)
     CHECK(f[17] == "500.0"); // prefill_ms
     CHECK(f[18] == "0.0");   // ttft_ms — no first-token timing supplied
+    // No token instants: the ITL cells are empty, not a fake zero.
+    CHECK(f[19].empty());
+    CHECK(f[20].empty());
+    CHECK(f[21].empty());
 
     // Clean up
     std::remove(csv_path.c_str());
@@ -296,4 +302,71 @@ TEST_CASE("Selftest hardware flag reads one complete bounded declaration") {
     std::istringstream oversized("xbox-series-x" + std::string(8192, ' '));
     CHECK(xllama::read_benchmark_hardware_flag(oversized).empty());
     CHECK(oversized.tellg() == 32);
+}
+
+TEST_CASE("Bench CSV writer: ITL percentiles from token instants") {
+    auto params = make_params();
+    xllama::InferenceResult res;
+    res.success = true;
+    res.n_eval = 5;
+    // Gaps 10, 20, 30, 40 ms: nearest rank p50 = 2nd (20), p95 = p99 = 4th (40).
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int ms : {0, 10, 30, 60, 100})
+        res.token_times.push_back(t0 + std::chrono::milliseconds(ms));
+
+    xllama::write_bench_csv(params, res, "linux-test");
+    const std::string csv_path = xllama::resolve_local_path("bench-result.csv");
+    std::ifstream ifs(csv_path);
+    REQUIRE(ifs.is_open());
+    std::string header, row;
+    std::getline(ifs, header);
+    std::getline(ifs, row);
+    const std::vector<std::string> f = split_csv(row);
+    REQUIRE(f.size() == split_csv(kExpectedHeader).size());
+    CHECK(f[19] == "20.00");
+    CHECK(f[20] == "40.00");
+    CHECK(f[21] == "40.00");
+
+    ifs.close();
+    std::remove(csv_path.c_str());
+    std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
+}
+
+TEST_CASE("Bench CSV writer: ITL columns from a real decode (opt-in: XLLAMA_TEST_MODEL)") {
+    const char* model_env = std::getenv("XLLAMA_TEST_MODEL");
+    if (!model_env) {
+        MESSAGE("XLLAMA_TEST_MODEL not set — skipping real-decode ITL");
+        return;
+    }
+    xllama::InferenceParams ip;
+    ip.model_path = model_env;
+    ip.prompt = "Count from one to twenty.";
+    ip.n_predict = 32;
+    ip.temperature = 0.0f;
+    ip.ignore_eog = true; // every one of the 32 tokens is decoded, empty pieces included
+    const xllama::InferenceResult res = xllama::run_inference(ip);
+    REQUIRE(res.success);
+    REQUIRE(res.token_times.size() == static_cast<size_t>(res.n_eval));
+
+    xllama::write_bench_csv(ip, res, "linux-test");
+    const std::string csv_path = xllama::resolve_local_path("bench-result.csv");
+    std::ifstream ifs(csv_path);
+    REQUIRE(ifs.is_open());
+    std::string header, row;
+    std::getline(ifs, header);
+    std::getline(ifs, row);
+    MESSAGE(header);
+    MESSAGE(row);
+    const std::vector<std::string> f = split_csv(row);
+    REQUIRE(f.size() == split_csv(kExpectedHeader).size());
+    const double p50 = std::stod(f[19]);
+    const double p95 = std::stod(f[20]);
+    const double p99 = std::stod(f[21]);
+    CHECK(p50 > 0.0);
+    CHECK(p50 <= p95);
+    CHECK(p95 <= p99);
+
+    ifs.close();
+    std::remove(csv_path.c_str());
+    std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
 }

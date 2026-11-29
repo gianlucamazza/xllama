@@ -50,6 +50,7 @@ run_decode_loop_ort(OgaGenerator* gen, OgaTokenizerStream* stream, const Params&
     bool stopped_by_seq = false;
     bool first = true;
 
+    res.token_times.clear();
     if (wd)
         wd->enter_decode(n_predict_cap);
     while (!OgaGenerator_IsDone(gen)) {
@@ -61,9 +62,13 @@ run_decode_loop_ort(OgaGenerator* gen, OgaTokenizerStream* stream, const Params&
             break;
 
         oga_check(OgaGenerator_GenerateNextToken(gen), "GenerateNextToken");
+        // One instant per generated token (InferenceResult::token_times), taken
+        // before the tokenizer stream: it can hold a piece back until a UTF-8
+        // sequence completes, so the streamed pieces are not one per token.
+        res.token_times.push_back(std::chrono::steady_clock::now());
 
         if (first) {
-            t_prefill_end = std::chrono::steady_clock::now();
+            t_prefill_end = res.token_times.back();
             first = false;
         }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "xllama/inference.h"
+#include "xllama/latency_stats.h"
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
 #include "xllama/utf8_utils.h"
@@ -10,6 +11,7 @@
 #include <cctype>
 #include <cstdio>
 #include <ctime>
+#include <optional>
 #include <string>
 
 namespace xllama {
@@ -90,6 +92,15 @@ std::string detect_quant_label(const std::string& model_path, bool is_llama) {
     return "int4";
 }
 
+// A CSV cell for a measurement that may not exist: empty, never a fake zero.
+std::string optional_ms_cell(const std::optional<double>& ms) {
+    if (!ms)
+        return {};
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.2f", *ms);
+    return buf;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -136,10 +147,15 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
     // without shifting them. 0 = single-run / legacy; a repeated bench writes the
     // repetition number so the summary generator can report a spread instead of a
     // pre-averaged point.
+    // itl_p50_ms / itl_p95_ms / itl_p99_ms (#694): nearest-rank percentiles of
+    // the gaps between consecutive generated tokens, first token excluded (it
+    // is ttft_ms). Appended last for the same positional reason. Empty when
+    // fewer than two tokens were generated. latency_stats.h says what a gap
+    // measures and why it is stamped in the decode loop, not in on_token.
     const char* header = "model,quant,backend,n_ctx,n_threads,"
                          "prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,"
                          "gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,"
-                         "run_index,prefill_ms,ttft_ms\n";
+                         "run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms\n";
     fputs(header, fp);
 
     double prompt_tok_s = (res.n_p_eval > 0 && res.t_p_eval_ms > 0)
@@ -201,11 +217,13 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
     const int used_threads = params.n_threads > 0
                                  ? params.n_threads
                                  : (is_llama ? detect_threads_llama() : detect_threads());
-    fprintf(fp, "%s,%s,%s,%d,%d,%.2f,%.2f,%zu,%.0f,%zu,%zu,%d,%d,%d,%s,%s,%d,%.1f,%.1f\n",
+    const ItlPercentiles itl = itl_percentiles(res.token_times);
+    fprintf(fp, "%s,%s,%s,%d,%d,%.2f,%.2f,%zu,%.0f,%zu,%zu,%d,%d,%d,%s,%s,%d,%.1f,%.1f,%s,%s,%s\n",
             model_name.c_str(), quant.c_str(), backend, params.n_ctx, used_threads, prompt_tok_s,
             decode_tok_s, res.peak_ws_mb, res.t_load_ms, res.gpu_mem_mb, res.gpu_budget_mb,
             res.n_p_eval, res.n_eval, res.max_length, host.c_str(), date_buf, params.run_index,
-            res.t_p_eval_ms, res.t_first_token_ms);
+            res.t_p_eval_ms, res.t_first_token_ms, optional_ms_cell(itl.p50).c_str(),
+            optional_ms_cell(itl.p95).c_str(), optional_ms_cell(itl.p99).c_str());
     fclose(fp);
 
     // Write done marker

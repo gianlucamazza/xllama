@@ -36,6 +36,9 @@ TEST_CASE("decode_loop: ignore_eog decodes exactly n_predict (opt-in: XLLAMA_TES
         const InferenceResult r = run_inference(ip);
         REQUIRE(r.success);
         CHECK(r.n_eval == ip.n_predict);
+        // Past EOG the pieces are often empty and on_token stays silent; the
+        // ITL instants still count every decoded token.
+        CHECK(r.token_times.size() == static_cast<size_t>(ip.n_predict));
         CHECK_FALSE(r.ended_with_stop);
     }
 }
