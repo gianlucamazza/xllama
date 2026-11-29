@@ -147,10 +147,10 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_release_metadata.py tests/test_release_bundle.py \
   tests/test_make_shape_gguf.py tests/test_bench_run_status.py \
   tests/test_wdp_curl_auth.py tests/test_package_identity.py \
-  tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
+  tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
   tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
-  tests/test_catalog_licenses.py tests/test_package_notices.py \
+  tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_msix_sbom.py \
   tests/test_diffusion_export.py \
   tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
   tests/test_dependency_monitoring.py tests/test_host_training_env.py \
@@ -194,8 +194,8 @@ part of the Linux CI job. Procedure:
 
 ```bash
 source ~/.config/xllama/xbox-env
-# gates: routing|settings|gguf|longchat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
-# (all excludes store, a separate SKU; cleanup removes the gates' temporary chats)
+# gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
+# (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
 # modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|all
 ./scripts/validate-console-training.sh <mode>
