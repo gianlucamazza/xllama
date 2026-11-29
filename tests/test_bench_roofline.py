@@ -390,6 +390,23 @@ class Coherence(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(oks) + len(warnings), 1)
 
+    def test_missing_history_is_an_error_under_ci_only(self):
+        policy = {"rows": [{"weights": dict(BINDING)}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)  # not a git repository: no history to check
+            (root / "bench").mkdir()
+            (root / "bench/benchmark-summary.json").write_text(json.dumps(policy), encoding="utf-8")
+            for env, errs, warns in (
+                ({"CI": "true"}, 1, 0),
+                ({"GITHUB_ACTIONS": "true"}, 1, 0),
+                ({}, 0, 1),
+            ):
+                errors, warnings, oks = [], [], []
+                COHERENCE.check_weight_pins(errors.append, warnings.append, oks.append, root, env)
+                self.assertEqual((len(errors), len(warnings), oks), (errs, warns, []), env)
+                if errors:
+                    self.assertIn("unshallow", errors[0])
+
     def test_missing_block_fails(self):
         errors, _ = self.run_check("no table")
         self.assertIn("no hardware peaks block", errors[0])

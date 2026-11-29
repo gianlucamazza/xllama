@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -235,9 +236,14 @@ def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
         good("uwp-constraints §14d hardware peaks match bench/hardware-peaks.json")
 
 
-def check_weight_pins(err, warn, good, root: Path = ROOT) -> None:
+def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
     """Each summary `weights.pinned` is the UTC time of the commit that put its sha256
-    into uwp/models/manifest.json (the generator rejects runs before it)."""
+    into uwp/models/manifest.json (the generator rejects runs before it).
+
+    Without full git history the check cannot run: that is an error under CI
+    (`CI` or `GITHUB_ACTIONS` set; build-linux.yml unshallows first) and a
+    warning only in a local shallow clone."""
+    env = os.environ if env is None else env
     policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
     bindings = [r["weights"] for r in policy["rows"] if r.get("weights")]
     shallow = subprocess.run(
@@ -245,7 +251,11 @@ def check_weight_pins(err, warn, good, root: Path = ROOT) -> None:
         capture_output=True, text=True,
     ).stdout.strip()
     if shallow != "false":
-        warn(f"weights.pinned not checked: git history unavailable ({shallow or 'no git'})")
+        msg = f"weights.pinned not checked: git history unavailable ({shallow or 'no git'})"
+        if env.get("CI") or env.get("GITHUB_ACTIONS"):
+            err(msg + "; CI must fetch full history (git fetch --unshallow)")
+        else:
+            warn(msg)
         return
     bad = []
     cache: dict[str, str] = {}

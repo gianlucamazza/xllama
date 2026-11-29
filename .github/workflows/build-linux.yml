@@ -178,7 +178,13 @@ jobs:
         run: python3 -m unittest tests/test_ci_change_scope.py
 
       - name: Verify code/project/doc coherence (SSOT audit)
-        run: python3 scripts/check-coherence.py
+        # The checkout is shallow; the weights.pinned check reads catalogue
+        # history (git log -S), and fails under CI without it. A full fetch of
+        # this repository only (not submodules) is cheaper than a blob-less
+        # clone, which fetches each manifest revision lazily.
+        run: |
+          git fetch --unshallow --no-tags --quiet origin
+          python3 scripts/check-coherence.py
 
       - name: Apply llama.cpp patches
         run: bash scripts/apply-llama-patches.sh
