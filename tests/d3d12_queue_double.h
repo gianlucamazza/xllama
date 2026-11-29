@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #ifdef NDEBUG
     #error "Build the evidence replay with assertions enabled."
@@ -49,6 +50,14 @@ template <class T> struct Handle {
 };
 struct Resource : std::enable_shared_from_this<Resource> {
     std::array<unsigned char, 8> bytes{};
+#ifdef XLLAMA_CHECKED_WEIGHTS
+    struct Desc {
+        UINT64 Width;
+    };
+    Desc GetDesc() const {
+        return {bytes.size()};
+    }
+#endif
 };
 struct Fence {
     UINT64 completed = 0;
@@ -81,9 +90,21 @@ struct Copy {
 };
 struct ID3D12GraphicsCommandList {
     Copy copy;
+#ifdef XLLAMA_CHECKED_WEIGHTS
+    std::array<std::uintptr_t, 5> roots{};
+    void SetComputeRootShaderResourceView(unsigned index, std::uintptr_t address) {
+        roots.at(index) = address;
+    }
+    void SetComputeRootUnorderedAccessView(unsigned index, std::uintptr_t address) {
+        roots.at(index) = address;
+    }
+#endif
     bool fail_reset = false, fail_close = false;
     int Reset(Allocator*, void*) {
         copy = {};
+#ifdef XLLAMA_CHECKED_WEIGHTS
+        roots = {};
+#endif
         return fail_reset ? -1 : 0;
     }
     int Close() {
@@ -131,17 +152,23 @@ struct ID3D12CommandQueue {
 };
 #ifdef XLLAMA_CHECKED_WEIGHTS
 using ID3D12Resource = Resource;
-struct WeightRef {
-    std::shared_ptr<Resource> owner;
+using D3D12_GPU_VIRTUAL_ADDRESS = std::uintptr_t;
+struct ResourceRef {
     void operator=(Resource* resource) {
         owner = resource->shared_from_this();
     }
-    explicit operator bool() const {
-        return static_cast<bool>(owner);
+    Resource* operator->() const {
+        return owner.get();
     }
-    void Reset() {
-        owner.reset();
+    Resource* Get() const {
+        return owner.get();
     }
+    std::shared_ptr<Resource> owner;
+};
+struct BoundResource {
+    ResourceRef resource;
+    const std::uint8_t* host = nullptr;
+    std::size_t bytes = 0;
 };
 struct Device {
     ID3D12CommandQueue& queue;
@@ -177,11 +204,13 @@ struct Gpu {
     Device device_state{queue_state};
     Handle<Device> device{&device_state};
     Fence copy_fence;
-    Handle<Fence> weight_fence{&copy_fence};
-    WeightRef pending_weight;
-    UINT64 weight_target = 0;
-    bool weight_marked = false;
-    bool disabled = false;
+    Handle<Fence> submission_fence{&copy_fence};
+    std::vector<BoundResource> bound_resources;
+    bool submitted = false;
+    UINT64 submission_target = 0;
+    bool marker_accepted = false;
+    bool disabled = false, ok = true;
+    D3d12PhaseStats phase;
 #endif
     Fence fence_state;
     Allocator allocator{queue_state.outstanding};

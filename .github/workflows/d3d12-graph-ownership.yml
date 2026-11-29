@@ -1,0 +1,30 @@
+name: D3D12 graph ownership
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/d3d12-graph-ownership.yml"
+      - "tests/windows/d3d12-graph-ownership/**"
+      - "src/bridge/ggml_d3d12.cpp"
+      - "src/bridge/ggml_transfer.h"
+      - "src/bridge/d3d12_compute.*"
+      - "src/bridge/d3d12_capabilities.*"
+      - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
+      - "llama.cpp"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warp:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: bash scripts/apply-llama-patches.sh
+      - run: cmake -S tests/windows/d3d12-graph-ownership -B build/graph-ownership -A x64
+      - run: cmake --build build/graph-ownership --config Release --target graph-ownership-test --parallel 4
+      - run: ctest --test-dir build/graph-ownership -C Release --verbose --no-tests=error
