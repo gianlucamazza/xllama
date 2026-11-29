@@ -317,6 +317,15 @@ prefill captures them in two kinds (#601):
 - **Pool cap**: 3 files / 192 MB total, LRU eviction.
 - A snapshot is ~12 KiB per resident token (~24 MB at the default `n_ctx`
   2048), so the 3-file cap binds before the byte cap at that size.
+- **The cap is per snapshot too.** Size follows resident tokens, not `n_ctx`, and
+  `save_state` refuses a state over 192 MB before copying it (logged as
+  `KV snapshot not saved`; the next return prefills). Dense GGUF chat models
+  reach that before their catalogue window: `llama32-3b` (112 KiB per token,
+  measured) after about 1750 tokens, and, from their published configs,
+  `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `phi4-mini`
+  (about 128 KiB, n_ctx 4096) after about 1530. LFM2 hybrids and the Qwen2.5
+  coders fit their whole window. The pool stays at or below the reader's
+  `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations.
 
 A conversation that is stripped to empty (thinking model truncated to no answer)
 takes no KV snapshot (#170b).
