@@ -393,6 +393,10 @@ boundary (new app, fresh LocalState). `scripts/deploy.sh` keeps
 
 ## Pull request guidelines
 
+Issues follow [CONTRIBUTING.md → Issue hygiene](CONTRIBUTING.md#issue-hygiene):
+type, milestone and acceptance criteria; ideas without a console slot go on
+their umbrella issue.
+
 Branch from `main` as `feat/…`, `fix/…`, `docs/…`, `chore/…`, or `ci/…`.
 Commit subjects use those conventional prefixes, or `perf`, `bench`, `test` or
 `refactor`. The squash commit takes the PR title, so the title needs the
