@@ -146,3 +146,67 @@ TEST_CASE("api_request_fields: stop") {
     CHECK(ApiRequestFields::parse(R"({"stop":5})").type_error() ==
           "stop must be a string or an array of strings");
 }
+
+TEST_CASE("api_request_fields: stream") {
+    using xllama::ApiRequestFields;
+    CHECK(ApiRequestFields::parse("{}").stream() == false);
+    CHECK(ApiRequestFields::parse(R"({"stream":null})").stream() == false);
+    CHECK(ApiRequestFields::parse(R"({"stream":true})").stream() == true);
+    CHECK(ApiRequestFields::parse(R"({"stream":false})").stream() == false);
+    for (const char* body : {R"({"stream":1})", R"({"stream":"true"})", R"({"stream":[]})"}) {
+        CAPTURE(body);
+        CHECK_FALSE(ApiRequestFields::parse(body).stream());
+    }
+}
+
+TEST_CASE("api_request_fields: response_format") {
+    const auto supported = [](const char* body) {
+        return ApiRequestFields::parse(body).response_format_supported();
+    };
+    CHECK(supported("{}"));
+    CHECK(supported(R"({"response_format":null})"));
+    CHECK(supported(R"({"response_format":{"type":"text"}})"));
+    CHECK_FALSE(supported(R"({"response_format":{"type":"json_object"}})"));
+    CHECK_FALSE(supported(R"({"response_format":{"type":"text","json_schema":{}}})"));
+    CHECK_FALSE(supported(R"({"response_format":{"type":1}})"));
+    CHECK_FALSE(supported(R"({"response_format":{}})"));
+    CHECK_FALSE(supported(R"({"response_format":"text"})"));
+}
+
+TEST_CASE("api_request_fields: OpenAI fields this server cannot honour") {
+    const auto field = [](const char* body) -> std::string {
+        const char* f = ApiRequestFields::parse(body).unsupported_generation_field();
+        return f ? f : "";
+    };
+    // Defaults and null are accepted.
+    CHECK(field("{}").empty());
+    CHECK(field(R"({"n":1,"logprobs":false,"top_logprobs":0,"presence_penalty":0,
+        "frequency_penalty":0,"reasoning_budget_tokens":null})")
+              .empty());
+    CHECK(field(R"({"n":2})") == "n");
+    CHECK(field(R"({"logprobs":true})") == "logprobs");
+    CHECK(field(R"({"presence_penalty":0.5})") == "presence_penalty");
+    // A string never matches a default.
+    CHECK(field(R"({"n":"1"})") == "n");
+    CHECK(field(R"({"max_reasoning_tokens":0})") == "max_reasoning_tokens");
+}
+
+TEST_CASE("api_request_fields: stream_options") {
+    using xllama::ApiStreamUsage;
+    const auto usage = [](const char* body, bool stream) {
+        return ApiRequestFields::parse(body).stream_usage(stream);
+    };
+    CHECK(usage("{}", true) == ApiStreamUsage::Legacy);
+    CHECK(usage("{}", false) == ApiStreamUsage::Legacy);
+    CHECK(usage(R"({"stream_options":null})", false) == ApiStreamUsage::Legacy);
+    CHECK(usage(R"({"stream_options":{}})", true) == ApiStreamUsage::Legacy);
+    CHECK(usage(R"({"stream_options":{"include_obfuscation":false}})", true) ==
+          ApiStreamUsage::Legacy);
+    CHECK(usage(R"({"stream_options":{"include_usage":true}})", true) == ApiStreamUsage::Separate);
+    CHECK(usage(R"({"stream_options":{"include_usage":false}})", true) == ApiStreamUsage::Omit);
+    // Refused: options on a non-streamed reply, a non-object, a non-boolean flag.
+    CHECK_FALSE(usage(R"({"stream_options":{"include_usage":true}})", false));
+    CHECK_FALSE(usage(R"({"stream_options":true})", true));
+    CHECK_FALSE(usage(R"({"stream_options":{"include_usage":null}})", true));
+    CHECK_FALSE(usage(R"({"stream_options":{"include_usage":1}})", true));
+}
