@@ -189,13 +189,13 @@ ctest --test-dir build/linux-test --output-on-failure
 
 ## Obsolete assumptions (do not reuse)
 
-| Myth                                | Reality                                                   |
-| ----------------------------------- | --------------------------------------------------------- |
-| GPU pool ~768 MB                    | **3801 MB** (Game designation)                            |
-| Developer Mode disk ~2.5 GB cap     | Raised to **90 GB** (Dev Home)                            |
-| Diffusion needs headless (887A0036) | Conflict is **ORT GenAI** only; plain ORT DML in-proc OK  |
-| MSIX bundles model                  | **~19 MB** MSIX; catalogue download                       |
-| `intra_op_num_threads: 8`           | Collapses BOTH decode (~10 tok/s) and prefill (~87) — §5f |
+| Myth                                | Reality                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| GPU pool ~768 MB                    | Measured budget, [uwp-constraints §7](uwp-constraints.md) (Game designation) |
+| Developer Mode disk ~2.5 GB cap     | Raised to **90 GB** (Dev Home)                                               |
+| Diffusion needs headless (887A0036) | Conflict is **ORT GenAI** only; plain ORT DML in-proc OK                     |
+| MSIX bundles model                  | **~19 MB** MSIX; catalogue download                                          |
+| `intra_op_num_threads: 8`           | Collapses BOTH decode (~10 tok/s) and prefill (~87) — §5f                    |
 
 ## Validation checklist
 
