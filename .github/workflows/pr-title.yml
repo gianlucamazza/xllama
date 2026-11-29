@@ -1,0 +1,28 @@
+name: PR title
+
+# main is squash-merged, so the PR title becomes the commit subject on main.
+# AGENTS.md asks for conventional prefixes; this check catches a title that
+# would land without one. It is not a required check (ADR 0002).
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check the conventional prefix
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|chore|ci|perf|bench|test|refactor)(\([a-z0-9._/-]+\))?!?: [^ ]'
+          if [[ "$TITLE" =~ $pattern ]]; then
+            echo "ok: $TITLE"
+          else
+            echo "::error::PR title must start with a conventional prefix (feat|fix|docs|chore|ci|perf|bench|test|refactor), e.g. 'fix(api): …'. Got: $TITLE"
+            exit 1
+          fi
