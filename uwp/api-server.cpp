@@ -106,7 +106,7 @@ std::unique_lock<std::mutex> acquire_hub_or_busy() {
 // Acquire the process-wide compute lease before touching the SessionHub. The
 // startup pre-load is the only admitted job that API clients wait behind;
 // every other occupied slot keeps the existing bounded busy response. The
-// returned handle must stay alive for the whole reply, including SSE tokens.
+// returned handle covers generation, including its SSE token writes.
 ::xllama::ComputeJobAdmission::Handle acquire_compute_job_or_busy() {
     return ::xllama::try_acquire_compute_job_while_preloading(::xllama::session_hub().preloading);
 }
@@ -340,6 +340,20 @@ bool accepts_response_format(JsonObject const& root) {
     return ::xllama::api_response_format_supported(format);
 }
 
+::xllama::ApiGenerationValue generation_value(JsonObject const& root, const char* key) {
+    const auto name = winrt::to_hstring(key);
+    if (!root.HasKey(name))
+        return nullptr;
+    const auto value = root.GetNamedValue(name);
+    if (value.ValueType() == JsonValueType::Null)
+        return nullptr;
+    if (value.ValueType() == JsonValueType::Number)
+        return value.GetNumber();
+    if (value.ValueType() == JsonValueType::Boolean)
+        return value.GetBoolean();
+    return std::monostate{};
+}
+
 // The wire a chat reply is written in: OpenAI chat.completion(.chunk) over SSE,
 // or native Ollama /api/chat and /api/generate objects over NDJSON. The request
 // itself is the same canonical chat body for all three (api_ollama.h).
@@ -347,7 +361,7 @@ using ::xllama::ChatWire;
 using ChatClock = std::chrono::steady_clock;
 
 // Per-request reply state: the native wire's timings, and what the request's
-// keep_alive does to the session once the reply is written.
+// keep_alive does to the session when generation finishes.
 struct ChatResponse {
     ChatWire wire = ChatWire::OpenAI;
     ChatClock::time_point started = ChatClock::now();
@@ -1744,7 +1758,8 @@ std::vector<std::string> servable_model_ids() {
     }
     std::sort(ids.begin(), ids.end());
     const std::string current = current_model_id();
-    if (!current.empty() && std::find(ids.begin(), ids.end(), current) == ids.end())
+    if (!current.empty() && !::xllama::usb_import_pending(root / current) &&
+        std::find(ids.begin(), ids.end(), current) == ids.end())
         ids.push_back(current);
     return ids;
 }
@@ -2277,18 +2292,18 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
             ::xllama::session_hub(), ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
         ::xllama::log_output(
             "[xllama] api: released the resident chat model to fit the image pipeline\n");
-    ::xllama::bridge::run_diffuse();
+    const auto png_size = ::xllama::bridge::run_diffuse();
 
     const std::string stage = ::xllama::read_local_text("diffuse-progress.txt");
-    if (stage != "done") {
+    if (!png_size) {
         status = "500 Internal Server Error";
         return error_json(std::string("image generation failed: stage=") + stage);
     }
     const std::string png_path = ::xllama::resolve_local_path("diffuse-out.png");
     const std::string png = read_file_bytes(png_path);
-    if (png.empty()) {
+    if (png.size() != png_size) {
         status = "500 Internal Server Error";
-        return error_json("diffuse-out.png missing after generation");
+        return error_json("diffuse-out.png incomplete after generation");
     }
 
     JsonObject item;
@@ -2734,6 +2749,16 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                                           "unsupported_response_format", "response_format"));
                 return;
             }
+            if (!native) {
+                const char* field = ::xllama::unsupported_openai_generation_field(
+                    [&](const char* key) { return generation_value(root, key); });
+                if (field) {
+                    write_response(socket, "400 Bad Request",
+                                   error_json(std::string("unsupported value for ") + field,
+                                              "unsupported_openai_generation_field", field));
+                    return;
+                }
+            }
             if (const std::string error = check_context_override(root); !error.empty()) {
                 write_response(socket, "400 Bad Request",
                                native ? ollama_error_json(error)
@@ -2769,49 +2794,47 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 write_response(socket, ::xllama::kApiBusyStatus, failure_json("busy"));
                 return;
             }
-            // Keep the lease for the whole reply, including every SSE event.
-            // Dropped on return, throw, or client-disconnect abort.
-            (void)compute_permit;
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
-            if (!lk.owns_lock()) {
+            // A callback from an older listener must not recreate the Session.
+            const auto admission = ::xllama::check_api_chat_admission(lk, compute_permit, [&] {
+                std::lock_guard<std::mutex> state_lock(g_state_mtx);
+                return g_status.state == ServerState::Running && generation == g_generation;
+            });
+            if (admission == ::xllama::ApiChatAdmission::HubBusy) {
                 activity().busy();
-                write_response(socket, "503 Service Unavailable", failure_json("busy"));
+                write_response(socket, ::xllama::kApiBusyStatus, failure_json("busy"));
                 return;
             }
-            // stop/rebind may have happened after this callback was queued. Do
-            // not let an old listener recreate the lazily-owned Session.
-            bool active_generation = false;
-            {
-                std::lock_guard<std::mutex> state_lock(g_state_mtx);
-                active_generation =
-                    g_status.state == ServerState::Running && generation == g_generation;
-            }
-            if (!active_generation) {
-                write_response(socket, "503 Service Unavailable", failure_json("server stopped"));
+            if (admission == ::xllama::ApiChatAdmission::ServerStopped) {
+                write_response(socket, ::xllama::kApiBusyStatus, failure_json("server stopped"));
                 return;
             }
             // handle_chat_locked touches WinRT JSON accessors that throw on
             // wrong-typed fields; guarantee the client always gets a response
             // rather than a silently dropped socket.
             auto ticket = activity().begin(native_generate ? "generate" : "chat");
-            const KeepAliveAtEnd keep_alive{response}; // runs before lk and the permit go
             const char* status = "200 OK";
             std::string json;
-            try {
-                json = handle_chat_locked(root, body, status, ticket, socket, stream, response,
-                                          native ? &*native : nullptr, reasoning.thinking);
-                // Native Ollama errors are {"error":"<text>"}.
-                if (native && status[0] != '2' && !json.empty())
-                    json = ollama_error_json(error_text(json));
-            } catch (...) {
-                const ::xllama::ApiFailureReply failure =
-                    reply_for_current_exception("chat", "malformed request body", "internal error");
-                status = failure.status;
-                json = failure_json(failure.message);
+            {
+                const KeepAliveAtEnd keep_alive{response};
+                try {
+                    json = handle_chat_locked(root, body, status, ticket, socket, stream, response,
+                                              native ? &*native : nullptr, reasoning.thinking);
+                    // Native Ollama errors are {"error":"<text>"}.
+                    if (native && status[0] != '2' && !json.empty())
+                        json = ollama_error_json(error_text(json));
+                } catch (...) {
+                    const ::xllama::ApiFailureReply failure = reply_for_current_exception(
+                        "chat", "malformed request body", "internal error");
+                    status = failure.status;
+                    json = failure_json(failure.message);
+                }
             }
-            // Record before writing: a client that disconnects makes
-            // write_response throw, and the request was still served.
+            // A new admission can replace the activity ticket. Finish accounting
+            // before releasing ownership, then deliver the request-owned body.
             record_outcome(ticket, status, json);
+            lk.unlock();
+            compute_permit.reset();
             // A streamed reply is already on the socket; an empty body means the
             // stream (or its error event) was the response.
             if (stream && json.empty())

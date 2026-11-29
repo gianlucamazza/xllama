@@ -176,16 +176,52 @@ jobs:
       - name: Verify pinned UWP source inventories
         run: python3 scripts/check-uwp-sources.py
 
+      - name: Test the CI change-scope classifier
+        run: python3 -m unittest tests/test_ci_change_scope.py
+
       - name: Verify code/project/doc coherence (SSOT audit)
         run: python3 scripts/check-coherence.py
 
       - name: Apply llama.cpp patches
         run: bash scripts/apply-llama-patches.sh
 
+      # ccache was installed but never wired in, so every run compiled
+      # llama.cpp and xllama twice from scratch (the CMake 3.22 build and the
+      # linux-test build). CMake (3.17+) reads CMAKE_<LANG>_COMPILER_LAUNCHER
+      # from the environment. BASEDIR + NOHASHDIR let the two build trees share
+      # objects. Every run restores the newest cache for this pin and patch
+      # set; only main and manual runs save one, so pull requests reuse main's
+      # cache without filling the repository quota.
+      - name: Configure the compiler cache
+        id: ccache
+        run: |
+          {
+            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_COMPRESS=true"
+            echo "CCACHE_MAXSIZE=500M"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          echo "pin=$(git -C llama.cpp rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.ccache
+          key: ccache-linux-test-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-test-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-
+            ccache-linux-test-${{ steps.ccache.outputs.pin }}-
+
+      - name: Reset compiler cache statistics
+        run: ccache --zero-stats
+
       # AGENTS.md promises CMake 3.22: read every preset, configure linux-test
       # (doctest through FetchContent), and configure and build linux-debug
-      # through its build preset. Runs before the linux-test build so ccache
-      # serves part of that build.
+      # through its build preset. Runs before the linux-test build so the
+      # compiler cache serves most of that build.
       - name: Configure and build with the minimum supported CMake
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/cmake-min" 'cmake==3.22.0'
@@ -201,6 +237,16 @@ jobs:
 
       - name: Build
         run: cmake --build build/linux-test -j$(nproc)
+
+      - name: Compiler cache statistics
+        run: ccache --show-stats
+
+      - name: Save the compiler cache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.ccache
+          key: ccache-linux-test-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
 
       - name: Hybrid GGUF snapshot memory and recovery
         run: python3 scripts/test-kv-restore-memory.py --build-dir build/linux-test
@@ -224,11 +270,18 @@ jobs:
           done
           echo "OK ${#jobs[@]} train job(s)"
 
-      - name: Run unit tests
-        run: ctest --test-dir build/linux-test --output-on-failure
-
       - name: Native CPU GGUF numerical smoke
         run: python3 scripts/run-cpu-smoke.py --build-dir build/linux-test --model build/cpu-smoke/model.gguf
+
+      # The smoke's verified GGUF drives the model-backed decode-failure and
+      # session-recovery cases (test-decode-faults and the opt-in Session case
+      # in xllama-tests); without it they return early with zero assertions.
+      - name: Run unit tests with the GGUF fixture
+        env:
+          XLLAMA_TEST_DECODE_FAULT_MODEL: ${{ github.workspace }}/build/cpu-smoke/model.gguf
+        run: |
+          test -s "$XLLAMA_TEST_DECODE_FAULT_MODEL"
+          ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
       - name: Verify the test-suite size
         run: |

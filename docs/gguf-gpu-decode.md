@@ -265,6 +265,32 @@ log automatically. For capability testing, `--allow-unavailable-mmv` removes
 an optional type's cases only when the run log records its pipeline creation
 failure. Release checks use the full profile by default.
 
+With `d3d12-bias-add.txt = 1`, `--require-activation-cache` also requires
+the `cache_add_q4_0` correctness row. It runs twelve single-column Q4_0
+projection → in-place F32 ADD → projection graphs. GGML views cover the same
+bytes, either half of the projection input, or an adjacent range. The ADD
+also runs with a padded row stride. The fixture uses both shared GGML owners
+and independent owners bound into one mapped allocation. It reads back both
+projections and the whole activation, changes the input on the CPU, and
+checks a second graph submission. Each case requires four dispatches.
+Independent adjacent ranges need two submissions including the replay. An
+overlap or a shared owner needs three. The host test runs the same graphs
+on ggml-cpu and checks the producer decision on those tensors. The run log
+records the three projection readbacks and submission/dispatch counts per
+layout. The Windows Server 2025 WARP test runs the same native gate with the
+production weights upload, mapped heap, graph recorder, DXIL and fence.
+Its dedicated executable selects WARP at link time. The November 28 run
+recorded 24 graph evaluations, 34 submissions and 48 dispatches across all
+twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cache-warp.json).
+
+The identity key from #534 keeps an allocator's new tensor from hitting the
+previous owner's quantized copy. An earlier write through a different owner
+can also change the existing input. The backend now compares its mapped byte
+span before reusing or creating that copy. A padded write conservatively
+includes its stride gaps. This follows Christopher Bearman's overlap work
+([fork commit](https://github.com/christopherbearman/xllama/commit/5d797e1))
+and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/issues/753).
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's
@@ -1040,7 +1066,14 @@ Residual adds (two activations) stay on the CPU. The ADD pipeline is created
 only when requested. If its creation fails, the backend logs the error and
 keeps the other GPU operations available with `bias_add=0`.
 
-The kernel (`shaders/ggml_d3d12_add_bias_f32.hlsl`) is one fp32 add per
+A direct activation or preallocated output must live in `D3D12_Host`.
+The backend stages activations from other CPU-visible buffers. Placement also
+checks the owner of each view before graph allocation. The kernel binds three
+structured F32 buffers, so a view can begin one float into an allocation.
+Each strided view must fit its backing tensor and the shader's 32-bit indexing.
+Output columns must occupy disjoint storage.
+
+The kernel (`shaders/ggml_d3d12_add_bias_f32.hlsl`) is one precise fp32 add per
 element, compiled with `-denorm preserve`. The D3D11.3 functional spec
 (§3.1.3.1) requires fp32 add to be correctly rounded, and preserved
 denormals remove the one flush-to-zero difference (§3.1.3.2), so the
@@ -1069,6 +1102,12 @@ uses the unified CI package on a verified Series S. Run `d3d12be.flag` in a
 fresh process with the knob off and on. Use
 `bench-d3d12-selftest.sh --require-bias-add` for the enabled run. The gate
 requires a passing first `add_f32` row and `cold_scratch=1` in the fresh log.
+The current row uses a 129-element bias view, starting two floats into its
+buffer, and two in-place activation columns, starting one float into a padded
+buffer. It compares the entire backing allocation, including the padding,
+against ggml-cpu and exercises signed zero, subnormals and rounding ties.
+It also checks that an activation already in `D3D12_Weights` is refused.
+Record the package commit with the receipt to identify this fixture.
 For each model below, compare both logit files byte for byte with the knob
 absent and set to `1`, using stride 16 and ubatches 512 and 1. Require the
 expected bias setting and GPU layer count in the log.
