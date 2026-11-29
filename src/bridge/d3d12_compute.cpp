@@ -189,7 +189,8 @@ bool QueueFence::signal_and_wait(ID3D12CommandQueue* queue, bool spin) {
            FenceResult::complete;
 }
 
-FenceResult QueueFence::retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait) {
+FenceResult QueueFence::retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait,
+                                     bool spin) {
     using namespace std::chrono;
     return marker.retire(
         [&](UINT64 target) { return SUCCEEDED(queue->Signal(fence_.Get(), target)); },
@@ -199,7 +200,7 @@ FenceResult QueueFence::retire_probe(ID3D12CommandQueue* queue, ProbeMarker& mar
                 return fence_result(target, fence_->GetCompletedValue());
             const auto deadline = steady_clock::now() + seconds(5);
             return wait_native(
-                fence_.Get(), event_.h, target, false,
+                fence_.Get(), event_.h, target, spin,
                 [&] { return steady_clock::now() >= deadline; },
                 [&] {
                     const auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
@@ -232,11 +233,14 @@ bool ProbeCommands::close_list(std::string& error) {
 }
 
 bool ProbeCommands::execute(std::string& error) {
-    if (marker_.submit([&] {
-            ID3D12CommandList* lists[] = {cl.Get()};
-            queue->ExecuteCommandLists(1, lists);
-        })) {
-        switch (fence_.retire_probe(queue.Get(), marker_, true)) {
+    ID3D12CommandList* lists[] = {cl.Get()};
+    return execute_lists(1, lists, false, error);
+}
+
+bool ProbeCommands::execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin,
+                                  std::string& error) {
+    if (marker_.submit([&] { queue->ExecuteCommandLists(count, lists); })) {
+        switch (fence_.retire_probe(queue.Get(), marker_, true, spin)) {
         case FenceResult::complete:
             return true;
         case FenceResult::removed:
@@ -255,8 +259,59 @@ bool ProbeCommands::execute(std::string& error) {
 
 bool ProbeCommands::try_retire() {
     if (pending())
-        fence_.retire_probe(queue.Get(), marker_, false);
+        fence_.retire_probe(queue.Get(), marker_, false, false);
     return !pending();
+}
+
+ProbeRecording::ProbeRecording(ProbeCommands& owner, ID3D12CommandAllocator* allocator,
+                               std::initializer_list<ID3D12DeviceChild*> dependencies)
+    : owner_(owner) {
+    keep(allocator);
+    for (auto* object : dependencies)
+        keep(object);
+}
+
+void ProbeRecording::keep(ID3D12DeviceChild* object) {
+    if (object)
+        objects_.emplace_back(object);
+}
+
+bool ProbeRecording::close_and_add(ID3D12GraphicsCommandList* list, std::string& error) {
+    const HRESULT hr = list->Close();
+    if (FAILED(hr)) {
+        error = hr_message("Close probe command list", hr);
+        return false;
+    }
+    keep(list);
+    lists_.push_back(list);
+    return true;
+}
+
+bool ProbeRecording::run_one(std::size_t index, bool spin, std::string& error) {
+    if (index >= lists_.size()) {
+        error = "invalid probe command list";
+        return false;
+    }
+    return run(1, &lists_[index], spin, error);
+}
+
+bool ProbeRecording::run_all(bool spin, std::string& error) {
+    return run(static_cast<UINT>(lists_.size()), lists_.data(), spin, error);
+}
+
+bool ProbeRecording::run(UINT count, ID3D12CommandList* const* lists, bool spin,
+                         std::string& error) {
+    if (!count || objects_.empty() || owner_.pending()) {
+        error = "probe recording unavailable";
+        return false;
+    }
+    // Establish ownership before ExecuteCommandLists. Repeated runs swap two
+    // vectors without allocating or touching the COM reference counts.
+    objects_.swap(owner_.retained_);
+    const bool ok = owner_.execute_lists(count, lists, spin, error);
+    if (!owner_.pending())
+        objects_.swap(owner_.retained_);
+    return ok;
 }
 
 ProbeSlot<ProbeCommands>& probe_slot() {

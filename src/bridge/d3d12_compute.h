@@ -136,7 +136,9 @@ template <typename Commands> class ProbeSlot {
     #include <dxgi1_4.h>
     #include <wrl/client.h>
 
+    #include <initializer_list>
     #include <string>
+    #include <vector>
 
 namespace xllama {
 namespace d3d12c {
@@ -185,7 +187,7 @@ class QueueFence {
 
   private:
     friend struct ProbeCommands;
-    FenceResult retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait);
+    FenceResult retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait, bool spin);
     ComPtr<ID3D12Fence> fence_;
     FenceEvent event_;
     UINT64 value_ = 0;
@@ -214,8 +216,31 @@ struct ProbeCommands {
     bool try_retire();
 
   private:
+    friend class ProbeRecording;
+    bool execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin, std::string& error);
     ProbeMarker marker_;
     QueueFence fence_;
+    std::vector<ComPtr<ID3D12DeviceChild>> retained_;
+};
+
+// One allocator and its pre-recorded lists, plus everything referenced by
+// the lists or their descriptors. Repeated dispatches take no new references.
+class ProbeRecording {
+  public:
+    ProbeRecording(ProbeCommands& owner, ID3D12CommandAllocator* allocator,
+                   std::initializer_list<ID3D12DeviceChild*> dependencies);
+    ProbeRecording(const ProbeRecording&) = delete;
+    ProbeRecording& operator=(const ProbeRecording&) = delete;
+    void keep(ID3D12DeviceChild* object);
+    bool close_and_add(ID3D12GraphicsCommandList* list, std::string& error);
+    bool run_one(std::size_t index, bool spin, std::string& error);
+    bool run_all(bool spin, std::string& error);
+
+  private:
+    bool run(UINT count, ID3D12CommandList* const* lists, bool spin, std::string& error);
+    ProbeCommands& owner_;
+    std::vector<ComPtr<ID3D12DeviceChild>> objects_;
+    std::vector<ID3D12CommandList*> lists_;
 };
 
 ProbeSlot<ProbeCommands>& probe_slot();
