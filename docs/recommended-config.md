@@ -39,20 +39,21 @@ GGUF prefill ~62%). On Linux, `XLLAMA_NATIVE_OPT=ON` opts into host-tuned
 
 ## Chat models
 
-The decode figures below are rough guidance; the authoritative, disambiguated
-tables are in [benchmarks.md](benchmarks.md) (the perf SSOT).
+The figures below are copies of rows in the generated table in
+[benchmarks.md](benchmarks.md) (the perf SSOT; spreads, sources and history
+live there). `scripts/check-coherence.py` fails when one of them differs from
+the generated row for the same catalogue model.
 
-| Use case              | Catalogue `name`           | Backend                   | Measured decode                                                                                                                                                                                                                                                                                                                |
-| --------------------- | -------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Default (unified)** | `lfm25-350m`               | llama.cpp (`unified`)     | **97.3 tok/s** median (97.3–97.5; QAD Q4_0, fixed 512-token decode, build 1.11.0.2203, recommended)                                                                                                                                                                                                                            |
-| **Balanced chat**     | `lfm25-1.2b-instruct`      | llama.cpp (`unified`)     | **39.7 tok/s**, 786 MiB peak; H9 6/8 (QAD Q4_0, fixed 256-token decode, build 1.11.0.2203)                                                                                                                                                                                                                                     |
-| **Quality chat**      | `lfm2-2.6b`                | llama.cpp (`unified`)     | **18.1 tok/s** median (18.07–18.10; fixed 512-token decode, 3 runs, build 1.11.0.2203), 1629 MiB peak; H9 7/8. July 2026 single-run was **18.4** tok/s (`phase7-lfm.csv`)                                                                                                                                                      |
-| **ORT default**       | `smollm2-360m-cpu-int4`    | ORT CPU int4              | **74.8** tok/s (262.4 prefill — shipped t6 asset, `t6-shipped-confirm.csv`)                                                                                                                                                                                                                                                    |
-| **Routing GPU**       | `smollm2-360m-dml-fp16-v2` | ORT DML fp16              | 41.2 tok/s decode; 231.3 tok/s prefill (cold-process **bench** figure — in-app turns run warm since the load warm-up + pre-load, §5e: first request ~873 tok/s prefill) — RMSNorm-decomposed graph, #91 parity-validated (`dml-rmsnorm-fix-runbook.md`). July 2026 `-v2` single-run was 44.4 decode / 236.7 prefill / 1268 MiB |
-| **Larger chat**       | `smollm2-1.7b-cpu-int4`    | ORT CPU int4              | **21.0** tok/s (in-app `models-v1` download)                                                                                                                                                                                                                                                                                   |
-| **Modern GGUF**       | `qwen35-0.8b`              | llama.cpp (`unified`)     | 34.3 tok/s (174.6 prefill, t6; 3-run median, build 1.7.0.1533)                                                                                                                                                                                                                                                                 |
-| **Coding**            | `qwen25-coder-1.5b`        | llama.cpp CPU (`unified`) | **26.1** tok/s (CPU, 6 threads, `n_ctx=4096`, median of 3; 26.1–26.2; Q4_K_M, fixed 512-token decode, build 1.11.0.2203), 1176 MiB peak                                                                                                                                                                                        |
-| **Fast modern GGUF**  | `lfm25-350m`               | llama.cpp (`unified`)     | 97.3 tok/s median (371.6 prefill, t6, `n_ctx=2048`; 3 recorded runs in `2026-11-27-v1110-remeasure`)                                                                                                                                                                                                                           |
+| Use case              | Catalogue `name`           | Backend                   | Measured decode                                                                                                                                                                                                         |
+| --------------------- | -------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Default (unified)** | `lfm25-350m`               | llama.cpp (`unified`)     | **97.3 tok/s** (371.6 tok/s prefill), 311 MiB peak; QAD Q4_0, t6, `n_ctx=2048` (recommended)                                                                                                                            |
+| **Balanced chat**     | `lfm25-1.2b-instruct`      | llama.cpp (`unified`)     | **39.7 tok/s** on CPU t6, 786 MiB peak; H9 6/8 (QAD Q4_0)                                                                                                                                                               |
+| **Quality chat**      | `lfm2-2.6b`                | llama.cpp (`unified`)     | **18.1 tok/s**, 1629 MiB peak; H9 7/8                                                                                                                                                                                   |
+| **ORT default**       | `smollm2-360m-cpu-int4`    | ORT CPU int4              | **74.8 tok/s** (262.4 tok/s prefill, shipped t6 asset)                                                                                                                                                                  |
+| **Routing GPU**       | `smollm2-360m-dml-fp16-v2` | ORT DML fp16              | 41.2 tok/s decode, 231.3 tok/s prefill (cold-process **bench** figure; in-app turns run warm, [uwp-constraints §5e](uwp-constraints.md)); RMSNorm-decomposed graph, #91 parity-validated (`dml-rmsnorm-fix-runbook.md`) |
+| **Larger chat**       | `smollm2-1.7b-cpu-int4`    | ORT CPU int4              | **21.0 tok/s** (in-app `models-v1` download)                                                                                                                                                                            |
+| **Modern GGUF**       | `qwen35-0.8b`              | llama.cpp (`unified`)     | 34.3 tok/s (174.6 tok/s prefill, t6)                                                                                                                                                                                    |
+| **Coding**            | `qwen25-coder-1.5b`        | llama.cpp CPU (`unified`) | **26.1 tok/s** (CPU, 6 threads, `n_ctx=4096`, Q4_K_M), 1176 MiB peak                                                                                                                                                    |
 
 GGUF thread default: llama.cpp auto-detect is capped at **6** on console
 (`detect_threads_llama` — t6 measured optimum, t7/t8 livelock); explicit
@@ -188,13 +189,13 @@ ctest --test-dir build/linux-test --output-on-failure
 
 ## Obsolete assumptions (do not reuse)
 
-| Myth                                | Reality                                                   |
-| ----------------------------------- | --------------------------------------------------------- |
-| GPU pool ~768 MB                    | **3801 MB** (Game designation)                            |
-| Developer Mode disk ~2.5 GB cap     | Raised to **90 GB** (Dev Home)                            |
-| Diffusion needs headless (887A0036) | Conflict is **ORT GenAI** only; plain ORT DML in-proc OK  |
-| MSIX bundles model                  | **~19 MB** MSIX; catalogue download                       |
-| `intra_op_num_threads: 8`           | Collapses BOTH decode (~10 tok/s) and prefill (~87) — §5f |
+| Myth                                | Reality                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| GPU pool ~768 MB                    | Measured budget, [uwp-constraints §7](uwp-constraints.md) (Game designation) |
+| Developer Mode disk ~2.5 GB cap     | Raised to **90 GB** (Dev Home)                                               |
+| Diffusion needs headless (887A0036) | Conflict is **ORT GenAI** only; plain ORT DML in-proc OK                     |
+| MSIX bundles model                  | **~19 MB** MSIX; catalogue download                                          |
+| `intra_op_num_threads: 8`           | Collapses BOTH decode (~10 tok/s) and prefill (~87) — §5f                    |
 
 ## Validation checklist
 

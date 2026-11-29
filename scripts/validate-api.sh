@@ -83,7 +83,9 @@ source "${SCRIPT_DIR}/wdp-file-upload.sh"
 wdp_setup_curl_auth
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
 
-PORT="${API_PORT:-11434}"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/lan-api-defaults.sh" # API_PORT, XLLAMA_DEFAULT_API_PORT
+PORT="${API_PORT}"
 MODEL="${MODEL:-lfm25-350m}"
 API_URL="http://${XBOX_IP}:${PORT}"
 
@@ -158,12 +160,12 @@ restart_app() {
 start_endpoint() {
 	printf 'go' >"${TMPDIR_LOCAL}/api.flag"
 	printf '%s' "$MODEL" >"${TMPDIR_LOCAL}/model.txt"
-	[[ "$PORT" != "11434" ]] && printf '%s' "$PORT" >"${TMPDIR_LOCAL}/api-port.txt"
+	[[ "$PORT" != "$XLLAMA_DEFAULT_API_PORT" ]] && printf '%s' "$PORT" >"${TMPDIR_LOCAL}/api-port.txt"
 	delete_file "bench.flag" # a stale headless flag would exit before binding
 	delete_file "diffuse.flag"
 	upload_file "${TMPDIR_LOCAL}/api.flag"
 	upload_file "${TMPDIR_LOCAL}/model.txt"
-	[[ "$PORT" != "11434" ]] && upload_file "${TMPDIR_LOCAL}/api-port.txt"
+	[[ "$PORT" != "$XLLAMA_DEFAULT_API_PORT" ]] && upload_file "${TMPDIR_LOCAL}/api-port.txt"
 	restart_app
 }
 
@@ -602,9 +604,10 @@ disconnect_round() {
 
 validate_disconnect() {
 	echo "=== disconnect: a client gone during prefill releases the session ==="
-	local model="${DISCONNECT_MODEL:-llama32-3b}" limit="${DISCONNECT_LIMIT_S:-30}"
+	local model="${DISCONNECT_MODEL:-llama32-3b}" limit="${DISCONNECT_LIMIT_S:-$XLLAMA_CLIENT_GONE_LIMIT_S}"
 	local plain_req tool_req probe_req code verdict=0
-	# About 1600 tokens: inside a 2048 context, a minute of CPU prefill on a 3B.
+	# About 1600 tokens: inside the shipping context (kDefaultNCtx,
+	# include/xllama/inference_params.h), a minute of CPU prefill on a 3B.
 	# The nonce keeps a cached prefix from making it fast. The tool variant
 	# streams a tool proposal, whose stream opens before generation (#594).
 	long_request() {
