@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A chat that could not be deleted stays in the history (#746).** Delete and Clear all dropped a conversation from the list even when its file could not be removed, reported success, and the chat came back on the next launch. The list now shows only what was really removed. A conversation still on disk stays listed with its KV snapshot, and the status bar says the deletion failed. When the file was removed but the history index could not be updated, the status says the update is pending and the next launch finishes it (#749).
 - GGML D3D12 waits for pending writes through overlapping mapped tensors before reusing a quantized activation. The bias selftest checks both projections, the in-place write and a fresh graph after a CPU edit ([#753](https://github.com/gianlucamazza/xllama/issues/753)).
 
 ## [1.11.1]
