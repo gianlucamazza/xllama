@@ -9,6 +9,7 @@
 #include <bcrypt.h>
 // clang-format on
 
+    #include "xllama/atomic_file.h"
     #include "xllama/catalog_trust.h"
     #include "xllama/manifest_merge.h"
     #include "xllama/model_file_plan.h"
@@ -745,11 +746,10 @@ IAsyncAction ModelDownloader::RollbackAsync(std::wstring local_dir, std::vector<
         co_return;
     }
     for (const auto& [current, previous] : moves) {
+        // One write-through replace: no window without either generation.
         std::error_code ec;
-        if (std::filesystem::is_regular_file(current, ec))
-            std::filesystem::remove(current, ec);
-        std::filesystem::rename(previous, current, ec);
-        if (ec) {
+        if (!durable_rename(previous, current, ec)) {
+            log_output(("[downloader] rollback move failed: " + ec.message() + "\n").c_str());
             if (dispatcher)
                 co_await winrt::resume_foreground(dispatcher);
             done(false, L"Cannot restore rollback generation");
