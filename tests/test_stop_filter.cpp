@@ -21,9 +21,10 @@ std::string reference(const std::vector<std::string>& stops,
                       const std::vector<std::string>& pieces) {
     std::string output;
     for (const std::string& piece : pieces) {
+        const std::size_t new_from = output.size();
         output += piece;
         std::string trimmed = output;
-        if (apply_stop_sequences(trimmed, stops))
+        if (apply_stop_sequences(trimmed, stops, new_from))
             return trimmed;
     }
     return output;
@@ -50,9 +51,10 @@ std::vector<std::string> per_char(const std::string& text) {
 
 TEST_CASE("stop filter: a stop inside one piece is discarded") {
     CHECK(filtered({"<STOP>"}, {"hello<STOP>"}) == "hello");
-    // A stop followed by more text is not a suffix, so the real matcher does not
-    // stop there; the filter must match that behaviour and emit the whole piece.
-    CHECK(filtered({"<STOP>"}, {"hello<STOP>ignored"}) == "hello<STOP>ignored");
+    // A stop followed by more text in the same piece still ends the reply: the
+    // rest of the piece is dropped, as the decode loop drops it.
+    CHECK(filtered({"<STOP>"}, {"hello<STOP>ignored"}) == "hello");
+    CHECK(filtered({" bl"}, {"red,", " blue"}) == "red,");
 }
 
 TEST_CASE("stop filter: a stop split across callbacks is withheld") {
@@ -67,13 +69,18 @@ TEST_CASE("stop filter: a failed prefix is released") {
 }
 
 TEST_CASE("stop filter: multiple stops and list order") {
-    // "bcd" is the suffix; the earlier "abc" does not match the end.
-    CHECK(filtered({"abc", "bcd"}, {"ab", "cd"}) == "a");
-    // The first listed stop wins when several are suffixes.
-    CHECK(filtered({"bc", "abc"}, {"abc"}) == "a");
+    // The earliest start wins: "abc" starts before "bcd" in "abcd".
+    CHECK(filtered({"abc", "bcd"}, {"ab", "cd"}).empty());
+    CHECK(filtered({"bcd", "abc"}, {"ab", "cd"}).empty());
+    // In one piece, "abc" (at 0) wins over "bc" (at 1) in either order.
+    CHECK(filtered({"bc", "abc"}, {"abc"}).empty());
     CHECK(filtered({"abc", "bc"}, {"abc"}).empty());
-    // "b" is not a suffix of "abc"; the full stop wins.
+    // At the same start, the first listed stop wins.
+    CHECK(filtered({"ab", "abc"}, {"xabc"}) == "x");
+    // A stop completes as soon as its last piece arrives: streamed one
+    // character at a time, "b" completes before "abc" can.
     CHECK(filtered({"b", "abc"}, {"abc"}).empty());
+    CHECK(filtered({"b", "abc"}, {"a", "b", "c"}) == "a");
 }
 
 TEST_CASE("stop filter: empty stops are ignored") {
