@@ -175,7 +175,7 @@
       ]
     },
     {
-      "_comment": "Gemma-4-E2B (llama.cpp gemma4 arch). Console-validated 2026-07-14 with Q3_K_S (2.45 GB): peak RAM 2742 MB, decode ~15.3 tok/s, generates full responses on long prompts (266 tok). Upgraded from UD-IQ2_M (2.29 GB) — the 2-bit quant collapsed to an immediate EOG on ~512-token declarative prompts (0 decode tok); Q3_K_S fixes that and is faster. Heavy/advanced: >2GB (fine on GGUF — the ~2GB Dev Mode per-file limit does not apply). Direct from HF (>2GB exceeds the GitHub release 2GB asset limit; Gemma Terms apply — verify before mirroring).",
+      "_comment": "Gemma-4-E2B (llama.cpp gemma4 arch). Console-validated 2026-07-14 with Q3_K_S (2.45 GB); generates full responses on long prompts (266 tok). Upgraded from UD-IQ2_M (2.29 GB) — the 2-bit quant collapsed to an immediate EOG on ~512-token declarative prompts (0 decode tok); Q3_K_S fixes that and is faster. Measured figures: docs/benchmarks.md. Heavy/advanced: >2GB (fine on GGUF — the ~2GB Dev Mode per-file limit does not apply). Direct from HF (>2GB exceeds the GitHub release 2GB asset limit; Gemma Terms apply — verify before mirroring).",
       "name": "gemma4-e2b",
       "display": "Gemma 4 E2B (GGUF · CPU · 2.45 GB, advanced)",
       "kind": "gguf",
@@ -189,7 +189,7 @@
       ]
     },
     {
-      "_comment": "Phase 16 H16.1c floor (2026-08-10) on Liquid Q4_K_M: 119.17 tok/s, 241 MB. 2026-09-30 QAD Q4_0 ripin (#270) after the #243 scorer fix: 132.4 tok/s decode, 236 MB peak, H9 1/8 = Q4_K_M 1/8 on the corrected scorer (bench/results/2026-09-30-catalogue-gates.csv, 2026-09-30-h9-rescore.jsonl). LiquidAI LFM2.5-230M-QAD-Q4_0 from HF; LICENSE travels with the weights. The unsloth Q4_K_M is a different artefact (bench/results/phase16-quantiser-ab.csv).",
+      "_comment": "Phase 16 H16.1c floor (2026-08-10) on Liquid Q4_K_M. 2026-09-30 QAD Q4_0 ripin (#270) after the #243 scorer fix: H9 1/8 = Q4_K_M 1/8 on the corrected scorer (bench/results/2026-09-30-catalogue-gates.csv, 2026-09-30-h9-rescore.jsonl). Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-230M-QAD-Q4_0 from HF; LICENSE travels with the weights. The unsloth Q4_K_M is a different artefact (bench/results/phase16-quantiser-ab.csv).",
       "name": "lfm25-230m",
       "display": "LFM2.5 230M (GGUF · CPU · floor · QAD)",
       "kind": "gguf",
@@ -209,7 +209,7 @@
       ]
     },
     {
-      "_comment": "Default chat. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270): 101.6 tok/s decode, 311 MB peak, H9 4/8 (Q4_K_M was 89.7 / 320 / 4/8; prefill 374 vs 441) — bench/results/2026-09-30-catalogue-gates.csv. LiquidAI LFM2.5-350M-QAD-Q4_0 from HF; LFM Open License accompanies the weights.",
+      "_comment": "Default chat. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 4/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-350M-QAD-Q4_0 from HF; LFM Open License accompanies the weights.",
       "name": "lfm25-350m",
       "display": "LFM2.5 350M (GGUF · CPU · QAD)",
       "kind": "gguf",
@@ -229,7 +229,7 @@
       ]
     },
     {
-      "_comment": "D3 2026-10-02: GPU default (gpu_layers 99) after D2-r2 PASS — decode 1.64x, peak +163 MB vs CPU (docs/gguf-gpu-decode.md). Phase 7 H1 PASS (2026-07-17) on Q4_K_M. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270): 40.0 tok/s decode, 783 MB peak, H9 6/8 (Q4_K_M was 37.9 / 811 / 6/8) — bench/results/2026-09-30-catalogue-gates.csv. Direct from LiquidAI so the LFM Open License accompanies the weights. sampling: the model card's values, paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/.",
+      "_comment": "D3 2026-10-02: GPU default (gpu_layers 99) after D2-r2 PASS (docs/gguf-gpu-decode.md). Phase 7 H1 PASS (2026-07-17) on Q4_K_M. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 6/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. Direct from LiquidAI so the LFM Open License accompanies the weights. sampling: the model card's values, paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/.",
       "name": "lfm25-1.2b-instruct",
       "display": "LFM2.5 1.2B Instruct (GGUF · GPU · balanced · QAD)",
       "kind": "gguf",
@@ -251,7 +251,7 @@
       ]
     },
     {
-      "_comment": "Phase 7 H1 PASS (2026-07-17): 18.36 tok/s decode, 1623 MB peak, H9 7/8 (above Gemma-4-E2B) on Series S. Quality chat; direct from LiquidAI so the LFM Open License accompanies the weights.",
+      "_comment": "Phase 7 H1 PASS (2026-07-17) on Series S, H9 7/8 (above Gemma-4-E2B). Measured figures: docs/benchmarks.md. Quality chat; direct from LiquidAI so the LFM Open License accompanies the weights.",
       "name": "lfm2-2.6b",
       "display": "LFM2 2.6B (GGUF · CPU · quality)",
       "kind": "gguf",
@@ -271,7 +271,7 @@
       ]
     },
     {
-      "_comment": "Llama-3.2-3B-Instruct Q3_K_S — Phase 7 H4 PASS (2026-07-16): decode 14.16 tok/s, peak 1824 MB on Series S (phase7-scale.csv). Optional heavy chat (not the shipping default — keep lfm25-350m). Direct from HF unsloth GGUF; Meta Llama Community License applies — do not mirror onto models-v1 without license review. Chat template: Llama-3 headers via chat_format_for (kind:gguf, CPU-only, KV-reuse, routing disabled).",
+      "_comment": "Llama-3.2-3B-Instruct Q3_K_S — Phase 7 H4 PASS (2026-07-16) on Series S (phase7-scale.csv). Measured figures: docs/benchmarks.md. Optional heavy chat (not the shipping default — keep lfm25-350m). Direct from HF unsloth GGUF; Meta Llama Community License applies — do not mirror onto models-v1 without license review. Chat template: Llama-3 headers via chat_format_for (kind:gguf, CPU-only, KV-reuse, routing disabled).",
       "name": "llama32-3b",
       "display": "Llama 3.2 3B (GGUF · CPU · 1.54 GB, advanced)",
       "kind": "gguf",
@@ -285,7 +285,7 @@
       ]
     },
     {
-      "_comment": "Qwen2.5-Coder-0.5B-Instruct Q4_K_M — coding fast tier (role:coding, n_ctx 4096). ChatML; no Qwen3 <think>. Apache-2.0 unsloth GGUF. Console phase14: 148.2 prefill / 62.4 decode / 533 MB peak (phase14-console.csv); host Release quality PASS. H3 draft candidate.",
+      "_comment": "Qwen2.5-Coder-0.5B-Instruct Q4_K_M — coding fast tier (role:coding, n_ctx 4096). ChatML; no Qwen3 <think>. Apache-2.0 unsloth GGUF. Console phase14 PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md. H3 draft candidate.",
       "name": "qwen25-coder-0.5b",
       "display": "Qwen2.5 Coder 0.5B (GGUF · CPU · coding · fast)",
       "kind": "gguf",
@@ -301,7 +301,7 @@
       ]
     },
     {
-      "_comment": "Qwen2.5-Coder-1.5B-Instruct Q4_K_M — the coding option (Apache-2.0), CPU. Console phase14 CPU: 96.6 prefill / 26.1 decode / 1179 MB peak; host Release quality PASS.",
+      "_comment": "Qwen2.5-Coder-1.5B-Instruct Q4_K_M — the coding option (Apache-2.0), CPU. Console phase14 CPU PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md.",
       "name": "qwen25-coder-1.5b",
       "display": "Qwen2.5 Coder 1.5B (GGUF · CPU · coding)",
       "kind": "gguf",
@@ -317,7 +317,7 @@
       ]
     },
     {
-      "_comment": "Phi-4-mini-instruct Q4_K_M (3.8B, MIT) — unsloth GGUF. Series S T3 PASS 2026-09-30 (#268): 11.2 tok/s decode, 33.1 prefill, 2765 MB peak, H9 6/8 vs llama32-3b 5/8 (bench/results/2026-09-30-catalogue-gates.csv). >2GB is fine on GGUF but must download straight from HF (GitHub release asset cap). Phi-3 template via chat_format_for (id must keep 'phi' and avoid 'gemma'/'llama'). kind:gguf, CPU-only, KV-reuse, routing disabled. n_ctx 4096 (console 1.6.0.1163, 2026-10-12): 3528-token prompt peak WorkingSetSize 3096 MB vs 2838 MB at 2048 (1515 tok), working set after context alloc 3038 MB; needle at 3547 tokens correct; agent-runtime 50-case eval 48/50 at both n_ctx. Prefill ~28 tok/s, so a full window costs ~2 min before the first token.",
+      "_comment": "Phi-4-mini-instruct Q4_K_M (3.8B, MIT) — unsloth GGUF. Series S T3 PASS 2026-09-30 (#268): H9 6/8 vs llama32-3b 5/8 (bench/results/2026-09-30-catalogue-gates.csv). Measured figures: docs/benchmarks.md. >2GB is fine on GGUF but must download straight from HF (GitHub release asset cap). Phi-3 template via chat_format_for (id must keep 'phi' and avoid 'gemma'/'llama'). kind:gguf, CPU-only, KV-reuse, routing disabled. n_ctx 4096 (console 1.6.0.1163, 2026-10-12): a 3528-token prompt fits the working set; needle at 3547 tokens correct; agent-runtime 50-case eval 48/50 at both n_ctx. A full window costs about 2 min of prefill before the first token.",
       "name": "phi4-mini",
       "display": "Phi-4 mini (GGUF · CPU)",
       "kind": "gguf",
@@ -332,7 +332,7 @@
       ]
     },
     {
-      "_comment": "Qwen3-1.7B Q4_K_M — chat upgrade over qwen35-0.8b. ChatML + model_is_qwen3 no-think prefill. Console phase14: 89.5 prefill / 21.8 decode / 1398 MB peak; host Release quality PASS. Apache-2.0 unsloth. Context shift OK: arch qwen3 reports can_shift=1 (measured 2026-07-29 on host; the property is per-arch, not per-platform) — unlike qwen35, which is imrope and cannot shift.",
+      "_comment": "Qwen3-1.7B Q4_K_M — chat upgrade over qwen35-0.8b. ChatML + model_is_qwen3 no-think prefill. Console phase14 PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md. Apache-2.0 unsloth. Context shift OK: arch qwen3 reports can_shift=1 (measured 2026-07-29 on host; the property is per-arch, not per-platform) — unlike qwen35, which is imrope and cannot shift.",
       "name": "qwen3-1.7b",
       "display": "Qwen3 1.7B (GGUF · CPU)",
       "kind": "gguf",
@@ -346,7 +346,7 @@
       ]
     },
     {
-      "_comment": "LFM2.5-1.2B-Thinking Q4_K_M — hybrid CoT. ChatML; model_is_thinking strips <think>…</think> for display/persist. Catalogue n_predict=1024 (applied on model select, #223) so short CoT+answer fits more often than the UI default 512; hard multi-step prompts may still exhaust the budget (reasoning-only stand-in). Console phase14: 130.4 prefill / 36.7 decode / 811 MB. LFM Open License. No KV snapshot (#170b) — stripped history diverges from CoT tokens. Pinned to HF revision 9584426: LiquidAI reconverted this GGUF on 2026-10-29, so resolve/main no longer matches the SHA-256 or the console measurements above.",
+      "_comment": "LFM2.5-1.2B-Thinking Q4_K_M — hybrid CoT. ChatML; model_is_thinking strips <think>…</think> for display/persist. Catalogue n_predict=1024 (applied on model select, #223) so short CoT+answer fits more often than the UI default 512; hard multi-step prompts may still exhaust the budget (reasoning-only stand-in). Console phase14 PASS (phase14-console.csv); measured figures: docs/benchmarks.md. LFM Open License. No KV snapshot (#170b) — stripped history diverges from CoT tokens. Pinned to HF revision 9584426: LiquidAI reconverted this GGUF on 2026-10-29, so resolve/main no longer matches the SHA-256 or the console measurements above.",
       "name": "lfm25-1.2b-thinking",
       "display": "LFM2.5 1.2B Thinking (GGUF · CPU · reasoning · 1024 tok)",
       "kind": "gguf",

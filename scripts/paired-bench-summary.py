@@ -77,6 +77,11 @@ PHASE_WORK = re.compile(
     r"submissions=(\d+) dispatches=(\d+)\b"
 )
 
+# withdrawn-model-replay: the recorded C4, bias-add and RoPE cells
+# (bench/results/2026-11-16-c4-paired/, the v1.8.x release receipts) measured
+# qwen25-coder-3b as a host-provisioned benchmark target. It is withdrawn from
+# the catalogue (include/xllama/withdrawn_models.h); these maps keep those
+# cells replayable.
 BIAS_ADD_MODELS = {
     "qwen25-coder-1.5b": "Q4_K_M",
     "qwen25-coder-3b": "Q4_K_M",

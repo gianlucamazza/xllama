@@ -26,7 +26,14 @@ import csv
 import sys
 from pathlib import Path
 
-# Console-measured, docs/model-matrix.md §A2 (MSIX 1.5.1.737, t6).
+# withdrawn-model-replay: re-derives the 2026-07-29 H3 pre-gate verdict in
+# docs/phase7-hypotheses.md. Its target, qwen25-coder-3b, is withdrawn from
+# the catalogue (include/xllama/withdrawn_models.h); no new run uses it.
+#
+# Inputs as of that verdict, frozen so the published table re-derives: console
+# figures on MSIX 1.5.1.737, t6, Q4_K_M (the lfm25-350m draft is the
+# bench/results/phase13b-threadsbatch-after.csv median). They are not current
+# figures; those live in docs/benchmarks.md.
 TARGETS = {
     "qwen25-coder-3b": {"prefill": 46.2, "decode": 14.0},
     "lfm25-1.2b-thinking": {"prefill": 130.4, "decode": 36.7},

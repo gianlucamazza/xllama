@@ -29,6 +29,8 @@ namespace xllama {
 const char* gpustep_model_name(GpustepModelId id) {
     switch (id) {
     case GpustepModelId::Coder3B:
+        // withdrawn-model-replay: shape label kept for the recorded receipts
+        // (see GpustepModelId in gpustep.h).
         return "qwen25-coder-3b";
     case GpustepModelId::Lfm12B:
         return "lfm25-1.2b-instruct";
