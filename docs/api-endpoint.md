@@ -211,7 +211,9 @@ failed` line with the cause. `malformed request body` (400) means only that a
 ### Discovery (`/health` and `/v1/models`)
 
 `GET /health` keeps its original two fields first and adds what a client needs
-to branch on (`include/xllama/api_discovery.h`):
+to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
+`version` and `llama_cpp` are whatever the installed build reports. The
+`patches` list is kept equal to `patches/0*.patch` by `check-coherence.py`.
 
 ```json
 {
