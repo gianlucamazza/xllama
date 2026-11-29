@@ -83,7 +83,9 @@ inline const ManifestEntry* FindManifestEntry(const std::vector<ManifestEntry>& 
 // invalid sampling object) is skipped whole, and "<name>: <reason>" is appended
 // to |skipped| when given; the other entries still load. An entry without a
 // name and a file without a filename are dropped. Returns empty when the
-// document is not an object with a "models" array.
+// document is not an object with a "models" array. A document that is not JSON
+// (a syntax error, or a number beyond the range of a double) has no readable
+// entry: "catalogue: not valid JSON: <reason>" is appended to |skipped|.
 std::vector<ManifestEntry> parse_catalogue(std::string_view utf8,
                                            std::vector<std::string>* skipped = nullptr);
 

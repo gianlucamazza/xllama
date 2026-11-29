@@ -73,8 +73,8 @@ ManifestEntry parse_entry(const json& obj) {
     e.hf_base_url = text(obj, "hf_base_url");
     e.lora = text(obj, "lora");
     if (const json* scale = member(obj, "lora_scale")) {
-        if (!scale->is_number() || !std::isfinite(scale->get<double>()))
-            throw EntryError{"lora_scale must be a finite number"};
+        if (!scale->is_number())
+            throw EntryError{"lora_scale must be a number"};
         e.lora_scale = scale->get<double>();
     }
     // 0 / absent → shipping default at session open (resolve_n_ctx).
@@ -122,7 +122,17 @@ std::string envelope_text(const json& root, const char* key) {
 std::vector<ManifestEntry> parse_catalogue(std::string_view utf8,
                                            std::vector<std::string>* skipped) {
     std::vector<ManifestEntry> out;
-    const json root = json::parse(utf8.begin(), utf8.end(), nullptr, /*allow_exceptions=*/false);
+    json root;
+    try {
+        root = json::parse(utf8.begin(), utf8.end());
+    } catch (const json::exception& err) {
+        // Not JSON, or a number beyond the range of a double (RFC 8259 lets a
+        // parser refuse those): no entry can be read, so the reason is the
+        // document's.
+        if (skipped)
+            skipped->push_back(std::string("catalogue: not valid JSON: ") + err.what());
+        return out;
+    }
     if (!root.is_object())
         return out;
     const json* models = member(root, "models");

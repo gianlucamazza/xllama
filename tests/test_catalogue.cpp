@@ -106,7 +106,7 @@ TEST_CASE("catalogue: a malformed entry is skipped, the others load") {
     CHECK(skipped[3] == "bad-file: approx_bytes must be a number");
     CHECK(skipped[4] == "bad-files: files must be an array");
     CHECK(skipped[5].rfind("bad-sampling: ", 0) == 0);
-    CHECK(skipped[6] == "bad-scale: lora_scale must be a finite number");
+    CHECK(skipped[6] == "bad-scale: lora_scale must be a number");
     CHECK(skipped[7] == "models[8]: name must be a string");
     CHECK(skipped[8] == "models[9]: not an object");
 }
@@ -114,6 +114,18 @@ TEST_CASE("catalogue: a malformed entry is skipped, the others load") {
 TEST_CASE("catalogue: a document without a models array is empty") {
     for (const char* text : {"", "not json", "[]", "{}", R"({"models":{}})", R"({"models":null})"})
         CHECK(parse_catalogue(text).empty());
+}
+
+TEST_CASE("catalogue: a document that is not JSON is reported, not silently empty") {
+    // A number beyond the range of a double fails the whole document, like a
+    // syntax error: the parse cannot keep it, so no entry can be read.
+    for (const char* text :
+         {"not json", R"({"models":[{"name":"good"},{"name":"bad","lora_scale":1e400}]})"}) {
+        std::vector<std::string> skipped;
+        CHECK(parse_catalogue(text, &skipped).empty());
+        REQUIRE(skipped.size() == 1);
+        CHECK(skipped[0].rfind("catalogue: not valid JSON: ", 0) == 0);
+    }
 }
 
 TEST_CASE("catalogue: sampling defaults are read") {

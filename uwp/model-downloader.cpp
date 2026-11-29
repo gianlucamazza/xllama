@@ -778,7 +778,7 @@ std::vector<ManifestEntry> read_manifest_file(std::wstring const& path,
     fclose(fp);
     const CatalogueDocument doc = read_catalogue_document(bytes);
     if (doc.kind == CatalogueDocKind::Invalid)
-        return {};
+        return parse_manifest(bytes); // loads nothing; logs why the file is not JSON
     if (doc.kind == CatalogueDocKind::Signed) {
         std::string payload;
         if (!verify_catalogue_envelope(doc.envelope, payload, trust))
