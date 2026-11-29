@@ -36,7 +36,9 @@ CMake 3.22 or newer. Presets live in `CMakePresets.json`. Linux CI checks the
 floor with CMake 3.22.0: it lists every preset, configures `linux-test`
 (doctest through FetchContent), and configures and builds `linux-debug`.
 
-Formatter pins, same versions CI installs:
+Formatter pins, same versions CI installs. Their home is
+[`.github/tool-versions.conf`](.github/tool-versions.conf) (Python in
+`.python-version`); `check-coherence.py` fails if this file disagrees:
 
 ```bash
 pip3 install --user 'clang-format==22.1.5'
@@ -64,6 +66,23 @@ Console deploy reads `XBOX_IP`, `XBOX_USER`, and `XBOX_PASS` from
 ## Development workflow
 
 Day-to-day work is the Linux test preset. It is Debug, tests on, probes on.
+
+The xllama library and CLI build with `-Wall -Wextra`. The `linux-test` preset,
+which required Linux CI uses, also sets `XLLAMA_WARNINGS_AS_ERRORS=ON`.
+Upstream llama.cpp and ggml headers are system includes and do not count.
+
+The ORT GenAI backend also builds on Linux (CPU), as the unified package does:
+
+```bash
+python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+cmake --preset linux-ort
+cmake --build build/linux-ort -j"$(nproc)"
+XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" ctest --preset linux-ort
+```
+
+A new `src/bridge/*.cpp` goes into both `CMakeLists.txt` and
+`uwp/xllama.vcxproj`. The `check-bridge-sources` CTest fails when one misses it;
+Linux-only exclusions are listed in `scripts/check-bridge-sources.py`.
 
 ```bash
 cmake --preset linux-test
@@ -137,10 +156,10 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_release_metadata.py tests/test_release_bundle.py \
   tests/test_make_shape_gguf.py tests/test_bench_run_status.py \
   tests/test_wdp_curl_auth.py tests/test_package_identity.py \
-  tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
+  tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
-  tests/test_measure_api_ttfb.py \
-  tests/test_catalog_licenses.py tests/test_package_notices.py \
+  tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
+  tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_msix_sbom.py \
   tests/test_diffusion_export.py \
   tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
   tests/test_dependency_monitoring.py tests/test_host_training_env.py \
@@ -148,9 +167,11 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_prepare_genai_source.py \
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py \
-  tests/test_bench_kv_driver.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
+  tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py \
+  tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
-  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py
+  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py \
+  tests/test_ci_change_scope.py
 ```
 
 The numerical comparator tests need numpy (and `pyyaml` for gguf-py in `test_make_moe_fixture.py`), which CI installs for them:
@@ -182,8 +203,8 @@ part of the Linux CI job. Procedure:
 
 ```bash
 source ~/.config/xllama/xbox-env
-# gates: routing|settings|gguf|longchat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
-# (all excludes store, a separate SKU; cleanup removes the gates' temporary chats)
+# gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
+# (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
 # modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|all
 ./scripts/validate-console-training.sh <mode>
@@ -262,6 +283,7 @@ Load-bearing headers agents usually touch:
 | `platform.h` / `path_utils.h`        | Threads, logging, LocalState and model path resolution                                       |
 | `compute_admission.h`                | Process-wide RAII permit for resource-heavy GUI and API jobs                                 |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
+| `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
 | `session_residency.h`                | Who holds the resident session; what an Ollama `keep_alive` may do (the app keeps its model) |
@@ -302,7 +324,17 @@ Sampler chains are not headers under `include/`: `src/bridge/sampler_chain.h`
 Linux CI is `.github/workflows/build-linux.yml` on every pull request and on
 pushes to `main` (feature-branch pushes do not build). It formats, shellchecks, runs the
 Python gates above, configures `linux-test`, builds, validates training jobs,
-and runs ctest.
+and runs ctest. It always runs in full. For a pull request that changes only
+documentation or recorded evidence (the allow-list in
+`scripts/ci-change-scope.py`), the UWP package build and the CodeQL analysis
+are skipped; pushes to `main` always run them.
+
+The same workflow has a second job, `build (linux-ort)`: the `linux-ort`
+preset with the fetched ORT GenAI SDK, and ctest with `XLLAMA_TEST_ORT_MODEL`
+set. It fails if a `session_ort` case runs without assertions, so the ORT cases
+cannot pass by skipping. It skips documentation-only pull requests (same
+allow-list) and is an additional check, not a required one: see
+[ADR 0002](docs/adr/0002-main-branch-governance.md) for why.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 

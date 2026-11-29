@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "xllama/stop_sequence_filter.h"
 
+#include "xllama/chat_prompt.h" // find_stop_sequence
+
 #include <algorithm>
 #include <cstddef>
 #include <utility>
@@ -19,20 +21,20 @@ StopSequenceFilter::StopSequenceFilter(std::vector<std::string> stops) {
 std::string StopSequenceFilter::push(std::string_view piece) {
     if (m_matched)
         return {};
+    const std::size_t new_from = m_pending.size();
     m_pending.append(piece.data(), piece.size());
     if (m_pending.empty())
         return {};
 
-    // Same order and suffix rule as apply_stop_sequences: the first stop that
-    // ends the accumulated text wins, even when a longer one would also match.
-    for (const std::string& stop : m_stops) {
-        if (m_pending.size() >= stop.size() &&
-            m_pending.compare(m_pending.size() - stop.size(), stop.size(), stop) == 0) {
-            std::string out = m_pending.substr(0, m_pending.size() - stop.size());
-            m_pending.clear();
-            m_matched = true;
-            return out;
-        }
+    // Same rule as apply_stop_sequences: the earliest stop anywhere in the
+    // text, inside a piece or across pieces. The held suffix holds no complete
+    // stop, so only matches that end in the new piece are searched.
+    const StopMatch m = find_stop_sequence(m_pending, m_stops, new_from);
+    if (m.pos != std::string::npos) {
+        std::string out = m_pending.substr(0, m.pos);
+        m_pending.clear();
+        m_matched = true;
+        return out;
     }
 
     // Hold the longest suffix that is a proper prefix of a stop. Everything

@@ -6,6 +6,7 @@
 import csv
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -21,6 +22,23 @@ SPEC.loader.exec_module(gate)
 RECEIPTS = ROOT / "bench/results/2026-11-24-v181-series-s-release/receipts"
 BIAS_LOG = "[xllama] d3d12be: bias ADD cold_scratch=1\n[xllama] d3d12be: add_f32 n=129 ok=1 err=-\n"
 ROPE_LOG = "[xllama] d3d12be: rope cold_scratch=1\n"
+GAME_LOG = "[xllama] d3d12be: app_memory_limit_mb=5120\n"
+APP_LOG = "[xllama] d3d12be: app_memory_limit_mb=1024\n"
+CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
+        "adapter_luid": "00000001:00000002", "software_adapter": False,
+        "feature_level_through_12_1": "11.0", "shader_model_through_6_4": "6.4",
+        "uma": True, "cache_coherent_uma": True, "wave_ops": False,
+        "wave_lane_count_min": 0, "wave_lane_count_max": 0, "native_16bit_shader_ops": None,
+        "local_budget_bytes": 8 << 30, "local_usage_bytes": 0,
+        "resource_binding_tier": 2, "resource_heap_tier": 1, "root_signature_query_hresult": 0,
+        "root_signature_through_1_1": "1.1", "copy_queue_timestamp_queries_supported": False,
+        "backend_timestamp_resources_ready": True,
+        "direct_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": 0,
+                         "timestamp_frequency_hz": 10000000},
+        "compute_queue": {"created": False, "create_hresult": 0x8007000E, "timestamp_frequency_hresult": None,
+                          "timestamp_frequency_hz": None},
+        "copy_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": None,
+                       "timestamp_frequency_hz": None}}
 
 
 def receipt(profile):
@@ -47,6 +65,29 @@ class SelftestGate(unittest.TestCase):
                 with self.subTest(profile=profile, deleted=row), self.assertRaisesRegex(ValueError, "missing cases"):
                     verify(rows[:i] + rows[i+1:], **args)
 
+    def test_activation_cache_profile(self):
+        rows = receipt("bias")
+        row = dict(rows[0], type="cache_add_q4_0", n="1", k="256", ncols="1",
+                   gpu_ms="0", packed_gbs="0")
+        log = BIAS_LOG + gate.CACHE_LOG + "\n"
+        self.assertEqual(verify(rows + [row], bias=True, log=log), len(rows) + 1)
+        for candidates, message in [(rows, "missing cases"), (rows + [row, row], "duplicate"),
+                                    (rows + [dict(row, d3d12_ran="0")], "requires"),
+                                    (rows + [dict(row, rel_err="0.0001")], "exceeds")]:
+            with self.assertRaisesRegex(ValueError, message):
+                verify(candidates, bias=True, log=log)
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path, log_path = Path(tmp) / "receipt.csv", Path(tmp) / "receipt.log"
+            with csv_path.open("w") as stream:
+                writer = csv.DictWriter(stream, fieldnames=row.keys())
+                writer.writeheader()
+                writer.writerows(rows + [row])
+            args = [sys.executable, SPEC.origin, csv_path, "--require-activation-cache", "--run-log", log_path]
+            log_path.write_text(BIAS_LOG)
+            self.assertIn("activation cache graph run missing", subprocess.run(args, capture_output=True, text=True).stderr)
+            log_path.write_text(log)
+            self.assertEqual(subprocess.run(args, capture_output=True).returncode, 0)
+
     def test_console_driver_checks_freshness_and_runs_verifier(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -58,16 +99,27 @@ class SelftestGate(unittest.TestCase):
             deploy.write_text("""#!/usr/bin/env bash
 set -eu
 case "$1" in
-pfn) echo package ;;
+pfn)
+    if [[ -e "$LOG_FETCHED" && -n "${PFN_AFTER_LOG:-}" ]]; then echo "$PFN_AFTER_LOG"; exit 0; fi
+    if [[ -e "$STARTED" ]]; then echo "${PFN_AFTER_START:-package}"; else echo package; fi ;;
 list-localstate) echo "$LISTING" ;;
-start-app) touch "$STARTED" ;;
+upload-file)
+    [[ "$5" == d3d12be.flag ]]
+    cp "$2" "$SENT"
+    touch "$PENDING" ;;
+delete-file) if [[ "$3" == d3d12be.flag ]]; then rm -f "$PENDING"; fi ;;
+start-app)
+    [[ "${FAIL_START:-0}" == 0 ]] || exit 1
+    rm "$PENDING"
+    touch "$STARTED" ;;
 fetch-file)
     case "$3" in
-    xllama.log) cp "$RUN_LOG" "$4" ;;
+    xllama.log) touch "$LOG_FETCHED"; cp "$RUN_LOG" "$4" ;;
     *.done) echo done >"$4" ;;
+    d3d12be-capabilities.json) cp "$CAPS_FILE" "$4" ;;
     *) cp "$RECEIPT" "$4" ;;
     esac ;;
-stop-app|delete-file|upload-file) ;;
+stop-app) touch "$STOPPED" ;;
 *) exit 2 ;;
 esac
 """)
@@ -76,24 +128,165 @@ esac
             (work / "sleep").chmod(0o755)
             started = work / "started"
             run_log = work / "current.log"
-            run_log.write_text("[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n" + ROPE_LOG)
+            caps_file = work / "input.json"
+            caps_file.write_text(json.dumps(CAPS))
+            marker = "[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n"
+            run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
-                       XBOX_IP="fake", STARTED=str(started), RUN_LOG=str(run_log),
+                       XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
+                       LOG_FETCHED=str(work / "log-fetched"),
+                       RUN_LOG=str(run_log), CAPS_FILE=str(caps_file), XLLAMA_EXPECTED_PFN="",
+                       SENT=str(work / "sent"), PENDING=str(work / "pending"), XLLAMA_BENCH_HARDWARE="",
                        RECEIPT=str(RECEIPTS / "d3d12-selftest-b47fe34-rope.csv"))
-            def run(listing):
-                return subprocess.run([driver, "--out", work / "out.csv", "--force", "--require-rope"],
-                                      env=dict(env, LISTING=listing), capture_output=True, text=True)
-            for name in ("d3d12be-result.csv.done", "d3d12be-result.csv"):
+            def run(listing, *options, **changes):
+                return subprocess.run([driver, "--out", work / "out.csv", "--force",
+                                       "--require-rope", *options],
+                                      env=dict(env, LISTING=listing, **changes),
+                                      capture_output=True, text=True)
+            empty = '{"Items":[]}'
+            result = run(empty, XLLAMA_EXPECTED_PFN="other-package")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("other-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            self.assertFalse((work / "out.csv").exists())
+            config = work / "console.env"
+            config.write_text("XLLAMA_EXPECTED_PFN=package\n")
+            result = run(empty, XBOX_ENV=str(config), XLLAMA_EXPECTED_PFN="caller-package")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("caller-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            config.write_text("XLLAMA_EXPECTED_PFN=config-package\n")
+            result = run(empty, XBOX_ENV=str(config))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("config-package", result.stderr)
+            self.assertFalse((work / "stopped").exists())
+            result = run(empty, XLLAMA_EXPECTED_PFN="package", PFN_AFTER_START="replacement")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("replacement", result.stderr)
+            self.assertFalse((work / "out.csv").exists())
+            started.unlink()
+            result = run(empty, XLLAMA_EXPECTED_PFN="package")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            started.unlink()
+            (work / "log-fetched").unlink()
+            old_csv = b"previous CSV"
+            (work / "out.csv").write_bytes(old_csv)
+            sidecar = work / "out.capabilities.json"
+            sidecar.write_bytes(b"previous sidecar")
+            result = run(empty, "--capabilities", XLLAMA_EXPECTED_PFN="package",
+                         PFN_AFTER_LOG="replacement-during-log")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("replacement-during-log", result.stderr)
+            self.assertEqual((work / "out.csv").read_bytes(), old_csv)
+            self.assertEqual(sidecar.read_bytes(), b"previous sidecar")
+            started.unlink()
+            sidecar.unlink()
+            for name in ("d3d12be.flag", "d3d12be-result.csv.done", "d3d12be-result.csv"):
                 result = run('{"Items":[{"Name":"' + name + '"}]}')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(started.exists())
+            result = run('{"Items":[{"Name":"d3d12be-capabilities.json"}]}', "--capabilities")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(started.exists())
             result = run('{"Items":[]}')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("GATE=PASS", result.stdout)
+            self.assertEqual((work / "sent").read_bytes(), b"")
+            self.assertFalse((work / "out.capabilities.json").exists())
+            result = run('{"Items":[]}', "--capabilities")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads((work / "out.capabilities.json").read_text()), CAPS)
+            caps_file.write_text("{}")
+            result = run('{"Items":[]}', "--capabilities")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unknown D3D12 capability schema", result.stderr)
+            caps_file.write_text(json.dumps(CAPS)[:-1] + ', "wave_ops": false}')
+            result = run('{"Items":[]}', "--capabilities")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("duplicate D3D12 capability field", result.stderr)
             # A historical marker alone cannot authenticate a newly fetched receipt.
             result = run('{"Items":[{"Name":"xllama.log"}]}')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("expected exactly one new headless d3d12 marker", result.stderr)
+            caps_file.write_text(json.dumps(CAPS))
+            template = Path(env["RECEIPT"]).read_text()
+            declared = work / "declared.csv"
+            for sku, options in (("xbox-series-s", ["--hardware", "xbox-series-s"]),
+                                 ("xbox-series-x", [])):
+                with self.subTest(sku=sku):
+                    declared.write_text(template.replace(",xbox-series-s,", f",{sku}-declared,"))
+                    result = run(empty, "--capabilities", *options, XLLAMA_BENCH_HARDWARE="xbox-series-x",
+                                 RECEIPT=str(declared))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("GATE=PASS", result.stdout)
+                    self.assertEqual((work / "sent").read_text(), sku)
+                    self.assertEqual(json.loads((work / "out.capabilities.json").read_text()), CAPS)
+            self.assertEqual((work / "out.log").read_text(), run_log.read_text())
+            self.assertIn("Designation: Game", result.stdout)
+            run_log.write_text(marker + APP_LOG + ROPE_LOG)
+            result = run(empty, "--hardware", "xbox-series-x", RECEIPT=str(declared))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("GATE=CORRECTNESS-PASS", result.stdout)
+            self.assertNotIn("GATE=PASS", result.stdout)
+            run_log.write_text(marker + ROPE_LOG)  # A package older than the designation line.
+            result = run(empty, "--hardware", "xbox-series-x", RECEIPT=str(declared))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("designation unknown", result.stderr)
+            result = run(empty, RECEIPT=str(declared))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Designation was not recorded", result.stdout)
+            run_log.write_text(marker + GAME_LOG + ROPE_LOG)
+            result = run(empty, "--hardware", "xbox-series-s", "--capabilities", RECEIPT=str(declared))
+            self.assertNotEqual(result.returncode, 0)  # Device echoed Series X.
+            self.assertIn("expected 'xbox-series-s-declared'", result.stderr)
+            result = run(empty, "--hardware", "xbox-series-s")
+            self.assertNotEqual(result.returncode, 0)  # Old package hardcoded bare Series S.
+            self.assertIn("expected 'xbox-series-s-declared'", result.stderr)
+            started.unlink()
+            result = run(empty, "--hardware", "typo")
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(started.exists())
+            result = run(empty, "--hardware", "xbox-series-x", FAIL_START="1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((work / "pending").exists())
+
+    def test_capability_queries_are_typed_and_can_be_unavailable(self):
+        gate.verify_capabilities(CAPS)
+        gate.verify_capabilities(dict(CAPS, wave_ops=True, wave_lane_count_min=32, wave_lane_count_max=64))
+        gate.verify_capabilities(dict(CAPS, wave_ops=None, wave_lane_count_min=None, wave_lane_count_max=None,
+                                      feature_level_through_12_1=None, shader_model_through_6_4=None,
+                                      software_adapter=None, local_budget_bytes=None, local_usage_bytes=None))
+        for field in CAPS:
+            with self.subTest(missing=field), self.assertRaises(ValueError):
+                gate.verify_capabilities({k: v for k, v in CAPS.items() if k != field})
+        for key, value in (("schema_version", True), ("device_created", False), ("backend_ready", False),
+                           ("adapter_luid", None), ("software_adapter", True), ("uma", 1),
+                           ("cache_coherent_uma", None), ("wave_ops", 0), ("wave_ops", True),
+                           ("native_16bit_shader_ops", "false"), ("wave_lane_count_min", None),
+                           ("wave_lane_count_min", False), ("local_usage_bytes", -1),
+                           ("shader_model_through_6_4", "7.0"), ("feature_level_through_12_1", "12.2")):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS, **{key: value}))
+
+    def test_binding_root_and_queue_query_evidence(self):
+        gate.verify_capabilities(dict(CAPS, resource_binding_tier=None, resource_heap_tier=None,
+                                      root_signature_query_hresult=0x80070057, root_signature_through_1_1="1.0",
+                                      copy_queue_timestamp_queries_supported=None))
+        failed_frequency = dict(CAPS["direct_queue"], timestamp_frequency_hresult=0x80004005,
+                                timestamp_frequency_hz=None)
+        gate.verify_capabilities(dict(CAPS, root_signature_query_hresult=0x80004005,
+                                      root_signature_through_1_1=None, compute_queue=failed_frequency,
+                                      copy_queue_timestamp_queries_supported=True, copy_queue=failed_frequency))
+        for changes in ({"resource_heap_tier": 3}, {"resource_binding_tier": True}, {"resource_binding_tier": None},
+                        {"root_signature_query_hresult": 0x80070057}, {"root_signature_query_hresult": 0x80004005},
+                        {"compute_queue": dict(CAPS["compute_queue"], created=True)},
+                        {"compute_queue": dict(CAPS["compute_queue"], timestamp_frequency_hz=1)},
+                        {"copy_queue": CAPS["direct_queue"]}, {"copy_queue_timestamp_queries_supported": True},
+                        {"compute_queue": dict(failed_frequency, timestamp_frequency_hz=123)},
+                        {"direct_queue": dict(CAPS["direct_queue"], timestamp_frequency_hz=None)},
+                        {"backend_timestamp_resources_ready": False}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS, **changes))
 
     def test_truncated_receipts(self):
         rows = receipt("off")
@@ -183,6 +376,62 @@ esac
                              ("date", "2026-1-7T01:02:03Z"), ("date", "2026-11-27T01:02:03+00:00")):
             with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
                 verify(rows[:-1] + [dict(rows[-1], **{field: value})])
+
+    def test_archive_and_declared_hardware_profiles(self):
+        rows = receipt("off")
+        for host in ("xbox-series-s", "xbox-unknown",
+                     "xbox-series-s-declared", "xbox-series-x-declared"):
+            labeled = [dict(row, host=host) for row in rows]
+            with self.subTest(host=host):
+                self.assertEqual(verify(labeled), len(rows))
+                for sku in ("xbox-series-s", "xbox-series-x"):
+                    if host == sku + "-declared":
+                        self.assertEqual(verify(labeled, hardware=sku), len(rows))
+                        with self.assertRaisesRegex(ValueError, "host"):
+                            verify(labeled[:-1] + rows[-1:], hardware=sku)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "host"):
+                            verify(labeled, hardware=sku)
+                if host != "xbox-series-s":
+                    with self.assertRaisesRegex(ValueError, "host"):
+                        verify(labeled[:-1] + rows[-1:])
+
+    def test_designation_scopes_throughput_floors(self):
+        self.assertEqual(gate.designation(GAME_LOG), ("Game", 5120))
+        self.assertEqual(gate.designation(APP_LOG), ("App", 1024))
+        self.assertIsNone(gate.designation(ROPE_LOG))
+        for log in (GAME_LOG + APP_LOG, "[xllama] d3d12be: app_memory_limit_mb=0\n",
+                    "[xllama] d3d12be: app_memory_limit_mb=2048\n"):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                gate.designation(log)
+        rows = receipt("off")
+        slow = [dict(r, packed_gbs="1") if r["ncols"] == "1" else r for r in rows]
+        with self.assertRaisesRegex(ValueError, "below"):
+            verify(slow)
+        self.assertEqual(verify(slow, throughput=False), len(rows))
+        # Correctness gates stay in force under App.
+        wrong = [dict(slow[0], rel_err="0.01")] + slow[1:]
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            verify(wrong, throughput=False)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            verify([dict(slow[0], ok="0")] + slow[1:], throughput=False)
+        with tempfile.TemporaryDirectory() as temp:
+            path, log = Path(temp) / "out.csv", Path(temp) / "run.log"
+            labeled = [dict(r, host="xbox-series-x-declared") for r in slow]
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(labeled)
+            args = [sys.executable, SPEC.origin, path, "--hardware", "xbox-series-x"]
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertIn("profile requires --run-log", result.stderr)
+            for text, code, verdict in ((APP_LOG, 0, "GATE=CORRECTNESS-PASS"), (GAME_LOG, 1, "below"),
+                                        ("", 1, "below")):
+                log.write_text(text)
+                result = subprocess.run(args + ["--run-log", log], capture_output=True, text=True)
+                with self.subTest(log=text):
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertIn(verdict, result.stdout + result.stderr)
 
     def test_numeric_floors_and_tolerance(self):
         rows = receipt("off")

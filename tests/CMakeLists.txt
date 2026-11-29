@@ -21,6 +21,7 @@ add_executable(xllama-tests
     test_bench.cpp
     test_session.cpp
     test_kv_store.cpp
+    test_atomic_file.cpp
     ../uwp/chat-history.cpp
     test_chat_history.cpp
     test_diffusion.cpp
@@ -34,6 +35,7 @@ add_executable(xllama-tests
     test_chat_prompt.cpp
     test_prompt_budget.cpp
     test_session_spec.cpp
+    test_session_ort.cpp
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp
@@ -42,13 +44,7 @@ add_executable(xllama-tests
     test_tool_proposal.cpp
     test_tool_budget.cpp
     test_manifest_merge.cpp
-    test_membw.cpp
-    test_diskbw.cpp
-    test_gpubw.cpp
-    test_gpugemv.cpp
-    test_gpustep.cpp
     test_ggml_d3d12.cpp
-    test_ramceil.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -72,6 +68,8 @@ add_executable(xllama-tests
     test_api_activity.cpp
     test_api_discovery.cpp
     test_api_ollama.cpp
+    test_api_chat_wire.cpp
+    test_api_request_fields.cpp
     test_reasoning_control.cpp
     test_session_residency.cpp
     test_llama_patches.cpp
@@ -85,7 +83,23 @@ add_executable(xllama-tests
     test_autopilot.cpp
     test_speculative.cpp
     test_capture_probe.cpp
+    test_catalogue.cpp
 )
+
+if(XLLAMA_BUILD_PROBES)
+    target_sources(xllama-tests PRIVATE
+        test_membw.cpp
+        test_diskbw.cpp
+        test_gpubw.cpp
+        test_gpugemv.cpp
+        test_gpustep.cpp
+        test_ramceil.cpp
+    )
+endif()
+
+add_test(NAME test-cli-probes COMMAND "${CMAKE_COMMAND}"
+    "-DCLI=$<TARGET_FILE:xllama-cli>" "-DPROBES_ENABLED=${XLLAMA_BUILD_PROBES}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/test_cli_probes.cmake")
 
 target_link_libraries(xllama-tests PRIVATE xllama doctest::doctest)
 
@@ -99,7 +113,8 @@ target_compile_definitions(xllama-tests PRIVATE
     PARITY_GOLDEN_BIN="${CMAKE_CURRENT_SOURCE_DIR}/golden/logits-smol-short.bin"
     LLAMA_TEMPLATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models/templates"
     LLAMA_PATCHES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../patches"
-    MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json")
+    MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json"
+    SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json")
 
 add_test(NAME xllama-tests COMMAND xllama-tests)
 
@@ -156,3 +171,10 @@ add_executable(test-context-admission test_context_admission.cpp)
 target_link_libraries(test-context-admission PRIVATE xllama)
 target_link_options(test-context-admission PRIVATE "LINKER:--wrap=llama_init_from_model"
                     "LINKER:--wrap=_ZN6xllama19app_memory_limit_mbEv")
+
+# CMakeLists.txt and uwp/xllama.vcxproj must compile the same src/bridge sources.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME check-bridge-sources
+             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-bridge-sources.py)
+endif()
