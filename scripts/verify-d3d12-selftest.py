@@ -31,6 +31,11 @@ CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
         for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
                                     ("_staged", 16, 7), ("", 4, 3))]
+# The selftest producer logs the process memory limit; uwp-constraints.md §5
+# maps it to the App or Game designation. Throughput floors assume Game
+# (release-readiness.md D1), so under App only the correctness gates apply.
+DESIGNATION_LINE = re.compile(r"^\[xllama\] d3d12be: app_memory_limit_mb=(\d+)$", re.M)
+DESIGNATIONS = {1024: "App", 5120: "Game"}
 UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
                          r"t(?:64|128) pipeline unavailable: .+ — type stays on CPU$", re.M)
 
@@ -50,7 +55,21 @@ def inventory(unavailable, bias, rope):
     return expected
 
 
-def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None):
+def designation(log):
+    """Return (name, limit_mb) from this run's log, or None if the line is absent."""
+    found = DESIGNATION_LINE.findall(log)
+    if not found:
+        return None
+    if len(found) != 1:
+        raise ValueError("more than one app_memory_limit_mb line in the run log")
+    limit = int(found[0])
+    if limit not in DESIGNATIONS:
+        raise ValueError(f"app_memory_limit_mb={limit} is neither App (1024) nor Game (5120)")
+    return DESIGNATIONS[limit], limit
+
+
+def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
+           throughput=True):
     if hardware is not None and hardware not in HARDWARE:
         raise ValueError(f"invalid hardware declaration {hardware!r}")
     expected_host = hardware + "-declared" if hardware else None
@@ -107,7 +126,7 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
             tolerance = 1e-5 if typ in DECODE else 0
         if err > tolerance:
             raise ValueError(f"{key}: rel_err {err} exceeds {tolerance}")
-        if typ in DECODE and key[3] == 1 and key != ("iq3_xxs", 3, 256, 1):
+        if throughput and typ in DECODE and key[3] == 1 and key != ("iq3_xxs", 3, 256, 1):
             floor = 55 if typ == "iq3_xxs" else 100
             if gbs < floor:
                 raise ValueError(f"{key}: packed_gbs {gbs} below {floor}")
@@ -219,22 +238,37 @@ def main():
     args = parser.parse_args()
     args.require_bias_add |= args.require_activation_cache
     try:
-        if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope) and not args.run_log:
+        if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
+                or args.hardware) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
+        run = designation(log)
         if args.capabilities:
             verify_capabilities(json.loads(args.capabilities.read_text(), object_pairs_hook=unique_fields))
         if args.require_activation_cache and CACHE_LOG not in log.splitlines():
             raise ValueError("activation cache graph run missing")
         with args.csv.open(newline="") as stream:
             count = verify(stream, log, args.require_bias_add, args.require_rope,
-                           args.allow_unavailable_mmv, args.hardware)
+                           args.allow_unavailable_mmv, args.hardware,
+                           throughput=run is None or run[0] == "Game")
+        # A SKU-bound run must state its designation; older receipts replay without it.
+        if args.hardware and run is None:
+            raise ValueError("run log has no app_memory_limit_mb line; designation unknown")
     except (ValueError, OSError, csv.Error) as exc:
         print(f"GATE=FAIL ({exc})", file=sys.stderr)
         return 1
     print(f"Hardware declaration matched: {args.hardware}" if args.hardware
           else "Hardware declaration was not requested")
-    print(f"Verified {count} distinct selftest cases\nGATE=PASS")
+    if run is None:
+        print("Designation was not recorded")
+    else:
+        print(f"Designation: {run[0]} (app_memory_limit_mb={run[1]})")
+    print(f"Verified {count} distinct selftest cases")
+    if run is not None and run[0] == "App":
+        # Not a release acceptance: published figures require Game (release-readiness.md D1).
+        print("Throughput gates not applicable under App\nGATE=CORRECTNESS-PASS")
+    else:
+        print("GATE=PASS")
     return 0
 
 

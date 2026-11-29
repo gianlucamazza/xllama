@@ -255,6 +255,10 @@ exercises decode and seven-column prefill for all six weight types, plus
 98-byte rows and has only a correctness gate. The 2048×2048 IQ3_XXS decode
 floor is 55 GB/s, based on the [61.89 GB/s Series S receipt](../bench/results/d3d12-selftest-151804d-20261124.csv).
 Decode rows for the other five types retain the 100 GB/s floor.
+The floors assume the Game designation
+([release-readiness.md D1](release-readiness.md#d1--game-vs-app-designation)).
+The verifier reads it from the run's `app_memory_limit_mb` log line. Under App it
+checks correctness only and reports `GATE=CORRECTNESS-PASS`.
 
 For the current gate, replay an off-profile receipt with
 `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`. The default profile

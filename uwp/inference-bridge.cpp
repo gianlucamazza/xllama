@@ -705,6 +705,10 @@ void run_d3d12_selftest(const std::string& hardware) {
 #if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
     const std::string host = ::xllama::declared_benchmark_host(hardware);
     log_output("[xllama] d3d12be: host=" + host + "\n");
+    // The headless path skips App.cpp's [resources] probe. The verifier reads
+    // the designation (1024 MB App, 5120 MB Game) from this line.
+    log_output("[xllama] d3d12be: app_memory_limit_mb=" +
+               std::to_string(::xllama::app_memory_limit_mb()) + "\n");
     log_output("[xllama] d3d12be: backend selftest (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS vs q8 "
                "vec_dot)\n");
     const auto caps = ::xllama::ggml_d3d12_device_capabilities();
