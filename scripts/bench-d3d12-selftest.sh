@@ -16,6 +16,8 @@
 # correctness rows, so the decode bandwidth floor does not apply to them.
 # --capabilities also collects the same run's device feature queries in a
 # sibling .capabilities.json file. Older packages support the CSV alone.
+# --require-prefill-columns requires the 36 four-column tail rows (#778,
+# d3d12-prefill-columns.txt = 4) and the log line "prefill_columns=4".
 #
 # For a SKU-specific run, use --hardware xbox-series-s|xbox-series-x or
 # XLLAMA_BENCH_HARDWARE. Every device-produced CSV row must echo the declaration.
@@ -26,7 +28,8 @@
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/bench-d3d12-selftest.sh [--hardware xbox-series-s|xbox-series-x]
-#       [--out PATH] [--force] [--capabilities] [--require-bias-add] [--require-activation-cache] [--require-rope] [--allow-unavailable-mmv]
+#       [--out PATH] [--force] [--capabilities] [--require-bias-add] [--require-activation-cache] [--require-rope]
+#       [--require-prefill-columns] [--allow-unavailable-mmv]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -55,7 +58,7 @@ while [[ $# -gt 0 ]]; do
 		CAPABILITIES=1
 		shift
 		;;
-	--require-bias-add | --require-activation-cache | --require-rope | --allow-unavailable-mmv)
+	--require-bias-add | --require-activation-cache | --require-rope | --require-prefill-columns | --allow-unavailable-mmv)
 		verify_args+=("$1")
 		shift
 		;;

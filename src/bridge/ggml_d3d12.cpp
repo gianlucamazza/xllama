@@ -32,21 +32,39 @@ bool d3d12_weight_type_supported(ggml_type t) {
            t == GGML_TYPE_Q5_K || t == GGML_TYPE_IQ4_XS || t == GGML_TYPE_IQ3_XXS;
 }
 
-D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols) {
+D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_per_group) {
     D3d12Dispatch d;
-    if (n <= 0 || ncols < 0)
+    if (n <= 0 || ncols < 0 || (columns_per_group != 1 && columns_per_group != 4))
         return d;
     if (ncols == 0) { // no output rows in this ubatch: a no-op, still ours
         d.ok = true;
         return d;
     }
-    const std::int64_t gx = (n + kD3d12MmvRows - 1) / kD3d12MmvRows;
-    d.ok = gx <= kD3d12MaxGroups && ncols <= kD3d12MaxGroups;
+    // Division first: n + kD3d12MmvRows - 1 would overflow near INT64_MAX.
+    const std::int64_t gx = n / kD3d12MmvRows + (n % kD3d12MmvRows != 0);
+    const std::int64_t gy = ncols / columns_per_group + (ncols % columns_per_group != 0);
+    d.ok = gx <= kD3d12MaxGroups && gy <= kD3d12MaxGroups;
     if (d.ok) {
         d.groups_x = static_cast<std::uint32_t>(gx);
-        d.groups_y = static_cast<std::uint32_t>(ncols);
+        d.groups_y = static_cast<std::uint32_t>(gy);
     }
     return d;
+}
+
+int d3d12_prefill_columns(std::string_view config) {
+    if (config.size() >= 16)
+        return 1;
+    const auto first = config.find_first_not_of(" \t\r\n");
+    return first != std::string_view::npos && config[first] == '4' &&
+                   config.find_first_not_of(" \t\r\n", first + 1) == std::string_view::npos
+               ? 4
+               : 1;
+}
+
+int d3d12_mm_columns_per_group(ggml_type weight, std::int64_t ncols, int prefill_columns) {
+    const bool has_c4 =
+        weight == GGML_TYPE_Q4_0 || weight == GGML_TYPE_Q4_K || weight == GGML_TYPE_Q6_K;
+    return prefill_columns == 4 && ncols > 1 && has_c4 ? 4 : 1;
 }
 
 int d3d12_mm_threads(std::int64_t k) {
@@ -840,12 +858,18 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include "ggml_d3d12_mmv_iq3_xxs_t64_dxil.h"
         #include "ggml_d3d12_mmv_iq4_xs_t128_dxil.h"
         #include "ggml_d3d12_mmv_iq4_xs_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q4_0_c4_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q4_0_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_t128_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q4_k_c4_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q4_k_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q4_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q4_k_t64_dxil.h"
         #include "ggml_d3d12_mmv_q5_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q5_k_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q6_k_c4_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q6_k_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t64_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
@@ -905,9 +929,13 @@ struct Gpu {
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pso[kPsoCount][2]; // [type][0 = 64 threads, 1 = 128]
     unsigned optional_mmv = 0;                     // kD3d12OptionalMmv* bits that created
-    ComPtr<ID3D12PipelineState> pso_get_rows;      // Q6_K
-    ComPtr<ID3D12PipelineState> pso_add_bias;      // F32 bias ADD
-    ComPtr<ID3D12PipelineState> pso_rope;          // F32 ROPE
+    // #778 opt-in four-column prefill (d3d12-prefill-columns.txt = 4): Q4_0 /
+    // Q4_K / Q6_K only, indexed like pso. Not created unless the knob is set.
+    ComPtr<ID3D12PipelineState> pso_c4[kPsoRequiredCount][2];
+    int prefill_columns = 1;
+    ComPtr<ID3D12PipelineState> pso_get_rows; // Q6_K
+    ComPtr<ID3D12PipelineState> pso_add_bias; // F32 bias ADD
+    ComPtr<ID3D12PipelineState> pso_rope;     // F32 ROPE
     // d3d12-bias-add.txt = 1: supports_op accepts the bias ADD, so llama.cpp
     // places biases in D3D12_Weights and keeps them in the projection's split.
     bool bias_add = false;
@@ -944,6 +972,7 @@ struct Gpu {
     // Per-backend-lifetime counters, logged when the backend is freed.
     std::uint64_t n_calls = 0;
     std::uint64_t n_dispatches = 0; // MUL_MAT + GET_ROWS + ADD
+    std::uint64_t n_c4_dispatches = 0;
     double wall_ms = 0.0;
     double gpu_ms = 0.0;
     // #421: activity since the last ggml_d3d12_take_stats(), guarded by mu.
@@ -1113,6 +1142,39 @@ bool init_gpu(Gpu& g) {
             return false;
         }
     }
+    g.prefill_columns = d3d12_prefill_columns(read_local_text("d3d12-prefill-columns.txt"));
+    if (g.prefill_columns == 4) {
+        const void* c4_blobs[kPsoRequiredCount][2] = {
+            {kGgmlD3d12MmvQ40C4T64Dxil, kGgmlD3d12MmvQ40C4T128Dxil},
+            {kGgmlD3d12MmvQ4KC4T64Dxil, kGgmlD3d12MmvQ4KC4T128Dxil},
+            {kGgmlD3d12MmvQ6KC4T64Dxil, kGgmlD3d12MmvQ6KC4T128Dxil}};
+        const size_t c4_sizes[kPsoRequiredCount][2] = {
+            {kGgmlD3d12MmvQ40C4T64DxilSize, kGgmlD3d12MmvQ40C4T128DxilSize},
+            {kGgmlD3d12MmvQ4KC4T64DxilSize, kGgmlD3d12MmvQ4KC4T128DxilSize},
+            {kGgmlD3d12MmvQ6KC4T64DxilSize, kGgmlD3d12MmvQ6KC4T128DxilSize}};
+        for (int i = 0; i < kPsoRequiredCount && g.prefill_columns == 4; ++i) {
+            for (int wd = 0; wd < 2; ++wd) {
+                D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+                pd.pRootSignature = g.root.Get();
+                pd.CS.pShaderBytecode = c4_blobs[i][wd];
+                pd.CS.BytecodeLength = c4_sizes[i][wd];
+                hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pso_c4[i][wd]));
+                if (FAILED(hr)) {
+                    // The experiment must not take the backend down: keep the
+                    // single-column kernels for every column count.
+                    log_output("[xllama] d3d12: four-column prefill unavailable: " +
+                               d3d12c::hr_message("CreateComputePipelineState(c4)", hr) + "\n");
+                    g.prefill_columns = 1;
+                    break;
+                }
+            }
+        }
+        if (g.prefill_columns != 4)
+            for (auto& row : g.pso_c4)
+                for (auto& p : row)
+                    p.Reset();
+    }
+    log_output("[xllama] d3d12: prefill_columns=" + std::to_string(g.prefill_columns) + "\n");
     g.bias_add = d3d12_flag_enabled(read_local_text("d3d12-bias-add.txt"));
     if (g.bias_add) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
@@ -1619,11 +1681,12 @@ void backend_free(ggml_backend_t b) {
         char msg[256];
         std::snprintf(msg, sizeof(msg),
                       "[xllama] d3d12: %llu graph_compute calls, %llu dispatches, %.1f ms wall "
-                      "(%.1f ms GPU)\n",
+                      "(%.1f ms GPU), %llu c4 dispatches\n",
                       static_cast<unsigned long long>(g.n_calls),
-                      static_cast<unsigned long long>(g.n_dispatches), g.wall_ms, g.gpu_ms);
+                      static_cast<unsigned long long>(g.n_dispatches), g.wall_ms, g.gpu_ms,
+                      static_cast<unsigned long long>(g.n_c4_dispatches));
         log_output(msg);
-        g.n_calls = g.n_dispatches = 0;
+        g.n_calls = g.n_dispatches = g.n_c4_dispatches = 0;
         g.wall_ms = g.gpu_ms = 0.0;
     }
     delete b;
@@ -1751,6 +1814,8 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
     } else {
         k.op = "mul_mat";
         k.threads = d3d12_mm_threads(w->ne[0]);
+        k.columns_per_group =
+            d3d12_mm_columns_per_group(w->type, node->ne[1], gpu().prefill_columns);
     }
     return k;
 }
@@ -1774,6 +1839,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     uav.UAV.pResource = nullptr;
     const double exec_before = g.phase.exec_wait_ms;
+    // Counted while recording, charged only when the list was submitted.
+    std::uint64_t c4_dispatches = 0;
     const bool ran = run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -1866,20 +1933,28 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                     after_dispatch();
                     continue;
                 }
-                const D3d12Dispatch d = d3d12_mm_dispatch(node->ne[0], node->ne[1]);
+                const int cpg = d3d12_mm_columns_per_group(w->type, node->ne[1], g.prefill_columns);
+                const D3d12Dispatch d = d3d12_mm_dispatch(node->ne[0], node->ne[1], cpg);
+                // Slot 6 bounds the four-column kernel's last tile; the
+                // single-column kernels leave it as padding.
                 const std::uint32_t c[8] = {static_cast<std::uint32_t>(w->ne[1]),
                                             static_cast<std::uint32_t>(w->ne[0]),
                                             static_cast<std::uint32_t>(w->ne[0] / kD3d12Chunk),
                                             static_cast<std::uint32_t>(w->nb[1]),
                                             op.xq_row,
                                             static_cast<std::uint32_t>(node->nb[1] / sizeof(float)),
-                                            0,
+                                            cpg == 4 ? static_cast<std::uint32_t>(node->ne[1]) : 0u,
                                             0};
                 const int wide = d3d12_mm_threads(w->ne[0]) == kD3d12MmvThreadsLong ? 1 : 0;
                 const int pi = pso_for(w->type);
-                if (pi < 0 || !g.pso[pi][wide])
+                ID3D12PipelineState* pso = nullptr;
+                if (pi >= 0)
+                    pso = cpg == 4 ? g.pso_c4[pi][wide].Get() : g.pso[pi][wide].Get();
+                if (!pso)
                     return false;
-                cl->SetPipelineState(g.pso[pi][wide].Get());
+                if (cpg == 4)
+                    ++c4_dispatches;
+                cl->SetPipelineState(pso);
                 cl->SetComputeRoot32BitConstants(0, 8, c, 0);
                 cl->Dispatch(d.groups_x, d.groups_y, 1);
                 after_dispatch();
@@ -1951,6 +2026,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
         g.dts_rb->Unmap(0, &none);
     }
     g.n_dispatches += ops.size();
+    g.n_c4_dispatches += c4_dispatches;
     g.phase.dispatches += ops.size();
     return true;
 }
@@ -3042,6 +3118,16 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         if (!d3d12_optional_mmv_ready(sc.type, gpu().optional_mmv))
             continue;
         out->push_back(run_case(backend, sc));
+    }
+    if (gpu().prefill_columns == 4) {
+        // #778: row and column tails of the four-column kernels, each
+        // quantizer, both thread widths (K 4096 and 4352 take 128 threads).
+        for (const auto type : {GGML_TYPE_Q4_0, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K})
+            for (const int k : {256, 4096, 4352})
+                for (const int cols : {2, 3, 5, 9}) {
+                    const SelftestCase tail{type, ggml_type_name(type), 5, k, cols};
+                    out->push_back(run_case(backend, tail));
+                }
     }
     out->push_back(run_get_rows_case(backend, 151936, 2048)); // Coder-3B tied token_embd
     out->push_back(run_get_rows_case(backend, 65536, 1024));  // LFM2.5-350M

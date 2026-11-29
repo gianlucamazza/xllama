@@ -31,11 +31,16 @@ CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
         for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
                                     ("_staged", 16, 7), ("", 4, 3))]
+# d3d12-prefill-columns.txt = 4 (#778): row and column tails of the four-column
+# prefill kernels, emitted after the MUL_MAT cases (run_d3d12_selftest).
+PREFILL_COLUMNS = {(quant, 5, k, cols) for quant in ("q4_0", "q4_k", "q6_k")
+                   for k in (256, 4096, 4352) for cols in (2, 3, 5, 9)}
+PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
 UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
                          r"t(?:64|128) pipeline unavailable: .+ — type stays on CPU$", re.M)
 
 
-def inventory(unavailable, bias, rope):
+def inventory(unavailable, bias, rope, prefill_columns=False):
     expected = {("get_rows_q6_k", 151936, 2048, 6), ("get_rows_q6_k", 65536, 1024, 6)}
     for quant, shapes in DECODE.items():
         if quant in unavailable:
@@ -47,15 +52,18 @@ def inventory(unavailable, bias, rope):
         expected.add(BIAS)
     if rope:
         expected.update(ROPE)
+    if prefill_columns:
+        expected.update(PREFILL_COLUMNS)
     return expected
 
 
-def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None):
+def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
+           prefill_columns=False):
     if hardware is not None and hardware not in HARDWARE:
         raise ValueError(f"invalid hardware declaration {hardware!r}")
     expected_host = hardware + "-declared" if hardware else None
     unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
-    expected = inventory(unavailable, bias, rope)
+    expected = inventory(unavailable, bias, rope, prefill_columns)
     if bias and CACHE_LOG in log.splitlines():
         expected.add(CACHE)
     reader = csv.DictReader(stream, strict=True)
@@ -119,6 +127,8 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     if rope and ([key for key in ordered if key in ROPE] != ROPE
                  or "[xllama] d3d12be: rope cold_scratch=1" not in log.splitlines()):
         raise ValueError("ordered RoPE cases or cold scratch proof missing")
+    if prefill_columns and PREFILL_COLUMNS_LOG not in log.splitlines():
+        raise ValueError("four-column prefill pipelines were not created in this run")
     return len(seen)
 
 
@@ -214,12 +224,15 @@ def main():
     parser.add_argument("--require-activation-cache", action="store_true",
                         help="require the bias profile and its projection/write/projection graph")
     parser.add_argument("--require-rope", action="store_true")
+    parser.add_argument("--require-prefill-columns", action="store_true",
+                        help="d3d12-prefill-columns.txt = 4: require the four-column tail cases")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
     args = parser.parse_args()
     args.require_bias_add |= args.require_activation_cache
     try:
-        if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope) and not args.run_log:
+        if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
+                or args.require_prefill_columns) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         if args.require_activation_cache and CACHE_LOG not in log.splitlines():
@@ -228,7 +241,7 @@ def main():
             verify_capabilities(json.loads(args.capabilities.read_text(), object_pairs_hook=unique_fields))
         with args.csv.open(newline="") as stream:
             count = verify(stream, log, args.require_bias_add, args.require_rope,
-                           args.allow_unavailable_mmv, args.hardware)
+                           args.allow_unavailable_mmv, args.hardware, args.require_prefill_columns)
     except (ValueError, OSError, csv.Error) as exc:
         print(f"GATE=FAIL ({exc})", file=sys.stderr)
         return 1
