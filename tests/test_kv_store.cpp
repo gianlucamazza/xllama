@@ -117,7 +117,8 @@ TEST_CASE("KvStore pool cap: dense models lose the snapshot before n_ctx (docume
     // bench/results/2026-11-25-nctx-train-bound/). Its 2048 window needs
     // 224 MiB, so a conversation past about 1750 tokens is not saved and the
     // next return prefills. docs/architecture.md (KV snapshot pool) lists the
-    // affected catalogue models; update it when this relation changes.
+    // affected catalogue models; update it when this relation changes. #822
+    // owns whether they keep the limit.
     constexpr uint64_t kLlama32_3bKvBytesPerToken = 112ull << 10;
     const uint64_t capacity = pool_token_capacity(kLlama32_3bKvBytesPerToken);
     CHECK(capacity < uint64_t{xllama::kDefaultNCtx});

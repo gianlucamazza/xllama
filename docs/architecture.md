@@ -325,7 +325,7 @@ prefill captures them in two kinds (#601):
   `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `phi4-mini`
   (about 128 KiB, n_ctx 4096) after about 1530. LFM2 hybrids and the Qwen2.5
   coders fit their whole window. The pool stays at or below the reader's
-  `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations.
+  `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations. Whether those models keep the limit is open in [#822](https://github.com/gianlucamazza/xllama/issues/822).
 
 A conversation that is stripped to empty (thinking model truncated to no answer)
 takes no KV snapshot (#170b).
