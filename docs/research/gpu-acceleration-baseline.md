@@ -119,13 +119,34 @@ A discrete adapter fails the custom backend's coherent-UMA gate. Use matched PIX
 queue and CPU timelines where available. Segment placement, cache hit rates and sustained
 model bandwidth require separate measurements.
 
+The [Windows capability reference](../../tests/windows/d3d12-capabilities/) selects WARP
+explicitly and calls the same collector and serializer used for the UWP receipt. Its
+CTest log contains the software adapter's JSON and compares its adapter LUID and DIRECT
+queue clock with independent API reads on that device. Run with the pinned submodule
+initialized in a Windows x64 checkout.
+
+```powershell
+cmake -S tests/windows/d3d12-capabilities -B build/warp-capabilities -A x64
+cmake --build build/warp-capabilities --config Release
+ctest --test-dir build/warp-capabilities -C Release --verbose --no-tests=error
+```
+
 **Runtime capability receipt.** In a unified or llama.cpp UWP package, the
 `d3d12be.flag` and UI `gpu_selftest` paths write `LocalState/d3d12be-capabilities.json`
-from the backend's actual D3D12 device before exercising kernels. The report records
+from the backend's actual D3D12 device after the numerical cases. The probe creates
+temporary COMPUTE and COPY queues on that device, and a failed creation can leave it
+removed, so it must not run before the kernels it qualifies. The report records
 device creation, backend readiness, the boot-local adapter LUID, software flag,
 feature level, shader model, UMA/coherence, wave ops and lane counts, native 16-bit
 shader ops, binding and resource heap tiers, root signature, queues, and a node-0
-local-segment memory snapshot in bytes. Each `null` means
+local-segment memory snapshot in bytes. Schema 2 adds, per queue,
+`device_removed_reason_hresult`: `GetDeviceRemovedReason` read right after that queue.
+The verifier requires an intact device at the DIRECT queue and accepts a later
+removal only as a sticky sequence (DIRECT, COMPUTE, COPY). A removal after COMPUTE
+or COPY is a recorded platform fact, not a relaxed contract: the numerical cases have
+already run on an intact device. Observed on the Series S (packages 1.11.1.2736 and
+2738, #829): creating the COPY queue returns `0x8007000E`, and the device is then
+removed (`0x887A0005` on every later allocation). Each `null` means
 the query was unavailable. A successful query can return `false` or zero. A
 returned shader model of 6.4 or feature level of 12.1 is the ceiling tested by this
 report. Bind the capture to the package hash and a device receipt for the SKU.

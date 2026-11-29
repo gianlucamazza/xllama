@@ -30,6 +30,7 @@
 
 #include "ggml-backend.h"
 #include "ggml.h"
+#include "xllama/d3d12_capabilities.h"
 
 namespace xllama {
 
@@ -461,35 +462,7 @@ bool ggml_d3d12_register();
 
 // --- Console selftest (d3d12be.flag) ---
 
-// Read on demand from the device used by this backend. An empty field means
-// the query was unavailable, including when this platform cannot run D3D12.
-struct D3d12QueueCapabilities {
-    std::optional<bool> created; // false: creation failed; empty: not attempted
-    std::optional<std::uint32_t> create_hresult, timestamp_frequency_hresult;
-    std::optional<std::uint64_t> timestamp_frequency_hz;
-};
-
-struct D3d12DeviceCapabilities {
-    std::optional<bool> device_created;
-    bool backend_ready = false;
-    std::optional<std::string> adapter_luid; // boot-local identifier, high and low words in hex
-    std::optional<bool> software_adapter;
-    std::optional<std::string> feature_level_through_12_1;
-    std::optional<std::string> shader_model_through_6_4;
-    std::optional<unsigned> resource_binding_tier, resource_heap_tier;
-    std::optional<std::uint32_t> root_signature_query_hresult;
-    std::optional<std::string> root_signature_through_1_1;
-    std::optional<bool> uma, cache_coherent_uma;
-    std::optional<bool> wave_ops;
-    std::optional<unsigned> wave_lane_count_min, wave_lane_count_max;
-    std::optional<bool> native_16bit_shader_ops;
-    std::optional<std::uint64_t> local_budget_bytes, local_usage_bytes;
-    std::optional<bool> copy_queue_timestamp_queries_supported, backend_timestamp_resources_ready;
-    D3d12QueueCapabilities direct_queue, compute_queue, copy_queue;
-};
-
 D3d12DeviceCapabilities ggml_d3d12_device_capabilities();
-std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps);
 
 struct D3d12SelftestRow {
     std::string type; // q4_0 | q4_k | q6_k | q5_k | iq4_xs | iq3_xxs | get_rows_q6_k | add_f32 |
@@ -514,6 +487,13 @@ inline constexpr double kD3d12SelftestRelTol = 1e-5;
 
 const char* d3d12_selftest_csv_header();
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label);
+
+// The first bit difference of a strided F32 view, for a selftest failure note:
+// "i=4 col=0 elem=3 expected=0x00000002 got=0x00000000", or "… pad=…" when the
+// differing float lies outside the view [offset, offset + width) of its column.
+// Empty when the two buffers are bit-identical. No commas (the CSV field).
+std::string d3d12_first_f32_mismatch(const float* actual, const float* expected, std::size_t count,
+                                     std::size_t stride, std::size_t offset, std::size_t width);
 
 // Windows: run every type x shape through the backend and append rows.
 // Non-Windows: one row with d3d12_ran=false.

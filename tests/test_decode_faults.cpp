@@ -21,6 +21,7 @@ struct Script {
     int rc = -3;
     bool rewind = true;
     bool pending = false;
+    bool weight_copy_failed = false;
 };
 Script script;
 bool real_model = false;
@@ -32,6 +33,10 @@ int32_t __wrap_llama_decode(llama_context* ctx, llama_batch batch) {
     if (real_model)
         script.pending = true;
     if (++script.calls == script.fail_call) {
+        if (script.weight_copy_failed) {
+            ++ggml_transfer_failures;
+            return 0; // Raw GGML/llama reports a successful CPU split.
+        }
         // llama.cpp can retain processed ubatches on abort/fatal. Exercise
         // callers against an already mutated context on those returns.
         if (script.rc == 2 || script.rc < -1) {
@@ -110,6 +115,18 @@ bool __wrap_llama_memory_seq_rm(llama_memory_t mem, llama_seq_id seq, llama_pos 
         script.cells.resize(static_cast<size_t>(start));
     return script.rewind;
 }
+}
+
+TEST_CASE("prefill rejects a void weight transfer failure before accepting the next batch") {
+    script = Script{};
+    script.fail_call = 1;
+    script.weight_copy_failed = true;
+    const llama_token token = 'A';
+    int rc = 0;
+    CHECK_FALSE(prefill_chunked(nullptr, &token, 1, nullptr, 0, &rc));
+    CHECK(rc == -3);
+    CHECK(prefill_chunked(nullptr, &token, 1));
+    CHECK(script.calls == 2);
 }
 
 TEST_CASE("decode failure reaches the shared result from every llama_decode call site") {

@@ -106,3 +106,21 @@ The full limits, and how to add your own entry, are in
 
 Use the issue templates. Include the MSIX version (or git SHA) and, for console
 bugs, the `xllama.log` from Device Portal → LocalState.
+
+### Issue hygiene
+
+- Every issue has one type label (`bug`, `enhancement`, `measurement`, `design`,
+  `documentation`, `ci`, `tracking`), a milestone (a release, or `backlog`) and
+  testable acceptance criteria.
+- A new measurement or design idea without a planned console slot is a comment
+  on its umbrella issue, not a new issue: hardware and GPU
+  [#694](https://github.com/gianlucamazza/xllama/issues/694), MoE
+  [#524](https://github.com/gianlucamazza/xllama/issues/524), catalogue
+  [#523](https://github.com/gianlucamazza/xllama/issues/523), model types
+  [#562](https://github.com/gianlucamazza/xllama/issues/562), multi-device
+  [#687](https://github.com/gianlucamazza/xllama/issues/687). Open a new issue
+  when the work has an owner, acceptance criteria and a target milestone.
+- An issue closes only through a merged PR whose acceptance was checked, an
+  exact duplicate, or a verified supersession. The closing comment states the
+  evidence. A PR uses a closing keyword only when it meets the whole
+  acceptance.
