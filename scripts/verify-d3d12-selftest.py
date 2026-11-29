@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 
 FIELDS = "type n k ncols rel_err gpu_ms packed_gbs ok d3d12_ran host date error".split()
+HARDWARE = ("xbox-series-s", "xbox-series-x")
+HOST_LABELS = {"xbox-series-s", "xbox-unknown", *(sku + "-declared" for sku in HARDWARE)}
 # run_d3d12_selftest's producer contract. The CSV type includes the operation
 # (bare quant names are MUL_MAT) and, for RoPE, the mode and staged variant.
 DECODE = {
@@ -24,6 +26,8 @@ DECODE = {
     "iq3_xxs": [(2048, 2048), (3, 256)],
 }
 BIAS = ("add_f32", 129, 0, 2)
+CACHE = ("cache_add_q4_0", 1, 256, 1)
+CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
         for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
                                     ("_staged", 16, 7), ("", 4, 3))]
@@ -46,9 +50,14 @@ def inventory(unavailable, bias, rope):
     return expected
 
 
-def verify(stream, log="", bias=False, rope=False, allow_unavailable=False):
+def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None):
+    if hardware is not None and hardware not in HARDWARE:
+        raise ValueError(f"invalid hardware declaration {hardware!r}")
+    expected_host = hardware + "-declared" if hardware else None
     unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
     expected = inventory(unavailable, bias, rope)
+    if bias and CACHE_LOG in log.splitlines():
+        expected.add(CACHE)
     reader = csv.DictReader(stream, strict=True)
     if sorted(reader.fieldnames or []) != sorted(FIELDS):
         raise ValueError("missing, duplicate or unexpected CSV column")
@@ -57,11 +66,13 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False):
     for row in reader:
         if None in row or any(not (row[k] or "").strip() for k in FIELDS):
             raise ValueError(f"line {reader.line_num}: incomplete or overlong row")
-        # The producer (uwp/inference-bridge.cpp) labels every run xbox-series-s;
-        # a Series X selftest needs the label from the device before this can
-        # accept it (bench/README.md, hardware declaration).
-        if row["host"] != "xbox-series-s":
-            raise ValueError(f"line {reader.line_num}: expected xbox-series-s host")
+        host = row["host"]
+        if host not in HOST_LABELS:
+            raise ValueError(f"line {reader.line_num}: unknown host label {host!r}")
+        if expected_host is None:
+            expected_host = host  # Unqualified replay still requires one consistent receipt.
+        if host != expected_host:
+            raise ValueError(f"line {reader.line_num}: host {host!r}, expected {expected_host!r}")
         try:
             timestamp = datetime.strptime(row["date"], "%Y-%m-%dT%H:%M:%SZ")
         except ValueError as exc:
@@ -195,24 +206,34 @@ def unique_fields(pairs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
+    parser.add_argument("--hardware", choices=HARDWARE,
+                        help="require this exact operator declaration in every device-produced row")
     parser.add_argument("--run-log", type=Path, help="console log slice for this run")
     parser.add_argument("--capabilities", type=Path, help="device capability JSON from this run")
     parser.add_argument("--require-bias-add", action="store_true")
+    parser.add_argument("--require-activation-cache", action="store_true",
+                        help="require the bias profile and its projection/write/projection graph")
     parser.add_argument("--require-rope", action="store_true")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
     args = parser.parse_args()
+    args.require_bias_add |= args.require_activation_cache
     try:
         if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         if args.capabilities:
             verify_capabilities(json.loads(args.capabilities.read_text(), object_pairs_hook=unique_fields))
+        if args.require_activation_cache and CACHE_LOG not in log.splitlines():
+            raise ValueError("activation cache graph run missing")
         with args.csv.open(newline="") as stream:
-            count = verify(stream, log, args.require_bias_add, args.require_rope, args.allow_unavailable_mmv)
+            count = verify(stream, log, args.require_bias_add, args.require_rope,
+                           args.allow_unavailable_mmv, args.hardware)
     except (ValueError, OSError, csv.Error) as exc:
         print(f"GATE=FAIL ({exc})", file=sys.stderr)
         return 1
+    print(f"Hardware declaration matched: {args.hardware}" if args.hardware
+          else "Hardware declaration was not requested")
     print(f"Verified {count} distinct selftest cases\nGATE=PASS")
     return 0
 

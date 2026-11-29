@@ -56,6 +56,10 @@ struct GpustepSplit {
     std::vector<GpustepMatmul> mm;
 };
 
+// withdrawn-model-replay: Coder3B simulates the Qwen2.5-3B shape only (no
+// weights). Its label is the id the recorded D1 receipts carry
+// (bench/results/phase15-gpustep-d1.csv), so it stays although qwen25-coder-3b is
+// withdrawn from the catalogue (withdrawn_models.h).
 enum class GpustepModelId : int {
     Coder3B = 0, // qwen25-coder-3b Q4_K_M (Qwen2.5-3B config, tied lm_head)
     Lfm12B = 1,  // lfm25-1.2b-instruct QAD Q4_0 (GGUF header)
@@ -136,7 +140,7 @@ struct GpustepVerdict {
     bool d1a = false;
     bool d1b = false;
     bool d1d = false;
-    std::string d1c; // host-visible | default+copy | n/a
+    std::string d1c = "n/a"; // host-visible | default+copy | n/a
     GpustepLadder ladder = GpustepLadder::NotAVerdict;
 };
 

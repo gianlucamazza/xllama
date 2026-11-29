@@ -26,6 +26,8 @@ on:
       - 'patches/**'
       - 'llama.cpp'
       - '.gitmodules'
+      - '.github/tool-versions.conf'
+      - '.python-version'
   push:
     branches: [main]
     paths: *inputs
@@ -52,16 +54,45 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
+
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libcurl4-openssl-dev
-          python -m pip install 'numpy==2.3.5' 'pyyaml==6.0.2'
+          sudo apt-get install -y build-essential libcurl4-openssl-dev ccache
+          python -m pip install "numpy==$NUMPY_VERSION" "pyyaml==$PYYAML_VERSION"
+
+      # Same compiler cache as build-linux.yml, under its own key: the
+      # instrumented flags never share objects with the plain build.
+      - name: Configure the compiler cache
+        id: ccache
+        run: |
+          {
+            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_COMPRESS=true"
+            echo "CCACHE_MAXSIZE=500M"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          echo "pin=$(git -C llama.cpp rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.ccache
+          key: ccache-asan-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-asan-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-
+            ccache-asan-${{ steps.ccache.outputs.pin }}-
 
       - name: Configure patched CPU build
         run: |
+          ccache --zero-stats
           bash scripts/apply-llama-patches.sh
           cmake --preset linux-asan -DXLLAMA_ENABLE_UBSAN=ON \
             -DCMAKE_CXX_FLAGS_DEBUG=-g1 -DCMAKE_C_FLAGS_DEBUG=-g1
@@ -70,6 +101,14 @@ jobs:
         run: |
           cmake --build build/linux-asan --parallel 2 --target xllama-cli
           cmake --build build/linux-asan/tests --parallel 2
+          ccache --show-stats
+
+      - name: Save the compiler cache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.ccache
+          key: ccache-asan-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
 
       - name: Test the instrumentation audit
         run: python3 -m unittest tests/test_check_sanitizer_build.py
