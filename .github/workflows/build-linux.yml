@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The merge queue tests each queued group before it lands on main (ADR 0002).
-  merge_group:
   workflow_dispatch:
     inputs:
       granite_full_checkpoint:
@@ -244,8 +242,8 @@ jobs:
         run: ccache --show-stats
 
       - name: Save the compiler cache
-        # Main pushes and manual runs only: merge-group refs are ephemeral, so a cache
-        # saved under one would never be restored.
+        # Main pushes and manual runs only: a pull-request cache is scoped to its ref and
+        # would only fill the repository quota.
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/cache/save@v6
         with:
