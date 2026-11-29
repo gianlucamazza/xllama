@@ -4,6 +4,7 @@
 
     #include "d3d12_capabilities.h"
 
+    #include <algorithm>
     #include <cstdio>
     #include <nlohmann/json.hpp>
 
@@ -94,23 +95,11 @@ D3d12DeviceCapabilities collect_device_capabilities(ID3D12Device* device,
         caps.feature_level_through_12_1 =
             std::to_string(level >> 12) + "." + std::to_string((level >> 8) & 15);
     }
-    // An older system runtime rejects an unknown input shader model with E_INVALIDARG.
-    // Only retry that error. A different failure provides no shader-model evidence.
-    const D3D_SHADER_MODEL models[] = {D3D_SHADER_MODEL_6_4, D3D_SHADER_MODEL_6_3,
-                                       D3D_SHADER_MODEL_6_2, D3D_SHADER_MODEL_6_1,
-                                       D3D_SHADER_MODEL_6_0, D3D_SHADER_MODEL_5_1};
-    for (D3D_SHADER_MODEL model : models) {
-        D3D12_FEATURE_DATA_SHADER_MODEL sm = {model};
-        const HRESULT hr = device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm));
-        if (hr == E_INVALIDARG)
-            continue;
-        if (SUCCEEDED(hr)) {
-            const unsigned level = static_cast<unsigned>(sm.HighestShaderModel);
-            caps.shader_model_through_6_4 =
-                std::to_string(level >> 4) + "." + std::to_string(level & 15);
-        }
-        break;
-    }
+    // init_gpu ran the one shader-model query (#796). The receipt field reports
+    // through 6.4, the highest packaged compute target.
+    if (backend.shader_model && backend.shader_model->known)
+        caps.shader_model_through_6_4 =
+            d3d12_shader_model_text(std::min(backend.shader_model->highest, kD3d12ShaderModel6_4));
 
     D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
     if (SUCCEEDED(

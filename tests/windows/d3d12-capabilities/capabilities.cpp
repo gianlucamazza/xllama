@@ -4,6 +4,7 @@
 #include "d3d12_capabilities.h"
 #include "xllama/d3d12_dyn.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -38,8 +39,9 @@ void check_probe_queue(const json& queue, bool query_frequency) {
     const auto create_hr = queue.at("create_hresult").get<std::uint32_t>();
     const bool created = create_hr < 0x80000000u;
     require(queue.at("created") == created, "queue disagrees with its creation HRESULT");
-    require(queue.at("device_removed_reason_hresult") == 0u,
-            "WARP device reported removed after a queue probe");
+    // WARP is never removed by a queue probe (#841 schema 2).
+    require(queue.at("device_removed_reason_hresult") == 0,
+            "WARP device reported a removal after a queue probe");
     const auto& hr = queue.at("timestamp_frequency_hresult");
     const auto& hz = queue.at("timestamp_frequency_hz");
     if (!created || !query_frequency) {
@@ -78,6 +80,18 @@ void run() {
     if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1, &architecture,
                                               sizeof(architecture))))
         state.architecture = architecture;
+    // The backend passes the query init_gpu used to accept the device (#796).
+    const auto shader_model =
+        xllama::d3d12_query_shader_model([&](unsigned requested, unsigned* highest) {
+            D3D12_FEATURE_DATA_SHADER_MODEL sm = {static_cast<D3D_SHADER_MODEL>(requested)};
+            const HRESULT hr =
+                device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm));
+            *highest = static_cast<unsigned>(sm.HighestShaderModel);
+            return static_cast<std::int32_t>(hr);
+        });
+    require(capture(device.Get(), state).at("shader_model_through_6_4").is_null(),
+            "shader model reported without the backend's query");
+    state.shader_model = shader_model;
     const auto before_queue = capture(device.Get(), state);
     require(before_queue.at("direct_queue").at("created").is_null() &&
                 before_queue.at("direct_queue").at("create_hresult").is_null(),
@@ -116,9 +130,10 @@ void run() {
 
     const auto& measured = report.at("direct_queue");
     require(measured.at("created") == true &&
-                measured.at("create_hresult") == static_cast<std::uint32_t>(create_hr) &&
-                measured.at("device_removed_reason_hresult") == 0u,
+                measured.at("create_hresult") == static_cast<std::uint32_t>(create_hr),
             "direct queue receipt lost its successful creation HRESULT");
+    require(measured.at("device_removed_reason_hresult") == 0,
+            "WARP device reported a removal after the direct queue inspection");
     UINT64 frequency = 0;
     const HRESULT clock_hr = direct->GetTimestampFrequency(&frequency);
     const json hz = SUCCEEDED(clock_hr) ? json(frequency) : json(nullptr);
@@ -133,6 +148,12 @@ void run() {
                              : json(nullptr);
     require(report.at("copy_queue_timestamp_queries_supported") == copy_ts,
             "copy timestamp capability differs from the device query");
+    const json model = shader_model.known
+                           ? json(xllama::d3d12_shader_model_text(
+                                 std::min(shader_model.highest, xllama::kD3d12ShaderModel6_4)))
+                           : json(nullptr);
+    require(report.at("shader_model_through_6_4") == model,
+            "shader model differs from the backend's SHADER_MODEL query");
     check_probe_queue(report.at("compute_queue"), true);
     check_probe_queue(report.at("copy_queue"), copy_ts == true);
 }

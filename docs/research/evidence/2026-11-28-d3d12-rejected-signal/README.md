@@ -10,9 +10,57 @@ Run the following command in a Linux checkout containing commit `ce948e1036bad48
 python3 docs/research/evidence/2026-11-28-d3d12-rejected-signal/replay.py
 ```
 
-The script uses `git show` to read the four original function definitions and their fence header from that revision. It compiles the definitions with the queue double in a temporary directory outside the checkout. The recorded run used Python 3.12.14 and GCC 14.2.0 on Linux x86-64. The required tools are Git, Python 3 and a C++17 compiler. Set `CXX` to select a compiler executable. [Replay script](replay.py) · [Queue double](replay.cpp).
+The script uses `git show` to read the four original function definitions and their fence header from that revision. It compiles the definitions with the queue double in a temporary directory outside the checkout. The recorded run used Python 3.12.14 and GCC 14.2.0 on Linux x86-64. The required tools are Git, Python 3 and a C++17 compiler. Set `CXX` to select a compiler executable. [Replay script](replay.py) · [Replay driver](replay.cpp) · [Queue double](../../../../tests/d3d12_queue_double.h).
 
 The double keeps submitted work outstanding when `Signal` fails, leaves the readback ring at a known byte value, and returns a failing HRESULT from an allocator reset while work is outstanding. The accepted-marker control advances the counter. The removed-device control returns `UINT64_MAX`. The fixture uses four-byte chunks to make two iterations observable with eight bytes of data. The product uses an 8 MiB staging ring. The counts record calls into the mock. Windows D3D12, debug-layer output, package identity, GPU execution, elapsed recovery time and working-set measurements are **NOT_RUN**.
+
+## GGML scheduler and resource release
+
+With the pinned llama.cpp source and a Linux Debug build, run the following from the repository root.
+
+```sh
+python3 docs/research/evidence/2026-11-28-d3d12-rejected-signal/replay.py --ggml-build build/linux-test
+```
+
+The fixture registers the original weight callbacks on a private GGML buffer. It uploads the float 3 through `ggml_backend_tensor_set`, then evaluates a SCALE by 2 across a backend split in the pinned GGML scheduler and the real ggml-cpu backend. The synthetic queue advances its marker in the control. The CPU returns 6 and the weight is released with zero submissions outstanding. On marker rejection the mapped readback ring still contains 7. GGML reports success, the CPU returns 14, and public GGML buffer destruction releases the last modeled resource owner with one outstanding submission. A weak reference observes destruction without dereferencing the released resource. [Fixture](../../../../tests/test_d3d12_weight_transfer.cpp) · [Captured output](ggml-tail.txt).
+
+## Checked weight transfers
+
+Run the ordinary Linux test with the patched submodule initialized. The fixture, the queue double and the extractor live under `tests/`. At build time, `tests/d3d12_weight_transfer_source.py` takes the weight callbacks and fence handling from `src/bridge/ggml_d3d12.cpp`, then compiles them with the queue double, the xLlama transaction checks and the actual GGML CPU scheduler from the current checkout. A shallow checkout is sufficient.
+
+```sh
+cmake --preset linux-test
+cmake --build build/linux-test --target test-d3d12-weight-transfer
+ctest --test-dir build/linux-test -R test-d3d12-weight-transfer --output-on-failure
+```
+
+To compare both the original receipt and the checked implementation in a checkout containing the historical commit, add `--checked` to the `--ggml-build` replay above. [Checked output](checked-weight.txt) · [Scheduler and ownership assertions](../../../../tests/test_d3d12_weight_transfer.cpp) · [Extractor](../../../../tests/d3d12_weight_transfer_source.py).
+
+| Case                       | Host observation                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accepted weight copy       | The actual CPU SCALE returns 6 and xLlama accepts the batch.                                                                                                                                                                                                                                                                                                                             |
+| Rejected weight copy       | The test seeds the CPU destination with 11. The failed getter leaves it untouched. The unmodified GGML scheduler still reports success and the CPU computes 22. xLlama returns a fatal batch error before sampling or accepting this batch. Checked model and LoRA loads dispose of the unsuccessful container. The fixture doubles the outer llama entry points for these assertions.   |
+| Multi-chunk read and write | Injecting failure on chunk one or two stops further recording. The prefix from confirmed chunks remains valid. The failed read leaves the suffix untouched and a subsequent write leaves staging intact.                                                                                                                                                                                 |
+| Lifetime and recovery      | The queue keeps the submitted weight after GGML destroys its buffer. The shared command objects and mapped rings also stay alive. The next model load can poll once or enqueue a marker on the same queue. The double accepts a late marker, releases the retained resource and records no second execution. Device removal also releases the owner. A fresh CPU-only request returns 6. |
+| Deadline and recording     | The application polls an accepted weight-copy fence for up to five seconds. A pending marker retains the owner until a later poll observes completion. Allocator reset, command-list reset and close failures each prevent submission.                                                                                                                                                   |
+
+A resident GPU session refuses later turns after this failure. A fresh load can select CPU. Capture files written before an errored diagnostic run are partial and unqualified. Mixed shader dispatch still binds caller-owned graph tensors and mapped output pages, and its general wait can remain pending indefinitely. Direct callers of the GGML void ABI can consume their existing destination. Windows debug-layer, WARP, Xbox hardware, retained-byte telemetry and driver-call latency for these cases remain **NOT_RUN**. [Open recovery gate](https://github.com/gianlucamazza/xllama/issues/714).
+
+## Checked graph submissions
+
+The Linux test above also calls the public GGML graph entry point with real GGML buffers and offset views. It records the four production root-binding layouts. A synthetic command copies one word between the bound addresses so the fixture can observe when the pending command consumes its input. [Captured output](checked-graph.txt) · [Graph fixture](../../../../tests/test_d3d12_weight_transfer.cpp)
+
+| Case                                         | Observation                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accepted marker                              | GGML returns success, the view contains 3 and all three tensor allocations can be released.                                                                                                                                                                                                                   |
+| Live rejection or accepted five-second stall | GGML returns failure. Freeing the graph, views and backing GGML buffers leaves three resource owners alive. A retry queues only a marker on the original queue. An accepted marker is polled without a second signal. Both paths execute the command list once and release the three owners after completion. |
+| Confirmed device removal                     | GGML returns failure and releases the owners. The backend stays disabled after each submission fault.                                                                                                                                                                                                         |
+| Intercepted host accesses                    | Eight read, write, copy and clear attempts that overlap retained mapped blocks preserve the caller's data and mark a transfer failure. Other mapped allocations remain usable.                                                                                                                                |
+| Raw aliases                                  | GGML's host-source copy reads the held output directly and replaces the independent CPU destination's 55 with the old 0. A direct store changes the queued input from 3 to 9. The late command consumes 9. The synthetic queue stays gated until both observations are complete.                              |
+
+The binding code pins each underlying tensor allocation once. This includes every output, weights or bias, and mapped ADD/ROPE inputs used directly. A staged activation, row-index vector or ROPE table lives in the queue owner's scratch. The owner also holds the list, allocator, root signature, pipelines and optional timestamp heaps and readback buffers. Command recording copies the root constants. The fault log sums the D3D12 buffer widths of the pinned tensor allocations. Queue-owned storage and physical working set need separate accounting. [Submission and bindings](../../../../src/bridge/ggml_d3d12.cpp)
+
+The pinned scheduler propagates a failed graph to llama encode/decode as `-3` before extracting that batch's logits. The disabled backend withholds its partial phase timings. The model-backed session and one-shot inference fault test checks the failed result and cache invalidation. Earlier streamed tokens can remain visible. For a failed graph, a raw SDK consumer must stop using the old tensor pointers. The host-buffer type is shared by unrelated allocations, and a direct CPU read or write never enters a backend callback. The public ABI gives the holder of a previous mapping no way to revoke it or certify reuse. Exact-package Xbox residency, healthy decode timing, and the independent request under retained memory still need console receipts. [Model-backed fault test](../../../../tests/test_decode_faults.cpp) · [Open recovery gate](https://github.com/gianlucamazza/xllama/issues/714)
 
 ## Failure boundaries at the recorded revision
 
