@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include "../src/bridge/d3d12_compute.h"
+#include "xllama/gpugemv.h"
 #include "xllama/gpustep.h"
 
 #include <cmath>
@@ -38,9 +40,13 @@ TEST_CASE("gpustep: model tables — splits, matmuls and bytes per token") {
     // GGUF header: 161.6 MB Q4_0 + 55.05 MB Q6_K token_embd.
     CHECK(gpustep_model_bytes(lfm350) == 216662016ull);
 
-    // Every matmul is runnable by the rows kernel.
-    const GpustepModel all[] = {coder, lfm12, lfm350};
-    for (const auto& m : all) {
+    // Actual weight buffer widths include rounding Q6_K matmuls up to groups of four Q4_K rows.
+    const struct {
+        const GpustepModel& model;
+        std::size_t weight_buffer_bytes;
+    } expected[] = {{coder, 1923186816ull}, {lfm12, 692849664ull}, {lfm350, 216663552ull}};
+    for (const auto& [m, weight_buffer_bytes] : expected) {
+        std::size_t simulated_bytes = 0;
         for (const auto& s : m.splits) {
             REQUIRE_FALSE(s.mm.empty());
             for (const auto& mm : s.mm) {
@@ -48,8 +54,10 @@ TEST_CASE("gpustep: model tables — splits, matmuls and bytes per token") {
                 CHECK(mm.k == s.mm.front().k); // one shared input per split
                 const int rows = gpustep_sim_rows(mm);
                 CHECK((rows + 3) / 4 <= 65535);
+                simulated_bytes += gpugemv_packed_bytes(rows, mm.k);
             }
         }
+        CHECK(simulated_bytes == weight_buffer_bytes);
     }
 }
 
@@ -131,7 +139,9 @@ GpustepRow row(const char* kind, const std::string& variant, const char* process
     r.kind = kind;
     r.variant = variant;
     r.process = process;
+    r.iterations = 5;
     r.median = median;
+    r.p90 = median;
     r.ok = ok;
     r.d3d12_ran = true;
     return r;
@@ -221,4 +231,88 @@ TEST_CASE("gpustep: measure on non-D3D12 host reports unavailable") {
     CHECK_FALSE(rows[0].error.empty());
     CHECK(gpustep_evaluate(rows).ladder == GpustepLadder::NotAVerdict);
 #endif
+}
+
+TEST_CASE("gpustep: only the observed D3D12 fence counter completes a submitted marker") {
+    constexpr std::uint64_t removed = (std::numeric_limits<std::uint64_t>::max)();
+    for (const bool spin : {false, true}) {
+        for (const bool arm_ok : {false, true}) {
+            for (const bool wait_ok : {false, true}) {
+                for (const std::uint64_t end : {std::uint64_t{6}, removed}) {
+                    const std::uint64_t counter[] = {2, 3, end};
+                    int reads = 0, arms = 0, waits = 0, polls = 0;
+                    auto read = [&] {
+                        REQUIRE(reads < 3);
+                        return counter[reads++];
+                    };
+                    auto arm = [&] {
+                        ++arms;
+                        return arm_ok;
+                    };
+                    auto wait = [&] {
+                        ++waits;
+                        return wait_ok;
+                    };
+                    CHECK(d3d12c::wait_accepted_fence(5, spin, read, arm, wait, [&] { ++polls; }) ==
+                          (end != removed));
+                    CHECK(reads == 3);
+                    CHECK(arms == (spin ? 0 : 1));
+                    CHECK(waits == ((spin || !arm_ok) ? 0 : (wait_ok ? 2 : 1)));
+                    CHECK(polls == ((!spin && arm_ok && wait_ok) ? 0 : 2));
+                }
+            }
+        }
+    }
+    auto unexpected = []() {
+        FAIL("already terminal fence must not wait");
+        return false;
+    };
+    CHECK_FALSE(d3d12c::wait_accepted_fence(
+        2, false, [&] { return removed; }, unexpected, unexpected, unexpected));
+    CHECK(d3d12c::wait_accepted_fence(
+        2, false, [] { return 2u; }, unexpected, unexpected, unexpected));
+}
+
+TEST_CASE("gpustep: a heap without sound timestamp samples cannot qualify a campaign") {
+    const auto valid = full_run(60.0, 30.0, 20.0, true);
+    for (const double missing : {0.0, (std::numeric_limits<double>::quiet_NaN)()}) {
+        auto rows = valid;
+        rows[0].median = missing;
+        CHECK_FALSE(gpustep_evaluate(rows).g1_headless);
+        CHECK(gpustep_evaluate(rows).ladder == GpustepLadder::NotAVerdict);
+    }
+    auto rows = valid;
+    rows[0].iterations = 0;
+    CHECK_FALSE(gpustep_evaluate(rows).g1_headless);
+    CHECK(gpustep_evaluate(rows).ladder == GpustepLadder::NotAVerdict);
+}
+
+TEST_CASE("gpustep: a failed campaign invalidates earlier samples in a joined receipt") {
+    for (const char* process : {"headless", "inproc"}) {
+        auto rows = full_run(60.0, 30.0, 20.0, true);
+        GpustepRow failure;
+        failure.kind = "caps";
+        failure.process = process;
+        failure.error = "queue rejected probe fence signal";
+        rows.push_back(failure);
+        const auto verdict = gpustep_evaluate(rows);
+        CHECK(verdict.ladder == GpustepLadder::NotAVerdict);
+        CHECK(verdict.d1c == "n/a");
+        CHECK_FALSE(verdict.g1_headless);
+        CHECK_FALSE(verdict.g1_inproc);
+        CHECK(verdict.step_sync_ms == 0);
+    }
+}
+
+TEST_CASE("gpustep: a stalled spin wait expires and leaves the accepted marker pending") {
+    int polls = 0;
+    auto unexpected_event = [] {
+        FAIL("spin wait must not use event APIs");
+        return false;
+    };
+    const auto result = d3d12c::wait_accepted_fence_until(
+        1, true, [] { return 0u; }, unexpected_event, unexpected_event, [&] { ++polls; },
+        [&] { return polls == 8; });
+    CHECK(result == d3d12c::FenceResult::pending);
+    CHECK(polls == 8);
 }

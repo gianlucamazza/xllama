@@ -9,6 +9,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <getopt.h>
@@ -21,102 +22,128 @@
 
 namespace xllama {
 
-static void print_help(const char* prog) {
-    std::fprintf(stdout,
-                 "xllama-cli — llama.cpp bridge for Xbox Series S (Linux dev build)\n\n"
-                 "Usage: %s -m <model.gguf> -p <prompt> [options]\n\n"
-                 "Required:\n"
-                 "  -m, --model <path>   Path to GGUF model file\n"
-                 "  -p, --prompt <text>  Prompt text\n\n"
-                 "Optional:\n"
-                 "  -n, --n-predict <N>  Max tokens to generate (default: 128)\n"
-                 "  -c, --ctx <N>        Context size (default: 2048)\n"
-                 "  -t, --threads <N>    Thread count; 0 = auto (default: 0)\n"
-                 "      --temp <float>   Sampling temperature (default: 0.8)\n"
-                 "      --seed <int>     RNG seed; -1 = random (default: -1)\n"
-                 "      --top-p <float>  Nucleus sampling cutoff (default: 0.9)\n"
-                 "      --top-k <N>      Top-k cutoff (default: 40)\n"
-                 "      --repetition-penalty <float>\n"
-                 "                       Repetition penalty over the last 64 tokens\n"
-                 "                       (default: 1.1); 0 disables the stage\n"
-                 "      --system <text>  System message for --chat (default: the built-in\n"
-                 "                       \"You are a helpful AI assistant.\")\n"
-                 "      --chat           Wrap the prompt with the model's chat template\n"
-                 "                       (ChatML, Gemma, Llama 3, Phi 3 or Granite 4 by\n"
-                 "                       model name; Qwen no-think suffix) and stop on its\n"
-                 "                       stop token\n"
-                 "      --batch <N>      Logical prefill batch; 0 = llama default 2048\n"
-                 "      --ubatch <N>     Physical prefill chunk (TTFT sweep knob);\n"
-                 "                       0 = llama default 512\n"
-                 "      --kv-q8          q8_0 KV cache + flash attention (#171); falls\n"
-                 "                       back to F16 KV if the arch refuses flash attn\n"
-                 "      --prompt-lookup  Draft-free n-gram speculative decoding (GGUF;\n"
-                 "                       Phase 15 W2 #210). Default off; host timings are\n"
-                 "                       not product claims — console A/B decides ship\n"
-                 "      --gpu-layers <n> GGUF layers on the d3d12 backend (0 = CPU; Windows\n"
-                 "                       only — Linux has no D3D12 device and stays on CPU)\n"
+// Every default the help names comes from the struct the parser fills, so the
+// text cannot drift from what an omitted flag actually does (sampling.h,
+// kDefaultNCtx, the progress knobs in inference_params.h).
+std::string cli_help_text(const char* prog) {
+    const InferenceParams d;
 #ifdef XLLAMA_BUILD_PROBES
-                 "      --membw          Run the CPU memory-bandwidth micro-bench and\n"
-                 "                       exit (no model needed); prints read/copy/triad GB/s\n"
-                 "      --diskbw         Run the disk read-bandwidth micro-bench and exit\n"
-                 "                       (no model needed); seq+rnd read GB/s, 4 GiB test file\n"
-                 "      --gpubw          Phase 15 W3 (#211) GPU STREAM probe (D3D12; host\n"
-                 "                       without D3D12 reports unavailable — no fake GB/s)\n"
-                 "      --gpugemv        Phase 15 H6.2 (#228) Q4_K GEMV density probe\n"
-                 "                       (host: tiny-tile wave32 TDD; Linux reports d3d12\n"
-                 "                       unavailable — no fake GB/s. Console A/B is gpugemv.flag)\n"
-                 "      --gpustep        GGUF GPU decode probe D1 (docs/gguf-gpu-decode.md):\n"
-                 "                       prints the cost-model projection per model; Linux\n"
-                 "                       reports d3d12 unavailable. Console run is gpustep.flag\n"
-                 "      --gpustep-verdict <csv>\n"
-                 "                       Evaluate a gpustep CSV against the D1 gates and print\n"
-                 "                       the ladder. Incomplete evidence returns exit status 1.\n"
-                 "      --ramceil        Probe how much heap this process can commit and\n"
-                 "                       exit (no model needed); prints the CSV rows\n"
+    // The probe options exist only when the probes are built (#759).
+    const char* const probe_help =
+        "      --membw          Run the CPU memory-bandwidth micro-bench and\n"
+        "                       exit (no model needed); prints read/copy/triad GB/s\n"
+        "      --diskbw         Run the disk read-bandwidth micro-bench and exit\n"
+        "                       (no model needed); seq+rnd read GB/s, 4 GiB test file\n"
+        "      --gpubw          Phase 15 W3 (#211) GPU STREAM probe (D3D12; host\n"
+        "                       without D3D12 reports unavailable — no fake GB/s)\n"
+        "      --gpugemv        Phase 15 H6.2 (#228) Q4_K GEMV density probe\n"
+        "                       (host: tiny-tile wave32 TDD; Linux reports d3d12\n"
+        "                       unavailable — no fake GB/s. Console A/B is gpugemv.flag)\n"
+        "      --gpustep        GGUF GPU decode probe D1 (docs/gguf-gpu-decode.md):\n"
+        "                       prints the cost-model projection per model; Linux\n"
+        "                       reports d3d12 unavailable. Console run is gpustep.flag\n"
+        "      --gpustep-verdict <csv>\n"
+        "                       Evaluate a gpustep CSV against the D1 gates and print\n"
+        "                       the ladder. Incomplete evidence returns exit status 1.\n"
+        "      --ramceil        Probe how much heap this process can commit and\n"
+        "                       exit (no model needed); prints the CSV rows\n";
+#else
+    const char* const probe_help = "";
 #endif
-                 "      --greedy         Deterministic argmax decode (implies logit parity);\n"
-                 "                       overrides --temp/--seed for reproducible output\n"
-                 "      --dump-logits <path>\n"
-                 "                       Write the last prefill-token logits (float32) to\n"
-                 "                       <path> and metadata to <path>.json, then continue\n"
-                 "      --dump-logits-stride <N>\n"
-                 "                       With --dump-logits: also write every Nth prompt\n"
-                 "                       position's logits to <path>.positions.bin\n"
-                 "      --capture-tensors <dir>\n"
-                 "                       #420 diagnostic: write prefill tensors matching\n"
-                 "                       --capture-spec to <dir> (llama.cpp path only)\n"
-                 "      --capture-spec <patterns[;mode=last|full][;max_mb=N]>\n"
-                 "                       Graph tensor names, e.g. 'l_out-*,result_output'.\n"
-                 "                       ';matmul_inputs=l_out-0' adds the first layer's\n"
-                 "                       weight MUL_MATs and their operands (ADR 0010)\n"
-                 "      --validate-train-job <job.json>\n"
-                 "                       Parse/validate a training job manifest and exit\n"
-                 "                       (training pillar; no model load)\n"
-                 "      --train-job <job.json>\n"
-                 "                       Run lora_peft via the host runner, or partial_ft\n"
-                 "                       in-process when the Lane B engine is compiled\n"
-                 "      --training-capabilities\n"
-                 "                       Print the training-pillar capability matrix\n"
-                 "                       (available/experimental/designed/research/rejected)\n"
-                 "      --embed          Run embedding smoke test: load model, embed one or\n"
-                 "                       more inputs, print width/L2-norm/tokens/peak-RSS.\n"
-                 "                       Requires -m <model.gguf>. Pass inputs via -p <text>\n"
-                 "                       (repeatable). Optional: --dimensions <N> (0=native)\n"
-                 "      --dimensions <N> Requested embedding dimensions for --embed (0=native)\n"
-                 "      --lora <path>    GGUF LoRA adapter (llama.cpp only; runtime load)\n"
-                 "      --lora-scale <f> LoRA scale (default: 1.0)\n"
-                 "      --decode-progress-every <N>\n"
-                 "                       Log decode progress every N tokens (default: 64;\n"
-                 "                       0 disables). Also XLLAMA_DECODE_PROGRESS_EVERY\n"
-                 "      --decode-progress-ms <ms>\n"
-                 "                       Log decode progress every T ms (default: 15000;\n"
-                 "                       0 disables). Also XLLAMA_DECODE_PROGRESS_MS\n"
-                 "      --infer-stall-timeout <s>\n"
-                 "                       Abort if prefill/decode makes no progress for S\n"
-                 "                       seconds (default: 180; 0 disables). Also\n"
-                 "                       XLLAMA_INFER_STALL_TIMEOUT_S\n"
-                 "  -h, --help           Show this message\n",
-                 prog);
+    const auto render = [&](char* buf, std::size_t len) {
+        return std::snprintf(
+            buf, len,
+            "xllama-cli — llama.cpp bridge for Xbox Series S (Linux dev build)\n\n"
+            "Usage: %s -m <model.gguf> -p <prompt> [options]\n\n"
+            "Required:\n"
+            "  -m, --model <path>   Path to GGUF model file\n"
+            "  -p, --prompt <text>  Prompt text\n\n"
+            "Optional:\n"
+            "  -n, --n-predict <N>  Max tokens to generate (default: %d)\n"
+            "  -c, --ctx <N>        Context size (default: %d)\n"
+            "  -t, --threads <N>    Thread count; 0 = auto (default: 0)\n"
+            "      --temp <float>   Sampling temperature (default: %g)\n"
+            "      --seed <int>     RNG seed; -1 = random (default: -1)\n"
+            "      --top-p <float>  Nucleus sampling cutoff (default: %g)\n"
+            "      --top-k <N>      Top-k cutoff (default: %d)\n"
+            "      --repetition-penalty <float>\n"
+            "                       Repetition penalty over the last %d tokens\n"
+            "                       (default: %g); 0 disables the stage\n"
+            "      --system <text>  System message for --chat (default: the built-in\n"
+            "                       \"You are a helpful AI assistant.\")\n"
+            "      --chat           Wrap the prompt with the model's chat template\n"
+            "                       (ChatML, Gemma, Llama 3, Phi 3 or Granite 4 by\n"
+            "                       model name; Qwen no-think suffix) and stop on its\n"
+            "                       stop token\n"
+            "      --batch <N>      Logical prefill batch; 0 = llama default 2048\n"
+            "      --ubatch <N>     Physical prefill chunk (TTFT sweep knob);\n"
+            "                       0 = llama default 512\n"
+            "      --kv-q8          q8_0 KV cache + flash attention (#171); falls\n"
+            "                       back to F16 KV if the arch refuses flash attn\n"
+            "      --prompt-lookup  Draft-free n-gram speculative decoding (GGUF;\n"
+            "                       Phase 15 W2 #210). Default off; host timings are\n"
+            "                       not product claims — console A/B decides ship\n"
+            "      --gpu-layers <n> GGUF layers on the d3d12 backend (0 = CPU; Windows\n"
+            "                       only — Linux has no D3D12 device and stays on CPU)\n"
+            "%s"
+            "      --greedy         Deterministic argmax decode (implies logit parity);\n"
+            "                       overrides --temp/--seed for reproducible output\n"
+            "      --dump-logits <path>\n"
+            "                       Write the last prefill-token logits (float32) to\n"
+            "                       <path> and metadata to <path>.json, then continue\n"
+            "      --dump-logits-stride <N>\n"
+            "                       With --dump-logits: also write every Nth prompt\n"
+            "                       position's logits to <path>.positions.bin\n"
+            "      --capture-tensors <dir>\n"
+            "                       #420 diagnostic: write prefill tensors matching\n"
+            "                       --capture-spec to <dir> (llama.cpp path only)\n"
+            "      --capture-spec <patterns[;mode=last|full][;max_mb=N]>\n"
+            "                       Graph tensor names, e.g. 'l_out-*,result_output'.\n"
+            "                       ';matmul_inputs=l_out-0' adds the first layer's\n"
+            "                       weight MUL_MATs and their operands (ADR 0010)\n"
+            "      --validate-train-job <job.json>\n"
+            "                       Parse/validate a training job manifest and exit\n"
+            "                       (training pillar; no model load)\n"
+            "      --train-job <job.json>\n"
+            "                       Run lora_peft via the host runner, or partial_ft\n"
+            "                       in-process when the Lane B engine is compiled\n"
+            "      --training-capabilities\n"
+            "                       Print the training-pillar capability matrix\n"
+            "                       (available/experimental/designed/research/rejected)\n"
+            "      --embed          Run embedding smoke test: load model, embed one or\n"
+            "                       more inputs, print width/L2-norm/tokens/peak-RSS.\n"
+            "                       Requires -m <model.gguf>. Pass inputs via -p <text>\n"
+            "                       (repeatable). Optional: --dimensions <N> (0=native)\n"
+            "      --dimensions <N> Requested embedding dimensions for --embed (0=native)\n"
+            "      --lora <path>    GGUF LoRA adapter (llama.cpp only; runtime load)\n"
+            "      --lora-scale <f> LoRA scale (default: 1.0)\n"
+            "      --decode-progress-every <N>\n"
+            "                       Log decode progress every N tokens (default: %d;\n"
+            "                       0 disables). Also XLLAMA_DECODE_PROGRESS_EVERY\n"
+            "      --decode-progress-ms <ms>\n"
+            "                       Log decode progress every T ms (default: %d;\n"
+            "                       0 disables). Also XLLAMA_DECODE_PROGRESS_MS\n"
+            "      --infer-stall-timeout <s>\n"
+            "                       Abort if prefill/decode makes no progress for S\n"
+            "                       seconds (default: %d; 0 disables). Also\n"
+            "                       XLLAMA_INFER_STALL_TIMEOUT_S\n"
+            "  -h, --help           Show this message\n",
+            prog, d.n_predict, d.n_ctx, static_cast<double>(d.temperature),
+            static_cast<double>(d.top_p), d.top_k, sampling_defaults::kPenaltyLastN,
+            static_cast<double>(d.repetition_penalty), probe_help, d.decode_log_every_n,
+            d.decode_log_every_ms, d.stall_timeout_s);
+    };
+    const int n = render(nullptr, 0);
+    if (n <= 0)
+        return {};
+    std::string out(static_cast<std::size_t>(n) + 1, '\0');
+    render(out.data(), out.size());
+    out.resize(static_cast<std::size_t>(n));
+    return out;
+}
+
+static void print_help(const char* prog) {
+    std::fputs(cli_help_text(prog).c_str(), stdout);
 }
 
 static void print_usage(const char* prog) {

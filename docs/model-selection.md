@@ -81,12 +81,12 @@ and llama.cpp (GGUF, CPU).
 
 ## Reference: tested models
 
-| Model                          | On-disk (merged) | CPU EP                                                                      | DirectML EP                                      | Notes                                                                                                                                 |
-| ------------------------------ | ---------------- | --------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| SmolLM2-360M-Instruct INT4 CPU | ~421 MB          | ✅ ORT baseline (**74.8** tok/s with the shipped t6 asset, `benchmarks.md`) | ❌ `80070057` (CPU-int4 graph in DML fused node) | ORT-only default; size from `manifest.json` `approx_bytes`                                                                            |
-| SmolLM2-360M-Instruct INT4 DML | 285 MB           | —                                                                           | ⚠️ **8.8 tok/s** but wrong logits (#91)          | Built with ORT GenAI model builder (`-p int4 -e dml`); CPU ~8× faster — and DML text output is numerically wrong on this device (#91) |
-| SmolLM2-1.7B-Instruct INT4 CPU | 1.4 GB           | ✅ in-app (`models-v1` catalogue)                                           | —                                                | Console: 20.6 tok/s decode, peak 2423 MiB (`phase35-1b-cpu.csv`); also USB/LocalState                                                 |
-| Phi-3.5-mini Q3_K_S (GGUF)     | 1.68 GB          | ✅ H4 A/B (11.3 tok/s, 2453 MiB)                                            | —                                                | Loses speed+RAM vs Llama-3.2-3B Q3; **not** catalogue (`phase7-scale.csv`)                                                            |
+| Model                          | On-disk (merged) | CPU EP                                                                          | DirectML EP                                      | Notes                                                                                                                                 |
+| ------------------------------ | ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| SmolLM2-360M-Instruct INT4 CPU | ~421 MB          | ✅ ORT baseline (shipped t6 asset; figures in [`benchmarks.md`](benchmarks.md)) | ❌ `80070057` (CPU-int4 graph in DML fused node) | ORT-only default; size from `manifest.json` `approx_bytes`                                                                            |
+| SmolLM2-360M-Instruct INT4 DML | 285 MB           | —                                                                               | ⚠️ slow and wrong logits (#91)                   | Built with ORT GenAI model builder (`-p int4 -e dml`); CPU ~8× faster — and DML text output is numerically wrong on this device (#91) |
+| SmolLM2-1.7B-Instruct INT4 CPU | 1.4 GB           | ✅ in-app (`models-v1` catalogue)                                               | —                                                | Console-validated; figures in [`benchmarks.md`](benchmarks.md); also USB/LocalState                                                   |
+| Phi-3.5-mini Q3_K_S (GGUF)     | 1.68 GB          | ✅ H4 A/B (figures in [`benchmarks.md`](benchmarks.md))                         | —                                                | Loses speed+RAM vs Llama-3.2-3B Q3; **not** catalogue (`phase7-scale.csv`)                                                            |
 
 ## Historical ONNX candidate survey
 
@@ -102,7 +102,7 @@ sequence above.
 patched ORT DLL (`uwp-constraints.md §8` Fix B) loads external-`.onnx.data` models
 directly, console-validated with a 1.86 GB int4 model. **But this does not make big
 fp16 models viable on the GPU**: a native-DML 1B fp16 (2.49 GB) loads yet OOMs
-inference within the 3801 MB budget (`uwp-constraints.md §7`). Practical takeaway:
+inference within the GPU budget (`uwp-constraints.md §7`). Practical takeaway:
 the >2 GB path is a **CPU/int4** enabler; DML-fp16 stays ≤~360-500 M
 (`smollm2-360m-dml-fp16-v2` — the RMSNorm-decomposed graph that passes the
 parity gate, `#91`/`dml-rmsnorm-fix-runbook.md`). Build DML models
@@ -160,7 +160,7 @@ catalogue grows:
    With `hf_base_url` set, the app downloads `<hf_base_url>/<remote or filename>`
    for each file on selection. Without it, the entry expects the directory at
    `LocalState\models\<name>` (Device Portal upload) or USB `E:\xllama\models\<name>`.
-   A USB import checks the ORT config, graph and every declared relative filename before copying.
+   A USB import checks the ORT config, graph and every declared relative filename before copying, then verifies each copied catalogue file (size, and SHA-256 where pinned) before it publishes `.complete`.
    The app names a missing file and keeps interrupted imports unavailable until a completed retry.
    Optional fields: `kind` (`"ort-genai"` default; `"diffusion"` entries feed the
    Image dialog and are hidden from the chat picker); `n_ctx` (session context size,
@@ -316,23 +316,24 @@ The ORT GenAI model builder is frozen at the Qwen3 / Gemma3 architectures.
 Newer small models (Qwen3.5, LFM2, Gemma-4) ship as GGUF and run **only via
 llama.cpp** — reachable via the shipping `unified` backend build with
 `kind: gguf` catalogue entries. All are console-measured — **decode/prefill/RAM
-numbers live in [`benchmarks.md`](benchmarks.md)** (the perf SSOT); this table is
-the catalogue status only.
+numbers live in [`benchmarks.md`](benchmarks.md)** (the perf SSOT) and status, H9
+and evidence in [`model-matrix.md`](model-matrix.md); this table is the catalogue
+path only.
 
-| Model            | Path      | Disk size        | Status                                                                     |
-| ---------------- | --------- | ---------------- | -------------------------------------------------------------------------- |
-| Qwen3.5-0.8B     | llama.cpp | ~533 MB          | ✅ `qwen35-0.8b` — optional modern GGUF                                    |
-| LFM2.5-230M      | llama.cpp | ~149 MB          | ✅ `lfm25-230m` — floor; QAD Q4_0, 127.1 tok/s, 237 MiB, H9 1/8            |
-| LFM2.5-350M      | llama.cpp | ~219 MB          | ✅ `lfm25-350m` — default chat; QAD Q4_0, 97.9 tok/s, 311 MiB, H9 4/8      |
-| LFM2.5-1.2B      | llama.cpp | ~696 MB          | ✅ `lfm25-1.2b-instruct` — balanced; QAD Q4_0, 40.0 tok/s, 783 MiB, H9 6/8 |
-| LFM2-2.6B        | llama.cpp | ~1.56 GB         | ✅ `lfm2-2.6b` — quality; 17.9 tok/s, H9 7/8                               |
-| Phi-4-mini       | llama.cpp | ~2.49 GB         | ✅ `phi4-mini` — T3 PASS: H9 6/8, 11.2 tok/s, 2765 MiB (#268)              |
-| MiniCPM5-1B      | llama.cpp | ~688 MB          | ⛔ rejected — measured: Series S H9 3/8 (#267)                             |
-| Qwen3-0.6B       | ORT GenAI | 969 MB merged    | ✅ builds; heavy (151k-vocab embedding dominates)                          |
-| Gemma-3-270M     | llama.cpp | 253 MB           | ✅ `gemma3-270m` — fast, tiny, fits easily                                 |
-| Gemma-3-1B       | llama.cpp | ~806 MB          | ⛔ rejected — measured: dominated by LFM2.5-1.2B on Series S (#269)        |
-| Gemma-4-E2B      | llama.cpp | 2.45 GB (Q3_K_S) | ✅ **console-validated** `gemma4-e2b` (see verdict below)                  |
-| Gemma-4 E4B/12B+ | llama.cpp | ≥4.5 GB          | ⛔ too big / too slow for the console                                      |
+| Model            | Path      | Disk size        | Status                                                              |
+| ---------------- | --------- | ---------------- | ------------------------------------------------------------------- |
+| Qwen3.5-0.8B     | llama.cpp | ~533 MB          | ✅ `qwen35-0.8b` — optional modern GGUF                             |
+| LFM2.5-230M      | llama.cpp | ~149 MB          | ✅ `lfm25-230m` — floor; QAD Q4_0                                   |
+| LFM2.5-350M      | llama.cpp | ~219 MB          | ✅ `lfm25-350m` — default chat; QAD Q4_0                            |
+| LFM2.5-1.2B      | llama.cpp | ~696 MB          | ✅ `lfm25-1.2b-instruct` — balanced; QAD Q4_0                       |
+| LFM2-2.6B        | llama.cpp | ~1.56 GB         | ✅ `lfm2-2.6b` — quality                                            |
+| Phi-4-mini       | llama.cpp | ~2.49 GB         | ✅ `phi4-mini` — T3 PASS (#268)                                     |
+| MiniCPM5-1B      | llama.cpp | ~688 MB          | ⛔ rejected — measured: Series S H9 3/8 (#267)                      |
+| Qwen3-0.6B       | ORT GenAI | 969 MB merged    | ✅ builds; heavy (151k-vocab embedding dominates)                   |
+| Gemma-3-270M     | llama.cpp | 253 MB           | ✅ `gemma3-270m` — fast, tiny, fits easily                          |
+| Gemma-3-1B       | llama.cpp | ~806 MB          | ⛔ rejected — measured: dominated by LFM2.5-1.2B on Series S (#269) |
+| Gemma-4-E2B      | llama.cpp | 2.45 GB (Q3_K_S) | ✅ **console-validated** `gemma4-e2b` (see verdict below)           |
+| Gemma-4 E4B/12B+ | llama.cpp | ≥4.5 GB          | ⛔ too big / too slow for the console                               |
 
 **Gemma chat template**: the ORT GenAI _builder_ is frozen at Gemma3, but the
 vendored `llama.cpp` (current pin `08659901c`, see `patches/README.md`) already carries `LLM_ARCH_GEMMA3` **and**
@@ -355,7 +356,7 @@ model-matrix §I3.
 **overturned**. E2B is ~5B raw params (2B effective, MatFormer). Key findings
 (full numbers in [`benchmarks.md`](benchmarks.md)):
 
-- ✅ **The ~2 GB Developer Mode per-file limit does not apply to GGUF** — a >2 GB single
+- ✅ **The Developer Mode per-file limit ([uwp-constraints.md](uwp-constraints.md) §8) does not apply to GGUF** — a >2 GB single
   `.gguf` loads with no OOM under the Game budget.
 - ✅ **Generates coherently** and stops on `<end_of_turn>`.
 - ⚠️ **Load is slow** (a few seconds). ⚠️ The old "load is repack-bound"
