@@ -3,7 +3,8 @@
 //
 // The generation fields that the LAN chat, tool-proposal and embedding routes
 // read from a request body: model, reply limit (max_completion_tokens /
-// max_tokens), options.num_ctx, the sampling numbers and stop. Parsed once with
+// max_tokens), options.num_ctx, the sampling numbers, stop, stream,
+// stream_options, response_format and the OpenAI fields this server refuses. Parsed once with
 // the core JSON parser, so the rules are host-tested instead of living in
 // WinRT JsonObject accessors in uwp/api-server.cpp.
 //
@@ -24,6 +25,11 @@
 #include <vector>
 
 namespace xllama {
+
+// What stream_options does to a streamed OpenAI reply: Legacy (absent or null:
+// the usage rides on the finish chunk), Omit (include_usage false) or Separate
+// (include_usage true: usage null on every chunk, then a usage-only chunk).
+enum class ApiStreamUsage { Legacy, Omit, Separate };
 
 class ApiRequestFields {
   public:
@@ -64,6 +70,25 @@ class ApiRequestFields {
     // Client stop sequences: a string, or the strings of an array, appended
     // to |stops|. Other element types are skipped.
     void append_stops(std::vector<std::string>& stops) const;
+
+    // "stream": absent or null is false. nullopt when it has another type,
+    // which the route refuses ("'stream' must be boolean").
+    std::optional<bool> stream() const;
+
+    // response_format, decided by api_response_format_supported: absent, null
+    // or exactly {"type":"text"}.
+    bool response_format_supported() const;
+
+    // The first OpenAI generation field set to a value this server cannot
+    // honour (unsupported_openai_generation_field), or nullptr.
+    const char* unsupported_generation_field() const;
+
+    // stream_options for a reply that streams when |stream|. Absent or null is
+    // Legacy. nullopt when it is set on a non-streamed request, is not an
+    // object, or has an include_usage that is not a boolean. Other keys (the
+    // SDKs' include_obfuscation, future ones) are ignored, as
+    // OpenAI-compatible servers do.
+    std::optional<ApiStreamUsage> stream_usage(bool stream) const;
 
   private:
     struct Doc;

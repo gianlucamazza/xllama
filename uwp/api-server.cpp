@@ -317,45 +317,6 @@ std::string pull_event_json(const std::string& status, uint64_t completed = 0, u
 
 using ::xllama::ollama_error_json;
 
-// Reads `response_format` for the decision in api_policy.h
-// (api_response_format_supported).
-bool accepts_response_format(JsonObject const& root) {
-    using Kind = ::xllama::ApiResponseFormat::Kind;
-    ::xllama::ApiResponseFormat format;
-    if (root.HasKey(L"response_format")) {
-        const auto value = root.GetNamedValue(L"response_format");
-        if (value.ValueType() == JsonValueType::Null) {
-            format.kind = Kind::Null;
-        } else if (value.ValueType() == JsonValueType::Object) {
-            const auto object = value.GetObject();
-            format.kind = Kind::Object;
-            format.members = object.Size();
-            if (object.HasKey(L"type") &&
-                object.GetNamedValue(L"type").ValueType() == JsonValueType::String) {
-                format.type_is_string = true;
-                format.type = winrt::to_string(object.GetNamedString(L"type"));
-            }
-        } else {
-            format.kind = Kind::Other;
-        }
-    }
-    return ::xllama::api_response_format_supported(format);
-}
-
-::xllama::ApiGenerationValue generation_value(JsonObject const& root, const char* key) {
-    const auto name = winrt::to_hstring(key);
-    if (!root.HasKey(name))
-        return nullptr;
-    const auto value = root.GetNamedValue(name);
-    if (value.ValueType() == JsonValueType::Null)
-        return nullptr;
-    if (value.ValueType() == JsonValueType::Number)
-        return value.GetNumber();
-    if (value.ValueType() == JsonValueType::Boolean)
-        return value.GetBoolean();
-    return std::monostate{};
-}
-
 // The wire a chat reply is written in: OpenAI chat.completion(.chunk) over SSE,
 // or native Ollama /api/chat and /api/generate objects over NDJSON. The request
 // itself is the same canonical chat body for all three (api_ollama.h).
@@ -542,27 +503,7 @@ struct KeepAliveAtEnd {
 // The console app holds the session: a client may not unload it.
 constexpr const char* kSessionInUseByConsole = "model is in use by the console app";
 
-enum class StreamUsage { Legacy, Omit, Separate };
-
-// An absent or null options object retains the historical finish-chunk usage.
-std::optional<StreamUsage> stream_usage(JsonObject const& root, bool stream) {
-    if (!root.HasKey(L"stream_options"))
-        return StreamUsage::Legacy;
-    const auto value = root.GetNamedValue(L"stream_options");
-    if (value.ValueType() == JsonValueType::Null)
-        return StreamUsage::Legacy;
-    if (!stream || value.ValueType() != JsonValueType::Object)
-        return std::nullopt;
-    // Other keys (the SDKs' include_obfuscation, future ones) are ignored, as
-    // OpenAI-compatible servers do; only include_usage changes the stream.
-    const auto options = value.GetObject();
-    if (!options.HasKey(L"include_usage"))
-        return StreamUsage::Legacy;
-    const auto include = options.GetNamedValue(L"include_usage");
-    if (include.ValueType() != JsonValueType::Boolean)
-        return std::nullopt;
-    return include.GetBoolean() ? StreamUsage::Separate : StreamUsage::Omit;
-}
+using StreamUsage = ::xllama::ApiStreamUsage;
 
 // Streamed chat reply (docs/api-endpoint.md). OpenAI: token deltas, finish
 // choice, optional usage summary and [DONE] as SSE events. Native Ollama: one
@@ -829,11 +770,12 @@ using ::xllama::openai_error_json;
 // when the head provably left no byte, otherwise empty, because a partial head
 // may be on the wire and a second HTTP response cannot follow it.
 std::unique_ptr<ChatStream> open_chat_stream(StreamSocket const& socket, const std::string& model,
-                                             std::atomic<bool>* abort, JsonObject const& root,
+                                             std::atomic<bool>* abort,
+                                             const ::xllama::ApiRequestFields& fields,
                                              const ChatResponse& response, const char*& status,
                                              std::string& body) {
     // The chat handler validated the immutable options before model selection.
-    const auto mode = stream_usage(root, true).value();
+    const StreamUsage mode = fields.stream_usage(true).value();
     body.clear();
     switch (write_chat_head(socket, response.wire)) {
     case StreamHeadStatus::Written:
@@ -1109,12 +1051,14 @@ std::string write_tool_proposal(::xllama::GenerateParams& gp, const ::xllama::To
 // Client-side tool proposal. The process does not run the tool. One generate,
 // constrained by the template's own grammar (ADR 0005), then its parser. KV reuse stays off: the
 // schema lives in the template's system prefix, so a pinned plain-chat prefix would be wrong.
-std::string handle_tool_proposal_locked(
-    JsonObject const& root, const ::xllama::ApiRequestFields& fields,
-    ::xllama::ToolRequest& request, ::xllama::Session* session, const std::string& model,
-    bool thinking, bool model_is_coding, int policy_n_ctx, int n_predict,
-    const ::xllama::SamplingOverrides& model_sampling, ::xllama::ApiActivity::Ticket& ticket,
-    const char*& status, StreamSocket const& socket, bool stream, const ChatResponse& response) {
+std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields,
+                                        ::xllama::ToolRequest& request, ::xllama::Session* session,
+                                        const std::string& model, bool thinking,
+                                        bool model_is_coding, int policy_n_ctx, int n_predict,
+                                        const ::xllama::SamplingOverrides& model_sampling,
+                                        ::xllama::ApiActivity::Ticket& ticket, const char*& status,
+                                        StreamSocket const& socket, bool stream,
+                                        const ChatResponse& response) {
     using Clock = std::chrono::steady_clock;
     const auto started = Clock::now();
     bool has_system = false;
@@ -1185,7 +1129,7 @@ std::string handle_tool_proposal_locked(
     std::unique_ptr<ChatStream> sse;
     if (stream) {
         std::string failed_body;
-        sse = open_chat_stream(socket, model, &abort, root, response, status, failed_body);
+        sse = open_chat_stream(socket, model, &abort, fields, response, status, failed_body);
         if (!sse)
             return failed_body;
         gp.abort_flag = &abort;
@@ -1211,10 +1155,9 @@ std::string handle_tool_proposal_locked(
 // reasoning_control.h); plain chat and a tool proposal both render it. Errors
 // return the OpenAI error shape; handle_connection rewrites them for a native
 // client.
-std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiRequestFields& fields,
-                               const std::string& body, const char*& status,
-                               ::xllama::ApiActivity::Ticket& ticket, StreamSocket const& socket,
-                               bool stream, ChatResponse& response,
+std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const std::string& body,
+                               const char*& status, ::xllama::ApiActivity::Ticket& ticket,
+                               StreamSocket const& socket, bool stream, ChatResponse& response,
                                const ::xllama::OllamaRequest* native, bool thinking) {
     // A tool proposal is parsed here and executed by the client. This process
     // does not run tools. Plain chat (no schema, empty tools, tool_choice none)
@@ -1388,7 +1331,7 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
     }
 
     if (proposal)
-        return handle_tool_proposal_locked(root, fields, request, session, model, thinking,
+        return handle_tool_proposal_locked(fields, request, session, model, thinking,
                                            model_is_coding, policy_n_ctx, n_predict, model_sampling,
                                            ticket, status, socket, stream, response);
 
@@ -1440,7 +1383,7 @@ std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiReques
     if (stream) {
         std::string failed_body;
         const std::unique_ptr<ChatStream> sse =
-            open_chat_stream(socket, model, &abort, root, response, status, failed_body);
+            open_chat_stream(socket, model, &abort, fields, response, status, failed_body);
         if (!sse)
             return failed_body;
         gp.abort_flag = &abort;
@@ -2532,18 +2475,18 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 }
             }
             const std::string& body = native ? native->body : req.body;
-            JsonObject root{nullptr};
-            if (!JsonObject::TryParse(winrt::to_hstring(body), root) || root == nullptr) {
+            const ::xllama::ApiRequestFields fields = ::xllama::ApiRequestFields::parse(body);
+            if (!fields.ok()) {
                 write_response(socket, "400 Bad Request", failure_json("invalid JSON body"));
                 return;
             }
-            if (root.HasKey(L"stream") &&
-                root.GetNamedValue(L"stream").ValueType() != JsonValueType::Boolean) {
+            const std::optional<bool> client_stream = fields.stream();
+            if (!client_stream) {
                 write_response(socket, "400 Bad Request",
                                openai_error_json("'stream' must be boolean"));
                 return;
             }
-            if (!accepts_response_format(root)) {
+            if (!fields.response_format_supported()) {
                 write_response(
                     socket, "400 Bad Request",
                     openai_error_json("response_format must be an object with only type 'text'",
@@ -2551,16 +2494,13 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 return;
             }
             if (!native) {
-                const char* field = ::xllama::unsupported_openai_generation_field(
-                    [&](const char* key) { return generation_value(root, key); });
-                if (field) {
+                if (const char* field = fields.unsupported_generation_field()) {
                     write_response(socket, "400 Bad Request",
                                    openai_error_json(std::string("unsupported value for ") + field,
                                                      "unsupported_openai_generation_field", field));
                     return;
                 }
             }
-            const ::xllama::ApiRequestFields fields = ::xllama::ApiRequestFields::parse(body);
             // A wrong-typed generation field is the client's error, refused
             // before admission instead of throwing from handle_chat_locked.
             if (const std::string error = fields.type_error(); !error.empty()) {
@@ -2588,10 +2528,10 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                            : openai_error_json(reasoning.error, reasoning.code, reasoning.param));
                 return;
             }
-            const bool stream = native ? native->stream : root.GetNamedBoolean(L"stream", false);
+            const bool stream = native ? native->stream : *client_stream;
             // Like response_format: a malformed option is the client's error
             // (400), not a reason to wait behind inference or report busy.
-            if (!stream_usage(root, stream)) {
+            if (!fields.stream_usage(stream)) {
                 const std::string message = "stream_options requires stream:true and an object "
                                             "whose include_usage, if present, is a boolean";
                 write_response(socket, "400 Bad Request",
@@ -2630,9 +2570,9 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             {
                 const KeepAliveAtEnd keep_alive{response};
                 try {
-                    json = handle_chat_locked(root, fields, body, status, ticket, socket, stream,
-                                              response, native ? &*native : nullptr,
-                                              reasoning.thinking);
+                    json =
+                        handle_chat_locked(fields, body, status, ticket, socket, stream, response,
+                                           native ? &*native : nullptr, reasoning.thinking);
                     // Native Ollama errors are {"error":"<text>"}.
                     if (native && status[0] != '2' && !json.empty())
                         json = ollama_error_json(error_text(json));
