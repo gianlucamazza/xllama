@@ -9,6 +9,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The merge queue tests each queued group before it lands on main (ADR 0002).
+  merge_group:
   schedule:
     - cron: "27 4 * * 1" # weekly, Monday 04:27 UTC
 
