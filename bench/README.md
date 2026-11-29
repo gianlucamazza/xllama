@@ -58,7 +58,7 @@ this structural check does not verify provenance or reproduce a measurement.
   - `prompt_tok_s`: tokens/second during prompt processing
   - `decode_tok_s`: tokens/second during generation (excluding prompt)
   - `peak_ws_mb`: peak working set / RSS in MiB
-  - `load_ms`: model load time in milliseconds
+  - `load_ms`: elapsed model-open call in milliseconds. GGUF times `llama_model_load_from_file`; context creation, LoRA attachment, tokenization and prefill follow it. With mmap, later page faults are charged to the phase that touches those pages. GGUF packages built before this change, including the v1.11.0.0 release package 1.11.0.2203 and later `main` CI packages, used `llama_perf_context().t_load_ms`, which extends into the first evaluated batch. Compare those historical load figures only with the same implementation and prompt/batch settings. ORT times model creation separately.
   - `gpu_mem_mb` / `gpu_budget_mb`: per-process GPU memory CurrentUsage/Budget after model load (`QueryVideoMemoryInfo`, LOCAL segment); 0 on CPU-only runs and Linux builds
   - `n_prompt_tok`: prefill token count actually measured. Without it a row cannot be compared with one taken at another prompt length — the reason the pre-2026-07 DirectML rows are not re-readable.
   - ⚠️ **GGUF pre/post-repack boundary (2026-07-25)**: every llama.cpp row written before build 675 predates `GGML_USE_CPU_REPACK` (PR #155 — it was dead code on Series S), so its `prompt_tok_s` is **not comparable** with post-675 rows: the identical model+prompt measures 241.9 pre vs 393.2 post (`phase13-repack-{before,after}.csv`). Decode columns are unaffected.
@@ -403,7 +403,29 @@ python3 scripts/paired-bench-summary.py bench/results/<campaign>/<cell> --gates 
 
 The summary gives each gate's median paired ratio (or memory delta) with a
 paired percentile bootstrap 95 % interval and the preregistered margins of
-#313; a gate whose interval crosses its margin is inconclusive.
+#313. A gate whose interval crosses its margin is inconclusive. For a verdict,
+the ledger must identify all 20 complete pairs in alternating order, with
+exactly 20 measured CSV rows per arm, the campaign model, hardware tag and
+fixed run settings. Each ratio requires a positive observation in both arms.
+The peak-memory delta also requires two positive readings because the probe
+returns zero when the operating system cannot read the working set.
+The bias ADD control and ROPE profiles also require positive measured D3D12
+calls, submissions and dispatches for prefill and decode in both arms. A
+fallback with zero GPU work cannot establish submission equivalence or a
+reduction.
+Select the gates for each cell from the
+[frozen manifest](../docs/research/evidence/2026-11-16-c4-performance/manifest.json).
+The CI test replays all six cells against the recorded intervals and verdicts.
+
+```bash
+python3 -m unittest tests.test_paired_bench_summary.PairedSummaryTests.test_published_pairs_reproduce_the_six_frozen_verdicts
+```
+
+Use the separate model, prompt and configuration cells when assessing a change.
+For example, the captured C4 experiment passed all three Coder-3B cells and
+failed all three LFM2.5-1.2B cells. Replaying the CSVs checks the analysis.
+The [campaign report](../docs/research/evidence/2026-11-16-c4-performance/README.md)
+records the original console, package, verification and measurement limits.
 
 A knob that `bench-xbox-ort.sh` owns (`--flash-attn`, `--ubatch`, `--kv-q8`)
 goes to one arm with `--b-arg` (or `--a-arg`), repeated once per word, instead

@@ -514,7 +514,13 @@ The budget is enforced in tokens, where the tokenizer lives, by two functions
 in `prompt_budget.h`. Plain chat uses `fit_prompt`, called by the turn worker
 after `EnsureSession`, with `Session::count_tokens` of the model that will
 generate. A tool proposal uses `fit_tool_transcript` and the same counter.
-Both reserve `max(n_predict, 250) + 1`. Plain chat drops the oldest turns and
+Both reserve the requested reply plus one decode slot, with a reply floor of
+`min(250, n_ctx / 2)` using the loaded context. A personalized GGUF can declare
+a trained context smaller than the catalogue minimum. There the GUI uses the
+LAN's half-context reply default when Settings holds the stock value, and fits
+the full prompt on every turn. The GGUF session can reuse its resident prefix
+from the fitted prompt. Other Settings values and explicit LAN limits keep their
+requested sizes. Plain chat drops the oldest turns and
 never drops the trailing user message. A proposal also never drops the tool
 schema or the final user or tool message, and it drops an assistant message
 that carries `tool_calls` together with the tool results that follow it.
@@ -1165,9 +1171,9 @@ flags are supported:
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
-`ts_unix`, `partial`, `feedback_label`). An `index.json` (sorted by
-`last_modified` desc) drives the History dialog. `TitleFrom()` takes the first
-non-empty line of the first user message (truncated at 60 chars). IDs use
+`ts` (Unix seconds), `partial`, `feedback_label`). An `index.json` (sorted by
+`last_modified` desc) drives the History dialog. A save stages and checks the conversation before replacing it, then stages and replaces the index. A per-chat `.pending` file lets the next index load reconcile a save interrupted between the replacements. Recovery retains the marker and the previous index entry if the conversation cannot be decoded. It validates index timestamps and message counts before replacement and retains only metadata while reconciling multiple conversations. Opening a missing or invalid chat leaves the active conversation and its KV state in place. `TitleFrom()` takes the first
+non-empty line of the first user message (at most 60 UTF-8 bytes, including the ellipsis). IDs use
 `CoCreateGuid`.
 
 `ManifestEntry` (`uwp/model-downloader.h`) schema:

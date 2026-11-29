@@ -280,15 +280,15 @@ absent from a build without llama.cpp.
 Each `/v1/models` entry keeps OpenAI's `id`, `object`, `created` and `owned_by`
 and adds non-standard fields that clients may ignore:
 
-| Field          | Meaning                                                                                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                       |
-| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                       |
-| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                      |
-| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                                           |
-| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192) |
-| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `embedding`, `ollama_chat` (see below)  |
-| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)   |
+| Field          | Meaning                                                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                          |
+| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                          |
+| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                         |
+| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                                                              |
+| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
+| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below) |
+| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                      |
 
 `tools` is read from the GGUF header's chat template without loading weights,
 and cached per file, size and write time. `ollama_chat` is what the native
@@ -632,9 +632,17 @@ validates these fields before compute admission, and a bad value is `400`:
 `options.num_ctx` ([Reduced context](#reduced-context-optionsnum_ctx)), and
 `tools`, `functions` and `tool_choice` (below). The native Ollama routes refuse
 any field or option they cannot apply
-([Native Ollama](#native-ollama-generation-apichat-apigenerate)). Other unknown
-fields on `/v1/chat/completions`, such as `n`, `logprobs` and the penalty
-fields, are ignored ([#665](https://github.com/gianlucamazza/xllama/issues/665)).
+([Native Ollama](#native-ollama-generation-apichat-apigenerate)). On `/v1/chat/completions` the server accepts one choice (`n: 1`), `logprobs: false`,
+`top_logprobs: 0`, `presence_penalty: 0` and `frequency_penalty: 0`.
+Clients may omit these fields or send `null`. Other values and wrong JSON types
+return HTTP 400 before admission or streaming, with `unsupported_openai_generation_field`
+in `error.code` and the field name in `error.param`.
+The proposed `reasoning_budget_tokens` and `max_reasoning_tokens` aliases from
+[#680](https://github.com/gianlucamazza/xllama/issues/680) also return HTTP 400 for any
+non-null value on OpenAI chat and both Ollama text routes. Model discovery reports
+`capabilities.reasoning_budget: false`. `max_completion_tokens` still bounds
+the whole reply, including reasoning. Per-model `reasoning_control` describes
+the independently supported on/off switch.
 
 Plain chat (no tool schema, `tools: []`, or `tool_choice` `"none"`) keeps
 `ChatFormat::render_prompt` (`include/xllama/chat_prompt.h`). Roles are system,
@@ -745,8 +753,11 @@ requests whose call was identical with and without it, total latency moved from
 
 **Context budget.** Plain chat is fitted with `xllama::fit_prompt`
 (`include/xllama/prompt_budget.h`) and the model's own tokenizer: the **oldest**
-turns are dropped until the prompt plus the requested reply
-(`max(n_predict, 250) + 1`) fits, and the trailing user message is never dropped.
+turns are dropped until the prompt plus the reply reservation fits, and the
+trailing user message is never dropped. The reservation includes one decode slot
+and the larger of the requested reply and the reply floor. The floor is 250
+tokens or half the loaded context, whichever is smaller. An explicit reply
+limit that does not fit the protected prompt returns `400`.
 A LAN tool proposal uses `fit_tool_template` in the same header, the same tokenizer,
 and the same reserve. It never drops the tool schema or the final user or tool
 message, and it drops an assistant message that carries `tool_calls` together
@@ -754,7 +765,8 @@ with the tool results that follow it. The selected render supplies the prompt,
 grammar, stop sequences and preserved tokens together. Trimming can skip a
 suffix that the template rejects. Dropped messages are
 logged. When the protected tail still does not fit, the request is `400`. Plain chat says
-the final user message needs the three numbers. A proposal keeps
+the final user message needs the three numbers. On short contexts it also shows
+the effective reserve when the floor raises it above the requested reply. A proposal keeps
 `prompt too long: the request needs X tokens plus Y for the reply, but n_ctx is Z`
 (Y is `n_predict`) and reports the effective reply reserve. On overflow, the server can also report the token count of
 the retained transcript rendered without tools and how many tokens the tool
@@ -883,7 +895,7 @@ For a live response-format check, keep the app in the foreground, install
 `openai==3.60.0` in a host Python environment and run
 `python scripts/validate-api-response-format.py http://<console-ip>:11434/v1 lfm25-350m`.
 The SDK checks successful default and explicit-text chat and inspects the HTTP
-400 code and parameter for malformed and unsupported formats with streaming requested.
+400 code and parameter for malformed formats and unsupported generation fields, including streaming requests.
 
 ### Embeddings (`/api/embed`, `/api/embeddings`, `/v1/embeddings`)
 
@@ -1082,9 +1094,32 @@ records the connection, the complete response header, the first body byte, the
 first non-empty content delta and `[DONE]`, all measured from the start of the
 request. It writes `xllama-api-ttfb/1` JSON. Failed attempts are kept with
 their error: timeouts, non-200 status, stream error records, malformed SSE, no
-content or a missing `[DONE]`. These times include the network, HTTP handling
+content, missing or repeated `[DONE]`, or incomplete HTTP framing. A fixed-length
+response ends after the declared number of body bytes. A complete chunked
+response includes the final chunk and trailers. The probe waits for connection
+close only when the response has neither framing header. These times include the network, HTTP handling
 and any model load. They are not the in-app `ttft_ms` and not a throughput
 result. The hardware label is a declaration made by the operator.
+
+`latency_distribution.percentiles_ms` records P50, P95 and P99 for each
+request milestone across the `completed_requests` successful attempts.
+Sort the observations, take zero-based rank `(n - 1) * p`, and interpolate
+linearly between adjacent values (R-7). Durations are in milliseconds to three
+decimal places. `median_ms` exposes the same P50 as before. With one completion
+all three percentiles equal the observed time. With none, each is null.
+`error_rate` is the fraction of all attempted requests that failed. A run with
+four completions and two HTTP 503 responses therefore records four latency
+samples, six raw attempts and an error rate of 2/6. Small batches describe
+their own observations. Tail-latency comparisons need repeated requests under
+matched load and startup conditions. Each measured milestone belongs to a
+request. Token emission intervals require per-token observations.
+
+The loopback test exercises that mixed six-request example and recomputes the
+percentiles from the raw timestamps.
+
+```bash
+python3 -m unittest tests.test_measure_api_ttfb.MeasureApiTtfbTests.test_request_quantiles_include_only_completions_and_failures_count_towards_error_rate
+```
 
 Images are not in `all` (need SD-Turbo on device; use the curl example above). Chat round-trip:
 
