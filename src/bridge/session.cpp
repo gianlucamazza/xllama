@@ -627,8 +627,9 @@ class LlamaSession final : public Session {
                           std::string model_path, const llama_model_params& mparams)
         : m_model(std::move(model)), m_adapter(std::move(adapter)), m_lora_scale(lora_scale),
           m_n_ctx(n_ctx), m_n_threads(n_threads), m_n_batch(n_batch), m_n_ubatch(n_ubatch),
-          m_kv_q8(kv_q8), m_prompt_lookup(prompt_lookup), m_prefix_snapshots(prefix_snapshots),
-          m_gpu_layers(gpu_layers), m_model_path(std::move(model_path)), m_mparams(mparams) {}
+          m_model_path(std::move(model_path)), m_mparams(mparams), m_kv_q8(kv_q8),
+          m_prompt_lookup(prompt_lookup), m_prefix_snapshots(prefix_snapshots),
+          m_gpu_layers(gpu_layers) {}
 
     // Embedding and default-KV fallback can allocate a different context than
     // the one admitted on load. Current process and GPU usage include weights.
