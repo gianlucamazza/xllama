@@ -75,7 +75,7 @@ if [[ -z "$MODEL" ]]; then
 	source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 	wdp_setup_curl_auth
 	listing=$(curl "${CURL_AUTH[@]}" \
-		"https://${XBOX_IP}:11443/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Cmodels" \
+		"$(wdp_base_url)/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Cmodels" \
 		2>/dev/null || true)
 	for cand in qwen25-coder-1.5b qwen25-coder-0.5b; do
 		if [[ "$listing" == *"\"Name\": \"${cand}\""* || "$listing" == *"\"Name\":\"${cand}\""* ]]; then

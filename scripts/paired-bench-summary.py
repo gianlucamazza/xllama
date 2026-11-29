@@ -96,9 +96,21 @@ PROFILES = {
     "bias-add-control": (BIAS_ADD_CONTROL_GATES, BIAS_ADD_CONTROL_MODELS, "equal"),
     "rope": (BIAS_ADD_GATES, BIAS_ADD_MODELS, "fewer"),
 }
+
+
+def default_n_ctx() -> str:
+    """kDefaultNCtx, the context a bench run gets when it sets none."""
+    header = Path(__file__).resolve().parent.parent / "include/xllama/inference_params.h"
+    match = re.search(r"kDefaultNCtx = ([0-9]+);", header.read_text(encoding="utf-8"))
+    if match is None:
+        raise SystemExit(f"{header}: cannot read kDefaultNCtx")
+    return match.group(1)
+
+
+# A verdict run sets no --ctx, so its rows carry the default context.
 VERDICT_ROW_FIELDS = {
     "backend": "d3d12",
-    "n_ctx": "2048",
+    "n_ctx": default_n_ctx(),
     "n_gen_tok": "128",
     "run_index": "2",
     "max_length": "0",

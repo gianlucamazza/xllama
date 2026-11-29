@@ -49,9 +49,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
-BASE_URL="https://${XBOX_IP}:11443"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
@@ -585,7 +585,8 @@ validate_routing() {
 	done
 	# Routing=auto is emitted only when settings.json has "routing": 2; seed it
 	# (the whole point is that no human could set it via the dialog). Schema
-	# mirrors SaveSettings (MainPage.cpp).
+	# mirrors format_app_settings (app_settings.h). Sampling is left unset so the
+	# model's catalogue values and sampling.h apply, as in a fresh install.
 	cat >"${TMPDIR_LOCAL}/settings.json" <<'JSON'
 {
   "system_prompt": "You are a helpful AI assistant.",
@@ -594,7 +595,7 @@ validate_routing() {
   "routing": 2,
   "gpu_model": "smollm2-360m-dml-fp16-v2",
   "diffuse_taesd_vae": false,
-  "sampling": {"temperature": 0.8, "top_p": 0.9, "top_k": 40, "repetition_penalty": 1.1, "n_predict": 256}
+  "sampling": {"n_predict": 256}
 }
 JSON
 	upload_file "${TMPDIR_LOCAL}/settings.json"

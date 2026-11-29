@@ -85,6 +85,39 @@ def check_manifest_comments_carry_no_figures(cat: dict, err, good) -> None:
         good("manifest _comment fields carry no tok/s or peak figures")
 
 
+def check_wdp_base_url(err, good) -> None:
+    """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
+    scripts/wdp-curl-auth.sh. A console script that builds the URL itself
+    ignores WDP_PORT, so no other script may carry the portal port."""
+    helper = ROOT / "scripts/wdp-curl-auth.sh"
+    m = re.search(
+        r'^WDP_PORT="\$\{WDP_PORT:-(\d+)\}"$',
+        helper.read_text(encoding="utf-8"),
+        re.M,
+    )
+    if not m:
+        err("scripts/wdp-curl-auth.sh no longer defaults WDP_PORT")
+        return
+    port = m.group(1)
+    literal = re.compile(rf"(?::|port\s*=\s*['\"]?){port}\b")
+    bad = 0
+    files = sorted(
+        [*(ROOT / "scripts").glob("*.sh"), *(ROOT / "scripts").glob("*.py")]
+    )
+    for path in files:
+        if path == helper:
+            continue
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{path.relative_to(ROOT)}:{i} builds the Device Portal URL "
+                    "itself; use wdp_base_url / WDP_PORT from wdp-curl-auth.sh"
+                )
+                bad += 1
+    if not bad:
+        good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
+
+
 def check_tool_pins(err, good) -> None:
     """Tool and dependency pins have one home: .github/tool-versions.conf, with
     the interpreter in .python-version. Workflows must read them instead of
@@ -1493,6 +1526,7 @@ def main() -> int:
     else:
         good("CI enforces benchmark summary")
 
+    check_wdp_base_url(err, good)
     check_tool_pins(err, good)
 
     # --- report ---
