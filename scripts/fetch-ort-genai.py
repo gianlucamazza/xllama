@@ -14,7 +14,8 @@ The prefix gets include/ort_genai_c.h and lib/libonnxruntime-genai.so with
 libonnxruntime.so beside it (ORT GenAI loads it from its own directory). With
 --model, the catalogue's smollm2-360m-cpu-int4 files are fetched from
 uwp/models/manifest.json and checked against its hashes, for
-XLLAMA_TEST_ORT_MODEL.
+XLLAMA_TEST_ORT_MODEL. --model-entry-sha256 prints a hash of that manifest
+entry, which CI uses in the cache key of the fetched model.
 """
 import argparse
 import hashlib
@@ -108,12 +109,17 @@ def fetch_sdk(prefix):
     print(f"ORT GenAI SDK in {prefix}: {wanted}")
 
 
-def fetch_model(dest):
+def model_entry():
     manifest = json.loads((ROOT / "uwp" / "models" / "manifest.json").read_text())
     entries = manifest if isinstance(manifest, list) else manifest.get("models", [])
     entry = next((e for e in entries if e.get("name") == TEST_MODEL), None)
     if not entry or not entry.get("hf_base_url"):
         raise SystemExit(f"{TEST_MODEL} has no downloadable entry in the manifest")
+    return entry
+
+
+def fetch_model(dest):
+    entry = model_entry()
     dest.mkdir(parents=True, exist_ok=True)
     for f in entry["files"]:
         if f.get("role") in ("licence", "notice"):
@@ -128,9 +134,17 @@ def fetch_model(dest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("prefix", type=Path)
+    parser.add_argument("prefix", type=Path, nargs="?")
     parser.add_argument("--model", type=Path, help="also fetch the ORT test model here")
+    parser.add_argument("--model-entry-sha256", action="store_true",
+                        help="print the SHA-256 of the test model's manifest entry and exit")
     args = parser.parse_args()
+    if args.model_entry_sha256:
+        canonical = json.dumps(model_entry(), sort_keys=True, separators=(",", ":"))
+        print(hashlib.sha256(canonical.encode()).hexdigest())
+        return 0
+    if args.prefix is None:
+        parser.error("the prefix is required")
     fetch_sdk(args.prefix.resolve())
     if args.model:
         fetch_model(args.model.resolve())

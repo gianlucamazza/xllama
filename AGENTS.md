@@ -329,6 +329,13 @@ documentation or recorded evidence (the allow-list in
 `scripts/ci-change-scope.py`), the UWP package build and the CodeQL analysis
 are skipped; pushes to `main` always run them.
 
+The same workflow has a second job, `build (linux-ort)`: the `linux-ort`
+preset with the fetched ORT GenAI SDK, and ctest with `XLLAMA_TEST_ORT_MODEL`
+set. It fails if a `session_ort` case runs without assertions, so the ORT cases
+cannot pass by skipping. It skips documentation-only pull requests (same
+allow-list) and is an additional check, not a required one: see
+[ADR 0002](docs/adr/0002-main-branch-governance.md) for why.
+
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 
 | Artifact               | What it is                                                |

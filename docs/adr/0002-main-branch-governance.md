@@ -149,3 +149,23 @@ cache took the unified job from about 8.5 min to 4 min, cold/warm table in the P
 
 **Revisit** if the repository moves to an organization: the merge-queue parameters above can then
 be applied as a new `merge_queue` rule plus `merge_group` triggers.
+
+## Amendment, 2026-11-29: `build (linux-ort)` is an additional check
+
+**Context.** #789 adds a second job to `build-linux.yml`, `build (linux-ort)`. It builds the
+`linux-ort` preset (llama.cpp plus the upstream CPU ONNX Runtime GenAI that `uwp/packages.config`
+pins, fetched and hash-checked by `scripts/fetch-ort-genai.py`) and runs the host suite, including
+`test_session_ort.cpp` on the catalogue's `smollm2-360m-cpu-int4`. It skips documentation-only pull
+requests with the `scripts/ci-change-scope.py` allow-list.
+
+**Decision.** The job reports on every pull request but is **not** added to the ruleset; the
+required checks stay the four above. Reasons, for now:
+
+- It has no track record yet, and it depends on two external downloads (NuGet and the model host)
+  on a cold cache. A flaky required check blocks every merge under the strict, serial policy.
+- Under `strict`, every required check is part of each serial update-and-rerun cycle.
+- Changing the ruleset is the owner's call, made separately from the PR that adds the job.
+
+**Revisit** after a run of green `main` builds: making it required means adding
+`{ "context": "build (linux-ort)", "integration_id": 15368 }` to the ruleset. Renaming the job
+after that needs the same ruleset update in the same PR.
