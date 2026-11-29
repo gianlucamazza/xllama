@@ -1,6 +1,6 @@
 # UWP Constraints
 
-> **SSOT for UWP/AppContainer constraints** (numbered §1–§14, plus §5b–§5f on DirectML and CPU threading): the measured GPU
+> **SSOT for UWP/AppContainer constraints** (numbered §1–§14, plus §5b–§5f on DirectML and CPU threading, §7a on fp32 denormals): the measured GPU
 > budget (3801 MB), the heap ceiling and product peak gate (§14), the 2 GB per-file limit, disk budget, no-mmap, `887A0036`,
 > `weakly_canonical`, thread cap, and the DirectML low-bit GEMM analysis. Other
 > docs link to a `§n` here rather than restating these.
@@ -548,6 +548,19 @@ estimate came from OOM bracketing (Phi-3.5-mini vs SmolLM2-360M) and proved to
 be a strong underestimate. We do not document the underlying Xbox OS memory
 partition layout — treat any claim about the internal platform architecture as
 informed inference unless backed by a Microsoft source.
+
+### §7a — fp32 denormals are flushed on the D3D12 GPU (Series S)
+
+The Series S GPU, driven through D3D12 from the UWP process, flushes fp32
+subnormals to zero even when the DXIL carries `fp32-denorm-mode=preserve`
+(`dxc -denorm preserve`). Observed in the #757 bias ADD selftest on
+integration package 1.11.1.2759 and on main 1.11.1.2766. `denorm_min + denorm_min`
+returned `+0`, and every other float was bit-identical to ggml-cpu. WARP
+preserves subnormals.
+
+Kernels that promise CPU bit identity state it as "ggml-cpu, or the DAZ+FTZ
+reference". The bias ADD contract is in [gguf-gpu-decode.md](gguf-gpu-decode.md#bias-add-on-the-gpu-opt-in-experimental).
+Series X: not measured.
 
 ## 8. AppContainer Filesystem Walk (`weakly_canonical`)
 

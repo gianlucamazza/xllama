@@ -800,24 +800,44 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
     return buf;
 }
 
-std::string d3d12_first_f32_mismatch(const float* actual, const float* expected, std::size_t count,
-                                     std::size_t stride, std::size_t offset, std::size_t width) {
+float d3d12_add_f32_daz_ftz(float x, float y) {
+    const auto flush = [](float v) {
+        return std::fpclassify(v) == FP_SUBNORMAL ? std::copysign(0.0f, v) : v;
+    };
+    return flush(flush(x) + flush(y));
+}
+
+D3d12F32Match d3d12_match_f32_exact_or_ftz(const float* actual, const float* exact,
+                                           const float* ftz, std::size_t count, std::size_t stride,
+                                           std::size_t offset, std::size_t width) {
+    const auto bits = [](const float* p, std::size_t i) {
+        std::uint32_t b = 0;
+        std::memcpy(&b, p + i, sizeof(b));
+        return b;
+    };
+    D3d12F32Match m;
     for (std::size_t i = 0; i < count; ++i) {
-        std::uint32_t a = 0, e = 0;
-        std::memcpy(&a, actual + i, sizeof(a));
-        std::memcpy(&e, expected + i, sizeof(e));
+        const std::uint32_t a = bits(actual, i), e = bits(exact, i), f = bits(ftz, i);
         if (a == e)
             continue;
+        if (a == f) {
+            m.ftz = true;
+            continue;
+        }
         const std::size_t col = stride ? i / stride : 0;
         const std::size_t pos = stride ? i % stride : i;
         const bool in_view = pos >= offset && pos - offset < width;
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), "i=%zu col=%zu %s=%zu expected=0x%08x got=0x%08x", i, col,
+        char buf[160];
+        std::snprintf(buf, sizeof(buf),
+                      "i=%zu col=%zu %s=%zu expected=0x%08x ftz=0x%08x got=0x%08x", i, col,
                       in_view ? "elem" : "pad", in_view ? pos - offset : pos,
-                      static_cast<unsigned>(e), static_cast<unsigned>(a));
-        return buf;
+                      static_cast<unsigned>(e), static_cast<unsigned>(f), static_cast<unsigned>(a));
+        m.first_mismatch = buf;
+        m.ftz = false;
+        return m;
     }
-    return {};
+    m.ok = true;
+    return m;
 }
 
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label) {
@@ -2765,8 +2785,23 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
     row.gpu_ms = gpu().last_gpu_ms;
     float actual[stride * columns];
     ggml_backend_tensor_get(storage, actual, 0, sizeof(actual));
-    row.ok = std::memcmp(actual, expected, sizeof(expected)) == 0;
-    if (!row.ok) {
+    // #757 contract: each float equals ggml-cpu, or the DAZ+FTZ reference
+    // (the Series S GPU flushes subnormals despite fp32-denorm-mode=preserve).
+    // The padding has to keep its exact fill. The note records which held.
+    float ftz_expected[stride * columns];
+    std::copy_n(expected, stride * columns, ftz_expected);
+    for (int c = 0; c < columns; ++c) {
+        const float* x = static_cast<const float*>(ref_input->data) + c * width;
+        for (int i = 0; i < width; ++i)
+            ftz_expected[c * stride + input_offset + i] =
+                d3d12_add_f32_daz_ftz(x[i], bias_values[i]);
+    }
+    const D3d12F32Match match = d3d12_match_f32_exact_or_ftz(
+        actual, expected, ftz_expected, stride * columns, stride, input_offset, width);
+    row.ok = match.ok;
+    if (row.ok) {
+        row.error = match.ftz ? "match=ftz" : "match=exact";
+    } else {
         double max_diff = 0.0;
         double max_ref = 0.0;
         for (int i = 0; i < stride * columns; ++i) {
@@ -2778,11 +2813,9 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
             max_ref = std::max(max_ref, std::fabs(static_cast<double>(expected[i])));
         }
         row.rel_err = max_ref > 0.0 ? max_diff / max_ref : max_diff;
-        // Name the first differing float: a view element (elem=) or the
-        // padding around the view (pad=), with both bit patterns.
-        row.error = "bias ADD differs from ggml-cpu or overwrote view padding: first " +
-                    d3d12_first_f32_mismatch(actual, expected, stride * columns, stride,
-                                             input_offset, width);
+        row.error = "bias ADD differs from ggml-cpu and its DAZ+FTZ reference or overwrote view "
+                    "padding: first " +
+                    match.first_mismatch;
     }
     return row;
 }
