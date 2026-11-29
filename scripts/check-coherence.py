@@ -248,6 +248,33 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
+    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    #
+    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
+    # Identity bumped in one file only ships two versions of one release.
+    def appx_identity(rel: str) -> tuple[str, str] | None:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        block = re.search(r"<Identity\b([^>]*)/?>", text)
+        if not block:
+            return None
+        name = re.search(r'\bName="([^"]+)"', block.group(1))
+        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
+        if not name or not version:
+            return None
+        return name.group(1), version.group(1)
+
+    dev_id = appx_identity("uwp/AppxManifest.xml")
+    store_id = appx_identity("uwp/AppxManifest.store.xml")
+    if dev_id is None or store_id is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
+    elif dev_id != store_id:
+        err(
+            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
+            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+        )
+    else:
+        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+
     # --- version ---
     ver = re.search(
         r'Version="(\d+\.\d+\.\d+)\.(\d+)"',
@@ -400,6 +427,45 @@ def main() -> int:
         if mode not in vas:
             err(f"validate-api.sh missing mode {mode}")
     good("validate-api modes")
+
+    # --- LAN API defaults: the headers own them, harnesses and docs follow ---
+    #
+    # kDefaultApiPort (api_port.h) and kClientGoneRecoveryLimit (sse.h) reach
+    # the scripts through scripts/lan_api_defaults.py. A harness that builds the
+    # console URL with the literal port ignores API_PORT, and a doc that states
+    # another port or recovery limit describes a build that does not exist.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import lan_api_defaults  # noqa: E402
+
+    port = lan_api_defaults.DEFAULT_API_PORT
+    limit_s = lan_api_defaults.RECOVERY_LIMIT_S
+    literal_url = re.compile(r"XBOX_IP\W{0,4}:" + str(port) + r"\b")
+    hardcoded = sorted(
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "scripts").iterdir()
+        if p.suffix in (".sh", ".py") and literal_url.search(p.read_text(encoding="utf-8"))
+    )
+    if hardcoded:
+        err(
+            f"LAN harnesses build the console URL with the literal port {port} "
+            f"(use API_PORT via scripts/lan-api-defaults.sh or lan_api_defaults.py): "
+            + ", ".join(hardcoded)
+        )
+    else:
+        good("LAN harnesses read the API port from API_PORT / api_port.h")
+    stated_port = re.search(r"api-port\.txt` if present, else \*\*(\d+)\*\*", api_doc)
+    if not stated_port or int(stated_port.group(1)) != port:
+        err(f"api-endpoint.md: the default port must be stated as kDefaultApiPort ({port})")
+    stated_limits = [int(n) for n in re.findall(r"`kClientGoneRecoveryLimit`\D{0,40}?(\d+) s\b", api_doc)]
+    if not stated_limits or any(n != limit_s for n in stated_limits):
+        err(
+            f"api-endpoint.md: kClientGoneRecoveryLimit is {limit_s} s; the doc states "
+            f"{stated_limits or 'nothing'}"
+        )
+    if stated_port and int(stated_port.group(1)) == port and stated_limits and all(
+        n == limit_s for n in stated_limits
+    ):
+        good(f"api-endpoint.md states port {port} and recovery limit {limit_s} s")
 
     # --- personalize ---
     ph = (ROOT / "include/xllama/personalize.h").read_text(encoding="utf-8")

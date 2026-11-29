@@ -139,7 +139,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_wdp_curl_auth.py tests/test_package_identity.py \
   tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
-  tests/test_measure_api_ttfb.py \
+  tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
   tests/test_catalog_licenses.py tests/test_package_notices.py \
   tests/test_diffusion_export.py \
   tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
@@ -263,6 +263,7 @@ Load-bearing headers agents usually touch:
 | `platform.h` / `path_utils.h`        | Threads, logging, LocalState and model path resolution                                       |
 | `compute_admission.h`                | Process-wide RAII permit for resource-heavy GUI and API jobs                                 |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
+| `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
 | `session_residency.h`                | Who holds the resident session; what an Ollama `keep_alive` may do (the app keeps its model) |

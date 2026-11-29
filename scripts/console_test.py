@@ -6,11 +6,15 @@ import os
 import re
 import ssl
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lan_api_defaults  # noqa: E402  (defaults read from include/xllama)
 
 
 class Console:
@@ -21,7 +25,7 @@ class Console:
         self.pfn = self.command("pfn").strip()
         expected = os.environ["XLLAMA_EXPECTED_PFN"]
         assert self.pfn == expected, (self.pfn, expected)
-        self.url = f"http://{os.environ['XBOX_IP']}:11434"
+        self.url = lan_api_defaults.api_origin()
         self.original = {}
         self.counter = 0
         self.log_start = ""
