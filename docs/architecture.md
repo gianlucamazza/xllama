@@ -317,6 +317,15 @@ prefill captures them in two kinds (#601):
 - **Pool cap**: 3 files / 192 MB total, LRU eviction.
 - A snapshot is ~12 KiB per resident token (~24 MB at the default `n_ctx`
   2048), so the 3-file cap binds before the byte cap at that size.
+- **The cap is per snapshot too.** Size follows resident tokens, not `n_ctx`, and
+  `save_state` refuses a state over 192 MB before copying it (logged as
+  `KV snapshot not saved`; the next return prefills). Dense GGUF chat models
+  reach that before their catalogue window: `llama32-3b` (112 KiB per token,
+  measured) after about 1750 tokens, and, from their published configs,
+  `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `phi4-mini`
+  (about 128 KiB, n_ctx 4096) after about 1530. LFM2 hybrids and the Qwen2.5
+  coders fit their whole window. The pool stays at or below the reader's
+  `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations. Whether those models keep the limit is open in [#822](https://github.com/gianlucamazza/xllama/issues/822).
 
 A conversation that is stripped to empty (thinking model truncated to no answer)
 takes no KV snapshot (#170b).
@@ -929,6 +938,13 @@ update: it installs as a new app and LocalState does not carry over (see
 `install-release.md`). First-launch chat default
 on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
 
+On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
+llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
+`uwp/packages.config` pins, fetched and hash-checked by
+`scripts/fetch-ort-genai.py`. CI job `build (linux-ort)` runs the host suite
+there, including `test_session_ort.cpp` on the catalogue's
+`smollm2-360m-cpu-int4`. DirectML and the patched vendor DLLs stay UWP-only.
+
 ## Training pillar (exploration)
 
 First-class subsystem for **learning adapters and producing loadable weights**.
@@ -1120,6 +1136,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_sdk_consumer.cpp`            | Linux CMake consumer compile, link and upstream header visibility                                                                                     |
 | `test_session.cpp`                 | `session.h`, `session_hub.h`                                                                                                                          |
 | `test_session_spec.cpp`            | `session_spec.h`, hub reuse rule                                                                                                                      |
+| `test_session_ort.cpp`             | `OrtSession` on a real ORT GenAI CPU model (`linux-ort` build, `XLLAMA_TEST_ORT_MODEL`)                                                               |
 | `test_speculative.cpp`             | `speculative.h`                                                                                                                                       |
 | `test_sse.cpp`                     | `sse.h` framing and UTF-8 boundaries                                                                                                                  |
 | `test_stability_attribution.cpp`   | `stability_attribution.h`                                                                                                                             |

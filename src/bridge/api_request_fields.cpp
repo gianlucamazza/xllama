@@ -147,4 +147,66 @@ void ApiRequestFields::append_stops(std::vector<std::string>& stops) const {
                 stops.push_back(e.get<std::string>());
 }
 
+std::optional<bool> ApiRequestFields::stream() const {
+    if (!m_doc)
+        return false;
+    const json* v = field(m_doc->json, "stream");
+    if (!v)
+        return false;
+    if (!v->is_boolean())
+        return std::nullopt;
+    return v->get<bool>();
+}
+
+bool ApiRequestFields::response_format_supported() const {
+    using Kind = ApiResponseFormat::Kind;
+    ApiResponseFormat format;
+    if (m_doc) {
+        const auto it = m_doc->json.find("response_format");
+        if (it != m_doc->json.end()) {
+            if (it->is_null()) {
+                format.kind = Kind::Null;
+            } else if (it->is_object()) {
+                format.kind = Kind::Object;
+                format.members = it->size();
+                const auto type = it->find("type");
+                if (type != it->end() && type->is_string()) {
+                    format.type_is_string = true;
+                    format.type = type->get<std::string>();
+                }
+            } else {
+                format.kind = Kind::Other;
+            }
+        }
+    }
+    return api_response_format_supported(format);
+}
+
+const char* ApiRequestFields::unsupported_generation_field() const {
+    return unsupported_openai_generation_field([this](const char* key) -> ApiGenerationValue {
+        const json* v = m_doc ? field(m_doc->json, key) : nullptr;
+        if (!v)
+            return nullptr;
+        if (v->is_number())
+            return v->get<double>();
+        if (v->is_boolean())
+            return v->get<bool>();
+        return std::monostate{};
+    });
+}
+
+std::optional<ApiStreamUsage> ApiRequestFields::stream_usage(bool stream) const {
+    const json* options = m_doc ? field(m_doc->json, "stream_options") : nullptr;
+    if (!options)
+        return ApiStreamUsage::Legacy;
+    if (!stream || !options->is_object())
+        return std::nullopt;
+    const auto include = options->find("include_usage");
+    if (include == options->end())
+        return ApiStreamUsage::Legacy;
+    if (!include->is_boolean())
+        return std::nullopt;
+    return include->get<bool>() ? ApiStreamUsage::Separate : ApiStreamUsage::Omit;
+}
+
 } // namespace xllama

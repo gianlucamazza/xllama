@@ -23,6 +23,12 @@ namespace xllama {
 /// (routing_policy.h) is sized against it.
 inline constexpr int kDefaultNCtx = 2048;
 
+/// The reply limit when nothing sets one: the GUI setting's default
+/// (app_settings.h) and the LAN API default at a full context
+/// (default_max_tokens, api_policy.h). gui_max_tokens recognises an untouched
+/// GUI setting by this value, so both surfaces read this one constant.
+inline constexpr int kDefaultNPredict = 512;
+
 // ---------------------------------------------------------------------------
 // Inference configuration
 // ---------------------------------------------------------------------------
