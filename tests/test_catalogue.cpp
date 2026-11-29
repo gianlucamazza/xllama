@@ -52,7 +52,8 @@ TEST_CASE("catalogue: the shipped manifest parses whole") {
         REQUIRE(e.files.size() == m.value("files", nlohmann::json::array()).size());
         for (size_t j = 0; j < e.files.size(); ++j) {
             const auto& f = m.at("files")[j];
-            CHECK(xllama::wstring_to_utf8(e.files[j].filename) == f.at("filename"));
+            CHECK(xllama::wstring_to_utf8(e.files[j].filename) ==
+                  f.at("filename").get<std::string>());
             CHECK(e.files[j].approx_bytes == f.value("approx_bytes", uint64_t{0}));
             CHECK(xllama::wstring_to_utf8(e.files[j].sha256) == f.value("sha256", std::string()));
         }
