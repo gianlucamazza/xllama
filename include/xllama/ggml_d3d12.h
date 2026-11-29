@@ -467,6 +467,10 @@ struct D3d12QueueCapabilities {
     std::optional<bool> created; // false: creation failed; empty: not attempted
     std::optional<std::uint32_t> create_hresult, timestamp_frequency_hresult;
     std::optional<std::uint64_t> timestamp_frequency_hz;
+    // GetDeviceRemovedReason right after this queue was inspected (or its
+    // creation attempted): 0 while the device is intact. Removal is sticky, so
+    // the first non-zero queue names the probe after which the device was lost.
+    std::optional<std::uint32_t> device_removed_reason_hresult;
 };
 
 struct D3d12DeviceCapabilities {
