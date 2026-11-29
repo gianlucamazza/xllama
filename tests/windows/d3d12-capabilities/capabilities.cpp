@@ -38,6 +38,8 @@ void check_probe_queue(const json& queue, bool query_frequency) {
     const auto create_hr = queue.at("create_hresult").get<std::uint32_t>();
     const bool created = create_hr < 0x80000000u;
     require(queue.at("created") == created, "queue disagrees with its creation HRESULT");
+    require(queue.at("device_removed_reason_hresult") == 0u,
+            "WARP device reported removed after a queue probe");
     const auto& hr = queue.at("timestamp_frequency_hresult");
     const auto& hz = queue.at("timestamp_frequency_hz");
     if (!created || !query_frequency) {
@@ -93,7 +95,7 @@ void run() {
     char luid[18];
     std::snprintf(luid, sizeof(luid), "%08x:%08x", static_cast<unsigned>(desc.AdapterLuid.HighPart),
                   static_cast<unsigned>(desc.AdapterLuid.LowPart));
-    require(report.at("schema_version") == 1 && report.at("device_created") == true &&
+    require(report.at("schema_version") == 2 && report.at("device_created") == true &&
                 report.at("software_adapter") == true && report.at("adapter_luid") == luid,
             "receipt does not identify the selected WARP device");
     require(report.at("backend_ready") == false &&
@@ -114,7 +116,8 @@ void run() {
 
     const auto& measured = report.at("direct_queue");
     require(measured.at("created") == true &&
-                measured.at("create_hresult") == static_cast<std::uint32_t>(create_hr),
+                measured.at("create_hresult") == static_cast<std::uint32_t>(create_hr) &&
+                measured.at("device_removed_reason_hresult") == 0u,
             "direct queue receipt lost its successful creation HRESULT");
     UINT64 frequency = 0;
     const HRESULT clock_hr = direct->GetTimestampFrequency(&frequency);
