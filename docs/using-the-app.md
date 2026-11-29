@@ -186,7 +186,8 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
     crossover exists — see [docs/uwp-constraints.md §5d](./uwp-constraints.md).
 - **LAN API** — enables or stops the OpenAI-compatible and native Ollama
   endpoint (`/api/chat`, `/api/generate`, `/api/ps`) immediately,
-  without restarting the app. The port must be 1025–49151 except 11443. The
+  without restarting the app. The port must be 1025–49151 except 11443; with
+  another value **Save** keeps the dialog open and says why. The
   status line reports the active listener, with the full base URL, or the bind
   error; the main screen's LAN API panel (above) shows live activity. Besides chat, the
   endpoint can pull trusted catalogue models, return embedding vectors, record
@@ -240,7 +241,9 @@ also shows that line as plain text at the bottom of its settings, above
 image model, `sd-turbo-fp16`).
 
 The dialog shows the last generated image and seed (if any), a prompt box, a
-**Steps** slider (1–4; SD-Turbo needs 1), a **Seed** field (`0` = random), and an
+**Steps** slider (1–4; SD-Turbo needs 1), a **Seed** field (`0` = random; a
+value that is not a whole number from 0 to 4294967295 keeps the dialog open),
+and an
 optional **TAESD fast VAE** toggle
 (~5 MB download, targets ~4.5 s total vs ~5–7 s with the full VAE). Pressing
 **Generate**:
