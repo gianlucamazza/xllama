@@ -77,6 +77,7 @@ class ChatHistory {
 
   private:
     bool ReadIndex();
+    bool RebuildIndex();
     void UpdateMeta(ConversationMeta meta);
     bool SaveIndex();
     std::filesystem::path ConvPath(const std::string& id) const;

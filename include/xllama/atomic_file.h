@@ -7,8 +7,23 @@
 #include <mutex>
 #include <optional>
 #include <string_view>
+#ifdef _WIN32
+    #include <io.h>
+#else
+    #include <unistd.h>
+#endif
 
 namespace xllama {
+
+// Flush the staged bytes to the device before the rename publishes them, so a
+// power loss cannot leave a renamed but empty or partial file behind.
+inline bool flush_file_to_device(FILE* file) {
+#ifdef _WIN32
+    return _commit(_fileno(file)) == 0; // FlushFileBuffers
+#else
+    return ::fsync(fileno(file)) == 0;
+#endif
+}
 
 // Serialize same-process writers so they can reuse a sibling staging file
 // left by a previous interrupted publication.
@@ -17,6 +32,10 @@ inline std::mutex& atomic_file_mutex() {
     return mutex;
 }
 
+// Stage `target`.tmp, check every write, flush and close, then rename over the
+// target. MSVC's std::filesystem::rename is MoveFileExW with
+// MOVEFILE_REPLACE_EXISTING, so an existing target is replaced on Windows too.
+// Any failure leaves the previous target untouched and returns false.
 template <typename Writer>
 bool replace_file_checked(const std::filesystem::path& target, Writer write,
                           std::optional<std::uintmax_t> expected_size = {}) {
@@ -33,7 +52,8 @@ bool replace_file_checked(const std::filesystem::path& target, Writer write,
     std::error_code ec;
     bool ok = false;
     try {
-        ok = write(file) && !std::ferror(file) && std::fflush(file) == 0;
+        ok = write(file) && !std::ferror(file) && std::fflush(file) == 0 &&
+             flush_file_to_device(file);
     } catch (...) {
         std::fclose(file);
         std::filesystem::remove(staged, ec);
