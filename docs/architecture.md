@@ -67,7 +67,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `withdrawn_models.h`               | Catalogue ids that must not be downloadable; the manifest loader and `api_pull_model_allowed` drop them                                                                                               |
 | `model_write.h`                    | Shared atomic RAII writer permit; guarded marker publication and stale-base cleanup                                                                                                                   |
 | `model_provision.h`                | `dir_satisfies_expected_files`, `normalize_model_path`                                                                                                                                                |
-| `model_file_plan.h`                | Per-file catalogue pin check; `files[].role`; `weight_pins_verified`; `gpu_tree_ready_for_routing`                                                                                                    |
+| `model_file_plan.h`                | Per-file catalogue pin check; `files[].role`; `weight_pins_verified`; `gpu_tree_ready_for_routing`; `first_unsatisfied_pin` (USB import)                                                              |
 | `moe_expert_cache.h`               | Portable Reader, byte budget, read-only leases. One coordinator thread acquires and releases; workers only read. Storage outlives the cache until the last lease is released.                         |
 | `moe_streaming.h`                  | Optional SSD expert streaming: routed tensor roles per architecture, checkpoint pins admitted only from the bundled catalogue (plan: `docs/superpowers/plans/2026-11-16-moe-streaming-all-models.md`) |
 | `manifest_merge.h`                 | `merge_manifest_entries` (per-entry catalogue override)                                                                                                                                               |
@@ -514,7 +514,13 @@ The budget is enforced in tokens, where the tokenizer lives, by two functions
 in `prompt_budget.h`. Plain chat uses `fit_prompt`, called by the turn worker
 after `EnsureSession`, with `Session::count_tokens` of the model that will
 generate. A tool proposal uses `fit_tool_transcript` and the same counter.
-Both reserve `max(n_predict, 250) + 1`. Plain chat drops the oldest turns and
+Both reserve the requested reply plus one decode slot, with a reply floor of
+`min(250, n_ctx / 2)` using the loaded context. A personalized GGUF can declare
+a trained context smaller than the catalogue minimum. There the GUI uses the
+LAN's half-context reply default when Settings holds the stock value, and fits
+the full prompt on every turn. The GGUF session can reuse its resident prefix
+from the fitted prompt. Other Settings values and explicit LAN limits keep their
+requested sizes. Plain chat drops the oldest turns and
 never drops the trailing user message. A proposal also never drops the tool
 schema or the final user or tool message, and it drops an assistant message
 that carries `tool_calls` together with the tool results that follow it.
@@ -615,7 +621,11 @@ filename set (via `publish_files`) even when only sidecars were fetched. An
 Unverified pin skips the marker and returns `done(false)`; the next GPU
 ensure retries because the marker is still missing. `EnsureModelNamedAsync`
 and the API do not prune outside that permit. When there is no catalogue
-entry the check falls back to the historical loose behavior. The pure
+entry the check falls back to the historical loose behavior. A USB import
+copies under the same permit and publishes `.complete` only when
+`first_unsatisfied_pin` is empty for the copied LocalState files: present,
+the catalogue size, and the pinned SHA-256 when there is one (Unverified
+refuses too). The pure
 predicates have host doctest coverage (`tests/test_model_provision.cpp`,
 `tests/test_model_file_plan.cpp`).
 
@@ -640,12 +650,15 @@ parameters once (`make_context_params`, shared with `ensure_ctx`) and runs
 llama.cpp's no_alloc dry run on them. `llama_get_memory_breakdown` then gives
 weights, context (the real per-layer KV and recurrent state, so `n_ctx` and a
 hybrid's layout count) and compute buffers per buffer type. CPU buffer types
-count as host memory. The D3D12 backend reports an integrated GPU (it requires a
-cache-coherent UMA adapter), so its buffers count as host memory too, and also
-against the GPU budget. Byte counts accumulate by category, then round up to
-MiB. An unrepresentable estimate refuses the load. The sum plus
-the working set and `kSessionMemoryMarginMb` must fit `app_memory_limit_mb()`;
-otherwise `Session::create` fails with an `insufficient memory: …` message
+count as host memory. The D3D12 backend uses a cache-coherent integrated GPU.
+Both `D3D12_Weights` and the CPU-mapped `D3D12_Host` compute buffers count
+against the app limit and the GPU budget: on UMA, `D3D12_MEMORY_POOL_L0` is
+the DXGI local memory segment
+([D3D12 memory pools](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_memory_pool)).
+Byte counts accumulate by category, then round up to MiB. An unrepresentable
+estimate refuses the load. The sum plus the working set and
+`kSessionMemoryMarginMb` must fit `app_memory_limit_mb()`; otherwise
+`Session::create` fails with an `insufficient memory: …` message
 (weights / context / compute / limit) instead of failing inside an allocation.
 The API answers that refusal with `400`. An embedding context, which batches the
 whole input, is admitted again for its own context and compute buffers. Already
@@ -708,6 +721,8 @@ All probes share the same design: pure helpers (pattern fill, checksum, CSV
 serialization) are host-testable on Linux; the D3D12/Windows path returns
 `d3d12_ran=false` on non-Windows. Results are CSV-serialised with self-contained
 schemas (not the model-bench schema) and written to `bench/results/`.
+
+The GPU STREAM and GEMV probes share one in-flight campaign slot. A campaign owns its command allocator, list, pipeline, descriptors, queries and GPU buffers. If the queue rejects its fence signal or an accepted marker is still pending after five seconds, the probe returns a failed measurement and keeps that owner. A later STREAM or GEMV request checks the same fence before allocating a campaign. It retries a rejected marker once on its original queue and releases the old resources after confirmed completion or device removal. An idle process can retain one unresolved campaign until exit. The [WARP debug-layer fixture](../tests/windows/probe-ownership/ownership.cpp) gates a live queue through timeout and recovery. [Host fault tests](../tests/test_gpubw.cpp) also cover rejected queue signals. The GGML backend and GPU step probe have separate ownership paths tracked in [#714](https://github.com/gianlucamazza/xllama/issues/714).
 
 The **kill gates** are predeclared in the headers (not in docs) so that scripts
 and code stay in sync: `gpubw.h:kGpubwKillReadGbs` (100 GB/s),
@@ -1159,9 +1174,9 @@ flags are supported:
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
-`ts_unix`, `partial`, `feedback_label`). An `index.json` (sorted by
-`last_modified` desc) drives the History dialog. `TitleFrom()` takes the first
-non-empty line of the first user message (truncated at 60 chars). IDs use
+`ts` (Unix seconds), `partial`, `feedback_label`). An `index.json` (sorted by
+`last_modified` desc) drives the History dialog. A save stages and checks the conversation before replacing it, then stages and replaces the index. A per-chat `.pending` file lets the next index load reconcile a save interrupted between the replacements. Recovery retains the marker and the previous index entry if the conversation cannot be decoded, without blocking other saves. A readable but invalid index is rebuilt from the conversation files, which stay authoritative. Staged files are flushed to the device before the rename. It validates index timestamps and message counts before replacement and retains only metadata while reconciling multiple conversations. Opening a missing or invalid chat leaves the active conversation and its KV state in place. `TitleFrom()` takes the first
+non-empty line of the first user message (at most 60 UTF-8 bytes, including the ellipsis). IDs use
 `CoCreateGuid`.
 
 `ManifestEntry` (`uwp/model-downloader.h`) schema:
