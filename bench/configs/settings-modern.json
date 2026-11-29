@@ -1,15 +1,5 @@
 {
-  "system_prompt": "You are a helpful assistant.",
-  "model": "lfm25-350m",
-  "kv_reuse": true,
+  "schema": 2,
   "routing": 2,
-  "gpu_model": "smollm2-360m-dml-fp16-v2",
-  "diffuse_taesd_vae": true,
-  "sampling": {
-    "temperature": 0.8,
-    "top_p": 0.9,
-    "top_k": 40,
-    "repetition_penalty": 1.1,
-    "n_predict": 512
-  }
+  "diffuse_taesd_vae": true
 }

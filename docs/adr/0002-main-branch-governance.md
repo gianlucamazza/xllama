@@ -126,3 +126,26 @@ update before merge, which costs one extra CI cycle per stale PR.
 - Require 1 approval: blocks the sole maintainer without an external reviewer.
 - Legacy branch protection only: works, but rulesets are the supported
   surface, and bypass through a PR is auditable.
+
+## Amendment, 2026-11-29: merge queue (not available)
+
+**Context.** With `strict_required_status_checks_policy`, every PR must be brought up to date and
+re-run the four checks before it can merge, one at a time: about 5–8 minutes of CI per PR, which
+became the bottleneck with twenty or more PRs ready.
+
+**Attempt.** The owner approved a merge queue. #801 added `merge_group` triggers to the three
+workflows that produce the required checks, and the ruleset update added a `merge_queue` rule
+(squash, `ALLGREEN`, groups of 1–5). GitHub rejected the rule for this repository:
+`HTTP 422 Validation Failed — Invalid rule 'merge_queue'`. The repository is owned by a personal
+account, not an organization, and the merge queue is not offered for it. The ruleset was verified
+unchanged after the rejected update.
+
+**Decision.** Keep the strict, serial policy: each PR is tested on the current `main` before it
+merges, which is what makes `main` green by construction. The inert `merge_group` triggers were
+removed again so the workflows describe what actually runs. Throughput comes from making each run
+shorter instead: the Linux compiler cache (#774), the documentation fast path (#776), and an MSVC
+object cache for the UWP jobs (#808: ccache behind `uwp/Directory.Build.props`, LTCG kept; a warm
+cache took the unified job from about 8.5 min to 4 min, cold/warm table in the PR).
+
+**Revisit** if the repository moves to an organization: the merge-queue parameters above can then
+be applied as a new `merge_queue` rule plus `merge_group` triggers.
