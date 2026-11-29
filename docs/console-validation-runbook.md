@@ -1,6 +1,7 @@
 # Console validation runbook
 
-Current on-device release gates for Xbox Series S Developer Mode. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester. Historical experiment
+The project runs its Developer Mode release gates on Series S. Independent contributors
+have measured Series X on the packages documented below. Historical experiment
 procedures and measured results live in `CHANGELOG.md` and `bench/results/`.
 
 ## Prerequisites
@@ -461,12 +462,23 @@ changes a documented constraint.
 
 For a release package, also record:
 
-- The D3D12 backend selftest, with the receipt kept outside the default path:
-  `./scripts/bench-d3d12-selftest.sh --out <release record>/receipts/d3d12-selftest.csv`.
-  The driver replays the receipt through `scripts/verify-d3d12-selftest.py`,
-  which requires every case of the default profile exactly once (#673); replay
-  a stored receipt with `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`.
-  Profiles and options:
+- If perf-relevant PRs (decode loop, prefill or a sampler chain) merged since
+  the last remeasure, run `scripts/bench-headline-remeasure.sh` on the release
+  package before tagging. Protocol, output and publishing:
+  [bench/README.md § Release headline remeasure](../bench/README.md#release-headline-remeasure).
+- Capture the D3D12 backend selftest with
+  `./scripts/bench-d3d12-selftest.sh --hardware xbox-series-s --out <release record>/receipts/d3d12-selftest.csv`.
+  Use `xbox-series-x` for Series X. The verifier requires all expected cases
+  exactly once and the matching `-declared` host in every row. Bind a separate
+  Device Portal `/api/os/info` receipt (Platform and OS) and exact installed
+  package identity to the same console and run. Set `XLLAMA_EXPECTED_PFN` to
+  the approved installed package full name. The selftest checks it before
+  stopping the app and again before saving the downloaded receipts. Add `--capabilities` on a
+  supporting build to collect the feature-query JSON from that run.
+  Replay with `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv --hardware xbox-series-s`.
+  Omitting `--hardware` checks the cases without asserting a SKU, including
+  historical receipts whose producer hardcoded `xbox-series-s`.
+  See the available profiles in
   [gguf-gpu-decode.md](gguf-gpu-decode.md#d2--implementation-decided-against-the-pinned-llamacpp).
 - The package's build provenance: `gh attestation verify` on the exact MSIX, as
   in [install-release.md](install-release.md#4-verify-sha-256).
@@ -511,13 +523,15 @@ probe; do not reinterpret a sequential 200 response as a busy-path validation.
 
 ## Independent Series X acceptance (#374)
 
-The owner accepted Series X as supported on 2026-11-15, on the strength of an
-independent tester's runs of package 1.7.0.1495
-([positioning.md](positioning.md#series-x)). Those runs carry an
-operator-declared device label and no device receipt, so they are not
-project measurements. This protocol is what turns a Series X run into
-measured evidence; it has not been completed. Resource-only measurements from
-a fork do not satisfy it.
+The owner accepted Series X support on 2026-11-15 following Joshua Henne's independent
+runs. His later 1.7.0.1626 campaign has a separate device receipt, recorded routing failure
+and package binding. [Support decision](positioning.md#series-x) · [Eidon Labs campaign](../bench/results/2026-11-16-series-x-422/README.md).
+
+weiting-tw independently captured Device Portal's Series X platform and installed package
+1.7.0.1495. The project verified all 23 payload digests, nine catalogue weight digests
+and the release MSIX binding for that campaign. Its 11 inference CSVs contain 33 observations.
+Current-package project validation still requires the matched Series S/X matrix and console
+and API gates below. [Device receipt](https://github.com/weiting-tw/xllama/blob/d42e60157d56ca2a663a70b1255ab4ffc41ce84f/bench/results/2026-11-15-series-x/device-receipt.json) · [Package provenance](https://github.com/weiting-tw/xllama/blob/d42e60157d56ca2a663a70b1255ab4ffc41ce84f/bench/results/2026-11-15-series-x/provenance.json) · [Verification and remaining gate](https://github.com/gianlucamazza/xllama/issues/422#issuecomment-7238804795).
 
 1. Select an immutable upstream candidate SHA and its CI **MSVC unified**
    `xllama-appx`. Record CI run, package SHA-256, package full name and revision,
@@ -546,11 +560,11 @@ a fork do not satisfy it.
 4. Record model-file hashes, fixed prompt hashes, context/sampling settings,
    individual cold-load and warm repeats, prefill, decode, measured TTFT,
    memory scope and any crashes/hangs. Use the methodology in `bench/README.md`.
-   The current Series S-only XAB profile and hard-coded historical host labels
-   must not silently label Series X results: require the hardware-identity
-   follow-up [#402](https://github.com/gianlucamazza/xllama/issues/402) before
-   using XAB text capture on Series X. Preserve old CSVs and labels with an
-   explicit caveat; do not relabel historical rows.
+   For XAB text capture select `--profile series-x-devmode --include text`.
+   The manifest and the package echo identify the operator declaration. Keep the
+   observed device receipt alongside that manifest. Other XAB workloads still
+   require separate Series X qualification. Interpret historical CSVs using their
+   original labels and campaign receipts. [Hardware identity for text campaigns](../bench/README.md#hardware-identity-for-new-text-campaigns).
 5. Submit a new campaign directory with raw results, logs, source/package/model/
    prompt hashes, observed device identity, invocation/exit records and a manifest
    of file SHA-256s. Run applicable CSV and sidecar admission checks and the
@@ -559,9 +573,6 @@ a fork do not satisfy it.
    package, investigate failures and record limitations. Only then update the
    canonical model/hardware status and public wording. Do not pool Series X,
    Series S, Linux or WARP results.
-
-No console is configured in the execution environment for the 2026-11-07
-program. This protocol is ready for review; its live steps have not been run.
 
 ## Diffusion peak-memory receipt
 
