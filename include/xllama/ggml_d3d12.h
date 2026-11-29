@@ -215,6 +215,9 @@ struct D3d12AddDesc {
 };
 
 bool d3d12_add_supported(const D3d12AddDesc& d);
+// Also check the allocated owners of views, placement and the shader's F32 indices.
+bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
+                         ggml_backend_buffer_type_t host_buft);
 
 // --- ROPE on an F32 activation ---
 // build_qkv rotates Q and K right after the bias ADD. On the CPU each ROPE cuts
@@ -469,14 +472,44 @@ bool ggml_d3d12_register();
 
 // --- Console selftest (d3d12be.flag) ---
 
+// Read on demand from the device used by this backend. An empty field means
+// the query was unavailable, including when this platform cannot run D3D12.
+struct D3d12QueueCapabilities {
+    std::optional<bool> created; // false: creation failed; empty: not attempted
+    std::optional<std::uint32_t> create_hresult, timestamp_frequency_hresult;
+    std::optional<std::uint64_t> timestamp_frequency_hz;
+};
+
+struct D3d12DeviceCapabilities {
+    std::optional<bool> device_created;
+    bool backend_ready = false;
+    std::optional<std::string> adapter_luid; // boot-local identifier, high and low words in hex
+    std::optional<bool> software_adapter;
+    std::optional<std::string> feature_level_through_12_1;
+    std::optional<std::string> shader_model_through_6_4;
+    std::optional<unsigned> resource_binding_tier, resource_heap_tier;
+    std::optional<std::uint32_t> root_signature_query_hresult;
+    std::optional<std::string> root_signature_through_1_1;
+    std::optional<bool> uma, cache_coherent_uma;
+    std::optional<bool> wave_ops;
+    std::optional<unsigned> wave_lane_count_min, wave_lane_count_max;
+    std::optional<bool> native_16bit_shader_ops;
+    std::optional<std::uint64_t> local_budget_bytes, local_usage_bytes;
+    std::optional<bool> copy_queue_timestamp_queries_supported, backend_timestamp_resources_ready;
+    D3d12QueueCapabilities direct_queue, compute_queue, copy_queue;
+};
+
+D3d12DeviceCapabilities ggml_d3d12_device_capabilities();
+std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps);
+
 struct D3d12SelftestRow {
     std::string type; // q4_0 | q4_k | q6_k | q5_k | iq4_xs | iq3_xxs | get_rows_q6_k | add_f32 |
-                      // rope_{neox,norm}[_staged]
+                      // rope_{neox,norm}[_staged] | cache_add_q4_0
     int n = 0, k = 0, ncols = 0;
     // max |gpu - ref| / max |ref|; NMSE (sum e^2 / sum ref^2) for the rope_* rows
     double rel_err = 0.0;
     // GPU timestamp time (ms): median of 5 timed computes for the MUL_MAT rows,
-    // one compute for get_rows, add and rope
+    // one compute for get_rows, add and rope. cache_add_q4_0 is a correctness-only row.
     double gpu_ms = 0.0;
     double packed_gbs = 0.0;
     bool ok = false;

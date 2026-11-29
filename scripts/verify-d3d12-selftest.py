@@ -5,6 +5,7 @@
 
 import argparse
 import csv
+import json
 import math
 import re
 import sys
@@ -12,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 
 FIELDS = "type n k ncols rel_err gpu_ms packed_gbs ok d3d12_ran host date error".split()
+HARDWARE = ("xbox-series-s", "xbox-series-x")
+HOST_LABELS = {"xbox-series-s", "xbox-unknown", *(sku + "-declared" for sku in HARDWARE)}
 # run_d3d12_selftest's producer contract. The CSV type includes the operation
 # (bare quant names are MUL_MAT) and, for RoPE, the mode and staged variant.
 DECODE = {
@@ -23,6 +26,8 @@ DECODE = {
     "iq3_xxs": [(2048, 2048), (3, 256)],
 }
 BIAS = ("add_f32", 129, 0, 2)
+CACHE = ("cache_add_q4_0", 1, 256, 1)
+CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
         for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
                                     ("_staged", 16, 7), ("", 4, 3))]
@@ -52,9 +57,15 @@ def inventory(unavailable, bias, rope, prefill_columns=False):
     return expected
 
 
-def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, prefill_columns=False):
+def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
+           prefill_columns=False):
+    if hardware is not None and hardware not in HARDWARE:
+        raise ValueError(f"invalid hardware declaration {hardware!r}")
+    expected_host = hardware + "-declared" if hardware else None
     unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
     expected = inventory(unavailable, bias, rope, prefill_columns)
+    if bias and CACHE_LOG in log.splitlines():
+        expected.add(CACHE)
     reader = csv.DictReader(stream, strict=True)
     if sorted(reader.fieldnames or []) != sorted(FIELDS):
         raise ValueError("missing, duplicate or unexpected CSV column")
@@ -63,11 +74,13 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, pref
     for row in reader:
         if None in row or any(not (row[k] or "").strip() for k in FIELDS):
             raise ValueError(f"line {reader.line_num}: incomplete or overlong row")
-        # The producer (uwp/inference-bridge.cpp) labels every run xbox-series-s;
-        # a Series X selftest needs the label from the device before this can
-        # accept it (bench/README.md, hardware declaration).
-        if row["host"] != "xbox-series-s":
-            raise ValueError(f"line {reader.line_num}: expected xbox-series-s host")
+        host = row["host"]
+        if host not in HOST_LABELS:
+            raise ValueError(f"line {reader.line_num}: unknown host label {host!r}")
+        if expected_host is None:
+            expected_host = host  # Unqualified replay still requires one consistent receipt.
+        if host != expected_host:
+            raise ValueError(f"line {reader.line_num}: host {host!r}, expected {expected_host!r}")
         try:
             timestamp = datetime.strptime(row["date"], "%Y-%m-%dT%H:%M:%SZ")
         except ValueError as exc:
@@ -119,28 +132,121 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, pref
     return len(seen)
 
 
+def uint_field(report, key, bits):
+    value = report.get(key)
+    if key not in report or (value is not None and
+                             (type(value) is not int or not 0 <= value < (1 << bits))):
+        raise ValueError(f"invalid capability {key}")
+    return value
+
+
+def verify_queue(name, queue, query_frequency):
+    if not isinstance(queue, dict) or type(queue.get("created")) is not bool:
+        raise ValueError(f"missing {name} queue creation result")
+    create_hr = uint_field(queue, "create_hresult", 32)
+    if create_hr is None or queue["created"] != (create_hr < (1 << 31)):
+        raise ValueError(f"inconsistent {name} queue creation result")
+    timestamp_hr = uint_field(queue, "timestamp_frequency_hresult", 32)
+    frequency = uint_field(queue, "timestamp_frequency_hz", 64)
+    if (timestamp_hr is not None) != (queue["created"] and query_frequency):
+        raise ValueError(f"inconsistent {name} queue timestamp query")
+    if (frequency is not None) != (timestamp_hr is not None and timestamp_hr < (1 << 31)):
+        raise ValueError(f"inconsistent {name} queue timestamp frequency")
+
+
+def verify_capabilities(caps):
+    """Validate the v1 fields accompanying a successful console GPU selftest."""
+    if (not isinstance(caps, dict) or type(caps.get("schema_version")) is not int
+            or caps["schema_version"] != 1):
+        raise ValueError("unknown D3D12 capability schema")
+    if caps.get("device_created") is not True or caps.get("backend_ready") is not True:
+        raise ValueError("selftest requires a created device and a ready backend")
+    luid = caps.get("adapter_luid")
+    if not isinstance(luid, str) or not re.fullmatch(r"[0-9a-f]{8}:[0-9a-f]{8}", luid):
+        raise ValueError("invalid adapter_luid")
+    if caps.get("uma") is not True or caps.get("cache_coherent_uma") is not True:
+        raise ValueError("ready backend requires cache-coherent UMA")
+    for key in ("software_adapter", "wave_ops", "native_16bit_shader_ops",
+                "copy_queue_timestamp_queries_supported"):
+        if key not in caps or (caps[key] is not None and type(caps[key]) is not bool):
+            raise ValueError(f"invalid capability {key}")
+    if caps["software_adapter"] is True:
+        raise ValueError("software adapter cannot establish a console GPU result")
+    for key, allowed in (("feature_level_through_12_1", ("11.0", "11.1", "12.0", "12.1")),
+                         ("shader_model_through_6_4", ("5.1", "6.0", "6.1", "6.2", "6.3", "6.4"))):
+        if key not in caps or (caps[key] is not None and caps[key] not in allowed):
+            raise ValueError(f"invalid capability {key}")
+    for key, bits in (("wave_lane_count_min", 32), ("wave_lane_count_max", 32),
+                      ("local_budget_bytes", 64), ("local_usage_bytes", 64)):
+        uint_field(caps, key, bits)
+    for key, allowed in (("resource_binding_tier", (1, 2, 3)), ("resource_heap_tier", (1, 2))):
+        tier = uint_field(caps, key, 32)
+        if tier is not None and tier not in allowed:
+            raise ValueError(f"invalid {key}")
+    for group in (("wave_ops", "wave_lane_count_min", "wave_lane_count_max"),
+                  ("local_budget_bytes", "local_usage_bytes"), ("resource_binding_tier", "resource_heap_tier")):
+        if len({caps[key] is None for key in group}) != 1:
+            raise ValueError(f"incomplete capability query {group[0]}")
+    if caps["wave_ops"] and not 0 < caps["wave_lane_count_min"] <= caps["wave_lane_count_max"]:
+        raise ValueError("invalid wave lane counts")
+    root_hr = uint_field(caps, "root_signature_query_hresult", 32)
+    if root_hr is None or "root_signature_through_1_1" not in caps:
+        raise ValueError("missing root signature query")
+    root = caps["root_signature_through_1_1"]
+    if root_hr < (1 << 31):
+        valid_root = root in ("1.0", "1.1")
+    else:
+        valid_root = root == "1.0" if root_hr == 0x80070057 else root is None
+    if not valid_root:
+        raise ValueError("inconsistent root signature result")
+    for name in ("direct", "compute", "copy"):
+        verify_queue(name, caps.get(name + "_queue"),
+                     name != "copy" or caps["copy_queue_timestamp_queries_supported"] is True)
+    if not caps["direct_queue"]["created"] or caps.get("backend_timestamp_resources_ready") is not True:
+        raise ValueError("timed selftest requires the direct queue and backend timestamp resources")
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate D3D12 capability field")
+    return fields
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
+    parser.add_argument("--hardware", choices=HARDWARE,
+                        help="require this exact operator declaration in every device-produced row")
     parser.add_argument("--run-log", type=Path, help="console log slice for this run")
+    parser.add_argument("--capabilities", type=Path, help="device capability JSON from this run")
     parser.add_argument("--require-bias-add", action="store_true")
+    parser.add_argument("--require-activation-cache", action="store_true",
+                        help="require the bias profile and its projection/write/projection graph")
     parser.add_argument("--require-rope", action="store_true")
     parser.add_argument("--require-prefill-columns", action="store_true",
                         help="d3d12-prefill-columns.txt = 4: require the four-column tail cases")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
     args = parser.parse_args()
+    args.require_bias_add |= args.require_activation_cache
     try:
         if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
                 or args.require_prefill_columns) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
+        if args.capabilities:
+            verify_capabilities(json.loads(args.capabilities.read_text(), object_pairs_hook=unique_fields))
+        if args.require_activation_cache and CACHE_LOG not in log.splitlines():
+            raise ValueError("activation cache graph run missing")
         with args.csv.open(newline="") as stream:
-            count = verify(stream, log, args.require_bias_add, args.require_rope, args.allow_unavailable_mmv,
-                           args.require_prefill_columns)
+            count = verify(stream, log, args.require_bias_add, args.require_rope,
+                           args.allow_unavailable_mmv, args.hardware, args.require_prefill_columns)
     except (ValueError, OSError, csv.Error) as exc:
         print(f"GATE=FAIL ({exc})", file=sys.stderr)
         return 1
+    print(f"Hardware declaration matched: {args.hardware}" if args.hardware
+          else "Hardware declaration was not requested")
     print(f"Verified {count} distinct selftest cases\nGATE=PASS")
     return 0
 
