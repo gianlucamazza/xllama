@@ -28,6 +28,13 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      # check-coherence.py's weights.pinned check (and its unit test) reads
+      # catalogue history with git log -S, and fails under CI without it.
+      # Unshallowing this repository only (not submodules) is cheaper than a
+      # blob-less clone, which fetches each manifest revision lazily.
+      - name: Fetch full history for the catalogue pin check
+        run: git fetch --unshallow --no-tags --recurse-submodules=no --quiet origin
+
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version

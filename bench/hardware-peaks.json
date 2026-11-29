@@ -16,18 +16,18 @@
           "note": "Xbox product specification: 8 GB GDDR6 segment at 224 GB/s; the other 2 GB run at 56 GB/s. Also docs/technical-report.md §1 and docs/uwp-constraints.md §5."
         },
         "cpu_read_measured": {
-          "value": 30.29,
+          "value": null,
           "unit": "GB/s",
-          "kind": "measured",
-          "source": "docs/benchmarks.md#cpu-memory-bandwidth--the-decode-denominator",
-          "note": "membw STREAM-style read, 8 threads, 256 MB buffer, MSIX 1.1.6.464 (2026-07-15). The raw membw-result.csv is not committed under bench/results/."
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "The membw 8-thread read run is not committed under bench/results/, so it cannot be cited as a measured ceiling."
         },
         "gpu_read_measured": {
           "value": 143.06,
           "unit": "GB/s",
           "kind": "measured",
           "source": "bench/results/phase15-gpugemv-h63.csv",
-          "note": "Highest committed GPU read rate: Q4_K GEMV `rows` packed-weight median, CI 1.6.0.1113 (kGpustepRowsBwGbs). The D3D12 STREAM probe read 119.07 GB/s (bench/results/phase15-gpubw.csv)."
+          "note": "Highest committed GPU read rate: Q4_K GEMV rows packed-weight median, CI 1.6.0.1113 (kGpustepRowsBwGbs). The D3D12 STREAM probe read 119.07 GB/s (bench/results/phase15-gpubw.csv)."
         },
         "int8_compute": {
           "value": 16.0,

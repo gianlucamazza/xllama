@@ -73,10 +73,11 @@ def _is_repeat(row: dict) -> bool:
     return (row.get("run_index") or "0").strip() not in ("", "0")
 
 
-def sidecar_model_bytes(spec: dict) -> int | None:
-    """Model bytes from the row's declared schema-1 sidecar, or None without one.
+def load_sidecar(spec: dict) -> dict | None:
+    """The row's declared schema-1 sidecar, validated, or None without one.
 
     A declared sidecar that does not validate is a policy error, not a dash.
+    Whether it matches the run is bench_roofline.sidecar_weights's call.
     """
     name = spec.get("sidecar")
     if not name:
@@ -86,35 +87,18 @@ def sidecar_model_bytes(spec: dict) -> int | None:
         validate_sidecar(data)
     except ValueError as exc:
         raise ValueError(f"{spec['source']}: sidecar {name}: {exc}") from exc
-    return data["model_bytes"]
-
-
-_CATALOGUE: dict | None = None
-
-
-def _catalogue() -> dict:
-    global _CATALOGUE
-    if _CATALOGUE is None:
-        _CATALOGUE = json.loads(CATALOGUE.read_text(encoding="utf-8"))
-    return _CATALOGUE
+    return data
 
 
 def _provenance(spec: dict, matches: list[dict]) -> dict:
-    # Inputs the decode roofline needs (bench_roofline.roofline_row). A declared
-    # sidecar wins; a policy `weights` binding falls back to the catalogue pin.
-    size, source, reason = bench_roofline.weight_bytes(
-        sidecar_model_bytes(spec),
-        spec.get("weights"),
-        {row.get("model", "") for row in matches},
-        {row.get("quant", "") for row in matches},
-        _catalogue() if spec.get("weights") else {},
-    )
+    # Inputs the decode roofline needs (bench_roofline.roofline_row).
     return {
         "hosts": {row.get("host", "") for row in matches},
         "csv_backends": {row.get("backend", "") for row in matches},
-        "model_bytes": size,
-        "model_bytes_source": source,
-        "model_bytes_reason": reason,
+        "csv_models": {row.get("model", "") for row in matches},
+        "csv_quants": {row.get("quant", "") for row in matches},
+        "csv_dates": {row.get("date", "") for row in matches},
+        "sidecar": load_sidecar(spec),
     }
 
 
@@ -443,7 +427,9 @@ def main() -> int:
         markdown,
         bench_roofline.ROOFLINE_BEGIN,
         bench_roofline.ROOFLINE_END,
-        bench_roofline.roofline_markdown(rows, peaks),
+        bench_roofline.roofline_markdown(
+            rows, peaks, json.loads(CATALOGUE.read_text(encoding="utf-8"))
+        ),
     )
     chart = CHART.read_text(encoding="utf-8")
     chart = replace_block(chart, JS_BEGIN, JS_END, js_data(rows, quality, kv_reuse))

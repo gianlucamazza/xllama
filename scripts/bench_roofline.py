@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -55,6 +56,14 @@ def _positive_number(value) -> bool:
         and math.isfinite(value)
         and value > 0
     )
+
+
+EVIDENCE_ROOTS = ("bench/results/", "docs/research/evidence/")
+
+
+def source_is_evidence(source) -> bool:
+    """A measured value must cite a committed raw record, not a doc that quotes it."""
+    return isinstance(source, str) and source.startswith(EVIDENCE_ROOTS)
 
 
 def heading_anchors(markdown: str) -> set[str]:
@@ -130,6 +139,8 @@ def _validate_entry(name: str, entry, unit: str, kind: str, root: Path | None) -
         raise ValueError(f"hardware peaks: {name}.value must be a positive finite number")
     if entry["kind"] != kind:
         raise ValueError(f"hardware peaks: {name}.kind must be {kind}")
+    if kind == "measured" and not source_is_evidence(entry.get("source")):
+        raise ValueError(f"hardware peaks: {name} is measured, so its source must be raw evidence")
     if kind == "derived" and not entry.get("note", "").strip():
         raise ValueError(f"hardware peaks: {name} is derived and needs the derivation in note")
     source = entry.get("source")
@@ -169,15 +180,33 @@ def bytes_per_token(model_bytes) -> int | None:
     return model_bytes
 
 
-def catalogue_weights(binding, csv_model: str, csv_quant: str, manifest: dict):
+def parse_utc(text) -> datetime | None:
+    """An ISO-8601 timestamp with an explicit offset, as UTC, or None."""
+    if not isinstance(text, str):
+        return None
+    try:
+        value = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return value.astimezone(timezone.utc) if value.tzinfo else None
+
+
+def quant_matches_file(quant: str, filename: str) -> bool:
+    """The CSV quant is the file name's final `-`-separated token(s), exactly."""
+    stem = filename[: -len(".gguf")] if filename.endswith(".gguf") else filename
+    return bool(quant) and stem.lower().endswith("-" + quant.lower())
+
+
+def catalogue_weights(binding, csv_model: str, csv_quant: str, first_run, manifest: dict):
     """Exact weight-file bytes from a catalogue GGUF pin, or (None, reason).
 
-    `binding` is the policy row's `weights` object, {"catalogue": id, "sha256": sha}:
-    the selection policy's statement that the run used that catalogue file. It
-    must name the CSV row's model id, the entry must hold exactly one `.gguf`
-    file whose name carries the CSV quant, and the catalogue pin must still have
-    the declared sha256 (a later re-pin fails closed). The app treats a pinned
-    file as complete only when its size equals `approx_bytes`
+    `binding` is the policy row's `weights` object, {"catalogue": id, "sha256": sha,
+    "pinned": UTC time of the commit that introduced that sha256 in the catalogue}
+    (check-coherence.py verifies `pinned` against git history). It must name the
+    CSV row's model id; the entry must hold exactly one `.gguf` file whose name ends
+    in the CSV quant; the pin must still have the declared sha256 (a later re-pin
+    fails closed); and the earliest matched run must not precede `pinned`. The app
+    treats a pinned file as complete only when its size equals `approx_bytes`
     (include/xllama/model_file_plan.h), so a pinned `approx_bytes` is the exact size.
     """
     if not isinstance(binding, dict) or not binding.get("catalogue") or not binding.get("sha256"):
@@ -185,6 +214,13 @@ def catalogue_weights(binding, csv_model: str, csv_quant: str, manifest: dict):
     model_id = binding["catalogue"]
     if model_id != csv_model:
         return None, f"catalogue id {model_id} is not the CSV model {csv_model}"
+    pinned = parse_utc(binding.get("pinned"))
+    if pinned is None:
+        return None, f"catalogue binding {model_id} has no UTC pinned time"
+    if first_run is None:
+        return None, "CSV run time is not an ISO-8601 UTC timestamp"
+    if first_run < pinned:
+        return None, f"run precedes the catalogue pin of {model_id}"
     entry = next((m for m in manifest.get("models", []) if m.get("name") == model_id), None)
     if entry is None:
         return None, f"catalogue has no entry {model_id}"
@@ -192,7 +228,7 @@ def catalogue_weights(binding, csv_model: str, csv_quant: str, manifest: dict):
     if len(ggufs) != 1:
         return None, f"catalogue {model_id} has no single GGUF weight file"
     pin = ggufs[0]
-    if not csv_quant or csv_quant.lower() not in pin["filename"].lower():
+    if not quant_matches_file(csv_quant, pin["filename"]):
         return None, f"CSV quant {csv_quant} is not the catalogue file {pin['filename']}"
     if pin.get("sha256") != binding["sha256"]:
         return None, f"catalogue {model_id} sha256 differs from the policy binding"
@@ -202,19 +238,45 @@ def catalogue_weights(binding, csv_model: str, csv_quant: str, manifest: dict):
     return size, f"catalogue:{model_id} {pin['sha256'][:8]}"
 
 
-def weight_bytes(sidecar_bytes, binding, csv_models: set, csv_quants: set, manifest: dict):
-    """(bytes, source, reason): a sidecar's model_bytes wins over a catalogue binding."""
-    if sidecar_bytes is not None:
-        return sidecar_bytes, "sidecar", ""
-    if binding is None:
-        return None, "", "no sidecar or catalogue weights binding"
-    if len(csv_models) != 1 or len(csv_quants) != 1:
+def sidecar_weights(sidecar: dict, binding, csv_model: str, csv_quant: str, sku: str, peaks: dict):
+    """model_bytes from a validated schema-1 sidecar, or (None, reason) on a mismatch."""
+    if sidecar.get("model") != csv_model:
+        return None, f"sidecar model {sidecar.get('model')} is not the CSV model {csv_model}"
+    if sidecar.get("quant") != csv_quant:
+        return None, f"sidecar quant {sidecar.get('quant')} is not the CSV quant {csv_quant}"
+    if sku_for_host(sidecar.get("hardware", ""), peaks) != sku:
+        return None, f"sidecar hardware {sidecar.get('hardware')} is not the CSV SKU {sku}"
+    if isinstance(binding, dict) and binding.get("sha256"):
+        if sidecar.get("model_sha256") != binding["sha256"]:
+            return None, "sidecar model_sha256 differs from the catalogue binding"
+    size = bytes_per_token(sidecar.get("model_bytes"))
+    return (size, "sidecar") if size is not None else (None, "sidecar has no model_bytes")
+
+
+def weight_bytes(row: dict, sku: str, peaks: dict, manifest: dict):
+    """(bytes, source, reason). A sidecar that matches the run wins over a binding.
+
+    A sidecar that disagrees with the CSV rows or the binding fails closed; it
+    does not fall back to the catalogue.
+    """
+    models, quants = row.get("csv_models") or set(), row.get("csv_quants") or set()
+    if len(models) != 1 or len(quants) != 1:
         return None, "", "matched CSV rows disagree on model or quant"
-    size, note = catalogue_weights(binding, next(iter(csv_models)), next(iter(csv_quants)), manifest)
+    model, quant = next(iter(models)), next(iter(quants))
+    binding = row.get("weights")
+    if row.get("sidecar") is not None:
+        size, note = sidecar_weights(row["sidecar"], binding, model, quant, sku, peaks)
+    elif binding is None:
+        return None, "", "no sidecar or catalogue weights binding"
+    else:
+        times = [parse_utc(text) for text in row.get("csv_dates") or ()]
+        first_run = None if not times or None in times else min(times)
+        size, note = catalogue_weights(binding, model, quant, first_run, manifest)
     return (size, note, "") if size is not None else (None, "", note)
 
 
-def achieved_gbs(bytes_token: int | None, decode_tok_s) -> float | None:
+def weight_gbs(bytes_token: int | None, decode_tok_s) -> float | None:
+    """File bytes × decode tok/s: bounds weight traffic only (no KV, no activations)."""
     if bytes_token is None or not _positive_number(decode_tok_s):
         return None
     return bytes_token * decode_tok_s / 1e9
@@ -227,14 +289,14 @@ def fraction(achieved: float | None, entry: dict) -> float | None:
     return achieved / value
 
 
-def roofline_row(row: dict, peaks: dict) -> dict:
+def roofline_row(row: dict, peaks: dict, manifest: dict) -> dict:
     """Derived decode bandwidth for one resolved summary row.
 
-    `row` carries `hosts` and `csv_backends` (sets from the matched CSV rows),
-    `backend_key` from the policy, `decode`, `model_bytes` with its
-    `model_bytes_source` or `model_bytes_reason` (see weight_bytes) and
-    optional `roofline_exclude` (a policy reason).
-    Returns None for rows that must not be compared with any Series peak.
+    `row` carries sets from the matched CSV rows (`hosts`, `csv_backends`,
+    `csv_models`, `csv_quants`, `csv_dates`), the policy's `backend_key`,
+    optional `weights` binding and `roofline_exclude`, the validated `sidecar`
+    (or None) and `decode`. Returns None for rows that must not be compared
+    with any Series peak.
     """
     hosts = row.get("hosts") or set()
     skus = {sku_for_host(host, peaks) for host in hosts}
@@ -266,18 +328,17 @@ def roofline_row(row: dict, peaks: dict) -> dict:
     if row.get("roofline_exclude"):
         out["reason"] = row["roofline_exclude"]
         return out
-    out["bytes"] = bytes_per_token(row.get("model_bytes"))
-    out["bytes_source"] = row.get("model_bytes_source") or ""
+    out["bytes"], out["bytes_source"], reason = weight_bytes(row, out["sku"], peaks, manifest)
     if out["bytes"] is None:
-        out["reason"] = row.get("model_bytes_reason") or "no schema-1 sidecar with model_bytes"
+        out["reason"] = reason
         return out
-    out["gbs"] = achieved_gbs(out["bytes"], row.get("decode"))
+    out["gbs"] = weight_gbs(out["bytes"], row.get("decode"))
     sku_paths = peaks["skus"][out["sku"]]["paths"]
     for key in (f"{path}_read_measured", "dram_nominal"):
         out["fractions"][key] = fraction(out["gbs"], sku_paths[key])
-    missing = [PATH_LABELS[k] for k, v in out["fractions"].items() if v is None]
+    missing = [PATH_LABELS[k].split(",")[0] for k, v in out["fractions"].items() if v is None]
     if missing:
-        out["reason"] = "peak not measured: " + ", ".join(missing)
+        out["reason"] = " and ".join(missing) + " not measured"
     return out
 
 
@@ -289,18 +350,18 @@ def _pct(value: float | None) -> str:
     return "—" if value is None else f"{value * 100:.0f}%"
 
 
-def roofline_markdown(rows: list[dict], peaks: dict) -> str:
+def roofline_markdown(rows: list[dict], peaks: dict, manifest: dict) -> str:
     """Generated block for docs/benchmarks.md; host rows are left out."""
     lines = [
         ROOFLINE_BEGIN,
         "<!-- Generated by scripts/generate-benchmark-summary.py; do not edit by hand. -->",
-        "| Model | Quant | Backend | SKU | Decode tok/s | Weight MB/token (upper bound) "
-        "| Weight bytes source | Achieved GB/s (upper bound) | % of measured read ceiling "
+        "| Model | Quant | Backend | SKU | Decode tok/s | Weight MB/token (file size) "
+        "| Weight bytes source | Weight GB/s (file bytes × tok/s) | % of measured read ceiling "
         "| % of DRAM nominal | Not derived because |",
         "| --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |",
     ]
     for row in sorted(rows, key=lambda item: item["decode"], reverse=True):
-        derived = roofline_row(row, peaks)
+        derived = roofline_row(row, peaks, manifest)
         if derived is None:
             continue
         sku = derived["sku"]
@@ -324,8 +385,8 @@ def peaks_markdown(peaks: dict) -> str:
     lines = [
         PEAKS_BEGIN,
         "<!-- Checked against bench/hardware-peaks.json by scripts/check-coherence.py. -->",
-        "| SKU | Path | Value | Kind | Source |",
-        "| --- | --- | ---: | --- | --- |",
+        "| SKU | Path | Value | Kind | Source | Note |",
+        "| --- | --- | ---: | --- | --- | --- |",
     ]
     for spec in peaks["skus"].values():
         for path in PATHS:
@@ -334,7 +395,8 @@ def peaks_markdown(peaks: dict) -> str:
             cell = "—" if value is None else f"{value:g} {entry['unit']}"
             source = f"`{entry['source']}`" if entry.get("source") else "—"
             lines.append(
-                f"| {spec['label']} | {PATH_LABELS[path]} | {cell} | {entry['kind']} | {source} |"
+                f"| {spec['label']} | {PATH_LABELS[path]} | {cell} | {entry['kind']} | {source} "
+                f"| {entry.get('note', '')} |"
             )
     lines.append(PEAKS_END)
     return "\n".join(lines)

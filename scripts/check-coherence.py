@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -461,6 +462,47 @@ def check_capability_matrix(err, good, root: Path = ROOT) -> None:
             for s, c in counts.items()
         )
         good(f"uwp-constraints §15 capability matrix: {summary}")
+
+
+def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
+    """Each summary `weights.pinned` is the UTC time of the commit that put its sha256
+    into uwp/models/manifest.json (the generator rejects runs before it).
+
+    Without full git history the check cannot run: that is an error under CI
+    (`CI` or `GITHUB_ACTIONS` set; build-linux.yml unshallows first) and a
+    warning only in a local shallow clone."""
+    env = os.environ if env is None else env
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    bindings = [r["weights"] for r in policy["rows"] if r.get("weights")]
+    shallow = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if shallow != "false":
+        msg = f"weights.pinned not checked: git history unavailable ({shallow or 'no git'})"
+        if env.get("CI") or env.get("GITHUB_ACTIONS"):
+            err(msg + "; CI must fetch full history (git fetch --unshallow)")
+        else:
+            warn(msg)
+        return
+    bad = []
+    cache: dict[str, str] = {}
+    for binding in bindings:
+        sha = binding["sha256"]
+        if sha not in cache:
+            log = subprocess.run(
+                ["git", "-C", str(root), "log", "--reverse", "--format=%cI", "-S", sha,
+                 "--", "uwp/models/manifest.json"],
+                capture_output=True, text=True,
+            ).stdout.split()
+            first = bench_roofline.parse_utc(log[0]) if log else None
+            cache[sha] = first.strftime("%Y-%m-%dT%H:%M:%SZ") if first else ""
+        if binding.get("pinned") != cache[sha]:
+            bad.append(f"{binding['catalogue']} pinned {binding.get('pinned')} != {cache[sha] or 'no commit'}")
+    for msg in bad:
+        err(f"benchmark-summary.json weights binding: {msg}")
+    if not bad:
+        good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
 
 
 def main() -> int:
@@ -1783,6 +1825,7 @@ def main() -> int:
     check_tool_pins(err, good)
     check_hardware_peaks(err, good)
     check_capability_matrix(err, good)
+    check_weight_pins(err, warn, good)
 
     # --- report ---
     print("=" * 60)
