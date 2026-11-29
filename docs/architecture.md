@@ -67,7 +67,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `withdrawn_models.h`               | Catalogue ids that must not be downloadable; the manifest loader and `api_pull_model_allowed` drop them                                                                                               |
 | `model_write.h`                    | Shared atomic RAII writer permit; guarded marker publication and stale-base cleanup                                                                                                                   |
 | `model_provision.h`                | `dir_satisfies_expected_files`, `normalize_model_path`                                                                                                                                                |
-| `model_file_plan.h`                | Per-file catalogue pin check; `files[].role`; `weight_pins_verified`; `gpu_tree_ready_for_routing`                                                                                                    |
+| `model_file_plan.h`                | Per-file catalogue pin check; `files[].role`; `weight_pins_verified`; `gpu_tree_ready_for_routing`; `first_unsatisfied_pin` (USB import)                                                              |
 | `moe_expert_cache.h`               | Portable Reader, byte budget, read-only leases. One coordinator thread acquires and releases; workers only read. Storage outlives the cache until the last lease is released.                         |
 | `moe_streaming.h`                  | Optional SSD expert streaming: routed tensor roles per architecture, checkpoint pins admitted only from the bundled catalogue (plan: `docs/superpowers/plans/2026-11-16-moe-streaming-all-models.md`) |
 | `manifest_merge.h`                 | `merge_manifest_entries` (per-entry catalogue override)                                                                                                                                               |
@@ -621,7 +621,11 @@ filename set (via `publish_files`) even when only sidecars were fetched. An
 Unverified pin skips the marker and returns `done(false)`; the next GPU
 ensure retries because the marker is still missing. `EnsureModelNamedAsync`
 and the API do not prune outside that permit. When there is no catalogue
-entry the check falls back to the historical loose behavior. The pure
+entry the check falls back to the historical loose behavior. A USB import
+copies under the same permit and publishes `.complete` only when
+`first_unsatisfied_pin` is empty for the copied LocalState files: present,
+the catalogue size, and the pinned SHA-256 when there is one (Unverified
+refuses too). The pure
 predicates have host doctest coverage (`tests/test_model_provision.cpp`,
 `tests/test_model_file_plan.cpp`).
 
@@ -646,12 +650,15 @@ parameters once (`make_context_params`, shared with `ensure_ctx`) and runs
 llama.cpp's no_alloc dry run on them. `llama_get_memory_breakdown` then gives
 weights, context (the real per-layer KV and recurrent state, so `n_ctx` and a
 hybrid's layout count) and compute buffers per buffer type. CPU buffer types
-count as host memory. The D3D12 backend reports an integrated GPU (it requires a
-cache-coherent UMA adapter), so its buffers count as host memory too, and also
-against the GPU budget. Byte counts accumulate by category, then round up to
-MiB. An unrepresentable estimate refuses the load. The sum plus
-the working set and `kSessionMemoryMarginMb` must fit `app_memory_limit_mb()`;
-otherwise `Session::create` fails with an `insufficient memory: …` message
+count as host memory. The D3D12 backend uses a cache-coherent integrated GPU.
+Both `D3D12_Weights` and the CPU-mapped `D3D12_Host` compute buffers count
+against the app limit and the GPU budget: on UMA, `D3D12_MEMORY_POOL_L0` is
+the DXGI local memory segment
+([D3D12 memory pools](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_memory_pool)).
+Byte counts accumulate by category, then round up to MiB. An unrepresentable
+estimate refuses the load. The sum plus the working set and
+`kSessionMemoryMarginMb` must fit `app_memory_limit_mb()`; otherwise
+`Session::create` fails with an `insufficient memory: …` message
 (weights / context / compute / limit) instead of failing inside an allocation.
 The API answers that refusal with `400`. An embedding context, which batches the
 whole input, is admitted again for its own context and compute buffers. Already
@@ -1172,7 +1179,7 @@ flags are supported:
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
 `ts` (Unix seconds), `partial`, `feedback_label`). An `index.json` (sorted by
-`last_modified` desc) drives the History dialog. A save stages and checks the conversation before replacing it, then stages and replaces the index. A per-chat `.pending` file lets the next index load reconcile a save interrupted between the replacements. Recovery retains the marker and the previous index entry if the conversation cannot be decoded. It validates index timestamps and message counts before replacement and retains only metadata while reconciling multiple conversations. Opening a missing or invalid chat leaves the active conversation and its KV state in place. `TitleFrom()` takes the first
+`last_modified` desc) drives the History dialog. A save stages and checks the conversation before replacing it, then stages and replaces the index. A per-chat `.pending` file lets the next index load reconcile a save interrupted between the replacements. Recovery retains the marker and the previous index entry if the conversation cannot be decoded, without blocking other saves. A readable but invalid index is rebuilt from the conversation files, which stay authoritative. Staged files are flushed to the device before the rename. It validates index timestamps and message counts before replacement and retains only metadata while reconciling multiple conversations. Opening a missing or invalid chat leaves the active conversation and its KV state in place. `TitleFrom()` takes the first
 non-empty line of the first user message (at most 60 UTF-8 bytes, including the ellipsis). IDs use
 `CoCreateGuid`.
 
