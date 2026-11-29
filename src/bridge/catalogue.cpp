@@ -126,11 +126,11 @@ std::vector<ManifestEntry> parse_catalogue(std::string_view utf8,
     try {
         root = json::parse(utf8.begin(), utf8.end());
     } catch (const json::exception& err) {
-        // Not JSON, or a number beyond the range of a double (RFC 8259 lets a
-        // parser refuse those): no entry can be read, so the reason is the
-        // document's.
+        // A syntax error, or a number beyond the range of a double (valid JSON
+        // that RFC 8259 lets a parser refuse): no entry can be read, so the
+        // reason is the document's.
         if (skipped)
-            skipped->push_back(std::string("catalogue: not valid JSON: ") + err.what());
+            skipped->push_back(std::string("catalogue: cannot be parsed: ") + err.what());
         return out;
     }
     if (!root.is_object())

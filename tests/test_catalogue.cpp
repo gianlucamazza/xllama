@@ -116,7 +116,7 @@ TEST_CASE("catalogue: a document without a models array is empty") {
         CHECK(parse_catalogue(text).empty());
 }
 
-TEST_CASE("catalogue: a document that is not JSON is reported, not silently empty") {
+TEST_CASE("catalogue: a document that cannot be parsed is reported, not silently empty") {
     // A number beyond the range of a double fails the whole document, like a
     // syntax error: the parse cannot keep it, so no entry can be read.
     for (const char* text :
@@ -124,7 +124,7 @@ TEST_CASE("catalogue: a document that is not JSON is reported, not silently empt
         std::vector<std::string> skipped;
         CHECK(parse_catalogue(text, &skipped).empty());
         REQUIRE(skipped.size() == 1);
-        CHECK(skipped[0].rfind("catalogue: not valid JSON: ", 0) == 0);
+        CHECK(skipped[0].rfind("catalogue: cannot be parsed: ", 0) == 0);
     }
 }
 
