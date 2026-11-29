@@ -4,6 +4,8 @@
 
 #include "xllama/prefix_snapshot.h"
 
+#include "llama.h"
+
 #include <doctest/doctest.h>
 
 #include <cstdint>
@@ -265,4 +267,28 @@ TEST_CASE("prefix checkpoints: the grid holds a bounded number of bytes") {
     CHECK(prefix_checkpoint_fits(0, kPrefixCheckpointGridBytes));
     CHECK_FALSE(prefix_checkpoint_fits(1, kPrefixCheckpointGridBytes));
     CHECK_FALSE(prefix_checkpoint_fits(kPrefixCheckpointGridBytes, 1));
+}
+
+TEST_CASE("prefix checkpoints: the grid follows a non-default ubatch") {
+    CHECK(prefix_checkpoint_step(0) == kPrefixCheckpointStep);
+    CHECK(prefix_checkpoint_step(kLlamaDefaultNUbatch) == kPrefixCheckpointStep);
+    CHECK(prefix_checkpoint_step(256) == 512);
+    CHECK(prefix_checkpoint_step(384) == 768);
+    CHECK(prefix_checkpoint_step(1024) == 1024);
+    for (const size_t ubatch :
+         {size_t{128}, size_t{384}, size_t{1000}, size_t{1024}, size_t{4096}}) {
+        INFO("n_ubatch ", ubatch);
+        const std::vector<size_t> points =
+            prefix_checkpoint_positions(0, 70000, kPrefixSnapshotTailSlack, ubatch);
+        REQUIRE(points.size() >= 2);
+        for (size_t i = 0; i + 1 < points.size(); ++i)
+            CHECK(points[i] % ubatch == 0);
+        CHECK(points.back() == 70000 - kPrefixSnapshotTailSlack);
+    }
+    CHECK(prefix_checkpoint_positions(0, 3000, kPrefixSnapshotTailSlack, 1024) ==
+          std::vector<size_t>{1024, 2048, 3000 - kPrefixSnapshotTailSlack});
+}
+
+TEST_CASE("prefix checkpoints: the default ubatch is llama.cpp's at the pin") {
+    CHECK(llama_context_default_params().n_ubatch == kLlamaDefaultNUbatch);
 }

@@ -30,6 +30,20 @@ std::string sse_comment(std::string_view text);
 // How long a stream may stay silent before SseKeepalive writes a comment.
 inline constexpr std::chrono::milliseconds kSseKeepaliveInterval{5000};
 
+// How long a LAN client may wait, after it drops a stream, for the session to
+// serve its next request: kClientGoneRecoveryIntervals keepalive intervals. The
+// server notices the closed socket within about two keepalive writes (the first
+// write after the peer closed usually still succeeds), then the prefill or decode
+// step in flight returns; console runs recover in 8-10 s (docs/api-endpoint.md). Not a server
+// timeout: the LAN harnesses (validate-api.sh disconnect, validate-api-compat.py,
+// check-sdk-chat-journey.py) read it through scripts/lan_api_defaults.py.
+inline constexpr int kClientGoneRecoveryIntervals = 6;
+inline constexpr std::chrono::milliseconds kClientGoneRecoveryLimit =
+    kClientGoneRecoveryIntervals * kSseKeepaliveInterval;
+// Two intervals to notice the client left, plus twice the measured 10 s worst case.
+static_assert(kClientGoneRecoveryLimit >= 2 * kSseKeepaliveInterval + std::chrono::seconds(20),
+              "the recovery limit must cover detection plus margin over the measured 10 s");
+
 // Writes a comment when a stream has been silent for |interval| (#581). A long
 // prefill sends nothing, and a dead socket is noticed only when a write fails,
 // so a client that left kept the session prefilling. |write| sends the comment
