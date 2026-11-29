@@ -171,6 +171,24 @@ bool MainPageController::SaveCurrentConversation(bool partial) {
     return false;
 }
 
+void MainPageController::WithdrawUnansweredTurn(std::wstring const& text) {
+    // StartInference records the user message before the worker runs; a turn
+    // refused before it reaches the worker never recorded it. Drop it only if
+    // it is still the unanswered last message.
+    const std::string text_utf8 = ::xllama::wstring_to_utf8(text);
+    if (!m_current.messages.empty() &&
+        m_current.messages.back().role == xllama::ui::MessageRole::User &&
+        m_current.messages.back().content == text_utf8)
+        m_current.messages.pop_back();
+    // Nothing to save: the message was never written to the history file.
+    if (m_current.messages.empty())
+        m_current.title.clear(); // derived from the withdrawn message
+    RenderConversation();        // removes the "You:" paragraph AddUserParagraph showed
+    // Run cleared the box; do not overwrite something typed since.
+    if (m_promptInput.Text().empty())
+        m_promptInput.Text(winrt::hstring(text));
+}
+
 void MainPageController::NewChat() {
     if (m_is_running.load())
         return; // don't allow while running
