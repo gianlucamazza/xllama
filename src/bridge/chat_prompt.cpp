@@ -150,15 +150,31 @@ std::string strip_thinking_blocks(std::string text) {
     return split_thinking(text).content;
 }
 
-bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops) {
+StopMatch find_stop_sequence(std::string_view text, const std::vector<std::string>& stops,
+                             std::size_t new_from) {
+    StopMatch best;
     for (const std::string& stop : stops) {
-        if (!stop.empty() && output.size() >= stop.size() &&
-            output.compare(output.size() - stop.size(), stop.size(), stop) == 0) {
-            output.erase(output.size() - stop.size());
-            return true;
+        if (stop.empty() || stop.size() > text.size())
+            continue;
+        // A match must end after new_from: start no earlier than
+        // new_from - (stop.size() - 1).
+        const std::size_t from = new_from >= stop.size() ? new_from - stop.size() + 1 : 0;
+        const std::size_t pos = text.find(stop, from);
+        if (pos != std::string_view::npos && pos < best.pos) {
+            best.pos = pos;
+            best.length = stop.size();
         }
     }
-    return false;
+    return best;
+}
+
+bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops,
+                          std::size_t new_from) {
+    const StopMatch m = find_stop_sequence(output, stops, std::min(new_from, output.size()));
+    if (m.pos == std::string::npos)
+        return false;
+    output.erase(m.pos);
+    return true;
 }
 
 ChatFormat chat_format_for(const std::string& model_id) {
