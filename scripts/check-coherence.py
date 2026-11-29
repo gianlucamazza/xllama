@@ -718,28 +718,176 @@ def main() -> int:
         err("missing GENERATED MODEL SUMMARY in benchmarks.md")
     else:
         block = block_m.group(1)
-        # 2026-07-25 baseline: LFM decode 94.2 -> 93.0 (post-repack multi-run
-        # median, phase13-repack-after.csv) and ORT CPU 68.0 -> 74.8 (shipped
-        # t6 asset, t6-shipped-confirm.csv).
-        # 2026-08-26: LFM 94.9 -> 89.7 (latest Series S capture,
-        # phase17-console-2026-08-26.csv).
-        # 2026-09-30: LFM 89.7 -> 101.6 and 1.2B 37.9 -> 40.0 (QAD Q4_0 ripin,
-        # 2026-09-30-catalogue-gates.csv, #270).
-        # 2026-10-11: LFM2-2.6B 18.4 -> 17.9 and DML fp16 44.4 / 236.7 ->
-        # 41.2 / 231.3 (build 1.6.0.1163 remeasure, 3 recorded runs).
-        # 2026-11-15: SmolLM2-1.7B 20.6 -> 21.0 and Qwen3.5-0.8B 35.1 -> 34.3
-        # (build 1.7.0.1533 remeasure, 3 recorded runs).
-        # 2026-11-15: LFM 101.6 -> 97.9 (build 1.7.0.1563 remeasure with a
-        # fixed 512-token decode, 3 recorded runs).
-        # 2026-11-27: LFM 97.9 -> 97.3, 1.2B 40.0 -> 39.7 and LFM2-2.6B 17.9 ->
-        # 18.1 (v1.11.0.2203 release-package remeasure, fixed-length decode,
-        # 3 recorded runs; 2026-11-27-v1110-remeasure).
-        for num in ("97.3", "39.7", "18.1", "74.8", "41.2", "21.0", "34.3", "231.3"):
-            if num not in block:
-                err(f"generated table missing {num}")
-            if num not in rec and num not in ("231.3",):
-                err(f"recommended-config missing headline {num}")
-        good("decode headlines code-doc aligned")
+
+        # Perf figures outside the generated block. benchmarks.md owns the
+        # numbers; a few docs keep a headline copy next to a catalogue id. Any
+        # "N tok/s" (and the "N MiB" peak beside it) on a line that names a
+        # catalogue id in backticks must equal a figure in the generated row for
+        # that id: decode or prefill to one decimal, peak RAM exactly. A table
+        # row or paragraph that carries a YYYY-MM-DD date is dated history and
+        # is skipped; LAN end-to-end figures are a different measure. The rows
+        # come from the same resolver the generator uses, so a remeasure that
+        # moves a row makes every stale copy fail here instead of a hand-kept
+        # list of headline numbers.
+        import importlib.util
+
+        gen_spec = importlib.util.spec_from_file_location(
+            "generate_benchmark_summary",
+            ROOT / "scripts/generate-benchmark-summary.py",
+        )
+        gen_mod = importlib.util.module_from_spec(gen_spec)
+        gen_spec.loader.exec_module(gen_mod)
+        policy = json.loads(
+            (ROOT / "bench/benchmark-summary.json").read_text(encoding="utf-8")
+        )
+        figs: dict[str, tuple[set[float], set[int]]] = {}
+        labels: dict[str, set[str]] = defaultdict(set)
+        for row in gen_mod.resolve_rows(policy):
+            model_id = row["selector"]["model"]
+            tok, mib = figs.setdefault(model_id, (set(), set()))
+            tok |= {round(row["decode"], 1), round(row["prefill"], 1)}
+            mib.add(int(row["ram"]))
+            labels[model_id].add(row["label"].split(" (")[0])
+        perf_docs = (
+            "README.md",
+            "docs/README.md",
+            "docs/model-matrix.md",
+            "docs/model-selection.md",
+            "docs/recommended-config.md",
+            "docs/positioning.md",
+        )
+        stale = 0
+        checked = 0
+
+        def text_units(text: str) -> list[tuple[int, str]]:
+            """Table rows one by one; prose as whole paragraphs or list items, so
+            a figure and the model it belongs to may sit on different lines."""
+            units: list[tuple[int, str]] = []
+            cur: list[str] = []
+            start = 0
+            for no, raw in enumerate(text.splitlines(), 1):
+                s = raw.strip()
+                new_item = (
+                    not s
+                    or s.startswith(("|", "#", "- ", "* "))
+                    or re.match(r"\d+\. ", s)
+                )
+                if new_item and cur:
+                    units.append((start, " ".join(cur)))
+                    cur = []
+                if s.startswith("|"):
+                    units.append((no, s))
+                elif s:
+                    if not cur:
+                        start = no
+                    cur.append(s)
+            if cur:
+                units.append((start, " ".join(cur)))
+            return units
+
+        for rel in perf_docs:
+            for no, line in text_units((ROOT / rel).read_text(encoding="utf-8")):
+                # LAN end-to-end figures are a different measure; the Series X
+                # check below ties them to their CSV.
+                if "end to end" in line or "end-to-end" in line:
+                    continue
+                # A unit that carries its own date is history ("then 97.9 on
+                # 2026-11-15"), not a claim about the current row.
+                if re.search(r"\b20\d\d-\d\d-\d\d\b", line):
+                    continue
+                ids = [
+                    n
+                    for n in figs
+                    if n in cat
+                    and (
+                        f"`{n}`" in line
+                        or any(
+                            re.search(rf"(?<![\w.-]){re.escape(lab)}(?![\w.-])", line)
+                            for lab in labels[n]
+                        )
+                    )
+                ]
+                toks = {
+                    round(float(x), 1)
+                    for x in re.findall(r"(\d+(?:\.\d+)?)\*{0,2}\s*tok/s", line)
+                }
+                if not ids or not toks:
+                    continue
+                # Deltas ("+1437 MiB") are differences, not peaks.
+                mibs = {
+                    int(x) for x in re.findall(r"(?<![+−\-\d])(\d+)\s*MiB", line)
+                }
+                want_tok = set().union(*(figs[n][0] for n in ids))
+                want_mib = set().union(*(figs[n][1] for n in ids))
+                checked += 1
+                bad_tok = sorted(toks - want_tok)
+                bad_mib = sorted(mibs - want_mib)
+                if bad_tok or bad_mib:
+                    stale += 1
+                    err(
+                        f"{rel}:{no}: {', '.join(ids)} figure(s) "
+                        f"{bad_tok + bad_mib} not in the generated benchmarks.md row"
+                    )
+        if not stale:
+            good(f"perf figures next to catalogue ids match the summary ({checked} lines)")
+
+        # The Series X LAN end-to-end figures (independent tester) are not in the
+        # generated summary; README and positioning quote them, so derive them
+        # from the raw CSV they come from and require each doc to say exactly that.
+        sx_path = ROOT / "bench/results/series-x-end-to-end-2026-11-13.csv"
+        sx: dict[tuple[str, str], list[float]] = defaultdict(list)
+        sx_lines = sx_path.read_text(encoding="utf-8").strip().splitlines()
+        sx_head = sx_lines[0].split(",")
+        for line in sx_lines[1:]:
+            c = dict(zip(sx_head, line.split(",")))
+            sx[(c["designation"], c["batch"])].append(float(c["end_to_end_tok_s"]))
+
+        def sx_mean(key: tuple[str, str]) -> str:
+            return f"{sum(sx[key]) / len(sx[key]):.1f}"
+
+        pre = [sum(v) / len(v) for k, v in sx.items() if k[0] == "pre-game"]
+        sx_want = {
+            "README.md": (
+                f"**{sx_mean(('post-game', 'heavy-2'))} tok/s**",
+                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
+                f"**{sx_mean(('post-game', 'atlas-1.2b-cpu'))} tok/s**",
+                "series-x-end-to-end-2026-11-13.csv",
+            ),
+            "docs/positioning.md": (
+                f"{sx_mean(('post-game', 'heavy-2'))} tok/s",
+                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
+                "series-x-end-to-end-2026-11-13.csv",
+            ),
+        }
+        sx_bad = 0
+        for rel, wants in sx_want.items():
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            for want in wants:
+                if want not in text:
+                    sx_bad += 1
+                    err(f"{rel}: Series X LAN figure {want!r} (from {sx_path.name}) missing")
+        if not sx_bad:
+            good(f"Series X LAN figures match {sx_path.name}")
+
+        # benchmarks.md prose outside the generated blocks is history: it may
+        # quote a number with its date and package, but it may not call a number
+        # "current" — the generated table is the only current figure.
+        prose = re.sub(
+            r"<!-- BEGIN GENERATED (.*?)-->.*?<!-- END GENERATED \1-->",
+            "",
+            md,
+            flags=re.S,
+        )
+        current = [
+            line.strip()
+            for line in prose.splitlines()
+            if re.search(r"\bcurrent(ly)?\b", line, re.I)
+            and re.search(r"\d+\.\d+", line)
+        ]
+        for line in current:
+            err(f"benchmarks.md prose calls a number current: {line[:90]}")
+        if not current:
+            good("benchmarks.md prose quotes numbers as dated history only")
 
         # The README "Models and performance" table restates headline rows from
         # the generated summary. Each README row must equal the generated row for
@@ -771,66 +919,22 @@ def main() -> int:
             if not bad:
                 good("README model table matches the generated summary")
 
-    # --- model-matrix numbers vs the CSV they claim to come from ---
+    # --- model-matrix keeps status, not a second perf table ---
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
-    # SSOT, but the phase14 inventory table restates prefill/decode/peak. A second
-    # copy of a number is only debt when nothing checks the two agree — the same
-    # class of drift that left "console pending" in manifest comments after the
-    # console runs had landed. So: check it.
+    # SSOT. The inventory tables used to restate prefill/decode/peak and drifted
+    # from the generated rows; they now carry no perf columns, and a column that
+    # comes back fails here.
     mm_path = ROOT / "docs/model-matrix.md"
-    csv_path = ROOT / "bench/results/phase14-console.csv"
-    if mm_path.exists() and csv_path.exists():
-        rows: dict[str, list[dict[str, str]]] = {}
-        lines = csv_path.read_text(encoding="utf-8").strip().splitlines()
-        head = lines[0].split(",")
-        for line in lines[1:]:
-            cells = dict(zip(head, line.split(",")))
-            rows.setdefault(cells["model"], []).append(cells)
-
-        def median(vals: list[float]) -> float:
-            vals = sorted(vals)
-            mid = len(vals) // 2
-            return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
-
-        # A metrics row carries at least three numbers; the role/status tables in
-        # the same file carry none and are not this check's business.
-        covered: set[str] = set()
-        for line in mm_path.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"\|[^|]+\|\s*`([a-z0-9.-]+)`\s*\|", line)
-            if not m or m.group(1) not in rows:
-                continue
-            model = m.group(1)
-            cells = [c.strip().strip("*") for c in line.strip("|").split("|")]
-            nums = [float(c) for c in cells if re.fullmatch(r"[0-9]+(\.[0-9]+)?", c)]
-            if len(nums) < 3:
-                continue  # not a metrics row
-            runs = rows[model]
-            want_prefill = median([float(r["prompt_tok_s"]) for r in runs])
-            want_decode = median([float(r["decode_tok_s"]) for r in runs])
-            want_peak = float(max(int(r["peak_ws_mb"]) for r in runs))
-            missing = [
-                f"{label} {want:.1f}"
-                for label, want in (
-                    ("prefill", want_prefill),
-                    ("decode", want_decode),
-                    ("peak", want_peak),
-                )
-                if not any(abs(c - want) <= 0.15 for c in nums)
-            ]
-            if missing:
-                err(
-                    f"model-matrix {model}: row does not match phase14-console.csv "
-                    f"({', '.join(missing)} absent from {nums})"
-                )
-            else:
-                covered.add(model)
-        absent = sorted(set(rows) - covered)
-        if absent:
-            err(f"model-matrix: no verified metrics row for {', '.join(absent)}")
-        else:
-            good(
-                f"model-matrix numbers match phase14-console.csv ({len(covered)} models)"
-            )
+    perf_cols = {"Prefill", "Decode", "Decode spread", "Peak MiB"}
+    perf_headers = []
+    for line in mm_path.read_text(encoding="utf-8").splitlines():
+        cells = {c.strip() for c in line.strip().strip("|").split("|")}
+        if line.startswith("|") and "Catalogue" in cells and cells & perf_cols:
+            perf_headers.append(", ".join(sorted(cells & perf_cols)))
+    for cols in perf_headers:
+        err(f"model-matrix inventory table has perf column(s) {cols}; link benchmarks.md")
+    if not perf_headers:
+        good("model-matrix inventory tables carry no perf columns")
 
     # --- every catalogue model is documented, and no doc invents one ---
     # model-matrix.md is the status SSOT, and it grew one table per campaign (A1

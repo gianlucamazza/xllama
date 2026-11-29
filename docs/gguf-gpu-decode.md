@@ -52,33 +52,43 @@ A **ggml backend `d3d12`**, owned by xllama (`src/bridge/`, not the
 `ggml_backend_register()` before the model loads. The API is public
 (`ggml-backend.h`); no dlopen ([uwp-constraints.md](uwp-constraints.md) §3).
 
-- **Shape:** the `ggml-blas` template — `supports_op` claims `MUL_MAT` plus the
-  view ops (`NONE/RESHAPE/VIEW/PERMUTE/TRANSPOSE`), and since D2-r2 `GET_ROWS`
-  on a weight it holds. Everything else stays on the CPU backend.
-- **Placement:** weights go to the backend's buffer type through
-  `n_gpu_layers` (already `SessionParams::n_gpu_layers`, default 0). The
-  scheduler runs an op where its weight lives; weights of a type the backend
-  does not support (Q8_0, …) stay on the CPU through
-  `weight_buft_supported`. `token_embd` / `GET_ROWS` are CPU, except a tied
-  Q6_K embedding since D2-r2 (one copy in `D3D12_Weights`, `GET_ROWS` on the
-  GPU).
-- **Kernels:** the H6.3 `rows` shape (4 rows per group, 64 or 128 threads by K; since D2-r2 the
-  activations are q8 and the dot is integer, `dot4add_i8packed`) per weight
-  type: Q4_K and Q4_0 (same density, 0.5625 B/weight), Q6_K (tied
-  `lm_head` of every target model, `attn_v`/`ffn_down` on Q4_K_M
-  `use_more_bits` layers), and Q5_K / IQ4_XS / IQ3_XXS when those weights
-  are loaded. Types without a pipeline stay on the CPU.
-- **Device:** the system D3D12 runtime via `d3d12_dyn`, never the Agility
-  factory ([uwp-constraints.md](uwp-constraints.md) §7). Shared plumbing:
-  `src/bridge/d3d12_compute.{h,cpp}` (probes and backend).
-- **Invariants kept:** logits come back to the CPU, so the sampler chain
-  (`sampler_chain.h`), `fit_prompt` and `SessionHub` (one resident model) do
-  not change. The CPU path stays the default; the backend is opt-in.
+The GGUF loader requests layers from the catalogue or the operator override.
+With an eligible cache-coherent UMA device, llama.cpp selects a buffer type
+per weight and schedules each graph node on a backend that can execute it.
+If registration fails, the load starts on CPU. The probes and backend share
+the system D3D12 runtime through `d3d12_dyn`. The application reads the logits
+on CPU and uses its existing sampler and resident session.
+[Layer and context setup](../src/bridge/llama_gpu.h) · [Platform limits](uwp-constraints.md)
 
 Rejected: the ggml Vulkan backend (no Vulkan in the AppContainer); DirectML
 (no fused low-bit GEMM, [uwp-constraints.md](uwp-constraints.md) §12); a
 hand-written forward pass outside ggml (duplicates llama.cpp per-architecture
 code — LFM2 short-conv, Qwen biases — and splits the sampler chain).
+
+### GGML operator coverage
+
+These are the cases in `dev_supports_op` at [827c22a](https://github.com/gianlucamazza/xllama/commit/827c22af2d361a4b6e185e332a50ef9a3c335609).
+`D3D12_Weights` holds read-only weights. `D3D12_Host` lets both processors
+access activations. A requested layer count alone cannot establish which
+operators executed. The predicates, dispatch loop and HLSL are in the
+[backend](../src/bridge/ggml_d3d12.cpp) and [shaders](../shaders).
+
+| ggml node                                         | When it can run on D3D12                                                                                                                                                                                                                                                                                               | Work performed                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MUL_MAT`                                         | Contiguous 2-D weight in `D3D12_Weights`, contiguous F32 activations with matching inner dimension K, F32 output. K is positive and divisible by 256. Nonempty dispatches must fit the group limits. Q4_0, Q4_K and Q6_K pipelines are required. Q5_K, IQ4_XS and IQ3_XXS each need both thread widths for their type. | The CPU packs Q8_0 activations for Q4_0 weights and Q8_K for the other five types. One GPU group handles up to four output rows for one activation column. Zero output columns require no dispatch. Q8_0 **weights** and batched 3-D matmuls stay on CPU.                                  |
+| `GET_ROWS`                                        | Contiguous 2-D Q6_K weight in `D3D12_Weights`, a contiguous vector of I32 row IDs, F32 output, row width divisible by 256 and within dispatch limits. The loader places a tied Q6_K `token_embd` there when the GGUF has no separate output weight.                                                                    | The CPU stages and checks row IDs. The GPU dequantizes just the selected rows.                                                                                                                                                                                                             |
+| `ADD`                                             | The bias knob is on, its pipeline initialized and the operands match a 2-D F32 activation with contiguous elements within each row plus one contiguous, matching-width F32 bias vector in `D3D12_Weights`.                                                                                                             | The GPU adds the shared bias to each column. Residual adds stay on CPU. [Bias ADD contract](#bias-add-on-the-gpu-opt-in-experimental)                                                                                                                                                      |
+| `ROPE`                                            | Its own knob is on and the pipeline initialized. Contiguous F32 inputs/outputs with equal shape, one I32 position per token, NORMAL or NEOX mode and an even rotation width that fits the head. Host visibility, shape, scaling and dispatch limits are checked.                                                       | The CPU constructs the sin/cos table. The GPU rotates each head and copies the unrotated tail. [RoPE contract](#rope-on-d3d12-opt-in-step-1-of-the-cuts-below)                                                                                                                             |
+| `NONE`, `RESHAPE`, `VIEW`, `PERMUTE`, `TRANSPOSE` | The backend accepts these metadata nodes.                                                                                                                                                                                                                                                                              | No shader dispatch. A view can still give a later arithmetic node an unsupported layout.                                                                                                                                                                                                   |
+| Remaining graph operations                        | The scheduler uses another backend. In the product GGUF graph this is CPU.                                                                                                                                                                                                                                             | Includes `RMS_NORM`, elementwise `MUL`, SwiGLU, `SET_ROWS` KV writes, `FLASH_ATTN_EXT`, short convolution and `MUL_MAT_ID` expert projections. With GPU layers enabled, the context keeps the KV cache and attention on CPU and preserves CPU Flash Attention when requested through AUTO. |
+
+The [Linux tests](../tests/test_ggml_d3d12.cpp) exercise placement rules and
+CPU emulations. A device receipt comes from `d3d12be.flag` and records
+`d3d12_ran=1` for each executed shape. The [Series S v1.8.1 evidence](../bench/results/2026-11-24-v181-series-s-release/README.md)
+includes separate knob-off, bias and RoPE self-tests and matched RoPE on/off
+logits on three models. [#504](https://github.com/gianlucamazza/xllama/pull/504)
+records the earlier Series S paired bias ADD campaign on package `1.7.0.1702`.
+Series S paired performance for RoPE remains a [proposal](#series-s-rope-preregistration-proposal).
 
 ## Cost model
 
@@ -236,23 +246,15 @@ device registered with `ggml_backend_register()`:
   - The selftest compares MUL_MAT with the CPU backend (rel ≤ 1e-5) and
     GET_ROWS bit for bit.
 
-**D2a gate (console selftest `d3d12be.flag`, `scripts/bench-d3d12-selftest.sh`,
-predeclared):** every type × shape (`{n, k}` from Coder-3B and LFM2.5 tensors,
-ncols 1 / 7 / 512) within `rel_err ≤ 1e-2` of ggml's dequantizers, and every
-decode case (ncols = 1) at ≥ 100 GB/s packed (GPU timestamps), except the
-3×256 IQ3_XXS row (98-byte unaligned-row correctness case; launch overhead
-dominates packed GB/s) and IQ3_XXS decode rows, which use 55 GB/s packed.
-IQ4_XS decode uses the common 100 GB/s floor. IQ3_XXS is compute-bound (grid
-decode): its 55 GB/s floor is measured, not a target. It is derived from the
-committed Series S receipt
-`bench/results/d3d12-selftest-151804d-20261124.csv` (61.89 GB/s at 2048×2048
-on 151804d) with about 11% margin for run-to-run variance (two
-pre-optimisation runs differed by about 1–2%) and for thermal/clock noise. A
-kernel regression below 55 GB/s fails. That floor is a gate, not a product
-speed claim. Q4 / Q5 / Q6 / IQ4_XS decode rows stay at 100 GB/s. Q5_K /
-IQ4_XS / IQ3_XXS pipelines are optional: a failed PSO leaves that type on
-the CPU. Host tests emulate each kernel's lane mapping against the same
-dequantizers.
+The original D2a console gate used Q4_0, Q4_K and Q6_K weights, ggml's
+dequantizers as the reference (`rel_err ≤ 1e-2`) and a 100 GB/s packed
+decode floor from GPU timestamps. Since D2-r2 the reference uses ggml-cpu's
+activation quantizer and `vec_dot` (`rel_err ≤ 1e-5`). The current device profile
+exercises decode and seven-column prefill for all six weight types, plus
+512-column prefill for all except IQ3_XXS. The 3×256 IQ3_XXS case exercises
+98-byte rows and has only a correctness gate. The 2048×2048 IQ3_XXS decode
+floor is 55 GB/s, based on the [61.89 GB/s Series S receipt](../bench/results/d3d12-selftest-151804d-20261124.csv).
+Decode rows for the other five types retain the 100 GB/s floor.
 
 For the current gate, replay an off-profile receipt with
 `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`. The default profile
@@ -1015,6 +1017,22 @@ lines, and a CPU arm of the working set, are in
 LFM2.5-350M loses more. The host working set rises when layers move to the
 GPU.
 
+Run the parser from the repository root to replay the Series S capture.
+
+```bash
+python3 scripts/parse_d3d12_layer_log.py --phase-summary \
+  docs/research/evidence/2026-11-18-d3d12-layer/log-excerpt.txt
+```
+
+Each JSON observation identifies its source line. Repeated runs stay in log order.
+`execute_through_fence_ms` already includes GPU execution. `fence_residual_ms`
+subtracts `submission_gpu_ms` from that host interval at the precision of the log.
+It requires complete submission timestamps and preserves the sign of the difference.
+The optional `dispatch_profile` reports GPU time only for its `timed` dispatches
+and counts the missing ones. An absent dispatch summary or unavailable timestamp
+appears as `null`. Use bench prefill and decode timings for the whole inference
+phases and a client clock for end-to-end request latency.
+
 Format example, not a measurement:
 
 ```
@@ -1258,3 +1276,16 @@ for every backend, but it changes llama.cpp's node order, so it would live in
 
 Evidence for the cut analysis (node dumps, emulator reproducing 7/5 and 6/5)
 is in #503.
+
+Two fork implementations exercise different parts of the proposed elementwise
+work. Chorss covers both Q8_0 and Q8_K activation packing and includes a
+self-test-only RMS norm cost probe. Christopher Bearman's small-op path packs
+Q8_K and dispatches RMS norm as a graph node. A comparison needs identical
+input bytes from ggml-cpu, the full packed blocks (including scales and sums),
+and a device graph that writes a reused activation before its next consumer.
+Also run a small-op-only submission with cold scratch. These cases distinguish
+arithmetic differences from buffer reuse or binding failures. Compare
+per-phase submissions and wall time after numerical parity passes.
+[Chorss quantizer](https://github.com/Chorss/xllama/blob/d67a8fa93758cd55ee0a4632d18b8ef943e34e95/shaders/ggml_d3d12_quantize_q8.hlsl)
+· [Bearman kernels](https://github.com/christopherbearman/xllama/blob/c9e7e6c7a9735de693a3452a0d4837a083b9eb29/shaders/ggml_d3d12_ew.hlsl)
+· [Branch inventory, licenses and integration decisions in #742](https://github.com/gianlucamazza/xllama/pull/742)
