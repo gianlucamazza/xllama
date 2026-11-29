@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "xllama/api_policy.h"
+#include "xllama/app_settings.h"     // kDefaultNPredict
 #include "xllama/inference_params.h" // kDefaultNCtx
 #include "xllama/prompt_budget.h"
 #include "xllama/routing_policy.h" // kReservedGenerationTokens
@@ -217,4 +218,23 @@ TEST_CASE("prompt-too-long messages: one wording for every surface") {
           "2048");
     CHECK(xllama::context_overflow_message(600, 512) ==
           "prompt too long: 600 tokens exceed n_ctx=512");
+}
+
+TEST_CASE("GUI and API reply defaults agree: one value behind gui_max_tokens") {
+    // gui_max_tokens treats the untouched GUI setting (kDefaultNPredict) as
+    // "no limit set" and asks default_max_tokens instead. If the two values
+    // drifted, an untouched GUI setting would stop being recognised and a
+    // small context would keep the full GUI reply limit.
+    CHECK(kDefaultMaxTokens == kDefaultNPredict);
+    for (int n_ctx : {32, 128, 256, 511}) {
+        CAPTURE(n_ctx);
+        CHECK(gui_max_tokens(kDefaultNPredict, n_ctx) == default_max_tokens(n_ctx));
+    }
+    // From the catalogue floor up, the GUI keeps its setting; the API default
+    // is the same value once the context is above 1024.
+    for (int n_ctx : {kMinSessionNCtx, kDefaultNCtx, 8192}) {
+        CAPTURE(n_ctx);
+        CHECK(gui_max_tokens(kDefaultNPredict, n_ctx) == kDefaultNPredict);
+    }
+    CHECK(default_max_tokens(kDefaultNCtx) == kDefaultNPredict);
 }
