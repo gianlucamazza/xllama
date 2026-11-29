@@ -58,6 +58,9 @@ turn starts when it is done.
 Gamepad: **B** cancels a running reply and otherwise does nothing — it does
 **not** leave the app. Use the **Xbox (Guide)** button to quit. **View** clears
 the output, **Y** jumps to the prompt box, and inside a dialog **B** closes it.
+To read a long reply, scroll the output with the **left stick** or the
+**triggers** (LT up, RT down); the whole reply is reachable, back to its first
+line. The D-pad moves focus between controls and does not scroll the text.
 
 Every completed assistant response has **Like**, **Dislike**, and **Correct**
 actions. A correction requires the preferred answer. Each response can be rated
