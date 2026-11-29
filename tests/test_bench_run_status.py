@@ -36,6 +36,8 @@ class BenchRunStatusTests(unittest.TestCase):
         self.assertIn("xbox-series-s-t6-timeout", row)
         self.assertIn(",4,", row)
         self.assertTrue(MODULE.is_failed_row(row))
+        # No token gap was measured: the ITL cells are empty, not zero.
+        self.assertEqual(row.split(",")[-3:], ["", "", ""])
 
     def test_campaign_fails_on_missing_measurement_like_2026_10_11(self):
         ok2 = (
