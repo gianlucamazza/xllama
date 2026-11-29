@@ -126,8 +126,12 @@ python3 scripts/check-coherence.py
 python3 scripts/generate-benchmark-summary.py --check
 python3 scripts/build-research-package.py --check
 python3 scripts/check-release-metadata.py
-# after the linux-test build; it writes its own GGUF fixture
+# After the linux-test build, reuse the smoke's verified GGUF for the
+# model-backed Session and run_inference failure/recovery cases, as in
+# required Linux CI.
 python3 scripts/run-cpu-smoke.py --build-dir build/linux-test --model build/cpu-smoke/model.gguf
+XLLAMA_TEST_DECODE_FAULT_MODEL="$PWD/build/cpu-smoke/model.gguf" \
+  ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sidecar.py \
   tests/test_research_package.py tests/test_xab_contract.py \
   tests/test_release_metadata.py tests/test_release_bundle.py \
@@ -358,7 +362,9 @@ boundary (new app, fresh LocalState). `scripts/deploy.sh` keeps
 ## Pull request guidelines
 
 Branch from `main` as `feat/…`, `fix/…`, `docs/…`, `chore/…`, or `ci/…`.
-Commit subjects use those conventional prefixes. Keep a PR to one change;
+Commit subjects use those conventional prefixes, or `perf`, `bench`, `test` or
+`refactor`. The squash commit takes the PR title, so the title needs the
+prefix too; `.github/workflows/pr-title.yml` checks it. Keep a PR to one change;
 put unrelated infra in its own PR.
 
 `main` only changes through a squash-merged PR. Ruleset
