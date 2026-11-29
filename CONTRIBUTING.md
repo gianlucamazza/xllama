@@ -75,7 +75,8 @@ logic when the behaviour is not WinRT-specific.
   llama.cpp); Linux uses llama.cpp. UWP ORT code remains under
   `#ifdef XLLAMA_USE_ORT`; keep both unified dispatch and Linux builds working.
 - **Adding a model**: usually just a `uwp/models/manifest.json` entry — check the
-  size/RAM/per-file limits in [`docs/model-selection.md`](docs/model-selection.md)
+  size/RAM/per-file limits in [`docs/uwp-constraints.md`](docs/uwp-constraints.md)
+  (selection order in [`docs/model-selection.md`](docs/model-selection.md))
   and the design limits below.
 - **Publishing ORT model assets**: every asset must pass the logit-parity gate
   before `gh release upload` — runbook in
