@@ -2,11 +2,11 @@
 
 ## Current product state
 
-The current Developer Mode release is **1.11.0.0**. Its package uses the
+The current Developer Mode release is **1.11.1.0**. Its package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
-See the [release notes](docs/releases/v1.11.0.md),
+See the [release notes](docs/releases/v1.11.1.md),
 [installation guide](docs/install-release.md), and [changelog](CHANGELOG.md)
 for released and unreleased changes.
 
@@ -17,18 +17,25 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Current follow-up priorities
 
-1. **Engineering consolidation.** 1.11 shipped. Finish the reproducibility,
-   runtime and client validation work in
-   [#395](https://github.com/gianlucamazza/xllama/issues/395). The versioned
-   client journey ([#634](https://github.com/gianlucamazza/xllama/issues/634))
-   and MSIX provenance ([#635](https://github.com/gianlucamazza/xllama/issues/635))
-   are closed; every main build of the unified MSIX is attested since
-   [#637](https://github.com/gianlucamazza/xllama/pull/637). Open follow-ups:
+1. **Engineering consolidation and the next patch release.** Since 1.11.0,
+   main has the robustness fixes from the 2026-11-28 architecture review
+   ([report](docs/audit/excellence/architecture-2026-11-28/README.md)): chat
+   saves, personalized publication, LAN slot release, model update space, USB
+   import and PNG output (#726–#731, #762), and the hybrid context-shift
+   rebuild ([#723](https://github.com/gianlucamazza/xllama/issues/723)). They
+   are listed under Unreleased in the [changelog](CHANGELOG.md) and ship as a
+   1.11.x patch release after the usual Series S release validation. Keep the
+   reproducibility, runtime and client validation work in
+   [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
    chat fields that are ignored instead of refused
    ([#665](https://github.com/gianlucamazza/xllama/issues/665)), Gemma 4
    reasoning split ([#671](https://github.com/gianlucamazza/xllama/issues/671)),
    a per-request reasoning token budget
-   ([#680](https://github.com/gianlucamazza/xllama/issues/680)), and the
+   ([#680](https://github.com/gianlucamazza/xllama/issues/680)), repeated hybrid
+   shifts in one conversation
+   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), chat history
+   after a failed delete or clear
+   ([#746](https://github.com/gianlucamazza/xllama/issues/746)), and the
    unreachable upstream runtime repositories
    ([#646](https://github.com/gianlucamazza/xllama/issues/646)).
 2. **Agent clients on the LAN API.** Done in 1.11: the tool path reasons only
@@ -121,7 +128,13 @@ contribution gate is native CPU integration and numerical parity in
 and GPU acceptance remain separate stages in #481. Catalogue admission keeps
 its own gate in [#273](https://github.com/gianlucamazza/xllama/issues/273).
 The out-of-core plan in [#536](https://github.com/gianlucamazza/xllama/issues/536)
-is proposed research.
+is proposed research. Candidate architectures for the streamed CPU research path are
+qualified one at a time: Qwen3 and Qwen3-Coder 30B low-bit GGUF
+([#720](https://github.com/gianlucamazza/xllama/issues/720)), DeepSeek-V2-Lite
+expert layout and MLA cache
+([#721](https://github.com/gianlucamazza/xllama/issues/721)), and the Xbox
+storage paths for multi-file models
+([#722](https://github.com/gianlucamazza/xllama/issues/722)).
 
 ## Definition of done
 
