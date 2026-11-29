@@ -204,6 +204,9 @@ struct D3d12AddDesc {
 };
 
 bool d3d12_add_supported(const D3d12AddDesc& d);
+// Also check the allocated owners of views, placement and the shader's F32 indices.
+bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
+                         ggml_backend_buffer_type_t host_buft);
 
 // --- ROPE on an F32 activation ---
 // build_qkv rotates Q and K right after the bias ADD. On the CPU each ROPE cuts

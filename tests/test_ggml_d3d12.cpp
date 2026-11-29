@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <random>
 #include <string>
@@ -445,6 +447,63 @@ TEST_CASE("ggml_d3d12: bias ADD rules") {
     t = d;
     t.ne00 = t.ne10 = std::int64_t(kD3d12MaxGroups) * kD3d12AddThreads + 1;
     CHECK_FALSE(d3d12_add_supported(t));
+    t.ne00 = t.ne10 = std::numeric_limits<std::int64_t>::max();
+    CHECK_FALSE(d3d12_add_supported(t));
+}
+
+TEST_CASE("ggml_d3d12: bias ADD checks view owners, F32 alignment and the last shader index") {
+    constexpr int width = 129, stride = width + 4, columns = 2;
+    const ggml_init_params params = {24 * ggml_tensor_overhead(), nullptr, true};
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
+    REQUIRE(ctx);
+    auto* bias_storage = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, width + 2);
+    auto* storage = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, stride * columns);
+    const auto cpu = ggml_backend_cpu_buffer_type();
+    const std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)> backing(
+        ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), cpu), ggml_backend_buffer_free);
+    REQUIRE(backing);
+    // Only the owners have buffers during this scheduler probe. Use the CPU
+    // buffer type for both bound roles on the host, then refuse each role in turn.
+    auto* bias = ggml_view_1d(ctx.get(), bias_storage, width, 2 * sizeof(float));
+    auto* input =
+        ggml_view_2d(ctx.get(), storage, width, columns, stride * sizeof(float), sizeof(float));
+    auto* output = ggml_add_inplace(ctx.get(), input, bias);
+    REQUIRE(bias->buffer == nullptr);
+    REQUIRE(output->buffer == nullptr);
+    CHECK_FALSE(d3d12_add_supported(input, cpu, cpu));
+    CHECK(d3d12_add_supported(output, cpu, cpu));
+    CHECK_FALSE(d3d12_add_supported(output, nullptr, cpu));
+    CHECK_FALSE(d3d12_add_supported(output, cpu, nullptr));
+
+    auto* odd_bias = ggml_view_1d(ctx.get(), bias_storage, width, 2);
+    CHECK_FALSE(d3d12_add_supported(ggml_add(ctx.get(), input, odd_bias), cpu, cpu));
+    auto* odd_stride =
+        ggml_view_2d(ctx.get(), storage, width, columns, stride * sizeof(float) + 2, sizeof(float));
+    CHECK_FALSE(d3d12_add_supported(ggml_add_inplace(ctx.get(), odd_stride, bias), cpu, cpu));
+    auto* overlapping = ggml_view_2d(ctx.get(), storage, width, columns,
+                                     (width - 1) * sizeof(float), sizeof(float));
+    CHECK_FALSE(d3d12_add_supported(ggml_add_inplace(ctx.get(), overlapping, bias), cpu, cpu));
+    CHECK(d3d12_add_supported(ggml_add(ctx.get(), overlapping, bias), cpu, cpu));
+
+    // ggml_view_2d admits both dense shapes; stride 136 ends at the owner's
+    // last float, stride 140 extends the second column past it.
+    auto* last_row =
+        ggml_view_2d(ctx.get(), storage, width, columns, 136 * sizeof(float), sizeof(float));
+    auto* beyond =
+        ggml_view_2d(ctx.get(), storage, width, columns, 140 * sizeof(float), sizeof(float));
+    CHECK(d3d12_add_supported(ggml_add_inplace(ctx.get(), last_row, bias), cpu, cpu));
+    CHECK_FALSE(d3d12_add_supported(ggml_add(ctx.get(), beyond, bias), cpu, cpu));
+
+    // Use an unallocated logical owner large enough for both views. The last
+    // structured index is stride_in_floats + width - 1 relative to the view.
+    const auto max_index = std::numeric_limits<std::uint32_t>::max();
+    auto* large = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, std::int64_t(max_index) + 3);
+    const std::size_t last_stride = (std::size_t(max_index) - width + 1) * sizeof(float);
+    auto* exact = ggml_view_2d(ctx.get(), large, width, columns, last_stride, sizeof(float));
+    auto* wrap =
+        ggml_view_2d(ctx.get(), large, width, columns, last_stride + sizeof(float), sizeof(float));
+    CHECK(d3d12_add_supported(ggml_add_inplace(ctx.get(), exact, bias), cpu, cpu));
+    CHECK_FALSE(d3d12_add_supported(ggml_add_inplace(ctx.get(), wrap, bias), cpu, cpu));
 }
 
 TEST_CASE("llama_gpu: token_embd type and tie read from the GGUF header") {
