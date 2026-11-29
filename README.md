@@ -15,7 +15,7 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 Supported on Series S and Series X. The project's own figures are measured on a Series S; the Series X figures below were measured by an independent tester (Joshua Henne / Eidon Labs Inc.) and are labelled as such ([details](docs/positioning.md#series-x)).
 On a Series S, the default model LFM2.5-350M generates text at **97.3 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
 
-On a Series X, measured by an independent tester (Joshua Henne / Eidon Labs Inc., xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434)), not by the project:
+On a Series X, measured by an independent tester (Joshua Henne / Eidon Labs Inc., xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434); raw runs in [`series-x-end-to-end-2026-11-13.csv`](bench/results/series-x-end-to-end-2026-11-13.csv)), not by the project:
 
 - LFM2.5-350M, about **95.7 tok/s** over the local-network API end to end, averaged over ten 1024-token generations, after the app was set as a Game. Before that change, batches averaged about 35.4 to 38.8 tok/s.
 - LFM2.5-1.2B-Instruct (QAD Q4_0, CPU forced), about **37.1 tok/s** over the local-network API end to end, the average of three runs.

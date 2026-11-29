@@ -51,8 +51,9 @@ the full raw 2.4 GB/s is **~0.6 tok/s** before any compute. The only escapes:
 
 Constraints already on file:
 
-- RAM budget **3801 MB** ([uwp-constraints.md](uwp-constraints.md)) — streaming
-  would buy _capacity_ (models > RAM), not speed.
+- App RAM is bounded by the heap ceiling ([uwp-constraints.md](uwp-constraints.md)
+  §14a; 3801 MB is the separate GPU budget, §7) — streaming would buy
+  _capacity_ (models > RAM), not speed.
 - **No transparent paging**: POSIX mmap is unavailable and the AppContainer
   mapping was tried and reverted with no benefit (uwp-constraints §1); GGUF is
   read into heap. Any streaming must be explicit (PR #25294 shape: expert
@@ -73,9 +74,11 @@ Scenarios:
 ## 4. Measured: sandboxed NVMe read bandwidth (`diskbw`)
 
 Probe: `diskbw.flag` → `diskbw-result.csv` (pattern of `membw`/`gpubw`;
-`scripts/bench-diskbw.sh`). 4 GiB incompressible file — larger than the
-documented 3801 MB app RAM budget, which makes full cache service _unlikely_,
-not impossible (the OS file cache is not bound by the app budget) — sequential
+`scripts/bench-diskbw.sh`). 4 GiB incompressible file. The original design called it larger than
+a 3801 MB app RAM budget, but that figure is the GPU budget
+([uwp-constraints.md](uwp-constraints.md) §7); the file is under the heap
+ceiling (§14a), and the OS file cache is not bound by the app budget either,
+so the unbuffered mode below is what keeps the cache out — sequential
 8 MiB blocks (bulk-load shape) and random 2 MiB blocks (expert-fetch shape),
 1 and 4 I/O threads. The probe prefers `FILE_FLAG_NO_BUFFERING`/`O_DIRECT`,
 which bypasses the file cache outright; the `unbuffered` column records
