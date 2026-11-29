@@ -67,6 +67,7 @@ run_decode_loop_ort(OgaGenerator* gen, OgaTokenizerStream* stream, const Params&
             first = false;
         }
 
+        const size_t new_from = res.output_text.size();
         const int32_t* next_toks = nullptr;
         size_t n_next = 0;
         oga_check(OgaGenerator_GetNextTokens(gen, &next_toks, &n_next), "GetNextTokens");
@@ -87,7 +88,7 @@ run_decode_loop_ort(OgaGenerator* gen, OgaTokenizerStream* stream, const Params&
 
         // Stop sequences checked after each full iteration (same as llama.cpp
         // decode_loop.h: the stop-triggering token IS counted).
-        if (apply_stop_sequences(res.output_text, gp.stop_sequences)) {
+        if (apply_stop_sequences(res.output_text, gp.stop_sequences, new_from)) {
             stopped_by_seq = true;
             break;
         }
