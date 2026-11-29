@@ -31,6 +31,98 @@ def mainpage_sources() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in files)
 
 
+def check_tool_pins(err, good) -> None:
+    """Tool and dependency pins have one home: .github/tool-versions.conf, with
+    the interpreter in .python-version. Workflows must read them instead of
+    carrying a literal, and every version AGENTS.md, CONTRIBUTING.md or docs/
+    state must equal the pin."""
+    env_path = ROOT / ".github/tool-versions.conf"
+    pins: dict[str, str] = {}
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"([A-Z_]+)=(\S+)$", line)
+        if m:
+            pins[m.group(1)] = m.group(2)
+    required = (
+        "CLANG_FORMAT_VERSION",
+        "PRETTIER_VERSION",
+        "SHELLCHECK_VERSION",
+        "NUMPY_VERSION",
+        "PYYAML_VERSION",
+        "OPENAI_PYTHON_VERSION",
+        "OPENAI_NODE_VERSION",
+    )
+    missing = [k for k in required if k not in pins]
+    if missing:
+        err(f".github/tool-versions.conf missing {missing}")
+        return
+    python_pin = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    bad = 0
+
+    # Workflows: no literal pin, Python from .python-version.
+    literal = re.compile(
+        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d"
+        r"|openai[=@]=?\d|python-version:\s*['\"]?\d"
+    )
+    loads_env = 0
+    for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for i, line in enumerate(text.splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{wf.relative_to(ROOT)}:{i} pins a version inline; read "
+                    ".github/tool-versions.conf or .python-version"
+                )
+                bad += 1
+        if "tool-versions.conf" in text:
+            loads_env += 1
+    linux = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
+    for key in ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"):
+        if f"${key}" not in linux:
+            err(f"build-linux.yml does not install from ${key}")
+            bad += 1
+
+    # Prose: every stated version must equal the pin.
+    stated = {
+        "CLANG_FORMAT_VERSION": re.compile(r"clang-format(?:==|@|\s+\**)(\d+\.\d+\.\d+)"),
+        "PRETTIER_VERSION": re.compile(r"prettier(?:@|\s+\**)(\d+\.\d+\.\d+)"),
+        "SHELLCHECK_VERSION": re.compile(
+            r"(?i)shellcheck[^\n]*?\b(v\d+\.\d+\.\d+)"
+        ),
+        "OPENAI_PYTHON_VERSION": re.compile(r"\bopenai==(\d+\.\d+\.\d+)"),
+        "OPENAI_NODE_VERSION": re.compile(r"\bopenai@(\d+\.\d+\.\d+)"),
+    }
+    must_state = {
+        "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
+        "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
+        "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+    }
+    docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
+        str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")
+    )
+    for rel in docs:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for key, rx in stated.items():
+            found = rx.findall(text)
+            for v in found:
+                if v != pins[key]:
+                    err(f"{rel} states {key} {v}; .github/tool-versions.conf pins {pins[key]}")
+                    bad += 1
+            if key in must_state.get(rel, ()) and not found:
+                err(f"{rel} no longer states {key} ({pins[key]})")
+                bad += 1
+    if "python-version-file: .python-version" not in linux:
+        err("build-linux.yml must read Python from .python-version")
+        bad += 1
+    if not re.fullmatch(r"\d+\.\d+", python_pin):
+        err(f".python-version is not MAJOR.MINOR: {python_pin!r}")
+        bad += 1
+    if not bad:
+        good(
+            f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
+            f"{python_pin}; {loads_env} workflows read them, docs agree"
+        )
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -1278,6 +1370,8 @@ def main() -> int:
         err("build-linux.yml must run generate-benchmark-summary.py --check")
     else:
         good("CI enforces benchmark summary")
+
+    check_tool_pins(err, good)
 
     # --- report ---
     print("=" * 60)

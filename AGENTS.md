@@ -36,7 +36,9 @@ CMake 3.22 or newer. Presets live in `CMakePresets.json`. Linux CI checks the
 floor with CMake 3.22.0: it lists every preset, configures `linux-test`
 (doctest through FetchContent), and configures and builds `linux-debug`.
 
-Formatter pins, same versions CI installs:
+Formatter pins, same versions CI installs. Their home is
+[`.github/tool-versions.conf`](.github/tool-versions.conf) (Python in
+`.python-version`); `check-coherence.py` fails if this file disagrees:
 
 ```bash
 pip3 install --user 'clang-format==22.1.5'
