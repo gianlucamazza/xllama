@@ -10,6 +10,8 @@
 // gets tested at all: every console gate is scripted through it.
 #pragma once
 
+#include "xllama/api_port.h"
+
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -32,18 +34,18 @@ struct AutopilotAction {
     std::wstring label; // mark / show_pane
     int steps{1};       // generate_image (diffusion/request.h contract)
     std::uint32_t seed{42};
-    bool enabled{false};           // set_api / set_kv_reuse / set_taesd
-    bool has_enabled{false};       // 'enabled' was present (set_kv_reuse and set_taesd
-                                   // require it: the default would silently mean "disable")
-    bool has_text{false};          // 'text' was present (set_system_prompt/dump_logits require it;
-                                   // clearing the prompt to "" is a legitimate value)
-    int port{11434};               // set_api
-    int routing{-1};               // set_routing (0=CPU, 1=GPU, 2=auto)
-    double temperature{-1};        // set_sampling; negative = leave unchanged
-    double top_p{-1};              //
-    int top_k{-1};                 //
-    double repetition_penalty{-1}; //
-    int n_predict{-1};             //
+    bool enabled{false};            // set_api / set_kv_reuse / set_taesd
+    bool has_enabled{false};        // 'enabled' was present (set_kv_reuse and set_taesd
+                                    // require it: the default would silently mean "disable")
+    bool has_text{false};           // 'text' was present (set_system_prompt/dump_logits require it;
+                                    // clearing the prompt to "" is a legitimate value)
+    int port{api::kDefaultApiPort}; // set_api
+    int routing{-1};                // set_routing (0=CPU, 1=GPU, 2=auto)
+    double temperature{-1};         // set_sampling; negative = leave unchanged
+    double top_p{-1};               //
+    int top_k{-1};                  //
+    double repetition_penalty{-1};  //
+    int n_predict{-1};              //
     std::chrono::seconds timeout{0}; // 0 = per-op default
 };
 

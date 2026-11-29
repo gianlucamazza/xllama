@@ -249,3 +249,13 @@ TEST_CASE("sse: the keepalive writes while the stream is silent and stops on a d
     }
     CHECK(failed.load() == 1);
 }
+
+TEST_CASE("sse: the client-gone recovery limit is a whole number of keepalive intervals") {
+    using namespace std::chrono_literals;
+    CHECK(xllama::kClientGoneRecoveryLimit ==
+          xllama::kClientGoneRecoveryIntervals * xllama::kSseKeepaliveInterval);
+    // Detection takes about two keepalive writes; the rest is margin over the
+    // 8-10 s measured on the console (docs/api-endpoint.md).
+    CHECK(xllama::kClientGoneRecoveryLimit - 2 * xllama::kSseKeepaliveInterval >= 2 * 10s);
+    CHECK(xllama::kClientGoneRecoveryLimit % 1s == 0ms); // scripts read it in whole seconds
+}

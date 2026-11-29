@@ -5,11 +5,16 @@
 
 import argparse
 import json
+import sys
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx2
 import openai
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lan_api_defaults  # noqa: E402  (defaults read from include/xllama)
 
 
 def check_journey(client, model):
@@ -59,7 +64,7 @@ def check_journey(client, model):
         if first is None or first.finish_reason is not None:
             raise ValueError("no unfinished stream to close")
     start = time.monotonic()
-    deadline = start + 30
+    deadline = start + lan_api_defaults.RECOVERY_LIMIT_S
     while time.monotonic() < deadline:
         try:
             probe = chat.create(**options, messages=[{"role": "user", "content": "Say OK."}],

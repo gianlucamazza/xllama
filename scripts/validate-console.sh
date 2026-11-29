@@ -100,6 +100,8 @@ if ! [[ "$DEFAULT_N_CTX" =~ ^[0-9]+$ ]] || ! [[ "$RESERVED_GEN" =~ ^[0-9]+$ ]]; 
 	echo "Error: could not read kDefaultNCtx / kReservedGenerationTokens" >&2
 	exit 1
 fi
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/lan-api-defaults.sh" # XLLAMA_DEFAULT_API_PORT
 # trim_ceiling <n_predict> — the estimated-token budget a gate's payload must fit
 # under on the shipping context, for the n_predict that gate sets.
 # trim_ceiling <n_ctx> — the estimated-token ceiling a gate's payload must fit
@@ -1734,9 +1736,9 @@ PY
 
 	echo "  -- SKU fingerprint: set_api must be rejected"
 	marker=$(
-		run_autopilot 180 <<'JSON'
+		run_autopilot 180 <<JSON
 {"total_timeout_s": 120, "actions": [
-  {"op": "set_api", "enabled": true, "port": 11434}
+  {"op": "set_api", "enabled": true, "port": ${XLLAMA_DEFAULT_API_PORT}}
 ]}
 JSON
 	) || true

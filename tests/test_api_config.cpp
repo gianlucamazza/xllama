@@ -1,7 +1,8 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
-#include "../uwp/api-server.h"
+#include "xllama/api_port.h"
+#include "xllama/autopilot.h"
 
 #include <doctest/doctest.h>
 
@@ -27,4 +28,11 @@ TEST_CASE("configured_api_port: the Settings page shows the port the server bind
     CHECK(configured_api_port("80") == kDefaultApiPort);
     CHECK(configured_api_port("8080x") == kDefaultApiPort);
     CHECK(configured_api_port("port") == kDefaultApiPort);
+}
+
+TEST_CASE("autopilot set_api defaults to the server's LAN API port") {
+    // One owner (xllama/api_port.h): a set_api action without "port" asks for
+    // the port the server binds when api-port.txt is absent.
+    CHECK(xllama::AutopilotAction{}.port == xllama::api::kDefaultApiPort);
+    CHECK(xllama::api::configured_api_port("") == xllama::AutopilotAction{}.port);
 }

@@ -71,7 +71,7 @@ bool MainPageController::ApParseScript(const std::string& json_utf8, std::vector
         a.has_enabled = obj.HasKey(L"enabled");
         a.has_text = obj.HasKey(L"text");
         a.enabled = obj.GetNamedBoolean(L"enabled", false);
-        a.port = (int)obj.GetNamedNumber(L"port", 11434);
+        a.port = (int)obj.GetNamedNumber(L"port", ::xllama::api::kDefaultApiPort);
         a.routing = (int)obj.GetNamedNumber(L"routing", -1);
         a.temperature = obj.GetNamedNumber(L"temperature", -1);
         a.top_p = obj.GetNamedNumber(L"top_p", -1);

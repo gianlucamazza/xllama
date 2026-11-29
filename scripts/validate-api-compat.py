@@ -13,9 +13,14 @@ docs/api-endpoint.md (Native Ollama generation).
 import argparse
 import importlib.metadata
 import json
+import sys
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lan_api_defaults  # noqa: E402  (defaults read from include/xllama)
 
 
 def call(base, route, body=None):
@@ -32,8 +37,9 @@ def read_json(base, route, body=None):
 
 
 # A client that closes a stream frees the session only once the server notices
-# the closed socket; validate-api.sh disconnect bounds that at 30 s.
-RELEASE_LIMIT_S = 30
+# the closed socket; validate-api.sh disconnect bounds that with the same
+# kClientGoneRecoveryLimit (include/xllama/sse.h).
+RELEASE_LIMIT_S = lan_api_defaults.RECOVERY_LIMIT_S
 
 
 def read_json_after_release(base, route, body, limit=RELEASE_LIMIT_S):

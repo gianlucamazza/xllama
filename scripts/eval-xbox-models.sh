@@ -40,7 +40,9 @@ command -v curl >/dev/null
 command -v jq >/dev/null
 jq -e 'type == "array" and length > 0' "$TASKS" >/dev/null
 
-API_URL="http://${XBOX_IP}:11434/v1/chat/completions"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/lan-api-defaults.sh" # API_PORT, XLLAMA_DEFAULT_API_PORT
+API_URL="http://${XBOX_IP}:${API_PORT}/v1/chat/completions"
 mkdir -p "$(dirname "$OUT")"
 : >"$OUT"
 
