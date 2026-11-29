@@ -8,6 +8,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 - **Chat can reply with existing and newly personalized short-context GGUFs (#762).** The console and LAN API fit the reply to the context declared by the trained model. Existing personalizations work without retraining.
+- **A long chat on a hybrid model continues as if it had started fresh after a context shift (#723).** LFM2, LFM2.5 and Granite-4.0-H keep part of their history in a recurrent state that trimming the attention cache does not erase. After a shift, the evicted turns could still steer the reply. The session now rebuilds that state from the surviving tokens. It restores a prefix checkpoint when one covers the pinned prompt, and otherwise starts from the beginning. Attention-only models still shift in place.
+  - The rebuild costs prefill time once per shift. On Series S with `lfm25-350m`, the turn that shifted took 3.1 s of prefill instead of about 0.3 s ([#724 receipt](https://github.com/gianlucamazza/xllama/pull/724#issuecomment-7237991766)). Repeated shifts are measured in #725.
+  - On the Granite-4.0-H Q3_K_S checkpoint, the shifted and the fresh session now give the same continuation on the same 42 surviving tokens (#713).
+- **An interrupted save no longer corrupts a chat (#726).** Conversations and the chat index were rewritten in place and write errors were ignored, so a suspend or a full disk during a save could leave invalid JSON and lose the conversation already stored. Saves now write a sibling file, check every write and the close, and replace the old file only on success. On restart the index is reconciled with the conversations on disk (#732).
+- **Publishing a personalized model keeps your other local catalogue entries (#731).** Publishing replaced LocalState `manifest.json` with a document holding only the `personalized` entry. The other overrides are now kept, the write is checked, and an interrupted publication can be rolled back on restart (#732).
+- **A finished LAN reply no longer keeps the console busy (#727).** A non-streamed reply held the compute permit and the session lock until the client had received the whole body, so a slow client kept the app and other requests at busy after generation had ended. Both are now released once generation and parsing finish; the connection keeps its own slot until delivery ends (#733).
+- **A model update checks the space it really needs (#728).** The free-space check counted the download, but the old model's backup and the new file can coexist during replacement. The plan now counts that peak before the first request (#734).
+- **A USB import is Ready only when the model's files are there (#729).** An import could be marked complete without comparing the copied files with the catalogue, so an incomplete folder failed only when it loaded. The source is now checked against the catalogue's file list, including nested files, and a missing file is named (#735).
+- **An image is returned only when it was written completely (#730).** A failed close could leave a truncated PNG that the API still returned with HTTP 200. The PNG is now published only after flush, close and a length check, and a failure is reported as the job's error (#736).
+- **Memory admission counts what a new context really allocates.** Opening an embedding context next to a resident model charged the model's device weights twice, and large size sums could wrap and admit an impossible allocation (#698). When a q8_0 KV allocation fails, the default-precision retry is admitted against the same limits before it allocates (#711).
+- **Smaller fixes.**
+  - Restoring a hybrid KV snapshot no longer holds two copies of the recurrent checkpoint at once (#717).
+  - Prompt lookup reuses the token history in place instead of copying it on every attempt (#712).
+  - Bench `load_ms` now measures only the model-open call; earlier rows also included the first evaluated batch (#708).
+  - A D3D12 profile with unavailable timestamp queries now counts the untimed dispatches instead of looking complete (#716).
 
 ## [1.11.0]
 
