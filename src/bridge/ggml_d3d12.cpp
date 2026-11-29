@@ -800,6 +800,26 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
     return buf;
 }
 
+std::string d3d12_first_f32_mismatch(const float* actual, const float* expected, std::size_t count,
+                                     std::size_t stride, std::size_t offset, std::size_t width) {
+    for (std::size_t i = 0; i < count; ++i) {
+        std::uint32_t a = 0, e = 0;
+        std::memcpy(&a, actual + i, sizeof(a));
+        std::memcpy(&e, expected + i, sizeof(e));
+        if (a == e)
+            continue;
+        const std::size_t col = stride ? i / stride : 0;
+        const std::size_t pos = stride ? i % stride : i;
+        const bool in_view = pos >= offset && pos - offset < width;
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "i=%zu col=%zu %s=%zu expected=0x%08x got=0x%08x", i, col,
+                      in_view ? "elem" : "pad", in_view ? pos - offset : pos,
+                      static_cast<unsigned>(e), static_cast<unsigned>(a));
+        return buf;
+    }
+    return {};
+}
+
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label) {
     char date_buf[32];
     std::time_t now = std::time(nullptr);
@@ -2758,7 +2778,11 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
             max_ref = std::max(max_ref, std::fabs(static_cast<double>(expected[i])));
         }
         row.rel_err = max_ref > 0.0 ? max_diff / max_ref : max_diff;
-        row.error = "bias ADD differs from ggml-cpu or overwrote view padding";
+        // Name the first differing float: a view element (elem=) or the
+        // padding around the view (pad=), with both bit patterns.
+        row.error = "bias ADD differs from ggml-cpu or overwrote view padding: first " +
+                    d3d12_first_f32_mismatch(actual, expected, stride * columns, stride,
+                                             input_offset, width);
     }
     return row;
 }
