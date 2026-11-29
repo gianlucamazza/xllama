@@ -13,11 +13,13 @@
 # --require-rope requires exactly the ten rope_* rows, in the order the selftest
 # emits them (d3d12-rope.txt = 1), the first of them run with a cold scratch buffer (log line "rope cold_scratch=1"); they are
 # correctness rows, so the decode bandwidth floor does not apply to them.
+# --require-prefill-columns requires the 36 four-column tail rows (#778,
+# d3d12-prefill-columns.txt = 4) and the log line "prefill_columns=4".
 #
 # Prerequisites: CI MSVC package (unified or llamacpp) installed on Series S.
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-d3d12-selftest.sh [--out PATH] [--force] [--require-bias-add] [--require-rope] [--allow-unavailable-mmv]
+#   ./scripts/bench-d3d12-selftest.sh [--out PATH] [--force] [--require-bias-add] [--require-rope] [--require-prefill-columns] [--allow-unavailable-mmv]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -39,7 +41,7 @@ while [[ $# -gt 0 ]]; do
 		FORCE=1
 		shift
 		;;
-	--require-bias-add | --require-rope | --allow-unavailable-mmv)
+	--require-bias-add | --require-rope | --require-prefill-columns | --allow-unavailable-mmv)
 		verify_args+=("$1")
 		shift
 		;;
