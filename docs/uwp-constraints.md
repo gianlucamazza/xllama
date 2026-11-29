@@ -633,16 +633,20 @@ See also `docs/model-selection.md` for a consolidated checklist.
 
 Reference for future work — APIs that do **not** require a desktop-only guard on Xbox UWP:
 
-| API                                                           | Header   | Notes                          |
-| ------------------------------------------------------------- | -------- | ------------------------------ |
-| `CreateThread`, `WaitForSingleObject`, `CloseHandle`, `Sleep` | kernel32 | PARTITION_APP since 10.0.14393 |
-| `FreeLibrary`                                                 | kernel32 | PARTITION_APP                  |
-| `GlobalMemoryStatusEx`                                        | kernel32 | PARTITION_APP since 10.0.15063 |
-| `GetModuleFileNameW`                                          | kernel32 | PARTITION_APP                  |
-| `SetThreadPriority`, `GetCurrentThread`                       | kernel32 | PARTITION_APP                  |
-| SRWLOCK, CONDITION_VARIABLE, Interlocked\*                    | kernel32 | PARTITION_APP                  |
-| `QueryPerformanceCounter/Frequency`                           | kernel32 | PARTITION_APP                  |
-| `_aligned_malloc` / `_aligned_free`                           | CRT      | Available                      |
+| API                                                                   | Header   | Notes                                  |
+| --------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `CreateThread`, `WaitForSingleObject`, `CloseHandle`, `Sleep`         | kernel32 | PARTITION_APP since 10.0.14393         |
+| `FreeLibrary`                                                         | kernel32 | PARTITION_APP                          |
+| `GlobalMemoryStatusEx`                                                | kernel32 | PARTITION_APP since 10.0.15063         |
+| `GetModuleFileNameW`                                                  | kernel32 | PARTITION_APP                          |
+| `SetThreadPriority`, `GetCurrentThread`                               | kernel32 | PARTITION_APP                          |
+| SRWLOCK, CONDITION_VARIABLE, Interlocked\*                            | kernel32 | PARTITION_APP                          |
+| `QueryPerformanceCounter/Frequency`                                   | kernel32 | PARTITION_APP                          |
+| `_aligned_malloc` / `_aligned_free`                                   | CRT      | Available                              |
+| `MoveFileExW` (`MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`) | kernel32 | PARTITION_APP; `atomic_file.h` replace |
+| `FlushFileBuffers` (via CRT `_commit`)                                | kernel32 | PARTITION_APP                          |
+
+`ReplaceFileW` is in PARTITION_APP too, but it does not support `REPLACEFILE_WRITE_THROUGH`; `MoveFileFromAppW` cannot replace an existing file. Neither is used for durable saves.
 
 APIs that are **desktop-only** and require `#if WINAPI_PARTITION_DESKTOP` guards: `RegOpenKeyEx`, `RegQueryValueExA`, `SetThreadAffinityMask`, `SetThreadInformation(ThreadPowerThrottling)`, `<winevt.h>` includes.
 
