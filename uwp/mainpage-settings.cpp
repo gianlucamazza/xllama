@@ -398,6 +398,25 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     dlg.IsSecondaryButtonEnabled(sample_n > 0 && !base_hint.empty() && !m_train_running.load());
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
+    #ifndef XLLAMA_STORE_SKU
+    // An unusable port keeps the dialog open with the reason next to the box.
+    // Checked after it closed, it used to end Save halfway: the model switch,
+    // sampling and toggles above it applied, settings.json not written, and the
+    // dialog gone with every edit in it.
+    dlg.PrimaryButtonClick([apiToggle, apiPortBox,
+                            apiStatus](ContentDialog const&,
+                                       ContentDialogButtonClickEventArgs const& args) {
+        if (!apiToggle.IsOn() || ::xllama::api::typed_api_port(::xllama::wstring_to_utf8(
+                                     std::wstring(apiPortBox.Text().c_str()))))
+            return;
+        args.Cancel(true);
+        apiStatus.Opacity(1.0);
+        apiStatus.Foreground(winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 240, 80, 70}));
+        apiStatus.Text(L"The port must be a whole number from 1025 to 49151, except 11443. "
+                       L"Change it or turn the LAN API off, then Save.");
+        apiPortBox.Focus(FocusState::Programmatic);
+    });
+    #endif
 
     auto result = co_await dlg.ShowAsync();
     if (result == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Secondary) {
@@ -428,17 +447,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     #ifndef XLLAMA_STORE_SKU
     int selected_api_port = api_port;
     if (apiToggle.IsOn()) {
-        const std::optional<int> typed = ::xllama::parse_knob_int(
-            ::xllama::wstring_to_utf8(std::wstring(apiPortBox.Text().c_str())));
-        if (!typed) {
-            self->SetStatus(L"Invalid LAN API port", StatusKind::Error);
-            co_return;
-        }
-        selected_api_port = *typed;
-        if (!::xllama::api::port_bindable(selected_api_port)) {
-            self->SetStatus(L"LAN API port must be 1025–49151 and not 11443", StatusKind::Error);
-            co_return;
-        }
+        // PrimaryButtonClick did not let Save close with an unusable port.
+        if (const std::optional<int> typed = ::xllama::api::typed_api_port(
+                ::xllama::wstring_to_utf8(std::wstring(apiPortBox.Text().c_str()))))
+            selected_api_port = *typed;
     }
     #endif
     int ri = routingBox.SelectedIndex();
