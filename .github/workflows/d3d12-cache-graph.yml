@@ -1,0 +1,33 @@
+name: D3D12 activation cache graph
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/d3d12-cache-graph.yml"
+      - "src/bridge/d3d12_cache_selftest.h"
+      - "src/bridge/ggml_d3d12.cpp"
+      - "src/bridge/d3d12_compute.*"
+      - "src/bridge/d3d12_capabilities.*"
+      - "include/xllama/d3d12_quant_cache.h"
+      - "include/xllama/ggml_d3d12.h"
+      - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
+      - "shaders/generated/ggml_d3d12_mmv_q4_0_*_dxil.h"
+      - "tests/windows/d3d12-cache/**"
+      - "llama.cpp"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warp:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: bash scripts/apply-llama-patches.sh
+      - run: cmake -S tests/windows/d3d12-cache -B build/cache-graph -A x64
+      - run: cmake --build build/cache-graph --config Release --target cache-graph-test --parallel 4
+      - run: ctest --test-dir build/cache-graph -C Release --verbose --no-tests=error
