@@ -40,4 +40,14 @@ struct KvStore {
 inline constexpr size_t kKvStoreMaxFiles = 3;
 inline constexpr uint64_t kKvStoreMaxBytes = 192ull << 20;
 
+// The largest state blob LlamaSession reads back: a sane ceiling for a
+// declared size, so a corrupt or hostile header is refused instead of
+// allocated. The pool cap above must stay at or below it, or the app could
+// write a snapshot it then refuses to load (tests/test_kv_store.cpp).
+inline constexpr uint64_t kKvStateMaxBytes = 512ull << 20;
+
+// Snapshot size grows with the resident tokens, not with n_ctx. A model whose
+// full catalogue window is over kKvStoreMaxBytes still saves its shorter
+// conversations; past the cap save_state refuses and the next turn prefills.
+
 } // namespace xllama
