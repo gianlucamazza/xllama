@@ -143,8 +143,9 @@ unchanged after the rejected update.
 **Decision.** Keep the strict, serial policy: each PR is tested on the current `main` before it
 merges, which is what makes `main` green by construction. The inert `merge_group` triggers were
 removed again so the workflows describe what actually runs. Throughput comes from making each run
-shorter instead: the Linux compiler cache (#774), the documentation fast path (#776), and next an
-MSVC object cache for the UWP jobs (ccache ≥ 4.13, `CLToolPath`, `UseMultiToolTask`, `/Z7`).
+shorter instead: the Linux compiler cache (#774), the documentation fast path (#776), and an MSVC
+object cache for the UWP jobs (#808: ccache behind `uwp/Directory.Build.props`, LTCG kept; a warm
+cache took the unified job from about 8.5 min to 4 min, cold/warm table in the PR).
 
 **Revisit** if the repository moves to an organization: the merge-queue parameters above can then
 be applied as a new `merge_queue` rule plus `merge_group` triggers.
