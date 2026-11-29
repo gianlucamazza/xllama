@@ -4,7 +4,9 @@
   "skus": {
     "series-s": {
       "label": "Xbox Series S",
-      "host_tags": ["xbox-series-s"],
+      "host_tags": [
+        "xbox-series-s"
+      ],
       "paths": {
         "dram_nominal": {
           "value": 224,
@@ -27,25 +29,27 @@
           "source": "bench/results/phase15-gpugemv-h63.csv",
           "note": "Highest committed GPU read rate: Q4_K GEMV `rows` packed-weight median, CI 1.6.0.1113 (kGpustepRowsBwGbs). The D3D12 STREAM probe read 119.07 GB/s (bench/results/phase15-gpubw.csv)."
         },
-        "int8_compute_nominal": {
+        "int8_compute": {
           "value": 16.0,
           "unit": "TOPS",
-          "kind": "nominal",
+          "kind": "derived",
           "source": "docs/technical-report.md#1-the-machine-as-seen-from-an-app",
-          "note": "Derived from the cited 4 TFLOPS fp32 figure as 4 x fp32 (packed int8 dot product), the convention the earlier prefill table used."
+          "note": "Derived, not a cited spec value: 4 x the 4 TFLOPS fp32 figure in the source (packed int8 dot product, 4 ops per fp32 lane)."
         },
-        "fp16_compute_nominal": {
+        "fp16_compute": {
           "value": 8.0,
           "unit": "TFLOPS",
-          "kind": "nominal",
+          "kind": "derived",
           "source": "docs/technical-report.md#1-the-machine-as-seen-from-an-app",
-          "note": "Approximate (~8) in the source."
+          "note": "Derived, not a cited spec value: 2 x the 4 TFLOPS fp32 figure (packed fp16); the source gives it as approximate (~8)."
         }
       }
     },
     "series-x": {
       "label": "Xbox Series X",
-      "host_tags": ["xbox-series-x"],
+      "host_tags": [
+        "xbox-series-x"
+      ],
       "paths": {
         "dram_nominal": {
           "value": null,
@@ -68,19 +72,19 @@
           "source": null,
           "note": "This project does not measure on Series X."
         },
-        "int8_compute_nominal": {
+        "int8_compute": {
           "value": null,
           "unit": "TOPS",
           "kind": "NOT_MEASURED",
           "source": null,
-          "note": "No public spec is cited in the repo docs."
+          "note": "Derived from an fp32 figure that no repo doc cites for Series X."
         },
-        "fp16_compute_nominal": {
+        "fp16_compute": {
           "value": null,
           "unit": "TFLOPS",
           "kind": "NOT_MEASURED",
           "source": null,
-          "note": "No public spec is cited in the repo docs."
+          "note": "Derived from an fp32 figure that no repo doc cites for Series X."
         }
       }
     }

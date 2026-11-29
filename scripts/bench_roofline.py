@@ -18,21 +18,21 @@ import math
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-KINDS = ("nominal", "measured", "NOT_MEASURED")
+KINDS = ("nominal", "measured", "derived", "NOT_MEASURED")
 # Path id -> (unit, kind a present value must carry).
 PATHS = {
     "dram_nominal": ("GB/s", "nominal"),
     "cpu_read_measured": ("GB/s", "measured"),
     "gpu_read_measured": ("GB/s", "measured"),
-    "int8_compute_nominal": ("TOPS", "nominal"),
-    "fp16_compute_nominal": ("TFLOPS", "nominal"),
+    "int8_compute": ("TOPS", "derived"),
+    "fp16_compute": ("TFLOPS", "derived"),
 }
 PATH_LABELS = {
     "dram_nominal": "DRAM bus, nominal",
     "cpu_read_measured": "CPU read ceiling, measured",
     "gpu_read_measured": "GPU read ceiling, measured",
-    "int8_compute_nominal": "GPU int8 compute, nominal",
-    "fp16_compute_nominal": "GPU fp16 compute, nominal",
+    "int8_compute": "GPU int8 compute, derived",
+    "fp16_compute": "GPU fp16 compute, derived",
 }
 # Bench CSV `backend` value -> execution path whose read ceiling applies.
 BACKEND_PATHS = {
@@ -107,6 +107,8 @@ def _validate_entry(name: str, entry, unit: str, kind: str, root: Path | None) -
         raise ValueError(f"hardware peaks: {name}.value must be a positive finite number")
     if entry["kind"] != kind:
         raise ValueError(f"hardware peaks: {name}.kind must be {kind}")
+    if kind == "derived" and not entry.get("note", "").strip():
+        raise ValueError(f"hardware peaks: {name} is derived and needs the derivation in note")
     source = entry.get("source")
     if not isinstance(source, str) or not source.strip():
         raise ValueError(f"hardware peaks: {name} has a value and no source")
@@ -140,6 +142,51 @@ def bytes_per_token(model_bytes) -> int | None:
     return model_bytes
 
 
+def catalogue_weights(binding, csv_model: str, csv_quant: str, manifest: dict):
+    """Exact weight-file bytes from a catalogue GGUF pin, or (None, reason).
+
+    `binding` is the policy row's `weights` object, {"catalogue": id, "sha256": sha}:
+    the selection policy's statement that the run used that catalogue file. It
+    must name the CSV row's model id, the entry must hold exactly one `.gguf`
+    file whose name carries the CSV quant, and the catalogue pin must still have
+    the declared sha256 (a later re-pin fails closed). The app treats a pinned
+    file as complete only when its size equals `approx_bytes`
+    (include/xllama/model_file_plan.h), so a pinned `approx_bytes` is the exact size.
+    """
+    if not isinstance(binding, dict) or not binding.get("catalogue") or not binding.get("sha256"):
+        return None, "no sidecar or catalogue weights binding"
+    model_id = binding["catalogue"]
+    if model_id != csv_model:
+        return None, f"catalogue id {model_id} is not the CSV model {csv_model}"
+    entry = next((m for m in manifest.get("models", []) if m.get("name") == model_id), None)
+    if entry is None:
+        return None, f"catalogue has no entry {model_id}"
+    ggufs = [f for f in entry.get("files", []) if f.get("filename", "").endswith(".gguf")]
+    if len(ggufs) != 1:
+        return None, f"catalogue {model_id} has no single GGUF weight file"
+    pin = ggufs[0]
+    if not csv_quant or csv_quant.lower() not in pin["filename"].lower():
+        return None, f"CSV quant {csv_quant} is not the catalogue file {pin['filename']}"
+    if pin.get("sha256") != binding["sha256"]:
+        return None, f"catalogue {model_id} sha256 differs from the policy binding"
+    size = bytes_per_token(pin.get("approx_bytes"))
+    if size is None:
+        return None, f"catalogue {model_id} declares no file size"
+    return size, f"catalogue:{model_id} {pin['sha256'][:8]}"
+
+
+def weight_bytes(sidecar_bytes, binding, csv_models: set, csv_quants: set, manifest: dict):
+    """(bytes, source, reason): a sidecar's model_bytes wins over a catalogue binding."""
+    if sidecar_bytes is not None:
+        return sidecar_bytes, "sidecar", ""
+    if binding is None:
+        return None, "", "no sidecar or catalogue weights binding"
+    if len(csv_models) != 1 or len(csv_quants) != 1:
+        return None, "", "matched CSV rows disagree on model or quant"
+    size, note = catalogue_weights(binding, next(iter(csv_models)), next(iter(csv_quants)), manifest)
+    return (size, note, "") if size is not None else (None, "", note)
+
+
 def achieved_gbs(bytes_token: int | None, decode_tok_s) -> float | None:
     if bytes_token is None or not _positive_number(decode_tok_s):
         return None
@@ -157,15 +204,24 @@ def roofline_row(row: dict, peaks: dict) -> dict:
     """Derived decode bandwidth for one resolved summary row.
 
     `row` carries `hosts` and `csv_backends` (sets from the matched CSV rows),
-    `backend_key` from the policy, `decode`, optional `model_bytes` (from a
-    validated sidecar) and optional `roofline_exclude` (a policy reason).
+    `backend_key` from the policy, `decode`, `model_bytes` with its
+    `model_bytes_source` or `model_bytes_reason` (see weight_bytes) and
+    optional `roofline_exclude` (a policy reason).
     Returns None for rows that must not be compared with any Series peak.
     """
     hosts = row.get("hosts") or set()
     skus = {sku_for_host(host, peaks) for host in hosts}
     if not hosts or skus == {None}:
         return None  # host/Linux row: never compared with Series peaks
-    out = {"sku": None, "path": None, "bytes": None, "gbs": None, "fractions": {}, "reason": ""}
+    out = {
+        "sku": None,
+        "path": None,
+        "bytes": None,
+        "bytes_source": "",
+        "gbs": None,
+        "fractions": {},
+        "reason": "",
+    }
     if len(skus) != 1:
         out["reason"] = "rows from more than one SKU"
         return out
@@ -184,8 +240,9 @@ def roofline_row(row: dict, peaks: dict) -> dict:
         out["reason"] = row["roofline_exclude"]
         return out
     out["bytes"] = bytes_per_token(row.get("model_bytes"))
+    out["bytes_source"] = row.get("model_bytes_source") or ""
     if out["bytes"] is None:
-        out["reason"] = "no schema-1 sidecar with model_bytes"
+        out["reason"] = row.get("model_bytes_reason") or "no schema-1 sidecar with model_bytes"
         return out
     out["gbs"] = achieved_gbs(out["bytes"], row.get("decode"))
     sku_paths = peaks["skus"][out["sku"]]["paths"]
@@ -211,9 +268,9 @@ def roofline_markdown(rows: list[dict], peaks: dict) -> str:
         ROOFLINE_BEGIN,
         "<!-- Generated by scripts/generate-benchmark-summary.py; do not edit by hand. -->",
         "| Model | Quant | Backend | SKU | Decode tok/s | Weight MB/token (upper bound) "
-        "| Achieved GB/s (upper bound) | % of measured read ceiling | % of DRAM nominal "
-        "| Not derived because |",
-        "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| Weight bytes source | Achieved GB/s (upper bound) | % of measured read ceiling "
+        "| % of DRAM nominal | Not derived because |",
+        "| --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |",
     ]
     for row in sorted(rows, key=lambda item: item["decode"], reverse=True):
         derived = roofline_row(row, peaks)
@@ -226,7 +283,8 @@ def roofline_markdown(rows: list[dict], peaks: dict) -> str:
         bytes_mb = None if derived["bytes"] is None else derived["bytes"] / 1e6
         lines.append(
             f"| {row['label']} | {row['quant']} | {row['backend_label']} | {label} "
-            f"| {row['decode']:.1f} | {_cell(bytes_mb, '.0f')} | {_cell(derived['gbs'], '.1f')} "
+            f"| {row['decode']:.1f} | {_cell(bytes_mb, '.0f')} "
+            f"| {derived['bytes_source'] or '—'} | {_cell(derived['gbs'], '.1f')} "
             f"| {_pct(ceiling)} | {_pct(derived['fractions'].get('dram_nominal'))} "
             f"| {derived['reason'] or ''} |"
         )

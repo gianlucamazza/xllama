@@ -160,13 +160,87 @@ class Schema(unittest.TestCase):
         self.assert_invalid(lambda d: paths(d)["dram_nominal"].update(kind="measured"))
         self.assert_invalid(lambda d: paths(d)["cpu_read_measured"].update(source=None))
         self.assert_invalid(lambda d: paths(d)["cpu_read_measured"].update(value=None))
-        self.assert_invalid(lambda d: paths(d).pop("fp16_compute_nominal"))
+        self.assert_invalid(lambda d: paths(d).pop("fp16_compute"))
         self.assert_invalid(lambda d: paths(d).update(extra=entry(1, "GB/s", "measured")))
         self.assert_invalid(lambda d: d["skus"]["series-x"].update(host_tags=["xbox-series-s"]))
+
+    def test_derived_kind(self):
+        def set_int8(kind, note):
+            return lambda d: d["skus"]["series-s"]["paths"].update(
+                int8_compute={**entry(16.0, "TOPS", kind), "note": note}
+            )
+
+        data = copy.deepcopy(PEAKS)
+        set_int8("derived", "4 x fp32")(data)
+        rl.validate_peaks(data)
+        self.assert_invalid(set_int8("derived", ""))  # derivation note required
+        self.assert_invalid(set_int8("nominal", "4 x fp32"))  # nominal = cited spec only
+        repo = rl.load_peaks(ROOT / "bench/hardware-peaks.json", ROOT)
+        for path in ("int8_compute", "fp16_compute"):
+            self.assertEqual(repo["skus"]["series-s"]["paths"][path]["kind"], "derived")
 
     def test_source_must_exist_under_root(self):
         with self.assertRaises(ValueError):
             rl.validate_peaks(PEAKS, ROOT)
+
+
+SHA = "c" * 64
+MANIFEST = {
+    "models": [
+        {
+            "name": "m1",
+            "files": [
+                {"filename": "LICENSE", "role": "licence", "approx_bytes": 10, "sha256": "d" * 64},
+                {"filename": "M1-QAD-Q4_0.gguf", "approx_bytes": 696_000_000, "sha256": SHA},
+            ],
+        },
+        {"name": "onnx", "files": [{"filename": "model.onnx", "approx_bytes": 5, "sha256": SHA}]},
+    ]
+}
+
+
+class WeightBytes(unittest.TestCase):
+    def weights(self, binding, model="m1", quant="Q4_0", sidecar=None):
+        return rl.weight_bytes(sidecar, binding, {model}, {quant}, MANIFEST)
+
+    def test_catalogue_pin_gives_exact_bytes_and_provenance(self):
+        size, source, reason = self.weights({"catalogue": "m1", "sha256": SHA})
+        self.assertEqual((size, reason), (696_000_000, ""))
+        self.assertEqual(source, "catalogue:m1 cccccccc")
+
+    def test_sidecar_takes_precedence(self):
+        size, source, _ = self.weights({"catalogue": "m1", "sha256": SHA}, sidecar=123)
+        self.assertEqual((size, source), (123, "sidecar"))
+        self.assertEqual(self.weights(None, sidecar=123)[:2], (123, "sidecar"))
+
+    def test_fail_closed_on_mismatch(self):
+        cases = [
+            ("not the CSV model", {"catalogue": "m1", "sha256": SHA}, "m2", "Q4_0"),
+            ("no entry", {"catalogue": "m2", "sha256": SHA}, "m2", "Q4_0"),
+            ("single GGUF", {"catalogue": "onnx", "sha256": SHA}, "onnx", "int4"),
+            ("CSV quant", {"catalogue": "m1", "sha256": SHA}, "m1", "Q4_K_M"),
+            ("sha256 differs", {"catalogue": "m1", "sha256": "e" * 64}, "m1", "Q4_0"),
+            ("no sidecar or catalogue", None, "m1", "Q4_0"),
+            ("no sidecar or catalogue", {"catalogue": "m1"}, "m1", "Q4_0"),
+        ]
+        for want, binding, model, quant in cases:
+            size, source, reason = self.weights(binding, model, quant)
+            self.assertIsNone(size, want)
+            self.assertEqual(source, "", want)
+            self.assertIn(want, reason)
+
+    def test_mixed_csv_rows_fail_closed(self):
+        size, _, reason = rl.weight_bytes(
+            None, {"catalogue": "m1", "sha256": SHA}, {"m1", "m2"}, {"Q4_0"}, MANIFEST
+        )
+        self.assertIsNone(size)
+        self.assertIn("disagree", reason)
+
+    def test_roofline_row_carries_source_and_reason(self):
+        out = rl.roofline_row(row(model_bytes_source="catalogue:m1 cccccccc"), PEAKS)
+        self.assertEqual(out["bytes_source"], "catalogue:m1 cccccccc")
+        out = rl.roofline_row(row(model_bytes=None, model_bytes_reason="CSV quant X"), PEAKS)
+        self.assertEqual(out["reason"], "CSV quant X")
 
 
 class Sidecar(unittest.TestCase):

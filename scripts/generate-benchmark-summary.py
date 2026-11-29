@@ -21,6 +21,7 @@ POLICY = ROOT / "bench" / "benchmark-summary.json"
 MARKDOWN = ROOT / "docs" / "benchmarks.md"
 CHART = ROOT / "docs" / "benchmarks-charts.html"
 PEAKS = ROOT / "bench" / "hardware-peaks.json"
+CATALOGUE = ROOT / "uwp" / "models" / "manifest.json"
 
 MD_BEGIN = "<!-- BEGIN GENERATED MODEL SUMMARY -->"
 MD_END = "<!-- END GENERATED MODEL SUMMARY -->"
@@ -88,12 +89,32 @@ def sidecar_model_bytes(spec: dict) -> int | None:
     return data["model_bytes"]
 
 
+_CATALOGUE: dict | None = None
+
+
+def _catalogue() -> dict:
+    global _CATALOGUE
+    if _CATALOGUE is None:
+        _CATALOGUE = json.loads(CATALOGUE.read_text(encoding="utf-8"))
+    return _CATALOGUE
+
+
 def _provenance(spec: dict, matches: list[dict]) -> dict:
-    # Inputs the decode roofline needs (bench_roofline.roofline_row).
+    # Inputs the decode roofline needs (bench_roofline.roofline_row). A declared
+    # sidecar wins; a policy `weights` binding falls back to the catalogue pin.
+    size, source, reason = bench_roofline.weight_bytes(
+        sidecar_model_bytes(spec),
+        spec.get("weights"),
+        {row.get("model", "") for row in matches},
+        {row.get("quant", "") for row in matches},
+        _catalogue() if spec.get("weights") else {},
+    )
     return {
         "hosts": {row.get("host", "") for row in matches},
         "csv_backends": {row.get("backend", "") for row in matches},
-        "model_bytes": sidecar_model_bytes(spec),
+        "model_bytes": size,
+        "model_bytes_source": source,
+        "model_bytes_reason": reason,
     }
 
 
