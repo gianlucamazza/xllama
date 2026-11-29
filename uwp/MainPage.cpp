@@ -299,6 +299,13 @@ void MainPageController::Init() {
     auto self = weak_from_this();
     m_runButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
         if (auto s = self.lock()) {
+            if (s->m_model_setup_failed) {
+                // Retry the chat model's setup; the prompt stays in the box.
+                s->m_runButton.IsEnabled(false);
+                s->SetStatus(L"Setting up the model again...", StatusKind::Working);
+                s->EnsureModelAsync();
+                return;
+            }
             auto prompt = s->m_promptInput.Text();
             if (prompt.empty()) {
                 s->SetStatus(L"Enter a prompt first");

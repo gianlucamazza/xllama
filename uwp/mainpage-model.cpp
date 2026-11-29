@@ -104,10 +104,22 @@ fire_and_forget MainPageController::EnsureModelAsync() {
     co_return;
 }
 
+void MainPageController::OnModelSetupFailed(std::wstring const& reason) {
+    // Without this, a failed first-launch download left Run enabled on a model
+    // that was not there: Run then failed again at load ("no .gguf file in
+    // model dir"), and only restarting the app retried the download.
+    m_model_setup_failed = true;
+    m_model_ready.store(false);
+    m_runButton.IsEnabled(true);
+    SetStatus(reason + L"\nPress Run to try again.", StatusKind::Error);
+}
+
 fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_name,
                                                           bool set_app_ready) {
     auto self = shared_from_this();
     auto dispatcher = self->m_root.Dispatcher();
+    if (set_app_ready)
+        self->m_model_setup_failed = false; // still on the caller's (UI) thread
 
     std::optional<std::wstring> err;
     try {
@@ -307,8 +319,10 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                 if (!writer.owns_lock()) {
                     self->m_loadingBar.IsIndeterminate(false);
                     self->m_loadingBar.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
-                    self->m_runButton.IsEnabled(true);
-                    self->SetStatus(ModelDownloader::kBusyError, StatusKind::Error);
+                    if (set_app_ready)
+                        self->OnModelSetupFailed(ModelDownloader::kBusyError);
+                    else
+                        self->SetStatus(ModelDownloader::kBusyError, StatusKind::Error);
                     co_return;
                 }
                 bool copy_ok = false;
@@ -411,7 +425,10 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                 self->m_loadingBar.IsIndeterminate(false);
                 self->m_loadingBar.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
                 if (!copy_ok) {
-                    self->SetStatus(L"USB copy failed: " + copy_err, StatusKind::Error);
+                    if (set_app_ready)
+                        self->OnModelSetupFailed(L"USB copy failed: " + copy_err);
+                    else
+                        self->SetStatus(L"USB copy failed: " + copy_err, StatusKind::Error);
                     co_return;
                 }
                 while (!usb_root.empty() && usb_root.back() == L'\\')
@@ -441,21 +458,18 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
             co_await resume_foreground(dispatcher);
             if (set_app_ready) {
     #ifdef XLLAMA_STORE_SKU
-                self->SetStatus(L"Model '" + model_name +
-                                    L"' not found.\n"
-                                    L"Choose a catalogue model that can download, "
-                                    L"or reinstall and try again.",
-                                StatusKind::Error);
+                self->OnModelSetupFailed(L"Model '" + model_name +
+                                         L"' not found.\n"
+                                         L"Choose a catalogue model that can download "
+                                         L"in Settings.");
     #else
-                self->SetStatus(L"Model '" + model_name +
-                                    L"' not found.\n"
-                                    L"Upload to LocalState\\models\\" +
-                                    model_name +
-                                    L" via Device Portal or USB "
-                                    L"(see docs/model-selection.md).",
-                                StatusKind::Error);
+                self->OnModelSetupFailed(L"Model '" + model_name +
+                                         L"' not found.\n"
+                                         L"Upload it to LocalState\\models\\" +
+                                         model_name +
+                                         L" via Device Portal or USB "
+                                         L"(see docs/model-selection.md).");
     #endif
-                self->m_runButton.IsEnabled(false);
             }
             co_return;
         }
@@ -503,7 +517,8 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                                 ::xllama::wstring_to_utf8(err) + "\n")
                                    .c_str());
                     if (set_app_ready)
-                        self->SetStatus(L"Download failed: " + err, StatusKind::Error);
+                        self->OnModelSetupFailed(L"Download failed: " + err +
+                                                 L". Check the console's network connection.");
                     return;
                 }
                 log_output("[xllama] EnsureModel: download complete\n");
@@ -532,8 +547,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
             co_await resume_foreground(dispatcher);
             if (set_app_ready) {
                 self->m_loadingBar.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
-                self->m_runButton.IsEnabled(true);
-                self->SetStatus(L"Model setup failed: " + *err, StatusKind::Error);
+                self->OnModelSetupFailed(L"Model setup failed: " + *err);
             }
         } catch (...) {
         }
