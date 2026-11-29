@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2024 Gianluca Mazza
+     SPDX-License-Identifier: MIT
+
+     Optional compiler cache for the three UWP projects (ggml-uwp,
+     llama-common-uwp, xllama). Inert unless XllamaCompilerCache names a
+     directory holding ccache.exe copied as cl.exe; CI passes it through
+     scripts/build-uwp.ps1 -CompilerCache to all three MSBuild calls. Local
+     and release builds that do not set it compile exactly as before.
+
+     Setup follows the ccache wiki page "MS-Visual-Studio": the masquerading
+     cl.exe goes in CLToolPath (not CLToolExe), and UseMultiToolTask gives one
+     cl.exe call per source file. The per-file .obj name and /Z7 live in
+     Directory.Build.targets, because the projects' own ItemDefinitionGroups
+     would override them here. -->
+<Project>
+  <PropertyGroup Condition="'$(XllamaCompilerCache)' != ''">
+    <CLToolPath>$([MSBuild]::EnsureTrailingSlash('$(XllamaCompilerCache)'))</CLToolPath>
+    <UseMultiToolTask>true</UseMultiToolTask>
+  </PropertyGroup>
+</Project>

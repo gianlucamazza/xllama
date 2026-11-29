@@ -49,9 +49,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
-BASE_URL="https://${XBOX_IP}:11443"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
@@ -100,6 +100,8 @@ if ! [[ "$DEFAULT_N_CTX" =~ ^[0-9]+$ ]] || ! [[ "$RESERVED_GEN" =~ ^[0-9]+$ ]]; 
 	echo "Error: could not read kDefaultNCtx / kReservedGenerationTokens" >&2
 	exit 1
 fi
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/lan-api-defaults.sh" # XLLAMA_DEFAULT_API_PORT
 # trim_ceiling <n_predict> — the estimated-token budget a gate's payload must fit
 # under on the shipping context, for the n_predict that gate sets.
 # trim_ceiling <n_ctx> — the estimated-token ceiling a gate's payload must fit
@@ -583,7 +585,8 @@ validate_routing() {
 	done
 	# Routing=auto is emitted only when settings.json has "routing": 2; seed it
 	# (the whole point is that no human could set it via the dialog). Schema
-	# mirrors SaveSettings (MainPage.cpp).
+	# mirrors format_app_settings (app_settings.h). Sampling is left unset so the
+	# model's catalogue values and sampling.h apply, as in a fresh install.
 	cat >"${TMPDIR_LOCAL}/settings.json" <<'JSON'
 {
   "system_prompt": "You are a helpful AI assistant.",
@@ -592,7 +595,7 @@ validate_routing() {
   "routing": 2,
   "gpu_model": "smollm2-360m-dml-fp16-v2",
   "diffuse_taesd_vae": false,
-  "sampling": {"temperature": 0.8, "top_p": 0.9, "top_k": 40, "repetition_penalty": 1.1, "n_predict": 256}
+  "sampling": {"n_predict": 256}
 }
 JSON
 	upload_file "${TMPDIR_LOCAL}/settings.json"
@@ -1734,9 +1737,9 @@ PY
 
 	echo "  -- SKU fingerprint: set_api must be rejected"
 	marker=$(
-		run_autopilot 180 <<'JSON'
+		run_autopilot 180 <<JSON
 {"total_timeout_s": 120, "actions": [
-  {"op": "set_api", "enabled": true, "port": 11434}
+  {"op": "set_api", "enabled": true, "port": ${XLLAMA_DEFAULT_API_PORT}}
 ]}
 JSON
 	) || true
