@@ -7,8 +7,10 @@
 #include "xllama/session.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <thread>
 
 using namespace xllama;
 
@@ -152,6 +154,37 @@ TEST_CASE("decode failure reaches the shared result from every llama_decode call
             else
                 CHECK(history == script.cells);
         }
+    }
+}
+
+// The default script commits A on the classic path, B as an accepted draft and
+// X as the classic replacement of a rejected draft. Each ITL instant must be
+// taken before that token reaches on_token, on both commit paths, so a slow
+// streaming callback always falls inside the following gap.
+TEST_CASE("decode loop stamps each token before on_token on every commit path") {
+    script = Script{};
+    auto history = script.cells;
+    DecodeLoopParams p;
+    p.n_predict = 3;
+    p.prompt_lookup = true;
+    p.spec_n_gram = 1;
+    p.token_history = &history;
+    std::vector<std::chrono::steady_clock::time_point> streamed_at;
+    p.on_token = [&](std::string_view) {
+        streamed_at.push_back(std::chrono::steady_clock::now());
+        std::this_thread::sleep_for(std::chrono::milliseconds(2)); // a slow stream reader
+    };
+    std::string text;
+    const DecodeLoopResult loop = decode_loop(p, text);
+    REQUIRE(text == "ABX");
+    REQUIRE(loop.n_accepted == 1); // B really took the draft-commit path
+    REQUIRE(loop.token_times.size() == 3);
+    REQUIRE(streamed_at.size() == 3);
+    for (size_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        CHECK(loop.token_times[i] <= streamed_at[i]);
+        if (i > 0) // the previous token's callback is inside this gap
+            CHECK(loop.token_times[i] - loop.token_times[i - 1] >= std::chrono::milliseconds(2));
     }
 }
 

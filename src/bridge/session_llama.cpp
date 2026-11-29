@@ -794,7 +794,7 @@ class LlamaSession final : public Session {
         dlp.token_history = &m_kv_tokens;
         dlp.watchdog = &wd;
         wd.enter_decode(n_predict_eff);
-        const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
+        DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
         const int n_generated = dlr.n_generated;
 
         res.t_eval_ms =
@@ -802,7 +802,7 @@ class LlamaSession final : public Session {
                 .count();
         res.t_first_token_ms =
             dlr.first_token_ms > 0.0 ? res.t_p_eval_ms + dlr.first_token_ms : 0.0;
-        finish_decode(dlr, res, wd);
+        finish_decode(std::move(dlr), res, wd); // read res, not dlr, from here on
         // A cancelled verify batch may have advanced the sampler farther
         // than the retained prefix. A partial reply can still be displayed.
         if (!res.success || res.termination == DecodeTermination::Cancelled)
@@ -817,7 +817,7 @@ class LlamaSession final : public Session {
                  "[xllama] session generate: n=%d prefill=%.1fms (%d tok) reuse=%d "
                  "drafted=%d spec_accept=%d\n",
                  n_generated, res.t_p_eval_ms, res.n_p_eval, gp.reuse_kv && !gp.reset_kv,
-                 dlr.n_drafted, dlr.n_accepted);
+                 res.n_drafted, res.n_spec_accepted);
         log_output(log_buf);
 
         return res;
