@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "doc": "Roofline denominators per SKU and path. Home: docs/uwp-constraints.md §14d (check-coherence.py compares the table there with this file). GB = 1e9 bytes; TOPS / TFLOPS = 1e12 operations per second. A null value is not measured by this project; it is never estimated.",
+  "skus": {
+    "series-s": {
+      "label": "Xbox Series S",
+      "host_tags": [
+        "xbox-series-s"
+      ],
+      "paths": {
+        "dram_nominal": {
+          "value": 224,
+          "unit": "GB/s",
+          "kind": "nominal",
+          "source": "docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary",
+          "note": "Xbox product specification: 8 GB GDDR6 segment at 224 GB/s; the other 2 GB run at 56 GB/s. Also docs/technical-report.md §1 and docs/uwp-constraints.md §5."
+        },
+        "cpu_read_measured": {
+          "value": null,
+          "unit": "GB/s",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "The membw 8-thread read run is not committed under bench/results/, so it cannot be cited as a measured ceiling."
+        },
+        "gpu_read_measured": {
+          "value": 143.06,
+          "unit": "GB/s",
+          "kind": "measured",
+          "source": "bench/results/phase15-gpugemv-h63.csv",
+          "note": "Highest committed GPU read rate: Q4_K GEMV rows packed-weight median, CI 1.6.0.1113 (kGpustepRowsBwGbs). The D3D12 STREAM probe read 119.07 GB/s (bench/results/phase15-gpubw.csv)."
+        },
+        "int8_compute": {
+          "value": 16.0,
+          "unit": "TOPS",
+          "kind": "derived",
+          "source": "docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary",
+          "note": "Derived, not a cited spec value: 4 x the cited 4 nominal TFLOPS fp32 (packed int8 dot product)."
+        },
+        "fp16_compute": {
+          "value": 8.0,
+          "unit": "TFLOPS",
+          "kind": "derived",
+          "source": "docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary",
+          "note": "Derived, not a cited spec value: 2 x the cited 4 nominal TFLOPS fp32 (packed fp16); docs/technical-report.md §1 gives ~8."
+        }
+      }
+    },
+    "series-x": {
+      "label": "Xbox Series X",
+      "host_tags": [
+        "xbox-series-x"
+      ],
+      "paths": {
+        "dram_nominal": {
+          "value": 560,
+          "unit": "GB/s",
+          "kind": "nominal",
+          "source": "docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary",
+          "note": "Xbox product specification: 10 GB GDDR6 segment at 560 GB/s; the other 6 GB run at 336 GB/s."
+        },
+        "cpu_read_measured": {
+          "value": null,
+          "unit": "GB/s",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "This project does not measure on Series X."
+        },
+        "gpu_read_measured": {
+          "value": null,
+          "unit": "GB/s",
+          "kind": "NOT_MEASURED",
+          "source": null,
+          "note": "This project does not measure on Series X."
+        },
+        "int8_compute": {
+          "value": 48.0,
+          "unit": "TOPS",
+          "kind": "derived",
+          "source": "docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary",
+          "note": "Derived, not a cited spec value: 4 x the cited 12 nominal TFLOPS fp32 (packed int8 dot product)."
+        },
+        "fp16_compute": {
+          "value": 24.0,
+          "unit": "TFLOPS",
+          "kind": "derived",
+          "source": "docs/research/gpu-acceleration-baseline.md#platform-evidence-boundary",
+          "note": "Derived, not a cited spec value: 2 x the cited 12 nominal TFLOPS fp32 (packed fp16)."
+        }
+      }
+    }
+  }
+}

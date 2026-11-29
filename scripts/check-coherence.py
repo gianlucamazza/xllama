@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +21,8 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import bench_roofline  # noqa: E402
 
 
 def mainpage_sources() -> str:
@@ -208,6 +211,70 @@ def check_tool_pins(err, good) -> None:
             f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
             f"{python_pin}; {loads_env} workflows read them, docs agree"
         )
+
+
+def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
+    """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
+    try:
+        peaks = bench_roofline.load_peaks(root / "bench/hardware-peaks.json", root)
+    except (OSError, ValueError) as exc:
+        err(f"bench/hardware-peaks.json: {exc}")
+        return
+    doc = (root / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    have = bench_roofline.extract_block(
+        doc, bench_roofline.PEAKS_BEGIN, bench_roofline.PEAKS_END
+    )
+    want = bench_roofline.peaks_markdown(peaks)
+    if have is None:
+        err("uwp-constraints.md §14d has no hardware peaks block")
+    elif have != want:
+        err(
+            "uwp-constraints.md §14d hardware peaks table differs from "
+            "bench/hardware-peaks.json; expected:\n" + want
+        )
+    else:
+        good("uwp-constraints §14d hardware peaks match bench/hardware-peaks.json")
+
+
+def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
+    """Each summary `weights.pinned` is the UTC time of the commit that put its sha256
+    into uwp/models/manifest.json (the generator rejects runs before it).
+
+    Without full git history the check cannot run: that is an error under CI
+    (`CI` or `GITHUB_ACTIONS` set; build-linux.yml unshallows first) and a
+    warning only in a local shallow clone."""
+    env = os.environ if env is None else env
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    bindings = [r["weights"] for r in policy["rows"] if r.get("weights")]
+    shallow = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if shallow != "false":
+        msg = f"weights.pinned not checked: git history unavailable ({shallow or 'no git'})"
+        if env.get("CI") or env.get("GITHUB_ACTIONS"):
+            err(msg + "; CI must fetch full history (git fetch --unshallow)")
+        else:
+            warn(msg)
+        return
+    bad = []
+    cache: dict[str, str] = {}
+    for binding in bindings:
+        sha = binding["sha256"]
+        if sha not in cache:
+            log = subprocess.run(
+                ["git", "-C", str(root), "log", "--reverse", "--format=%cI", "-S", sha,
+                 "--", "uwp/models/manifest.json"],
+                capture_output=True, text=True,
+            ).stdout.split()
+            first = bench_roofline.parse_utc(log[0]) if log else None
+            cache[sha] = first.strftime("%Y-%m-%dT%H:%M:%SZ") if first else ""
+        if binding.get("pinned") != cache[sha]:
+            bad.append(f"{binding['catalogue']} pinned {binding.get('pinned')} != {cache[sha] or 'no commit'}")
+    for msg in bad:
+        err(f"benchmark-summary.json weights binding: {msg}")
+    if not bad:
+        good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
 
 
 def main() -> int:
@@ -1528,6 +1595,8 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_hardware_peaks(err, good)
+    check_weight_pins(err, warn, good)
 
     # --- report ---
     print("=" * 60)
