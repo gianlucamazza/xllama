@@ -136,7 +136,7 @@ struct GpustepVerdict {
     bool d1a = false;
     bool d1b = false;
     bool d1d = false;
-    std::string d1c; // host-visible | default+copy | n/a
+    std::string d1c = "n/a"; // host-visible | default+copy | n/a
     GpustepLadder ladder = GpustepLadder::NotAVerdict;
 };
 
