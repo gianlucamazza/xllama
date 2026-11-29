@@ -136,6 +136,7 @@ add_library(xllama STATIC
 
 # Optional benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)
 if(XLLAMA_BUILD_PROBES)
+    target_compile_definitions(xllama PUBLIC XLLAMA_BUILD_PROBES=1)
     target_sources(xllama PRIVATE
         src/bridge/membw.cpp
         src/bridge/diskbw.cpp
