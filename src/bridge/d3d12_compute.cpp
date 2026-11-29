@@ -5,6 +5,7 @@
 
 #if defined(_WIN32)
 
+    #include <algorithm>
     #include <chrono>
     #include <cstdio>
     #include <thread>
@@ -36,10 +37,9 @@ ComPtr<ID3D12Device> create_device(std::string* err) {
     }
     ComPtr<IDXGIAdapter1> adapter;
     ComPtr<ID3D12Device> device;
-    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, &adapter)); ++i) {
         DXGI_ADAPTER_DESC1 ad = {};
-        adapter->GetDesc1(&ad);
-        if (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
+        if (FAILED(adapter->GetDesc1(&ad)) || (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
             continue;
         hr = create(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
         if (SUCCEEDED(hr))
@@ -156,16 +156,16 @@ bool QueueFence::init(ID3D12Device* device, std::string* err) {
     return true;
 }
 
-bool QueueFence::signal_and_wait(ID3D12CommandQueue* queue, bool spin) {
-    const UINT64 v = ++value_;
-    if (FAILED(queue->Signal(fence_.Get(), v)))
-        return false;
-    return wait_accepted_fence(
-        v, spin, [&] { return fence_->GetCompletedValue(); },
-        [&] { return SUCCEEDED(fence_->SetEventOnCompletion(v, event_.h)); },
+namespace {
+
+template <typename Expired, typename WaitMs>
+FenceResult wait_native(ID3D12Fence* fence, HANDLE event, UINT64 target, bool spin, Expired expired,
+                        WaitMs wait_ms) {
+    return wait_accepted_fence_until(
+        target, spin, [&] { return fence->GetCompletedValue(); },
+        [&] { return SUCCEEDED(fence->SetEventOnCompletion(target, event)); },
         [&] {
-            // Recheck the counter even if a notification is delayed or stale.
-            const DWORD status = WaitForSingleObject(event_.h, 100);
+            const DWORD status = WaitForSingleObject(event, wait_ms());
             return status == WAIT_OBJECT_0 || status == WAIT_TIMEOUT;
         },
         [&] {
@@ -173,7 +173,151 @@ bool QueueFence::signal_and_wait(ID3D12CommandQueue* queue, bool spin) {
                 YieldProcessor();
             else
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        },
+        expired);
+}
+
+} // namespace
+
+bool QueueFence::signal_and_wait(ID3D12CommandQueue* queue, bool spin) {
+    const UINT64 v = ++value_;
+    if (FAILED(queue->Signal(fence_.Get(), v)))
+        return false;
+    return wait_native(
+               fence_.Get(), event_.h, v, spin, [] { return false; }, [] { return 100u; }) ==
+           FenceResult::complete;
+}
+
+FenceResult QueueFence::retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait,
+                                     bool spin) {
+    using namespace std::chrono;
+    return marker.retire(
+        [&](UINT64 target) { return SUCCEEDED(queue->Signal(fence_.Get(), target)); },
+        [&] { return fence_->GetCompletedValue(); },
+        [&](UINT64 target) {
+            if (!wait)
+                return fence_result(target, fence_->GetCompletedValue());
+            const auto deadline = steady_clock::now() + seconds(5);
+            return wait_native(
+                fence_.Get(), event_.h, target, spin,
+                [&] { return steady_clock::now() >= deadline; },
+                [&] {
+                    const auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
+                    return static_cast<DWORD>(std::clamp<long long>(left, 0, 100));
+                });
         });
+}
+
+bool ProbeCommands::reset_list(ID3D12PipelineState* pipeline, std::string& error) {
+    if (pending()) {
+        error = "probe allocator is still in use";
+        return false;
+    }
+    HRESULT hr = alloc->Reset();
+    if (FAILED(hr)) {
+        error = hr_message("Reset allocator", hr);
+        return false;
+    }
+    hr = cl->Reset(alloc.Get(), pipeline);
+    if (FAILED(hr))
+        error = hr_message("Reset command list", hr);
+    return SUCCEEDED(hr);
+}
+
+bool ProbeCommands::close_list(std::string& error) {
+    const HRESULT hr = cl->Close();
+    if (FAILED(hr))
+        error = hr_message("Close command list", hr);
+    return SUCCEEDED(hr);
+}
+
+bool ProbeCommands::execute(std::string& error) {
+    ID3D12CommandList* lists[] = {cl.Get()};
+    return execute_lists(1, lists, false, error);
+}
+
+bool ProbeCommands::execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin,
+                                  std::string& error) {
+    if (marker_.submit([&] { queue->ExecuteCommandLists(count, lists); })) {
+        switch (fence_.retire_probe(queue.Get(), marker_, true, spin)) {
+        case FenceResult::complete:
+            return true;
+        case FenceResult::removed:
+            error = "D3D12 device removed";
+            return false;
+        case FenceResult::signal_rejected:
+            error = "queue rejected probe fence signal";
+            return false;
+        case FenceResult::pending:
+            break;
+        }
+    }
+    error = "probe fence completion pending";
+    return false;
+}
+
+bool ProbeCommands::try_retire() {
+    if (pending())
+        fence_.retire_probe(queue.Get(), marker_, false, false);
+    return !pending();
+}
+
+ProbeRecording::ProbeRecording(ProbeCommands& owner, ID3D12CommandAllocator* allocator,
+                               std::initializer_list<ID3D12DeviceChild*> dependencies)
+    : owner_(owner) {
+    keep(allocator);
+    for (auto* object : dependencies)
+        keep(object);
+}
+
+void ProbeRecording::keep(ID3D12DeviceChild* object) {
+    if (object)
+        objects_.emplace_back(object);
+}
+
+bool ProbeRecording::close_and_add(ID3D12GraphicsCommandList* list, std::string& error) {
+    const HRESULT hr = list->Close();
+    if (FAILED(hr)) {
+        error = hr_message("Close probe command list", hr);
+        return false;
+    }
+    keep(list);
+    lists_.push_back(list);
+    return true;
+}
+
+bool ProbeRecording::run_one(std::size_t index, bool spin, std::string& error) {
+    if (index >= lists_.size()) {
+        error = "invalid probe command list";
+        return false;
+    }
+    return run(1, &lists_[index], spin, error);
+}
+
+bool ProbeRecording::run_all(bool spin, std::string& error) {
+    return run(static_cast<UINT>(lists_.size()), lists_.data(), spin, error);
+}
+
+bool ProbeRecording::run(UINT count, ID3D12CommandList* const* lists, bool spin,
+                         std::string& error) {
+    if (!count || objects_.empty() || owner_.pending()) {
+        error = "probe recording unavailable";
+        return false;
+    }
+    // Establish ownership before ExecuteCommandLists. Repeated runs swap two
+    // vectors without allocating or touching the COM reference counts.
+    objects_.swap(owner_.retained_);
+    const bool ok = owner_.execute_lists(count, lists, spin, error);
+    if (!owner_.pending())
+        objects_.swap(owner_.retained_);
+    return ok;
+}
+
+ProbeSlot<ProbeCommands>& probe_slot() {
+    // Static destruction is not a GPU completion boundary. A live queue
+    // whose marker still cannot be established stays owned until process exit.
+    static auto* const slot = new ProbeSlot<ProbeCommands>;
+    return *slot;
 }
 
 } // namespace d3d12c
