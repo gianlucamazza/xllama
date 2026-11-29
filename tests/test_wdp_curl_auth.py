@@ -141,3 +141,61 @@ class WdpCurlAuthTests(unittest.TestCase):
         self.assertNotIn(USER, combined)
         self.assertTrue(recorded, "stub curl did not record argv")
         self.assertNotIn(PASS.encode(), recorded)
+
+
+class WdpBaseUrlTests(unittest.TestCase):
+    """wdp_base_url is the one place console scripts build the portal URL."""
+
+    def _base_url(self, extra_env):
+        env = {k: v for k, v in os.environ.items() if k != "WDP_PORT"}
+        env.update({"XBOX_IP": "192.0.2.7", **extra_env})
+        return subprocess.run(
+            ["bash", "-c", f'source "{HELPER}"; wdp_base_url'],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+
+    def test_default_port(self):
+        result = self._base_url({})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "https://192.0.2.7:11443")
+
+    def test_wdp_port_overrides(self):
+        result = self._base_url({"WDP_PORT": "8443"})
+        self.assertEqual(result.stdout, "https://192.0.2.7:8443")
+
+    def test_missing_ip_fails(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("XBOX_IP", "WDP_PORT")}
+        result = subprocess.run(
+            ["bash", "-c", f'source "{HELPER}"; wdp_base_url'],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("XBOX_IP not set", result.stderr)
+
+    def test_python_harness_reads_the_helper_default(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "console_test", ROOT / "scripts/console_test.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        old = {k: os.environ.get(k) for k in ("XBOX_IP", "WDP_PORT")}
+        try:
+            os.environ["XBOX_IP"] = "192.0.2.7"
+            os.environ.pop("WDP_PORT", None)
+            self.assertEqual(module.wdp_base_url(), "https://192.0.2.7:11443")
+            os.environ["WDP_PORT"] = "8443"
+            self.assertEqual(module.wdp_base_url(), "https://192.0.2.7:8443")
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v

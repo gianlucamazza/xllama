@@ -54,8 +54,8 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE="$(wdp_base_url)"
 wdp_setup_curl_auth
-BASE="https://${XBOX_IP}:11443"
 
 # Xbox WDP requires X-CSRF-Token on all POST/DELETE requests (see deploy.sh);
 # without it uploads fail silently and the device keeps the stock config.
@@ -79,7 +79,7 @@ MODEL_DIR="models\\${MODEL}"
 if [[ "$RESTORE" == "true" ]]; then
 	echo "Restoring original genai_config.json from backup..."
 	# Download backup and re-upload as genai_config.json
-	curl "${CURL_AUTH[@]}" "https://${XBOX_IP}:11443/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=\\LocalState\\${MODEL_DIR}&filename=genai_config.json.bak" \
+	curl "${CURL_AUTH[@]}" "${BASE}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=\\LocalState\\${MODEL_DIR}&filename=genai_config.json.bak" \
 		-o /tmp/genai_config_orig.json
 	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST "${BASE}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=\\LocalState\\${MODEL_DIR}" \
 		-F "file=@/tmp/genai_config_orig.json;filename=genai_config.json"

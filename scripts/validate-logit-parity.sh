@@ -48,9 +48,9 @@ GOLDEN="${1:-${REPO_ROOT}/tests/golden/logits-smol-short.bin}"
 PROMPT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["prompt"])' "${GOLDEN}.json")
 MODEL="${MODEL:-smollm2-360m-cpu-int4}"
 
-BASE_URL="https://${XBOX_IP}:11443"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |

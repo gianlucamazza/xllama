@@ -18,6 +18,9 @@ https://<console-ip>:11443
 
 Accept the self-signed TLS certificate on first visit (use `-k` with curl).
 
+The repository scripts build this URL in one place, `wdp_base_url` in
+`scripts/wdp-curl-auth.sh`; set `WDP_PORT` to reach a forwarded or proxied portal.
+
 ### Finding the console IP
 
 **Settings → Network → Advanced settings → IP address**
