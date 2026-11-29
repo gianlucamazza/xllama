@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- `bench/configs/settings-modern.json` now holds only the settings it changes: routing Auto and the TAESD decoder. Copying it no longer pins the four sampling values as your own, so each model keeps its catalogue sampling. `xllama-cli --help` prints its defaults from the same constants the engine uses.
+- The console scripts honour `WDP_PORT` for the Device Portal. `scripts/wdp-curl-auth.sh` builds the URL in `wdp_base_url` (default port 11443), and `check-coherence.py` fails when a script writes the port itself.
+- LAN harnesses honour `API_PORT` for the console URL: `eval-xbox-models.sh`, `measure-nctx-sweep.sh`, `measure-diffusion-coexistence.sh`, `measure-api-ttfb.py` (default `--port`) and the private-evidence `console_test.py` used to build it with 11434. The default port (`kDefaultApiPort`, now in `include/xllama/api_port.h`) and the client-gone recovery limit (`kClientGoneRecoveryLimit`, 30 s, in `include/xllama/sse.h`) are read from the headers by `scripts/lan_api_defaults.py`, and `check-coherence.py` fails when the Store manifest Identity differs from `AppxManifest.xml`.
 - GGML D3D12 waits for pending writes through overlapping mapped tensors before reusing a quantized activation. The bias selftest checks both projections, the in-place write and a fresh graph after a CPU edit ([#753](https://github.com/gianlucamazza/xllama/issues/753)).
 
 ## [1.11.1]
