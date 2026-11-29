@@ -253,37 +253,69 @@ CAPABILITY_UNMEASURED_SKUS = frozenset({"Xbox Series X"})
 CAPABILITY_AREAS = ("CPU", "GPU", "Memory", "Peaks", "Storage")
 CAPABILITY_PEAKS_ANCHOR = "#14d--hardware-peaks-roofline-denominators"
 # Peak rates live in bench/hardware-peaks.json (§14d); only Storage rows state a rate.
-CAPABILITY_RAW_RATE = re.compile(r"\d\s*(?:GB/s|TFLOPS|TOPS)\b")
+CAPABILITY_RAW_RATE = re.compile(
+    r"\d\s*(?:[kmgtp]i?b(?:/s|ps)\b|[kmgtp]i?bit/s|[kmgtp]?flop(?:s\b|/s)|[gtp]ops\b)",
+    re.IGNORECASE,
+)
+# Receipts: an App / Game value must link one; an unmeasured SKU must link none.
+CAPABILITY_RECEIPT_DIRS = ("bench/results/", "docs/research/evidence/")
+# Where a Nominal cell of an unmeasured SKU may point: the docs that cite the
+# retail specifications, and the §14d peaks table that names their JSON paths.
+CAPABILITY_NOMINAL_SOURCES = (
+    ("docs/research/gpu-acceleration-baseline.md", "platform-evidence-boundary"),
+    ("docs/technical-report.md", None),
+    ("docs/uwp-constraints.md", CAPABILITY_PEAKS_ANCHOR.lstrip("#")),
+)
+# Text an unmeasured SKU's NOT_MEASURED / NOT_APPLICABLE cell may carry besides
+# prose: section labels (§14d, H8), the API name D3D12, and `commands` that are not log tokens.
+CAPABILITY_SECTION_LABEL = re.compile(r"§[\w.]+|\bH\d+\b|\bD3D12\b")
+CAPABILITY_LOG_TOKEN = re.compile(r"=\s*-?\d|^\s*-?\d[\d.,]*\s*\w{0,4}\s*$")
 MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 
 
-def _capability_link_errors(cell: str, doc: Path, root: Path, slug_cache: dict) -> list[str]:
-    problems = []
-    for target in MD_LINK.findall(cell):
-        if "://" in target or target.startswith("mailto:"):
-            problems.append(f"links outside the repo ({target})")
-            continue
-        path_part, _, frag = target.partition("#")
-        dest = (doc.parent / path_part).resolve() if path_part else doc
-        try:
-            dest.relative_to(root.resolve())
-        except ValueError:
-            problems.append(f"links outside the repo ({target})")
-            continue
-        if not dest.exists():
-            problems.append(f"links a missing file ({target})")
-            continue
-        if frag and dest.suffix == ".md":
-            if dest not in slug_cache:
-                slug_cache[dest] = bench_roofline.heading_anchors(dest.read_text(encoding="utf-8"))
-            if frag not in slug_cache[dest]:
-                problems.append(f"links a missing heading ({target})")
-    return problems
+def _capability_link(target: str, doc: Path, root: Path, slug_cache: dict):
+    """Resolve one matrix link: (repo-relative path, fragment, problem or None)."""
+    if "://" in target or target.startswith("mailto:"):
+        return None, "", f"links outside the repo ({target})"
+    path_part, _, frag = target.partition("#")
+    dest = (doc.parent / path_part).resolve() if path_part else doc.resolve()
+    try:
+        rel = dest.relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None, frag, f"links outside the repo ({target})"
+    if not dest.exists():
+        return None, frag, f"links a missing file ({target})"
+    if frag and dest.suffix == ".md":
+        if dest not in slug_cache:
+            slug_cache[dest] = bench_roofline.heading_anchors(dest.read_text(encoding="utf-8"))
+        if frag not in slug_cache[dest]:
+            return rel, frag, f"links a missing heading ({target})"
+    return rel, frag, None
 
 
-def _capability_part_errors(part: str, area: str, sku: str, column: str) -> tuple[str, list[str]]:
-    """Classify one cell (or App/Game half) and return its grammar problems."""
+def _capability_links(text: str, doc: Path, root: Path, slug_cache: dict):
+    """All links in ``text`` as (repo-relative path, fragment); problems listed separately."""
+    links, problems = [], []
+    for target in MD_LINK.findall(text):
+        rel, frag, problem = _capability_link(target, doc, root, slug_cache)
+        if problem:
+            problems.append(problem)
+        if rel is not None:
+            links.append((rel, frag))
+    return links, problems
+
+
+def _is_receipt(rel: str) -> bool:
+    return rel.startswith(CAPABILITY_RECEIPT_DIRS)
+
+
+def _capability_part_errors(
+    part: str, area: str, sku: str, column: str, links: list
+) -> tuple[str, list[str]]:
+    """Classify one cell (or App/Game half) and return its grammar problems.
+    ``links`` are the part's resolved (repo-relative path, fragment) pairs."""
     problems = []
+    unmeasured = sku in CAPABILITY_UNMEASURED_SKUS
     if part.startswith("NOT_APPLICABLE"):
         kind = "na"
         rest = part[len("NOT_APPLICABLE") :]
@@ -298,15 +330,44 @@ def _capability_part_errors(part: str, area: str, sku: str, column: str) -> tupl
             )
     else:
         kind = "value"
+        rest = ""
         if not MD_LINK.search(part):
             problems.append("a value must link where the repo establishes it")
         if area == "Peaks" and CAPABILITY_PEAKS_ANCHOR not in part:
             problems.append("a Peaks value must link §14d")
-        if sku in CAPABILITY_UNMEASURED_SKUS and column != "Nominal spec":
+        if column == "App / Game" and not any(_is_receipt(rel) for rel, _ in links):
+            problems.append(
+                "an App / Game value must link its receipt under bench/results/ "
+                "or docs/research/evidence/"
+            )
+        if unmeasured and column != "Nominal spec":
             problems.append(
                 f"{sku} has no project receipt; only Nominal spec may hold a value "
                 "(CAPABILITY_UNMEASURED_SKUS)"
             )
+    if unmeasured:
+        if any(_is_receipt(rel) for rel, _ in links):
+            problems.append(f"{sku} has no project receipt; it must not link run evidence")
+        if column == "Nominal spec":
+            for rel, frag in links:
+                if not any(
+                    rel == path and (want is None or frag == want)
+                    for path, want in CAPABILITY_NOMINAL_SOURCES
+                ):
+                    problems.append(
+                        f"{sku} Nominal spec may cite only the retail-spec sources "
+                        f"(CAPABILITY_NOMINAL_SOURCES), not {rel}#{frag}"
+                    )
+        if kind != "value":
+            spans = re.findall(r"`([^`]*)`", rest)
+            prose = re.sub(r"`[^`]*`", "", rest)
+            prose = re.sub(r"\]\([^)]*\)", "]", prose)
+            prose = CAPABILITY_SECTION_LABEL.sub("", prose)
+            if re.search(r"\d", prose) or any(CAPABILITY_LOG_TOKEN.search(s) for s in spans):
+                problems.append(
+                    f"{sku} has no project receipt; a NOT_MEASURED or NOT_APPLICABLE cell "
+                    "names the probe, not a figure or log value"
+                )
     return kind, problems
 
 
@@ -366,7 +427,7 @@ def check_capability_matrix(err, good, root: Path = ROOT) -> None:
                         "peak rates live in bench/hardware-peaks.json (§14d)"
                     )
                     bad += 1
-                for problem in _capability_link_errors(cell, doc, root, slug_cache):
+                for problem in _capability_links(cell, doc, root, slug_cache)[1]:
                     err(f"{where} / {column}: {problem}")
                     bad += 1
                 if column == "App / Game":
@@ -381,7 +442,8 @@ def check_capability_matrix(err, good, root: Path = ROOT) -> None:
                 else:
                     parts = [cell]
                 for part in parts:
-                    kind, problems = _capability_part_errors(part, area, sku, column)
+                    links = _capability_links(part, doc, root, slug_cache)[0]
+                    kind, problems = _capability_part_errors(part, area, sku, column, links)
                     tally[kind] += 1
                     for problem in problems:
                         err(f"{where} / {column}: {problem}")
