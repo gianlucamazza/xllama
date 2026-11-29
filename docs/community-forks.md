@@ -806,7 +806,7 @@ Compared against upstream [b4a0217](https://github.com/gianlucamazza/xllama/comm
 | Fork / branch                                 | SHA                                        | Ahead / behind |
 | --------------------------------------------- | ------------------------------------------ | -------------- |
 | `Sco-a/xllama` / `main`                       | `5e39191a74ad28416cf52699e073af1493184611` | 12 / 22        |
-| `Sco-a/xllama` / `feat/ones-gpu-vision-cols2` | `e3b15908473a05a14db7d14110815382c54a4765` | 31 / 22        |
+| `Sco-a/xllama` / `feat/ones-gpu-vision-cols2` | `182d740ad10a12f0c909c8c286f3e7afe181d57b` | 42 / 22        |
 
 ### Sco-a: Xbox One S, D3D12 ops and vision
 
@@ -817,4 +817,10 @@ Created 2026-11-28 from [44a18cc](https://github.com/gianlucamazza/xllama/commit
 - **Vision.** `llama.cpp/tools/mtmd` is compiled into the UWP project, with `src/bridge/vision_session.cpp`, an API route and a catalogue entry `lfm25-vl-1.6b` with its mmproj, optionally bundled into the MSIX.
 - **Package.** `Identity` `Version` moves to `1.11.2.0`.
 
-**Verdict — not taken; flash attention, softmax, GEMM and mtmd vision are RESEARCH.** The global AVX2 removal would change the Series S and Series X CPU baseline, and the catalogue entry skips host smoke and console bench ([Measured is not shipped](../AGENTS.md#invariants)). The op work overlaps [#589](https://github.com/gianlucamazza/xllama/issues/589) and [#590](https://github.com/gianlucamazza/xllama/issues/590): qualify one opt-in op at a time against the CPU reference and paired timings, with the same selftest receipts. What would reopen it: host tests for the new op paths and a Series S receipt with the knobs off showing no change.
+**Update, 2026-11-29 15:34 UTC.** The branch moved from `e3b1590` to `182d740` (11 commits, [range](https://github.com/Sco-a/xllama/compare/e3b15908473a05a14db7d14110815382c54a4765...182d740ad10a12f0c909c8c286f3e7afe181d57b)); the table above is the new tip. Against 44a18cc it now changes 138 paths, 59 under `shaders/`. The new commits add:
+
+- **A second inference engine, "Pithos".** A separate D3D12 forward pass in C under `src/bridge/pithos/` with its own `fxc` kernels in `shaders/pithos/`, Q4_K_M/Q6_K weight uploads and a kernel selftest.
+- **SmolVLM** chat template and vision phase timings, and a **TV view** in the UWP app.
+- **Tests:** Python parity, state and bench harnesses (`tests/pithos_parity.py`, `pithos_state.py`, `pithos_bench.py`), not `test_*` modules CI runs, plus edits to existing doctest files. Still no `bench/results/` row and no device receipt; `/arch:AVX2` is still removed for every target and `Identity` `Version` is still `1.11.2.0`.
+
+**Verdict — not taken; flash attention, softmax, GEMM and mtmd vision are RESEARCH.** The global AVX2 removal would change the Series S and Series X CPU baseline, and the catalogue entry skips host smoke and console bench ([Measured is not shipped](../AGENTS.md#invariants)). The op work overlaps [#589](https://github.com/gianlucamazza/xllama/issues/589) and [#590](https://github.com/gianlucamazza/xllama/issues/590): qualify one opt-in op at a time against the CPU reference and paired timings, with the same selftest receipts. What would reopen it: host tests for the new op paths and a Series S receipt with the knobs off showing no change. The Pithos engine is a second backend beside llama.cpp and ORT GenAI, so it would also need its own case against the [one sampler chain per backend and single-home invariants](../AGENTS.md#invariants) before any review.
