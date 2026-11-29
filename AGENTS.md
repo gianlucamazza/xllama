@@ -150,7 +150,8 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_replay_moe_cache.py \
   tests/test_bench_kv_driver.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
-  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py
+  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py \
+  tests/test_ci_change_scope.py
 ```
 
 The numerical comparator tests need numpy (and `pyyaml` for gguf-py in `test_make_moe_fixture.py`), which CI installs for them:
@@ -302,7 +303,10 @@ Sampler chains are not headers under `include/`: `src/bridge/sampler_chain.h`
 Linux CI is `.github/workflows/build-linux.yml` on every pull request and on
 pushes to `main` (feature-branch pushes do not build). It formats, shellchecks, runs the
 Python gates above, configures `linux-test`, builds, validates training jobs,
-and runs ctest.
+and runs ctest. A pull request that changes only documentation or recorded
+evidence (the allow-list in `scripts/ci-change-scope.py`) keeps the formatters
+and doc checks in every required job and skips the builds and tests; pushes to
+`main` always run in full.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 
