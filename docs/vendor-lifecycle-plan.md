@@ -34,6 +34,13 @@ pinned commit, pinned tree or pinned tree + reviewed patch, no untracked,
 ignored or hidden local files. Until a rebuild passes that check and the
 console acceptance, keep the existing DLLs and `SHA256SUMS`.
 
+On 2026-11-28 the two DLLs downloaded from the
+[vendor release](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v1)
+matched the full SHA-256 in their tracked `SHA256SUMS` (GenAI 2,640,384 bytes,
+ORT 20,606,464 bytes), and the DirectML NuGet listings still showed both
+versions above. That checks the published binaries only. A source rebuild and
+its Windows and Series S acceptance stay open under #646 and #85.
+
 ## Active upstream work
 
 - **GenAI #2280:** merged upstream; still absent from NuGet 0.14.1. Keep
