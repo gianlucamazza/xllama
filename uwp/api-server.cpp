@@ -29,6 +29,7 @@
     #include "xllama/api_ollama.h"
     #include "xllama/api_policy.h"
     #include "xllama/api_pull_policy.h"
+    #include "xllama/api_request_fields.h"
     #include "xllama/api_sampling.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
@@ -1054,18 +1055,10 @@ std::string model_not_found(const std::string& model) {
     return "model '" + model + "' is not on this console; see GET /v1/models";
 }
 
-void append_client_stops(JsonObject const& root, std::vector<std::string>& stops) {
-    if (!root.HasKey(L"stop"))
-        return;
-    const auto sv = root.GetNamedValue(L"stop");
-    if (sv.ValueType() == JsonValueType::String) {
-        stops.push_back(winrt::to_string(sv.GetString()));
-    } else if (sv.ValueType() == JsonValueType::Array) {
-        for (auto&& e : sv.GetArray())
-            if (e.ValueType() == JsonValueType::String)
-                stops.push_back(winrt::to_string(e.GetString()));
-    }
-}
+// The request's generation fields (model, reply limit, options.num_ctx,
+// sampling numbers, stop) are read by xllama/api_request_fields.h with the
+// core JSON parser, so their rules are host-tested. The helpers below add the
+// catalogue and LocalState context that only the console has.
 
 // The reply's token count. max_tokens is deprecated in favour of
 // max_completion_tokens; accept both. Validated against the catalogue context
@@ -1073,82 +1066,50 @@ void append_client_stops(JsonObject const& root, std::vector<std::string>& stops
 // is the client's error. Absent = default_max_tokens (512, less on a reduced
 // context). A native Ollama request carried it as options.num_predict
 // (api_ollama.h), and its errors name that field.
-::xllama::ApiTokenLimit read_max_tokens(JsonObject const& root, int n_ctx, bool native = false) {
-    for (const char* key : {"max_completion_tokens", "max_tokens"}) {
-        const winrt::hstring name = winrt::to_hstring(key);
-        if (root.HasKey(name))
-            return ::xllama::validate_max_tokens(native ? "options.num_predict" : key,
-                                                 root.GetNamedNumber(name), n_ctx);
-    }
-    ::xllama::ApiTokenLimit out;
-    out.value = ::xllama::default_max_tokens(n_ctx);
-    return out;
+::xllama::ApiTokenLimit read_max_tokens(const ::xllama::ApiRequestFields& fields, int n_ctx,
+                                        bool native = false) {
+    return fields.max_tokens(n_ctx, native);
 }
 
 // options.num_ctx: a native Ollama option, and an xllama extension on
 // /v1/chat/completions and the embedding routes. Absent leaves |value| empty.
 // It may only reduce |configured|, the catalogue context
 // (validate_context_override); other option keys are not read here.
-std::string read_context_override(JsonObject const& root, int configured,
+std::string read_context_override(const ::xllama::ApiRequestFields& fields, int configured,
                                   std::optional<int>& value) {
-    value.reset();
-    if (!root.HasKey(L"options") ||
-        root.GetNamedValue(L"options").ValueType() == JsonValueType::Null)
-        return {};
-    if (root.GetNamedValue(L"options").ValueType() != JsonValueType::Object)
-        return "options must be an object";
-    const JsonObject options = root.GetNamedObject(L"options");
-    if (!options.HasKey(L"num_ctx") ||
-        options.GetNamedValue(L"num_ctx").ValueType() == JsonValueType::Null)
-        return {};
-    if (options.GetNamedValue(L"num_ctx").ValueType() != JsonValueType::Number)
-        return "options.num_ctx must be an integer";
-    const double n_ctx = options.GetNamedNumber(L"num_ctx");
-    std::string error = ::xllama::validate_context_override(n_ctx, configured);
-    if (error.empty())
-        value = static_cast<int>(n_ctx);
-    return error;
+    return fields.context_override(configured, value);
 }
 
 // The chat request's model id, as handle_chat_locked resolves it.
-std::string request_model(JsonObject const& root) {
-    std::string model = winrt::to_string(root.GetNamedString(L"model", L""));
+std::string request_model(const ::xllama::ApiRequestFields& fields) {
+    std::string model = fields.model();
     return model.empty() ? ::xllama::read_local_text("model.txt") : model;
 }
 
 // Before compute admission: a context the model's catalogue entry cannot take
 // is the client's error, not a reason to wait behind inference.
-std::string check_context_override(JsonObject const& root) {
+std::string check_context_override(const ::xllama::ApiRequestFields& fields) {
     std::optional<int> unused;
-    const std::string model = request_model(root);
+    const std::string model = request_model(fields);
     const int configured =
         model.empty() ? ::xllama::kDefaultNCtx : ::xllama::CatalogueSessionParams(model).n_ctx;
-    return read_context_override(root, configured, unused);
-}
-
-// The request's numbers, for the WinRT-free sampling table (api_sampling.h).
-::xllama::ApiNumberLookup json_numbers(JsonObject const& root) {
-    return [&root](std::string_view key) -> std::optional<double> {
-        const winrt::hstring name = winrt::to_hstring(std::string(key));
-        if (!root.HasKey(name))
-            return std::nullopt;
-        return root.GetNamedNumber(name);
-    };
+    return read_context_override(fields, configured, unused);
 }
 
 // Sampling numbers, validated before any model load (F01): the fields and
 // ranges of xllama/api_sampling.h, which /health also reports.
-std::string check_sampling(JsonObject const& root) {
-    return ::xllama::validate_api_sampling(json_numbers(root));
+std::string check_sampling(const ::xllama::ApiRequestFields& fields) {
+    return ::xllama::validate_api_sampling(fields.numbers());
 }
 
 // The model's values (model_sampling.h: global < model), then the sampling
 // numbers that check_sampling already accepted, so a field the request omits
 // keeps the model's value.
-void fill_sampling(JsonObject const& root, const ::xllama::SamplingOverrides& model_sampling,
+void fill_sampling(const ::xllama::ApiRequestFields& fields,
+                   const ::xllama::SamplingOverrides& model_sampling,
                    ::xllama::GenerateParams& gp) {
     ::xllama::apply_resolved_sampling(::xllama::resolve_sampling(model_sampling), gp);
-    ::xllama::apply_api_sampling(json_numbers(root), gp);
+    ::xllama::apply_api_sampling(fields.numbers(), gp);
 }
 
 // One OpenAI chat.completion body. `message` is choices[0].message.
@@ -1304,8 +1265,9 @@ std::string write_tool_proposal(::xllama::GenerateParams& gp, const ::xllama::To
 // constrained by the template's own grammar (ADR 0005), then its parser. KV reuse stays off: the
 // schema lives in the template's system prefix, so a pinned plain-chat prefix would be wrong.
 std::string handle_tool_proposal_locked(
-    JsonObject const& root, ::xllama::ToolRequest& request, ::xllama::Session* session,
-    const std::string& model, bool thinking, bool model_is_coding, int policy_n_ctx, int n_predict,
+    JsonObject const& root, const ::xllama::ApiRequestFields& fields,
+    ::xllama::ToolRequest& request, ::xllama::Session* session, const std::string& model,
+    bool thinking, bool model_is_coding, int policy_n_ctx, int n_predict,
     const ::xllama::SamplingOverrides& model_sampling, ::xllama::ApiActivity::Ticket& ticket,
     const char*& status, StreamSocket const& socket, bool stream, const ChatResponse& response) {
     using Clock = std::chrono::steady_clock;
@@ -1328,7 +1290,7 @@ std::string handle_tool_proposal_locked(
     ::xllama::GenerateParams gp;
     gp.reuse_kv = false;
     gp.n_predict = n_predict;
-    fill_sampling(root, model_sampling, gp);
+    fill_sampling(fields, model_sampling, gp);
     ::xllama::ToolTemplateFit fit;
     try {
         const void* llama_model = session->resident_llama_model();
@@ -1364,7 +1326,7 @@ std::string handle_tool_proposal_locked(
     gp.stop_sequences = std::move(fit.rendered.stop_sequences);
     gp.preserved_tokens = std::move(fit.rendered.preserved_tokens);
     gp.grammar = std::move(fit.rendered.grammar); // ADR 0005
-    append_client_stops(root, gp.stop_sequences);
+    fields.append_stops(gp.stop_sequences);
 
     // Every token's piece, for usage.completion_tokens_details (#585).
     ::xllama::ReasoningTokenCounter reasoning_tokens;
@@ -1404,7 +1366,8 @@ std::string handle_tool_proposal_locked(
 // reasoning_control.h); plain chat and a tool proposal both render it. Errors
 // return the OpenAI error shape; handle_connection rewrites them for a native
 // client.
-std::string handle_chat_locked(JsonObject const& root, const std::string& body, const char*& status,
+std::string handle_chat_locked(JsonObject const& root, const ::xllama::ApiRequestFields& fields,
+                               const std::string& body, const char*& status,
                                ::xllama::ApiActivity::Ticket& ticket, StreamSocket const& socket,
                                bool stream, ChatResponse& response,
                                const ::xllama::OllamaRequest* native, bool thinking) {
@@ -1421,7 +1384,7 @@ std::string handle_chat_locked(JsonObject const& root, const std::string& body, 
     const bool proposal = request.disposition == ::xllama::ApiToolDisposition::Proposal ||
                           request.disposition == ::xllama::ApiToolDisposition::Legacy;
 
-    const std::string model = request_model(root); // model.txt: field-test fallback
+    const std::string model = request_model(fields); // model.txt: field-test fallback
     if (model.empty()) {
         status = "400 Bad Request";
         return error_json("missing 'model' (and no LocalState\\model.txt fallback)");
@@ -1502,7 +1465,7 @@ std::string handle_chat_locked(JsonObject const& root, const std::string& body, 
         // options.num_ctx (checked before admission too) reduces the load. A
         // different n_ctx is a different load: same_load reloads the model.
         std::optional<int> context;
-        if (const std::string error = read_context_override(root, sp.n_ctx, context);
+        if (const std::string error = read_context_override(fields, sp.n_ctx, context);
             !error.empty()) {
             status = "400 Bad Request";
             return error_json(error, "invalid_value", "options.num_ctx");
@@ -1511,13 +1474,13 @@ std::string handle_chat_locked(JsonObject const& root, const std::string& body, 
             sp.n_ctx = *context;
         policy_n_ctx = sp.n_ctx;
         const ::xllama::ApiTokenLimit limit =
-            read_max_tokens(root, policy_n_ctx, native != nullptr);
+            read_max_tokens(fields, policy_n_ctx, native != nullptr);
         if (!limit.error.empty()) {
             status = "400 Bad Request";
             return error_json(limit.error);
         }
         n_predict = limit.value;
-        const std::string sampling_error = check_sampling(root);
+        const std::string sampling_error = check_sampling(fields);
         if (!sampling_error.empty()) {
             status = "400 Bad Request";
             return error_json(sampling_error);
@@ -1571,7 +1534,7 @@ std::string handle_chat_locked(JsonObject const& root, const std::string& body, 
         if (const int loaded = session->context_length(); loaded > 0 && loaded < policy_n_ctx) {
             policy_n_ctx = loaded;
             const ::xllama::ApiTokenLimit loaded_limit =
-                read_max_tokens(root, policy_n_ctx, native != nullptr);
+                read_max_tokens(fields, policy_n_ctx, native != nullptr);
             if (!loaded_limit.error.empty()) {
                 status = "400 Bad Request";
                 return error_json(loaded_limit.error);
@@ -1581,9 +1544,9 @@ std::string handle_chat_locked(JsonObject const& root, const std::string& body, 
     }
 
     if (proposal)
-        return handle_tool_proposal_locked(root, request, session, model, thinking, model_is_coding,
-                                           policy_n_ctx, n_predict, model_sampling, ticket, status,
-                                           socket, stream, response);
+        return handle_tool_proposal_locked(root, fields, request, session, model, thinking,
+                                           model_is_coding, policy_n_ctx, n_predict, model_sampling,
+                                           ticket, status, socket, stream, response);
 
     // Small instruct models degrade badly with an empty system turn (they
     // hallucinate the next role instead of answering); the chat UI always seeds
@@ -1622,19 +1585,10 @@ std::string handle_chat_locked(JsonObject const& root, const std::string& body, 
                                  "\n");
         gp.prompt = fit.prompt;
     }
-    fill_sampling(root, model_sampling, gp);
+    fill_sampling(fields, model_sampling, gp);
     // Client-supplied stop: a string or an array of strings, added to the
     // format's own stops so clients can bound output.
-    if (root.HasKey(L"stop")) {
-        const auto sv = root.GetNamedValue(L"stop");
-        if (sv.ValueType() == JsonValueType::String) {
-            gp.stop_sequences.push_back(winrt::to_string(sv.GetString()));
-        } else if (sv.ValueType() == JsonValueType::Array) {
-            for (auto&& e : sv.GetArray())
-                if (e.ValueType() == JsonValueType::String)
-                    gp.stop_sequences.push_back(winrt::to_string(e.GetString()));
-        }
-    }
+    fields.append_stops(gp.stop_sequences);
 
     // Every request check is done: from here on, a streamed reply owns the
     // socket.
@@ -2013,7 +1967,8 @@ std::string handle_embedding_locked(const std::string& body, const char*& status
     std::string err;
     ::xllama::SessionParams sp = ::xllama::CatalogueSessionParams(model); // ADR 0007
     std::optional<int> context;
-    if (const std::string error = read_context_override(root, policy.n_ctx, context);
+    if (const std::string error =
+            read_context_override(::xllama::ApiRequestFields::parse(body), policy.n_ctx, context);
         !error.empty()) {
         status = "400 Bad Request";
         return embedding_error_json(api, error);
@@ -2759,7 +2714,16 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                     return;
                 }
             }
-            if (const std::string error = check_context_override(root); !error.empty()) {
+            const ::xllama::ApiRequestFields fields = ::xllama::ApiRequestFields::parse(body);
+            // A wrong-typed generation field is the client's error, refused
+            // before admission instead of throwing from handle_chat_locked.
+            if (const std::string error = fields.type_error(); !error.empty()) {
+                write_response(socket, "400 Bad Request",
+                               native ? ollama_error_json(error)
+                                      : error_json(error, "invalid_type"));
+                return;
+            }
+            if (const std::string error = check_context_override(fields); !error.empty()) {
                 write_response(socket, "400 Bad Request",
                                native ? ollama_error_json(error)
                                       : error_json(error, "invalid_value", "options.num_ctx"));
@@ -2769,7 +2733,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             // `think`, mapped onto them): a switch the model cannot honour is
             // the client's error, so it is refused here, not after a load.
             const ::xllama::ReasoningDecision reasoning = ::xllama::decide_reasoning(
-                request_model(root), ::xllama::read_reasoning_fields(body));
+                request_model(fields), ::xllama::read_reasoning_fields(body));
             if (!reasoning.error.empty()) {
                 write_response(socket, "400 Bad Request",
                                native
@@ -2818,8 +2782,9 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             {
                 const KeepAliveAtEnd keep_alive{response};
                 try {
-                    json = handle_chat_locked(root, body, status, ticket, socket, stream, response,
-                                              native ? &*native : nullptr, reasoning.thinking);
+                    json = handle_chat_locked(root, fields, body, status, ticket, socket, stream,
+                                              response, native ? &*native : nullptr,
+                                              reasoning.thinking);
                     // Native Ollama errors are {"error":"<text>"}.
                     if (native && status[0] != '2' && !json.empty())
                         json = ollama_error_json(error_text(json));
