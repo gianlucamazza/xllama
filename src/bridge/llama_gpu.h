@@ -7,6 +7,7 @@
 #pragma once
 
 #include "ggml-cpu.h"
+#include "ggml_transfer.h"
 #include "gguf.h"
 #include "llama.h"
 #include "xllama/ggml_d3d12.h"
@@ -132,10 +133,13 @@ inline int apply_gguf_gpu_layers(int requested, llama_model_params& mparams,
     static ggml_backend_dev_t no_devices[] = {nullptr};
     mparams.n_gpu_layers = 0;
     mparams.devices = no_devices;
-    if (requested <= 0)
+    if (requested <= 0) {
+        poll_ggml_submission_retirement();
         return 0;
+    }
     log_gguf_ws("before d3d12");
-    if (!ggml_d3d12_register()) {
+    auto* weights = ggml_d3d12_weights_buft();
+    if (!weights) {
         log_output("[xllama] gguf gpu layers: d3d12 backend unavailable, using the CPU\n");
         return 0;
     }
@@ -159,9 +163,10 @@ inline int apply_gguf_gpu_layers(int requested, llama_model_params& mparams,
     bool has_output = true;
     if (gguf_embedding_info(model_path, &embd_type, &has_output) &&
         d3d12_place_tied_embedding(embd_type, has_output)) {
-        static llama_model_tensor_buft_override embd_on_gpu[] = {{"^token_embd\\.weight$", nullptr},
-                                                                 {nullptr, nullptr}};
-        embd_on_gpu[0].buft = ggml_d3d12_weights_buft();
+        // The weight buft is a process-lifetime object. An immutable override
+        // stays valid if another request disables new GPU work during this load.
+        static const llama_model_tensor_buft_override embd_on_gpu[] = {
+            {"^token_embd\\.weight$", weights}, {nullptr, nullptr}};
         mparams.tensor_buft_overrides = embd_on_gpu;
         log_output("[xllama] gguf gpu layers: tied token_embd in D3D12_Weights\n");
     }
