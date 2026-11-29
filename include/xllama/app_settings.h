@@ -19,7 +19,8 @@
 // equal to the old global default reads back unset, so it inherits.
 #pragma once
 
-#include "xllama/chat_prompt.h" // kDefaultSystemPrompt
+#include "xllama/chat_prompt.h"      // kDefaultSystemPrompt
+#include "xllama/inference_params.h" // kDefaultNPredict
 #include "xllama/model_sampling.h"
 #include "xllama/sampling.h" // sampling_defaults
 
@@ -47,7 +48,6 @@ inline constexpr int kRoutingMin = 0; // RoutingMode::CpuOnly
 inline constexpr int kRoutingMax = 2; // RoutingMode::Auto
 } // namespace settings_limits
 
-inline constexpr int kDefaultNPredict = 512;
 inline constexpr const char kDefaultGpuModel[] = "smollm2-360m-dml-fp16-v2";
 inline constexpr const char kSettingsFileName[] = "settings.json";
 // Written as "schema"; 2 = sampling holds only the user's own values.
