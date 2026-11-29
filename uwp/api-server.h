@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "xllama/local_knob.h"
+#include "xllama/api_port.h"
 
 #include <string>
 #include <string_view>
@@ -27,20 +27,6 @@ struct ServerStatus {
     std::string message;
 };
 
-inline bool port_bindable(int port) {
-    return port >= 1025 && port <= 49151 && port != 11443;
-}
-
-inline constexpr int kDefaultApiPort = 11434; // Ollama default port, familiar to clients
-
-// The port LocalState\api-port.txt asks for, as the server binds it and the
-// Settings page shows it: a whole integer that port_bindable accepts, else the
-// default. One decision, so the page cannot show a port the server refuses.
-inline int configured_api_port(std::string_view text) {
-    const std::optional<int> p = ::xllama::parse_knob_int(text);
-    return (p && port_bindable(*p)) ? *p : kDefaultApiPort;
-}
-
 // Bind and return; the global StreamSocketListener keeps accepting callbacks.
 // Safe to call repeatedly for the same port. A different port performs a
 // stop/rebind. Intended for an MTA background thread, never the UI thread.
@@ -56,7 +42,8 @@ ServerStatus server_status();
 // Startup entrypoint used by App::OnLaunched: reads api-port.txt and calls
 // start_server().
 //
-// Port: LocalState\api-port.txt if present, else 11434 (Ollama default port).
+// Port: LocalState\api-port.txt if present, else kDefaultApiPort
+// (xllama/api_port.h).
 // Protocol subset (v1): POST /v1/chat/completions (non-streaming), GET / health.
 // Concurrency: ConnectionReceived only queues a bounded thread-pool work item
 // so a second LAN request can observe 503 while a streamed reply holds the

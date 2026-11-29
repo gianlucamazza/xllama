@@ -669,14 +669,14 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         SessionParams sp;
         sp.model_path = merged;
         sp.backend = Backend::LlamaCpp;
-        sp.n_ctx = 2048;
+        sp.n_ctx = kDefaultNCtx;
         std::string serr;
         auto session = Session::create(sp, &serr);
         if (!session)
             return finish(false, "evaluate: cannot load merged model: " + serr);
         const ChatFormat fmt = chat_format_for(job.base_model);
         GenerateParams gp;
-        gp.prompt = fmt.render_prompt("You are a helpful AI assistant.", {}, job.eval_prompt);
+        gp.prompt = fmt.render_prompt(kDefaultSystemPrompt, {}, job.eval_prompt);
         gp.stop_sequences = fmt.stop_sequences;
         gp.n_predict = 64;
         gp.top_k = 1; // greedy
