@@ -9,9 +9,9 @@ namespace xllama {
 // Poll an existing fault before the next model load, including CPU-only requests.
 // A healthy CPU-only request must never initialize a D3D12 device.
 #if defined(_WIN32) && defined(XLLAMA_USE_LLAMA)
-void poll_ggml_weight_retirement();
+void poll_ggml_submission_retirement();
 #else
-inline void poll_ggml_weight_retirement() {}
+inline void poll_ggml_submission_retirement() {}
 #endif
 
 // The pinned GGML synchronous set/get callbacks return void. The calling
