@@ -52,14 +52,30 @@ inline constexpr int kPrefixSnapshotsKnobAbsent = -1;
 // today's capture-the-whole-prompt behaviour.
 inline constexpr size_t kPrefixSnapshotTailSlack = 8;
 
-// The checkpoint grid (#601): every kPrefixCheckpointStep tokens up to
-// kPrefixCheckpointDense, then doubling. A multiple of the physical ubatch
-// (512, #172), so splitting a prefill there yields the same ubatches as not
-// splitting it. A prefix of at least one step that two prompts share is
-// reused at least by half, and whole when it ends on a grid point; the count
-// grows with log2 of the context (10 points below 64k tokens).
+// The checkpoint grid (#601): every step tokens up to kPrefixCheckpointDense,
+// then doubling. The step must be a multiple of the context's physical ubatch
+// (#172), so splitting a prefill there yields the same ubatches as not
+// splitting it: prefix_checkpoint_step derives it from the effective n_ubatch,
+// and kPrefixCheckpointStep is only the floor (one llama.cpp default ubatch).
+// A prefix of at least one step that two prompts share is reused at least by
+// half, and whole when it ends on a grid point; the count grows with log2 of
+// the context (10 points below 64k tokens at the default ubatch).
+//
+// kLlamaDefaultNUbatch is llama_context_default_params().n_ubatch at the pin;
+// tests/test_prefix_snapshot.cpp fails if the pin moves it.
+inline constexpr size_t kLlamaDefaultNUbatch = 512;
 inline constexpr size_t kPrefixCheckpointStep = 512;
 inline constexpr size_t kPrefixCheckpointDense = 2048;
+static_assert(kPrefixCheckpointStep % kLlamaDefaultNUbatch == 0,
+              "the default grid step must split prefills on ubatch boundaries");
+
+// The grid step for a context whose physical ubatch is |n_ubatch| (0 = the
+// llama.cpp default): the smallest multiple of it that is at least
+// kPrefixCheckpointStep.
+inline size_t prefix_checkpoint_step(size_t n_ubatch) {
+    const size_t ubatch = n_ubatch == 0 ? kLlamaDefaultNUbatch : n_ubatch;
+    return (kPrefixCheckpointStep + ubatch - 1) / ubatch * ubatch;
+}
 
 // Bytes the grid checkpoints of one session may hold together. The memory
 // admission does not count checkpoints, so the grid stays small next to the
@@ -90,15 +106,17 @@ inline size_t prefix_snapshot_capture_n(size_t prompt_n, size_t slack = kPrefixS
 // in (kv_keep, head), then |head| itself (prefix_snapshot_capture_n). Points
 // at or below kv_keep are already cached. Empty when the head is not before
 // the prompt end: a short prompt, or slack 0, captures the whole prompt
-// after its prefill instead.
+// after its prefill instead. |n_ubatch| is the context's effective physical
+// ubatch (llama_n_ubatch); every grid point is a multiple of it.
 inline std::vector<size_t> prefix_checkpoint_positions(size_t kv_keep, size_t prompt_n,
-                                                       size_t slack = kPrefixSnapshotTailSlack) {
+                                                       size_t slack = kPrefixSnapshotTailSlack,
+                                                       size_t n_ubatch = kLlamaDefaultNUbatch) {
     std::vector<size_t> points;
     const size_t head = prefix_snapshot_capture_n(prompt_n, slack);
     if (head >= prompt_n || head <= kv_keep)
         return points;
-    for (size_t n = kPrefixCheckpointStep; n < head;
-         n = n < kPrefixCheckpointDense ? n + kPrefixCheckpointStep : n * 2) {
+    const size_t step = prefix_checkpoint_step(n_ubatch);
+    for (size_t n = step; n < head; n = n < kPrefixCheckpointDense ? n + step : n * 2) {
         if (n > kv_keep)
             points.push_back(n);
     }

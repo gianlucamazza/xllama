@@ -134,4 +134,4 @@ cmake --build build/warp --config Release
 ctest --test-dir build/warp -C Release --verbose --no-tests=error
 ```
 
-Install Windows Graphics Tools for the debug-layer run. On ordinary CI the plain WARP test is required and a missing debug layer yields an explicit skipped test. The strict command above requires both tests. Keep the Windows receipt with the commit. Rejected markers on a live queue, retained resources and the exact Xbox package have separate acceptance criteria in [#714](https://github.com/gianlucamazza/xllama/issues/714).
+Install Windows Graphics Tools for the debug-layer run. On ordinary CI the plain WARP test is required and a missing debug layer yields an explicit skipped test. The strict command above requires both tests. Keep the Windows receipt with the commit. Live-queue timeout, recovery and retained campaign resources are covered by the [probe ownership fixture](../tests/windows/probe-ownership/ownership.cpp) that `build-uwp` runs. The exact Xbox package has separate acceptance criteria in [#714](https://github.com/gianlucamazza/xllama/issues/714).
