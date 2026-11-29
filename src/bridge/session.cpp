@@ -1057,14 +1057,18 @@ class LlamaSession final : public Session {
         // continuations stay a single prefill.
         const std::vector<llama_token>& seq_tokens = shift_rebuilt ? rebuild_tokens : tokens;
         const size_t seq_n = seq_tokens.size();
+        // The grid splits prefills on this context's ubatch boundaries.
+        const size_t ubatch = llama_n_ubatch(m_ctx.get());
         const size_t capture_at = ((full_prompt || shift_rebuilt) && m_needs_prefix_snapshot)
                                       ? prefix_snapshot_capture_n(seq_n)
                                       : seq_n;
         const std::vector<size_t> capture_points =
             ((full_prompt || shift_rebuilt) && m_needs_prefix_snapshot)
-                ? (shift_rebuilt ? shift_rebuild_capture_points(
-                                       kv_keep, static_cast<size_t>(rebuild_keep), seq_n)
-                                 : prefix_checkpoint_positions(kv_keep, seq_n))
+                ? (shift_rebuilt
+                       ? shift_rebuild_capture_points(kv_keep, static_cast<size_t>(rebuild_keep),
+                                                      seq_n, kPrefixSnapshotTailSlack, ubatch)
+                       : prefix_checkpoint_positions(kv_keep, seq_n, kPrefixSnapshotTailSlack,
+                                                     ubatch))
                 : std::vector<size_t>{};
         const bool split_snapshot = !capture_points.empty();
 

@@ -11,7 +11,8 @@ namespace xllama {
 // (XLLAMA_USE_LLAMA): default chat role is `lfm25-350m`. Fastest/lightest
 // floor is `lfm25-230m`. Numbers live in `docs/benchmarks.md`. ORT-only
 // builds keep the classic SmolLM2 CPU int4.
-// Matches bench/configs/settings-modern.json and docs/recommended-config.md.
+// bench/configs/settings-modern.json leaves the model unset, so it lands here
+// too (docs/recommended-config.md).
 std::wstring DefaultChatModelId() {
     #if defined(XLLAMA_USE_LLAMA)
     return L"lfm25-350m";

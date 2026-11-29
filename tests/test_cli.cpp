@@ -4,8 +4,10 @@
 #include <doctest/doctest.h>
 
 #include "xllama/cli.h"
+#include <cstdio>
 #include <iostream>
 #include <sstream>
+#include <string>
 #include <utility>
 
 TEST_CASE("CLI parsing: minimal args") {
@@ -198,4 +200,32 @@ TEST_CASE("CLI parsing: sampling semantics and endpoint values survive strict co
     CHECK(params.repetition_penalty == 0);
     CHECK(parse_option("-n", "+2147483647", params));
     CHECK(params.n_predict == INT32_MAX);
+}
+
+// The help names the defaults an omitted flag gets; they are rendered from the
+// core headers, so retuning sampling.h or kDefaultNCtx cannot leave stale text.
+TEST_CASE("CLI help: defaults come from the core headers") {
+    const std::string help = xllama::cli_help_text("xllama-cli");
+    const auto mentions = [&](const std::string& needle) {
+        return help.find(needle) != std::string::npos;
+    };
+    const auto num = [](double v) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "%g", v);
+        return std::string(buf);
+    };
+    namespace sd = xllama::sampling_defaults;
+    const xllama::InferenceParams d;
+    CHECK(mentions("Usage: xllama-cli "));
+    CHECK(mentions("Context size (default: " + std::to_string(xllama::kDefaultNCtx) + ")"));
+    CHECK(mentions("Max tokens to generate (default: " + std::to_string(d.n_predict) + ")"));
+    CHECK(mentions("temperature (default: " + num(sd::kTemperature) + ")"));
+    CHECK(mentions("Nucleus sampling cutoff (default: " + num(sd::kTopP) + ")"));
+    CHECK(mentions("Top-k cutoff (default: " + std::to_string(sd::kTopK) + ")"));
+    CHECK(mentions("over the last " + std::to_string(sd::kPenaltyLastN) + " tokens"));
+    CHECK(mentions("(default: " + num(sd::kRepetitionPenalty) + "); 0 disables the stage"));
+    CHECK(mentions("every N tokens (default: " + std::to_string(xllama::kDefaultDecodeLogEveryN)));
+    CHECK(mentions("every T ms (default: " + std::to_string(xllama::kDefaultDecodeLogEveryMs)));
+    CHECK(mentions("seconds (default: " + std::to_string(xllama::kDefaultInferStallTimeoutS)));
+    CHECK_FALSE(mentions("%"));
 }

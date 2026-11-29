@@ -4,7 +4,12 @@
 
 #include <doctest/doctest.h>
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <string>
 
 using xllama::AppSettings;
@@ -189,4 +194,48 @@ TEST_CASE("app settings: integral floats and fractional ints") {
     CHECK(*r.settings.sampling.temperature == doctest::Approx(1.0f));
     CHECK_FALSE(r.settings.sampling.top_k); // 40.5 is not an integer
     CHECK(rejected(r, "sampling.top_k"));
+}
+
+// bench/configs/settings-modern.json is a preset users copy over their
+// settings.json. It must carry only the values it deliberately overrides: a key
+// that restates a default pins today's value (a sampling value would stop the
+// model's catalogue sampling from applying) and goes stale when the default is
+// retuned. So every key but "schema" must, on its own, change the settings.
+TEST_CASE("app settings: the settings-modern preset holds only real overrides") {
+    std::ifstream in(SETTINGS_MODERN_JSON_PATH);
+    REQUIRE(in.good());
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto whole = parse_app_settings(text);
+    REQUIRE(whole.error.empty());
+    CHECK(whole.rejected.empty());
+
+    const nlohmann::json preset = nlohmann::json::parse(text);
+    REQUIRE(preset.is_object());
+    for (const auto& [key, value] : preset.items()) {
+        if (key == "schema")
+            continue;
+        if (value.is_object()) {
+            for (const auto& [sub, sub_value] : value.items()) {
+                INFO("preset key ", key, ".", sub);
+                nlohmann::json one = {{"schema", 2}, {key, {{sub, sub_value}}}};
+                CHECK_FALSE(parse_app_settings(one.dump()).settings == AppSettings{});
+            }
+            continue;
+        }
+        INFO("preset key ", key);
+        nlohmann::json one = {{"schema", 2}, {key, value}};
+        CHECK_FALSE(parse_app_settings(one.dump()).settings == AppSettings{});
+    }
+    // A sampling value is always the user's own from schema 2, so it changes
+    // the settings even when it restates the global default; that copy is the
+    // drift this test exists to stop.
+    namespace sd = xllama::sampling_defaults;
+    const auto& smp = whole.settings.sampling;
+    CHECK_FALSE(smp.temperature == std::optional<float>(sd::kTemperature));
+    CHECK_FALSE(smp.top_p == std::optional<float>(sd::kTopP));
+    CHECK_FALSE(smp.top_k == std::optional<int>(sd::kTopK));
+    CHECK_FALSE(smp.repetition_penalty == std::optional<float>(sd::kRepetitionPenalty));
+    // The two overrides the preset exists for (docs/recommended-config.md).
+    CHECK(whole.settings.routing == 2);
+    CHECK(whole.settings.diffuse_taesd_vae);
 }

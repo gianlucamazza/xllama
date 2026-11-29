@@ -67,8 +67,10 @@ shift_rebuild_checkpoint(const std::vector<std::size_t>& checkpoint_ns, std::siz
 // prefix instead of re-prefilling it from token 0.
 inline std::vector<std::size_t>
 shift_rebuild_capture_points(std::size_t kv_keep, std::size_t keep, std::size_t total_n,
-                             std::size_t slack = kPrefixSnapshotTailSlack) {
-    std::vector<std::size_t> points = prefix_checkpoint_positions(kv_keep, total_n, slack);
+                             std::size_t slack = kPrefixSnapshotTailSlack,
+                             std::size_t n_ubatch = kLlamaDefaultNUbatch) {
+    std::vector<std::size_t> points =
+        prefix_checkpoint_positions(kv_keep, total_n, slack, n_ubatch);
     if (points.empty() || keep <= kv_keep || keep >= points.back())
         return points;
     const auto it = std::lower_bound(points.begin(), points.end(), keep);

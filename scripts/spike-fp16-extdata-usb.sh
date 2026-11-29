@@ -105,7 +105,7 @@ cat >"${TMPDIR_LOCAL}/settings.json" <<EOF
   "model": "${MODEL_NAME}",
   "kv_reuse": true,
   "routing": ${ROUTING},
-  "sampling": { "temperature": 0.8, "top_p": 0.9, "top_k": 40, "repetition_penalty": 1.1, "n_predict": 64 }
+  "sampling": { "n_predict": 64 }
 }
 EOF
 # Clear the log so the verdict grep only sees this attempt.
