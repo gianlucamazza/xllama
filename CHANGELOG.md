@@ -8,13 +8,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 - GGML D3D12 waits for pending writes through overlapping mapped tensors before reusing a quantized activation. The bias selftest checks both projections, the in-place write and a fresh graph after a CPU edit ([#753](https://github.com/gianlucamazza/xllama/issues/753)).
+- **A stop sequence that ends inside a token now stops the reply.** Both backends only matched a stop at the end of the text after each token, so a client stop such as `" bl"` never fired on a model that emits `" blue"` as one token, and a stop followed by more text in the same piece was missed. The decode loops and the LAN stream filter now match a stop anywhere in the new text and end the reply where it begins. Found by the new ORT session test on Linux.
 
 ## [1.11.1]
 
 User-facing notes: [docs/releases/v1.11.1.md](docs/releases/v1.11.1.md).
 
 - **Chat can reply with existing and newly personalized short-context GGUFs (#762).** The console and LAN API fit the reply to the context declared by the trained model. Existing personalizations work without retraining.
-- **A stop sequence that ends inside a token now stops the reply.** Both backends only matched a stop at the end of the text after each token, so a client stop such as `" bl"` never fired on a model that emits `" blue"` as one token, and a stop followed by more text in the same piece was missed. The decode loops and the LAN stream filter now match a stop anywhere in the new text and end the reply where it begins. Found by the new ORT session test on Linux.
 - OpenAI chat rejects unsupported choice counts, log probabilities and presence/frequency penalties before compute admission. The HTTP 400 response names the field (#665). OpenAI and Ollama generation also reject explicit reasoning-token budgets pending #680.
 - **A long chat on a hybrid model continues as if it had started fresh after a context shift (#723).** LFM2, LFM2.5 and Granite-4.0-H keep part of their history in a recurrent state that trimming the attention cache does not erase. After a shift, the evicted turns could still steer the reply. The session now rebuilds that state from the surviving tokens. It restores a prefix checkpoint when one covers the pinned prompt, and otherwise starts from the beginning. Attention-only models still shift in place.
   - The rebuild costs prefill time once per shift. On Series S with `lfm25-350m`, the turn that shifted took 3.1 s of prefill instead of about 0.3 s ([#724 receipt](https://github.com/gianlucamazza/xllama/pull/724#issuecomment-7237991766)). Repeated shifts are measured in #725.
