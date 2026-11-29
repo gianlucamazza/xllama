@@ -316,10 +316,11 @@ upload.
 
 Provision `lfm25-350m` and `lfm25-1.2b-instruct` from the catalogue and set
 `XLLAMA_EXPECTED_PFN` to the installed package full name from the selected build.
-Use a fresh output directory for each console and package.
+Use a fresh output directory under `bench/results/` for each console and package;
+the gate refuses an existing one.
 
 ```bash
-./scripts/validate-console.sh longchat-repeat ./series-s-hybrid-shifts
+./scripts/validate-console.sh longchat-repeat bench/results/<date>-hybrid-shifts-series-s
 ```
 
 Each arm streams the GGUF once through Device Portal to verify its catalogue
@@ -336,7 +337,8 @@ inputs, verified model and sampling settings, completion marker, scoped log and
 number of surviving tokens, pinned prefix, restored prefix, evicted tokens,
 new tokens, prefill duration and intervening completed sends. New tokens equal
 the prefill count minus the surviving tokens replayed after prefix restoration.
-Preserve the directory alongside the package artifact digest and source CI run.
+Commit the directory with the package artifact digest and source CI run; only
+that package-bound receipt is Series S evidence for #725.
 The [Linux checkpoint receipt](research/evidence/2026-11-28-hybrid-shifts/receipt.json)
 covers the 128-token cold-continuation tests.
 
