@@ -243,7 +243,9 @@ jobs:
         run: ccache --show-stats
 
       - name: Save the compiler cache
-        if: github.event_name != 'pull_request'
+        # Main pushes and manual runs only: a pull-request cache is scoped to its ref and
+        # would only fill the repository quota.
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/cache/save@v6
         with:
           path: ~/.ccache

@@ -211,7 +211,9 @@ failed` line with the cause. `malformed request body` (400) means only that a
 ### Discovery (`/health` and `/v1/models`)
 
 `GET /health` keeps its original two fields first and adds what a client needs
-to branch on (`include/xllama/api_discovery.h`):
+to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
+`version` and `llama_cpp` are whatever the installed build reports. The
+`patches` list is kept equal to `patches/0*.patch` by `check-coherence.py`.
 
 ```json
 {
@@ -934,7 +936,7 @@ curl -s http://<ip-xbox>:11434/v1/embeddings \
 - **embed-bge-m3**: BAAI/bge-m3 (Q8_0, 1024 dim, 8192 ctx). Dense retrieval, no required prefix. Not Matryoshka — `dimensions` must be 0 or 1024.
 - **embed-nomic-v2-moe**: nomic-ai/nomic-embed-text-v2-moe (Q8_0, 768 dim, 512 ctx). Client must prepend `search_query:` or `search_document:` to inputs.
 
-Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the 3584 MiB host gate. The listed models pass host Release smoke and the Series S contract check.
+Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). The listed models pass host Release smoke and the Series S contract check.
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
 passed the Series S contract check only; throughput and retrieval quality are
 not yet measured.
