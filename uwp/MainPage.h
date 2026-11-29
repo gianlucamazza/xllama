@@ -100,6 +100,10 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // stays for history load and feedback-driven edits.
     void FinalizeStreamedTurn(const std::string& output_text);
     void AddUserParagraph(std::wstring const& text);
+    // A turn that ended with nothing to show (refused, failed before the first
+    // token, or never started): drop its user message and give the text back
+    // to the prompt box (chat_turn_outcome.h).
+    void WithdrawUnansweredTurn(std::wstring const& text);
     void AppendFeedbackControls(winrt::Windows::UI::Xaml::Documents::Paragraph const& paragraph,
                                 size_t assistant_index);
     bool SubmitFeedback(size_t assistant_index, const std::string& label,
