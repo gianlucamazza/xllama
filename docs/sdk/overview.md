@@ -32,8 +32,10 @@ links the configured backends:
 
 ## Quick Start
 
-```cpp
+```cpp example
 #include <cstdio>
+#include <mutex>
+#include <string>
 
 #include "xllama/session.h"
 #include "xllama/session_hub.h"
