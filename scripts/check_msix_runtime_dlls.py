@@ -2,7 +2,7 @@
 """Check the ORT runtime DLLs inside a built MSIX (#885).
 
 The build-uwp-patched lane must package what ships except the GenAI DLL under
-test: onnxruntime.dll equal to the vendor-dlls-v1 pin in
+test: onnxruntime.dll equal to the vendor-dlls-v2 pin in
 vendor/onnxruntime-patched/SHA256SUMS, and onnxruntime-genai.dll equal to the
 DLL the lane rebuilt.
 
