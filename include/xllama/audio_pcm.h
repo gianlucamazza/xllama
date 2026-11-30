@@ -62,14 +62,25 @@ std::vector<float> downmix_mono(const Pcm& pcm);
 // length is round(input * to_rate / from_rate). Equal rates return a copy.
 std::vector<float> resample(const std::vector<float>& mono, int from_rate, int to_rate);
 
-// Energy check over 20 ms frames of a mono signal.
+// Energy check over 20 ms frames of a mono signal. A frame is active when its
+// RMS reaches active_rms and stands floor_ratio above the clip's own
+// background: the RMS of its floor_percentile quietest frame (#916).
+// Stationary noise never stands above itself: pink noise at -45 and -35 dBFS
+// measured 0.02-0.04 s active, against 5.0 s with the absolute bar alone,
+// while the #555 speech clips keep about 90 % of their active frames.
 struct SpeechEnergyOptions {
-    // Frame RMS at or above this counts as active. 1e-3 is the bar of the
-    // §10d microphone gate, where speech into a headset measured RMS 0.0191.
-    // Provisional until the #555 silence and noise clips are measured.
+    // 1e-3 is the bar of the §10d microphone gate, where speech into a headset
+    // measured RMS 0.0191.
     float active_rms = 1e-3f;
-    // Less active audio than this is treated as no speech (a button tap).
-    double min_active_seconds = 0.25;
+    // 10 dB. At 6 dB the same noise still measured 0.5-0.6 s active.
+    float floor_ratio = 3.1623f;
+    double floor_percentile = 0.10;
+    // The background needs this much audio to be estimated; a shorter clip uses
+    // active_rms alone.
+    double floor_min_seconds = 0.5;
+    // Less active audio than this is no speech (a click or a button tap). A
+    // spoken "sì" measured 0.24 s active.
+    double min_active_seconds = 0.1;
     // Kept around the active span when trimming.
     double pad_seconds = 0.2;
 };
@@ -77,7 +88,8 @@ struct SpeechEnergyOptions {
 struct SpeechEnergy {
     double rms = 0.0;             // whole signal
     float peak = 0.0f;            // max |sample|
-    double active_seconds = 0.0;  // frames at or above active_rms
+    double noise_floor = 0.0;     // background frame RMS (0 when not estimated)
+    double active_seconds = 0.0;  // frames that count as active
     bool has_speech = false;      // active_seconds >= min_active_seconds
     std::size_t first_active = 0; // sample index of the first active frame
     std::size_t end_active = 0;   // one past the last active frame's end

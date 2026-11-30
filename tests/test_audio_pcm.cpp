@@ -239,9 +239,9 @@ TEST_CASE("audio_pcm: energy check and trimming") {
     // 0.5 s of speech + 0.2 s padding on each side.
     CHECK(static_cast<double>(trimmed.size()) / rate == doctest::Approx(0.9).epsilon(0.05));
 
-    // A tap shorter than min_active_seconds is not speech.
+    // A click shorter than min_active_seconds is not speech.
     std::vector<float> tap(static_cast<std::size_t>(rate), 0.0f);
-    const auto blip = sine(300.0, rate, 0.1, 0.02f);
+    const auto blip = sine(300.0, rate, 0.06, 0.02f);
     std::copy(blip.begin(), blip.end(), tap.begin());
     CHECK_FALSE(measure_speech(tap, rate).has_speech);
 
@@ -250,6 +250,57 @@ TEST_CASE("audio_pcm: energy check and trimming") {
     for (std::size_t i = 0; i < hiss.size(); ++i)
         hiss[i] = (i % 2 ? 1 : -1) * 5e-4f;
     CHECK_FALSE(measure_speech(hiss, rate).has_speech);
+}
+
+// #916: stationary noise is not speech at any level, and a monosyllable is.
+TEST_CASE("audio_pcm: the noise floor rejects noise and keeps short words") {
+    const int rate = kAsrSampleRate;
+    // Deterministic low-passed noise (a pink-ish background), scaled to |dbfs|.
+    auto noise = [rate](double seconds, double dbfs) {
+        std::vector<float> out(static_cast<std::size_t>(seconds * rate));
+        std::uint32_t state = 916;
+        double low = 0.0;
+        for (float& s : out) {
+            state = state * 1664525u + 1013904223u;
+            const double white = static_cast<double>(state >> 8) / (1u << 24) * 2.0 - 1.0;
+            low = 0.95 * low + 0.05 * white;
+            s = static_cast<float>(low);
+        }
+        const double gain = std::pow(10.0, dbfs / 20.0) / rms(out);
+        for (float& s : out)
+            s = static_cast<float>(s * gain);
+        return out;
+    };
+
+    for (double dbfs : {-60.0, -45.0, -35.0}) {
+        CAPTURE(dbfs);
+        const SpeechEnergy e = measure_speech(noise(5.0, dbfs), rate);
+        CHECK_FALSE(e.has_speech);
+        CHECK(e.active_seconds < SpeechEnergyOptions{}.min_active_seconds);
+    }
+    const SpeechEnergy loud = measure_speech(noise(5.0, -35.0), rate);
+    CHECK(loud.noise_floor > 0.0);
+
+    // A 0.24 s word (RMS about -26 dBFS) in digital silence and in -45 dBFS noise.
+    const auto word = sine(220.0, rate, 0.24, 0.07f);
+    std::vector<float> quiet(static_cast<std::size_t>(rate * 1.5), 0.0f);
+    std::copy(word.begin(), word.end(), quiet.begin() + rate / 2);
+    const SpeechEnergy in_silence = measure_speech(quiet, rate);
+    CHECK(in_silence.has_speech);
+    CHECK(in_silence.active_seconds == doctest::Approx(0.24).epsilon(0.15));
+
+    std::vector<float> noisy = noise(2.0, -45.0);
+    for (std::size_t i = 0; i < word.size(); ++i)
+        noisy[static_cast<std::size_t>(rate) + i] += word[i];
+    const SpeechEnergy in_noise = measure_speech(noisy, rate);
+    CHECK(in_noise.has_speech);
+    CHECK(in_noise.active_seconds == doctest::Approx(0.24).epsilon(0.15));
+    CHECK(in_noise.first_active == doctest::Approx(rate).epsilon(0.03));
+
+    // Too short to estimate a background: the absolute bar alone decides.
+    const SpeechEnergy short_clip = measure_speech(sine(220.0, rate, 0.3, 0.07f), rate);
+    CHECK(short_clip.noise_floor == 0.0);
+    CHECK(short_clip.has_speech);
 }
 
 TEST_CASE("audio_pcm: WAV round trip and prepare_asr_input") {
