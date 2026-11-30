@@ -12,6 +12,7 @@
 // A stall timeout of 0 disables the watchdog.
 #pragma once
 
+#include "xllama/abort_reason.h"
 #include "xllama/local_knob.h"
 #include "xllama/platform.h"
 
@@ -230,6 +231,13 @@ class InferenceWatchdog {
 
     bool stalled() const {
         return fired_.load(std::memory_order_acquire);
+    }
+
+    /// Why this run was asked to stop, or None when nobody asked. The one
+    /// decision behind every "aborted (...)" line; |caller| is the params'
+    /// abort_reason (abort_reason.h).
+    AbortReason abort_reason(AbortReason caller) const {
+        return resolve_abort_reason(stalled(), aborted(), caller);
     }
 
     std::string stall_error() const {
