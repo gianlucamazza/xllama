@@ -2,7 +2,7 @@
 # validate-op-repro.sh — drive the single-op CPU-vs-DML repro on the console (#111).
 #
 # For each variant produced by scripts/make-op-repro.py (simplified, skip,
-# layernorm) this uploads repro.onnx + repro-input.bin, triggers the app's
+# layernorm, mha-cross-*) this uploads repro.onnx + repro-input.bin, triggers the app's
 # oprepro.flag headless mode (uwp/op-repro.cpp), pulls repro-out-cpu.bin /
 # repro-out-dml.bin and prints a per-variant verdict:
 #   MATCH    max|cpu-dml| <= tolerance  (kernel agrees with CPU)
@@ -10,6 +10,11 @@
 #
 # Expected on the Series S driver (#91 root cause): simplified and skip
 # MISMATCH, layernorm (control, MVN2 UseMean=true) MATCH.
+#
+# The #884 MultiHeadAttention variants (mha-cross-*) test whether the DML EP
+# runs the Whisper decoder's cross-attention at all: a kernel that refuses a
+# layout ends the variant with "device reported: error:<ORT message>".
+# Generate only those with --variants mha-cross-bnsh,mha-cross-bnsh-present,mha-cross-bsd.
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
