@@ -51,6 +51,16 @@ from it passes `prepare_genai_source.py` unchanged; that check, not the URL,
 is what binds the content to the pin. Keep the existing DLL and digest until a
 candidate also passes Windows packaging and the XAML + DirectML console smoke.
 
+The GenAI build also fetches `microsoft/onnxruntime-extensions`, which returns
+404 too. `prepare_genai_source.py --dependencies` takes it from the mirror in
+`DEP_MIRRORS` (the owner's `gianlucamazza/onnxruntime-extensions`, branch
+`pin/genai-0.14.1`). It checks out exactly the commit that `cmake/deps.txt`
+pins in the verified GenAI tree (`b077a835…`, tree `cd90e773…`), refuses any
+other tree, and hands it to CMake as `FETCHCONTENT_SOURCE_DIR_ONNXRUNTIME_EXTENSIONS`.
+The other build dependencies are still fetched from their upstream URLs. The
+dispatch takes the GenAI mirror as `source_url`, for example
+`https://github.com/gianlucamazza/onnxruntime-genai.git`.
+
 ## Install over NuGet (local or CI)
 
 ```powershell
