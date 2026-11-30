@@ -160,6 +160,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     void ShowTrainProgress(const ::xllama::DeviceTrainProgress& p);
     void TickTrainClock();
     void FinishTrain(const ::xllama::TrainOutcome& outcome);
+    // UI thread. What Cancel does to a training run; the autopilot's
+    // start_train timeout goes through it too, so both show the same thing.
+    void RequestTrainStop();
     // Prompt box and feedback buttons are off while a run is in progress.
     void SetTrainInputLocked(bool locked);
     static constexpr const wchar_t* kPromptPlaceholder =

@@ -207,6 +207,17 @@ void MainPageController::ShowTrainProgress(const ::xllama::DeviceTrainProgress& 
         SetStatus(::xllama::utf8_to_wstring(::xllama::format_train_status(p)), StatusKind::Working);
 }
 
+void MainPageController::RequestTrainStop() {
+    if (!m_train_running.load())
+        return;
+    m_train_abort.store(true);
+    // The engine checks the flag between epochs, so the run goes on until this
+    // epoch ends; the status says so and the progress line stops moving.
+    m_train_stopping = true;
+    SetStatus(L"Stopping after this epoch…", StatusKind::Info);
+    m_cancelButton.IsEnabled(false);
+}
+
 void MainPageController::TickTrainClock() {
     if (!m_train_running.load() || m_train_stopping)
         return;

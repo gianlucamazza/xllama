@@ -732,12 +732,7 @@ void MainPageController::OnCancelClick(IInspectable const&, RoutedEventArgs cons
         m_cancelButton.IsEnabled(false);
         return;
     case ::xllama::CancelTarget::Training:
-        m_train_abort.store(true);
-        // The engine checks the flag between epochs, so the run goes on until
-        // this epoch ends; the status says so and the progress line stops moving.
-        m_train_stopping = true;
-        SetStatus(L"Stopping after this epoch…", StatusKind::Info);
-        m_cancelButton.IsEnabled(false);
+        RequestTrainStop();
         return;
     case ::xllama::CancelTarget::Text:
         m_abort.store(true);
