@@ -274,12 +274,25 @@ frozen at its original type.
 
 ### Pin limitation — why the filter is last-block-only
 
-On llama.cpp **b10025** the KV-cache write is a `ggml_set_rows` node with **no
-backward implementation**: `ggml_build_backward_expand` asserts on any graph
-where a gradient-carrying tensor feeds a cache write. Verified empirically:
-upstream `llama-finetune` aborts identically on this pin (same
-`GGML_ASSERT`, ggml.c:7143, node `cache_k_l1 (view)` SET_ROWS). Consequence —
-trainable tensors must have **no downstream K/V write**:
+The KV-cache write is a `ggml_set_rows` node with **no backward
+implementation**, and attention reads K and V back from the cache tensor, not
+from the projections that produced them. No gradient crosses a cache write.
+
+What that does depends on the pin:
+
+- **b10025** (when Lane B was built): `ggml_build_backward_expand` asserted on
+  any graph where a gradient-carrying tensor fed a cache write. Upstream
+  `llama-finetune` aborted the same way.
+- **v0.6.0 (current pin) and v0.8.0**, measured 2026-11-30: no abort. Upstream
+  `llama-finetune` over every parameter of `stories260K` (f32, CPU, one run per
+  pin) completes and the loss falls, but the gradient stops at the cache. After
+  training, `attn_k` and `attn_v` of every block are bit-identical to the base
+  while the other block tensors changed. Earlier blocks therefore train on a
+  gradient that omits every K/V path. This was measured with the upstream
+  example on a toy model, not with the Lane B engine on SmolLM2.
+
+The validation table keeps the subset where the truncation changes nothing —
+tensors with **no downstream K/V write**:
 
 - **allowed:** last block's `attn_q`, `attn_output`, `ffn_*`, norms; plus
   `output_norm` / `output`;
@@ -288,10 +301,10 @@ trainable tensors must have **no downstream K/V write**:
   block's own cache write), plus `token_embd` / `rope_freqs` (not optimizer
   parameters in the pinned llama.cpp path).
 
-`device_train_unsupported_reason()` enforces this in prepare with a clear
-error instead of a ggml abort. When a submodule bump (or a carried patch)
-adds set_rows backward, widening the filter is a validation-table change, not
-an engine change (ROADMAP Phase 10).
+`device_train_unsupported_reason()` enforces this in prepare. Widening the
+filter would now run instead of aborting, but on a truncated gradient: it is a
+quality decision that needs its own measurement, not only a validation-table
+change. An exact gradient still needs set_rows backward upstream.
 
 ### Memory budget (SmolLM2-360M, last-block filter, n_ctx 256)
 
