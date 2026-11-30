@@ -34,6 +34,11 @@ pinned commit, pinned tree or pinned tree + reviewed patch, no untracked,
 ignored or hidden local files. Until a rebuild passes that check and the
 console acceptance, keep the existing DLLs and `SHA256SUMS`.
 
+The GenAI build also needs `microsoft/onnxruntime-extensions` (404 too). It
+comes from the owner's mirror, verified the same way: the commit pinned in
+the verified tree's `cmake/deps.txt`, an untouched checkout
+(`prepare_genai_source.py --dependencies`, `DEP_MIRRORS`).
+
 On 2026-11-28 the two DLLs downloaded from the
 [vendor release](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v1)
 matched the full SHA-256 in their tracked `SHA256SUMS` (GenAI 2,640,384 bytes,

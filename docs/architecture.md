@@ -131,6 +131,9 @@ and the stall watchdog live in `inference_progress.h`),
 `llama_gpu.h` (the one place an `n_gpu_layers` request becomes llama.cpp
 params for the d3d12 backend, plus persistent CPU threadpools for split graphs;
 used by both of the above),
+`prompt_tokenize.h` (how `run_inference_llama` tokenises its prompt: template
+markers are special tokens only for a request built by `apply_chat_template`,
+`chat_prompt.h`; the CLI `--chat` path and the headless text bench both use it),
 `decode_loop_ort.h` (consolidated ORT GenAI decode loop — replaces duplicated
 loops in `run_inference_ort` and `OrtSession::run_decode`; stop sequences now
 applied to the stateless path),
@@ -1092,7 +1095,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_chat_turn_outcome.cpp`       | `chat_turn_outcome.h` — pad status line and message withdrawal when a chat turn ends                                                                  |
 | `test_capture_probe.cpp`           | `capture_probe.h`                                                                                                                                     |
 | `test_chat_history.cpp`            | `uwp/chat-history.h`                                                                                                                                  |
-| `test_chat_prompt.cpp`             | `chat_prompt.h`                                                                                                                                       |
+| `test_chat_prompt.cpp`             | `chat_prompt.h`, `src/bridge/prompt_tokenize.h` (vocabulary-only Qwen2 file)                                                                          |
 | `test_main.cpp`                    | doctest entry point; stall watchdog off unless `XLLAMA_INFER_STALL_TIMEOUT_S` is exported                                                             |
 | `test_tmpdir.cpp`                  | `tests/test_tmpdir.h`: the unique temporary directory every host test writes in (#814)                                                                |
 | `test_cli.cpp`                     | `cli.h`                                                                                                                                               |

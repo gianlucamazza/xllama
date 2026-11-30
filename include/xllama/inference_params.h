@@ -121,7 +121,10 @@ struct InferenceParams {
     /// Stop strings; generation ends when output ends with any of these.
     std::vector<std::string> stop_sequences;
 
-    /// Wrap `prompt` with the model's chat template before inference.
+    /// `prompt` is the model's rendered chat template, so its markers are
+    /// tokenised as special tokens. Set by apply_chat_template (chat_prompt.h),
+    /// which does the rendering; `--chat` sets it to ask the CLI for that call.
+    /// False = a raw prompt, whose markers stay plain text.
     bool chat_template = false;
 
     /// GGUF LoRA adapter path (llama.cpp path only; empty = off).
