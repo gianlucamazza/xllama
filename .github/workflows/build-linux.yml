@@ -88,7 +88,7 @@ jobs:
       - name: Test the ONNX model packaging tools
         run: |
           python3 -m pip install "numpy==$NUMPY_VERSION" "onnx==$ONNX_VERSION"
-          python3 -m unittest tests/test_merge_onnx_external_data.py tests/test_cross_attention_bsd.py
+          python3 -m unittest tests/test_merge_onnx_external_data.py tests/test_dml_mha_rewrite.py
 
       - name: Replay the recorded MoE cache profiles and policies
         run: python3 -m unittest tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py
