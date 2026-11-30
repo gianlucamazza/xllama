@@ -606,6 +606,18 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     if (base_gguf.empty())
         return finish(false, err);
     const std::string mixed_gguf = job.out_dir + "/train-base-f32.gguf";
+    // The working copy is as large as the model and only feeds the load below.
+    // It goes on every way out, including a prepare that failed half-written.
+    const struct WorkingCopy {
+        const std::string& path;
+        void remove() const {
+            std::error_code remove_ec;
+            std::filesystem::remove(path, remove_ec);
+        }
+        ~WorkingCopy() {
+            remove();
+        }
+    } working_copy{mixed_gguf};
     if (!prepare_mixed_gguf(base_gguf, job.param_filter, mixed_gguf, cb, &err))
         return finish(false, err);
 
@@ -637,6 +649,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     LlamaModelPtr model{llama_model_load_from_file(mixed_gguf.c_str(), mparams)};
     if (!model)
         return finish(false, "train: cannot load " + mixed_gguf);
+    working_copy.remove(); // the weights are in memory: give the disk back before the export
 
     const uint32_t n_ctx = static_cast<uint32_t>(job.n_ctx_train);
     llama_context_params cparams = llama_context_default_params();
