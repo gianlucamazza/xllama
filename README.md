@@ -70,7 +70,7 @@ Headline decode figures from [docs/benchmarks.md](docs/benchmarks.md). Hugging F
 | LFM2.5-230M        | 127.0        | llama.cpp CPU   | 234            |
 | LFM2.5-350M        | 98.3         | llama.cpp CPU   | 311            |
 | LFM2.5-1.2B        | 74.4         | llama.cpp d3d12 | 861            |
-| Qwen2.5-Coder-1.5B | 26.1         | llama.cpp CPU   | 1176           |
+| Qwen2.5-Coder-1.5B | 26.2         | llama.cpp CPU   | 1176           |
 | LFM2-2.6B          | 18.1         | llama.cpp CPU   | 1629           |
 
 Series S, Developer Mode, median of 3 runs on the v1.12.0 release package ([run notes](bench/results/2026-11-30-v1120-remeasure/README.md)). LFM2.5-1.2B is the default GPU model on llama.cpp d3d12. The run notes do not state whether the app was designated as a Game.
