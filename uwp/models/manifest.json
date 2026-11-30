@@ -466,6 +466,65 @@
           "sha256": "4a3c682957fa64e4361f651d6a157caaf8f2447bff64167eee0d258c0c937ef4"
         }
       ]
+    },
+    {
+      "_comment": "openai/whisper-base (Apache-2.0) exported by the onnxruntime-genai 0.14.1 model builder, CPU fp32, external data merged (#555, ADR 0016). Series S asr.flag probe on package 1.11.1.2822: median RTF 0.111, English WER 6.6 %, peak 551 MiB, load 1.6 s. Speech-to-text only: role transcription keeps it out of the chat picker and chat routes.",
+      "name": "whisper-base-cpu-fp32",
+      "display": "Whisper base (CPU · speech-to-text)",
+      "role": "transcription",
+      "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
+      "files": [
+        {
+          "filename": "LICENSE",
+          "role": "licence",
+          "remote": "whisper-base-cpu-fp32_LICENSE",
+          "approx_bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "filename": "NOTICE",
+          "role": "notice",
+          "remote": "whisper-base-cpu-fp32_NOTICE",
+          "approx_bytes": 294,
+          "sha256": "c9a3300200889ff46c5a238a597cbdeb3d245771995ee79cc23b7665d8c1ceef"
+        },
+        {
+          "filename": "genai_config.json",
+          "remote": "whisper-base-cpu-fp32_genai_config.json",
+          "approx_bytes": 2243,
+          "sha256": "918791760535f16f04d99536c1f1edb4d763e6ff7f0cdd4ce28628e3da457233"
+        },
+        {
+          "filename": "audio_processor_config.json",
+          "remote": "whisper-base-cpu-fp32_audio_processor_config.json",
+          "approx_bytes": 20303,
+          "sha256": "44094327d832dcb81bd11a324df584de271fb4eeddb70b3ed498d37d4f8be53d"
+        },
+        {
+          "filename": "tokenizer.json",
+          "remote": "whisper-base-cpu-fp32_tokenizer.json",
+          "approx_bytes": 3930494,
+          "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3"
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "remote": "whisper-base-cpu-fp32_tokenizer_config.json",
+          "approx_bytes": 2112,
+          "sha256": "772ba32e2be78fca9e7602c1c25b879bbe3bbf42690cfe7e314f3359788c38df"
+        },
+        {
+          "filename": "encoder.onnx",
+          "remote": "whisper-base-cpu-fp32_encoder.onnx",
+          "approx_bytes": 95013637,
+          "sha256": "27d1ca98ab3d03953a9a0f9e0833ef2974d1dfe422268268c9090a5040c9d40b"
+        },
+        {
+          "filename": "decoder.onnx",
+          "remote": "whisper-base-cpu-fp32_decoder.onnx",
+          "approx_bytes": 301700152,
+          "sha256": "e80364b87e63fe25fd99d52d3210c7f116c43a673b1d01c79e974989cedfcb2f"
+        }
+      ]
     }
   ]
 }

@@ -64,7 +64,7 @@ struct ModelInfo {
     std::string id;
     std::string display;            // catalogue display name; empty when not catalogued
     std::string kind;               // "gguf", "ort-genai" or "diffusion"; empty when unknown
-    std::string role;               // catalogue role ("", "coding", "embedding")
+    std::string role;               // catalogue role ("", "coding", "embedding", "transcription")
     int n_ctx = 0;                  // context the session uses (resident one, else catalogue)
     bool active = false;            // the resident session's model
     bool tools = false;             // its chat template renders a tool schema
@@ -95,7 +95,7 @@ struct CatalogEntryInfo {
     std::string id;
     std::string display;
     std::string kind;             // "gguf" or "ort-genai"
-    std::string role;             // catalogue role ("", "coding", "embedding")
+    std::string role;             // catalogue role ("", "coding", "embedding", "transcription")
     int n_ctx = 0;                // what a session of this entry opens with (catalogue_n_ctx)
     std::uint64_t size_bytes = 0; // sum of files[].approx_bytes; 0 when unknown
     bool installed = false;       // /v1/models lists it
