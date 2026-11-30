@@ -31,6 +31,8 @@ Headers, kill gates and schemas: [architecture.md § Probe suite](../docs/archit
   Its `backend_key` is the chart series (`llama`, `d3d12`, `ort`, `dml`); the
   generator refuses a `d3d12` CSV row under another key. A throughput recorded
   as `0.00` is a phase the run did not time and is published as "—", not zero.
+- Its `kv_reuse` and `diffusion` entries name the CSV rows behind the KV-cache
+  reuse and diffusion tables; a KV row the policy does not name is refused.
 - `docs/benchmarks.md` and `docs/benchmarks-charts.html` contain generated blocks.
   Refresh them with `python3 scripts/generate-benchmark-summary.py`.
 - CI runs the same command with `--check`; a result or selection-policy change

@@ -227,5 +227,59 @@ class ChartRowTests(unittest.TestCase):
             self.assertRegex(chart, rf"\n    {key}:\s+\{{ name:")
 
 
+KV_HEADER = "model,prefill1_ms,n_p1,prefill2_reuse_ms,n_p2_reuse,prefill2_cold_ms,n_p2_cold,speedup"
+
+
+class DerivedTableTests(unittest.TestCase):
+    """KV reuse and diffusion: the published table is the CSV row, nothing typed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = MODULE.RESULTS
+        MODULE.RESULTS = Path(self.tmp.name)
+        (MODULE.RESULTS / "kv.csv").write_text(
+            f"{KV_HEADER}\nm1,150.1,32,103.7,22,505.2,114,4.87\nm2,90.0,30,50.0,10,1000.0,200,20.00\n",
+            encoding="utf-8",
+        )
+        (MODULE.RESULTS / "diffuse.csv").write_text(
+            "model,steps,seed,te_ms,unet_ms,unet_ms_per_step,vae_ms,total_ms,resolution,date\n"
+            "sd,1,42,1006.6,3328.9,3328.9,2556.1,6891.6,512x512,2026-07-08T10:52:04Z\n",
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        MODULE.RESULTS = self.saved
+        self.tmp.cleanup()
+
+    @staticmethod
+    def kv(*models):
+        return {"kv_reuse": [{"label": f"Backend · {m}", "source": "kv.csv", "model": m} for m in models]}
+
+    def test_kv_table_is_the_csv_rows(self):
+        rows = MODULE.resolve_kv_reuse(self.kv("m1", "m2"))
+        text = MODULE.kv_reuse_markdown(rows)
+        self.assertIn("| Backend · m1 (`kv`) | 103.7 (22 tok) | 505.2 (114 tok) | **4.87×** |", text)
+        self.assertEqual(max(row["speedup"] for row in rows), 20.0)
+
+    def test_undeclared_kv_row_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r"not declared in the policy: \['m2'\]"):
+            MODULE.resolve_kv_reuse(self.kv("m1"))
+
+    def test_missing_kv_row_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "expected one m3 row"):
+            MODULE.resolve_kv_reuse(self.kv("m1", "m2", "m3"))
+
+    def test_diffusion_table_is_the_csv_row(self):
+        text = MODULE.diffusion_markdown({"diffusion": {"source": "diffuse.csv", "model": "sd"}})
+        self.assertIn("`diffuse.csv`, 512×512, 1 step:", text)
+        self.assertIn("| UNet (1 step) | 3328.9 |", text)
+        self.assertIn("| **Total** | **6891.6** |", text)
+
+    def test_committed_tables_are_generated(self):
+        text = (ROOT / "docs/benchmarks.md").read_text(encoding="utf-8")
+        for marker in (MODULE.KV_BEGIN, MODULE.KV_END, MODULE.DIFF_BEGIN, MODULE.DIFF_END):
+            self.assertEqual(text.count(marker), 1, marker)
+
+
 if __name__ == "__main__":
     unittest.main()
