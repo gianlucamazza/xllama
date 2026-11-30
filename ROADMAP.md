@@ -2,11 +2,11 @@
 
 ## Current product state
 
-The current Developer Mode release is **1.11.1.0**. Its package uses the
+The current Developer Mode release is **1.12.0.0**. Its package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
-See the [release notes](docs/releases/v1.11.1.md),
+See the [release notes](docs/releases/v1.12.0.md),
 [installation guide](docs/install-release.md), and [changelog](CHANGELOG.md)
 for released and unreleased changes.
 
@@ -17,25 +17,25 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Current follow-up priorities
 
-1. **Engineering consolidation and the next patch release.** Since 1.11.0,
-   main has the robustness fixes from the 2026-11-28 architecture review
-   ([report](docs/audit/excellence/architecture-2026-11-28/README.md)): chat
-   saves, personalized publication, LAN slot release, model update space, USB
-   import and PNG output (#726–#731, #762), and the hybrid context-shift
-   rebuild ([#723](https://github.com/gianlucamazza/xllama/issues/723)). They
-   are listed under Unreleased in the [changelog](CHANGELOG.md) and ship as a
-   1.11.x patch release after the usual Series S release validation. Keep the
-   reproducibility, runtime and client validation work in
+1. **Engineering consolidation and the next release.** 1.12.0 ships the
+   D3D12 backend lifetime and qualification fixes, Gemma 4 E2B reasoning
+   channels, the gamepad UI fixes found on Series S, durable saves and the
+   core parsing of the catalogue and of LAN chat requests; the
+   [release notes](docs/releases/v1.12.0.md) list them. The llama.cpp pin is
+   unchanged; qualifying the next one is
+   [#741](https://github.com/gianlucamazza/xllama/issues/741) for 1.13. Keep
+   the reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
-   chat fields that are ignored instead of refused
-   ([#665](https://github.com/gianlucamazza/xllama/issues/665)), Gemma 4
-   reasoning split ([#671](https://github.com/gianlucamazza/xllama/issues/671)),
-   a per-request reasoning token budget
+   closing the Gemma 4 reasoning split after its console
+   check ([#671](https://github.com/gianlucamazza/xllama/issues/671)), a per-request
+   reasoning token budget
    ([#680](https://github.com/gianlucamazza/xllama/issues/680)), repeated hybrid
    shifts in one conversation
-   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), chat history
-   after a failed delete or clear
-   ([#746](https://github.com/gianlucamazza/xllama/issues/746)), and the
+   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), D3D12 resource
+   lifetimes when fence completion cannot be established
+   ([#714](https://github.com/gianlucamazza/xllama/issues/714)), the
+   four-column prefill campaign
+   ([#778](https://github.com/gianlucamazza/xllama/issues/778)), and the
    unreachable upstream runtime repositories
    ([#646](https://github.com/gianlucamazza/xllama/issues/646)).
 2. **Agent clients on the LAN API.** Done in 1.11: the tool path reasons only

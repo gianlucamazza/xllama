@@ -109,6 +109,7 @@ path checklist for discovery — descriptions are not repeated.
 [crossbuild-console.md](./crossbuild-console.md) (Windows host MSVC, or Linux → Xbox via uwp-crossbuild + openappx) ·
 [console-validation-runbook.md](./console-validation-runbook.md) ·
 [release-readiness.md](./release-readiness.md) · [privacy.md](./privacy.md) ·
+[releases/v1.12.0.md](./releases/v1.12.0.md) ·
 [releases/v1.11.1.md](./releases/v1.11.1.md) ·
 [releases/v1.11.0.md](./releases/v1.11.0.md) ·
 [releases/v1.10.0.md](./releases/v1.10.0.md) ·
