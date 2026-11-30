@@ -51,6 +51,10 @@ PAIRINGS = {
         ("LICENSE", "Qwen-Qwen3.5-0.8B-LICENSE", "qwen35-0.8b_LICENSE"),
         ("NOTICE", "Qwen-Qwen3.5-0.8B-NOTICE", "qwen35-0.8b_NOTICE"),
     ],
+    "whisper-base-cpu-fp32": [
+        ("LICENSE", "openai-whisper-base-LICENSE", "whisper-base-cpu-fp32_LICENSE"),
+        ("NOTICE", "openai-whisper-base-cpu-fp32-NOTICE", "whisper-base-cpu-fp32_NOTICE"),
+    ],
     "sd-turbo-fp16": [
         ("LICENSE", "stabilityai-sd-turbo-LICENSE", "sd-turbo-fp16_LICENSE"),
         ("NOTICE", "stabilityai-sd-turbo-NOTICE", "sd-turbo-fp16_NOTICE"),
