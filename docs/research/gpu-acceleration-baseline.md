@@ -106,7 +106,7 @@ timer frequency for either SKU.
 | FP32, native 16-bit and packed arithmetic | FP32 outputs, unpacking FP16 scales and [SM 6.4 packed INT8 dot products](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/hlsl-shader-model-6-4-features-for-direct3d-12) have distinct requirements. [OPTIONS4](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options4) exposes native 16-bit shader support.                                                                                                                                                 | The external grid covers specific quantized GGUFs. Native 16-bit and INT4 arithmetic unrecorded.                                                                                                                                                                                 |
 | Memory segments and shared resources      | The backend requires [cache-coherent UMA](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_architecture1). DXGI supplies [local budget and current usage](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/ns-dxgi1_4-dxgi_query_video_memory_info) for the selected adapter and process. `MemoryManager` separately reports the process memory limit. Shared mappings require ordering and weights use bounded staging.                                                  | [Resource excerpt](../../bench/results/2026-11-16-series-x-422/receipts/resources_excerpt.txt) records process limits. No raw ARCHITECTURE1 fields or comparable local-segment budget in that record.                                                                            |
 | Storage and app-visible I/O               | AppContainer uses buffered Win32 GGUF loading. `diskbw` can read unbuffered. The [DirectStorage Windows SDK](https://github.com/microsoft/DirectStorage) remains a desktop experiment pending supported package APIs and device completion.                                                                                                                                                                                                                                                                               | Comparable volume, queue-depth and cache-state traces unrecorded. Neither campaign measured physical bytes or random 4 KiB IOPS.                                                                                                                                                 |
-| Queues and timestamps                     | Capture the existing DIRECT queue and its frequency. The selftest attempts temporary COMPUTE and COPY queues. [OPTIONS3](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options3) gates the COPY frequency query.                                                                                                                                                                                                                                                            | Independent COMPUTE/COPY queue creation, timestamps and overlap are unrecorded.                                                                                                                                                                                                  |
+| Queues and timestamps                     | Capture the existing DIRECT queue and its frequency. The capture creates no queue (#933); COMPUTE and COPY creation is a separate probe's question. [OPTIONS3](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options3) gates the COPY frequency query.                                                                                                                                                                                                                      | Independent COMPUTE/COPY queue creation, timestamps and overlap are unrecorded.                                                                                                                                                                                                  |
 | DirectML, timing and profiling            | ORT profiles identify EP placement and fused nodes. D3D12 GPU duration requires valid queue timestamp pairs and frequency. PIX/ETW need an accessible target. Series S attribution: [§11](../uwp-constraints.md#11-gpu-truth--ep-attribution-without-pix); dispatch timing: [calibration](evidence/2026-11-16-d3d12-dispatch-timing/README.md).                                                                                                                                                                           | [External grid and qualifications](../../bench/results/2026-11-16-series-x-422/README.md) cover the recorded GGUF runs. Matched project-device routing and profiling remain open.                                                                                                |
 
 Series S captures the matrix does not tabulate: the [paired layer-overhead capture](evidence/2026-11-18-d3d12-layer-overhead/README.md)
@@ -133,20 +133,23 @@ ctest --test-dir build/warp-capabilities -C Release --verbose --no-tests=error
 
 **Runtime capability receipt.** In a unified or llama.cpp UWP package, the
 `d3d12be.flag` and UI `gpu_selftest` paths write `LocalState/d3d12be-capabilities.json`
-from the backend's actual D3D12 device after the numerical cases. The probe creates
-temporary COMPUTE and COPY queues on that device, and a failed creation can leave it
-removed, so it must not run before the kernels it qualifies. The report records
+from the backend's actual D3D12 device after the numerical cases. The capture only
+reads: it creates no object on that device. The report records
 device creation, backend readiness, the boot-local adapter LUID, software flag,
 feature level, shader model, UMA/coherence, wave ops and lane counts, native 16-bit
-shader ops, binding and resource heap tiers, root signature, queues, and a node-0
-local-segment memory snapshot in bytes. Schema 2 adds, per queue,
-`device_removed_reason_hresult`: `GetDeviceRemovedReason` read right after that queue.
-The verifier requires an intact device at the DIRECT queue and accepts a later
-removal only as a sticky sequence (DIRECT, COMPUTE, COPY). A removal after COMPUTE
-or COPY is a recorded platform fact, not a relaxed contract: the numerical cases have
-already run on an intact device. Observed on the Series S (packages 1.11.1.2736 and
-2738, #829): creating the COPY queue returns `0x8007000E`, and the device is then
-removed (`0x887A0005` on every later allocation). Each `null` means
+shader ops, binding and resource heap tiers, root signature, the backend's DIRECT
+queue with `GetDeviceRemovedReason` read right after it, and a node-0
+local-segment memory snapshot in bytes. The verifier requires an intact device at
+that queue.
+
+Schema 3 is this receipt. Schema 2, the recorded receipts, also created a temporary
+COMPUTE and a temporary COPY queue on the backend's device and reported each with
+its own removal reason. On the Series S under the Game designation, creating the
+COPY queue returned `0x8007000E` and left the device hung (`0x887A0006`;
+[receipts](../../bench/results/2026-11-29-d3d12-queue-capabilities/README.md), first
+seen in #829). Creating a queue is not a query, so the capture no longer does it
+([#933](https://github.com/gianlucamazza/xllama/issues/933)). A schema 3 receipt
+that reports either queue is refused; schema 2 receipts stay verifiable. Each `null` means
 the query was unavailable. A successful query can return `false` or zero. A
 returned shader model of 6.4 or feature level of 12.1 is the ceiling tested by this
 report. Bind the capture to the package hash and a device receipt for the SKU.
