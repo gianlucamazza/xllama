@@ -24,6 +24,11 @@ package 1.11.1.2822):
   fp16 logits with an odd vocabulary on DML (`scripts/fp32_logits.py`, #898).
 - Italian WER on whisper-base is 26.8 % on 5 Multilingual LibriSpeech
   clips (#555), above the 15 % bar.
+- whisper-small (package 1.12.0.2975, #555, 2026-11-30) brings Italian inside
+  the bar only on DML. DML fp16 with the same rewrites: Italian WER 13.4 %,
+  English 6.6 %, median RTF 0.41 / 0.32, peak working set 1178 MiB plus
+  1039 MiB of GPU memory, load 3.0 s. CPU fp32: Italian 15.2 % (just outside
+  the bar), English 5.3 %, RTF 0.27 / 0.31, peak 1543 MiB, load 11.5 s.
 - Feeding 16 kHz mono instead of 48 kHz stereo cuts GenAI's audio
   preprocessing about fivefold (host harness).
 
@@ -62,8 +67,10 @@ not a reliable gate.
    than 0.25 s of active frames, is not given to the model; the result is
    empty text. A VAD gate is rejected because published dictation studies
    show it drops quiet and whispered speech. The defaults come from the
-   §10d microphone gate (RMS bar 1e-3) and are provisional until the
-   silence and noise clips are measured.
+   §10d microphone gate (RMS bar 1e-3). Measured on Series S, they fail
+   both ways (#916): pink noise at −45 and −35 dBFS passes and Whisper
+   writes `[Musica]`, and a 0.24 s "sì" is dropped by the 0.25 s minimum.
+   The gate is redesigned on #916 before any product surface ships.
 5. **Limits.** 30 s of audio per request (one Whisper window; long-form
    chunking is out of scope). The upload uses the server's existing 8 MiB
    body cap (`kHttpMaxBody`), which fits 30 s of PCM16 up to 48 kHz stereo;
@@ -88,13 +95,14 @@ Measured on Series S, as one console slot after v1.12:
 - the peak with Whisper next to each catalogue chat model (decides
   coexist-or-release per model);
 - 16 kHz mono against 48 kHz stereo input, and an intra-op thread sweep;
-- whisper-small on the Italian and English fixtures, on CPU and on DML: Italian
-  needs it (whisper-base measured 26.8 %), and the faster provider at a
-  WER within the bar wins;
-- silence, breathing and background-noise clips: no invented text with
-  the energy check on;
-- single short words ("sì", "no") are still transcribed: the 0.25 s minimum
-  of active audio must not drop them.
+- ~~whisper-small on the Italian and English fixtures, on CPU and on DML~~:
+  measured (Context above). Italian is inside the bar only with small on
+  DML, which needs the GenAI #2300 DLL (#859, the owner's swap decision);
+- silence, breathing and background-noise clips give no invented text, and
+  single short words ("sì", "no") are transcribed: **measured and failing**,
+  fixed on #916;
+- the peak of whisper-small on DML next to each chat model, since it adds
+  about 1 GB of GPU memory.
 
 ## Alternatives
 
@@ -116,7 +124,8 @@ Measured on Series S, as one console slot after v1.12:
 A second model type is loaded inside the app, always under the permit and
 the shared fit rule. A LAN client can add speech input against the same
 contract without running any model itself.
-Speech-to-text runs on CPU for whisper-base. DirectML is measured and
-correct, and it is used only for a model that is faster there at a WER
-within the bar; whisper-small is the candidate. Until #898 is fixed in the
+Speech-to-text runs on CPU for whisper-base. For Italian, whisper-small on
+DML is the only measured configuration inside the bar (13.4 %). Shipping it
+depends on the GenAI DLL swap (#859) and on its peak next to the chat models.
+On CPU, small misses the bar narrowly (15.2 %) and loads in 11.5 s. Until #898 is fixed in the
 GenAI patch set, a DML Whisper export also carries the fp32 logits rewrite.
