@@ -64,6 +64,11 @@ struct ManifestEntry {
     // for models whose D2-r2 gate passed at this entry's n_ctx; the operator
     // knob gguf_gpu_layers.txt overrides it (resolve_gguf_gpu_layers, D3).
     int gpu_layers = 0;
+    // Working-set headroom in MB a transient job of this model (an image, a
+    // transcription) adds over the process: the largest increase measured on a
+    // Series S, rounded up. The fit-or-release rule (transient_job.h) reads it.
+    // 0 = not measured, which always releases the resident chat model first.
+    int headroom_mb = 0;
     // Optional per-model sampling defaults, the "model" layer of
     // resolve_sampling (xllama/model_sampling.h). Empty = the global defaults.
     SamplingOverrides sampling;

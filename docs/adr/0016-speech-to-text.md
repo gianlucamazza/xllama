@@ -73,10 +73,14 @@ not a reliable gate.
 3. **Transient job, not a second resident session.** A transcription
    acquires the compute permit, so it never overlaps chat, images, training
    or another request. It loads Whisper, transcribes and frees it.
-   - The fit-or-release rule the image pipeline uses
-     (`make_room_for_diffusion`) is generalised to one shared rule. Whisper
-     loads next to the resident chat model when the measured peak fits;
+   - One fit-or-release rule for every transient job,
+     `include/xllama/transient_job.h` (generalised from the image
+     pipeline's). Whisper loads next to the resident chat model when the
+     working set plus its catalogue `headroom_mb` fits the app limit;
      otherwise the chat model is released first and preloads again after.
+     `whisper-base-cpu-fp32` carries 650 (+636 MiB measured on Series S), so
+     it fits next to every catalogue chat model, `lfm25-8b-a1b` (3574 MB
+     after context) included.
    - Keeping Whisper warm between dictations (saving the 1.6 s load) is a
      later decision, taken only on measured peaks and recorded here.
 4. **Energy check against the clip's own background, no VAD gate.**

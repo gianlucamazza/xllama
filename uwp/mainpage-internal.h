@@ -25,7 +25,6 @@
     #include "xllama/compute_admission.h"
     #include "xllama/debug_dashboard.h"
     #include "xllama/diffusion/request.h"
-    #include "xllama/diffusion/residency.h"
     #include "xllama/kv_store.h"
     #include "xllama/local_knob.h"
     #include "xllama/model_file_plan.h"
@@ -39,6 +38,7 @@
     #include "xllama/session_preload.h"
     #include "xllama/stability_attribution.h"
     #include "xllama/training.h"
+    #include "xllama/transient_job.h"
     #include "xllama/utf8_utils.h"
 
     #include <winrt/Windows.Data.Json.h>
