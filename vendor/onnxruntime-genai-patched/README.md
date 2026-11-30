@@ -21,7 +21,7 @@ release (hash must match `SHA256SUMS`).
 
 ## Producing / refreshing the DLL
 
-- **CI rebuild:** `gh workflow run build-uwp-patched.yml` uploads
+- **CI rebuild:** `gh workflow run build-uwp.yml -f genai_lane=true -f genai_source_url=<git url>` runs `build-uwp-patched.yml` and uploads
   `onnxruntime-genai-patched-dll`. After re-validation, publish it in the next
   `vendor-dlls-vN` release (a released asset is never replaced in place), and
   point `SHA256SUMS` and `VENDOR_RELEASE` in `scripts/download-vendor-pin.sh`
@@ -35,7 +35,9 @@ release (hash must match `SHA256SUMS`).
   the reviewed patches in the order `python scripts/prepare_genai_source.py
   --patches` prints: `onnxruntime-genai-2280-dml-fallback.patch`, then
   `onnxruntime-genai-2300-dml-graph-capture-opt-out.patch`). `-SourceUrl` (or the
-  `source_url` input of `build-uwp-patched.yml`) points the fetch at a mirror.
+  `genai_source_url` input of that dispatch) points the fetch at a mirror. The
+  lane package's revision is the `build-uwp` run number (#938), so it installs
+  in place over any lower CI package with no revision to choose.
 
 ### Source pin and verification
 
