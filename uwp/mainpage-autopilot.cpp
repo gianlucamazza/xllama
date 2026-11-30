@@ -510,6 +510,10 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (::xllama::parse_train_result_done(done) != "ok")
                 throw std::runtime_error("action " + std::to_string(i) +
                                          " start_train: result.done=" + done);
+            // result.done is the training outcome; the model must also be published.
+            if (m_train_publish_failed.load())
+                throw std::runtime_error("action " + std::to_string(i) +
+                                         " start_train: trained, publish failed");
         } else if (a.op == "train_status") {
             const std::string done = ::xllama::read_local_text("training\\result.done");
             const std::string prog = ::xllama::read_local_text("training\\progress.json");

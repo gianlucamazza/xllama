@@ -322,6 +322,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     std::atomic<bool> m_pane_open{false};
     winrt::Windows::UI::Xaml::Controls::ContentDialog m_ap_dialog{nullptr};
     std::atomic<bool> m_train_abort{false};
+    // The last in-app train finished but its model was not published. Set
+    // before m_train_running drops, so an autopilot waiter reads a settled value.
+    std::atomic<bool> m_train_publish_failed{false};
     // Set once EnsureModelAsync lands a usable chat model (any source); the
     // autopilot driver gates its first action on this.
     std::atomic<bool> m_model_ready{false};

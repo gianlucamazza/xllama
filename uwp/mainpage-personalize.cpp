@@ -112,6 +112,7 @@ void MainPageController::StartPersonalizeTrain() {
     m_kv_valid = false;
 
     m_train_abort.store(false);
+    m_train_publish_failed.store(false);
     m_train_running.store(true);
     SetRunning(true);
     m_loadingBar.IsIndeterminate(true);
@@ -143,6 +144,11 @@ void MainPageController::StartPersonalizeTrain() {
             if (r.success) {
                 std::string pub_err;
                 const bool published = self->PublishPersonalizedModel(r.merged_gguf_path, &pub_err);
+                // The status bar is the only other place this outcome appears.
+                ::xllama::log_output(
+                    published ? std::string("[xllama] personalize: published\n")
+                              : "[xllama] personalize: publish failed: " + pub_err + "\n");
+                self->m_train_publish_failed.store(!published);
                 if (published) {
                     auto& hub = ::xllama::session_hub();
                     std::lock_guard<std::mutex> hub_lk(hub.mtx);
