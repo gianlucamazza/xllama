@@ -3,10 +3,10 @@
 
 #include "xllama/atomic_file.h"
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include <cerrno>
-#include <chrono>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -15,19 +15,6 @@
 namespace fs = std::filesystem;
 
 namespace {
-
-struct TempDir {
-    fs::path path = fs::temp_directory_path() /
-                    ("xllama-atomic-test-" +
-                     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    TempDir() {
-        fs::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-};
 
 std::string slurp(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -77,7 +64,7 @@ TEST_CASE("atomic_file: staging file is a sibling of the target") {
 }
 
 TEST_CASE("atomic_file: replace publishes the new bytes and removes the staging file") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto target = temp.path / "data.json";
     spit(target, "old");
     xllama::ReplaceStatus status;
@@ -90,7 +77,7 @@ TEST_CASE("atomic_file: replace publishes the new bytes and removes the staging 
 }
 
 TEST_CASE("atomic_file: a failed writer leaves the previous target intact") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto target = temp.path / "data.json";
     spit(target, "old");
     xllama::ReplaceStatus status;
@@ -108,7 +95,7 @@ TEST_CASE("atomic_file: a failed writer leaves the previous target intact") {
 }
 
 TEST_CASE("atomic_file: a size mismatch is reported before the rename") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto target = temp.path / "image.png";
     spit(target, "old");
     xllama::ReplaceStatus status;
@@ -120,7 +107,7 @@ TEST_CASE("atomic_file: a size mismatch is reported before the rename") {
 }
 
 TEST_CASE("atomic_file: a staging path that cannot be opened reports open and errno") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto target = temp.path / "data.json";
     spit(target, "old");
     fs::create_directory(xllama::staging_path(target));
@@ -134,7 +121,7 @@ TEST_CASE("atomic_file: a staging path that cannot be opened reports open and er
 }
 
 TEST_CASE("atomic_file: a rename over a directory fails and keeps the directory") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto target = temp.path / "occupied";
     fs::create_directory(target);
     spit(target / "inside", "kept");
@@ -148,7 +135,7 @@ TEST_CASE("atomic_file: a rename over a directory fails and keeps the directory"
 }
 
 TEST_CASE("atomic_file: durable_rename replaces a file and moves a directory") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto from = temp.path / "a";
     const auto to = temp.path / "b";
     spit(from, "fresh");
@@ -167,7 +154,7 @@ TEST_CASE("atomic_file: durable_rename replaces a file and moves a directory") {
 }
 
 TEST_CASE("atomic_file: durable_rename of a missing source keeps the target") {
-    TempDir temp;
+    TestTmpDir temp;
     spit(temp.path / "b", "kept");
     std::error_code ec;
     bool moved = true;
@@ -178,7 +165,7 @@ TEST_CASE("atomic_file: durable_rename of a missing source keeps the target") {
 }
 
 TEST_CASE("atomic_file: sync_file and remove_file_durable") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto file = temp.path / "copy";
     spit(file, "bytes");
     std::error_code ec;
@@ -192,7 +179,7 @@ TEST_CASE("atomic_file: sync_file and remove_file_durable") {
 
 #ifndef _WIN32
 TEST_CASE("atomic_file: replace flushes the parent directory after the rename") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto target = temp.path / "data.json";
     SyncHook hook(false);
     REQUIRE(xllama::replace_file_bytes(target, "new"));
@@ -201,7 +188,7 @@ TEST_CASE("atomic_file: replace flushes the parent directory after the rename") 
 }
 
 TEST_CASE("atomic_file: a cross-directory rename flushes both directories") {
-    TempDir temp;
+    TestTmpDir temp;
     fs::create_directory(temp.path / "src");
     fs::create_directory(temp.path / "dst");
     spit(temp.path / "src" / "f", "x");
@@ -214,7 +201,7 @@ TEST_CASE("atomic_file: a cross-directory rename flushes both directories") {
 }
 
 TEST_CASE("atomic_file: a failed directory flush is a failed replace with the state reported") {
-    TempDir temp;
+    TestTmpDir temp;
     const auto target = temp.path / "data.json";
     spit(target, "old");
     SyncHook hook(true);
