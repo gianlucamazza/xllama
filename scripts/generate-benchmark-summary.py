@@ -368,6 +368,15 @@ def max_kv_reuse(policy: dict) -> float:
     return max(values)
 
 
+def backend_text(row: dict) -> str:
+    # A protocol 1 row keeps its label: every row recorded before the tag
+    # existed is one, and their published text does not change.
+    backend = row["backend_label"]
+    if row.get("bench_protocol", 1) != 1:
+        backend += f" · protocol {row['bench_protocol']}"
+    return backend
+
+
 def markdown_table(rows: list[dict]) -> str:
     lines = [
         MD_BEGIN,
@@ -385,11 +394,7 @@ def markdown_table(rows: list[dict]) -> str:
         else:
             lo, hi, n = row["spread"]
             spread_cell = f"{lo:.1f}–{hi:.1f} (n={n})"
-        # A protocol 1 row keeps its label: every row recorded before the tag
-        # existed is one, and their published text does not change.
-        backend = row["backend_label"]
-        if row.get("bench_protocol", 1) != 1:
-            backend += f" · protocol {row['bench_protocol']}"
+        backend = backend_text(row)
         prefill = "—" if row["prefill"] is None else f"{row['prefill']:.1f}"
         lines.append(
             f"| {row['label']} | {row['params']} | {row['quant']} | {backend} "
@@ -408,7 +413,7 @@ def _chart_row(row: dict) -> dict:
         "model": row["label"],
         "quant": row["quant"],
         "be": row["backend_key"],
-        "backend": row["backend_label"],
+        "backend": backend_text(row),
         "prefill": None if row["prefill"] is None else round(row["prefill"], 2),
         "decode": round(row["decode"], 2),
         "lo": round(lo, 2),

@@ -113,6 +113,7 @@
   .row .lab b { font-weight: 600; display: block; }
   .row .lab .q { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--muted); }
   .track { position: relative; height: 30px; }
+  .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
   .bar {
     position: absolute; left: 0; top: 0; height: 100%;
     border-radius: 4px; min-width: 3px;
@@ -170,7 +171,7 @@
   .twrap { overflow-x: auto; margin-top: 10px; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  th:first-child, td:first-child { text-align: left; }
+  th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 150px; }
   thead th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
   td .mid { font-family: ui-monospace, Menlo, monospace; }
 
@@ -736,13 +737,18 @@
           `<span>Prefill</span><span>${tok(r.prefill)}</span>`+
           `<span>Peak RAM</span><span>${r.ram.toLocaleString()} MiB</span>`+
           `<span>Source</span><span>${r.src}</span></div>`;
-        const x = (e.touches ? e.touches[0].clientX : e.clientX);
-        const y = (e.touches ? e.touches[0].clientY : e.clientY);
+        // A keyboard focus has no pointer: anchor to the row's track instead.
+        const box = track.getBoundingClientRect();
+        const x = e.clientX === undefined ? box.left : e.clientX;
+        const y = e.clientY === undefined ? box.top : e.clientY;
         tip.style.left = Math.min(x + 14, window.innerWidth - tip.offsetWidth - 12) + "px";
         tip.style.top  = Math.max(y - tip.offsetHeight - 10, 10) + "px";
       };
       track.addEventListener("mousemove", show);
       track.addEventListener("mouseleave", () => tip.classList.remove("on"));
+      row.tabIndex = 0;
+      row.addEventListener("focus", show);
+      row.addEventListener("blur", () => tip.classList.remove("on"));
       row.appendChild(lab); row.appendChild(track);
       chart.appendChild(row);
     });

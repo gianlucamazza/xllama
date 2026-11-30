@@ -154,6 +154,7 @@ class BenchProtocolTests(unittest.TestCase):
         rows = self.resolve([NEW_HOST] * 3)
         self.assertEqual(rows[0]["bench_protocol"], 2)
         self.assertIn("| llama.cpp CPU · t6 · protocol 2 |", MODULE.markdown_table(rows))
+        self.assertEqual(MODULE._chart_row(rows[0])["backend"], "llama.cpp CPU · t6 · protocol 2")
 
     def test_one_selector_cannot_mix_protocols(self):
         with self.assertRaisesRegex(ValueError, r"bench protocols \[1, 2\]"):
