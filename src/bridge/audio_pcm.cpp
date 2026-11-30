@@ -255,21 +255,38 @@ SpeechEnergy measure_speech(const std::vector<float>& mono, int sample_rate,
 
     const std::size_t frame =
         std::max<std::size_t>(1, static_cast<std::size_t>(kFrameSeconds * sample_rate));
-    std::size_t active_frames = 0;
-    bool any = false;
+    std::vector<double> frame_rms;
+    frame_rms.reserve(mono.size() / frame + 1);
     for (std::size_t start = 0; start < mono.size(); start += frame) {
         const std::size_t end = std::min(mono.size(), start + frame);
         double acc = 0.0;
         for (std::size_t i = start; i < end; ++i)
             acc += static_cast<double>(mono[i]) * mono[i];
-        const double frame_rms = std::sqrt(acc / static_cast<double>(end - start));
-        if (frame_rms >= options.active_rms) {
-            ++active_frames;
-            if (!any)
-                e.first_active = start;
-            e.end_active = end;
-            any = true;
-        }
+        frame_rms.push_back(std::sqrt(acc / static_cast<double>(end - start)));
+    }
+
+    double threshold = options.active_rms;
+    if (static_cast<double>(mono.size()) >= options.floor_min_seconds * sample_rate) {
+        std::vector<double> sorted = frame_rms;
+        const std::size_t k = std::min(
+            sorted.size() - 1, static_cast<std::size_t>(options.floor_percentile *
+                                                        static_cast<double>(sorted.size())));
+        std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(k),
+                         sorted.end());
+        e.noise_floor = sorted[k];
+        threshold = std::max(threshold, e.noise_floor * options.floor_ratio);
+    }
+
+    std::size_t active_frames = 0;
+    bool any = false;
+    for (std::size_t f = 0; f < frame_rms.size(); ++f) {
+        if (frame_rms[f] < threshold)
+            continue;
+        ++active_frames;
+        if (!any)
+            e.first_active = f * frame;
+        e.end_active = std::min(mono.size(), (f + 1) * frame);
+        any = true;
     }
     e.active_seconds = static_cast<double>(active_frames * frame) / sample_rate;
     e.has_speech = any && e.active_seconds >= options.min_active_seconds;
