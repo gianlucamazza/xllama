@@ -548,6 +548,7 @@ run_autopilot() {
     printf '{"success": true, "wall_seconds": 12.5, "peak_ws_mb": 1200,\n "retention_loss_base": 1.5,\n "retention_loss_trained": %s,\n "error": ""}\n' \
         "$TRAINED" >"$REMOTE/training/out/personalized/result.json"
     printf 'merged' >"$REMOTE/training/out/personalized/merged.gguf"
+    printf 'f32 copy' >"$REMOTE/training/out/personalized/train-base-f32.gguf"
     printf 'ok\n' >"$REMOTE/training/result.done"
     printf 'new model' >"$REMOTE/models/personalized/model.gguf"
     : >"$REMOTE/models/personalized/.complete"
@@ -575,6 +576,7 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
         for gone in ('models/personalized/model.gguf', 'models/personalized/.complete',
                      'training/base-f16.gguf', 'training/out/personalized/merged.gguf',
+                     'training/out/personalized/train-base-f32.gguf',
                      'training/out/personalized/result.json', 'training/result.done'):
             self.assertNotIn(gone, files)
 

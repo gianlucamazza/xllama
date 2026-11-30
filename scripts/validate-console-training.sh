@@ -712,6 +712,8 @@ inapp_train_cleanup() {
 	delete_file "model.gguf" "models\\personalized"
 	delete_file ".complete" "models\\personalized"
 	delete_file "merged.gguf" "training\\out\\personalized"
+	# The engine keeps its f32 working copy of the base (as large as the model).
+	delete_file "train-base-f32.gguf" "training\\out\\personalized"
 	delete_file "result.json" "training\\out\\personalized"
 	delete_file "result.done" "training"
 	[[ "$uploaded_base" == "1" ]] && delete_file "base-f16.gguf" "training"
