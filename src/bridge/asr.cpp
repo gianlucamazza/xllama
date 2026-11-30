@@ -154,7 +154,9 @@ Transcript Transcriber::transcribe(const audio::AsrInput& input, const std::stri
     const char* text = nullptr;
     oga_check(OgaProcessorDecode(impl_->processor.get(), seq + first, count - first, &text),
               "OgaProcessorDecode");
-    out.text = text ? text : "";
+    // Whisper's tokens carry a leading space (" Mr. Quilter"); the text a
+    // caller gets has no outer whitespace, as OpenAI's route returns it.
+    out.text = std::string(trim(text ? std::string_view(text) : std::string_view()));
     OgaDestroyString(text);
     return out;
 }
