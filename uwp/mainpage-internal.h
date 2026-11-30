@@ -21,6 +21,7 @@
     #include "xllama/app_settings.h"
     #include "xllama/cancel_policy.h"
     #include "xllama/chat_prompt.h"
+    #include "xllama/chat_turn_outcome.h"
     #include "xllama/compute_admission.h"
     #include "xllama/debug_dashboard.h"
     #include "xllama/diffusion/request.h"

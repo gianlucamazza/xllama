@@ -51,6 +51,44 @@ settings. Historical schemas, single-field comment lines and empty optional cell
 remain supported. Passing
 this structural check does not verify provenance or reproduce a measurement.
 
+## Derived decode roofline
+
+`scripts/generate-benchmark-summary.py` also writes the decode roofline block in
+[benchmarks.md](../docs/benchmarks.md#gpu-decode-in-context--known-hardware).
+Its fields are derived from the selected summary rows; none is a measurement.
+The pure functions are in `scripts/bench_roofline.py` (tests:
+`tests/test_bench_roofline.py`).
+
+| Field                      | Definition                                                                                                                                                                                                                                                                               | Limit                                                                                                                                                                                                            |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SKU                        | `bench/hardware-peaks.json` SKU whose `host_tags` entry the CSV `host` column carries (exact or `<tag>-…`)                                                                                                                                                                               | A host or Linux row matches no SKU and is left out of the block. A row whose matches span two SKUs gets no number.                                                                                               |
+| Path                       | CSV `backend`: `cpu` / `ort-genai-cpu` → CPU, `d3d12` / `ort-genai-dml` → GPU                                                                                                                                                                                                            | A policy `backend_key` of `dml` must match `ort-genai-dml`; rows written before 2026-07-19 mislabel DML runs and get no number.                                                                                  |
+| Weight bytes/token         | `model_bytes` from the row's schema-1 sidecar (`"sidecar"`, under `bench/results/`) when its `model` and `quant` equal the CSV rows', its `hardware` is the row's SKU and its `model_sha256` equals the binding's; otherwise the catalogue GGUF pin named by the row's `weights` binding | The file size. Counts every stored weight once per token: excludes KV cache and activations, overstates untied `GET_ROWS` embeddings. A mismatched sidecar, or no sidecar and no valid binding, gives no number. |
+| Weight bytes source        | `sidecar`, or `catalogue:<id> <sha256 prefix>`                                                                                                                                                                                                                                           | A catalogue size is exact: the app accepts a pinned file only when its size equals `approx_bytes`.                                                                                                               |
+| Weight GB/s                | weight bytes/token × decode tok/s, GB = 1e9 bytes                                                                                                                                                                                                                                        | Weight traffic only, not achieved bandwidth. Uses the row's median decode.                                                                                                                                       |
+| % of measured read ceiling | achieved GB/s ÷ the SKU's `cpu_read_measured` or `gpu_read_measured`                                                                                                                                                                                                                     | A `null` (`NOT_MEASURED`) peak gives no number. Both Series X read ceilings are `null`.                                                                                                                          |
+| % of DRAM nominal          | achieved GB/s ÷ the SKU's `dram_nominal`                                                                                                                                                                                                                                                 | Same as above.                                                                                                                                                                                                   |
+| Not derived because        | The first reason a cell above is "—"                                                                                                                                                                                                                                                     | A declared sidecar that fails `validate_sidecar` stops the generator instead.                                                                                                                                    |
+
+A `weights` binding, `{"catalogue": "<id>", "sha256": "<pin>", "pinned": "<UTC>"}`,
+states that the run used that catalogue file. `pinned` is the committer time, in
+UTC, of the first commit that put that sha256 into `uwp/models/manifest.json`
+(`git log --reverse --format=%cI -S <sha256> -- uwp/models/manifest.json`);
+`check-coherence.py` compares it with git history, and warns instead on a
+shallow checkout. The generator refuses the binding, with the reason in the
+table, when the id is not the CSV row's `model`, the earliest matched CSV `date`
+precedes `pinned` (or is not an ISO-8601 UTC time), the entry has no single
+`.gguf` file, the file name does not end in `-<CSV quant>`, or the pin's sha256
+has changed since. A sidecar takes precedence over a binding when its `model`,
+`quant`, `hardware` SKU and (with a binding) `model_sha256` match; otherwise the
+row gets no number and does not fall back to the binding.
+
+A policy row may set `roofline_exclude` to a reason when its file size is not a
+meaningful bound (a MoE row reads only the routed experts). Prefill effective
+TOPS is not derived: the inputs record no operation count per token. The peaks
+themselves are documented in
+[uwp-constraints.md §14d](../docs/uwp-constraints.md#14d--hardware-peaks-roofline-denominators).
+
 ## Methodology
 
 - **Prompts**: fixed prompts in `bench/prompts/` (same across all runs for comparability).
@@ -66,7 +104,7 @@ this structural check does not verify provenance or reproduce a measurement.
   - ⚠️ **GGUF prefill-thread boundary (2026-07-26)**: every llama.cpp row written before build 711 predates the `n_threads_batch` fix (#168, PR #177), so its `prompt_tok_s` was measured on llama.cpp's default **4 prefill threads** regardless of the row's `n_threads` column (which describes decode): 390.7 pre vs 438.1 post at P=298 (`phase13b-threadsbatch-{before,after}.csv`). Decode columns are unaffected.
   - `n_gen_tok`: tokens actually generated. **Not** the requested `n_predict`: generation is capped by the context window (`prompt + new <= n_ctx`) and can stop early on EOG. A 1574-token prompt at `n_ctx` 2048 caps new tokens at 474 and generated 277.
   - `run_index`: which recorded repetition of a configuration this row is (W1.1). Written by the device from `bench_run_index.txt`. `0` = a single-run / legacy measurement; a non-zero value marks one of several repeats the summary aggregates into a median + spread.
-- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms`
+- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms`
 
   `backend` is `cpu` or `d3d12` for llama.cpp rows (`d3d12` = GGUF layers on
   the d3d12 backend, host tag `-gN`) and `ort-genai-cpu` /
@@ -80,6 +118,23 @@ this structural check does not verify provenance or reproduce a measurement.
   token was produced. The fields are appended after `run_index` to preserve
   positional compatibility with older bench scripts. They do not establish
   thermal equilibrium by themselves.
+
+  `itl_p50_ms`, `itl_p95_ms` and `itl_p99_ms` are inter-token latency
+  percentiles: the gaps between consecutive generated tokens, with the first
+  token left out because its latency is `ttft_ms`. The decode loop stamps
+  each token when it counts it in `n_gen_tok`, so `n_gen_tok - 1` gaps feed a
+  GGUF row and `n_gen_tok` gaps an ORT row (ORT `n_gen_tok` already excludes
+  the first token). One gap is one decode step: forward pass, sampling and
+  per-token host work. It is not the gap between streamed text pieces, which
+  can be empty or held back until a UTF-8 sequence completes. The percentile
+  is nearest-rank: with N gaps sorted ascending, p is the gap at 1-based rank
+  `ceil(p * N / 100)`, always an observed value. With prompt lookup on, tokens
+  committed from one verify batch have near-zero gaps. The cells are empty,
+  not zero, when fewer than two tokens were generated, and on a harness
+  failed-run row. A row from a package older than these columns has 19 fields;
+  `bench-xbox-ort.sh` refuses it and, because its header now has the ITL
+  columns, appends only to a results file with the same header (`--out`).
+  `scripts/validate-benchmark.py` accepts both schemas.
 
   A hung or timed-out run is recorded explicitly. `bench-xbox-ort.sh` no longer
   skips a timeout and exits 0 with fewer rows than requested (the 2026-10-11

@@ -500,6 +500,8 @@ passes it as the template's `enable_thinking`. With reasoning on, the reply
 carries it as `reasoning_content` (`thinking` on the native routes) and counts
 it in `reasoning_tokens`, as for a model that reasons by default.
 
+The catalogue Gemma 4 E2B IT checkpoint signals enabled reasoning with `<|think|>` in the system turn. Its generated `<|channel>thought` block is returned in the reasoning field in buffered and streamed replies. A model can answer a short question directly in either mode. The qualified GGUF is `gemma-4-E2B-it-Q3_K_S.gguf`; other Gemma checkpoints keep their existing capability response. [Pinned GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q3_K_S.gguf).
+
 ### Model residency (`keep_alive`, `/api/ps`)
 
 The console app wins. `SessionHub` records who loaded or last used the
@@ -1028,7 +1030,7 @@ GUI turn, image generation, or device training is active gets **HTTP 503**
 `{"error":"busy"}` for native Ollama generation and embedding routes. The slot covers the
 whole process, including a streamed `/v1/chat/completions` reply (the permit
 stays held until the last SSE event, and is released if the client
-disconnects mid-stream). Native `/api/embed`, `/api/embeddings`,
+disconnects mid-stream). Buffered chat and embedding replies release the session mutex and compute permit once their reply has been prepared, including on a failed request. The connection slot stays occupied until delivery finishes. Native `/api/embed`, `/api/embeddings`,
 and `/api/pull` errors always expose a non-empty string in `error`;
 `/v1/embeddings` exposes an error object with `message` and `type`. One
 exception: while the session **pre-load** is active (right after a model becomes
