@@ -293,6 +293,99 @@ def check_log_greps(err, good, root: Path = ROOT) -> None:
         good(f"log greps in scripts/ match text the sources write ({checked} literals)")
 
 
+SDK_DECL = re.compile(r"\b(?:struct|class)\s+(\w+)\s*(?::[^{;]*)?\{")
+SDK_MEMBER = re.compile(
+    r"^(?:(?:virtual|static|inline|constexpr|const|mutable)\s+)*[\w:<>,*&\s]+?[\s*&](\w+)\s*(\(|=|\{|;|\[)")
+SDK_FREE_FUNCTION = re.compile(r"^(?:(?:inline|static|constexpr|const)\s+)*[\w:<>,*&]+[\s*&]+(\w+)\s*\(")
+
+
+def _sdk_body(text: str, start: int) -> str:
+    """The text between the brace at |start| - 1 and its match."""
+    depth, i = 1, start
+    while depth and i < len(text):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        i += 1
+    return text[start:i - 1]
+
+
+def _sdk_members(body: str) -> tuple[set[str], set[str]]:
+    """Public data members and virtual functions declared at the top level of a
+    struct or class body. Nested types, function bodies and anything after a
+    private: or protected: label are skipped."""
+    fields: set[str] = set()
+    virtuals: set[str] = set()
+    depth, public, pending = 0, True, ""
+    for raw in body.splitlines():
+        line = (pending + " " + re.sub(r"//.*", "", raw).strip()).strip()
+        if line.count("(") > line.count(")"):
+            pending = line  # a declaration continued on the next line
+            continue
+        pending = ""
+        if depth == 0 and re.match(r"^(public|private|protected)\s*:", line):
+            public = line.startswith("public")
+        elif depth == 0 and public and line and not line.startswith(
+                ("return", "using", "friend", "enum", "struct", "class", "template",
+                 "typedef", "static_assert", "}", "#")):
+            match = SDK_MEMBER.match(line)
+            if match and not line.startswith(("explicit", "~")) and "operator" not in line:
+                name, follow = match.groups()
+                if follow == "(":
+                    if line.startswith("virtual"):
+                        virtuals.add(name)
+                else:
+                    fields.add(name)
+        depth += line.count("{") - line.count("}")
+    return fields, virtuals
+
+
+def check_sdk_reference(err, good, root: Path = ROOT) -> None:
+    """docs/sdk/ restates public structs and functions by hand. A struct shown
+    there must list the same public data members and virtual functions as its
+    header, and a function it declares must exist under include/xllama/."""
+    headers = {}
+    header_text = ""
+    for path in sorted((root / "include/xllama").rglob("*.h")):
+        text = path.read_text(encoding="utf-8")
+        header_text += text
+        for match in SDK_DECL.finditer(text):
+            headers.setdefault(match[1], (path, _sdk_body(text, match.end())))
+    checked = bad = 0
+    for doc in sorted((root / "docs/sdk").glob("*.md")):
+        rel = doc.relative_to(root)
+        for block in re.findall(r"```cpp\n(.*?)```", doc.read_text(encoding="utf-8"), re.S):
+            for match in SDK_DECL.finditer(block):
+                name = match[1]
+                if name not in headers:
+                    bad += 1
+                    err(f"{rel}: struct {name} is in no header under include/xllama/")
+                    continue
+                checked += 1
+                path, body = headers[name]
+                doc_fields, doc_virtuals = _sdk_members(_sdk_body(block, match.end()))
+                fields, virtuals = _sdk_members(body)
+                for kind, have, want in (("member", doc_fields, fields),
+                                         ("virtual function", doc_virtuals, virtuals)):
+                    missing, extra = sorted(want - have), sorted(have - want)
+                    if missing or extra:
+                        bad += 1
+                        err(f"{rel}: {name} {kind}s differ from {path.relative_to(root)}"
+                            f" (missing {missing}, not in the header {extra})")
+            depth = 0
+            for line in block.splitlines():
+                stripped = re.sub(r"//.*", "", line).strip()
+                if depth == 0:
+                    match = SDK_FREE_FUNCTION.match(stripped)
+                    if match and match[1] != "main" and not stripped.startswith(
+                            ("return", "auto", "if", "for")):
+                        checked += 1
+                        if not re.search(rf"\b{re.escape(match[1])}\s*\(", header_text):
+                            bad += 1
+                            err(f"{rel}: {match[1]}() is declared in no header under include/xllama/")
+                depth += stripped.count("{") - stripped.count("}")
+    if not bad:
+        good(f"docs/sdk/ matches include/xllama/ ({checked} structs and functions)")
+
+
 def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
     """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
     try:
@@ -2041,6 +2134,7 @@ def main() -> int:
     check_test_temp_paths(err, good)
     check_hardware_peaks(err, good)
     check_log_greps(err, good)
+    check_sdk_reference(err, good)
     check_capability_matrix(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)

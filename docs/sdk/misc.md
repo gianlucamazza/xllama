@@ -10,11 +10,10 @@ budget and the other fits. Pass `-1` for an unavailable baseline.
 ```cpp
 struct ToolBudgetError {
     std::string message;
-    const char* param; // "tools", "messages", or empty
-    const char* code;  // "context_length_exceeded"
+    const char* param = ""; // "tools", "messages", or empty
+    const char* code = kContextLengthExceeded; // "context_length_exceeded"
 };
 
-std::string tool_prompt_too_long_prefix(int n_tokens, int n_predict, int n_ctx);
 ToolBudgetError tool_prompt_too_long(int n_tokens, int n_tokens_without_tools, int n_predict,
                                      int n_ctx);
 ```
@@ -66,6 +65,7 @@ struct PersonalizeSpec {
     int n_ctx_train = 256;
     std::string eval_prompt;
     std::string eval_expect_contains;
+    double max_retention_loss_increase = kPersonalizeMaxRetentionLossIncrease; // 1.5
 };
 
 bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out,
