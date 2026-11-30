@@ -11,7 +11,7 @@
 #
 # Run against the SAME reference that validated the pipeline (diffusers 0.31.0 in
 # the pinned venv). The output JSON is committed as the C++ test fixture; the host
-# unit test (uwp/diffuse_test.cpp) loads it and asserts the C++ tokenizer +
+# unit test (tests/test_diffusion.cpp) loads it and asserts the C++ tokenizer +
 # scheduler match. This is the anti-theater gate: the correctness-critical logic is
 # verified against the reference before it ships in un-runtime-testable console C++.
 #
