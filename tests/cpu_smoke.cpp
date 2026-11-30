@@ -104,6 +104,9 @@ static json turns(const char* path) {
         const auto r = session->generate(p);
         if (!r.success || r.n_eval != p.n_predict || r.gpu_layers != 0)
             throw std::runtime_error("session generation failed: " + r.error_msg);
+        // The GUI metrics line prints this for every turn.
+        if (r.peak_ws_mb == 0)
+            throw std::runtime_error("session result has no peak working set");
         return {{"text", r.output_text}, {"n_prompt", r.n_prompt}, {"n_p_eval", r.n_p_eval}};
     };
     json result;

@@ -809,6 +809,8 @@ class LlamaSession final : public Session {
         res.t_first_token_ms =
             dlr.first_token_ms > 0.0 ? res.t_p_eval_ms + dlr.first_token_ms : 0.0;
         finish_decode(std::move(dlr), res, wd); // read res, not dlr, from here on
+        // Process-wide peak, as the one-shot path and the ORT session report it.
+        res.peak_ws_mb = peak_working_set_mb();
         // A cancelled verify batch may have advanced the sampler farther
         // than the retained prefix. A partial reply can still be displayed.
         if (!res.success || res.termination == DecodeTermination::Cancelled)
