@@ -90,6 +90,7 @@ add_executable(xllama-tests
     test_d3d12_shader_model.cpp
     test_d3d12_submission.cpp
     test_d3d12_fault_probe.cpp
+    test_d3d12_queue_probe.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
