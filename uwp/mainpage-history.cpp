@@ -129,7 +129,7 @@ winrt::fire_and_forget MainPageController::ShowCorrectionDialog(size_t assistant
         co_return;
 
     TextBox correction;
-    no_keyboard_on_programmatic_focus(correction);
+    prepare_pad_text_box(correction);
     correction.Header(winrt::box_value(L"Preferred answer"));
     correction.AcceptsReturn(true);
     correction.TextWrapping(TextWrapping::Wrap);
@@ -169,6 +169,24 @@ bool MainPageController::SaveCurrentConversation(bool partial) {
         return true;
     SetStatus(L"Could not save chat history", StatusKind::Error);
     return false;
+}
+
+void MainPageController::WithdrawUnansweredTurn(std::wstring const& text) {
+    // StartInference records the user message before the worker runs; a turn
+    // refused before it reaches the worker never recorded it. Drop it only if
+    // it is still the unanswered last message.
+    const std::string text_utf8 = ::xllama::wstring_to_utf8(text);
+    if (!m_current.messages.empty() &&
+        m_current.messages.back().role == xllama::ui::MessageRole::User &&
+        m_current.messages.back().content == text_utf8)
+        m_current.messages.pop_back();
+    // Nothing to save: the message was never written to the history file.
+    if (m_current.messages.empty())
+        m_current.title.clear(); // derived from the withdrawn message
+    RenderConversation();        // removes the "You:" paragraph AddUserParagraph showed
+    // Run cleared the box; do not overwrite something typed since.
+    if (m_promptInput.Text().empty())
+        m_promptInput.Text(winrt::hstring(text));
 }
 
 void MainPageController::NewChat() {
@@ -492,7 +510,11 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
         auto cr = co_await confirm.ShowAsync();
         if (cr == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary) {
             bool was_current = (id_to_delete == self->m_current.id);
-            self->m_history.Delete(id_to_delete);
+            const auto deletion = self->m_history.Delete(id_to_delete);
+            if (!deletion.all_removed) {
+                self->SetStatus(L"Could not delete conversation", StatusKind::Error);
+                co_return;
+            }
             kv_store().erase(id_to_delete); // #170b: no orphan snapshot
             if (was_current) {
                 // Drop the in-memory copy FIRST: NewChat starts by saving the
@@ -502,7 +524,9 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
                 self->m_current = xllama::ui::Conversation{};
                 self->NewChat();
             }
-            self->SetStatus(L"Conversation deleted");
+            self->SetStatus(deletion.index_pending
+                                ? L"Conversation deleted. History update pending."
+                                : L"Conversation deleted");
         }
         co_return;
     }
@@ -521,15 +545,18 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
         ApTrackDialog(confirm);
         auto cr = co_await confirm.ShowAsync();
         if (cr == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary) {
-            self->m_history.Clear();
-            // #170b: snapshots are per-conversation caches — clearing the
-            // history must not leave their bytes on disk.
-            kv_store().prune(/*max_files=*/0, /*max_bytes=*/0);
-            // Same trap as the single delete: NewChat would save the current
-            // conversation back into the history we just cleared.
-            self->m_current = xllama::ui::Conversation{};
-            self->NewChat();
-            self->SetStatus(L"All conversations cleared");
+            const auto deletion = self->m_history.Clear();
+            if (deletion.ApplyClear(self->m_current, kv_store()))
+                self->NewChat();
+            if (!deletion.all_removed)
+                self->SetStatus(deletion.index_pending
+                                    ? L"Could not delete all conversations. History update pending."
+                                    : L"Could not delete all conversations",
+                                StatusKind::Error);
+            else
+                self->SetStatus(deletion.index_pending
+                                    ? L"Saved history cleared. History update pending."
+                                    : L"Saved conversation history cleared");
         }
         co_return;
     }

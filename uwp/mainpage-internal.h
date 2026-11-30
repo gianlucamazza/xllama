@@ -21,6 +21,7 @@
     #include "xllama/app_settings.h"
     #include "xllama/cancel_policy.h"
     #include "xllama/chat_prompt.h"
+    #include "xllama/chat_turn_outcome.h"
     #include "xllama/compute_admission.h"
     #include "xllama/debug_dashboard.h"
     #include "xllama/diffusion/request.h"
@@ -102,15 +103,43 @@ inline std::wstring format_diffuse_stage(const std::string& stage) {
     return ::xllama::utf8_to_wstring(stage);
 }
 
-// Every editable box in this app is reached with a gamepad, and the on-screen
-// keyboard belongs to a deliberate A press — not to focus arriving on its own.
-// Without this, opening a dialog moves focus to its first TextBox and the
-// keyboard slides up over the dialog's own content: measured, it covered the
-// generated image in a Store listing screenshot and the last third of the demo
-// capture.
-inline void
-no_keyboard_on_programmatic_focus(winrt::Windows::UI::Xaml::Controls::TextBox const& box) {
+// Every editable box in this app is reached with a gamepad. Call this once on
+// each TextBox, right after constructing it; it is the one place their shared
+// pad behaviour lives.
+//
+// 1. The on-screen keyboard belongs to a deliberate A press, not to focus
+//    arriving on its own. Without this, opening a dialog moves focus to its
+//    first TextBox and the keyboard slides up over the dialog's own content:
+//    measured, it covered the generated image in a Store listing screenshot and
+//    the last third of the demo capture.
+// 2. Focus that arrives from the pad or keyboard (not a pointer tap, which
+//    places the caret itself) puts the caret at the end of the text, so typing
+//    appends. A UWP TextBox otherwise leaves it at index 0: on the Series S the
+//    chat prompt and every dialog field took input at the start (1.11.1.2785).
+//    Microsoft's guidance is to set the selection to the text length on
+//    GotFocus; FocusEngaged covers the engaged chat prompt.
+inline void prepare_pad_text_box(winrt::Windows::UI::Xaml::Controls::TextBox const& box) {
+    using winrt::Windows::UI::Xaml::FocusState;
+    using winrt::Windows::UI::Xaml::Controls::TextBox;
     box.PreventKeyboardDisplayOnProgrammaticFocus(true);
+    // The handlers use the sender, not a captured box: a box holding a strong
+    // reference to itself in its own event would never be released.
+    auto caret_to_end = [](TextBox const& b) {
+        if (b.FocusState() == FocusState::Pointer)
+            return;
+        b.Select(static_cast<int32_t>(b.Text().size()), 0);
+    };
+    box.GotFocus([caret_to_end](winrt::Windows::Foundation::IInspectable const& sender,
+                                winrt::Windows::UI::Xaml::RoutedEventArgs const&) {
+        if (auto b = sender.try_as<TextBox>())
+            caret_to_end(b);
+    });
+    box.FocusEngaged(
+        [caret_to_end](winrt::Windows::UI::Xaml::Controls::Control const& sender,
+                       winrt::Windows::UI::Xaml::Controls::FocusEngagedEventArgs const&) {
+            if (auto b = sender.try_as<TextBox>())
+                caret_to_end(b);
+        });
 }
 
 } // namespace xllama
