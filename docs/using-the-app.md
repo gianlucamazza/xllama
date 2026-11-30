@@ -1,4 +1,4 @@
-# Using xllama on Xbox Series S consoles
+# Using xllama on Xbox Series S and Series X consoles
 
 Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. The product is the local
 inference stack (games and assistants), not this chat surface — see
@@ -9,7 +9,11 @@ inference stack (games and assistants), not this chat surface — see
 
 ## First launch — model download
 
-The MSIX ships no model (~19 MB). On first launch the app downloads the default
+On a first launch the app shows a **Before you start** dialog (generated-text
+limits and "not affiliated with Microsoft"). After you accept it, the download
+below starts.
+
+The MSIX ships no model (~20.5 MB). On first launch the app downloads the default
 chat model (**LFM2.5-350M** QAD Q4_0, ~219 MB download, on unified shipping
 builds; ORT-only builds still use SmolLM2-360M-Instruct INT4, ~421 MB) from the
 allowlisted catalogue (`uwp/models/manifest.json`; LiquidAI Hugging Face for the

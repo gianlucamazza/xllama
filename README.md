@@ -34,14 +34,14 @@ xllama is MIT-licensed, so a studio could reuse its inference code in its own ga
 
 ## Quick start
 
-You only need a terminal for the checksum step ([full guide](docs/install-release.md)):
+You only need a terminal for the checksum step ([full guide](docs/install-release.md)). Read [before you sideload](docs/before-you-sideload.md) first.
 
-1. Put the console in **Developer Mode** ([Microsoft's steps](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation)).
-2. In Dev Home → Remote Access Settings, enable **Device Portal** with a username and password, then open the URL it shows in a browser.
-3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `xllama_*_x64.msix`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx`, `SHA256SUMS` and `release-validation.json`.
-4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`.
-5. In Device Portal → My games & apps, sideload the MSIX with `Microsoft.VCLibs.x64.14.00.appx` as its dependency.
-6. Launch xllama from Dev Home. On first launch it downloads the default chat model LFM2.5-350M (~219 MB). The app bundles no model.
+1. Activate **Developer Mode** with Microsoft's [Xbox Dev Mode](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation) app from the Microsoft Store and your own Partner Center app developer account. **Xbox Dev Mode** is the Store app; **Developer Mode** is the console mode you switch into. After the switch, the console opens **Dev Home**.
+2. In Dev Home, open the **Home** tab → **Remote Access** → **Remote Access Settings**, enable **Xbox Device Portal**, set a username and password under **Authentication**, then open the URL listed under **Remote Access** in a browser (it has the form `https://<console-ip>:11443`). Accept the console's self-signed TLS certificate on first visit.
+3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.12.0.0 that is `xllama_1.12.0.2849_x64.msix`, `xllama_1.12.0.2849_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
+4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
+5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
+6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details); the published speed figures assume **Game**. When you finish, return to Dev Home.
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
