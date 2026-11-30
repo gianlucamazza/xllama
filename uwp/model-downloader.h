@@ -80,6 +80,11 @@ std::vector<ManifestEntry> LoadModelManifest(ManifestTrust* trust = nullptr,
 // optional GGUF thread-count knob.
 SessionParams CatalogueSessionParams(const std::string& model);
 
+// The catalogue headroom_mb of |model| for the fit-or-release rule
+// (transient_job.h); 0 (unmeasured, always release) when the merged catalogue
+// has no such entry.
+std::size_t CatalogueHeadroomMb(const std::string& model);
+
 // True when the model dir is usable without a download: .complete marker, a
 // WDP/USB upload (genai_config.json or *.gguf present), bundled in the MSIX,
 // or on removable storage at xllama\models\<name>. This LOOSE form accepts any

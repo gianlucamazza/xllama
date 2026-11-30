@@ -926,6 +926,12 @@ bool IsModelProvisioned(std::wstring const& model_name,
     return false;
 }
 
+std::size_t CatalogueHeadroomMb(const std::string& model) {
+    const auto manifest = LoadModelManifest();
+    const ManifestEntry* entry = FindManifestEntry(manifest, utf8_to_wstring(model));
+    return entry ? static_cast<std::size_t>(entry->headroom_mb) : 0;
+}
+
 SessionParams CatalogueSessionParams(const std::string& model) {
     const auto manifest = LoadModelManifest();
     const ManifestEntry* entry = FindManifestEntry(manifest, utf8_to_wstring(model));

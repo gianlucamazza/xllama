@@ -100,6 +100,7 @@ add_executable(xllama-tests
     test_logit_parity.cpp
     test_tensor_capture.cpp
     test_training.cpp
+    test_transient_job.cpp
     test_device_train.cpp
     test_json_utils.cpp
     test_app_settings.cpp

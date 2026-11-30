@@ -453,10 +453,12 @@ resident. Five catalogue models from `lfm25-350m` to `llama32-3b` (1838 MB after
 context) generate fine next to it; with `lfm25-8b-a1b` resident (3574 MB) the UNet
 load fails with `bad allocation`
 ([receipt](../bench/results/2026-11-25-diffusion-coexistence/)). The rule lives in
-`include/xllama/diffusion/residency.h`: before the pipeline runs, the resident
-session is released only when the current working set plus the measured
-headroom (`kDiffusionHeadroomMb`) would exceed `app_memory_limit_mb`. The Image
-dialog, the LAN API and `diffuse-inproc.flag` all apply it.
+`include/xllama/transient_job.h` and covers every model that loads per use
+(images, transcription): before the job runs, the resident session is released
+only when the current working set plus the job model's measured headroom
+(catalogue `headroom_mb`, 3250 for `sd-turbo-fp16`) would exceed
+`app_memory_limit_mb`. A model without a measured headroom always releases. The
+Image dialog, the LAN API and `diffuse-inproc.flag` all apply it.
 
 ## 6. Limited Thread Count
 

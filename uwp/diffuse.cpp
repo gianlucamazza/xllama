@@ -202,6 +202,10 @@ bool cancel_requested() {
 
 } // namespace
 
+std::string diffusion_model_id() {
+    return read_local_text_or("diffuse-model.txt", diffusion::kDiffusionModel);
+}
+
 std::size_t run_diffuse() {
     _set_se_translator([](unsigned int code, EXCEPTION_POINTERS*) {
         char b[48];
@@ -209,7 +213,7 @@ std::size_t run_diffuse() {
         throw std::runtime_error(b);
     });
 
-    const std::string dir = read_local_text_or("diffuse-model.txt", "sd-turbo-fp16");
+    const std::string dir = diffusion_model_id();
     const std::string prompt =
         read_local_text_or("prompt.txt", "a red sports car on a mountain road at sunset");
     const int steps = diffusion::steps_from_knob(read_local_text("diffuse-steps.txt"));

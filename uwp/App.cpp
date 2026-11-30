@@ -11,7 +11,8 @@
 #include "MainPage.h"
 #include "inference-bridge.h"
 #include "xllama/compute_admission.h"
-#include "xllama/diffusion/residency.h"
+#include "model-downloader.h"
+#include "xllama/transient_job.h"
 #include "xllama/platform.h"
 #include "xllama/capture_probe.h"
 #include "native_capture.h"
@@ -371,9 +372,10 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
                     (void)permit;
                     winrt::init_apartment(); // MTA: run_diffuse uses ApplicationData
                     // Same residency rule as the Image dialog and the API (#548).
-                    if (::xllama::diffusion::make_room_for_diffusion(
-                            ::xllama::session_hub(), ::xllama::working_set_mb(),
-                            ::xllama::app_memory_limit_mb()))
+                    if (::xllama::make_room_for_transient_job(
+                            ::xllama::session_hub(),
+                            ::xllama::CatalogueHeadroomMb(::xllama::bridge::diffusion_model_id()),
+                            ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
                         log_write("[xllama] diffuse-inproc: released the resident chat model\n");
                     ::xllama::bridge::run_diffuse();
                     ::xllama::log_output(

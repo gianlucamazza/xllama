@@ -103,6 +103,11 @@ void run_mic_probe();
 // experiment) — see diffuse.cpp for the model contract.
 std::size_t run_diffuse();
 
+// The image model run_diffuse loads: LocalState diffuse-model.txt, or
+// diffusion::kDiffusionModel. Callers look up its catalogue headroom before the
+// run (transient_job.h).
+std::string diffusion_model_id();
+
 // Logit-parity dump: greedy 1-token forward pass on the ORT backend, writing the
 // last prefill-token logits to LocalState\logits.bin (+ .json sidecar, + a
 // logits.done marker). Triggered by LocalFolder\logits.flag. Reads the raw prompt
