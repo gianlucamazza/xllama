@@ -62,7 +62,7 @@ tree (see git history at the experiment branch for the exact artifacts).
 
 Build: `build-uwp-ort-patched` run 29622472630 (msix 1.3.0.4; packaged
 `onnxruntime.dll` sha256 `640875b2…` verified == the lane's freshly patched
-artifact, not the pinned `vendor-dlls-v1` DLL). On-device
+artifact, not the pinned `vendor-dlls-v2` DLL). On-device
 `genai_config.json` verified byte-identical to
 `bench/configs/genai_config-dml-metacmd-off.json` before the run.
 

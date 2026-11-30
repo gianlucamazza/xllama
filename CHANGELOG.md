@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **The GenAI rebuild lane applies upstream #2300 after #2280 ([#855](https://github.com/gianlucamazza/xllama/issues/855)).** `patches/onnxruntime-genai-2300-dml-graph-capture-opt-out.patch` adds the DML provider option `"enable_graph_capture": "0"` and a non-empty DML KV placeholder for decoders without `past_present_share_buffer`. The Whisper DML export needs both, and NuGet 0.14.1 has neither. `vendor_source.prepare` takes an ordered patch list and refuses a partially patched checkout. The ORT lane is unchanged. The shipping GenAI DLL moves to that build: a new `vendor-dlls-v2` release (GenAI 0.14.1 + #2280 + #2300, sha256 `711a9538…`, beside the unchanged ORT pin) replaces the #2280-only `vendor-dlls-v1` pin, which stays published and untouched. `scripts/download-vendor-pin.sh` holds the release tag in one place. Whisper on DirectML (#884) now runs from `main`.
+- **The training engine reports every stage, and a cancelled run says so.** `on_progress` fired only per optimizer batch; it now also fires when each stage starts, with the time since the job began, and the retention gate has its own stages (`retention_base`, `retention_check`), which `result.json` lists in `stages` when the gate is on. `TrainingResult::aborted`, and `aborted` in `result.json`, are set when the abort flag stopped the run. `personalize.h` gains `train_progress_fraction`, `format_train_status` and `format_train_outcome` (published, retention rejected, cancelled, publish failed, failed), host-tested, for the GUI and the LAN status to share. The app does not use them yet.
+- **The console training gates cover the retention gate and the in-app flow.** `validate-console-training.sh device-train` sets `max_retention_loss_increase` to the in-app limit (1.5) and fails without the two retention readings in `result.json`. The new `inapp-train` mode drives **Train on my feedback** through autopilot (`rate`, `start_train`, `train_status`) on the one sample it rates, checks the published `personalized` model, then removes it and puts back the user's `samples.jsonl` and LocalState `manifest.json`. It refuses to start when a personalized model is already published. Both pass on Series S (2026-11-30, one run each): `device-train` on MSIX 1.12.0.2988 and `inapp-train` on 1.12.0.3073, the first build where the engine removes its working copy and the publication outcome is logged.
 - **Speech-to-text ignores background noise and keeps short words (#916).** The speech check now counts a 20 ms frame only when it stands 10 dB above the clip's own background, so stationary noise at −45 or −35 dBFS no longer reaches Whisper (it wrote `[Musica]`), and the minimum of speech drops from 0.25 s to 0.1 s so a spoken "sì" is kept. Decoding applies Whisper's reference suppressions (non-speech symbols, task tokens, timestamps), which ORT GenAI does not.
 - **The retention gate is measured on Series S.** The headless marker job with the gate at 1.5 passes on MSIX 1.12.0.2988 with the host readings (1.680 to 2.424, a rise of 0.744), in 491 s with a 1202 MiB peak working set; one run. `bench/results/phase10-devtrain.csv` gains the row, and its 2026-07-20 console row is marked superseded for throughput in `docs/training-architecture.md`, because its `train_tok_s` does not agree with its epoch time. The in-app flow trained through the gate on the console but did not publish its model, so its console gate has not passed.
 - **On-device training no longer leaves its working copy of the base model on disk.** The engine writes `train-base-f32.gguf`, as large as the model (744 MB for SmolLM2-360M), into the job's output folder and never removed it, after a success or a failure. It is now removed as soon as the model is in memory, so it is also gone during the export, and on every failure path, including a prepare that stopped half-written. Found on a Series S: a headless run left 1.5 GB behind and the next in-app run failed in prepare on a full disk.
@@ -295,7 +298,7 @@ User-facing notes: [docs/releases/v1.8.0.md](docs/releases/v1.8.0.md).
   ([release-readiness.md](docs/release-readiness.md) §6,
   `bench/results/store-app-vs-game-2026-11-18.csv`).
 
-- **Series X App designation explained (#457).** An independent tester found
+- **Series X App designation explained (#457).** Joshua Henne (Eidon Labs Inc.), xllama contributor, found
   that with the App designation the app runs at full speed for about ten
   seconds after launch, then at about 40 % of the Game speed, and that fewer
   threads make it slower. It is a CPU cap of the App designation; the remedy
@@ -385,12 +388,13 @@ User-facing notes: [docs/releases/v1.8.0.md](docs/releases/v1.8.0.md).
   `base64 -w0`, a GNU-only flag that fails on macOS. They strip the line
   breaks with `tr` instead; the encoded value is the same.
 
-- **Series X is supported.** Accepted by the owner on 2026-11-15 from an
-  independent tester's runs of package 1.7.0.1495 on a Series X: text
-  generation with `lfm25-350m` and `lfm25-1.2b-instruct` through the LAN API
-  (143 timed runs, imported as `bench/results/series-x-2026-11-13.csv` and
+- **Series X is supported.** Accepted by the owner on 2026-11-15 from runs
+  of package 1.7.0.1495 on a Series X, measured by Joshua Henne (Eidon Labs
+  Inc.), xllama contributor: text generation with `lfm25-350m` and
+  `lfm25-1.2b-instruct` through the LAN API (143 timed runs, imported as
+  `bench/results/series-x-2026-11-13.csv` and
   `series-x-end-to-end-2026-11-13.csv` with the `xbox-series-x-declared`
-  label; credit Joshua Henne / Eidon Labs Inc.). Image generation, training
+  label). Image generation, training
   and the GPU path have not been run on a Series X, and every published
   figure remains a Series S figure. With the App designation the tester's
   runs were about 2.4 times slower than with the Game designation; the cause

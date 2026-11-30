@@ -1,7 +1,7 @@
 # Recommended configurations (Xbox Series S, 2026)
 
 Operational reference for correct, modern xllama settings on Xbox Series S
-consoles. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
+consoles. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 Every workload verdict is **measured** unless marked "host-only" or
 "pending console". See
 [technical-report.md](./technical-report.md) for the full story.
@@ -16,7 +16,7 @@ Every workload verdict is **measured** unless marked "host-only" or
 
 Chat GPU inside XAML requires the **#2280** patched `onnxruntime-genai.dll`
 (merged on Microsoft GenAI `main`; **not** in NuGet **0.14.1**). Shipping CI
-installs the hash-pinned DLL from `vendor-dlls-v1`. Local:
+installs the hash-pinned DLL from `vendor-dlls-v2`. Local:
 
 ```powershell
 ./scripts/vendor-genai-dml-patch.ps1   # install cached/vendor-dlls pin over NuGet

@@ -136,7 +136,8 @@ Full `llama-finetune` and ORT ODT remain rejected.
 | **Headless harness**  | `train.flag` + `training/job.json`                             | CI / `validate-console-training.sh device-train`  |
 
 ```bash
-./scripts/validate-console-training.sh device-train
+./scripts/validate-console-training.sh device-train   # headless, retention gate set
+./scripts/validate-console-training.sh inapp-train    # in-app flow through autopilot
 ```
 
 **In-app base preflight:** place `LocalState\training\base-f16.gguf` (same ~720 MB

@@ -11,7 +11,7 @@ This document is written for end users. It is not legal advice.
 ## Summary
 
 xllama is a **local** LLM chat and optional image-generation app for Xbox
-Series S consoles. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
+Series S consoles. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 Inference runs **on the device**. There is **no account system**,
 **no analytics**, and **no crash-reporting service** built into the app today.
 
