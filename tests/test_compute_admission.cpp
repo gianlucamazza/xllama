@@ -155,3 +155,66 @@ TEST_CASE("opposite-order threads cannot both hold the process slot") {
     CHECK(winners == 1);
     CHECK(held(admission.try_acquire()));
 }
+
+TEST_CASE("on_next_release runs the callback once, when the holder releases") {
+    ComputeJobAdmission admission;
+    auto holder = admission.try_acquire();
+    REQUIRE(held(holder));
+    int calls = 0;
+    bool slot_free_in_callback = false;
+    admission.on_next_release([&] {
+        ++calls;
+        slot_free_in_callback = held(admission.try_acquire());
+    });
+    CHECK(calls == 0);
+
+    holder.reset();
+    CHECK(calls == 1);
+    CHECK(slot_free_in_callback); // the waiter can take the permit it waited for
+
+    auto next = admission.try_acquire();
+    REQUIRE(held(next));
+    next.reset();
+    CHECK(calls == 1); // one-shot
+}
+
+TEST_CASE("on_next_release runs at once when the slot is free") {
+    ComputeJobAdmission admission;
+    int calls = 0;
+    admission.on_next_release([&] { ++calls; });
+    CHECK(calls == 1);
+    auto holder = admission.try_acquire();
+    holder.reset();
+    CHECK(calls == 1);
+}
+
+TEST_CASE("on_next_release keeps one waiter: the later call replaces the earlier") {
+    ComputeJobAdmission admission;
+    auto holder = admission.try_acquire();
+    int first = 0;
+    int second = 0;
+    admission.on_next_release([&] { ++first; });
+    admission.on_next_release([&] { ++second; });
+    holder.reset();
+    CHECK(first == 0);
+    CHECK(second == 1);
+}
+
+TEST_CASE("on_next_release runs on the releasing thread and survives a throwing callback") {
+    ComputeJobAdmission admission;
+    auto holder = admission.try_acquire();
+    std::thread::id ran_on;
+    admission.on_next_release([&] {
+        ran_on = std::this_thread::get_id();
+        throw std::runtime_error("callback failed");
+    });
+    std::thread::id worker_id;
+    std::thread worker([&, permit = std::move(holder)]() mutable {
+        worker_id = std::this_thread::get_id();
+        permit.reset();
+    });
+    worker.join();
+    const bool on_releasing_thread = ran_on == worker_id;
+    CHECK(on_releasing_thread);
+    CHECK(held(admission.try_acquire()));
+}

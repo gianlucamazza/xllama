@@ -586,25 +586,27 @@ void MainPageController::PreloadSessionAsync() {
     if (model.empty())
         return;
     auto self = shared_from_this();
-    std::thread([self, model]() {
+    // #850: a pre-load that finds the compute permit busy runs again when the
+    // permit is released. The callback runs on the releasing thread, so it only
+    // queues this function on the UI thread; that call reads the model selected
+    // by then, and does nothing while a newer selection is still provisioning.
+    std::function<void()> retry = [weak_self = weak_from_this(),
+                                   dispatcher = m_root.Dispatcher()]() {
+        dispatcher.RunAsync(CoreDispatcherPriority::Normal, [weak_self]() {
+            if (auto s = weak_self.lock(); s && s->m_model_ready.load())
+                s->PreloadSessionAsync();
+        });
+    };
+    std::thread([self, model, retry = std::move(retry)]() {
+        winrt::init_apartment(); // MTA: |retry| may run here and calls the dispatcher
         auto& hub = ::xllama::session_hub();
-        if (!::xllama::claim_session_preload(hub.preloading))
-            return; // another preload owns the startup-wait state
-        auto compute_permit = ::xllama::try_acquire_compute_job();
-        if (!compute_permit) {
-            hub.preloading.store(false, std::memory_order_release);
-            return;
-        }
-        try {
-            std::lock_guard<std::mutex> hub_lk(hub.mtx);
-            std::string err;
-            if (!self->EnsureSession(model, &err))
-                ::xllama::log_output(
-                    ("[xllama] session preload failed (non-fatal): " + err + "\n").c_str());
-        } catch (...) {
-        }
-        compute_permit.reset();
-        hub.preloading.store(false, std::memory_order_release);
+        ::xllama::run_session_preload(
+            ::xllama::process_compute_job_admission(), hub.preloading, model,
+            [&](std::string* err) {
+                std::lock_guard<std::mutex> hub_lk(hub.mtx);
+                return self->EnsureSession(model, err);
+            },
+            retry, [](const std::string& line) { ::xllama::log_output(line); });
     }).detach();
 }
 
