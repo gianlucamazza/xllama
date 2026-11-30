@@ -192,6 +192,9 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_log_greps.py tests/test_sdk_reference.py
 ```
 
+`tests/test_doc_layout.py` (the heading-anchor and `bench/results/` layout
+checks) runs inside ctest, as `check-doc-layout`.
+
 The numerical comparator tests need numpy (and `pyyaml` for gguf-py in `test_make_moe_fixture.py`), which CI installs for them:
 
 ```bash
@@ -452,7 +455,8 @@ If you change a contract, update the owning doc in the same PR
 | MoE milestone, sequence or gate                   | `docs/superpowers/plans/2026-11-24-moe-engineering-program.md` (plan of record)                    |
 | SSD MoE contribution stage or acceptance evidence | `docs/research/moe-upstream-readiness.md` (evidence), `ROADMAP.md` (summary), #479–#481 (tracking) |
 | Product intent / public positioning               | `docs/positioning.md` and `docs/reuse-in-a-game.md`                                                |
-| Module boundaries, routing, session ownership     | `docs/architecture.md`                                                                             |
+| Module boundaries, data flow, routing             | `docs/architecture.md`                                                                             |
+| Session ownership, runtime invariants             | `docs/architecture.md` and `docs/api-endpoint.md`                                                  |
 | Training lanes or Phase 11                        | `docs/training-architecture.md` and `training/README.md`                                           |
 | User-facing UI steps                              | `docs/using-the-app.md`                                                                            |
 | LAN routes                                        | `docs/api-endpoint.md`                                                                             |
