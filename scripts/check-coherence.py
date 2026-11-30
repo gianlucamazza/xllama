@@ -121,6 +121,27 @@ def check_wdp_base_url(err, good) -> None:
         good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
 
 
+def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
+    """A host test writes only inside a TestTmpDir (tests/test_tmpdir.h, #814).
+    Several worktrees run ctest on one machine, so a name a test builds itself
+    under the system temporary directory is shared between runs."""
+    own_path = re.compile(r'temp_directory_path|"/tmp\b|\b(?:tmpnam|mkdtemp|mkstemp)\b')
+    bad = 0
+    tests = root / "tests"
+    for path in sorted([*tests.glob("*.cpp"), *tests.glob("*.h")]):
+        if path.stem == "test_tmpdir":
+            continue
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if own_path.search(line):
+                err(
+                    f"{path.relative_to(root)}:{i} builds its own temporary "
+                    "path; use TestTmpDir from tests/test_tmpdir.h"
+                )
+                bad += 1
+    if not bad:
+        good("host tests: temporary paths only through tests/test_tmpdir.h")
+
+
 def check_tool_pins(err, good) -> None:
     """Tool and dependency pins have one home: .github/tool-versions.conf, with
     the interpreter in .python-version. Workflows must read them instead of
@@ -211,6 +232,65 @@ def check_tool_pins(err, good) -> None:
             f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
             f"{python_pin}; {loads_env} workflows read them, docs agree"
         )
+
+
+LOG_GREP = re.compile(
+    r"""grep\s+(?P<flags>-[A-Za-z]+)\s+(?:--\s+)?'(?P<pattern>[^']+)'\s+"\$\{?\w*[Ll][Oo][Gg]\w*\}?\"""")
+LOG_GREP_RUNTIME = "log-grep: runtime"
+
+
+def log_grep_literals(flags: str, pattern: str) -> list[str]:
+    """The literal runs of a grep pattern that the C++ sources must contain.
+
+    A basic pattern alternates with \\| and an extended one with |; every
+    alternative has to exist, because a gate that fails when a line is present
+    passes for ever once that line is reworded. Inside an alternative the text
+    between regex operators is literal; runs shorter than eight characters say
+    too little to be worth checking."""
+    extended = "E" in flags or "P" in flags
+    alternatives = re.split(r"(?<!\\)\|" if extended else r"\\\|", pattern)
+    literals: list[str] = []
+    for alternative in alternatives:
+        if extended:
+            # \\s, \\d, \\K and the like are operators, not escaped literals.
+            alternative = re.sub(r"\\[sSdDwWbBK]", "(", alternative)
+            parts = re.split(r"(?<!\\)(?:\.[*+?]?|\[[^\]]*\][*+?]?|[()^$*+?{}])", alternative)
+        else:
+            parts = re.split(r"(?<!\\)(?:\.\*|\[[^\]]*\]\*?|[\^$*])", alternative)
+        for part in parts:
+            literal = re.sub(r"\\(.)", r"\1", part)
+            if len(literal.strip()) >= 8:
+                literals.append(literal)
+    return literals
+
+
+def check_log_greps(err, good, root: Path = ROOT) -> None:
+    """A script that greps the console log for a line restates text that C++
+    writes. Each literal it looks for must still be in the sources. A pattern
+    whose text is assembled at run time carries `# log-grep: runtime` on the
+    line."""
+    sources = "".join(
+        path.read_text(encoding="utf-8", errors="replace")
+        for directory in ("src", "uwp", "include")
+        for path in sorted((root / directory).rglob("*"))
+        if path.suffix in (".cpp", ".h")
+    )
+    checked = bad = 0
+    for script in sorted((root / "scripts").glob("*.sh")) + sorted((root / "scripts").glob("*.py")):
+        if script.name == "check-coherence.py":
+            continue
+        for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+            if LOG_GREP_RUNTIME in line:
+                continue
+            for match in LOG_GREP.finditer(line):
+                for literal in log_grep_literals(match["flags"], match["pattern"]):
+                    checked += 1
+                    if literal not in sources:
+                        bad += 1
+                        err(f"scripts/{script.name}:{number} greps the log for {literal!r}, "
+                            "which no source under src/, uwp/ or include/ writes")
+    if not bad:
+        good(f"log greps in scripts/ match text the sources write ({checked} literals)")
 
 
 def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
@@ -1823,7 +1903,9 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_test_temp_paths(err, good)
     check_hardware_peaks(err, good)
+    check_log_greps(err, good)
     check_capability_matrix(err, good)
     check_weight_pins(err, warn, good)
 

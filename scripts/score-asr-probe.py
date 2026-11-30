@@ -8,7 +8,9 @@ WAV files the host uploaded (same order as asr-clip<N>.wav), and references
 from an optional JSON list of {"text": ...} in the same order.
 
 RTF per clip is the median over measured runs (run_index >= 1; run 0 is the
-warm-up) of (process_ms + generate_ms) / audio duration. WER uses a plain
+warm-up) of (convert_ms + process_ms + generate_ms) / audio duration.
+convert_ms (16 kHz conversion and energy check) is absent from results of
+probes older than the shared speech-to-text core and then counts as 0. WER uses a plain
 normaliser (case, punctuation, a few English honorifics), not Whisper's
 EnglishTextNormalizer, so it is an upper bound on the reference WER.
 
@@ -80,7 +82,8 @@ def score(result: dict, durations: list[float], refs: list[str] | None) -> dict:
     err_total = ref_total = 0
     for i, (clip, seconds) in enumerate(zip(clips, durations)):
         measured = [r for r in clip["runs"] if r["run_index"] >= 1] or clip["runs"]
-        walls = [(r["process_ms"] + r["generate_ms"]) / 1000.0 for r in measured]
+        walls = [(r.get("convert_ms", 0.0) + r["process_ms"] + r["generate_ms"]) / 1000.0
+                 for r in measured]
         rtf = statistics.median(walls) / seconds if seconds > 0 else float("inf")
         rtfs.append(rtf)
         row = {
@@ -91,6 +94,12 @@ def score(result: dict, durations: list[float], refs: list[str] | None) -> dict:
             "rtf": round(rtf, 4),
             "text": clip["text"],
         }
+        if any("convert_ms" in r for r in measured):
+            row["median_convert_ms"] = round(
+                statistics.median(r.get("convert_ms", 0.0) for r in measured), 1)
+        for key in ("source_seconds", "active_seconds", "has_speech"):
+            if key in clip:
+                row[key] = clip[key]
         if refs is not None:
             ref_words, hyp_words = normalise(refs[i]), normalise(clip["text"])
             errs = word_errors(ref_words, hyp_words)

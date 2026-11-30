@@ -105,7 +105,7 @@ themselves are documented in
   - ⚠️ **GGUF bench protocol boundary (#862)**: a `bench.flag` text run renders its prompt with the model's chat template. Under **protocol 1** the llama.cpp path then tokenised that text without special-token parsing, so a marker such as `<|im_start|>` reached the model as several ordinary tokens. Under **protocol 2** the markers are the model's special ids, as in the chat UI and the LAN API. `n_prompt_tok` differs for the same prompt, and with it `prompt_tok_s`, `prefill_ms`, `ttft_ms`, and what the model generates before it stops. A protocol 1 row and a protocol 2 row are **not comparable**, decode columns included, until a paired run of the same package says by how much; none is recorded yet. Which protocol a row belongs to is in its `host` column, see [Bench protocol](#bench-protocol).
   - `n_gen_tok`: tokens actually generated. **Not** the requested `n_predict`: generation is capped by the context window (`prompt + new <= n_ctx`) and can stop early on EOG. A 1574-token prompt at `n_ctx` 2048 caps new tokens at 474 and generated 277.
   - `run_index`: which recorded repetition of a configuration this row is (W1.1). Written by the device from `bench_run_index.txt`. `0` = a single-run / legacy measurement; a non-zero value marks one of several repeats the summary aggregates into a median + spread.
-- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms`
+- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions`
 
   `backend` is `cpu` or `d3d12` for llama.cpp rows (`d3d12` = GGUF layers on
   the d3d12 backend, host tag `-gN`) and `ort-genai-cpu` /
@@ -151,6 +151,22 @@ themselves are documented in
   `bench-xbox-ort.sh` refuses it and, because its header now has the ITL
   columns, appends only to a results file with the same header (`--out`).
   `scripts/validate-benchmark.py` accepts both schemas.
+
+  `d3d12_prefill_dispatches`, `d3d12_prefill_submissions`,
+  `d3d12_decode_dispatches` and `d3d12_decode_submissions` are the D3D12
+  backend counters for each phase of a GGUF run with layers on the GPU
+  (#833). A dispatch is a MUL_MAT or GET_ROWS on the GPU; a submission is
+  one `ExecuteCommandLists` plus its fence wait. They are read by
+  `ggml_d3d12_take_stats` at the same phase boundaries that log the
+  `[xllama] d3d12-phase` lines, so a row's counts equal its run's
+  `calls=… submissions=… dispatches=…` log values. The counters need no
+  timestamp queries, so the uninstrumented build fills them. The cells are
+  empty, not zero, when D3D12 did not run: a CPU or ORT row, a phase the run
+  never reached, a harness failed-run row. Zero means the backend was active
+  and that phase sent it no work. A row from a package older than these
+  columns has 22 fields, and `bench-xbox-ort.sh` refuses it as above.
+  `scripts/validate-benchmark.py` accepts this schema (v4) and the three
+  older ones.
 
   A hung or timed-out run is recorded explicitly. `bench-xbox-ort.sh` no longer
   skips a timeout and exits 0 with fewer rows than requested (the 2026-10-11
