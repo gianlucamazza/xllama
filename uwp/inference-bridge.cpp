@@ -11,6 +11,7 @@
 #include "xllama/gpugemv.h"
 #include "xllama/gpustep.h"
 #ifdef XLLAMA_USE_LLAMA
+    #include "xllama/d3d12_fault_probe.h"
     #include "xllama/ggml_d3d12.h"
 #endif
 #include "xllama/inference.h"
@@ -752,6 +753,41 @@ void run_d3d12_selftest(const std::string& hardware) {
     (void)hardware;
     #ifdef XLLAMA_UWP
     log_output("[xllama] d3d12be: this package has no llama.cpp backend\n");
+    #endif
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// run_d3d12_fault (d3d12fault.flag, headless)
+// ---------------------------------------------------------------------------
+
+void run_d3d12_fault(const std::string& hardware, const std::string& model) {
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
+    log_output("[xllama] d3d12fault: host=" + host + " model=" + model + "\n");
+    // The probe is the first and only user of the d3d12 backend in this
+    // process: it hands the backend the queue it is about to block.
+    const auto result = ::xllama::run_d3d12_fault_probe(host, model);
+    // Logged before the completion marker: the driver reads the log as soon
+    // as the marker exists, and the verifier requires this line.
+    std::string why;
+    const bool pass = ::xllama::d3d12_fault_probe_passes(result, &why);
+    log_output(std::string("[xllama] d3d12fault: pass=") + (pass ? "1" : "0") +
+               " why=" + (why.empty() ? "-" : why) + "\n");
+    if (!write_local_text("d3d12fault-result.json",
+                          ::xllama::format_d3d12_fault_probe_json(result) + "\n"))
+        log_output("[xllama] d3d12fault: failed to write d3d12fault-result.json\n");
+    FILE* done =
+        _wfopen(utf8_to_wstring(resolve_local_path("d3d12fault-result.json.done")).c_str(), L"w");
+    if (done) {
+        fputs("done\n", done);
+        fclose(done);
+    }
+#else
+    (void)hardware;
+    (void)model;
+    #ifdef XLLAMA_UWP
+    log_output("[xllama] d3d12fault: this package has no llama.cpp backend\n");
     #endif
 #endif
 }
