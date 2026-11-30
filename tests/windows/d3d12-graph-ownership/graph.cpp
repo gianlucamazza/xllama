@@ -111,6 +111,8 @@ void run_graph() {
     queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     ComPtr<ID3D12CommandQueue> queue;
     check(device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
+    require(!xllama::ggml_d3d12_set_device({nullptr, queue}),
+            "a queue without a device was accepted");
     require(xllama::ggml_d3d12_set_device({device, queue}), "backend already initialised");
     require(!xllama::ggml_d3d12_disabled(), "backend reported disabled before any device");
     require(xllama::ggml_d3d12_register(), "WARP backend unavailable");

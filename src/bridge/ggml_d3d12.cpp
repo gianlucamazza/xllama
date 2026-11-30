@@ -2312,6 +2312,11 @@ bool ggml_d3d12_set_device(D3d12BackendDevice device) {
     std::lock_guard<std::mutex> lock(supplied_device_mu);
     if (ready_gpu.load(std::memory_order_acquire))
         return false;
+    // A queue belongs to the device that created it: without that device the
+    // backend would drop it and create its own, and the caller would believe
+    // its queue is in use.
+    if (device.queue && !device.device)
+        return false;
     supplied_device = std::move(device);
     return true;
 }
