@@ -91,6 +91,14 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
         return scope;
     }());
     panel.Children().Append(seedBox);
+    // Same validation line as the Settings port (field_error_line), right under
+    // the box, re-checked on every edit with the core dialog_seed.
+    auto seedError = field_error_line();
+    auto seed_ok = [](std::string const& text) {
+        return ::xllama::diffusion::dialog_seed(text).has_value();
+    };
+    revalidate_on_edit(seedBox, seedError, seed_ok);
+    panel.Children().Append(seedError);
 
     winrt::Windows::UI::Xaml::Controls::ToggleSwitch taesdToggle;
     taesdToggle.Header(winrt::box_value(L"TAESD fast VAE (smaller decoder, ~4.5 s total)"));
@@ -130,25 +138,30 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
     dlg.CloseButtonText(L"Close");
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
+    // A seed outside uint32 keeps the dialog open with the reason in red under
+    // the box. Checked after it closed, it dropped the prompt the user had just
+    // typed on the pad keyboard and generated nothing.
+    dlg.PrimaryButtonClick(
+        [seedBox, seedError, seed_ok](ContentDialog const&,
+                                      ContentDialogButtonClickEventArgs const& args) {
+            if (seed_ok(::xllama::wstring_to_utf8(std::wstring(seedBox.Text().c_str()))))
+                return;
+            args.Cancel(true);
+            refuse_field(seedBox, seedError,
+                         L"The seed must be a whole number from 0 to 4294967295 (0 = random).");
+        });
 
     auto result = co_await dlg.ShowAsync();
     if (result != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
         co_return;
 
-    const std::string seed_text = ::xllama::wstring_to_utf8(std::wstring(seedBox.Text().c_str()));
-    // Empty = 0 = random. Otherwise a whole number in uint32, the seed domain of
-    // the pipeline (diffusion/request.h); "12abc" is rejected, not read as 12.
-    const std::optional<long long> requested_seed =
-        seed_text.empty() ? std::optional<long long>(0) : ::xllama::parse_knob_i64(seed_text);
-    if (!requested_seed) {
-        self->SetStatus(L"Invalid image seed", StatusKind::Error);
+    // Empty = 0 = random; PrimaryButtonClick kept the dialog open on anything
+    // else outside uint32 (diffusion/request.h).
+    const std::optional<uint32_t> requested_seed = ::xllama::diffusion::dialog_seed(
+        ::xllama::wstring_to_utf8(std::wstring(seedBox.Text().c_str())));
+    if (!requested_seed)
         co_return;
-    }
-    if (*requested_seed < 0 || *requested_seed > std::numeric_limits<uint32_t>::max()) {
-        self->SetStatus(L"Image seed must fit uint32", StatusKind::Error);
-        co_return;
-    }
-    self->m_diffuse_seed = static_cast<uint32_t>(*requested_seed);
+    self->m_diffuse_seed = *requested_seed;
     self->m_diffuse_taesd = taesdToggle.IsOn();
     self->SaveSettings();
 

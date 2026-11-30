@@ -31,4 +31,14 @@ inline int configured_api_port(std::string_view text) {
     return (p && port_bindable(*p)) ? *p : kDefaultApiPort;
 }
 
+// The port typed in Settings: a whole integer that port_bindable accepts, or
+// nothing. The dialog stays open on nothing instead of closing and dropping
+// every other change the user made in it.
+inline std::optional<int> typed_api_port(std::string_view text) {
+    const std::optional<int> p = ::xllama::parse_knob_int(text);
+    if (p && port_bindable(*p))
+        return p;
+    return std::nullopt;
+}
+
 } // namespace xllama::api
