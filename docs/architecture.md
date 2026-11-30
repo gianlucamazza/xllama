@@ -234,14 +234,13 @@ expects an empty `<think>\n\n</think>` block after the assistant header.
 those either are plain ChatML or emit real CoT (stripped at display time).
 
 **Per-request reasoning (#648).** `chat_format_for(model, thinking)` renders
-the thinking or the no-think path of the Qwen3 / Qwen3.5, MiniCPM5 and SmolLM3
-templates; the one-argument form is the model's default, `model_is_thinking`.
+the reasoning mode for Qwen3 / Qwen3.5, MiniCPM5, SmolLM3 and the catalogue Gemma 4 E2B IT checkpoint; the one-argument form is the model's default, `model_is_thinking`.
 `decide_reasoning` (`include/xllama/reasoning_control.h`) is the one decision
 for a request: the default, or the request's switch where
 `model_supports_reasoning_control` allows it. The LAN API passes that value to
 plain chat and as a tool template's `enable_thinking`; the GUI can call the
 same function. With thinking on, Qwen3.5 and MiniCPM5 open `<think>` in the
-prompt, so `ChatFormat::reasoning_prefill` is split and counted with the reply.
+prompt, so `ChatFormat::reasoning_prefill` is split and counted with the reply. Gemma 4 E2B enables its thought channel from the system turn. The pinned GGUF has SHA-256 `80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270`, with embedded Jinja SHA-256 `241c50d86bdfe5e43307da87f559cd2416aacd67a8de46c15acc0105ef2200b7`. An opt-in Linux run with `XLLAMA_TEST_GEMMA4_GGUF=/path/to/gemma-4-E2B-it-Q3_K_S.gguf build/linux-test/tests/xllama-tests --test-case='*Gemma 4 E2B*'` compares against that template and exercises the real checkpoint. The package-bound LAN check on Series S uses `REASONING_MODEL=gemma4-e2b scripts/validate-api.sh chat` ([#671](https://github.com/gianlucamazza/xllama/issues/671)).
 
 **Thinking models.** Basename contains `thinking` → `strip_thinking_content` on
 the `ChatFormat`. After each turn, UI and LAN call `postprocess_output`, which
@@ -1088,6 +1087,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_autopilot.cpp`               | `autopilot.h`                                                                                                                                         |
 | `test_bench.cpp`                   | bench CSV (`inference.h`), `platform.h`, `benchmark_identity.h`                                                                                       |
 | `test_cancel_policy.cpp`           | `cancel_policy.h`                                                                                                                                     |
+| `test_chat_turn_outcome.cpp`       | `chat_turn_outcome.h` — pad status line and message withdrawal when a chat turn ends                                                                  |
 | `test_capture_probe.cpp`           | `capture_probe.h`                                                                                                                                     |
 | `test_chat_history.cpp`            | `uwp/chat-history.h`                                                                                                                                  |
 | `test_chat_prompt.cpp`             | `chat_prompt.h`                                                                                                                                       |
@@ -1095,12 +1095,15 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_cli.cpp`                     | `cli.h`                                                                                                                                               |
 | `test_decode_loop.cpp`             | `decode_loop.h` via `run_inference` (opt-in model)                                                                                                    |
 | `test_decode_faults.cpp`           | GGUF decode outcomes, speculative KV alignment, and model-backed Session recovery under injected backend faults                                       |
+| `test_d3d12_weight_transfer.cpp`   | D3D12 transfer, fence and graph-binding code from `ggml_d3d12.cpp` on a queue double, real GGML scheduler                                             |
 | `test_inference_progress.cpp`      | `inference_progress.h` cadence, stall policy, watchdog                                                                                                |
+| `test_latency_stats.cpp`           | `latency_stats.h` ITL samples (first token excluded) and nearest-rank p50/p95/p99                                                                     |
 | `test_local_knob.cpp`              | `local_knob.h` LocalState file read/write, CRLF/trim normalisation, strict integer knobs                                                              |
 | `test_device_train.cpp`            | `device_train.h`                                                                                                                                      |
 | `test_diffusion.cpp`               | `diffusion/` (Euler golden vectors, LCM step table, LCM-off = Euler, request contract, residency rule)                                                |
 | `test_diskbw.cpp`                  | `diskbw.h`                                                                                                                                            |
 | `test_embedding.cpp`               | `embedding.h`                                                                                                                                         |
+| `test_d3d12_shader_model.cpp`      | `d3d12_shader_model.h` E_INVALIDARG step-down and the SM 6.4 device requirement (#796)                                                                |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                             |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |

@@ -298,6 +298,22 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
     log_write("[xllama] App::OnLaunched\n");
 
     try {
+        // TV-safe area, once. By default (UseVisible) the Xbox shell already
+        // keeps the page out of the TV-unsafe border, and BuildUI adds the
+        // same 48/27 epx margin again: the store screenshots put the content
+        // 96 epx from the sides and 54 epx from the top and bottom, a fifth of
+        // the width spent on two borders. With UseCoreWindow the page spans
+        // the screen and BuildUI's margin alone keeps text and controls inside
+        // the safe area. Open ComboBoxes and context menus stay inside it on
+        // their own (Designing for Xbox and TV, "Core window bounds").
+        if (winrt::Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() ==
+            L"Windows.Xbox") {
+            namespace VM = winrt::Windows::UI::ViewManagement;
+            const bool core_window = VM::ApplicationView::GetForCurrentView().SetDesiredBoundsMode(
+                VM::ApplicationViewBoundsMode::UseCoreWindow);
+            log_write(core_window ? "[xllama] bounds mode: UseCoreWindow\n"
+                                  : "[xllama] bounds mode: UseCoreWindow refused\n");
+        }
         if (!m_controller) {
             const auto root =
                 winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
