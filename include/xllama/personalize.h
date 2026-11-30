@@ -20,6 +20,9 @@ inline const char* kPersonalizedDisplay = "Personalized (from your feedback)";
 inline const char* kPersonalizeDefaultDataset = "training/samples.jsonl";
 inline const char* kPersonalizeDefaultOutDir = "training/out/personalized";
 inline const char* kPersonalizeDefaultBase = "training/base-f16.gguf";
+// In-app retention limit (TrainingJob::max_retention_loss_increase), nats per
+// token. Declared before any console measurement; a run above it is not published.
+inline constexpr double kPersonalizeMaxRetentionLossIncrease = 0.25;
 
 // Inputs for build_personalize_job. Paths may be LocalState-relative.
 struct PersonalizeSpec {
@@ -35,6 +38,7 @@ struct PersonalizeSpec {
     // Optional marker eval (empty = skip).
     std::string eval_prompt;
     std::string eval_expect_contains;
+    double max_retention_loss_increase = kPersonalizeMaxRetentionLossIncrease;
 };
 
 // Last-block partial_ft filter matching device_train_unsupported_reason rules:

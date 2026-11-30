@@ -90,10 +90,6 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out, std::s
         set_err(err, "epochs must be >= 1");
         return false;
     }
-    if (spec.n_ctx_train < 32) {
-        set_err(err, "n_ctx_train must be >= 32");
-        return false;
-    }
 
     int last = spec.last_block;
     if (last < 0)
@@ -117,6 +113,7 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out, std::s
     job.learning_rate = spec.learning_rate;
     job.eval_prompt = spec.eval_prompt;
     job.eval_expect_contains = spec.eval_expect_contains;
+    job.max_retention_loss_increase = spec.max_retention_loss_increase;
     job.checkpoint_every = 0;
     job.do_merge = true;
 
@@ -147,7 +144,8 @@ std::string format_personalize_job_json(const TrainingJob& job) {
     os << "  ],\n";
     os << "  \"n_ctx_train\": " << job.n_ctx_train << ",\n";
     os << "  \"epochs\": " << job.epochs << ",\n";
-    os << "  \"learning_rate\": " << job.learning_rate;
+    os << "  \"learning_rate\": " << job.learning_rate << ",\n";
+    os << "  \"max_retention_loss_increase\": " << job.max_retention_loss_increase;
     if (!job.eval_prompt.empty()) {
         os << ",\n  \"eval\": { \"prompt\": \"" << json_escape(job.eval_prompt)
            << "\", \"expect_contains\": \"" << json_escape(job.eval_expect_contains) << "\" }";

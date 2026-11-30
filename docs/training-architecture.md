@@ -188,7 +188,8 @@ override into `LocalState` remains an explicit operator action.
 Job JSON (schema_version 1) — examples:
 `training/jobs/smollm2-360m-marker.json` (Lane A, `lora_peft`) and
 `training/jobs/smollm2-360m-marker-partialft.json` (Lane B, `partial_ft`:
-adds `param_filter`, `n_ctx_train`, `epochs`, `checkpoint_every`). C++:
+adds `param_filter`, `n_ctx_train`, `epochs`, `checkpoint_every`,
+`max_retention_loss_increase`). C++:
 `load_training_job_file` / `validate_training_job`.
 
 Runners: Lane A `training/host/run_job.sh` (or `xllama-cli --train-job`);
@@ -271,6 +272,23 @@ frozen at its original type.
 | export / merge | `llama_model_save_to_file` → `merged.gguf` (trained f32 subset + frozen originals; loadable by `Session`/catalogue as-is).                                                                                                                                                                                                                                            |
 | evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                  |
 | publish        | Operator action (manifest override + move under `models\`), same doctrine as Lane A.                                                                                                                                                                                                                                                                                  |
+
+### Retention gate
+
+`max_retention_loss_increase` (nats per token, 0 = off) makes a `partial_ft` job
+fail when training moved the model too far from the base. Before the training
+model loads, the base model answers the fixed prompts in `kRetentionPrompts`
+(`device_train.h`) with a fixed seed. The engine reads the mean next-token loss
+on that text before the first epoch and after the last one. If the loss rose by
+more than the limit, the job fails with a `retention:` error, writes no
+`merged.gguf`, and records both readings in `result.json`
+(`retention_loss_base`, `retention_loss_trained`).
+
+The reference is the base model's own text, so the gate needs no bundled corpus
+and measures drift from the base, not quality on an external benchmark. The
+in-app flow (§11) sets the limit to `kPersonalizeMaxRetentionLossIncrease`
+(`personalize.h`). That value was declared before any console measurement of
+the gate; it has not been calibrated on SmolLM2 yet.
 
 ### Pin limitation — why the filter is last-block-only
 
@@ -370,7 +388,9 @@ harness path.
    base GGUF is resolved).
 3. Status bar shows stage/epoch/loss; Cancel requests cooperative abort between
    epochs (`DeviceTrainCallbacks::abort_flag`).
-4. On success, `merged.gguf` is copied to
+4. A run whose retention loss rose above the limit (§10 Retention gate) fails
+   and publishes nothing; the previous `personalized` model, if any, stays.
+5. On success, `merged.gguf` is copied to
    `LocalState\models\personalized\model.gguf`, a LocalState `manifest.json`
    override registers catalogue id **`personalized`**, and Settings selects it.
 
