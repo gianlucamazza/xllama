@@ -494,6 +494,137 @@ pinned; they stayed pinned across GGML teardown and were released 1 ms after
 the queue; the request that followed ran on the CPU. Receipt:
 [bench/results/2026-11-30-d3d12-fault](../bench/results/2026-11-30-d3d12-fault/README.md).
 
+### Console queue probe (`d3d12queues.flag`)
+
+The selftest's capability capture created a temporary COMPUTE queue and a
+temporary COPY queue on the backend's live device. On the Series S under the
+Game designation the COPY `CreateCommandQueue` returned `0x8007000E`
+(`E_OUTOFMEMORY`) and `GetDeviceRemovedReason` then returned `0x887A0006`
+(`DXGI_ERROR_DEVICE_HUNG`); under App all three queues were created
+([2026-11-29 queue receipts](../bench/results/2026-11-29-d3d12-queue-capabilities/README.md)).
+The capture no longer creates queues
+([#933](https://github.com/gianlucamazza/xllama/issues/933)). Those receipts do
+not say why the platform refuses the queue; the queue probe is the experiment
+that separates the explanations
+([#941](https://github.com/gianlucamazza/xllama/issues/941)).
+
+It is a headless diagnostic: it replaces the UI process, is absent from the
+Store SKU, and adds no switch or knob to the chat or LAN process. It creates
+its own device with `d3d12c::create_device`, the helper of the other probes,
+registers no GGML backend and loads no model, so no queue exists on the device
+but the ones a sequence creates. The queues receive no commands.
+
+**This section is a preregistration.** The hypotheses, their predictions and
+the decision rule below were written, and the classifier
+`classify_d3d12_queue_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) was written with
+its host tests, before any console run of the probe. The classifier is the
+test: a run is read by its output, and the rule is not adjusted to a result.
+
+One difference from the recorded failures is known in advance. There the
+DIRECT queue was the backend's: it had run the selftest's kernels, and the
+device held the backend's pipelines, heaps and buffers. The probe's device
+holds nothing but the queues of its sequence. If `default-order` creates the
+COPY queue here, the refusal depends on that state and not on the queues
+alone; the classification is then `copy_available`, and the conclusion is
+that this probe does not reproduce the failure, not that the platform always
+grants the queue.
+
+| Hypothesis                                                                          | Predicts                                                                                                                                              |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1 type: no COPY engine is exposed in this partition                                | COPY fails whatever the order, even as the only queue                                                                                                 |
+| H2 count: a third queue is refused whatever its type                                | a third DIRECT or a third COMPUTE fails too; COPY as the first or second queue succeeds                                                               |
+| H3 order / lifetime: the failure follows the release of the temporary COMPUTE queue | COPY created with the COMPUTE queue still alive, or before it, succeeds; in the capture's order (DIRECT, COMPUTE created and released, COPY) it fails |
+| H4 real memory: the create needs memory the partition does not have                 | none of the above patterns; correlates with the DXGI local budget and usage                                                                           |
+
+Device removal is sticky for the process, and a second `D3D12CreateDevice` in
+the same process returns the same device, so each sequence runs in its own
+launch. The flag names the sequence. The table has one home,
+`kD3d12QueueSequences` in the header; each step creates a queue of one type
+and keeps it, or releases the queue an earlier step created:
+
+| Sequence        | Steps                                       | What it varies                         |
+| --------------- | ------------------------------------------- | -------------------------------------- |
+| `copy-only`     | COPY                                        | COPY as the only queue                 |
+| `copy-first`    | COPY, DIRECT, COMPUTE                       | COPY before the other two              |
+| `default-order` | DIRECT, COMPUTE, release that COMPUTE, COPY | the capability capture's order         |
+| `compute-held`  | DIRECT, COMPUTE, COPY                       | COPY as the third queue, COMPUTE alive |
+| `third-direct`  | DIRECT, COMPUTE, DIRECT                     | a third queue that is not COPY         |
+| `third-compute` | DIRECT, COMPUTE, COMPUTE                    | a third queue that is not COPY         |
+
+`d3d12queues.flag` is two lines, at most 64 bytes: the hardware declaration
+(`xbox-series-s`, `xbox-series-x`, or empty), as in `d3d12fault.flag`, then the
+sequence name. A name the table does not hold, a missing second line, a third
+line or an oversized flag is the receipt's `error`; no sequence is a default.
+
+After each step the probe reads `GetDeviceRemovedReason` and the DXGI local
+segment's budget and current usage (`QueryVideoMemoryInfo`, through the helper
+the capability capture uses). A step after a refused create or a removed
+device is still attempted and recorded: `CreateCommandQueue` on a removed
+device returns an `HRESULT`, and that result is data. The process logs one
+`[xllama] d3d12queues:` line per step and writes `d3d12queues-result.json`
+with a `.done` marker. Receipt, schema 1:
+
+| Field                 | Content                                                                                                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`, `sequence`    | The operator's hardware declaration and the sequence name from the flag                                                                                                                             |
+| `app_memory_limit_mb` | The process memory limit, which records the designation of that launch, App or Game ([uwp-constraints.md](uwp-constraints.md) §5)                                                                   |
+| `before`              | The device state before the first step: `device_removed_reason_hresult`, `memory_queried`, `local_budget_bytes`, `local_usage_bytes`                                                                |
+| `steps`               | One object per step: `kind` (`create`, `release`), `queue_type` (`direct`, `compute`, `copy`), `queue_step` (the step that creates the queue), `create_hresult`, `created`, `released`, and `after` |
+| `steps[].after`       | The device state right after the step, with the fields of `before`                                                                                                                                  |
+| `error`               | Why no step ran (unknown sequence, no device); empty otherwise, and `steps` is empty when it is set                                                                                                 |
+
+**Decision rule.** One observation per sequence: `Y` when the queue was
+created, `N` when it was refused. For the four COPY sequences it is the COPY
+create; for `third-direct` and `third-compute` it is the third create.
+
+| COPY created in `copy-only`, `copy-first`, `default-order`, `compute-held` | Third queue created in `third-direct`, `third-compute` | Classification       |
+| -------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------- |
+| N N N N                                                                    | Y Y                                                    | `H1_type`            |
+| Y Y N N                                                                    | N N                                                    | `H2_count`           |
+| Y Y N Y                                                                    | Y Y                                                    | `H3_order`           |
+| Y Y Y Y                                                                    | any                                                    | `copy_available`     |
+| N N N N                                                                    | anything but Y Y                                       | `inconclusive`       |
+| Y Y N N                                                                    | anything but N N                                       | `inconclusive`       |
+| Y Y N Y                                                                    | anything but Y Y                                       | `inconclusive`       |
+| any other mix of Y and N                                                   | any                                                    | `H4_memory_or_other` |
+
+Every hypothesis has to explain the failure that was observed, so H1, H2 and
+H3 each predict `N` for `default-order`; H2 reads the released COMPUTE queue
+as still counted there. The three `inconclusive` rows are a COPY pattern one
+hypothesis predicts with third-queue results it does not, and the reason names
+the sequences that conflict. H4 has no rule of its own: it is a COPY pattern
+that neither H2 nor H3 predicts. Whether it follows the recorded budget and
+usage is read from the receipts by a person; the classifier does not decide it.
+
+The result is also `inconclusive`, before the table is read, when a sequence
+is missing, when the receipts declare different hosts or memory limits (the
+designation changed between launches), and when a receipt has an error, its
+device was already removed before the first step, its steps are not the
+sequence's, or a create other than the observed one was refused, which no
+hypothesis predicts.
+
+`scripts/bench-d3d12-queues.sh` runs the six sequences and keeps each receipt
+with that launch's log lines. `scripts/verify-d3d12-queues.py` reads the
+sequence table from the header, checks every receipt against it, recomputes
+the classification, writes it as `d3d12-queues-classification.json`, and on a
+later replay refuses a directory whose recorded classification differs. The
+rule exists twice, in C++ and in the verifier; `tests/test_d3d12_queues.py`
+runs the verifier over the truth-table cases of
+`tests/test_d3d12_queue_probe.cpp`, so the two cannot drift unnoticed.
+
+**First console run (2026-11-30, Series S, Game): `copy_available`.** Every
+queue of all six sequences was created, the COPY queue included, with the
+device intact
+([receipts](../bench/results/2026-11-30-d3d12-queue-probe/README.md)). This is
+the outcome named above as "does not reproduce the failure": on an empty
+device the console grants the queue in every order, so queue type, queue count
+and the released COMPUTE queue do not explain the recorded refusals by
+themselves. Those happened on the backend's device after the selftest's work,
+with 18 MiB of a 3801 MiB budget in use. The next experiment, tracked in
+[#941](https://github.com/gianlucamazza/xllama/issues/941), creates the COPY
+queue on a probe-owned device that first holds backend-like state.
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's
