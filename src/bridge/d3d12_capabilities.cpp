@@ -62,20 +62,14 @@ D3d12DeviceCapabilities collect_device_capabilities(ID3D12Device* device,
     std::snprintf(luid, sizeof(luid), "%08x:%08x", static_cast<unsigned>(adapter_luid.HighPart),
                   static_cast<unsigned>(adapter_luid.LowPart));
     caps.adapter_luid = luid;
-    ComPtr<IDXGIFactory4> factory;
-    ComPtr<IDXGIAdapter1> adapter;
-    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) &&
-        SUCCEEDED(factory->EnumAdapterByLuid(adapter_luid, IID_PPV_ARGS(&adapter)))) {
+    if (const ComPtr<IDXGIAdapter1> adapter = device_adapter(device)) {
         DXGI_ADAPTER_DESC1 desc = {};
         if (SUCCEEDED(adapter->GetDesc1(&desc)))
             caps.software_adapter = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
-        ComPtr<IDXGIAdapter3> memory_adapter;
-        DXGI_QUERY_VIDEO_MEMORY_INFO mem = {};
-        if (SUCCEEDED(adapter.As(&memory_adapter)) &&
-            SUCCEEDED(
-                memory_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mem))) {
-            caps.local_budget_bytes = mem.Budget;
-            caps.local_usage_bytes = mem.CurrentUsage;
+        std::uint64_t budget = 0, usage = 0;
+        if (query_local_video_memory(adapter.Get(), &budget, &usage)) {
+            caps.local_budget_bytes = budget;
+            caps.local_usage_bytes = usage;
         }
     }
     if (backend.architecture) {

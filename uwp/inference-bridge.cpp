@@ -12,6 +12,7 @@
 #include "xllama/gpustep.h"
 #ifdef XLLAMA_USE_LLAMA
     #include "xllama/d3d12_fault_probe.h"
+    #include "xllama/d3d12_queue_probe.h"
     #include "xllama/ggml_d3d12.h"
 #endif
 #include "xllama/inference.h"
@@ -788,6 +789,43 @@ void run_d3d12_fault(const std::string& hardware, const std::string& model) {
     (void)model;
     #ifdef XLLAMA_UWP
     log_output("[xllama] d3d12fault: this package has no llama.cpp backend\n");
+    #endif
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// run_d3d12_queues (d3d12queues.flag, headless)
+// ---------------------------------------------------------------------------
+
+void run_d3d12_queues(const std::string& hardware, const std::string& sequence) {
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
+    log_output("[xllama] d3d12queues: host=" + host + " sequence=" + sequence + "\n");
+    // The probe creates its own device and never touches the d3d12 backend.
+    const auto result = ::xllama::run_d3d12_queue_probe(host, sequence);
+    // The headless path skips App.cpp's [resources] probe: this line puts the
+    // designation (1024 MB App, 5120 MB Game) in the log as well.
+    log_output("[xllama] d3d12queues: app_memory_limit_mb=" +
+               std::to_string(result.app_memory_limit_mb) + "\n");
+    // Logged before the completion marker: the driver reads the log as soon
+    // as the marker exists, and the verifier requires this line.
+    log_output("[xllama] d3d12queues: done sequence=" + sequence +
+               " steps=" + std::to_string(result.steps.size()) +
+               " error=" + (result.error.empty() ? "-" : result.error) + "\n");
+    if (!write_local_text("d3d12queues-result.json",
+                          ::xllama::format_d3d12_queue_probe_json(result) + "\n"))
+        log_output("[xllama] d3d12queues: failed to write d3d12queues-result.json\n");
+    FILE* done =
+        _wfopen(utf8_to_wstring(resolve_local_path("d3d12queues-result.json.done")).c_str(), L"w");
+    if (done) {
+        fputs("done\n", done);
+        fclose(done);
+    }
+#else
+    (void)hardware;
+    (void)sequence;
+    #ifdef XLLAMA_UWP
+    log_output("[xllama] d3d12queues: this package has no llama.cpp backend\n");
     #endif
 #endif
 }

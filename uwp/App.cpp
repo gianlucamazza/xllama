@@ -19,6 +19,7 @@
 #ifndef XLLAMA_STORE_SKU
 #include "api-server.h"
 #include "xllama/benchmark_identity.h"
+#include "xllama/d3d12_queue_probe.h"
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <filesystem>
 #include <fstream>
@@ -609,6 +610,24 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
                 [hardware, model] { ::xllama::bridge::run_d3d12_fault(hardware, model); },
                 "d3d12fault"));
+            return 0; // not reached: CoreApplication::Exit terminates the process
+        }
+        std::wstring d3d12queues_flag = flag_path_if_present(L"d3d12queues.flag");
+        if (!d3d12queues_flag.empty()) {
+            std::ifstream flag(std::filesystem::path(d3d12queues_flag), std::ios::binary);
+            const ::xllama::D3d12QueueFlag request = ::xllama::read_d3d12_queue_flag(flag);
+            flag.close();
+            if (_wremove(d3d12queues_flag.c_str()) != 0) {
+                ::xllama::log_output("[xllama] d3d12queues: could not consume d3d12queues.flag\n");
+                return 1;
+            }
+            ::xllama::log_output("[xllama] d3d12queues.flag detected -> headless d3d12 queue "
+                                 "probe\n");
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [request] {
+                    ::xllama::bridge::run_d3d12_queues(request.hardware, request.sequence);
+                },
+                "d3d12queues"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring gpustep_flag = flag_path_if_present(L"gpustep.flag");
