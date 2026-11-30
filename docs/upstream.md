@@ -2,7 +2,10 @@
 
 Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
 open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them, with their status as shown on GitHub:
+opened against them. Both repositories have returned 404 since about
+17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
+so the links below do not open and each status is the one GitHub showed
+before that date:
 
 | Project           | Pull request                                                      | What it does                                                                                      | Status              |
 | ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |

@@ -49,13 +49,6 @@ FenceResult wait_accepted_fence_until(std::uint64_t target, bool spin, Read read
     }
 }
 
-template <typename Read, typename Arm, typename Wait, typename Poll>
-bool wait_accepted_fence(std::uint64_t target, bool spin, Read read, Arm arm, Wait wait,
-                         Poll poll) {
-    return wait_accepted_fence_until(target, spin, read, arm, wait, poll, [] { return false; }) ==
-           FenceResult::complete;
-}
-
 // One queue and one private fence. A rejected Signal may be retried on the
 // same queue. Only an accepted marker may establish normal completion.
 class SubmissionMarker {
@@ -68,6 +61,14 @@ class SubmissionMarker {
     // The next target would be the removal sentinel: no further submission.
     bool exhausted() const {
         return target_ == (std::numeric_limits<std::uint64_t>::max)() - 1;
+    }
+    // The queue took the signal for the pending marker.
+    bool accepted() const {
+        return state_ == State::marked;
+    }
+    // The fence value of the last submission.
+    std::uint64_t target() const {
+        return target_;
     }
 
     template <typename Execute> bool submit(Execute execute) {
@@ -137,6 +138,12 @@ class Submission {
     }
     bool exhausted() const {
         return marker_.exhausted();
+    }
+    bool accepted() const {
+        return marker_.accepted();
+    }
+    std::uint64_t target() const {
+        return marker_.target();
     }
     // A wait gave up, or the queue rejected the signal, and the marker is
     // still pending. Readable without the owner's lock.

@@ -26,7 +26,7 @@ The fixture registers the original weight callbacks on a private GGML buffer. It
 
 ## Checked weight transfers
 
-Run the ordinary Linux test with the patched submodule initialized. The fixture, the queue double and the extractor live under `tests/`. At build time, `tests/d3d12_weight_transfer_source.py` takes the weight callbacks and fence handling from `src/bridge/ggml_d3d12.cpp`, then compiles them with the queue double, the xLlama transaction checks and the actual GGML CPU scheduler from the current checkout. A shallow checkout is sufficient.
+Run the ordinary Linux test with the patched submodule initialized. The fixture and the queue double live under `tests/`. The test includes `src/bridge/ggml_d3d12_transfer.h`, the file the backend itself includes for its weight callbacks and fence handling, and compiles it with the queue double, the xLlama transaction checks and the actual GGML CPU scheduler from the current checkout. A shallow checkout is sufficient.
 
 ```sh
 cmake --preset linux-test
@@ -34,7 +34,7 @@ cmake --build build/linux-test --target test-d3d12-weight-transfer
 ctest --test-dir build/linux-test -R test-d3d12-weight-transfer --output-on-failure
 ```
 
-To compare both the original receipt and the checked implementation in a checkout containing the historical commit, add `--checked` to the `--ggml-build` replay above. [Checked output](checked-weight.txt) · [Scheduler and ownership assertions](../../../../tests/test_d3d12_weight_transfer.cpp) · [Extractor](../../../../tests/d3d12_weight_transfer_source.py).
+The replay above is self-contained: `replay.py` reads the backend sources from the pinned commit and uses the extractor, queue double and fixture stored beside it (`d3d12_weight_transfer_source.py`, `d3d12_queue_double.h`, `test_d3d12_weight_transfer.cpp`), as they were when the receipts were made. Its former `--checked` mode compiled the current checkout through the extractor; the ordinary test above replaced it. [Checked output](checked-weight.txt) · [Scheduler and ownership assertions](../../../../tests/test_d3d12_weight_transfer.cpp) · [Shared transfer code](../../../../src/bridge/ggml_d3d12_transfer.h).
 
 | Case                       | Host observation                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
