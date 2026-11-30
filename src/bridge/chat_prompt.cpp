@@ -109,7 +109,15 @@ bool model_is_smollm3(const std::string& model_id) {
            b.find("smol_lm3") != std::string::npos;
 }
 
+bool model_is_deepseek_r1(const std::string& model_id) {
+    const std::string b = to_lower(model_basename(model_id));
+    return b.find("deepseek-r1") != std::string::npos ||
+           b.find("deepseek_r1") != std::string::npos || b.find("deepseekr1") != std::string::npos;
+}
+
 bool model_is_thinking(const std::string& model_id) {
+    if (model_is_deepseek_r1(model_id))
+        return true;
     const std::string id = to_lower(model_basename(model_id));
     // Catalogue / file ids like lfm25-1.2b-thinking, LFM2.5-1.2B-Thinking-….
     if (id.find("thinking") != std::string::npos)
@@ -193,7 +201,31 @@ ChatFormat chat_format_for(const std::string& model_id, bool thinking) {
     // not collide with smollm2 / lfm2 / qwen ids. Granite file names often carry
     // a runtime tag ("-ollama", "-llamacpp"), so "llama"/"phi" yield to it. BOS is added by the
     // tokenizer (add_bos) for Gemma and Llama-3 GGUF — not emitted in the template string.
-    if (model_is_gemma4(model_id)) {
+    if (model_is_deepseek_r1(model_id)) {
+        // DeepSeek-R1 (and its Qwen / Llama distills), tokenizer_config.json
+        // chat_template: no role turns, only <｜User｜> / <｜Assistant｜> markers;
+        // an assistant turn ends with <｜end▁of▁sentence｜>, past turns keep only
+        // the text after </think>, and the generation prompt opens <think>. The
+        // model card asks for no system prompt ("all instructions should be
+        // contained within the user prompt"), so a system text is merged into
+        // the first user turn instead of the template's bare prefix. BOS comes
+        // from the tokenizer (add_bos_token=true in the GGUF). The model always
+        // reasons: |thinking| has no switch to flip here.
+        f.kind = ChatFormatKind::DeepSeekR1;
+        f.turn_open = "";
+        f.turn_close = "";
+        f.assistant_turn_close = "<｜end▁of▁sentence｜>";
+        f.role_sep = "";
+        f.user_tag = "<｜User｜>";
+        f.assistant_tag = "<｜Assistant｜>";
+        f.system_tag = "";
+        f.system_sep = "\n\n";
+        f.system_style = SystemStyle::MergeIntoFirstUser;
+        f.stop_sequences = {"<｜end▁of▁sentence｜>"};
+        f.gen_suffix = std::string(kThinkOpen) + "\n";
+        f.reasoning_opened = true;
+        f.strip_thinking_content = true;
+    } else if (model_is_gemma4(model_id)) {
         // Gemma 4 canonical template: new turn tokens and a dedicated system
         // turn. The E2B template signals thinking in the system turn.
         f.kind = ChatFormatKind::Gemma;
