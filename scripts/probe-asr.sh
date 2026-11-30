@@ -13,8 +13,8 @@
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/probe-asr.sh --model-dir DIR --clips a.wav b.wav ... [--refs refs.json]
-#       [--model-id ID] [--runs 4] [--out result.json] [--keep-model] [--skip-model-upload]
-#       [--timeout 1800]
+#       [--model-id ID] [--runs 4] [--language en] [--hint "words"] [--out result.json]
+#       [--keep-model] [--skip-model-upload] [--timeout 1800]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -26,6 +26,8 @@ MODEL_DIR=""
 MODEL_ID=""
 REFS=""
 RUNS=4
+LANGUAGE=en
+HINT=""
 OUT=""
 KEEP_MODEL=0
 SKIP_UPLOAD=0
@@ -49,6 +51,14 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--runs)
 		RUNS="$2"
+		shift 2
+		;;
+	--language)
+		LANGUAGE="$2"
+		shift 2
+		;;
+	--hint)
+		HINT="$2"
 		shift 2
 		;;
 	--out)
@@ -139,6 +149,14 @@ if ! upload_local "$TMP/asr_model.txt" asr_model.txt 2>/dev/null; then
 fi
 printf '%s' "$RUNS" >"$TMP/asr_runs.txt"
 upload_local "$TMP/asr_runs.txt" asr_runs.txt
+printf '%s' "$LANGUAGE" >"$TMP/asr_language.txt"
+upload_local "$TMP/asr_language.txt" asr_language.txt
+# An earlier run's hint must not leak into this one.
+delete_local asr_hint.txt
+if [[ -n "$HINT" ]]; then
+	printf '%s' "$HINT" >"$TMP/asr_hint.txt"
+	upload_local "$TMP/asr_hint.txt" asr_hint.txt
+fi
 
 if ((SKIP_UPLOAD == 0)); then
 	echo "Uploading $MODEL_DIR -> LocalState\\models\\$MODEL_ID ..."
@@ -186,6 +204,8 @@ for i in "${!CLIPS[@]}"; do
 done
 delete_local asr_model.txt
 delete_local asr_runs.txt
+delete_local asr_language.txt
+delete_local asr_hint.txt
 delete_local asr-result.json
 delete_local asr-result.json.done
 if ((KEEP_MODEL == 0 && SKIP_UPLOAD == 0)); then
