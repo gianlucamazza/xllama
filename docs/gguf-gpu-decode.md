@@ -358,7 +358,10 @@ on ggml-cpu and checks the producer decision on those tensors. The run log
 records the three projection readbacks and submission/dispatch counts per
 layout. The Windows Server 2025 WARP test runs the same native gate with the
 production weights upload, mapped heap, graph recorder, DXIL and fence.
-Its dedicated executable selects WARP at link time. The November 28 run
+Its dedicated executable creates a WARP device and hands it to the backend
+with `ggml_d3d12_set_device` (`src/bridge/ggml_d3d12_internal.h`, #897); until
+then it substituted WARP by renaming `create_device` at compile time. The
+November 28 run
 recorded 24 graph evaluations, 34 submissions and 48 dispatches across all
 twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cache-warp.json).
 
@@ -395,6 +398,101 @@ which adds the float32 KL floor of the
 [2026-11-29 amendment](adr/0010-logit-parity-reference-spread.md#amendment-2026-11-29)
 (2⁻⁴³ nats, two ulps below a logit magnitude of 4) for a zero spread. The
 v2 declaration stays unchanged and still reproduces the 2026-11-28 FAIL.
+
+### Console fault probe (`d3d12fault.flag`)
+
+The [WARP graph-ownership fixture](../tests/windows/d3d12-graph-ownership/README.md)
+shows on a software adapter that a stalled submission keeps the buffers it
+bound. The fault probe records the same sequence on the console, in the
+installed package ([#714](https://github.com/gianlucamazza/xllama/issues/714)).
+It is a headless diagnostic: it replaces the UI process, is absent from the
+Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
+opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
+`d3d12-prefill-columns.txt`, `d3d12-dispatch-timing.txt`) still apply if they
+are present, as for any process that registers the backend, so a receipt is
+comparable with another only when none of them, or the same ones, were set.
+The fixture stalls the opt-in bias ADD, and the probe stalls the operator that
+ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
+column in `D3D12_Host`. That is the layout of the selftest's `MUL_MAT` cases,
+with the selftest's weight generator and CPU reference.
+
+`run_d3d12_fault_probe` (`src/bridge/d3d12_fault_probe.cpp`) does this:
+
+1. Creates a device and a DIRECT queue and hands both to the backend with
+   `ggml_d3d12_set_device`, before the backend exists. The flag is the only
+   caller of that function in the package.
+2. Runs the graph once as a control and compares the output with the CPU
+   backend's q8 `vec_dot`, as the selftest does.
+3. Blocks its queue with `ID3D12CommandQueue::Wait` on a fence it owns and
+   runs the graph again. The backend's wait gives up after
+   `kSubmissionWaitLimit` and the call fails.
+4. Records the backend snapshot and the working set, frees the graph's
+   allocator with its buffer, both tensor buffers, the contexts and the
+   backend handle, and records both again.
+5. Signals its fence and polls `ggml_d3d12_register()`, which retires the
+   outstanding submission of a disabled backend, until nothing is pinned.
+6. Calls `run_inference` on the default chat model with GPU layers requested.
+   The disabled backend offers none, so the load and the decode run on the CPU.
+
+The process logs one `[xllama] d3d12fault:` line per step and writes
+`d3d12fault-result.json` with a `.done` marker. Receipt, schema 1:
+
+| Field                                    | Content                                                                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `host`, `app_memory_limit_mb`            | The operator's hardware declaration and the process memory limit                                                    |
+| `control`                                | `ok` (it ran and its output was read) and `rel_err`, max \|gpu − cpu\| / max \|cpu\|; `null` when not finite        |
+| `blocked`                                | `status` of the blocked call (`failed`, `success`, `alloc_failed`, `aborted`) and `elapsed_ms`                      |
+| `after_fault`, `after_teardown`, `final` | Snapshots: `disabled`, `pending`, `accepted`, `unresolved`, `target`, `completed`, `pinned`, `pinned_bytes`         |
+| `retire_ms`                              | From the signal until nothing was pinned, or until the poll gave up                                                 |
+| `device_removed_reason_hresult`          | `GetDeviceRemovedReason` when the poll ended                                                                        |
+| `working_set_mb`                         | `before_fault`, `after_fault`, `after_teardown`, `after_retirement`                                                 |
+| `cpu_request`                            | `model`, `success`, `tokens`, `gpu_layers_requested`, `gpu_layers` (layers actually placed on the backend), `error` |
+| `error`                                  | The step that ended the probe early, empty when it ran through                                                      |
+| `pass`, `why`                            | The device's own verdict and the first condition that failed                                                        |
+
+The pass rule is `d3d12_fault_probe_passes`
+([d3d12_fault_probe.h](../include/xllama/d3d12_fault_probe.h)):
+
+- the probe reported no error, and the control ran with `rel_err` within
+  `kD3d12SelftestRelTol`;
+- the blocked call returned `failed` after at least `kSubmissionWaitLimit`
+  and in less than `kD3d12FaultStallMaxMs`;
+- right after it the backend was disabled and the submission was pending,
+  accepted by the queue and unresolved, with exactly
+  `kD3d12FaultPinnedBuffers` (2) buffers pinned;
+- the pinned count was the same after every GGML object was freed;
+- after the signal nothing was pinned within `kD3d12FaultRetireLimitMs`, the
+  submission was no longer pending, the backend was still disabled, and the
+  device was not removed (a removed device also releases the buffers, which
+  would not show a late completion);
+- the fence was below the stalled marker after the fault and has reached
+  exactly that marker at the end, so the release is that list's completion;
+- the CPU request asked for GPU layers, succeeded, generated at least one
+  token and placed no layer on the backend.
+
+`scripts/bench-d3d12-fault.sh` drives a run and keeps the receipt and the
+run's log slice. `scripts/verify-d3d12-fault.py` reads the limits from the
+headers, applies the rule to the recorded fields and requires the same verdict
+and reason as the receipt's `pass` and `why`, so the two copies of the rule
+cannot drift unnoticed. With the log it also requires the probe's
+`pass=1` line and the load path's
+`gguf gpu layers: d3d12 backend unavailable, using the CPU` line.
+
+The pinned count is exact. The dispatch binds the weight's `D3D12_Weights`
+buffer and the output's `D3D12_Host` buffer, and the backend records each
+resource once. The activation is quantized on the CPU into the backend's own
+scratch buffer, which belongs to the backend state and is never pinned, so
+the activation's host buffer is not bound. Any other count means the retained
+set is not what the dispatch bound.
+
+The working-set fields are recordings. The rule sets no bound on them. No
+console run has been recorded yet.
+
+**First console run (2026-11-30): `GATE=PASS`.** Series S, Game, package
+`1.12.0.2983`. The blocked graph failed after 5000 ms with two buffers
+pinned; they stayed pinned across GGML teardown and were released 1 ms after
+the queue; the request that followed ran on the CPU. Receipt:
+[bench/results/2026-11-30-d3d12-fault](../bench/results/2026-11-30-d3d12-fault/README.md).
 
 ### D2a result (2026-10-01/02, three console runs)
 
@@ -1022,6 +1120,12 @@ runs on the GPU by default, with the shipping single-column kernels
   before the GPU arm was measured.
 
 This is the baseline for the four-column kernel on this model.
+
+**Rerun on 2026-11-30, after the shared submission path: PASS, byte-identical.**
+The same declaration, prompts and floor on package 1.12.0.2988. Both parts
+pass with the same figures, and all 48 per-position dumps have the SHA-256
+recorded on 2026-11-16
+([evidence](research/evidence/2026-11-30-adr0010-control-lfm25-1.2b-rerun/README.md)).
 
 ### 2026-11-16 control of the four-column kernel: PASS, identical output
 

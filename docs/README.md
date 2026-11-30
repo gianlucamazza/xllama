@@ -172,22 +172,26 @@ Both gates run in CI on every PR (`build-linux.yml`).
 
 `check-coherence.py` fails closed on drift (default model, routing threshold,
 NuGet pins, API routes, personalize paths, stale download sizes, H9 / Phase 10
-evidence, generated decode headlines, broken doc links, docs not reachable
-from this index, tok/s figures or release versions written in this file). Spot matrix below is
+evidence, a tok/s or peak-RAM figure beside a catalogue model in any current
+document that differs from the generated row, broken doc links, links to a heading
+that no longer exists, docs not reachable from this index, `bench/results/`
+entries that break the [results layout](../bench/README.md#results-layout),
+tok/s figures or release versions written in this file). Spot matrix below is
 the **2026-07-25** baseline (post perf campaign + identity migration; the
 original 2026-07-24 matrix seeded the script):
 
-Spot-checked against code + evidence:
+Spot-checked against code + evidence. The table names each fact and its home;
+the value is only in that home:
 
-| Fact                                    | SSOT                                                      | Status                                           |
-| --------------------------------------- | --------------------------------------------------------- | ------------------------------------------------ |
-| Default chat `lfm25-350m` (unified)     | `MainPage.cpp` `DefaultChatModelId`                       | OK                                               |
-| `token_threshold` 1550                  | `routing_policy.h`                                        | OK                                               |
-| GPU allowlist `-v2` only                | `dml_text_model_ok`                                       | OK                                               |
-| NuGet 0.14.1 / 1.24.4 / DML 1.15.4      | `packages.config`                                         | OK                                               |
-| Decode table                            | `generate-benchmark-summary.py --check`                   | OK                                               |
-| Package identity `GianlucaMazza.xllama` | `uwp/AppxManifest.xml`; migration in `install-release.md` | OK (in-place from 1.5.x; breaking vs ≤1.4.x)     |
-| One resident Session (GUI+API)          | `include/xllama/session_hub.h`                            | OK (PR #161/#164)                                |
-| H9 6/8 · 7/8 · 4/8 · 5/8                | `2026-09-30-h9-rescore.jsonl` (#243 scorer)               | OK                                               |
-| Lane B peak_ws 1195 MiB, wall 446 s     | `phase10-console-devtrain-result.json`                    | OK                                               |
-| Catalogue download sizes                | `manifest.json` `approx_bytes`                            | Docs corrected to match (was 218/697/1.46 stale) |
+| Fact                                    | SSOT                                                      | Status                                       |
+| --------------------------------------- | --------------------------------------------------------- | -------------------------------------------- |
+| Default chat model (unified)            | `MainPage.cpp` `DefaultChatModelId`                       | OK                                           |
+| `token_threshold`                       | `routing_policy.h`                                        | OK                                           |
+| GPU allowlist `-v2` only                | `dml_text_model_ok`                                       | OK                                           |
+| NuGet pins (GenAI, ORT, DirectML)       | `packages.config`                                         | OK                                           |
+| Decode table                            | `generate-benchmark-summary.py --check`                   | OK                                           |
+| Package identity `GianlucaMazza.xllama` | `uwp/AppxManifest.xml`; migration in `install-release.md` | OK (in-place from 1.5.x; breaking vs ≤1.4.x) |
+| One resident Session (GUI+API)          | `include/xllama/session_hub.h`                            | OK (PR #161/#164)                            |
+| H9 scores                               | `2026-09-30-h9-rescore.jsonl` (#243 scorer)               | OK                                           |
+| Lane B peak working set and wall time   | `phase10-console-devtrain-result.json`                    | OK                                           |
+| Catalogue download sizes                | `manifest.json` `approx_bytes`                            | OK                                           |

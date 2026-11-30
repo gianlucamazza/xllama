@@ -521,6 +521,14 @@ For a release package, also record:
   the script keeps that run's log slice beside the receipt.
   Omitting `--hardware` checks the cases without asserting a SKU, including
   historical receipts whose producer hardcoded `xbox-series-s`.
+- When a change touches the D3D12 submission path, capture the fault probe with
+  `./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --out <record>/d3d12-fault.json`
+  on a Developer Mode package with the default chat model provisioned. It
+  needs no knob, and the script writes only the flag. `XLLAMA_EXPECTED_PFN` binds the package as for
+  the selftest. Replay with
+  `python3 scripts/verify-d3d12-fault.py RECEIPT.json --hardware xbox-series-s --run-log RECEIPT.log`.
+  Receipt and pass rule:
+  [gguf-gpu-decode.md](gguf-gpu-decode.md#console-fault-probe-d3d12faultflag).
   See the available profiles in
   [gguf-gpu-decode.md](gguf-gpu-decode.md#d2--implementation-decided-against-the-pinned-llamacpp).
 - The package's build provenance: `gh attestation verify` on the exact MSIX, as

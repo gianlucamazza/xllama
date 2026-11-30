@@ -65,8 +65,9 @@ its Windows and Series S acceptance stay open under #646 and #85.
   whether the broken attention is a driver metacommand
   ([dml-metacommands-runbook.md](./dml-metacommands-runbook.md)); run on
   console 2026-07-19: **FAIL**, knob-on logits bit-identical to stock — patch
-  dropped per its drop condition; next angle is plan B (decomposed-attention
-  text model, graph surgery).
+  dropped per its drop condition. Closed: plan B found the culprit the same
+  day, the DML `(Skip)SimplifiedLayerNormalization` kernel, not attention
+  ([dml-rmsnorm-fix-runbook.md](./dml-rmsnorm-fix-runbook.md)).
 
 ## Refresh procedure
 
