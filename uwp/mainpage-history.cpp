@@ -129,7 +129,7 @@ winrt::fire_and_forget MainPageController::ShowCorrectionDialog(size_t assistant
         co_return;
 
     TextBox correction;
-    no_keyboard_on_programmatic_focus(correction);
+    prepare_pad_text_box(correction);
     correction.Header(winrt::box_value(L"Preferred answer"));
     correction.AcceptsReturn(true);
     correction.TextWrapping(TextWrapping::Wrap);

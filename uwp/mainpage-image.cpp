@@ -54,7 +54,7 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
     panel.Children().Append(lastSeed);
 
     winrt::Windows::UI::Xaml::Controls::TextBox promptBox;
-    no_keyboard_on_programmatic_focus(promptBox);
+    prepare_pad_text_box(promptBox);
     promptBox.Header(winrt::box_value(L"Image prompt"));
     // Show the prompt that produced the image above it, not a fixed suggestion.
     // The dialog already displays the last image and its seed, so a hardcoded
@@ -80,7 +80,7 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
     panel.Children().Append(stepsSlider);
 
     winrt::Windows::UI::Xaml::Controls::TextBox seedBox;
-    no_keyboard_on_programmatic_focus(seedBox);
+    prepare_pad_text_box(seedBox);
     seedBox.Header(winrt::box_value(L"Seed (0 = random)"));
     seedBox.Text(std::to_wstring(self->m_diffuse_seed));
     seedBox.InputScope([] {

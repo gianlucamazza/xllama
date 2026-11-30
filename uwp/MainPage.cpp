@@ -168,7 +168,7 @@ void MainPageController::BuildUI() {
     // the captured video and over the image viewer in a Store screenshot.
     // Pressing A still opens it, because that is user interaction, not
     // programmatic focus.
-    no_keyboard_on_programmatic_focus(m_promptInput);
+    prepare_pad_text_box(m_promptInput);
     m_promptInput.IsFocusEngagementEnabled(true);
     {
         using namespace winrt::Windows::UI::Xaml::Input;
