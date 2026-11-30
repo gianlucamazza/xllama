@@ -21,7 +21,11 @@ TRAIN_START = re.compile(
 D3D12_START = re.compile(
     rb"(?m)^\[xllama\] d3d12be\.flag detected -> headless d3d12 backend selftest\r?\n"
 )
-LAUNCH_MARKERS = {"app": START, "train": TRAIN_START, "d3d12": D3D12_START}
+D3D12_FAULT_START = re.compile(
+    rb"(?m)^\[xllama\] d3d12fault\.flag detected -> headless d3d12 fault probe\r?\n"
+)
+LAUNCH_MARKERS = {"app": START, "train": TRAIN_START, "d3d12": D3D12_START,
+                  "d3d12fault": D3D12_FAULT_START}
 
 
 def scope_log(before: bytes, after: bytes, mode: str = "app") -> bytes:
