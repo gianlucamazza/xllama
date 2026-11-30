@@ -1,0 +1,13 @@
+Uploading gpubw.flag to GianlucaMazza.xllama_1.12.0.2849_x64__pj67f1fcj4n14 ...
+Uploading gpubw.flag → LocalState\\gpubw.flag ...
+Done.
+GianlucaMazza.xllama_1.12.0.2849_x64__pj67f1fcj4n14 is not running.
+Started GianlucaMazza.xllama_1.12.0.2849_x64__pj67f1fcj4n14.
+Waiting for gpubw-result.csv.done (timeout 180s) ...
+Fetched gpubw-result.csv.done -> /tmp/tmp.aIC0ooFEIA/done
+Fetched gpubw-result.csv -> /tmp/tmp.aIC0ooFEIA/gpubw-result.csv
+Wrote ~/.cache/xllama-review/rel112-receipts/gpubw.csv
+buffer_mb,iterations,read_gbs,checksum_ok,d3d12_ran,checksum,expected,host,date,error
+1024,3,118.39,1,1,3738094503,3738094503,xbox-series-s,2026-11-29T19:56:35Z,-
+--- kill gate (100 GB/s) ---
+read_gbs=118.39 checksum_ok=1 d3d12_ran=1 => PASS

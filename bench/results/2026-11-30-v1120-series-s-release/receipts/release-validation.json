@@ -1,0 +1,12 @@
+{
+  "source_sha": "2763685ed48dcf7bc0a1fb9ac01c4956681d7e2c",
+  "package_version": "1.12.0.2849",
+  "msix_sha256": "c975584faa0351fc172a91cefcd2dc0ffa61221ff40ad042710269a16109f950",
+  "device": "Xbox Series S",
+  "date": "2026-11-30",
+  "console_gates": "PASS 10/10",
+  "lan_api_gates": "PASS 15/15 (validate-api.sh all 12 gates, disconnect with plain and tool-proposal rounds, compat, response format and generation fields)",
+  "selftests": "PASS: d3d12 selftest 24/24 under the complete-receipt gate, knobs absent; bias-add selftest 26 cases with add_f32 match=ftz; gpubw 118.39 GB/s (gate 100); gpugemv K3; gpustep D1 PASS",
+  "restoration": "PASS (LocalState unchanged by the update; settings.json restored and gate chats removed by validate-console.sh)",
+  "overall": "RELEASE_READY"
+}
