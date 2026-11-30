@@ -1171,6 +1171,7 @@ flags are supported:
 | `mic.flag`             | `run_mic_probe`          | Microphone / AudioGraph probe                                       |
 | `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)              |
 | `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                          |
+| `asr.flag`             | `run_asr_probe`          | Whisper ASR probe: GenAI export, in-memory WAV clips (#555)         |
 | `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                      |
 | `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                              |
 | `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)              |
