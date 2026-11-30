@@ -6,6 +6,8 @@
 #include "xllama/platform.h"
 #include "xllama/utf8_utils.h"
 
+#include <cctype>
+#include <cstdlib>
 #include <filesystem>
 
 #ifdef XLLAMA_UWP
@@ -249,35 +251,60 @@ bool model_uses_llama_backend(const std::string& model_id) {
     return false;
 }
 
+namespace {
+
+// llama.cpp names the shards of a split GGUF "<prefix>-NNNNN-of-MMMMM.gguf"
+// (llama_split_path) and loads the set only from shard 1. Returns the shard
+// number, or 0 for a file that is not a shard.
+int gguf_shard_number(const std::string& name) {
+    static constexpr char kTail[] = "-00000-of-00000.gguf";
+    const std::size_t n = sizeof(kTail) - 1;
+    if (name.size() <= n)
+        return 0;
+    const std::string tail = name.substr(name.size() - n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const bool digit = kTail[i] == '0';
+        if (digit ? !std::isdigit(static_cast<unsigned char>(tail[i])) : tail[i] != kTail[i])
+            return 0;
+    }
+    return std::atoi(tail.c_str() + 1);
+}
+
+} // namespace
+
 std::string first_gguf_in_dir(const std::string& path, const std::string& exclude_filename) {
     std::error_code ec;
     if (!std::filesystem::is_directory(path, ec))
         return path;
 
-    std::string preferred;
-    std::string fallback;
     const auto model_gguf = std::filesystem::path(path) / "model.gguf";
     if (std::filesystem::is_regular_file(model_gguf, ec))
         return model_gguf.string();
 
+    // A directory lists its entries in an order the file system chooses, so
+    // rank every candidate and break ties by name: a whole file or the first
+    // shard of a split one, then a later shard (llama.cpp then says which
+    // shard it was given), then an adapter-looking name.
+    std::string best;
+    int best_rank = 3;
     for (const auto& de : std::filesystem::directory_iterator(path, ec)) {
         if (ec || de.path().extension() != ".gguf")
             continue;
         const std::string name = de.path().filename().string();
         if (!exclude_filename.empty() && name == exclude_filename)
             continue;
-        // Prefer non-adapter-looking names when no model.gguf
-        if (name.find("adapter") != std::string::npos || name.find("lora") != std::string::npos) {
-            if (fallback.empty())
-                fallback = de.path().string();
-            continue;
+        int rank = 0;
+        if (name.find("adapter") != std::string::npos || name.find("lora") != std::string::npos)
+            rank = 2;
+        else if (gguf_shard_number(name) > 1)
+            rank = 1;
+        const std::string candidate = de.path().string();
+        if (rank < best_rank || (rank == best_rank && candidate < best)) {
+            best = candidate;
+            best_rank = rank;
         }
-        if (preferred.empty())
-            preferred = de.path().string();
     }
-    if (!preferred.empty())
-        return preferred;
-    return fallback;
+    return best;
 }
 
 } // namespace xllama

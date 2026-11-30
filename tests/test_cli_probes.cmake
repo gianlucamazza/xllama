@@ -30,6 +30,10 @@ check_probe("gpugemv kernel=.*d3d12_ran=0" --gpugemv)
 check_probe("caps,-,host,[^\n]*d3d12 unavailable" --gpustep)
 check_probe("rows=[1-9][0-9]* g1_headless=" --gpustep-verdict
             "${CMAKE_CURRENT_LIST_DIR}/../bench/results/phase15-gpustep-d1.csv")
+check_probe("read_gbs=119.07 checksum_ok=1 d3d12_ran=1 => PASS\nrows=1 passed=1" --gpubw-verdict
+            "${CMAKE_CURRENT_LIST_DIR}/../bench/results/phase15-gpubw.csv")
+check_probe("median kernel=rows packed_gbs=143.06 g1_all3=1 ladder=K3.*campaign_verdict=K3 kernel=rows"
+            --gpugemv-verdict "${CMAKE_CURRENT_LIST_DIR}/../bench/results/phase15-gpugemv-h63.csv")
 
 if(PROBES_ENABLED)
     set(archive "${CMAKE_CURRENT_LIST_DIR}/../bench/results/phase15-gpustep-d1.csv")
@@ -42,4 +46,17 @@ if(PROBES_ENABLED)
     if(NOT status STREQUAL "1" OR NOT output MATCHES "ladder=NotAVerdict")
         message(FATAL_ERROR "incomplete GPU-step evidence returned ${status}: ${output}")
     endif()
+    # A receipt with no row is not a pass for the other two gates either.
+    foreach(probe gpubw gpugemv)
+        file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../bench/results/phase15-${probe}.csv" header
+             LIMIT_COUNT 1)
+        set(receipt "${CMAKE_CURRENT_BINARY_DIR}/${probe}-incomplete.csv")
+        file(WRITE "${receipt}" "${header}\n")
+        execute_process(COMMAND "${CLI}" --${probe}-verdict "${receipt}" TIMEOUT 10
+                        RESULT_VARIABLE status OUTPUT_VARIABLE output)
+        file(REMOVE "${receipt}")
+        if(NOT status STREQUAL "1")
+            message(FATAL_ERROR "empty ${probe} evidence returned ${status}: ${output}")
+        endif()
+    endforeach()
 endif()
