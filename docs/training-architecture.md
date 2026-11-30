@@ -350,7 +350,9 @@ change. An exact gradient still needs set_rows backward upstream.
 | KV cache f32 + activations + compute buffers | few hundred MB (scales with `n_ctx_train`)           |
 | Peak working set (VmHWM, host, mid-run)      | **1 082 MiB** (`bench/results/phase10-devtrain.csv`) |
 
-The acceptance ceiling is 3 GB; `n_ctx_train` is the pressure knob. Host
+The acceptance ceiling is 3 GB; `n_ctx_train` is the pressure knob, in steps of
+256 (llama.cpp rounds the context up to a multiple of 256, so the validator
+accepts only those). Host
 throughput and epoch timings: `docs/benchmarks.md` §"On-device training
 (Lane B)". Console `peak_ws_mb` measured at the gate: **1195 MiB** (wall 446 s,
 epochs 8), well under the 3 GB ceiling.
