@@ -33,7 +33,9 @@ bool model_uses_llama_backend(const std::string& model_id);
 // directory, pick a base weights file:
 //   1) model.gguf if present
 //   2) first *.gguf whose filename is not |exclude_filename|
-//   3) first *.gguf (legacy)
+//   3) otherwise, by name: a whole file or shard 1 of a split GGUF
+//      ("-00001-of-NNNNN.gguf"; llama.cpp loads a split set only from its
+//      first shard), before a later shard
 // Empty string if none. If path is not a directory, return it unchanged.
 // |exclude_filename| is the basename only (e.g. "adapter.gguf") so a runtime
 // LoRA next to the base is never loaded as the model (alpha order would
