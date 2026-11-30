@@ -32,7 +32,9 @@ void MainPageController::BuildUI() {
 
     // ---- outer grid (3 rows: header / body / footer) ----
     Grid outerGrid;
-    outerGrid.Margin(ThicknessHelper::FromLengths(48, 27, 48, 27)); // Xbox TV safe area (5%)
+    // Xbox TV-safe area (5% of 960x540 epx). This is the only inset: App::OnLaunched
+    // sets UseCoreWindow so the shell does not add its own on top.
+    outerGrid.Margin(ThicknessHelper::FromLengths(48, 27, 48, 27));
 
     RowDefinition rowAuto1;
     rowAuto1.Height(GridLengthHelper::Auto());
@@ -67,6 +69,11 @@ void MainPageController::BuildUI() {
     m_statusText.FontSize(18);
     m_statusText.Opacity(0.85);
     m_statusText.Margin(ThicknessHelper::FromLengths(0, 4, 0, 0));
+    // Errors carry the next step ("shorten it, or lower Max new tokens in
+    // Settings", a load failure's reason); on one line they were cut at the
+    // column edge.
+    m_statusText.TextWrapping(TextWrapping::Wrap);
+    m_statusText.MaxLines(3);
     m_statusText.Text(L"Loading model...");
 
     m_loadingBar = ProgressBar();
