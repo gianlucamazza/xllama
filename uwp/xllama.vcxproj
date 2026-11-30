@@ -362,6 +362,7 @@
     <ClCompile Include="..\src\bridge\session.cpp" />
     <ClCompile Include="..\src\bridge\session_llama.cpp" />
     <ClCompile Include="..\src\bridge\session_ort.cpp" />
+    <ClCompile Include="..\src\bridge\asr.cpp" />
     <ClCompile Include="..\src\bridge\embedding.cpp" />
     <ClCompile Include="..\src\bridge\kv_store.cpp" />
     <ClCompile Include="..\src\bridge\bench.cpp" />
@@ -379,6 +380,7 @@
     <ClCompile Include="..\src\bridge\ramceil.cpp" />
     <ClCompile Include="..\src\bridge\platform.cpp" />
     <ClCompile Include="..\src\bridge\path_utils.cpp" />
+    <ClCompile Include="..\src\bridge\audio_pcm.cpp" />
     <ClCompile Include="..\src\bridge\local_knob.cpp" />
     <ClCompile Include="..\src\bridge\app_settings.cpp" />
     <ClCompile Include="..\src\bridge\model_sampling.cpp" />

@@ -103,6 +103,7 @@ add_library(xllama STATIC
     src/bridge/session.cpp
     src/bridge/session_llama.cpp
     src/bridge/session_ort.cpp
+    src/bridge/asr.cpp
     src/bridge/embedding.cpp
     src/bridge/kv_store.cpp
     src/bridge/bench.cpp
@@ -124,6 +125,7 @@ add_library(xllama STATIC
     src/bridge/tool_budget.cpp
     src/bridge/moe_streaming.cpp
     src/bridge/http_framing.cpp
+    src/bridge/audio_pcm.cpp
     src/bridge/sse.cpp
     src/bridge/stop_sequence_filter.cpp
     src/bridge/tool_transcript.cpp
