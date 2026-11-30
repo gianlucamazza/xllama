@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "xllama/local_knob.h"
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include <climits>
@@ -55,17 +56,11 @@ TEST_CASE("normalize_knob_text drops CRLF and trailing line ends, keeps the body
     CHECK(normalize_knob_text("") == "");
 }
 
-namespace {
 // On Linux resolve_local_path is the identity, so an absolute path is a
 // LocalState name for the host build.
-std::string temp_knob_path(const char* leaf) {
-    return (std::filesystem::temp_directory_path() / leaf).string();
-}
-} // namespace
-
 TEST_CASE("LocalState text round trip, absent file and fallbacks") {
-    const std::string path = temp_knob_path("xllama-test-knob.txt");
-    std::filesystem::remove(path);
+    const TestTmpDir tmp;
+    const std::string path = (tmp.path / "knob.txt").string();
     CHECK_FALSE(xllama::read_local_file(path).has_value());
     CHECK(xllama::read_local_text(path).empty());
     CHECK(xllama::read_local_text_or(path, "dflt") == "dflt");
@@ -86,9 +81,9 @@ TEST_CASE("LocalState text round trip, absent file and fallbacks") {
     REQUIRE(xllama::write_local_text(path, "auto"));
     CHECK(xllama::read_local_int(path, -1) == -1);
     CHECK(xllama::read_local_int_in(path, 1, 1, 50) == 1);
-    std::filesystem::remove(path);
 }
 
 TEST_CASE("write_local_text reports a file it cannot create") {
-    CHECK_FALSE(xllama::write_local_text(temp_knob_path("no-such-dir/x.txt"), "x"));
+    const TestTmpDir tmp;
+    CHECK_FALSE(xllama::write_local_text((tmp.path / "no-such-dir" / "x.txt").string(), "x"));
 }
