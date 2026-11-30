@@ -379,6 +379,7 @@
     <ClCompile Include="..\src\bridge\ramceil.cpp" />
     <ClCompile Include="..\src\bridge\platform.cpp" />
     <ClCompile Include="..\src\bridge\path_utils.cpp" />
+    <ClCompile Include="..\src\bridge\audio_pcm.cpp" />
     <ClCompile Include="..\src\bridge\local_knob.cpp" />
     <ClCompile Include="..\src\bridge\app_settings.cpp" />
     <ClCompile Include="..\src\bridge\model_sampling.cpp" />
