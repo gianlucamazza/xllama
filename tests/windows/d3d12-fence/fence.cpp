@@ -49,7 +49,9 @@ void verify_debug_messages(ID3D12InfoQueue* messages) {
     }
 }
 
-void verify_copies(ID3D12Device* device, ID3D12CommandQueue* queue, QueueFence& fence) {
+// `submission` counts the targets of `fence`: the two live and die together.
+void verify_copies(ID3D12Device* device, ID3D12CommandQueue* queue, QueueFence& fence,
+                   Submission& submission) {
     std::string error;
     constexpr auto size = sizeof(std::uint32_t);
     auto src = create_buffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
@@ -83,7 +85,6 @@ void verify_copies(ID3D12Device* device, ID3D12CommandQueue* queue, QueueFence& 
         list->CopyBufferRegion(dst.Get(), 0, src.Get(), 0, size);
         check(list->Close(), "Close");
         ID3D12CommandList* batch[] = {list.Get()};
-        Submission submission;
         auto native = fence.native(queue);
         if (!submission.submit([&] { queue->ExecuteCommandLists(1, batch); }) ||
             submission.wait(native, (i % 2) != 0 ? WaitPolicy::spin : WaitPolicy::event) !=
@@ -114,7 +115,8 @@ void exercise_device(IDXGIAdapter* adapter, bool debug, bool remove) {
     std::string error;
     if (!fence.init(device.Get(), &error))
         fail(error.c_str());
-    verify_copies(device.Get(), queue.Get(), fence);
+    Submission submission;
+    verify_copies(device.Get(), queue.Get(), fence, submission);
     verify_debug_messages(messages.Get());
     if (remove) {
         ComPtr<ID3D12Device5> removable;
@@ -122,7 +124,6 @@ void exercise_device(IDXGIAdapter* adapter, bool debug, bool remove) {
         removable->RemoveDevice();
         if (SUCCEEDED(device->GetDeviceRemovedReason()))
             fail("RemoveDevice did not mark the fixture device as removed");
-        Submission submission;
         auto native = fence.native(queue.Get());
         if (!submission.submit([] {}) ||
             submission.wait(native, WaitPolicy::event) != FenceResult::removed ||

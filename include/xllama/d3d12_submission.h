@@ -125,7 +125,9 @@ constexpr std::chrono::milliseconds kSubmissionEventSlice{100};
 //   void sleep(); steady_clock::time_point now();
 // It is a template parameter so the wait loop makes the native calls directly.
 // The owner serialises calls and holds what the submission references while
-// pending() is true.
+// pending() is true. One Submission belongs to one fence for that fence's
+// life: it counts the targets, and a fresh one would reuse values the fence
+// has already passed and report work complete before it ran.
 class Submission {
   public:
     explicit Submission(std::uint64_t issued = 0) : marker_(issued) {}
