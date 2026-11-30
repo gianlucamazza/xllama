@@ -14,10 +14,16 @@ package 1.11.1.2822):
   0.14.1 model builder, CPU fp32, greedy: median RTF 0.111, English corpus
   WER 6.6 % on 5 LibriSpeech clips, peak working set 551 MiB, cold load
   1.6 s. The H16.6a bars (RTF ≤ 1.0, WER ≤ 15 %, peak ≤ 3584 MiB) pass.
-- The DirectML fp16 export does not run on GenAI 0.14.1: DirectML graph
-  capture is forced, and the Whisper decoder needs
-  `past_present_share_buffer: false`. #855 tracks it, and #859 backports the
-  upstream opt-out. The CPU result does not need it.
+- The DirectML fp16 export runs correctly on Series S, but slower than CPU,
+  so whisper-base stays on CPU (#884, package 1.12.0.2948, 2026-11-30): WER
+  6.62 % on both providers with word-identical transcripts, median RTF 0.152
+  on DML against 0.094 on CPU. It needs GenAI's graph-capture opt-out (#859)
+  and three model rewrites. Two work around the DML EP's MultiHeadAttention:
+  it reads a 4D key as past, and it ignores `unidirectional=1`
+  (`scripts/dml_mha_rewrite.py`). The third works around GenAI misreading
+  fp16 logits with an odd vocabulary on DML (`scripts/fp32_logits.py`, #898).
+- Italian WER on whisper-base is 26.8 % on 5 Multilingual LibriSpeech
+  clips (#555), above the 15 % bar.
 - Feeding 16 kHz mono instead of 48 kHz stereo cuts GenAI's audio
   preprocessing about fivefold (host harness).
 
@@ -82,8 +88,9 @@ Measured on Series S, as one console slot after v1.12:
 - the peak with Whisper next to each catalogue chat model (decides
   coexist-or-release per model);
 - 16 kHz mono against 48 kHz stereo input, and an intra-op thread sweep;
-- Italian WER on a freely licensed fixture, which decides whisper-base
-  against whisper-small;
+- whisper-small on the Italian and English fixtures, on CPU and on DML: Italian
+  needs it (whisper-base measured 26.8 %), and the faster provider at a
+  WER within the bar wins;
 - silence, breathing and background-noise clips: no invented text with
   the energy check on;
 - single short words ("sì", "no") are still transcribed: the 0.25 s minimum
@@ -109,5 +116,7 @@ Measured on Series S, as one console slot after v1.12:
 A second model type is loaded inside the app, always under the permit and
 the shared fit rule. A LAN client can add speech input against the same
 contract without running any model itself.
-DirectML for speech-to-text stays behind #855 and only matters if a larger
-model is needed for Italian.
+Speech-to-text runs on CPU for whisper-base. DirectML is measured and
+correct, and it is used only for a model that is faster there at a WER
+within the bar; whisper-small is the candidate. Until #898 is fixed in the
+GenAI patch set, a DML Whisper export also carries the fp32 logits rewrite.
