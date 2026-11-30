@@ -296,6 +296,7 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                           L" via Device Portal or USB (see docs/model-selection.md).",
                       StatusKind::Error);
             SetRunning(false);
+            WithdrawUnansweredTurn(prompt_w);
             return true;
         }
         if (m_routing == 2 && n_tok > rs.token_threshold && warn_gpu_missing) {
@@ -305,6 +306,7 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                           ::xllama::utf8_to_wstring(m_gpu_model) + L" to enable auto-routing.",
                       StatusKind::Error);
             SetRunning(false);
+            WithdrawUnansweredTurn(prompt_w);
             return true;
         }
 
@@ -393,9 +395,9 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                     ::xllama::session_hub().preloading);
                 if (!compute_permit) {
                     dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, prompt_w]() {
-                        self->m_promptInput.Text(winrt::hstring(prompt_w.c_str()));
                         self->SetStatus(L"Busy — another compute job is active", StatusKind::Error);
                         self->SetRunning(false);
+                        self->WithdrawUnansweredTurn(prompt_w);
                     });
                     return;
                 }
@@ -429,10 +431,11 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
             }
             std::string load_err;
             if (!self->EnsureSession(model, &load_err)) {
-                dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, load_err]() {
+                dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, load_err, prompt_w]() {
                     self->SetStatus(::xllama::utf8_to_wstring("Load failed: " + load_err),
                                     StatusKind::Error);
                     self->SetRunning(false);
+                    self->WithdrawUnansweredTurn(prompt_w);
                 });
                 return;
             }
@@ -632,56 +635,56 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                 ::xllama::log_output(
                     "[xllama] postprocess left no answer (truncated reasoning block)\n");
             }
-            dispatcher.RunAsync(
-                CoreDispatcherPriority::Normal,
-                [self, metrics, res, output_text, was_aborted, ep_kv_ok, thinking_only]() {
-                    const bool complete = res.completed_reply(was_aborted);
-                    self->m_metricsText.Text(metrics);
-                    self->m_last_inference = res;
-                    self->m_live_decode_tok_s.reset();
-                    self->m_live_tokens.reset();
-                    if (self->m_debug_dashboard)
-                        self->RefreshDebugDashboard();
-                    const wchar_t* status_text = L"Error";
-                    StatusKind status_kind = StatusKind::Error;
-                    if (was_aborted) {
-                        status_text = L"Cancelled";
-                        status_kind = StatusKind::Info;
-                    } else if (res.success && thinking_only) {
-                        // Not a failure and not a normal answer: the model spent the
-                        // whole budget reasoning.
-                        status_text = L"Reasoning cut off — raise Max new tokens";
-                        status_kind = StatusKind::Info;
-                    } else if (res.success) {
-                        status_text = L"Done";
-                        status_kind = StatusKind::Success;
-                    }
-                    self->SetStatus(status_text, status_kind);
-                    self->SetRunning(false); // also stops timer + flushes remaining tokens
-                    // KV-reuse bookkeeping: the persistent generator now holds this
-                    // turn only if it completed cleanly. On failure or abort, force a
-                    // fresh generator (full re-prefill) next turn.
-                    if (self->m_kv_reuse && complete && ep_kv_ok) {
-                        self->m_kv_valid = true;
-                        self->m_kv_last_ended_with_stop = res.ended_with_stop;
-                    } else {
-                        self->m_kv_valid = false;
-                    }
-                    // Keep previously streamed text, including incomplete replies.
-                    if (!output_text.empty()) {
-                        xllama::ui::ChatMessage amsg;
-                        amsg.role = xllama::ui::MessageRole::Assistant;
-                        amsg.content = output_text;
-                        amsg.ts_unix = static_cast<int64_t>(std::time(nullptr));
-                        amsg.partial = !complete;
-                        self->m_current.messages.push_back(std::move(amsg));
-                    }
-                    self->SaveCurrentConversation();
-                    if (complete && !output_text.empty())
-                        self->FinalizeStreamedTurn(output_text);
-                    else if (!complete)
-                        self->RenderConversation();
-                });
+            dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, metrics, res, output_text,
+                                                                 was_aborted, ep_kv_ok,
+                                                                 thinking_only, prompt_w]() {
+                const bool complete = res.completed_reply(was_aborted);
+                // The raw error stays here (and in xllama.log); the status
+                // line says what to do about it (chat_turn_outcome.h).
+                self->m_metricsText.Text(metrics);
+                self->m_last_inference = res;
+                self->m_live_decode_tok_s.reset();
+                self->m_live_tokens.reset();
+                if (self->m_debug_dashboard)
+                    self->RefreshDebugDashboard();
+                const ::xllama::ChatTurnOutcome outcome =
+                    ::xllama::chat_turn_outcome(complete, was_aborted, thinking_only, res.stalled,
+                                                !output_text.empty(), res.error_msg);
+                StatusKind status_kind = StatusKind::Error;
+                if (outcome.kind == ::xllama::TurnStatusKind::Success)
+                    status_kind = StatusKind::Success;
+                else if (outcome.kind == ::xllama::TurnStatusKind::Info)
+                    status_kind = StatusKind::Info;
+                self->SetStatus(::xllama::utf8_to_wstring(outcome.status), status_kind);
+                self->SetRunning(false); // also stops timer + flushes remaining tokens
+                // KV-reuse bookkeeping: the persistent generator now holds this
+                // turn only if it completed cleanly. On failure or abort, force a
+                // fresh generator (full re-prefill) next turn.
+                if (self->m_kv_reuse && complete && ep_kv_ok) {
+                    self->m_kv_valid = true;
+                    self->m_kv_last_ended_with_stop = res.ended_with_stop;
+                } else {
+                    self->m_kv_valid = false;
+                }
+                if (outcome.withdraw_message) {
+                    self->WithdrawUnansweredTurn(prompt_w);
+                    return;
+                }
+                // Keep previously streamed text, including incomplete replies.
+                if (!output_text.empty()) {
+                    xllama::ui::ChatMessage amsg;
+                    amsg.role = xllama::ui::MessageRole::Assistant;
+                    amsg.content = output_text;
+                    amsg.ts_unix = static_cast<int64_t>(std::time(nullptr));
+                    amsg.partial = !complete;
+                    self->m_current.messages.push_back(std::move(amsg));
+                }
+                self->SaveCurrentConversation();
+                if (complete && !output_text.empty())
+                    self->FinalizeStreamedTurn(output_text);
+                else if (!complete)
+                    self->RenderConversation();
+            });
         } catch (const std::exception& ex) {
             ::xllama::log_output(std::string("[xllama] thread terminated: ") + ex.what() + "\n");
             dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self]() {
