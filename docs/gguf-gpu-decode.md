@@ -481,6 +481,12 @@ set is not what the dispatch bound.
 The working-set fields are recordings. The rule sets no bound on them. No
 console run has been recorded yet.
 
+**First console run (2026-11-30): `GATE=PASS`.** Series S, Game, package
+`1.12.0.2983`. The blocked graph failed after 5000 ms with two buffers
+pinned; they stayed pinned across GGML teardown and were released 1 ms after
+the queue; the request that followed ran on the CPU. Receipt:
+[bench/results/2026-11-30-d3d12-fault](../bench/results/2026-11-30-d3d12-fault/README.md).
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's
