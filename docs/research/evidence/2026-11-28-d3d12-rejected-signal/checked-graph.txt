@@ -1,0 +1,13 @@
+platform=Linux ggml=d81235049384534c167caea52b85a694f6103d14 queue=synthetic resource_bytes=8
+ctest -R test-d3d12-weight-transfer
+checked-graph/accepted raw_ggml=success retained_owners=0 executes=1 unsafe_resets=0
+checked-graph/rejected raw_ggml=failed retained_owners=3 executes=1 unsafe_resets=0 intercepted_callbacks=8 raw_cpu_copy=0 late_alias_input=9
+checked-graph/stalled raw_ggml=failed retained_owners=3 executes=1 unsafe_resets=0 intercepted_callbacks=8 raw_cpu_copy=0 late_alias_input=9
+checked-graph/removed raw_ggml=failed retained_owners=0 executes=1 unsafe_resets=0
+checked-scheduler/fresh_cpu xllama_status=0 cpu_scale=6
+
+test-decode-faults "failed generation invalidates Session state and fails run_inference (opt-in model)"
+model=verified_cpu_smoke_fixture fault=llama_decode_return_-3
+[doctest] test cases:  1 |  1 passed | 0 failed | 3 skipped
+[doctest] assertions: 26 | 26 passed | 0 failed |
+[doctest] Status: SUCCESS!

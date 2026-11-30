@@ -971,16 +971,19 @@ std::string chat_reply_json(const ChatResponse& response, const std::string& mod
 // Generates, parses and answers one tool proposal. With |sse| the stream is
 // already open, so a failure is an SSE error event and the return is empty;
 // without it, the return is the JSON response.
-std::string write_tool_proposal(::xllama::GenerateParams& gp, const ::xllama::ToolRequest& request,
+std::string write_tool_proposal(::xllama::GenerateParams gp, const ::xllama::ToolRequest& request,
                                 const std::vector<::xllama::ChatMessage>& messages,
                                 ::xllama::Session* session, const std::string& model, bool thinking,
                                 ::xllama::ApiActivity::Ticket& ticket, const char*& status,
-                                std::chrono::steady_clock::time_point started,
-                                ::xllama::ReasoningTokenCounter& reasoning_tokens, ChatStream* sse,
+                                std::chrono::steady_clock::time_point started, ChatStream* sse,
                                 const std::atomic<bool>& abort, const ChatResponse& response) {
     using Clock = std::chrono::steady_clock;
     const bool native = native_wire(response);
     const bool stream = sse != nullptr;
+    const auto markup = ::xllama::chat_format_for(model, thinking).thinking_markup;
+    const auto prefill = ::xllama::thinking_prefill_at_end(gp.prompt, markup);
+    ::xllama::ReasoningTokenCounter reasoning_tokens(prefill, markup);
+    gp.on_token = [&reasoning_tokens](std::string_view piece) { reasoning_tokens.push(piece); };
     const auto prepared = Clock::now();
     const ::xllama::InferenceResult generated = session->generate(gp);
     const auto generated_at = Clock::now();
@@ -1010,8 +1013,9 @@ std::string write_tool_proposal(::xllama::GenerateParams& gp, const ::xllama::To
         "[xllama] api: tool_proposal prepare_us=" + std::to_string(elapsed_us(started, prepared)) +
         " generate_us=" + std::to_string(elapsed_us(prepared, generated_at)) +
         " parse_us=" + std::to_string(elapsed_us(generated_at, parsed_at)) + "\n");
-    const ::xllama::ChoiceAssembly assembly = ::xllama::assemble_choice(
-        generated.output_text, parsed.content, parsed.calls, hit_cap, thinking, parsed.reasoning);
+    const ::xllama::ChoiceAssembly assembly =
+        ::xllama::assemble_choice(generated.output_text, parsed.content, parsed.calls, hit_cap,
+                                  thinking, parsed.reasoning, markup, prefill);
     const int n_reasoning = reasoning_tokens.count(thinking, parsed.reasoning);
 
     // Native Ollama needs each call's arguments to be an object; refuse before
@@ -1117,10 +1121,6 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
     gp.grammar = std::move(fit.rendered.grammar); // ADR 0005
     fields.append_stops(gp.stop_sequences);
 
-    // Every token's piece, for usage.completion_tokens_details (#585).
-    ::xllama::ReasoningTokenCounter reasoning_tokens;
-    gp.on_token = [&reasoning_tokens](std::string_view piece) { reasoning_tokens.push(piece); };
-
     // Every request check is done, so a streamed proposal opens its stream now,
     // before generation (#594). The keepalive then watches the socket through a
     // long prefill, and a client that leaves aborts it as on plain chat (#581).
@@ -1134,8 +1134,8 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
             return failed_body;
         gp.abort_flag = &abort;
         try {
-            write_tool_proposal(gp, request, fit.messages, session, model, thinking, ticket, status,
-                                started, reasoning_tokens, sse.get(), abort, response);
+            write_tool_proposal(std::move(gp), request, fit.messages, session, model, thinking,
+                                ticket, status, started, sse.get(), abort, response);
         } catch (...) {
             const ::xllama::ApiFailureReply failure = reply_for_current_exception(
                 "chat tool stream", "malformed request body", "generation failed");
@@ -1144,8 +1144,8 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
         }
         return {}; // the stream owns the response
     }
-    return write_tool_proposal(gp, request, fit.messages, session, model, thinking, ticket, status,
-                               started, reasoning_tokens, nullptr, abort, response);
+    return write_tool_proposal(std::move(gp), request, fit.messages, session, model, thinking,
+                               ticket, status, started, nullptr, abort, response);
 }
 
 // Handles one chat request under session_hub().mtx (already locked by the caller).
@@ -1394,7 +1394,7 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
         // split after the stop filter so a stop is matched on the raw text.
         std::optional<::xllama::ThinkingStreamSplitter> splitter;
         if (fmt.strip_thinking_content)
-            splitter.emplace(fmt.reasoning_prefill());
+            splitter.emplace(fmt.reasoning_prefill(), fmt.thinking_markup);
         const auto send = [&sse, &splitter](std::string_view text, bool finishing) {
             if (!splitter) {
                 sse->write_delta(text);
@@ -1410,7 +1410,8 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
             sse->write_delta(split.content);
         };
         // #585, before the stop filter
-        ::xllama::ReasoningTokenCounter reasoning_tokens(fmt.reasoning_prefill());
+        ::xllama::ReasoningTokenCounter reasoning_tokens(fmt.reasoning_prefill(),
+                                                         fmt.thinking_markup);
         gp.on_token = [&stop_filter, &send, &reasoning_tokens](std::string_view piece) {
             reasoning_tokens.push(piece);
             const std::string text = stop_filter.push(piece);
@@ -1446,7 +1447,8 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
         }
         return std::string(); // handle_connection must not write a second response
     }
-    ::xllama::ReasoningTokenCounter reasoning_tokens(fmt.reasoning_prefill()); // #585
+    ::xllama::ReasoningTokenCounter reasoning_tokens(fmt.reasoning_prefill(),
+                                                     fmt.thinking_markup); // #585
     gp.on_token = [&reasoning_tokens](std::string_view piece) { reasoning_tokens.push(piece); };
     const ::xllama::InferenceResult r = session->generate(gp);
     if (!r.success) {
@@ -2452,6 +2454,11 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             return;
         }
 
+        const auto listener_is_current = [generation] {
+            std::lock_guard<std::mutex> state_lock(g_state_mtx);
+            return g_status.state == ServerState::Running && generation == g_generation;
+        };
+
         // OpenAI chat and the native Ollama text routes share one handler: the
         // native body is checked and translated into the chat body before
         // compute admission (api_ollama.h), and only the reply wire differs.
@@ -2548,16 +2555,14 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
             // A callback from an older listener must not recreate the Session.
-            const auto admission = ::xllama::check_api_chat_admission(lk, compute_permit, [&] {
-                std::lock_guard<std::mutex> state_lock(g_state_mtx);
-                return g_status.state == ServerState::Running && generation == g_generation;
-            });
-            if (admission == ::xllama::ApiChatAdmission::HubBusy) {
+            const auto admission =
+                ::xllama::check_api_session_admission(lk, compute_permit, listener_is_current);
+            if (admission == ::xllama::ApiSessionAdmission::HubBusy) {
                 activity().busy();
                 write_response(socket, ::xllama::kApiBusyStatus, failure_json("busy"));
                 return;
             }
-            if (admission == ::xllama::ApiChatAdmission::ServerStopped) {
+            if (admission == ::xllama::ApiSessionAdmission::ServerStopped) {
                 write_response(socket, ::xllama::kApiBusyStatus, failure_json("server stopped"));
                 return;
             }
@@ -2586,8 +2591,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             // A new admission can replace the activity ticket. Finish accounting
             // before releasing ownership, then deliver the request-owned body.
             record_outcome(ticket, status, json);
-            lk.unlock();
-            compute_permit.reset();
+            ::xllama::release_api_session(lk, compute_permit);
             // A streamed reply is already on the socket; an empty body means the
             // stream (or its error event) was the response.
             if (stream && json.empty())
@@ -2612,19 +2616,16 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 return;
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
-            if (!lk.owns_lock()) {
+            const auto admission =
+                ::xllama::check_api_session_admission(lk, compute_permit, listener_is_current);
+            if (admission == ::xllama::ApiSessionAdmission::HubBusy) {
                 activity().busy();
-                write_response(socket, "503 Service Unavailable",
+                write_response(socket, ::xllama::kApiBusyStatus,
                                embedding_error_json(embedding_api, "busy"));
                 return;
             }
-            bool active = false;
-            {
-                std::lock_guard<std::mutex> state_lock(g_state_mtx);
-                active = g_status.state == ServerState::Running && generation == g_generation;
-            }
-            if (!active) {
-                write_response(socket, "503 Service Unavailable",
+            if (admission == ::xllama::ApiSessionAdmission::ServerStopped) {
+                write_response(socket, ::xllama::kApiBusyStatus,
                                embedding_error_json(embedding_api, "server stopped"));
                 return;
             }
@@ -2639,9 +2640,8 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 status = failure.status;
                 json = embedding_error_json(embedding_api, failure.message);
             }
-            // Record before writing: a client that disconnects makes
-            // write_response throw, and the request was still served.
             record_outcome(ticket, status, json);
+            ::xllama::release_api_session(lk, compute_permit);
             write_response(socket, status, json);
             return;
         }

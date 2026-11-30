@@ -170,12 +170,19 @@ def verify_queue(name, queue, query_frequency):
         raise ValueError(f"inconsistent {name} queue timestamp query")
     if (frequency is not None) != (timestamp_hr is not None and timestamp_hr < (1 << 31)):
         raise ValueError(f"inconsistent {name} queue timestamp frequency")
+    if uint_field(queue, "device_removed_reason_hresult", 32) is None:
+        raise ValueError(f"missing {name} queue device-removed reason")
 
 
 def verify_capabilities(caps):
-    """Validate the v1 fields accompanying a successful console GPU selftest."""
+    """Validate the v2 fields accompanying a successful console GPU selftest.
+
+    The app captures them after the numerical cases. Each queue carries
+    GetDeviceRemovedReason read right after it: the backend's DIRECT queue
+    must report an intact device, and removal, once seen, is sticky.
+    """
     if (not isinstance(caps, dict) or type(caps.get("schema_version")) is not int
-            or caps["schema_version"] != 1):
+            or caps["schema_version"] != 2):
         raise ValueError("unknown D3D12 capability schema")
     if caps.get("device_created") is not True or caps.get("backend_ready") is not True:
         raise ValueError("selftest requires a created device and a ready backend")
@@ -220,6 +227,12 @@ def verify_capabilities(caps):
     for name in ("direct", "compute", "copy"):
         verify_queue(name, caps.get(name + "_queue"),
                      name != "copy" or caps["copy_queue_timestamp_queries_supported"] is True)
+    removed = [caps[name + "_queue"]["device_removed_reason_hresult"] != 0
+               for name in ("direct", "compute", "copy")]
+    if removed[0]:
+        raise ValueError("device was removed before the capability probes")
+    if removed != sorted(removed):
+        raise ValueError("inconsistent device-removed reasons")
     if not caps["direct_queue"]["created"] or caps.get("backend_timestamp_resources_ready") is not True:
         raise ValueError("timed selftest requires the direct queue and backend timestamp resources")
 
