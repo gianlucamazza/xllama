@@ -6,11 +6,11 @@ name: build-uwp-patched
 # #2280 then #2300) and package the unified MSIX
 # with it, without a local Windows machine. The package equals the shipping one
 # except for the GenAI DLL under test: it carries the same pinned patched
-# onnxruntime.dll from vendor-dlls-v1 (-PatchedOrt), and a final step checks
+# onnxruntime.dll from vendor-dlls-v2 (-PatchedOrt), and a final step checks
 # both runtime DLLs inside the MSIX (#885). Dispatch-only: the source build is
 # slow and this lane exists only to REFRESH the pin. The shipping lane in
 # build-uwp.yml already installs the patched DLL (matrix entry `patched: true`,
-# downloaded from the vendor-dlls-v1 release and SHA256-verified) — it does not
+# downloaded from the vendor-dlls-v2 release and SHA256-verified) — it does not
 # ship a vanilla DLL. Drop conditions for the pin: see docs/vendor-lifecycle-plan.md
 # and issue #84.
 on:
@@ -63,7 +63,7 @@ jobs:
 
       # The shipping ORT, so the lane package differs from shipping only in the
       # GenAI DLL under test (#885).
-      - name: Download the pinned patched onnxruntime.dll (vendor-dlls-v1)
+      - name: Download the pinned patched onnxruntime.dll (vendor-dlls-v2)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

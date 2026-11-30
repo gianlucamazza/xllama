@@ -40,7 +40,7 @@ the verified tree's `cmake/deps.txt`, an untouched checkout
 (`prepare_genai_source.py --dependencies`, `DEP_MIRRORS`).
 
 On 2026-11-28 the two DLLs downloaded from the
-[vendor release](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v1)
+[vendor release](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v2)
 matched the full SHA-256 in their tracked `SHA256SUMS` (GenAI 2,640,384 bytes,
 ORT 20,606,464 bytes), and the DirectML NuGet listings still showed both
 versions above. That checks the published binaries only. A source rebuild and
@@ -59,8 +59,8 @@ its Windows and Series S acceptance stay open under #646 and #85.
   is now the second reviewed rebuild patch
   (`patches/onnxruntime-genai-2300-dml-graph-capture-opt-out.patch`), because
   the Whisper DML decoder cannot run under forced graph capture (#855). The
-  shipped DLL stays the #2280-only build until a rebuilt candidate passes the
-  console smoke.
+  shipping DLL carries it since `vendor-dlls-v2` (#859), after the rebuilt
+  candidate passed the console smoke.
 - **ORT #29739:** driver investigation opened while
   #91 was attributed to the attention kernels. Superseded by the RMSNorm
   finding (`dml-rmsnorm-fix-runbook.md`): #29739 is to be updated with the

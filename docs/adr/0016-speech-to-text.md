@@ -119,7 +119,7 @@ Measured on Series S, as one console slot after v1.12:
 - 16 kHz mono against 48 kHz stereo input, and an intra-op thread sweep;
 - ~~whisper-small on the Italian and English fixtures, on CPU and on DML~~:
   measured (Context above). Italian is inside the bar only with small on
-  DML, which needs the GenAI #2300 DLL (#859, the owner's swap decision);
+  DML, which needs the GenAI #2300 DLL (shipping from `vendor-dlls-v2`, #859);
 - silence, breathing and background-noise clips give no invented text, and
   single short words ("sì", "no") are transcribed: **measured and failing**,
   fixed on #916;
@@ -147,7 +147,8 @@ A second model type is loaded inside the app, always under the permit and
 the shared fit rule. A LAN client can add speech input against the same
 contract without running any model itself.
 Speech-to-text runs on CPU for whisper-base. For Italian, whisper-small on
-DML is the only measured configuration inside the bar (13.4 %). Shipping it
-depends on the GenAI DLL swap (#859) and on its peak next to the chat models.
+DML is the only measured configuration inside the bar (13.4 %). The GenAI DLL
+it needs ships from `vendor-dlls-v2` (#859); shipping the model depends on
+its peak next to the chat models.
 On CPU, small misses the bar narrowly (15.2 %) and loads in 11.5 s. Until #898 is fixed in the
 GenAI patch set, a DML Whisper export also carries the fp32 logits rewrite.

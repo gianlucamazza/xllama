@@ -34,7 +34,7 @@ param(
     [switch]$PatchedGenAI   = $false,
     # Replace onnxruntime.dll with the AppContainer external-data build when
     # available (vendor/onnxruntime-patched/ or vendor-ort-extdata-patch.ps1 -Build).
-    # Shipping CI downloads the pinned DLL from the vendor-dlls-v1 release.
+    # Shipping CI downloads the pinned DLL from the vendor-dlls-v2 release.
     [switch]$PatchedOrt     = $false,
     # MSIX version Revision (the 4th component). Each CI build passes a unique,
     # monotonic value (the workflow run number) so every package gets a distinct,
@@ -182,7 +182,7 @@ if ($PatchedOrt -and $Backend -ne "llamacpp") {
     $VendorOrt = Join-Path $RepoRoot "vendor/onnxruntime-patched/win-x64/onnxruntime.dll"
     $NuGetOrt = Join-Path $RepoRoot "uwp/packages/Microsoft.ML.OnnxRuntime.DirectML.$OrtVer/runtimes/win-x64/native/onnxruntime.dll"
     if (-not (Test-Path $VendorOrt)) {
-        Write-Error "PatchedOrt requested but vendor DLL missing: $VendorOrt (download vendor-dlls-v1 or run -Build)."
+        Write-Error "PatchedOrt requested but vendor DLL missing: $VendorOrt (download vendor-dlls-v2 or run -Build)."
         exit 1
     }
     if ((Get-FileHash $VendorOrt).Hash -ne (Get-FileHash $NuGetOrt).Hash) {

@@ -1,34 +1,34 @@
-# Patched onnxruntime-genai.dll (#2280)
+# Patched onnxruntime-genai.dll (#2280 + #2300)
 
 Patched **`onnxruntime-genai.dll`** — DML Agility `CreateDevice` fallback for
 XAML hosts (`887A0036`). Upstream
 [microsoft/onnxruntime-genai#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280)
 **merged on `main` 2026-07-13**; **not** in NuGet GenAI **0.14.1**.
 
-**Rebuild overlay (not shipping yet).** The source lane now applies a second
-reviewed patch after #2280:
+A second reviewed patch applies after #2280:
 [microsoft/onnxruntime-genai#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300)
 (DML `enable_graph_capture: "0"` opt-out and a non-empty DML KV placeholder,
-needed by the Whisper decoder, xllama #855). The DLL in `SHA256SUMS` and
-`vendor-dlls-v1` is still the #2280-only build. Swapping it is the owner's
-decision after a rebuilt candidate passes Windows packaging and the console
-smoke.
+needed by the Whisper decoder, xllama #855). The pinned DLL in `SHA256SUMS`
+(`vendor-dlls-v2`) carries both; `vendor-dlls-v1` holds the earlier
+#2280-only build and is never modified.
 
 Patched by xllama; not an official ONNX Runtime build. MIT License, Copyright (c) Microsoft Corporation. — see `LICENSES/onnxruntime-genai-LICENSE`.
 
 The DLL binary lives at `win-x64/onnxruntime-genai.dll` and is **gitignored** —
 only this README + `SHA256SUMS` are tracked. Shipping CI downloads the pinned
-DLL from the [`vendor-dlls-v1`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v1)
+DLL from the [`vendor-dlls-v2`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v2)
 release (hash must match `SHA256SUMS`).
 
 ## Producing / refreshing the DLL
 
 - **CI rebuild:** `gh workflow run build-uwp-patched.yml` uploads
-  `onnxruntime-genai-patched-dll`. After re-validation, update the
-  `vendor-dlls-v1` release asset and `SHA256SUMS`. Its package
+  `onnxruntime-genai-patched-dll`. After re-validation, publish it in the next
+  `vendor-dlls-vN` release (a released asset is never replaced in place), and
+  point `SHA256SUMS` and `VENDOR_RELEASE` in `scripts/download-vendor-pin.sh`
+  at it. Its package
   (`xllama-appx-patched`) equals the shipping package except for the GenAI
   DLL under test: it carries the pinned patched `onnxruntime.dll` from
-  `vendor-dlls-v1`, and `scripts/check_msix_runtime_dlls.py` fails the run
+  `vendor-dlls-v2`, and `scripts/check_msix_runtime_dlls.py` fails the run
   unless the MSIX holds that pin and the rebuilt GenAI DLL (#885).
 - **Local:** `./scripts/vendor-genai-dml-patch.ps1 -Build` (VS2022 + NuGet
   restore + Python; GenAI branch `rel-0.14.1` pin `a30f479` +

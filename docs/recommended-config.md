@@ -16,7 +16,7 @@ Every workload verdict is **measured** unless marked "host-only" or
 
 Chat GPU inside XAML requires the **#2280** patched `onnxruntime-genai.dll`
 (merged on Microsoft GenAI `main`; **not** in NuGet **0.14.1**). Shipping CI
-installs the hash-pinned DLL from `vendor-dlls-v1`. Local:
+installs the hash-pinned DLL from `vendor-dlls-v2`. Local:
 
 ```powershell
 ./scripts/vendor-genai-dml-patch.ps1   # install cached/vendor-dlls pin over NuGet

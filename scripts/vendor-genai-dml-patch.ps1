@@ -75,7 +75,7 @@ if (-not $Build) {
 No patched DLL at:
   $VendorDll
 
-Place a console-validated onnxruntime-genai.dll there (vendor-dlls-v1 pin or
+Place a console-validated onnxruntime-genai.dll there (vendor-dlls-v2 pin or
 built from microsoft/onnxruntime-genai branch rel-$GenAiVersion +
 the patches listed by 'python scripts/prepare_genai_source.py --patches'),
 or re-run with -Build.
