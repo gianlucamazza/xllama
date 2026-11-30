@@ -1,8 +1,10 @@
 # ADR 0008: Process-wide compute-job admission
 
-Status: Proposed
+Status: Accepted (2026-11-30); amended 2026-11-30 (pre-load retry, below). The
+permit shipped in `include/xllama/compute_admission.h` while this record was
+still proposed; acceptance records the decision the code already follows.
 
-Proposed for owner acceptance. Resolves audit finding F08 and records Proposal C
+Resolves audit finding F08 and records Proposal C
 ([adr-proposals.md](../audit/excellence/adr-proposals.md)).
 
 ## Context

@@ -89,6 +89,7 @@ add_executable(xllama-tests
     test_ggml_d3d12.cpp
     test_d3d12_shader_model.cpp
     test_d3d12_submission.cpp
+    test_d3d12_fault_probe.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -217,4 +218,8 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
     add_test(NAME check-bridge-sources
              COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-bridge-sources.py)
+    # Unit tests of check-coherence.py's heading-anchor and bench/results checks.
+    add_test(NAME check-doc-layout
+             COMMAND ${Python3_EXECUTABLE} -m unittest tests/test_doc_layout.py
+             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
