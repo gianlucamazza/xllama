@@ -154,6 +154,7 @@ class BenchProtocolTests(unittest.TestCase):
         rows = self.resolve([NEW_HOST] * 3)
         self.assertEqual(rows[0]["bench_protocol"], 2)
         self.assertIn("| llama.cpp CPU · t6 · protocol 2 |", MODULE.markdown_table(rows))
+        self.assertEqual(MODULE._chart_row(rows[0])["backend"], "llama.cpp CPU · t6 · protocol 2")
 
     def test_one_selector_cannot_mix_protocols(self):
         with self.assertRaisesRegex(ValueError, r"bench protocols \[1, 2\]"):
@@ -161,6 +162,123 @@ class BenchProtocolTests(unittest.TestCase):
         rows = self.resolve([OLD_HOST, OLD_HOST, NEW_HOST, NEW_HOST],
                             selector={"model": "m1", "host": NEW_HOST})
         self.assertEqual((rows[0]["bench_protocol"], rows[0]["spread"][2]), (2, 2))
+
+
+class ChartRowTests(unittest.TestCase):
+    """What the chart is told about a row: its backend series, spread and gaps."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = MODULE.RESULTS
+        MODULE.RESULTS = Path(self.tmp.name)
+
+    def tearDown(self):
+        MODULE.RESULTS = self.saved
+        self.tmp.cleanup()
+
+    def resolve(self, lines, **spec):
+        (MODULE.RESULTS / "run.csv").write_text(
+            "\n".join([CSV_HEADER] + lines) + "\n", encoding="utf-8"
+        )
+        spec = {"label": "Model One", "params": "1B", "source": "run.csv",
+                "selector": {"model": "m1"}, "backend_key": "llama",
+                "backend_label": "llama.cpp CPU · t6", **spec}
+        return MODULE.resolve_rows({"rows": [spec]})
+
+    @staticmethod
+    def line(backend="cpu", prefill="400.0", decode="20.0", run_index=""):
+        return f"m1,Q4_0,{backend},6,{prefill},{decode},900,1000,{OLD_HOST},2026-12-01T00:00:00Z,{run_index}"
+
+    def test_d3d12_run_needs_the_d3d12_key(self):
+        with self.assertRaisesRegex(ValueError, "disagrees with the CSV backend"):
+            self.resolve([self.line(backend="d3d12")])
+        with self.assertRaisesRegex(ValueError, "disagrees with the CSV backend"):
+            self.resolve([self.line()], backend_key="d3d12")
+        rows = self.resolve([self.line(backend="d3d12")], backend_key="d3d12")
+        self.assertEqual(MODULE._chart_row(rows[0])["be"], "d3d12")
+
+    def test_unknown_backend_key_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "unknown backend_key 'gpu'"):
+            self.resolve([self.line()], backend_key="gpu")
+
+    def test_untimed_prefill_is_not_published_as_zero(self):
+        rows = self.resolve([self.line(prefill="0.00")])
+        self.assertIsNone(rows[0]["prefill"])
+        self.assertIsNone(MODULE._chart_row(rows[0])["prefill"])
+        self.assertIn("| — | **20.0** |", MODULE.markdown_table(rows))
+
+    def test_chart_row_carries_the_spread(self):
+        single = MODULE._chart_row(self.resolve([self.line()])[0])
+        self.assertEqual((single["lo"], single["hi"], single["n"]), (20.0, 20.0, 1))
+        repeats = [self.line(decode=d, run_index=i) for i, d in ((1, "19.0"), (2, "20.0"), (3, "22.0"))]
+        row = MODULE._chart_row(self.resolve(repeats)[0])
+        self.assertEqual((row["decode"], row["lo"], row["hi"], row["n"]), (20.0, 19.0, 22.0, 3))
+        self.assertEqual(row["backend"], "llama.cpp CPU · t6")
+
+    def test_tag_repeating_the_label_is_dropped(self):
+        rows = self.resolve([self.line()], label="Model One (benchmark only)", tag="benchmark only")
+        self.assertNotIn("tag", MODULE._chart_row(rows[0]))
+        rows = self.resolve([self.line()], tag="coding")
+        self.assertEqual(MODULE._chart_row(rows[0])["tag"], "coding")
+
+    def test_committed_chart_names_every_backend_key(self):
+        chart = (ROOT / "docs/benchmarks-charts.html").read_text(encoding="utf-8")
+        for key in MODULE.BACKEND_KEYS:
+            self.assertRegex(chart, rf"\n    {key}:\s+\{{ name:")
+
+
+KV_HEADER = "model,prefill1_ms,n_p1,prefill2_reuse_ms,n_p2_reuse,prefill2_cold_ms,n_p2_cold,speedup"
+
+
+class DerivedTableTests(unittest.TestCase):
+    """KV reuse and diffusion: the published table is the CSV row, nothing typed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = MODULE.RESULTS
+        MODULE.RESULTS = Path(self.tmp.name)
+        (MODULE.RESULTS / "kv.csv").write_text(
+            f"{KV_HEADER}\nm1,150.1,32,103.7,22,505.2,114,4.87\nm2,90.0,30,50.0,10,1000.0,200,20.00\n",
+            encoding="utf-8",
+        )
+        (MODULE.RESULTS / "diffuse.csv").write_text(
+            "model,steps,seed,te_ms,unet_ms,unet_ms_per_step,vae_ms,total_ms,resolution,date\n"
+            "sd,1,42,1006.6,3328.9,3328.9,2556.1,6891.6,512x512,2026-07-08T10:52:04Z\n",
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        MODULE.RESULTS = self.saved
+        self.tmp.cleanup()
+
+    @staticmethod
+    def kv(*models):
+        return {"kv_reuse": [{"label": f"Backend · {m}", "source": "kv.csv", "model": m} for m in models]}
+
+    def test_kv_table_is_the_csv_rows(self):
+        rows = MODULE.resolve_kv_reuse(self.kv("m1", "m2"))
+        text = MODULE.kv_reuse_markdown(rows)
+        self.assertIn("| Backend · m1 (`kv`) | 103.7 (22 tok) | 505.2 (114 tok) | **4.87×** |", text)
+        self.assertEqual(max(row["speedup"] for row in rows), 20.0)
+
+    def test_undeclared_kv_row_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r"not declared in the policy: \['m2'\]"):
+            MODULE.resolve_kv_reuse(self.kv("m1"))
+
+    def test_missing_kv_row_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "expected one m3 row"):
+            MODULE.resolve_kv_reuse(self.kv("m1", "m2", "m3"))
+
+    def test_diffusion_table_is_the_csv_row(self):
+        text = MODULE.diffusion_markdown({"diffusion": {"source": "diffuse.csv", "model": "sd"}})
+        self.assertIn("`diffuse.csv`, 512×512, 1 step:", text)
+        self.assertIn("| UNet (1 step) | 3328.9 |", text)
+        self.assertIn("| **Total** | **6891.6** |", text)
+
+    def test_committed_tables_are_generated(self):
+        text = (ROOT / "docs/benchmarks.md").read_text(encoding="utf-8")
+        for marker in (MODULE.KV_BEGIN, MODULE.KV_END, MODULE.DIFF_BEGIN, MODULE.DIFF_END):
+            self.assertEqual(text.count(marker), 1, marker)
 
 
 if __name__ == "__main__":
