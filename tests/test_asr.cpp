@@ -20,6 +20,7 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace xllama::asr;
@@ -29,6 +30,19 @@ TEST_CASE("asr: Whisper language codes") {
         CHECK(is_whisper_language(code));
     for (const char* code : {"", "EN", "It", "eng", "ita", "xx", "en-US", "e", "auto", "yue"})
         CHECK_FALSE(is_whisper_language(code));
+}
+
+TEST_CASE("asr: request check before any model loads") {
+    CHECK(check_request("en") == RequestError::None);
+    CHECK(check_request("it", "Xbox, LFM2.5") == RequestError::None);
+    CHECK(check_request("en", "a < b | c") == RequestError::None);
+    CHECK(check_request("xx") == RequestError::InvalidLanguage);
+    CHECK(check_request("") == RequestError::InvalidLanguage);
+    CHECK(check_request("en", "<|translate|>") == RequestError::SpecialTokenInHint);
+    CHECK(check_request("en", "words <|en|> more") == RequestError::SpecialTokenInHint);
+    // The language is checked first: a request with both faults names it.
+    CHECK(check_request("xx", "<|en|>") == RequestError::InvalidLanguage);
+    CHECK(kWhisperHintTokens == 223);
 }
 
 TEST_CASE("asr: forced decoder prompt") {
@@ -165,13 +179,16 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
     std::string error;
     const auto pcm = xllama::audio::parse_wav(bytes, &error);
     REQUIRE_MESSAGE(pcm, error);
-    const xllama::audio::AsrInput input = xllama::audio::prepare_asr_input(*pcm);
-    REQUIRE(input.energy.has_speech);
+    const auto input = xllama::audio::prepare_asr_input(*pcm);
+    REQUIRE(input);
+    REQUIRE(input->energy().has_speech);
 
     Transcriber t(model);
-    const Transcript plain = t.transcribe(input, *whisper_prompt("en"));
+    const Transcript plain = t.transcribe(*input, "en");
     MESSAGE(plain.text);
     CHECK(plain.ran_model);
+    CHECK(plain.error == RequestError::None);
+    CHECK(plain.hint_tokens == 0);
     const std::vector<std::string> expected =
         words("MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS "
               "GOSPEL");
@@ -185,33 +202,62 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
 
     // A hint guides the decoder; it is not decoded back into the text.
     const std::string hint = "Zyxwvut";
-    const Transcript hinted = t.transcribe(input, *whisper_prompt("en", hint));
+    const Transcript hinted = t.transcribe(*input, "en", hint);
     MESSAGE(hinted.text);
+    CHECK(hinted.hint_tokens > 0);
     CHECK(hinted.text.find(hint) == std::string::npos);
     CHECK(words(hinted.text) == expected);
+
+    // The hint window (#911): " the" is one token, so a hint of N words is N
+    // tokens. 223 reach the decoder unchanged; 300 reach it as their last 223.
+    const auto repeat = [](const char* word, int n) {
+        std::string out;
+        for (int i = 0; i < n; ++i)
+            out += (i ? " " : "") + std::string(word);
+        return out;
+    };
+    CHECK(t.transcribe(*input, "en", repeat("the", 223)).hint_tokens == kWhisperHintTokens);
+    const Transcript long_hint = t.transcribe(*input, "en", repeat("the", 300));
+    CHECK(long_hint.hint_tokens == kWhisperHintTokens);
+    CHECK(long_hint.timings.tokens > 0);
+
+    // A refused request never runs the model.
+    for (const auto& [language, bad_hint, error] :
+         {std::tuple{"xx", "", RequestError::InvalidLanguage},
+          std::tuple{"en", "<|translate|>", RequestError::SpecialTokenInHint}}) {
+        const Transcript refused = t.transcribe(*input, language, bad_hint);
+        CHECK(refused.error == error);
+        CHECK_FALSE(refused.ran_model);
+        CHECK(refused.text.empty());
+    }
 
     // Silence never reaches the model.
     xllama::audio::Pcm silent;
     silent.sample_rate = xllama::audio::kAsrSampleRate;
     silent.channels = 1;
     silent.samples.assign(xllama::audio::kAsrSampleRate * 2, 0.0f);
-    const Transcript none =
-        t.transcribe(xllama::audio::prepare_asr_input(silent), *whisper_prompt("en"));
+    const Transcript none = t.transcribe(*xllama::audio::prepare_asr_input(silent), "en");
     CHECK_FALSE(none.ran_model);
     CHECK(none.text.empty());
 
-    // Noise forced past the gate: the decoder may still write words, but never
-    // a non-speech annotation such as "[Musica]" or "♪" (#916).
-    xllama::audio::AsrInput noisy;
+    // Noise let past the gate (no background estimate, so the absolute bar
+    // alone decides): the decoder may still write words, but never a
+    // non-speech annotation such as "[Musica]" or "♪" (#916).
+    xllama::audio::Pcm noise;
+    noise.sample_rate = xllama::audio::kAsrSampleRate;
+    noise.channels = 1;
     std::uint32_t state = 916;
     for (int i = 0; i < xllama::audio::kAsrSampleRate * 3; ++i) {
         state = state * 1664525u + 1013904223u;
-        noisy.mono16k.push_back((static_cast<float>(state >> 8) / (1u << 24) - 0.5f) * 0.06f);
+        noise.samples.push_back((static_cast<float>(state >> 8) / (1u << 24) - 0.5f) * 0.06f);
     }
-    noisy.source_seconds = 3.0;
-    noisy.energy.has_speech = true;
+    xllama::audio::SpeechEnergyOptions no_floor;
+    no_floor.floor_min_seconds = 1e9;
+    const auto noisy = xllama::audio::prepare_asr_input(noise, no_floor);
+    REQUIRE(noisy);
+    REQUIRE(noisy->energy().has_speech);
     for (const char* language : {"en", "it"}) {
-        const Transcript n = t.transcribe(noisy, *whisper_prompt(language));
+        const Transcript n = t.transcribe(*noisy, language);
         const std::string shown = std::string(language) + ": " + n.text;
         MESSAGE(shown);
         CHECK(n.ran_model);
