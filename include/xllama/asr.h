@@ -20,6 +20,9 @@
 //  - Audio enters only as audio::AsrInput (audio_pcm.h): 16 kHz mono, already
 //    measured for energy. Input without speech returns empty text without
 //    running the model, because Whisper invents text on silence.
+//  - Every step suppresses what the reference decoder suppresses: non-speech
+//    symbols, the task and context special tokens and timestamps; the first
+//    step also suppresses a blank and end-of-text.
 #pragma once
 
 #include "xllama/audio_pcm.h"
@@ -27,10 +30,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace xllama::asr {
 
@@ -57,6 +62,26 @@ std::optional<std::string> whisper_prompt(std::string_view language, std::string
 // |prompt_end| token, or 0 when there is none.
 std::size_t first_generated_index(const std::int32_t* sequence, std::size_t count,
                                   std::int32_t prompt_end);
+
+// Whisper's standard decoding suppressions (#916), as in the reference decoder
+// (openai/whisper decoding.py, MIT): GenAI applies none of them, so Whisper
+// writes "[Musica]" or "♪" on noise. Ported from openai/whisper
+// tokenizer.py non_speech_tokens (Copyright (c) 2022 OpenAI, MIT License).
+//
+// The symbols whose tokens the reference never lets Whisper emit.
+const std::vector<std::string>& whisper_non_speech_symbols();
+
+// Text to token ids, without special tokens (the tokenizer's plain encode).
+using TokenEncoder = std::function<std::vector<std::int32_t>(const std::string&)>;
+
+// The reference non_speech_tokens: the ids of " -" and " '", then, for each
+// symbol with and without a leading space, its token when it encodes to a
+// single token (always the first token for the musical notes). Sorted, unique.
+std::vector<std::int32_t> whisper_non_speech_tokens(const TokenEncoder& encode);
+
+// Set the listed ids of a logits row to -infinity. Ids outside the row are
+// ignored.
+void suppress_logits(float* logits, std::size_t vocab, const std::vector<std::int32_t>& ids);
 
 struct Timings {
     double process_ms = 0.0;  // audio decode + feature extraction

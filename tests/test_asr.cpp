@@ -9,11 +9,14 @@
     #include <nlohmann/json.hpp>
 #endif
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <regex>
 #include <set>
 #include <string>
@@ -68,6 +71,55 @@ TEST_CASE("asr: generated tokens start after the forced prompt") {
     const std::vector<std::int32_t> none = {1, 2, 3};
     CHECK(first_generated_index(none.data(), none.size(), end) == 0);
     CHECK(first_generated_index(nullptr, 0, end) == 0);
+}
+
+// #916: the reference rule, openai/whisper tokenizer.py non_speech_tokens.
+TEST_CASE("asr: non-speech tokens follow the reference rule") {
+    // A fake tokenizer: single-character symbols and " -", " '" are one token;
+    // longer symbols are two; a musical note is two tokens but still counts.
+    std::map<std::string, std::int32_t> one;
+    std::int32_t next = 100;
+    auto encode = [&](const std::string& text) -> std::vector<std::int32_t> {
+        const bool spaced = !text.empty() && text[0] == ' ';
+        const std::string body = spaced ? text.substr(1) : text;
+        bool note = false;
+        for (const char* n : {"♩", "♪", "♫", "♬", "♭", "♮", "♯"})
+            note = note || body == n;
+        if (body.size() == 1 || text == " -" || text == " '") {
+            auto it = one.find(text);
+            if (it == one.end())
+                it = one.emplace(text, next++).first;
+            return {it->second};
+        }
+        if (note)
+            return {static_cast<std::int32_t>(spaced ? 900 : 901), 902};
+        return {7, 8};
+    };
+    const std::vector<std::int32_t> ids = whisper_non_speech_tokens(encode);
+    CHECK(std::is_sorted(ids.begin(), ids.end()));
+    CHECK(std::adjacent_find(ids.begin(), ids.end()) == ids.end());
+    auto has = [&](std::int32_t id) { return std::binary_search(ids.begin(), ids.end(), id); };
+    CHECK(has(one.at(" -")));
+    CHECK(has(one.at(" '")));
+    CHECK(has(one.at("[")));
+    CHECK(has(one.at(" [")));
+    CHECK(has(900)); // musical notes: first token, whatever their length
+    CHECK(has(901));
+    CHECK_FALSE(has(7)); // multi-token symbols are left alone
+    CHECK_FALSE(has(902));
+
+    const std::vector<std::string>& symbols = whisper_non_speech_symbols();
+    for (const char* s : {"[", "(", "\"", "「", "<<<", "-(", "♪♪♪", "♯"})
+        CHECK(std::find(symbols.begin(), symbols.end(), s) != symbols.end());
+    CHECK(std::find(symbols.begin(), symbols.end(), "a") == symbols.end());
+
+    std::vector<float> row(10, 1.0f);
+    suppress_logits(row.data(), row.size(), {2, 9, 10, -1});
+    CHECK(std::isinf(row[2]));
+    CHECK(row[2] < 0.0f);
+    CHECK(std::isinf(row[9]));
+    CHECK(row[0] == 1.0f);
+    suppress_logits(nullptr, 0, {1});
 }
 
 #ifdef XLLAMA_USE_ORT
@@ -143,6 +195,25 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
         t.transcribe(xllama::audio::prepare_asr_input(silent), *whisper_prompt("en"));
     CHECK_FALSE(none.ran_model);
     CHECK(none.text.empty());
+
+    // Noise forced past the gate: the decoder may still write words, but never
+    // a non-speech annotation such as "[Musica]" or "♪" (#916).
+    xllama::audio::AsrInput noisy;
+    std::uint32_t state = 916;
+    for (int i = 0; i < xllama::audio::kAsrSampleRate * 3; ++i) {
+        state = state * 1664525u + 1013904223u;
+        noisy.mono16k.push_back((static_cast<float>(state >> 8) / (1u << 24) - 0.5f) * 0.06f);
+    }
+    noisy.source_seconds = 3.0;
+    noisy.energy.has_speech = true;
+    for (const char* language : {"en", "it"}) {
+        const Transcript n = t.transcribe(noisy, *whisper_prompt(language));
+        const std::string shown = std::string(language) + ": " + n.text;
+        MESSAGE(shown);
+        CHECK(n.ran_model);
+        for (const char* mark : {"[", "]", "(", ")", "♪", "<|"})
+            CHECK(n.text.find(mark) == std::string::npos);
+    }
 
     // The language list is exactly the tokenizer's language tokens.
     std::ifstream tf(std::string(model) + "/tokenizer.json");
