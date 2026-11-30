@@ -26,6 +26,8 @@ struct ChatFormat {
     ChatFormatKind kind = ChatFormatKind::ChatML;
     std::string turn_open;
     std::string turn_close;
+    std::string assistant_turn_close; // empty: assistant turns use turn_close
+    const std::string& assistant_close() const;
     std::string role_sep;
     std::string user_tag;
     std::string assistant_tag;
@@ -34,9 +36,11 @@ struct ChatFormat {
     SystemStyle system_style = SystemStyle::DedicatedTurn;
     std::vector<std::string> stop_sequences;
     std::string gen_suffix;
+    bool gen_suffix_in_history = false; // completed assistant turns keep the prefill
     std::string bos;
     bool strip_thinking_content = false;
     bool reasoning_opened = false; // the prefill opens <think> (Qwen3.5, MiniCPM5 on)
+    ThinkingMarkup thinking_markup = ThinkingMarkup::ThinkTags; // GemmaChannel for Gemma 4
     std::string_view reasoning_prefill() const;
 
     std::string render_prompt(const std::string& system,

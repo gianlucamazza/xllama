@@ -608,7 +608,8 @@ curl -s http://<ip-xbox>:11434/api/pull \
 
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
 directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
-`adapter.gguf`) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
+`adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
+opens shard 1, #883) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
 predicate `model_dir_files_ready` in `include/xllama/model_provision.h`
 (host-tested). Any listed `id` is valid as the request `model`: the hub swaps
 the process-wide resident Session when the requested model differs from the
@@ -747,12 +748,12 @@ one `get_weather` schema, named and `auto` choice; raw rows in
 before the grammar in
 [api-tools-matrix-1210.json](audit/excellence/evidence/api-tools-matrix-1210.json)):
 
-| Model                                                                                                             | Result                                                                                                                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lfm25-230m`, `lfm25-350m`, `lfm25-1.2b-instruct`, `lfm2-2.6b`, `llama32-3b`, `minicpm5-1b`                       | `tool_calls` `get_weather({"city":"Paris"})` for both choices                                                                                                                            |
-| `qwen25-coder-0.5b`; `qwen25-coder-3b` (benchmark; model under a non-commercial research licence; not catalogued) | Bare JSON instead of `<tool_call>` tags. The template's forced grammar allows text before the call, and the model never reaches the tag (still none at 512 tokens), so the reply is text |
-| `lfm25-1.2b-thinking`                                                                                             | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
-| `gemma3-270m`, `gemma3-1b`, `phi4-mini`                                                                           | `400` `model chat template does not render tools`                                                                                                                                        |
+| Model                                                                                                                                                                                  | Result                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lfm25-230m`, `lfm25-350m`, `lfm25-1.2b-instruct`, `lfm2-2.6b`, `llama32-3b`, `minicpm5-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)) | `tool_calls` `get_weather({"city":"Paris"})` for both choices                                                                                                                            |
+| `qwen25-coder-0.5b`; `qwen25-coder-3b` (benchmark; model under a non-commercial research licence; not catalogued)                                                                      | Bare JSON instead of `<tool_call>` tags. The template's forced grammar allows text before the call, and the model never reaches the tag (still none at 512 tokens), so the reply is text |
+| `lfm25-1.2b-thinking`                                                                                                                                                                  | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
+| `gemma3-270m`, `gemma3-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)), `phi4-mini`                                                     | `400` `model chat template does not render tools`                                                                                                                                        |
 
 Generation follows the template's own grammar ([ADR 0005](adr/0005-tool-proposal-grammar.md)):
 lazy for `auto` (free text until the template's call marker, then only the call

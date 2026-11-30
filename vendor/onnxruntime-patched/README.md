@@ -56,11 +56,13 @@ candidate passes Windows packaging and console external-data acceptance.
 
 Pin: ORT DirectML **1.24.4** + the two AppContainer fixes.
 
-Upstream status (as of 2026-07-16):
+Upstream status (as of 2026-11-27; the live status is in
+[vendor-lifecycle-plan.md](../../docs/vendor-lifecycle-plan.md)):
 
 - **weakly_canonical / AppContainer path:** related fix on ORT `main` via
   [#28509](https://github.com/microsoft/onnxruntime/pull/28509) (not in 1.24.4).
-- **ReadFile 16 MB chunk (errcode 1450):** still vendor-only; not on ORT `main`.
+- **ReadFile 16 MB chunk (errcode 1450):** upstream candidate ORT #29732; not
+  in 1.24.4, so it remains the second PatchedOrt requirement.
 
 Remove this vendor step when an official NuGet includes both (or when xllama
 bumps past them).

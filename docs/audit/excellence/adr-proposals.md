@@ -80,7 +80,7 @@ contract and must be documented and measured before acceptance.
 
 ## Proposal C: process-wide compute-job admission
 
-Status: Proposed. See [ADR 0008](../../adr/0008-process-compute-admission.md).
+Status: Accepted 2026-11-30. See [ADR 0008](../../adr/0008-process-compute-admission.md).
 
 ### Context
 
