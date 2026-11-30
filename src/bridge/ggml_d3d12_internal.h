@@ -25,7 +25,8 @@ struct D3d12BackendDevice {
 
 // The backend uses this device, and this queue if given, instead of creating
 // its own. Call it before anything touches the backend; false once the backend
-// state exists, and the argument is then ignored.
+// state exists, and the argument is then ignored. A queue without its device
+// is refused and leaves an earlier call's device in place.
 bool ggml_d3d12_set_device(D3d12BackendDevice device);
 
 // What the last submission is doing and what it still holds.
