@@ -15,10 +15,12 @@ FetchContent_MakeAvailable(doctest)
 
 add_executable(xllama-tests
     test_main.cpp
+    test_tmpdir.cpp
     test_cli.cpp
     test_utf8.cpp
     test_path.cpp
     test_bench.cpp
+    test_audio_pcm.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
@@ -38,6 +40,7 @@ add_executable(xllama-tests
     test_prompt_budget.cpp
     test_session_spec.cpp
     test_session_ort.cpp
+    test_asr.cpp
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp
@@ -116,9 +119,11 @@ target_compile_definitions(xllama-tests PRIVATE
     CLIP_TOKENIZER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../diffusion/clip_tokenizer"
     PARITY_GOLDEN_BIN="${CMAKE_CURRENT_SOURCE_DIR}/golden/logits-smol-short.bin"
     LLAMA_TEMPLATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models/templates"
+    LLAMA_VOCAB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models"
     LLAMA_PATCHES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../patches"
     MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json"
-    SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json")
+    SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json"
+    XLLAMA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 add_test(NAME xllama-tests COMMAND xllama-tests)
 

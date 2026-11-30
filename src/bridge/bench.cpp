@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "xllama/benchmark_identity.h"
 #include "xllama/inference.h"
 #include "xllama/latency_stats.h"
 #include "xllama/path_utils.h"
@@ -101,6 +102,14 @@ std::string optional_ms_cell(const std::optional<double>& ms) {
     return buf;
 }
 
+// The two D3D12 counter cells of one phase: empty when the phase was not
+// measured (CPU run, ORT run, or the phase never reached take_stats).
+std::string d3d12_phase_cells(const std::optional<D3d12PhaseTotals>& t) {
+    if (!t)
+        return ",";
+    return std::to_string(t->dispatches) + "," + std::to_string(t->submissions);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -152,10 +161,16 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
     // is ttft_ms). Appended last for the same positional reason. Empty when
     // fewer than two tokens were generated. latency_stats.h says what a gap
     // measures and why it is stamped in the decode loop, not in on_token.
+    // d3d12_{prefill,decode}_{dispatches,submissions} (#833): the backend
+    // counters ggml_d3d12_take_stats reads at the two phase boundaries, the same
+    // numbers as the d3d12-phase log lines. Appended last; empty, never 0, when
+    // D3D12 did not run.
     const char* header = "model,quant,backend,n_ctx,n_threads,"
                          "prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,"
                          "gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,"
-                         "run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms\n";
+                         "run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,"
+                         "d3d12_prefill_dispatches,d3d12_prefill_submissions,"
+                         "d3d12_decode_dispatches,d3d12_decode_submissions\n";
     fputs(header, fp);
 
     double prompt_tok_s = (res.n_p_eval > 0 && res.t_p_eval_ms > 0)
@@ -199,6 +214,11 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
     const std::string quant = detect_quant_label(params.model_path, is_llama);
 
     std::string host = host_label ? host_label : "unknown";
+    // The tag follows the request, not the caller: it says what the llama.cpp
+    // tokeniser did with this row's prompt (prompt_tokenize.h). ORT has no such
+    // switch and tokenises a bench prompt as it does a chat prompt.
+    if (is_llama && params.chat_template)
+        host += kBenchProtocol2HostTag;
     if (res.stalled && host.find("-stall") == std::string::npos)
         host += "-stall";
 
@@ -218,12 +238,15 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
                                  ? params.n_threads
                                  : (is_llama ? detect_threads_llama() : detect_threads());
     const ItlPercentiles itl = itl_percentiles(res.token_times);
-    fprintf(fp, "%s,%s,%s,%d,%d,%.2f,%.2f,%zu,%.0f,%zu,%zu,%d,%d,%d,%s,%s,%d,%.1f,%.1f,%s,%s,%s\n",
-            model_name.c_str(), quant.c_str(), backend, params.n_ctx, used_threads, prompt_tok_s,
-            decode_tok_s, res.peak_ws_mb, res.t_load_ms, res.gpu_mem_mb, res.gpu_budget_mb,
-            res.n_p_eval, res.n_eval, res.max_length, host.c_str(), date_buf, params.run_index,
-            res.t_p_eval_ms, res.t_first_token_ms, optional_ms_cell(itl.p50).c_str(),
-            optional_ms_cell(itl.p95).c_str(), optional_ms_cell(itl.p99).c_str());
+    fprintf(
+        fp,
+        "%s,%s,%s,%d,%d,%.2f,%.2f,%zu,%.0f,%zu,%zu,%d,%d,%d,%s,%s,%d,%.1f,%.1f,%s,%s,%s,%s,%s\n",
+        model_name.c_str(), quant.c_str(), backend, params.n_ctx, used_threads, prompt_tok_s,
+        decode_tok_s, res.peak_ws_mb, res.t_load_ms, res.gpu_mem_mb, res.gpu_budget_mb,
+        res.n_p_eval, res.n_eval, res.max_length, host.c_str(), date_buf, params.run_index,
+        res.t_p_eval_ms, res.t_first_token_ms, optional_ms_cell(itl.p50).c_str(),
+        optional_ms_cell(itl.p95).c_str(), optional_ms_cell(itl.p99).c_str(),
+        d3d12_phase_cells(res.d3d12_prefill).c_str(), d3d12_phase_cells(res.d3d12_decode).c_str());
     fclose(fp);
 
     // Write done marker

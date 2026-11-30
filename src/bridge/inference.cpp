@@ -370,6 +370,7 @@ InferenceResult run_inference_ort(const InferenceParams& params) {
 
     #include "decode_loop.h"
     #include "llama_gpu.h"
+    #include "prompt_tokenize.h"
     #include "sampler_chain.h" // shared sampler chain (#125); needs llama.h
     #include "xllama/llama_raii.h"
     #include "xllama/tensor_capture.h"
@@ -739,34 +740,12 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
 
     const llama_vocab* vocab = llama_model_get_vocab(model.get());
 
-    // parse_special only for --chat: there the prompt is a rendered template
-    // whose markers must map to the model's special ids (see session.cpp). A raw
-    // -p prompt keeps them as text so user input can't smuggle special tokens.
-    const bool parse_special = params.chat_template;
-    int32_t n_tokens =
-        llama_tokenize(vocab, params.prompt.c_str(), static_cast<int32_t>(params.prompt.size()),
-                       nullptr, 0, true, parse_special);
-    if (n_tokens == INT32_MIN) {
-        res.error_msg = "tokenization overflow";
-        log_output("[xllama] tokenization overflow\n");
+    std::vector<llama_token> tokens;
+    if (const char* tokenize_error = tokenize_run_prompt(vocab, params, tokens)) {
+        res.error_msg = tokenize_error;
+        log_output("[xllama] " + res.error_msg + "\n");
         return res;
     }
-    // Size query with a null buffer returns the NEGATED required token count
-    // (llama.h: "Returns a negative number on failure - the number of tokens
-    // that would have been returned"). Negative here is the expected answer,
-    // not an error.
-    n_tokens = -n_tokens;
-
-    std::vector<llama_token> tokens(static_cast<size_t>(n_tokens));
-    n_tokens =
-        llama_tokenize(vocab, params.prompt.c_str(), static_cast<int32_t>(params.prompt.size()),
-                       tokens.data(), n_tokens, true, parse_special);
-    if (n_tokens < 0) {
-        res.error_msg = "tokenization failed";
-        log_output("[xllama] tokenization failed\n");
-        return res;
-    }
-    tokens.resize(static_cast<size_t>(n_tokens));
 
     log_output(("[xllama] prompt tokens: " + std::to_string(tokens.size()) + "\n").c_str());
     const auto t_prompt0 = std::chrono::steady_clock::now();
@@ -844,6 +823,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
             .count();
     wd.prefill_done(n_prompt_tokens, prompt_ms);
     if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
+        res.d3d12_prefill = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
         log_output(format_d3d12_phase("prefill", d3d12_phase));
         const std::string per = format_d3d12_dispatch_profile("prefill", d3d12_phase.dispatch);
         if (!per.empty())
@@ -905,6 +885,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     wd.enter_decode(params.n_predict);
     const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
     if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
+        res.d3d12_decode = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
         log_output(format_d3d12_phase("decode", d3d12_phase));
         const std::string per = format_d3d12_dispatch_profile("decode", d3d12_phase.dispatch);
         if (!per.empty())

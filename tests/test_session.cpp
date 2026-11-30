@@ -9,6 +9,7 @@
 #include "xllama/session_hub.h"
 #include "xllama/thinking_split.h"
 
+#include "test_tmpdir.h"
 #include <chrono>
 #include <doctest/doctest.h>
 
@@ -82,7 +83,8 @@ TEST_CASE("model_uses_llama_backend detects .gguf suffix and dir layout") {
     CHECK_FALSE(model_uses_llama_backend("some-ort-model-dir"));
 
     // Temp dir containing a .gguf file (simulates catalogue layout on disk)
-    auto tmp = std::filesystem::temp_directory_path() / "xllama-gguf-layout-test";
+    const TestTmpDir root;
+    const auto tmp = root.path / "gguf-layout";
     std::filesystem::create_directories(tmp);
     {
         std::ofstream f((tmp / "model.gguf").string());
@@ -91,22 +93,15 @@ TEST_CASE("model_uses_llama_backend detects .gguf suffix and dir layout") {
     CHECK(model_uses_llama_backend(tmp.string()));
 
     // Dir without .gguf should be false
-    auto tmp2 = std::filesystem::temp_directory_path() / "xllama-no-gguf";
+    const auto tmp2 = root.path / "no-gguf";
     std::filesystem::create_directories(tmp2);
     CHECK_FALSE(model_uses_llama_backend(tmp2.string()));
-
-    // Cleanup
-    std::error_code ec;
-    std::filesystem::remove_all(tmp, ec);
-    std::filesystem::remove_all(tmp2, ec);
 }
 
 TEST_CASE("first_gguf_in_dir prefers model.gguf over adapter.gguf") {
     using xllama::first_gguf_in_dir;
-    auto tmp = std::filesystem::temp_directory_path() / "xllama-gguf-prefer-test";
-    std::error_code ec;
-    std::filesystem::remove_all(tmp, ec);
-    std::filesystem::create_directories(tmp);
+    const TestTmpDir root;
+    const auto& tmp = root.path;
     {
         std::ofstream a((tmp / "adapter.gguf").string());
         a << "adapter";
@@ -118,7 +113,51 @@ TEST_CASE("first_gguf_in_dir prefers model.gguf over adapter.gguf") {
     // Without exclude, model.gguf still preferred by name
     const std::string picked2 = first_gguf_in_dir(tmp.string());
     CHECK(picked2.find("model.gguf") != std::string::npos);
-    std::filesystem::remove_all(tmp, ec);
+}
+
+TEST_CASE("first_gguf_in_dir opens a split GGUF by its first shard, whatever the directory order") {
+    using xllama::first_gguf_in_dir;
+    namespace fs = std::filesystem;
+    const TestTmpDir tmp;
+    const fs::path root = tmp.path;
+    // llama.cpp refuses any shard but the first ("model must be loaded with
+    // the first split"). A directory listing comes back in an order the file
+    // system chooses (newest first on tmpfs, hashed on ext4), so each set is
+    // written once ascending and once descending.
+    int set = 0;
+    for (const char* stem : {"alpha", "Bravo-7B-Q4_K_M", "c", "delta.v2", "echo_model", "f-0"}) {
+        const fs::path dir = root / stem;
+        fs::create_directories(dir);
+        const bool ascending = (set++ % 2) == 0;
+        for (int i = 1; i <= 4; ++i) {
+            const int shard = ascending ? i : 5 - i;
+            char name[96];
+            std::snprintf(name, sizeof(name), "%s-%05d-of-00004.gguf", stem, shard);
+            std::ofstream(dir / name) << shard;
+        }
+        std::ofstream(dir / "adapter-lora.gguf") << "adapter";
+        const std::string picked = fs::path(first_gguf_in_dir(dir.string())).filename().string();
+        CHECK(picked == std::string(stem) + "-00001-of-00004.gguf");
+    }
+    // An unsplit model next to stray later shards of another file is the model.
+    const fs::path mixed = root / "mixed";
+    fs::create_directories(mixed);
+    std::ofstream(mixed / "zzz-whole.gguf") << "whole";
+    std::ofstream(mixed / "aaa-00002-of-00003.gguf") << 2;
+    std::ofstream(mixed / "aaa-00003-of-00003.gguf") << 3;
+    CHECK(fs::path(first_gguf_in_dir(mixed.string())).filename() == "zzz-whole.gguf");
+    // Only later shards: the lowest one, every time, so llama.cpp's own error
+    // names the same file on every run.
+    const fs::path partial = root / "partial";
+    fs::create_directories(partial);
+    std::ofstream(partial / "m-00002-of-00003.gguf") << 2;
+    std::ofstream(partial / "m-00003-of-00003.gguf") << 3;
+    CHECK(fs::path(first_gguf_in_dir(partial.string())).filename() == "m-00002-of-00003.gguf");
+    // A name that only looks numbered is an ordinary file.
+    const fs::path plain = root / "plain";
+    fs::create_directories(plain);
+    std::ofstream(plain / "model-2-of-3.gguf") << "x";
+    CHECK(fs::path(first_gguf_in_dir(plain.string())).filename() == "model-2-of-3.gguf");
 }
 
 TEST_CASE("Session::create fails when LoRA path is invalid (llama)") {
@@ -137,8 +176,8 @@ TEST_CASE("Session::create fails when LoRA path is invalid (llama)") {
 TEST_CASE("Session::create Auto with explicit Backend::LlamaCpp on GGUF layout") {
     // Even without real weights the dispatch must select the llama path.
     // We only assert that it does not succeed via the ORT path and that an error is produced.
-    auto tmp = std::filesystem::temp_directory_path() / "xllama-session-gguf-auto";
-    std::filesystem::create_directories(tmp);
+    const TestTmpDir root;
+    const auto& tmp = root.path;
     {
         std::ofstream f((tmp / "mini.gguf").string());
         f << "not-a-real-gguf";
@@ -153,9 +192,6 @@ TEST_CASE("Session::create Auto with explicit Backend::LlamaCpp on GGUF layout")
     // On Linux this build only has llama; we expect a load failure from the llama code path.
     CHECK(s == nullptr);
     CHECK(!err.empty());
-
-    std::error_code ec;
-    std::filesystem::remove_all(tmp, ec);
 }
 
 // #170a: a full-prompt turn rewinds the resident KV to the common token prefix
@@ -340,9 +376,9 @@ TEST_CASE("Session: KV state round-trips through a file (opt-in: XLLAMA_TEST_MOD
     if (!model_env)
         return;
 
-    const auto state_path = std::filesystem::temp_directory_path() / "xllama-kv-state.bin";
+    const TestTmpDir tmp;
+    const auto state_path = tmp.path / "kv-state.bin";
     std::error_code ec;
-    std::filesystem::remove(state_path, ec);
 
     xllama::SessionParams sp;
     sp.model_path = model_env;
@@ -630,7 +666,8 @@ TEST_CASE("Session: divergent restored snapshot matches cold prefill (opt-in: XL
     const char* model = std::getenv("XLLAMA_TEST_MODEL");
     if (!model)
         return;
-    const auto path = std::filesystem::temp_directory_path() / "xllama-divergent-state.bin";
+    const TestTmpDir tmp;
+    const auto path = tmp.path / "divergent-state.bin";
     xllama::SessionParams sp;
     sp.model_path = model;
     sp.n_ctx = 512;
@@ -660,8 +697,6 @@ TEST_CASE("Session: divergent restored snapshot matches cold prefill (opt-in: XL
     CHECK(actual.n_p_eval <= expected.n_p_eval);
     if (actual.n_p_eval == expected.n_p_eval)
         CHECK(actual.output_text == expected.output_text);
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST_CASE("Session: hybrid head/tail prefill matches the opt-out greedy output "
@@ -896,7 +931,8 @@ TEST_CASE("Session: a KV file carries the prefix checkpoint, so an edited reply 
     const char* model = std::getenv("XLLAMA_TEST_MODEL");
     if (!model)
         return;
-    const auto path = std::filesystem::temp_directory_path() / "xllama-ckpt-state.bin";
+    const TestTmpDir tmp;
+    const auto path = tmp.path / "ckpt-state.bin";
     xllama::SessionParams sp;
     sp.model_path = model;
     sp.n_ctx = 512;
@@ -928,8 +964,6 @@ TEST_CASE("Session: a KV file carries the prefix checkpoint, so an edited reply 
     REQUIRE_MESSAGE(expected.success, expected.error_msg);
     CHECK(actual.n_p_eval < expected.n_p_eval);
     CHECK(actual.output_text == expected.output_text);
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
 }
 
 TEST_CASE("Session: a shift with no turn boundary to evict fails fast instead of cutting a "

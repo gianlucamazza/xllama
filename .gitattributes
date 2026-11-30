@@ -4,3 +4,8 @@ LICENSES/*-LICENSE -text
 LICENSES/*-LICENSE.txt -text
 LICENSES/*-NOTICE -text
 LICENSES/*-ThirdPartyNotices.txt -text
+
+# Vendor overlays are applied with `git apply` to the pinned upstream blobs
+# (scripts/vendor_source.py). A CRLF conversion on a Windows checkout
+# (core.autocrlf=true on the hosted runners) makes them fail to apply.
+patches/onnxruntime-*.patch -text
