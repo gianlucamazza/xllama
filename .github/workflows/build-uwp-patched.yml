@@ -7,23 +7,27 @@ name: build-uwp-patched
 # with it, without a local Windows machine. The package equals the shipping one
 # except for the GenAI DLL under test: it carries the same pinned patched
 # onnxruntime.dll from vendor-dlls-v1 (-PatchedOrt), and a final step checks
-# both runtime DLLs inside the MSIX (#885). Dispatch-only: the source build is
-# slow and this lane exists only to REFRESH the pin. The shipping lane in
+# both runtime DLLs inside the MSIX (#885). Reusable only: start it with
+#   gh workflow run build-uwp.yml -f genai_lane=true -f genai_source_url=<git url>
+# so the package takes build-uwp's run number as its revision (#938): unique,
+# monotonic with every CI package, and installable in place over a lower one
+# with no hand-picked revision. The source build is slow and this lane exists
+# only to REFRESH the pin. The shipping lane in
 # build-uwp.yml already installs the patched DLL (matrix entry `patched: true`,
 # downloaded from the vendor-dlls-v1 release and SHA256-verified) — it does not
 # ship a vanilla DLL. Drop conditions for the pin: see docs/vendor-lifecycle-plan.md
 # and issue #84.
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       source_url:
         description: "Git URL for the GenAI source (upstream or a mirror; the pinned commit and tree are verified)"
-        required: false
-        default: "https://github.com/microsoft/onnxruntime-genai.git"
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+        type: string
+        required: true
+      build_revision:
+        description: "MSIX revision: the calling build-uwp run's run_number"
+        type: string
+        required: true
 
 jobs:
   build:
@@ -91,7 +95,7 @@ jobs:
         run: >-
           ./scripts/build-uwp.ps1 -Configuration Release -Platform x64
           -Backend unified
-          -PatchedGenAI -PatchedOrt -BuildRevision ${{ github.run_number }}
+          -PatchedGenAI -PatchedOrt -BuildRevision ${{ inputs.build_revision }}
 
       - name: Check the packaged runtime DLLs
         shell: pwsh

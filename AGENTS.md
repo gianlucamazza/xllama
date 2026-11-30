@@ -190,7 +190,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
-  tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py \
+  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_bench_headline_remeasure.py \
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
   tests/test_bench_roofline.py tests/test_capability_matrix.py \
@@ -414,7 +414,9 @@ and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 semantic version. Bump it by hand on a release, together with `CHANGELOG.md`.
 CI stamps the fourth component (revision) to `github.run_number` via
 `build-uwp.ps1 -BuildRevision`, so each CI package is a unique in-place
-update. Local builds leave `.0`.
+update. Local builds leave `.0`. The GenAI rebuild lane runs inside a
+`build-uwp.yml` dispatch (`-f genai_lane=true`), so its package takes that
+run's number too and needs no revision of its own (#938).
 
 While a release is being validated, the merger lists the files frozen until
 the tag in the body of the release-prep pull request ("Frozen until the tag").
