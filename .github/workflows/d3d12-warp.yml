@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/d3d12-warp.yml"
-      - "include/xllama/d3d12_dyn.h"
+      - "include/xllama/*d3d12*"
       - "src/bridge/d3d12_compute.*"
       - "tests/windows/d3d12-fence/**"
   workflow_dispatch:

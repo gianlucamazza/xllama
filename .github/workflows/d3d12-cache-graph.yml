@@ -4,14 +4,14 @@ on:
   pull_request:
     paths:
       - ".github/workflows/d3d12-cache-graph.yml"
-      - "src/bridge/d3d12_cache_selftest.h"
-      - "src/bridge/ggml_d3d12.cpp"
-      - "src/bridge/d3d12_compute.*"
-      - "src/bridge/d3d12_capabilities.*"
-      - "include/xllama/d3d12_quant_cache.h"
-      - "include/xllama/ggml_d3d12.h"
-      - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
-      - "shaders/generated/ggml_d3d12_mmv_q4_0_*_dxil.h"
+      - "src/bridge/ggml_d3d12*"
+      - "src/bridge/ggml_transfer.h"
+      - "src/bridge/d3d12_*"
+      - "src/bridge/platform.cpp"
+      - "src/bridge/path_utils.cpp"
+      - "src/bridge/local_knob.cpp"
+      - "include/xllama/*d3d12*"
+      - "shaders/generated/ggml_d3d12_*_dxil.h"
       - "tests/windows/d3d12-cache/**"
       - "llama.cpp"
   workflow_dispatch:

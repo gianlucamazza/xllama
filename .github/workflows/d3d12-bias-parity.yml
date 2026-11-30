@@ -4,9 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/d3d12-bias-parity.yml"
-      - "src/bridge/ggml_d3d12.cpp"
+      - "src/bridge/ggml_d3d12*"
       - "src/bridge/d3d12_compute.*"
-      - "include/xllama/d3d12_dyn.h"
+      - "include/xllama/*d3d12*"
       - "shaders/ggml_d3d12_add_bias_f32.hlsl"
       - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
       - "tests/windows/d3d12-bias/**"

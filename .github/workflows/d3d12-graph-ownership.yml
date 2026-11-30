@@ -5,11 +5,14 @@ on:
     paths:
       - ".github/workflows/d3d12-graph-ownership.yml"
       - "tests/windows/d3d12-graph-ownership/**"
-      - "src/bridge/ggml_d3d12.cpp"
+      - "src/bridge/ggml_d3d12*"
       - "src/bridge/ggml_transfer.h"
-      - "src/bridge/d3d12_compute.*"
-      - "src/bridge/d3d12_capabilities.*"
-      - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
+      - "src/bridge/d3d12_*"
+      - "src/bridge/platform.cpp"
+      - "src/bridge/path_utils.cpp"
+      - "src/bridge/local_knob.cpp"
+      - "include/xllama/*d3d12*"
+      - "shaders/generated/ggml_d3d12_*_dxil.h"
       - "llama.cpp"
   workflow_dispatch:
 
