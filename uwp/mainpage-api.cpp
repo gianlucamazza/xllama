@@ -121,7 +121,8 @@ void MainPageController::RefreshApiPanel() {
     }
     m_apiCountsText.Text(counts);
 
-    // A recent error stays visible for 10 minutes, then the panel calms down.
+    // The core keeps last_error only while the last outcome is a failure; a
+    // later success clears it. It also fades after 10 minutes of no traffic.
     if (snap.last_error && snap.last_error->age_s < 600.0) {
         m_apiErrorText.Text(L"! " + ::xllama::utf8_to_wstring(snap.last_error->message) + L" (" +
                             FormatSeconds(snap.last_error->age_s) + L" ago)");
