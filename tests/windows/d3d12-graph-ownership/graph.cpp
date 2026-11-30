@@ -134,7 +134,7 @@ void run_graph() {
     auto* weight_resource = static_cast<xllama::BufCtx*>(wb->context)->res.Get();
     auto* host_resource = static_cast<xllama::BufCtx*>(hb->context)->res.Get();
     const auto weight_tag = observe(weight_resource), host_tag = observe(host_resource);
-    const size_t output_offset = xllama::tensor_offset(y);
+    const size_t output_offset = xllama::Transfer::tensor_offset(y);
     const UINT64 target = gpu.submission_target + 1;
     const auto submits = gpu.phase.submissions;
     Gate gate;
