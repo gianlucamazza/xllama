@@ -64,6 +64,15 @@ fi
 
 "${SCRIPT_DIR}/deploy.sh" stop-app || true
 sleep 1
+# A marker left by a previous run would end the wait loop immediately and
+# fetch that run's CSV. Delete both and verify the marker is gone before
+# launching.
+"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "gpubw-result.csv.done" 2>/dev/null || true
+"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "gpubw-result.csv" 2>/dev/null || true
+if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "gpubw-result.csv.done" "$TMP/stale-done" 2>/dev/null; then
+	echo "stale gpubw-result.csv.done still present on console — aborting" >&2
+	exit 1
+fi
 "${SCRIPT_DIR}/deploy.sh" start-app
 echo "Waiting for gpubw-result.csv.done (timeout ${TIMEOUT_S}s) ..."
 deadline=$((SECONDS + TIMEOUT_S))
