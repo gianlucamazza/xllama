@@ -352,9 +352,9 @@ request under the compute permit ([ADR 0016](adr/0016-speech-to-text.md)).
 The figures come from the `asr.flag` probe on Series S package 1.11.1.2822,
 five English LibriSpeech clips ([#555](https://github.com/gianlucamazza/xllama/issues/555)).
 
-| Model        | Catalogue               | Arch            | Precision |   Files | License    | Series S peak | Status                                                                                                                                            |
-| ------------ | ----------------------- | --------------- | --------- | ------: | ---------- | ------------: | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Whisper base | `whisper-base-cpu-fp32` | encoder-decoder | fp32 CPU  | 379 MiB | Apache-2.0 |       551 MiB | **Series S probe PASS** · transcription role · RTF 0.111, English WER 6.6 % · Italian, the peak next to chat models and DirectML not yet measured |
+| Model        | Catalogue               | Arch            | Precision |   Files | License    | Series S peak | Status                                                                                                                                                                                                                                     |
+| ------------ | ----------------------- | --------------- | --------- | ------: | ---------- | ------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Whisper base | `whisper-base-cpu-fp32` | encoder-decoder | fp32 CPU  | 379 MiB | Apache-2.0 |       551 MiB | **Series S probe PASS** · transcription role · RTF 0.111, English WER 6.6 % · Italian WER 26.8 % (fails the 15 % bar: whisper-small next) · DirectML fp16 correct but slower (RTF 0.152, #884) · peak next to chat models not yet measured |
 
 ## H. Gaps still open
 

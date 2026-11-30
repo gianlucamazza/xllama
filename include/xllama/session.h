@@ -272,6 +272,14 @@ struct Session {
         return nullptr;
     }
 
+    // False once the backend this session loaded onto can no longer run it,
+    // for example a GPU backend that disabled itself after a failed
+    // submission. The session then refuses every request, and whoever owns it
+    // must load again instead of reusing it (session_spec.h: reusable_load).
+    virtual bool usable() const {
+        return true;
+    }
+
     virtual ~Session() = default;
 
   protected:

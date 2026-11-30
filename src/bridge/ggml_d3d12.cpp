@@ -848,6 +848,10 @@ bool ggml_d3d12_register() {
     return false;
 }
 
+bool ggml_d3d12_disabled() {
+    return false;
+}
+
 ggml_backend_buffer_type_t ggml_d3d12_weights_buft() {
     return nullptr;
 }
@@ -2298,6 +2302,11 @@ ggml_backend_dev_t device_ptr() {
 }
 
 } // namespace
+
+bool ggml_d3d12_disabled() {
+    const Gpu* g = ready_gpu.load(std::memory_order_acquire);
+    return g && g->disabled;
+}
 
 bool ggml_d3d12_set_device(D3d12BackendDevice device) {
     std::lock_guard<std::mutex> lock(supplied_device_mu);
