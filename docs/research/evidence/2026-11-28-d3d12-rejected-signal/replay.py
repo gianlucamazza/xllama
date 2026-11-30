@@ -13,10 +13,11 @@ from tempfile import TemporaryDirectory, gettempdir
 
 REVISION = "ce948e1036bad4843500409104c6481a09a1afbb"
 HERE = Path(__file__).resolve().parent
-# The ordinary CTest owns the fixture, the queue double and the extractor.
-TESTS = HERE.parents[3] / "tests"
-sys.path.insert(0, str(TESTS))
-from d3d12_weight_transfer_source import checked_source, function_body  # noqa: E402
+# The fixture, the queue double and the extractor beside this file are the
+# copies the receipts were made with. The live test no longer extracts source
+# text, so the replay cannot borrow them from tests/.
+sys.path.insert(0, str(HERE))
+from d3d12_weight_transfer_source import function_body  # noqa: E402
 
 
 def read_source(filename):
@@ -30,11 +31,7 @@ def main():
     parser.add_argument("--ggml-build", type=Path,
                         help="also exercise the real scheduler using the libraries in BUILD/bin")
     parser.add_argument("--llama-src", type=Path, help="llama.cpp checkout used for that build")
-    parser.add_argument("--checked", action="store_true",
-                        help="also run the checked transfer functions from this checkout")
     args = parser.parse_args()
-    if args.checked and not args.ggml_build:
-        parser.error("--checked needs --ggml-build")
     repo = Path(subprocess.check_output(
         ["git", "rev-parse", "--show-toplevel"], cwd=HERE, text=True
     ).strip()).resolve()
@@ -56,7 +53,7 @@ def main():
         compiler = os.environ.get("CXX", "c++")
         subprocess.run(
             [compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(work),
-             "-I", str(TESTS), str(HERE / "replay.cpp"), "-o", "replay"],
+             "-I", str(HERE), str(HERE / "replay.cpp"), "-o", "replay"],
             cwd=work, check=True, timeout=60,
         )
         print(f"source={REVISION} platform=Linux queue=synthetic chunk_bytes=4", flush=True)
@@ -75,19 +72,13 @@ def main():
             (work / "production.inc").write_text("\n".join(more[:3] + methods + more[3:]))
             lib = args.ggml_build.resolve() / "bin"
             command = [compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                       "-I", str(work), "-I", str(TESTS), "-I", str(llama / "include"), "-I", str(llama / "ggml/include"),
-                       "-I", str(llama / "ggml/src"), "-I", str(repo / "src/bridge"),
-                       str(TESTS / "test_d3d12_weight_transfer.cpp"), "-L", str(lib), f"-Wl,-rpath,{lib}",
+                       "-I", str(work), "-I", str(HERE), "-I", str(llama / "include"), "-I", str(llama / "ggml/include"),
+                       "-I", str(llama / "ggml/src"),
+                       str(HERE / "test_d3d12_weight_transfer.cpp"), "-L", str(lib), f"-Wl,-rpath,{lib}",
                        "-lggml", "-lggml-cpu", "-lggml-base", "-o", "ggml-tail"]
             subprocess.run(command, cwd=work, check=True, timeout=60)
             print(f"ggml={actual} scheduler=ggml CPU=ggml-cpu", flush=True)
             subprocess.run([str(work / "ggml-tail")], cwd=work, check=True, timeout=10)
-            if args.checked:
-                checked = (repo / "src/bridge/ggml_d3d12.cpp").read_text()
-                (work / "production.inc").write_text(checked_source(checked))
-                subprocess.run([command[0], "-DXLLAMA_CHECKED_WEIGHTS", *command[1:]],
-                               cwd=work, check=True, timeout=60)
-                subprocess.run([str(work / "ggml-tail")], cwd=work, check=True, timeout=20)
 
 
 if __name__ == "__main__":

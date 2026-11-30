@@ -5,7 +5,7 @@ on:
     paths:
       - ".github/workflows/d3d12-model-logits.yml"
       - "tests/windows/d3d12-model/**"
-      - "tests/windows/d3d12-cache/warp_device.cpp"
+      - "tests/windows/common/**"
       - "scripts/cpu-smoke-fixture.py"
       - "scripts/control-parity.py"
       - "scripts/logit_comparison.py"
