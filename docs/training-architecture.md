@@ -287,8 +287,24 @@ more than the limit, the job fails with a `retention:` error, writes no
 The reference is the base model's own text, so the gate needs no bundled corpus
 and measures drift from the base, not quality on an external benchmark. The
 in-app flow (§11) sets the limit to `kPersonalizeMaxRetentionLossIncrease`
-(`personalize.h`). That value was declared before any console measurement of
-the gate; it has not been calibrated on SmolLM2 yet.
+(`personalize.h`), 1.5.
+
+The limit comes from four host runs on SmolLM2-360M f16 (in-app filter, 8
+epochs, `n_ctx_train` 256, one run each, 2026-11-30). The rule was fixed before
+the runs: above both recipe runs, below both runs at ten times the learning
+rate. Base retention loss was 1.680 in all four.
+
+| Dataset            | Learning rate | Trained loss | Rise  | Outcome                          |
+| ------------------ | ------------- | ------------ | ----- | -------------------------------- |
+| 12 `like` samples  | 2e-4 (recipe) | 1.878        | 0.198 | train loss falls every epoch     |
+| `toy_marker.jsonl` | 2e-4 (recipe) | 2.424        | 0.744 | marker reproduced                |
+| 12 `like` samples  | 2e-3          | 5.972        | 4.291 | train loss oscillates            |
+| `toy_marker.jsonl` | 2e-3          | 4.787        | 3.107 | train loss diverges, marker lost |
+
+1.5 is near the geometric middle of 0.744 and 3.107. It is a host result on one
+model and one seed. The gate is not measured on a console, and neither is its
+cost there (one base-model session, six 128-token generations, two forward
+passes over the reference).
 
 ### Pin limitation — why the filter is last-block-only
 

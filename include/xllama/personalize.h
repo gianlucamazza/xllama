@@ -21,8 +21,10 @@ inline const char* kPersonalizeDefaultDataset = "training/samples.jsonl";
 inline const char* kPersonalizeDefaultOutDir = "training/out/personalized";
 inline const char* kPersonalizeDefaultBase = "training/base-f16.gguf";
 // In-app retention limit (TrainingJob::max_retention_loss_increase), nats per
-// token. Declared before any console measurement; a run above it is not published.
-inline constexpr double kPersonalizeMaxRetentionLossIncrease = 0.25;
+// token; a run above it is not published. Set between the in-app recipe (rise up
+// to 0.74) and the same jobs at ten times the learning rate (rise from 3.1), host
+// runs on SmolLM2-360M: docs/training-architecture.md §10 Retention gate.
+inline constexpr double kPersonalizeMaxRetentionLossIncrease = 1.5;
 
 // Inputs for build_personalize_job. Paths may be LocalState-relative.
 struct PersonalizeSpec {
