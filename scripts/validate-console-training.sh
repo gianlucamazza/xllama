@@ -811,6 +811,8 @@ JSON
 	local log
 	if log=$(fetch_log); then
 		grep -a '\[xllama\] train' "$log" | tail -20 | redact_text || true
+		# Published, or the reason it was not (the status bar is the only other place).
+		grep -a 'personalize: publish' "$log" | redact_text || true
 	else
 		verdict=1
 	fi
