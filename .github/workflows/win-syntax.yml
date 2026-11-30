@@ -1,0 +1,91 @@
+name: win-syntax
+
+# clang-cl syntax check, on Linux, of the Windows branches of src/bridge and of
+# the harnesses under tests/windows. It reports a Windows-only compile error in
+# about a minute; build-uwp (MSVC) stays the reference and the required check.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/win-syntax.yml"
+      - ".github/tool-versions.conf"
+      - "scripts/check-win-syntax.sh"
+      - "src/bridge/**"
+      - "include/xllama/**"
+      - "shaders/generated/**"
+      - "tests/windows/**"
+      - "patches/**"
+      - "llama.cpp"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syntax:
+    name: syntax (windows sources)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
+
+      - name: Apply llama.cpp patches
+        run: bash scripts/apply-llama-patches.sh
+
+      # The MSVC STL in the splat refuses a Clang older than its minimum
+      # (STL1000), and the runner image's default is older.
+      - name: Install clang-cl
+        run: |
+          sudo apt-get update
+          # Debian and Ubuntu ship clang-cl in clang-tools.
+          sudo apt-get install -y "clang-$CLANG_CL_MAJOR" "clang-tools-$CLANG_CL_MAJOR"
+          command -v "clang-cl-$CLANG_CL_MAJOR"
+          "clang-cl-$CLANG_CL_MAJOR" --version
+          echo "CLANG_CL=clang-cl-$CLANG_CL_MAJOR" >> "$GITHUB_ENV"
+
+      # The splat is the MSVC CRT and Windows SDK headers, downloaded from
+      # Microsoft under its licence terms. Nothing from it is uploaded.
+      - name: Restore the MSVC CRT and Windows SDK headers
+        id: splat
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/uwp-crossbuild/xwin
+          key: xwin-${{ env.XWIN_VERSION }}-sdk-${{ env.WINDOWS_SDK_VERSION }}
+
+      - name: Download the MSVC CRT and Windows SDK headers
+        if: steps.splat.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          work="$(mktemp -d)"
+          asset="xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          gh release download "$XWIN_VERSION" --repo Jake-Shadle/xwin \
+            --pattern "$asset" --pattern "$asset.sha256" --dir "$work"
+          # The .sha256 asset holds the digest alone.
+          echo "$(cat "$work/$asset.sha256")  $work/$asset" | sha256sum --check
+          tar -xzf "$work/$asset" -C "$work"
+          xwin="$(find "$work" -type f -name xwin | head -n 1)"
+          "$xwin" --accept-license --arch x86_64 \
+            --sdk-version "$WINDOWS_SDK_VERSION" \
+            --cache-dir "$work/download" \
+            splat --output "$HOME/.cache/uwp-crossbuild/xwin"
+          rm -rf "$work"
+
+      - name: Save the MSVC CRT and Windows SDK headers
+        if: steps.splat.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/uwp-crossbuild/xwin
+          key: xwin-${{ env.XWIN_VERSION }}-sdk-${{ env.WINDOWS_SDK_VERSION }}
+
+      - name: Syntax-check the Windows sources
+        run: scripts/check-win-syntax.sh
