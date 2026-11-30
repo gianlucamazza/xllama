@@ -69,7 +69,7 @@ What that covers and what it does not:
   labelled `xbox-series-x-declared`) and there is no device receipt from the
   project. The project owns no Series X. The project's own published figures
   are Series S figures. The Series X figures in the README were measured by
-  an independent tester (Joshua Henne / Eidon Labs Inc., discussion #434)
+  Joshua Henne (Eidon Labs Inc.), xllama contributor (discussion #434)
   and are labelled as theirs.
 - **Game designation (their observation).** The tester reported that, after
   the app was set as a Game, LFM2.5-350M averaged about 95.7 tok/s over the

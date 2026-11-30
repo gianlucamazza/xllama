@@ -281,7 +281,7 @@ Closed negative: DML int4 decode, 1B fp16 DML inference, llama≫ORT BW, AppCont
 
   **Pre-gate measured 2026-07-29** (`scripts/bench-spec-pregate.sh`, raw
   `bench/results/phase15-spec-pregate.csv`, batch curve
-  `…-pregate-batched.txt`). The gate this project predeclared is a **prediction**
+  `bench/results/phase15-spec-pregate-batched.txt`). The gate this project predeclared is a **prediction**
   before any engineering, so the two hardware-independent quantities were measured
   on host and combined with the console-measured cost model.
 
