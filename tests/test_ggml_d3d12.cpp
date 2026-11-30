@@ -395,7 +395,7 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
     using nlohmann::json;
     D3d12DeviceCapabilities caps;
     const auto empty = json::parse(format_d3d12_capabilities_json(caps));
-    CHECK(empty.at("schema_version") == 2);
+    CHECK(empty.at("schema_version") == 3);
     CHECK(empty.at("backend_ready") == false);
     for (const char* field :
          {"device_created", "adapter_luid", "software_adapter", "feature_level_through_12_1",
@@ -405,7 +405,7 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
           "root_signature_query_hresult", "root_signature_through_1_1",
           "copy_queue_timestamp_queries_supported", "backend_timestamp_resources_ready"})
         CHECK(empty.at(field).is_null());
-    for (const char* queue : {"direct_queue", "compute_queue", "copy_queue"})
+    for (const char* queue : {"direct_queue"})
         for (const char* field : {"created", "create_hresult", "timestamp_frequency_hresult",
                                   "timestamp_frequency_hz", "device_removed_reason_hresult"})
             CHECK(empty.at(queue).at(field).is_null());
@@ -440,7 +440,8 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
     CHECK(report.at("local_usage_bytes") == 0);
 }
 
-TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signature fallback") {
+TEST_CASE("ggml_d3d12: capability JSON reports the backend queue only and the root signature "
+          "fallback") {
     D3d12DeviceCapabilities caps;
     caps.resource_binding_tier = 2;
     caps.resource_heap_tier = 1;
@@ -449,9 +450,6 @@ TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signatu
     caps.copy_queue_timestamp_queries_supported = false;
     caps.backend_timestamp_resources_ready = true;
     caps.direct_queue = {true, 0, 0, 10000000, 0};
-    caps.compute_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt, 0};
-    // The #824 Series S receipt: COPY creation failed and the device was then removed.
-    caps.copy_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt, 0x887A0006u};
     const auto report = nlohmann::json::parse(format_d3d12_capabilities_json(caps));
     CHECK(report.at("resource_binding_tier") == 2);
     CHECK(report.at("resource_heap_tier") == 1);
@@ -460,14 +458,11 @@ TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signatu
     CHECK(report.at("copy_queue_timestamp_queries_supported") == false);
     CHECK(report.at("backend_timestamp_resources_ready") == true);
     CHECK(report.at("direct_queue").at("timestamp_frequency_hz") == 10000000);
-    CHECK(report.at("compute_queue").at("created") == false);
-    CHECK(report.at("compute_queue").at("create_hresult") == 0x8007000Eu);
-    CHECK(report.at("copy_queue").at("created") == false);
-    CHECK(report.at("copy_queue").at("timestamp_frequency_hresult").is_null());
-    CHECK(report.at("copy_queue").at("timestamp_frequency_hz").is_null());
     CHECK(report.at("direct_queue").at("device_removed_reason_hresult") == 0);
-    CHECK(report.at("compute_queue").at("device_removed_reason_hresult") == 0);
-    CHECK(report.at("copy_queue").at("device_removed_reason_hresult") == 0x887A0006u);
+    // Schema 3 (#933): the capture creates no queue, so it has none to report.
+    CHECK(report.at("schema_version") == 3);
+    CHECK_FALSE(report.contains("compute_queue"));
+    CHECK_FALSE(report.contains("copy_queue"));
 }
 
 // The one place llama params get the GPU-layer request (src/bridge/llama_gpu.h).
