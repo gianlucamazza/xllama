@@ -605,6 +605,28 @@ the model's chat template (`uwp/inference-bridge.cpp`), so feeding it verbatim
 double-templates the prompt. `scripts/bench-prompt-sweep.sh` and
 `scripts/validate-console.sh` both strip the wrapper and use only the prose.
 
+## Results layout
+
+How a new entry under `results/` is filed. `scripts/check-coherence.py` checks
+the second and fourth rule on every pull request.
+
+1. **Name.** `<YYYY-MM-DD>-<topic>`, the date being the day of the run. One CSV
+   or JSONL is a single file; a run with several outputs, logs or sidecars is a
+   campaign directory of that name.
+2. **A campaign explains itself.** Its `README.md` says what was measured, on
+   which package or commit and hardware, how to repeat it, and what the files
+   are.
+3. **Evidence is not edited.** A remeasure is a new entry. The policy in
+   `benchmark-summary.json` then moves to it, and the old one stays as history.
+4. **Something names it.** Each entry is named by a doc, a script or the policy
+   outside the entry itself: the doc that draws a conclusion from it, a selector
+   `source`, or a row in the table under Results files.
+
+Entries older than these rules are exempt by name in `check-coherence.py`
+(`EVIDENCE_WITHOUT_README`, `EVIDENCE_UNREFERENCED`). Those lists only shrink:
+the check fails when a listed entry meets the rule, so its line is removed, and
+a new entry is never added to them.
+
 ## Results files
 
 Qwen2.5-Coder-3B figures here are earlier measurements of a model under a

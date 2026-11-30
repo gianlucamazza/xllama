@@ -172,8 +172,10 @@ Both gates run in CI on every PR (`build-linux.yml`).
 
 `check-coherence.py` fails closed on drift (default model, routing threshold,
 NuGet pins, API routes, personalize paths, stale download sizes, H9 / Phase 10
-evidence, generated decode headlines, broken doc links, docs not reachable
-from this index, tok/s figures or release versions written in this file). Spot matrix below is
+evidence, generated decode headlines, broken doc links, links to a heading
+that no longer exists, docs not reachable from this index, `bench/results/`
+entries that break the [results layout](../bench/README.md#results-layout),
+tok/s figures or release versions written in this file). Spot matrix below is
 the **2026-07-25** baseline (post perf campaign + identity migration; the
 original 2026-07-24 matrix seeded the script):
 

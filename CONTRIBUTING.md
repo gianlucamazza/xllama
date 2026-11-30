@@ -62,6 +62,18 @@ Do **not** hand-edit generated tables in `docs/benchmarks.md` (run
 `generate-benchmark-summary.py`). Prefer linking to the SSOT over copying
 numbers into a second file.
 
+Adding or moving a document:
+
+- Give the fact one owner: a new concern gets a row in the ownership table of
+  `docs/README.md`, and other pages link it. A new file under `docs/` must be
+  reachable from that index.
+- A dated document (audit, plan, evidence bundle, release note) is a record of
+  that date. Correct a current fact in its owning doc, not in the record.
+- Link a section by its heading (`file.md#heading`). Renaming a heading means
+  updating the links to it; `check-coherence.py` fails on one that is left.
+- New evidence under `bench/results/` follows
+  [bench/README.md → Results layout](bench/README.md#results-layout).
+
 Public C++ headers under `include/xllama/` should state what they own in a short
 file comment (English). Prefer pure helpers testable on Linux over UWP-only
 logic when the behaviour is not WinRT-specific.
