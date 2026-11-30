@@ -986,7 +986,7 @@ opt-in and off. The split follows the weight type (Q4_0 on LFM2.5-1.2B,
 Q4_K and Q6_K on Coder-3B); that reading was not tested, and a K-quant-only
 variant would need its own preregistration.
 
-### 2026-11-29 four-column Q4_0 rebuilt (#778, opt-in, not measured)
+### 2026-11-29 four-column Q4_0 rebuilt (#778, opt-in, off by default)
 
 The cause of the slow Q4_0 tile is in the source of the #414 shader. It loads
 each column's q8_0 block, converts its scale and sums it with `sum4` inside the
@@ -1010,10 +1010,15 @@ four-column pipeline fails to create, the backend logs it and keeps the
 single-column kernels. With the knob on, the selftest adds 36 row/column tail
 cases, and `bench-d3d12-selftest.sh --require-prefill-columns` requires them.
 
-**Status: NOT_RUN on the Series S.** The gates are in #778: the per-dispatch
-diagnostic first (fixed Q4_0 tile at most 0.65 times the single-column time),
-then gate A, the amended ADR 0010 control and the unchanged #313 campaign. The
-kernel stays off by default whatever the outcome until those gates pass.
+**Status on the Series S.** The per-dispatch diagnostic passed on package
+1.11.1.2759: the fixed Q4_0 tile took 0.618 and 0.554 times the single-column
+time, against at most 0.65, and the default path ran 0 four-column dispatches
+([evidence](research/evidence/2026-11-29-c4-q4_0-diagnostic/README.md)). Gate A
+passed on package 1.11.1.2822: the selftest with the knob at `4` passed all 36
+tail cases against the CPU
+([evidence](research/evidence/2026-11-30-c4-tail-selftest/README.md)). The
+amended ADR 0010 control and the unchanged #313 campaign are NOT_RUN. The
+kernel stays off by default until they pass.
 
 ### Attributable request counters (#421)
 
