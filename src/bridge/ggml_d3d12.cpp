@@ -837,6 +837,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
 
     #else // _WIN32 — the backend itself
 
+        #include <atomic>
         #include <chrono>
         #include <cstdint>
         #include <memory>
@@ -971,6 +972,7 @@ struct Gpu {
     D3d12PhaseStats phase;
     std::mutex mu;
     bool ok = false;
+    std::atomic<bool> removed_reason_logged{false}; // see log_device_removed_once
     std::string error;
 };
 
@@ -1019,6 +1021,23 @@ ComPtr<ID3D12RootSignature> make_root_sig(ID3D12Device* device, bool with_rope, 
         return {};
     }
     return root;
+}
+
+// DXGI_ERROR_DEVICE_REMOVED says the device is gone, not why, and every later
+// call fails the same way. GetDeviceRemovedReason is what tells a GPU hang
+// (DEVICE_HUNG, e.g. a dispatch past the timeout) from a driver reset or a
+// system removal, so it is logged once, at the first failure that sees it.
+void log_device_removed_once(Gpu& g) {
+    if (!g.device)
+        return;
+    const HRESULT reason = g.device->GetDeviceRemovedReason();
+    if (reason == S_OK || g.removed_reason_logged.exchange(true))
+        return;
+    char msg[128];
+    std::snprintf(msg, sizeof(msg),
+                  "[xllama] d3d12: device removed, GetDeviceRemovedReason hr=0x%08lx\n",
+                  static_cast<unsigned long>(reason));
+    log_output(msg);
 }
 
 bool init_gpu(Gpu& g) {
@@ -1189,8 +1208,10 @@ bool init_gpu(Gpu& g) {
     g.readback = d3d12c::create_buffer(g.device.Get(), kStagingBytes, D3D12_HEAP_TYPE_READBACK,
                                        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
                                        "readback", &err);
-    if (!g.staging || !g.readback)
+    if (!g.staging || !g.readback) {
+        log_device_removed_once(g);
         return false;
+    }
     void* p = nullptr;
     if (FAILED(g.staging->Map(0, nullptr, &p)))
         return false;
@@ -1246,6 +1267,7 @@ SubmissionCompletion poll_submission(Gpu& g) {
         if (FAILED(g.queue->Signal(g.submission_fence.Get(), g.submission_target))) {
             if (SUCCEEDED(g.device->GetDeviceRemovedReason()))
                 return SubmissionCompletion::rejected;
+            log_device_removed_once(g);
             retire_submission(g);
             return SubmissionCompletion::removed;
         }
@@ -1254,6 +1276,8 @@ SubmissionCompletion poll_submission(Gpu& g) {
     const auto done = g.submission_fence->GetCompletedValue();
     if (done < g.submission_target)
         return SubmissionCompletion::pending;
+    if (done == UINT64_MAX)
+        log_device_removed_once(g);
     retire_submission(g);
     return done == UINT64_MAX ? SubmissionCompletion::removed : SubmissionCompletion::complete;
 }
@@ -1324,6 +1348,7 @@ bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
     const auto result = wait_submission(g, /*spin=*/weight == nullptr);
     const bool ok = result == SubmissionCompletion::complete;
     if (!ok) {
+        log_device_removed_once(g);
         g.disabled = true;
         unresolved_submission = g.submitted;
         if (g.submitted) {
@@ -1337,6 +1362,7 @@ bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
                           g.bound_resources.size(), static_cast<unsigned long long>(bytes));
             log_output(msg);
         } else {
+            log_device_removed_once(g);
             log_output("[xllama] d3d12: device removed during submission\n");
         }
     }
@@ -1578,6 +1604,7 @@ ggml_backend_buffer_t alloc_buf(ggml_backend_buffer_type_t buft, size_t size, bo
         std::snprintf(msg, sizeof(msg), "[xllama] d3d12: allocation of %zu bytes failed: %s\n",
                       size, err.c_str());
         log_output(msg);
+        log_device_removed_once(g);
         delete c;
         return nullptr;
     }
@@ -1674,6 +1701,7 @@ bool ensure_xq(Gpu& g, std::size_t bytes) {
     void* p = nullptr;
     if (!g.xq || FAILED(g.xq->Map(0, nullptr, &p))) {
         log_output("[xllama] d3d12: q8 activation scratch allocation failed: " + err + "\n");
+        log_device_removed_once(g);
         g.xq.Reset();
         return false;
     }
@@ -2510,7 +2538,11 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     state.direct_queue = g.queue.Get();
     state.direct_queue_create_hr = g.direct_queue_create_hr;
     state.timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
-    return d3d12c::collect_device_capabilities(g.device.Get(), state);
+    const D3d12DeviceCapabilities caps = d3d12c::collect_device_capabilities(g.device.Get(), state);
+    // The probe creates temporary COMPUTE/COPY queues on this device (after the
+    // selftest cases, #841). Report a removal it left behind.
+    log_device_removed_once(gpu());
+    return caps;
 }
 
 namespace {
@@ -2522,6 +2554,28 @@ struct SelftestCase {
     const char* name;
     int n, k, ncols;
 };
+
+// Random weights in [-1, 1) quantized into `q` (sized ggml_nbytes for n rows
+// of k), generated a block of rows at a time. Materializing all n*k floats
+// first costs 1187 MiB for the 151936x2048 get_rows case, more than an App
+// designation's 1024 MB limit (uwp-constraints.md). The rng stream is consumed
+// in the same order as one n*k fill and every ggml quantizer works row by row,
+// so the bytes are those of the one-shot form.
+void fill_quantized_uniform(ggml_type type, int n, int k, std::mt19937& rng,
+                            std::vector<std::uint8_t>& q) {
+    constexpr int kBlockRows = 4096;
+    std::uniform_real_distribution<float> uni(-1.f, 1.f);
+    const std::size_t row_bytes = ggml_row_size(type, k);
+    std::vector<float> block(static_cast<std::size_t>(std::min(kBlockRows, n)) * k);
+    for (int r0 = 0; r0 < n; r0 += kBlockRows) {
+        const int rows = std::min(kBlockRows, n - r0);
+        const std::size_t count = static_cast<std::size_t>(rows) * k;
+        for (std::size_t i = 0; i < count; ++i)
+            block[i] = uni(rng);
+        ggml_quantize_chunk(type, block.data(), q.data() + static_cast<std::size_t>(r0) * row_bytes,
+                            0, rows, k, nullptr);
+    }
+}
 
 // Max |gpu - cpu| / max |cpu| against the CPU backend's own path: the
 // vec_dot type's from_float, then ggml's vec_dot (#312, gate A).
@@ -2588,11 +2642,8 @@ D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc) {
 
     std::mt19937 rng(1234u + static_cast<unsigned>(sc.n + sc.k + sc.ncols));
     std::uniform_real_distribution<float> uni(-1.f, 1.f);
-    std::vector<float> wf(static_cast<std::size_t>(sc.n) * sc.k);
-    for (float& v : wf)
-        v = uni(rng);
     std::vector<std::uint8_t> q(ggml_nbytes(w));
-    ggml_quantize_chunk(sc.type, wf.data(), q.data(), 0, sc.n, sc.k, nullptr);
+    fill_quantized_uniform(sc.type, sc.n, sc.k, rng, q);
     ggml_backend_tensor_set(w, q.data(), 0, q.size());
     std::vector<float> xf(static_cast<std::size_t>(sc.k) * sc.ncols);
     for (float& v : xf)
@@ -2675,12 +2726,8 @@ D3d12SelftestRow run_get_rows_case(ggml_backend_t backend, int n, int k) {
         return row;
     }
     std::mt19937 rng(99u);
-    std::uniform_real_distribution<float> uni(-1.f, 1.f);
-    std::vector<float> wf(static_cast<std::size_t>(n) * k);
-    for (float& v : wf)
-        v = uni(rng);
     std::vector<std::uint8_t> q(ggml_nbytes(w));
-    ggml_quantize_chunk(GGML_TYPE_Q6_K, wf.data(), q.data(), 0, n, k, nullptr);
+    fill_quantized_uniform(GGML_TYPE_Q6_K, n, k, rng, q);
     ggml_backend_tensor_set(w, q.data(), 0, q.size());
     ggml_backend_tensor_set(ids, ids_v, 0, sizeof(ids_v));
 
