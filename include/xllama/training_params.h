@@ -28,7 +28,9 @@ enum class TrainDevice {
 // Ordered pipeline stages shared by host runner + docs.
 enum class TrainStage {
     Prepare,
+    RetentionBase, // retention gate: reference text and the loss before training
     Train,
+    RetentionCheck, // retention gate: the loss after training, against the limit
     ExportAdapter,
     Merge,
     Evaluate,
@@ -118,6 +120,7 @@ struct TrainingResult {
     std::string adapter_path;
     std::string merged_gguf_path;
     std::string error_msg;
+    bool aborted = false; // the caller's abort flag stopped the run; not a failure of the job
     // Optional metrics (the host runner and the Lane B engine fill these;
     // pure validation leaves them empty)
     double last_loss = 0.0;

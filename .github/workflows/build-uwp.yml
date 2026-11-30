@@ -13,6 +13,17 @@ on:
         description: "Also build Store SKU (XLLAMA_STORE_SKU, artifact xllama-appx-store)"
         type: boolean
         default: false
+      # GenAI rebuild lane (build-uwp-patched.yml, #938): instead of the matrix,
+      # rebuild onnxruntime-genai.dll from source and package it. The package
+      # revision is this run's number, like every other CI package.
+      genai_lane:
+        description: "Run the GenAI rebuild lane instead of the regular packages (artifact xllama-appx-patched)"
+        type: boolean
+        default: false
+      genai_source_url:
+        description: "GenAI lane: Git URL for the GenAI source (upstream or a mirror; the pinned commit and tree are verified)"
+        type: string
+        default: "https://github.com/microsoft/onnxruntime-genai.git"
 
 # Superseded runs for the same PR cancel. Pushes and manual runs use distinct
 # groups so that a pending main run can still build and attest its MSIX.
@@ -22,6 +33,8 @@ concurrency:
 
 jobs:
   build:
+    # A GenAI lane dispatch builds only the lane package (genai-lane below).
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.genai_lane) }}
     # Pin to windows-2022: has VS2022 (v143) + UWP workload pre-installed.
     # windows-latest is transitioning to windows-2025-vs2026 which lacks UWP.
     runs-on: windows-2022
@@ -31,7 +44,7 @@ jobs:
         include:
           # Shipping package: unified backends + PatchedGenAI #2280 + PatchedOrt
           # (AppContainer external-data). ORT DLL is a cached release asset
-          # (vendor-dlls-v1) — full ORT rebuild is 1–3 h (see build-uwp-ort-patched).
+          # (vendor-dlls-v2) — full ORT rebuild is 1–3 h (see build-uwp-ort-patched).
           - variant: unified
             patched: true
             artifact: xllama-appx
@@ -75,6 +88,13 @@ jobs:
           store_sku: "false"
           artifact: ${{ matrix.artifact }}
           build_revision: ${{ github.run_number }}
+
+  genai-lane:
+    if: github.event_name == 'workflow_dispatch' && inputs.genai_lane
+    uses: ./.github/workflows/build-uwp-patched.yml
+    with:
+      source_url: ${{ inputs.genai_source_url }}
+      build_revision: ${{ github.run_number }}
 
   # Store SKU: separate job so the gate can use inputs.* (matrix.* is illegal
   # in job-level if). Only on workflow_dispatch with store_sku=true.

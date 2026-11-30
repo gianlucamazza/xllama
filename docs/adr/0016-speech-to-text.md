@@ -79,15 +79,24 @@ not a reliable gate.
      otherwise the chat model is released first and preloads again after.
    - Keeping Whisper warm between dictations (saving the 1.6 s load) is a
      later decision, taken only on measured peaks and recorded here.
-4. **Energy check, no VAD gate.** Push-to-talk already marks when the user
-   speaks. Audio with no 20 ms frame at or above the active RMS, or less
-   than 0.25 s of active frames, is not given to the model; the result is
-   empty text. A VAD gate is rejected because published dictation studies
-   show it drops quiet and whispered speech. The defaults come from the
-   §10d microphone gate (RMS bar 1e-3). Measured on Series S, they fail
-   both ways (#916): pink noise at −45 and −35 dBFS passes and Whisper
-   writes `[Musica]`, and a 0.24 s "sì" is dropped by the 0.25 s minimum.
-   The gate is redesigned on #916 before any product surface ships.
+4. **Energy check against the clip's own background, no VAD gate.**
+   Push-to-talk already marks when the user speaks. A 20 ms frame is
+   active when its RMS reaches the §10d bar (1e-3) and stands 10 dB above
+   the clip's background, the RMS of its 10th-percentile frame (estimated
+   from 0.5 s of audio up). Audio with less than 0.1 s of active frames is
+   not given to the model; the result is empty text. A VAD gate is
+   rejected because published dictation studies show it drops quiet and
+   whispered speech; a relative threshold keeps whispered speech in a
+   quiet room. The first, absolute-only gate failed both ways on Series S
+   (#916): pink noise at −45 and −35 dBFS passed and Whisper wrote
+   `[Musica]`, and a 0.24 s "sì" was dropped by its 0.25 s minimum. With
+   the background rule the same noise measures 0.02–0.04 s active, and
+   the #555 speech clips keep about 90 % of their active frames.
+   Decoding also applies the reference decoder's suppressions, which
+   GenAI does not: non-speech symbols (`[`, `(`, `♪` …, ported from
+   openai/whisper), the task and context special tokens and timestamps,
+   plus a blank and end-of-text on the first step. Noise that reaches the
+   model therefore cannot come back as an annotation such as `[Musica]`.
 5. **Limits.** 30 s of audio per request (one Whisper window; long-form
    chunking is out of scope). The upload uses the server's existing 8 MiB
    body cap (`kHttpMaxBody`), which fits 30 s of PCM16 up to 48 kHz stereo;
@@ -119,10 +128,11 @@ Measured on Series S, as one console slot after v1.12:
 - 16 kHz mono against 48 kHz stereo input, and an intra-op thread sweep;
 - ~~whisper-small on the Italian and English fixtures, on CPU and on DML~~:
   measured (Context above). Italian is inside the bar only with small on
-  DML, which needs the GenAI #2300 DLL (#859, the owner's swap decision);
+  DML, which needs the GenAI #2300 DLL (shipping from `vendor-dlls-v2`, #859);
 - silence, breathing and background-noise clips give no invented text, and
-  single short words ("sì", "no") are transcribed: **measured and failing**,
-  fixed on #916;
+  single short words ("sì", "no") are transcribed: the first gate failed
+  (#916); the redesigned gate passes on the host clips and is re-measured
+  on Series S with the same clips;
 - the peak of whisper-small on DML next to each chat model, since it adds
   about 1 GB of GPU memory.
 
@@ -147,7 +157,8 @@ A second model type is loaded inside the app, always under the permit and
 the shared fit rule. A LAN client can add speech input against the same
 contract without running any model itself.
 Speech-to-text runs on CPU for whisper-base. For Italian, whisper-small on
-DML is the only measured configuration inside the bar (13.4 %). Shipping it
-depends on the GenAI DLL swap (#859) and on its peak next to the chat models.
+DML is the only measured configuration inside the bar (13.4 %). The GenAI DLL
+it needs ships from `vendor-dlls-v2` (#859); shipping the model depends on
+its peak next to the chat models.
 On CPU, small misses the bar narrowly (15.2 %) and loads in 11.5 s. Until #898 is fixed in the
 GenAI patch set, a DML Whisper export also carries the fp32 logits rewrite.

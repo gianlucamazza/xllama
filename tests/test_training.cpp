@@ -36,8 +36,9 @@ TEST_CASE("training_device_supported: host yes; device only with the Lane B engi
 
 TEST_CASE("training_stage_name covers all stages") {
     const TrainStage stages[] = {
-        TrainStage::Prepare, TrainStage::Train,    TrainStage::ExportAdapter,
-        TrainStage::Merge,   TrainStage::Evaluate, TrainStage::Publish,
+        TrainStage::Prepare,        TrainStage::RetentionBase, TrainStage::Train,
+        TrainStage::RetentionCheck, TrainStage::ExportAdapter, TrainStage::Merge,
+        TrainStage::Evaluate,       TrainStage::Publish,
     };
     for (TrainStage s : stages) {
         const char* n = training_stage_name(s);

@@ -1,6 +1,6 @@
 # xllama core library
 
-The xllama core is a C++ library for running large language models and diffusion models on Xbox Series S consoles, Linux, and Windows. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester. It provides a unified C++ interface for inference, training, and preference capture across backends.
+The xllama core is a C++ library for running large language models and diffusion models on Xbox Series S consoles, Linux, and Windows. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. It provides a unified C++ interface for inference, training, and preference capture across backends.
 
 ## Architecture
 
@@ -32,8 +32,10 @@ links the configured backends:
 
 ## Quick Start
 
-```cpp
+```cpp example
 #include <cstdio>
+#include <mutex>
+#include <string>
 
 #include "xllama/session.h"
 #include "xllama/session_hub.h"

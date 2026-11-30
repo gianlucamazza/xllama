@@ -40,6 +40,11 @@ CAPS = {"schema_version": 2, "device_created": True, "backend_ready": True,
         "copy_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": None,
                        "timestamp_frequency_hz": None, "device_removed_reason_hresult": 0}}
 
+# Schema 3: the capture creates no queue, so it reports the backend's own
+# DIRECT queue and nothing about COMPUTE or COPY (#933).
+CAPS_V3 = dict({k: v for k, v in CAPS.items() if k not in ("compute_queue", "copy_queue")},
+               schema_version=3)
+
 
 def receipt(profile):
     with (RECEIPTS / f"d3d12-selftest-b47fe34-{profile}.csv").open() as stream:
@@ -114,6 +119,7 @@ class SelftestGate(unittest.TestCase):
             shutil.copy(ROOT / "scripts" / driver.name, driver)
             shutil.copy(SPEC.origin, work)
             shutil.copy(ROOT / "scripts/console_run_log.py", work)
+            shutil.copy(ROOT / "scripts/console-app-state.sh", work)
             deploy = work / "deploy.sh"
             deploy.write_text("""#!/usr/bin/env bash
 set -eu
@@ -325,6 +331,20 @@ esac
                         {"schema_version": 1}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 gate.verify_capabilities(dict(CAPS, **changes))
+
+    def test_schema_3_reports_only_the_backend_queue(self):
+        gate.verify_capabilities(CAPS_V3)
+        # A queue the capture created on the live device is what #933 removed.
+        for probed in ("compute_queue", "copy_queue"):
+            with self.subTest(probed=probed), self.assertRaisesRegex(ValueError, "must not report"):
+                gate.verify_capabilities(dict(CAPS_V3, **{probed: CAPS[probed]}))
+        removed = dict(CAPS["direct_queue"], device_removed_reason_hresult=0x887A0006)
+        for changes in ({"direct_queue": removed}, {"direct_queue": None}, {"schema_version": 4},
+                        {"backend_timestamp_resources_ready": False}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS_V3, **changes))
+        # Recorded schema 2 receipts stay verifiable.
+        gate.verify_capabilities(CAPS)
 
     def test_truncated_receipts(self):
         rows = receipt("off")

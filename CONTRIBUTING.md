@@ -1,7 +1,7 @@
 # Contributing to xllama
 
 Thanks for helping. This is a research project targeting **Xbox Series S
-consoles (Developer Mode)**. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester. Most constraints come from the UWP/AppContainer sandbox, so read
+consoles (Developer Mode)**. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. Most constraints come from the UWP/AppContainer sandbox, so read
 [`AGENTS.md`](AGENTS.md) (conventions + repo map) and
 [`docs/uwp-constraints.md`](docs/uwp-constraints.md) first.
 
@@ -125,4 +125,7 @@ bugs, the `xllama.log` from Device Portal → LocalState.
 - An issue closes only through a merged PR whose acceptance was checked, an
   exact duplicate, or a verified supersession. The closing comment states the
   evidence. A PR uses a closing keyword only when it meets the whole
-  acceptance.
+  acceptance. Otherwise it writes `Refs #N`. GitHub ignores negation, so
+  "does not close #N" still closes the issue: keep `close`, `fix` and
+  `resolve` (any form) away from an issue number in PR bodies and commit
+  messages unless the PR closes it.

@@ -284,6 +284,13 @@ more than the limit, the job fails with a `retention:` error, writes no
 `merged.gguf`, and records both readings in `result.json`
 (`retention_loss_base`, `retention_loss_trained`).
 
+The gate adds two stages, `retention_base` (the reference text and the first
+reading) and `retention_check` (the second reading and the decision). A job
+without the gate neither runs nor lists them. `on_progress` reports the start of
+every stage, with the time since the job started; a run stopped through the
+abort flag sets `aborted` in the result and in `result.json`, so a caller does
+not have to read the error text to tell a cancellation from a failure.
+
 The reference is the base model's own text, so the gate needs no bundled corpus
 and measures drift from the base, not quality on an external benchmark. The
 in-app flow (§11) sets the limit to `kPersonalizeMaxRetentionLossIncrease`
@@ -302,9 +309,27 @@ rate. Base retention loss was 1.680 in all four.
 | `toy_marker.jsonl` | 2e-3          | 4.787        | 3.107 | train loss diverges, marker lost |
 
 1.5 is near the geometric middle of 0.744 and 3.107. It is a host result on one
-model and one seed. The gate is not measured on a console, and neither is its
-cost there (one base-model session, six 128-token generations, two forward
-passes over the reference).
+model and one seed.
+
+On Series S the headless marker job with the gate at 1.5 passes with the host
+readings: 1.680 before, 2.424 after, a rise of 0.744 (2026-11-30, MSIX
+1.12.0.2988, one run; `bench/results/phase10-console-devtrain-retention-result.json`).
+Wall time was 491 s and the peak working set 1202 MiB. The same job without the
+gate took 446 s on 2026-07-20, on another package, so the gate's cost there (one
+base-model session, six 128-token generations, two forward passes over the
+reference) is about 45 s, from one run on each side.
+
+The in-app flow passes its console gate (`validate-console-training.sh
+inapp-train`, 2026-11-30, MSIX 1.12.0.3073, one run, one `like` sample): 1.680
+before, 1.805 after, 228 s, peak working set 1250 MiB, and the `personalized`
+model published. On 1.12.0.2988 the same flow trained (1.680 to 1.832) and
+published nothing: the console disk was close to full, the engine still kept its
+744 MB working copy, and the log did not record the publication outcome.
+
+The 2026-07-20 console row of `bench/results/phase10-devtrain.csv` is superseded
+for throughput: its `train_tok_s` of 0.91 does not agree with its 54 s epoch over
+five 256-token windows. The 2026-11-30 row leaves `epoch_s` and `train_tok_s`
+empty, because that run recorded wall time only.
 
 ### Pin limitation — why the filter is last-block-only
 
@@ -391,8 +416,9 @@ the identity function, so the host path is unaffected.
 
 ## 11. Phase 11 — in-app personalization arc (#116)
 
-**Status: code complete** (host unit tests + UWP CI). Console end-to-end with a
-real `base-f16` + user samples remains recommended when hardware is available.
+**Status: code complete** (host unit tests + UWP CI), and the flow passes on
+Series S with a real `base-f16` and one sample the gate rates (§10 Retention
+gate, `inapp-train`). A run on a user's own accumulated samples is not measured.
 
 Phase 10 made Lane B available only through Device Portal (`train.flag` exits
 the XAML process). Phase 11 closes the headless↔UI gap without replacing that
@@ -426,6 +452,7 @@ training and publication as distinct outcomes in the UI.
 | Headless still uses `train.flag`                    | `run_train()` → same runner → `result.done`                              |
 | UI + publish                                        | `MainPageController::StartPersonalizeTrain` / `PublishPersonalizedModel` |
 | Autopilot                                           | `start_train`, `train_status`                                            |
+| Console gate                                        | `scripts/validate-console-training.sh inapp-train`                       |
 | Host tests                                          | `tests/test_personalize.cpp`                                             |
 
 ### Base model preflight

@@ -18,15 +18,20 @@
 
 namespace xllama {
 
-// Progress snapshot delivered from the train loop (per optimizer batch and
-// per stage transition).
+// Progress snapshot delivered from the run: one when each stage starts
+// (prepare, retention_base, train, retention_check, export_adapter, evaluate;
+// the retention stages only with the gate on) and one per optimizer batch.
 struct DeviceTrainProgress {
     TrainStage stage = TrainStage::Prepare;
     int epoch = 0; // 1-based once training starts
     int epochs = 0;
-    int64_t ibatch = 0;
+    int64_t ibatch = 0; // batches done in this epoch
     int64_t ibatch_max = 0;
-    double loss = 0.0; // mean train loss of the current result window
+    double loss = 0.0;            // mean train loss of the current result window
+    double elapsed_s = 0.0;       // since the job started
+    double train_started_s = 0.0; // elapsed_s when the train stage started; 0 before it
+    double retention_base = 0.0;  // retention readings once known, else 0
+    double retention_trained = 0.0;
 };
 
 struct DeviceTrainCallbacks {
@@ -41,8 +46,9 @@ struct DeviceTrainCallbacks {
 // - job.base_model: path to a GGUF file (or a directory containing one).
 // - job.dataset_path: preference-samples JSONL ({"label","messages":[...]})
 //   or plain text; "dislike" samples are skipped.
-// - job.out_dir: receives train-base-f32.gguf, merged.gguf, optional
-//   checkpoint-epochN.gguf and result.json.
+// - job.out_dir: receives merged.gguf, optional checkpoint-epochN.gguf and
+//   result.json. The f32 working copy of the base (train-base-f32.gguf, as
+//   large as the model) is there only until the model is loaded.
 // - job.max_retention_loss_increase > 0: the job fails, and writes no
 //   merged.gguf, when training raised the retention loss by more than that.
 // Not concurrency-safe: one run per process at a time (static progress
