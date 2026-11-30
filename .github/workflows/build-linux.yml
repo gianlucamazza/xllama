@@ -74,25 +74,11 @@ jobs:
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
           npm install -g "prettier@$PRETTIER_VERSION"
 
-      - name: Verify C++ formatting
-        run: |
-          find . \
-            -path ./llama.cpp -prune -o \
-            -path ./build -prune -o \
-            -path ./build-uwp-test -prune -o \
-            \( -name '*.cpp' -o -name '*.h' -o -name '*.c' \) -type f -print |
-            xargs clang-format --dry-run --Werror
-
-      - name: Verify Markdown formatting
-        # Scope and exclusions come from .prettierignore; settings from
-        # .prettierrc (proseWrap preserve, so prose line breaks are the
-        # author's and only structure is normalised).
-        run: |
-          git ls-files '*.md' '*.markdown' | xargs prettier --check
-
-      - name: Verify shell script quality
-        run: |
-          shellcheck scripts/*.sh
+      - name: Verify C/C++ and Markdown formatting and shell script quality
+        # One definition for CI and for a contributor's machine: the script
+        # reads the pins from .github/tool-versions.conf and refuses a
+        # clang-format or ShellCheck of another version.
+        run: scripts/format.sh --check --all
 
       - name: Verify logit parity and tensor comparator negative controls
         run: |
