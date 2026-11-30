@@ -80,7 +80,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Call on the UI thread right after the model becomes Ready; the load
     // claims hub.preloading and the process-wide compute permit. A concurrent
     // first send waits (bounded, same window as the LAN API) instead of
-    // failing busy, then takes the permit when preload releases it.
+    // failing busy, then takes the permit when preload releases it. When the
+    // permit is busy instead (a LAN request, an image), the pre-load logs the
+    // skip and runs again when the permit is released (session_preload.h).
     void PreloadSessionAsync();
     bool StartInference(std::wstring const& prompt);
     void OnRunClick(winrt::Windows::Foundation::IInspectable const&,

@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **A model switched during a LAN request is still pre-loaded.** The background pre-load found the compute permit busy, did nothing and logged nothing, so the status said Ready and the first Run paid the whole model load. The pre-load now logs the skip to `xllama.log` and runs when the request releases the permit, with no user action (#850).
+
 ## [1.12.0]
 
 User-facing notes: [docs/releases/v1.12.0.md](docs/releases/v1.12.0.md).

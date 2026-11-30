@@ -39,6 +39,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `session_hub.h`                    | `SessionHub` — the ONE process-wide resident-Session owner (GUI + LAN API); locking + `generation` contract                                                                                                                                                                                                                                                                                                                                                                                           |
 | `session_residency.h`              | Who holds the resident session (GUI or API) and what an Ollama `keep_alive` may do to it: the console app's session never expires or unloads                                                                                                                                                                                                                                                                                                                                                          |
 | `compute_admission.h`              | Process-wide RAII lease for resource-heavy jobs across UI and LAN API; acquire before `session_hub().mtx` (proposed ADR 0008)                                                                                                                                                                                                                                                                                                                                                                         |
+| `session_preload.h`                | Background pre-load of the resident session: admission, skip log line, retry when the compute permit is released (#850)                                                                                                                                                                                                                                                                                                                                                                               |
 | `api_connection.h`                 | Bounded LAN in-flight slots and the HTTP 200/503 mapping for a compute admit (proposed ADR 0008)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `api_port.h`                       | LAN API default port and the console bind range; `scripts/lan_api_defaults.py` reads it for the harnesses                                                                                                                                                                                                                                                                                                                                                                                             |
 | `api_failure.h`                    | HTTP status for an exception that escapes a LAN API route: 400 only for a Json accessor failure, 503 out of memory, else 500 (#591)                                                                                                                                                                                                                                                                                                                                                                   |
@@ -356,6 +357,15 @@ by `routing_prompt_tokens` (the old shape loaded the CPU model on the UI thread 
 destroy it for DirectML — the historical "two model loads" cost recorded in
 §5d). When a model becomes Ready the session is **pre-loaded** in a detached
 worker (`PreloadSessionAsync`), so the first send pays prefill+decode only.
+A pre-load that finds the compute permit busy (a LAN request is running, or an
+image) does not load and does not wait: `run_session_preload`
+(`include/xllama/session_preload.h`) logs
+`session preload skipped: model '<id>': compute permit busy, retrying when it is released`
+and registers one callback with `ComputeJobAdmission::on_next_release`. The
+permit runs it on the releasing thread when the holder lets go; the callback
+only queues `PreloadSessionAsync` on the UI thread, which pre-loads the model
+selected by then and logs `session preload done`. Nothing polls. If another job
+takes the permit first, the pre-load defers again, once per release (#850).
 
 Resource-heavy jobs also share one process-wide compute permit, implemented by
 `include/xllama/compute_admission.h` and proposed in
@@ -1076,6 +1086,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                            |
 | `test_thinking_split.cpp`          | `thinking_split.h` (batch and stream reasoning split, spans, reasoning token count, `split_output`)                                                   |
 | `test_compute_admission.cpp`       | `compute_admission.h`                                                                                                                                 |
+| `test_session_preload.cpp`         | `session_preload.h`: pre-load admission, the skip log line and the retry on permit release                                                            |
 | `test_api_connection.cpp`          | `api_connection.h` — overlapping compute requests are 200+503; connection-gate bound                                                                  |
 | `test_admission_allocation.cpp`    | Isolated allocation-failure test for connection and compute permit ownership                                                                          |
 | `test_api_failure.cpp`             | `api_failure.h` — HRESULT and std exception classification, status per kind                                                                           |
