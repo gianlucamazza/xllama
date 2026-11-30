@@ -302,9 +302,23 @@ rate. Base retention loss was 1.680 in all four.
 | `toy_marker.jsonl` | 2e-3          | 4.787        | 3.107 | train loss diverges, marker lost |
 
 1.5 is near the geometric middle of 0.744 and 3.107. It is a host result on one
-model and one seed. The gate is not measured on a console, and neither is its
-cost there (one base-model session, six 128-token generations, two forward
-passes over the reference).
+model and one seed.
+
+On Series S the headless marker job with the gate at 1.5 passes with the host
+readings: 1.680 before, 2.424 after, a rise of 0.744 (2026-11-30, MSIX
+1.12.0.2988, one run; `bench/results/phase10-console-devtrain-retention-result.json`).
+Wall time was 491 s and the peak working set 1202 MiB. The same job without the
+gate took 446 s on 2026-07-20, on another package, so the gate's cost there (one
+base-model session, six 128-token generations, two forward passes over the
+reference) is about 45 s, from one run on each side. The in-app flow trained
+through the gate in one console run (one `like` sample: 1.680 to 1.832, 228 s,
+1254 MiB), but that run did not publish its model, so the in-app console gate
+has not passed yet.
+
+The 2026-07-20 console row of `bench/results/phase10-devtrain.csv` is superseded
+for throughput: its `train_tok_s` of 0.91 does not agree with its 54 s epoch over
+five 256-token windows. The 2026-11-30 row leaves `epoch_s` and `train_tok_s`
+empty, because that run recorded wall time only.
 
 ### Pin limitation — why the filter is last-block-only
 
