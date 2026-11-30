@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace xllama {
@@ -164,6 +165,14 @@ struct DecodeLoopResult {
     int decode_rc = 0;
     int n_drafted = 0;
     int n_accepted = 0;
+    // One instant per generated token (InferenceResult::token_times).
+    std::vector<std::chrono::steady_clock::time_point> token_times;
+
+    // Count one generated token and stamp it for the ITL columns.
+    void count_token() {
+        ++n_generated;
+        token_times.push_back(std::chrono::steady_clock::now());
+    }
 
     void fail_decode(int rc) {
         decode_rc = rc;
@@ -186,13 +195,16 @@ struct DecodeLoopResult {
 
 // Both GGUF callers publish the same partial counts and failure. Only Session
 // retains a context and must invalidate it before another request can use it.
-inline void finish_decode(const DecodeLoopResult& loop, InferenceResult& res,
+// |loop| is taken by value so a caller that is done with it can std::move it
+// and the per-token instants move into |res| instead of being copied.
+inline void finish_decode(DecodeLoopResult loop, InferenceResult& res,
                           const InferenceWatchdog& wd) {
     res.termination = loop.termination;
     res.decode_rc = loop.decode_rc;
     res.n_eval = loop.n_generated;
     res.n_drafted = loop.n_drafted;
     res.n_spec_accepted = loop.n_accepted;
+    res.token_times = std::move(loop.token_times);
     res.ended_with_stop = loop.termination == DecodeTermination::StopSequence;
     if (wd.stalled()) {
         res.termination = DecodeTermination::Stalled;
@@ -229,7 +241,7 @@ inline void fail_prefill(InferenceResult& res, int rc, const InferenceWatchdog& 
     DecodeLoopResult loop;
     if (rc) {
         loop.fail_decode(rc);
-        finish_decode(loop, res, wd);
+        finish_decode(std::move(loop), res, wd);
     } else if (wd.stalled()) {
         res.termination = DecodeTermination::Stalled;
         res.stalled = true;
@@ -352,7 +364,9 @@ inline bool trim_verify_tail(llama_memory_t mem, llama_pos pos_before, int n_kee
 // Classic single-token step. Returns false to stop the outer loop.
 inline bool classic_step(const DecodeLoopParams& p, llama_token token, std::string& output_text,
                          DecodeLoopResult& out) {
-    ++out.n_generated; // exposed to the caller before the KV write
+    // Counted and stamped before emit_token: a slow on_token callback lands
+    // inside the next gap on every commit path, never inside this one.
+    out.count_token(); // exposed to the caller before the KV write
     const bool stopped = emit_token(p, token, output_text);
     if (const int rc = decode_one(p.ctx, token)) {
         out.fail_decode(rc);
@@ -494,10 +508,10 @@ inline DecodeLoopResult decode_loop(const DecodeLoopParams& p, std::string& outp
                            " tokens (spec)\n");
                 return false;
             }
+            out.count_token(); // stamped before emit_token, as in classic_step
             const bool stopped = detail::emit_token(p, tok, output_text);
             detail::accept_token(p, tok); // verified cells already contain this token
             ++n_keep;
-            ++out.n_generated;
             if (stopped) {
                 out.termination = DecodeTermination::StopSequence;
                 return false;

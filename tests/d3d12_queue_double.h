@@ -10,6 +10,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -25,6 +26,8 @@ namespace {
 using xllama::d3d12c::wait_accepted_fence;
 using UINT64 = std::uint64_t;
 using DWORD = unsigned;
+using HRESULT = int;
+constexpr HRESULT S_OK = 0;
 constexpr DWORD WAIT_OBJECT_0 = 0, WAIT_TIMEOUT = 258;
 bool SUCCEEDED(int result) {
     return result >= 0;
@@ -46,6 +49,9 @@ template <class T> struct Handle {
     }
     T* operator->() {
         return ptr;
+    }
+    explicit operator bool() const {
+        return ptr != nullptr;
     }
 };
 struct Resource : std::enable_shared_from_this<Resource> {
@@ -210,6 +216,7 @@ struct Gpu {
     UINT64 submission_target = 0;
     bool marker_accepted = false;
     bool disabled = false, ok = true;
+    std::atomic<bool> removed_reason_logged{false};
     D3d12PhaseStats phase;
 #endif
     Fence fence_state;
