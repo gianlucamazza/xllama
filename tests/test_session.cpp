@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include <unistd.h>
 
 TEST_CASE("SessionHub: failed create leaves the hub empty and bumps generation") {
     auto& hub = xllama::session_hub();
@@ -119,6 +120,54 @@ TEST_CASE("first_gguf_in_dir prefers model.gguf over adapter.gguf") {
     const std::string picked2 = first_gguf_in_dir(tmp.string());
     CHECK(picked2.find("model.gguf") != std::string::npos);
     std::filesystem::remove_all(tmp, ec);
+}
+
+TEST_CASE("first_gguf_in_dir opens a split GGUF by its first shard, whatever the directory order") {
+    using xllama::first_gguf_in_dir;
+    namespace fs = std::filesystem;
+    const fs::path root =
+        fs::temp_directory_path() / ("xllama-gguf-split-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    // llama.cpp refuses any shard but the first ("model must be loaded with
+    // the first split"). A directory listing comes back in an order the file
+    // system chooses (newest first on tmpfs, hashed on ext4), so each set is
+    // written once ascending and once descending.
+    int set = 0;
+    for (const char* stem : {"alpha", "Bravo-7B-Q4_K_M", "c", "delta.v2", "echo_model", "f-0"}) {
+        const fs::path dir = root / stem;
+        fs::create_directories(dir);
+        const bool ascending = (set++ % 2) == 0;
+        for (int i = 1; i <= 4; ++i) {
+            const int shard = ascending ? i : 5 - i;
+            char name[96];
+            std::snprintf(name, sizeof(name), "%s-%05d-of-00004.gguf", stem, shard);
+            std::ofstream(dir / name) << shard;
+        }
+        std::ofstream(dir / "adapter-lora.gguf") << "adapter";
+        const std::string picked = fs::path(first_gguf_in_dir(dir.string())).filename().string();
+        CHECK(picked == std::string(stem) + "-00001-of-00004.gguf");
+    }
+    // An unsplit model next to stray later shards of another file is the model.
+    const fs::path mixed = root / "mixed";
+    fs::create_directories(mixed);
+    std::ofstream(mixed / "zzz-whole.gguf") << "whole";
+    std::ofstream(mixed / "aaa-00002-of-00003.gguf") << 2;
+    std::ofstream(mixed / "aaa-00003-of-00003.gguf") << 3;
+    CHECK(fs::path(first_gguf_in_dir(mixed.string())).filename() == "zzz-whole.gguf");
+    // Only later shards: the lowest one, every time, so llama.cpp's own error
+    // names the same file on every run.
+    const fs::path partial = root / "partial";
+    fs::create_directories(partial);
+    std::ofstream(partial / "m-00002-of-00003.gguf") << 2;
+    std::ofstream(partial / "m-00003-of-00003.gguf") << 3;
+    CHECK(fs::path(first_gguf_in_dir(partial.string())).filename() == "m-00002-of-00003.gguf");
+    // A name that only looks numbered is an ordinary file.
+    const fs::path plain = root / "plain";
+    fs::create_directories(plain);
+    std::ofstream(plain / "model-2-of-3.gguf") << "x";
+    CHECK(fs::path(first_gguf_in_dir(plain.string())).filename() == "model-2-of-3.gguf");
+    fs::remove_all(root, ec);
 }
 
 TEST_CASE("Session::create fails when LoRA path is invalid (llama)") {
