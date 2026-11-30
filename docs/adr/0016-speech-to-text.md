@@ -92,9 +92,11 @@ not a reliable gate.
    It is discoverable through `capabilities.transcriptions` on `/health`,
    and the model appears in `/v1/models` with role `transcription`, never
    as a chat model. A model with another role is 400, as chat answers a
-   transcription model; only a model that is not downloaded is 404. How a
-   client provisions the model (`/api/pull` refuses role `transcription`
-   today) is open in #912.
+   transcription model; only a model that is not downloaded is 404. A client
+   provisions the model with `/api/pull`, which accepts role
+   `transcription` from the same change that adds the route, and console
+   dictation downloads it on first use (#912). Until then `/api/pull`
+   refuses it, so no client downloads a model it cannot use.
 7. **Console UI.** The pad uses hold-X push-to-talk plus a Dictate button
    (A toggles, B discards). The transcript is inserted into the prompt box
    and never sent automatically. Recording, transcribing and every failure
