@@ -103,6 +103,20 @@ Other presets: `linux-debug` (no tests), `linux-asan` (Debug + ASan + tests).
 turn it on. `XLLAMA_NATIVE_OPT=ON` tunes ggml for the build machine;
 default is portable AVX2.
 
+A second checkout for a branch is a git worktree. `git worktree add` alone
+leaves `llama.cpp/` empty there, so use the script, which also patches the
+submodule, configures `linux-test` and wires in ccache when it is installed:
+
+```bash
+scripts/new-worktree.sh fix/my-change      # ~/.cache/xllama-wt/fix-my-change
+scripts/prune-worktrees.sh                 # which worktrees are already in main
+scripts/prune-worktrees.sh --apply         # remove those, and their branches
+```
+
+`prune-worktrees.sh` keeps anything locked, dirty, unmerged or with an open
+pull request. Check the worktree's distance from `origin/main` before reading
+code in it: a stale one looks like current code.
+
 Where to put a change:
 
 - Behaviour both the CLI and the UWP app need: a WinRT-free header in
