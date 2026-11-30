@@ -258,6 +258,20 @@ TEST_CASE("diffusion request: diffuse-*.txt round-trips what the surfaces write"
     CHECK(seed_from_knob("") == kDefaultSeed);
 }
 
+TEST_CASE("diffusion: dialog_seed accepts the uint32 domain and refuses the rest") {
+    using xllama::diffusion::dialog_seed;
+    using xllama::diffusion::seed_from_knob;
+    CHECK(dialog_seed("") == 0u); // 0 = random
+    CHECK(dialog_seed("0") == 0u);
+    CHECK(dialog_seed("42") == 42u);
+    CHECK(dialog_seed("4294967295") == 4294967295u);
+    CHECK_FALSE(dialog_seed("4294967296"));
+    CHECK_FALSE(dialog_seed("-1"));
+    CHECK_FALSE(dialog_seed("12abc"));
+    // A seed the dialog accepts survives diffuse-seed.txt unchanged.
+    CHECK(seed_from_knob(std::to_string(*dialog_seed("3000000000"))) == 3000000000u);
+}
+
 namespace {
 struct StubSession final : xllama::Session {
     xllama::InferenceResult generate(const xllama::GenerateParams&) override {
