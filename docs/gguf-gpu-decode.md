@@ -130,8 +130,14 @@ Moving the backend's submission code into `D3d12Transfer` and onto
 run:
 
 - **Arms.** Base: the commit on `main` before `D3d12Transfer`. Candidate: the
-  backend on `Submission`. Two MSVC CI packages, installed in ABBA order on
-  one Series S under the Game designation, with the same model file.
+  backend on `Submission`. One Series S under the Game designation, the same
+  model file.
+- **Packages.** Four MSVC CI packages with rising revisions, installed in
+  place in the order A1, B1, B2, A2 (A is the base, B the candidate). ABBA
+  cannot be done with two packages: the same version cannot be installed
+  again in place, and a lower one is a downgrade. A1 and A2 are two builds of
+  the base commit, B1 and B2 two builds of the candidate commit. The receipt
+  records each revision, commit and SHA-256.
 - **Correctness.** `scripts/bench-d3d12-selftest.sh --hardware xbox-series-s
 --capabilities` on each package: `GATE=PASS`.
 - **Speed.** `scripts/bench-xbox-ort.sh lfm25-1.2b-instruct --gpu-layers 99
