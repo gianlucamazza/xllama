@@ -294,7 +294,7 @@ User-facing notes: [docs/releases/v1.8.0.md](docs/releases/v1.8.0.md).
   ([release-readiness.md](docs/release-readiness.md) §6,
   `bench/results/store-app-vs-game-2026-11-18.csv`).
 
-- **Series X App designation explained (#457).** An independent tester found
+- **Series X App designation explained (#457).** Joshua Henne (Eidon Labs Inc.), xllama contributor, found
   that with the App designation the app runs at full speed for about ten
   seconds after launch, then at about 40 % of the Game speed, and that fewer
   threads make it slower. It is a CPU cap of the App designation; the remedy
@@ -384,12 +384,13 @@ User-facing notes: [docs/releases/v1.8.0.md](docs/releases/v1.8.0.md).
   `base64 -w0`, a GNU-only flag that fails on macOS. They strip the line
   breaks with `tr` instead; the encoded value is the same.
 
-- **Series X is supported.** Accepted by the owner on 2026-11-15 from an
-  independent tester's runs of package 1.7.0.1495 on a Series X: text
-  generation with `lfm25-350m` and `lfm25-1.2b-instruct` through the LAN API
-  (143 timed runs, imported as `bench/results/series-x-2026-11-13.csv` and
+- **Series X is supported.** Accepted by the owner on 2026-11-15 from runs
+  of package 1.7.0.1495 on a Series X, measured by Joshua Henne (Eidon Labs
+  Inc.), xllama contributor: text generation with `lfm25-350m` and
+  `lfm25-1.2b-instruct` through the LAN API (143 timed runs, imported as
+  `bench/results/series-x-2026-11-13.csv` and
   `series-x-end-to-end-2026-11-13.csv` with the `xbox-series-x-declared`
-  label; credit Joshua Henne / Eidon Labs Inc.). Image generation, training
+  label). Image generation, training
   and the GPU path have not been run on a Series X, and every published
   figure remains a Series S figure. With the App designation the tester's
   runs were about 2.4 times slower than with the Game designation; the cause

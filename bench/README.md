@@ -1,7 +1,7 @@
 # bench/
 
 Benchmark suite for xllama. Results are stored as CSV files in `results/`.
-Series S and Series X are supported. The project measures on Series S. Independent testers have published [Series X campaign receipts](../docs/console-validation-runbook.md#independent-series-x-acceptance-374).
+Series S and Series X are supported. The project measures on Series S. Series X figures measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, and other [Series X campaign receipts](../docs/console-validation-runbook.md#independent-series-x-acceptance-374), are on file.
 
 ## Probe list
 
