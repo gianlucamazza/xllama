@@ -150,6 +150,13 @@ std::string render_sample(const ChatFormat& fmt, const ChatSample& sample) {
 
 #ifdef XLLAMA_DEVICE_TRAIN
 
+struct OptDatasetFree {
+    void operator()(ggml_opt_dataset* d) const {
+        ggml_opt_dataset_free(d);
+    }
+};
+using OptDatasetPtr = std::unique_ptr<ggml_opt_dataset, OptDatasetFree>;
+
 // --- param filter trampoline (llama_opt_param_filter has userdata) ---
 
 bool param_filter_cb(const struct ggml_tensor* tensor, void* userdata) {
@@ -352,12 +359,121 @@ void write_result_json(const std::string& out_dir, const TrainingResult& r) {
     out << "  \"last_loss\": " << r.last_loss << ",\n";
     out << "  \"wall_seconds\": " << r.wall_seconds << ",\n";
     out << "  \"peak_ws_mb\": " << r.peak_ws_mb << ",\n";
+    out << "  \"retention_loss_base\": " << r.retention_loss_base << ",\n";
+    out << "  \"retention_loss_trained\": " << r.retention_loss_trained << ",\n";
     out << "  \"error\": \"" << json_escape(r.error_msg) << "\"\n}\n";
+}
+
+// Tokenize one document with BOS and append it.
+bool append_doc_tokens(const llama_vocab* vocab, const std::string& doc,
+                       std::vector<llama_token>& tokens) {
+    std::vector<llama_token> doc_tokens(doc.size() + 8);
+    int n = llama_tokenize(vocab, doc.c_str(), static_cast<int32_t>(doc.size()), doc_tokens.data(),
+                           static_cast<int32_t>(doc_tokens.size()), /*add_special=*/true,
+                           /*parse_special=*/true);
+    if (n < 0) {
+        doc_tokens.resize(static_cast<size_t>(-n));
+        n = llama_tokenize(vocab, doc.c_str(), static_cast<int32_t>(doc.size()), doc_tokens.data(),
+                           static_cast<int32_t>(doc_tokens.size()), /*add_special=*/true,
+                           /*parse_special=*/true);
+    }
+    if (n <= 0)
+        return false;
+    tokens.insert(tokens.end(), doc_tokens.begin(), doc_tokens.begin() + n);
+    return true;
+}
+
+// Next-token dataset of n_ctx-token windows at stride n_ctx/2, the layout of
+// common_opt_dataset_init (no common dep). llama_opt_epoch needs one window at
+// least, so a short token stream is tiled up to 2*n_ctx + 2 tokens.
+// Null when tokens is empty or the allocation fails.
+ggml_opt_dataset_t make_window_dataset(std::vector<llama_token> tokens, uint32_t n_ctx) {
+    if (tokens.empty())
+        return nullptr;
+    const size_t min_tokens = static_cast<size_t>(n_ctx) * 2 + 2;
+    const std::vector<llama_token> tile = tokens;
+    while (tokens.size() < min_tokens) {
+        const size_t count = std::min(tile.size(), min_tokens - tokens.size());
+        tokens.insert(tokens.end(), tile.begin(), tile.begin() + count);
+    }
+    const int64_t ne_datapoint = static_cast<int64_t>(n_ctx);
+    const int64_t stride = ne_datapoint / 2;
+    const int64_t ndata = (static_cast<int64_t>(tokens.size()) - ne_datapoint - 1) / stride;
+    ggml_opt_dataset_t dataset = ggml_opt_dataset_init(GGML_TYPE_I32, GGML_TYPE_I32, ne_datapoint,
+                                                       ne_datapoint, ndata, /*ndata_shard=*/1);
+    if (!dataset)
+        return nullptr;
+    llama_token* data = static_cast<llama_token*>(ggml_opt_dataset_data(dataset)->data);
+    llama_token* labels = static_cast<llama_token*>(ggml_opt_dataset_labels(dataset)->data);
+    for (int64_t i = 0; i < ndata; ++i) {
+        std::memcpy(data + i * ne_datapoint, tokens.data() + i * stride,
+                    ne_datapoint * sizeof(llama_token));
+        std::memcpy(labels + i * ne_datapoint, tokens.data() + i * stride + 1,
+                    ne_datapoint * sizeof(llama_token));
+    }
+    return dataset;
+}
+
+// Mean next-token loss over a whole dataset, no weight update.
+double dataset_loss(llama_context* lctx, ggml_opt_dataset_t dataset) {
+    ggml_opt_result_t result = ggml_opt_result_init();
+    llama_opt_epoch(lctx, dataset, /*result_train=*/nullptr, result, /*idata_split=*/0,
+                    /*callback_train=*/nullptr, /*callback_eval=*/nullptr);
+    double loss = 0.0, unc = 0.0;
+    ggml_opt_result_loss(result, &loss, &unc);
+    ggml_opt_result_free(result);
+    return loss;
+}
+
+// The base model's answers to kRetentionPrompts, one rendered document each.
+std::vector<std::string> generate_retention_reference(const std::string& base_gguf,
+                                                      const std::string& model_id,
+                                                      std::string* err) {
+    SessionParams sp;
+    sp.model_path = base_gguf;
+    sp.backend = Backend::LlamaCpp;
+    sp.n_ctx = kDefaultNCtx;
+    std::string serr;
+    auto session = Session::create(sp, &serr);
+    if (!session) {
+        if (err)
+            *err = "retention: cannot load base model: " + serr;
+        return {};
+    }
+    const ChatFormat fmt = chat_format_for(model_id);
+    std::vector<std::string> docs;
+    for (const char* prompt : kRetentionPrompts) {
+        GenerateParams gp;
+        gp.prompt = fmt.render_prompt(kDefaultSystemPrompt, {}, prompt);
+        gp.stop_sequences = fmt.stop_sequences;
+        gp.n_predict = kRetentionPredictTokens;
+        gp.seed = kRetentionSeed;
+        const auto res = session->generate(gp);
+        if (res.output_text.empty())
+            continue;
+        docs.push_back(gp.prompt + res.output_text + fmt.assistant_close());
+    }
+    if (docs.empty() && err)
+        *err = "retention: the base model generated no reference text";
+    return docs;
 }
 
 #endif // XLLAMA_DEVICE_TRAIN
 
 } // namespace
+
+std::string device_train_retention_failure(double loss_base, double loss_trained,
+                                           double max_increase) {
+    if (!std::isfinite(loss_base) || !std::isfinite(loss_trained))
+        return "retention: non-finite loss reading";
+    const double increase = loss_trained - loss_base;
+    if (increase <= max_increase)
+        return {};
+    std::ostringstream os;
+    os << "retention: loss on the base model's own text rose by " << increase << " nats/token ("
+       << loss_base << " -> " << loss_trained << "), above the limit " << max_increase;
+    return os.str();
+}
 
 bool device_train_tensor_matches(const std::string& tensor_name,
                                  const std::vector<std::string>& patterns) {
@@ -498,6 +614,17 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         return finish(false, err);
     result.stages_completed.push_back(TrainStage::Prepare);
 
+    // The reference comes from the untouched base, in a session that is gone
+    // before the training model loads: the two never share the heap.
+    const bool retention_gate = job.max_retention_loss_increase > 0.0;
+    std::vector<std::string> retention_docs;
+    if (retention_gate) {
+        status(cb, "retention: generating reference text with the base model");
+        retention_docs = generate_retention_reference(base_gguf, job.base_model, &err);
+        if (retention_docs.empty())
+            return finish(false, err);
+    }
+
     // ---- train ----
     llama_backend_init();
     llama_model_params mparams = llama_model_default_params();
@@ -535,54 +662,33 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         while (std::getline(docs, doc)) {
             if (doc.empty())
                 continue;
-            std::vector<llama_token> doc_tokens(doc.size() + 8);
-            int n = llama_tokenize(vocab, doc.c_str(), static_cast<int32_t>(doc.size()),
-                                   doc_tokens.data(), static_cast<int32_t>(doc_tokens.size()),
-                                   /*add_special=*/true, /*parse_special=*/true);
-            if (n < 0) {
-                doc_tokens.resize(static_cast<size_t>(-n));
-                n = llama_tokenize(vocab, doc.c_str(), static_cast<int32_t>(doc.size()),
-                                   doc_tokens.data(), static_cast<int32_t>(doc_tokens.size()),
-                                   /*add_special=*/true, /*parse_special=*/true);
-            }
-            if (n <= 0) {
+            if (!append_doc_tokens(vocab, doc, tokens))
                 return finish(false, "train: failed to tokenize a dataset document");
-            }
-            tokens.insert(tokens.end(), doc_tokens.begin(), doc_tokens.begin() + n);
         }
     }
-    // llama_opt_epoch needs ndata >= 1: T >= 1.5*n_ctx + 2 with stride n_ctx/2.
-    // Tiny corpora (toy/preference datasets) are tiled to reach that floor.
-    const size_t min_tokens = static_cast<size_t>(n_ctx) * 2 + 2;
     if (tokens.empty())
         return finish(false, "train: dataset tokenized to zero tokens");
-    const std::vector<llama_token> token_tile = tokens;
-    while (tokens.size() < min_tokens) {
-        const size_t count = std::min(token_tile.size(), min_tokens - tokens.size());
-        tokens.insert(tokens.end(), token_tile.begin(), token_tile.begin() + count);
-    }
-
-    // Dataset windows: same layout as common_opt_dataset_init (no common dep).
-    const int64_t ne_datapoint = static_cast<int64_t>(n_ctx);
-    const int64_t stride = ne_datapoint / 2;
-    const int64_t ndata = (static_cast<int64_t>(tokens.size()) - ne_datapoint - 1) / stride;
-    ggml_opt_dataset_t dataset = ggml_opt_dataset_init(GGML_TYPE_I32, GGML_TYPE_I32, ne_datapoint,
-                                                       ne_datapoint, ndata, /*ndata_shard=*/1);
+    // Tiny corpora (toy/preference datasets) are tiled to the one-window floor.
+    const size_t n_tokens = std::max(tokens.size(), static_cast<size_t>(n_ctx) * 2 + 2);
+    const OptDatasetPtr dataset{make_window_dataset(std::move(tokens), n_ctx)};
     if (!dataset)
         return finish(false, "train: cannot allocate optimizer dataset");
-    {
-        llama_token* data = static_cast<llama_token*>(ggml_opt_dataset_data(dataset)->data);
-        llama_token* labels = static_cast<llama_token*>(ggml_opt_dataset_labels(dataset)->data);
-        for (int64_t i = 0; i < ndata; ++i) {
-            std::memcpy(data + i * ne_datapoint, tokens.data() + i * stride,
-                        ne_datapoint * sizeof(llama_token));
-            std::memcpy(labels + i * ne_datapoint, tokens.data() + i * stride + 1,
-                        ne_datapoint * sizeof(llama_token));
+    const int64_t ndata = ggml_opt_dataset_ndata(dataset.get());
+
+    OptDatasetPtr retention_dataset;
+    if (retention_gate) {
+        std::vector<llama_token> retention_tokens;
+        for (const auto& doc : retention_docs) {
+            if (!append_doc_tokens(vocab, doc, retention_tokens))
+                return finish(false, "retention: failed to tokenize the reference text");
         }
+        retention_dataset.reset(make_window_dataset(std::move(retention_tokens), n_ctx));
+        if (!retention_dataset)
+            return finish(false, "retention: cannot allocate the reference dataset");
     }
     {
         std::ostringstream os;
-        os << "train: " << tokens.size() << " tokens, " << ndata << " windows of " << n_ctx
+        os << "train: " << n_tokens << " tokens, " << ndata << " windows of " << n_ctx
            << ", epochs=" << job.epochs;
         status(cb, os.str());
     }
@@ -598,6 +704,13 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     lopt.optimizer_type = GGML_OPT_OPTIMIZER_TYPE_ADAMW;
     llama_opt_init(lctx.get(), model.get(), lopt);
 
+    if (retention_gate) {
+        result.retention_loss_base = dataset_loss(lctx.get(), retention_dataset.get());
+        std::ostringstream os;
+        os << "retention: base loss=" << result.retention_loss_base;
+        status(cb, os.str());
+    }
+
     g_progress = ProgressState{&cb, 0, job.epochs};
     ggml_opt_result_t result_train = ggml_opt_result_init();
     bool aborted = false;
@@ -609,7 +722,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         }
         g_progress.epoch = epoch;
         // idata_split = ndata: all data trains; evaluation A/B happens below.
-        llama_opt_epoch(lctx.get(), dataset, result_train, /*result_eval=*/nullptr,
+        llama_opt_epoch(lctx.get(), dataset.get(), result_train, /*result_eval=*/nullptr,
                         /*idata_split=*/ndata, epoch_progress_cb, /*callback_eval=*/nullptr);
         double loss = 0.0, unc = 0.0;
         ggml_opt_result_loss(result_train, &loss, &unc);
@@ -640,7 +753,6 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         }
     }
     ggml_opt_result_free(result_train);
-    ggml_opt_dataset_free(dataset);
     g_progress = ProgressState{};
     if (aborted)
         return finish(false, "train: aborted by caller");
@@ -648,11 +760,23 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         return finish(false, train_error);
     result.stages_completed.push_back(TrainStage::Train);
 
-    // ---- export (merged GGUF: trained f32 subset + frozen original tensors) ----
     const std::string merged = job.out_dir + "/merged.gguf";
     std::error_code save_ec;
     std::filesystem::remove(merged, save_ec);
     save_ec.clear();
+    if (retention_gate) {
+        result.retention_loss_trained = dataset_loss(lctx.get(), retention_dataset.get());
+        std::ostringstream os;
+        os << "retention: trained loss=" << result.retention_loss_trained;
+        status(cb, os.str());
+        const std::string failure = device_train_retention_failure(result.retention_loss_base,
+                                                                   result.retention_loss_trained,
+                                                                   job.max_retention_loss_increase);
+        if (!failure.empty())
+            return finish(false, failure);
+    }
+
+    // ---- export (merged GGUF: trained f32 subset + frozen original tensors) ----
     llama_model_save_to_file(model.get(), merged.c_str());
     if (!std::filesystem::is_regular_file(merged, save_ec) ||
         std::filesystem::file_size(merged, save_ec) == 0)

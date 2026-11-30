@@ -54,6 +54,7 @@ TEST_CASE("build_personalize_job: happy path matches device-train recipe") {
     CHECK(job.n_ctx_train == 256);
     CHECK(job.param_filter == last_block_param_filter(31));
     CHECK(job.base_model == "training/base-f16.gguf");
+    CHECK(job.max_retention_loss_increase == kPersonalizeMaxRetentionLossIncrease);
     CHECK(validate_training_job(job));
 }
 
@@ -90,6 +91,7 @@ TEST_CASE("format_personalize_job_json: round-trips through the job parser") {
     CHECK(parsed.base_model == job.base_model);
     CHECK(parsed.param_filter == job.param_filter);
     CHECK(parsed.epochs == job.epochs);
+    CHECK(parsed.max_retention_loss_increase == job.max_retention_loss_increase);
 }
 
 TEST_CASE("personalized_manifest_override_json: shape for LocalState merge") {

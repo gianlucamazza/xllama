@@ -1007,6 +1007,11 @@ Optional fields: `result_done`, `progress` (object from
 `training/out/personalized/result.json` when present). Does **not** start a
 job — use Settings / autopilot `start_train` for that.
 
+When the retention gate ran, `result` carries `retention_loss_base` and
+`retention_loss_trained` (nats per token). A run the gate refused has
+`state: "fail"` and a `result.error` that starts with `retention:`; nothing was
+published. Mechanism: [training-architecture.md §10](training-architecture.md).
+
 ### Images (`POST /v1/images/generations`)
 
 In-process SD-Turbo with the same contract as the Image dialog

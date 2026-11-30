@@ -4,6 +4,7 @@
 #include "xllama/training.h"
 
 #include <doctest/doctest.h>
+#include <limits>
 #include <string>
 
 using namespace xllama;
@@ -167,6 +168,7 @@ TEST_CASE("parse_training_job_json loads a device partial_ft job") {
       "n_ctx_train": 256,
       "epochs": 3,
       "checkpoint_every": 1,
+      "max_retention_loss_increase": 0.5,
       "learning_rate": 1e-4,
       "eval": { "prompt": "xllama secret", "expect_contains": "XLLAMA-LORA-OK" }
     })json";
@@ -181,6 +183,7 @@ TEST_CASE("parse_training_job_json loads a device partial_ft job") {
     CHECK(job.n_ctx_train == 256);
     CHECK(job.epochs == 3);
     CHECK(job.checkpoint_every == 1);
+    CHECK(job.max_retention_loss_increase == 0.5);
 #ifdef XLLAMA_DEVICE_TRAIN
     CHECK(validate_training_job(job, &err));
 #else
@@ -260,4 +263,21 @@ TEST_CASE("training_capability_info returns RE reasons") {
     const auto* ft = training_capability_info(TrainingCapability::DeviceLlamaFinetune);
     REQUIRE(ft != nullptr);
     CHECK(std::string(ft->status) == "rejected");
+}
+
+TEST_CASE("validate_training_job: retention limit must be finite, non-negative, partial_ft only") {
+    TrainingJob j;
+    j.name = "x";
+    j.base_model = "m";
+    j.dataset_path = "d";
+    j.out_dir = "o";
+    std::string err;
+    REQUIRE(validate_training_job(j, &err)); // host lora_peft, gate off
+    j.max_retention_loss_increase = -0.1;
+    CHECK_FALSE(validate_training_job(j, &err));
+    j.max_retention_loss_increase = std::numeric_limits<double>::infinity();
+    CHECK_FALSE(validate_training_job(j, &err));
+    j.max_retention_loss_increase = 0.25;
+    CHECK_FALSE(validate_training_job(j, &err));
+    CHECK(err.find("partial_ft") != std::string::npos);
 }
