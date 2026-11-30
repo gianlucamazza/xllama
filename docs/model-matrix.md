@@ -351,10 +351,13 @@ keeps them out of the chat picker and the chat routes. They are loaded per
 request under the compute permit ([ADR 0016](adr/0016-speech-to-text.md)).
 The figures come from the `asr.flag` probe on Series S package 1.11.1.2822,
 five English LibriSpeech clips ([#555](https://github.com/gianlucamazza/xllama/issues/555)).
+The peak is the catalogue asset's (weights merged into the `.onnx` files,
+package 1.12.0.2913); the same export with external data peaked at 551 MiB
+([#893](https://github.com/gianlucamazza/xllama/issues/893)).
 
-| Model        | Catalogue               | Arch            | Precision |   Files | License    | Series S peak | Status                                                                                                                                                                                                                                     |
-| ------------ | ----------------------- | --------------- | --------- | ------: | ---------- | ------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Whisper base | `whisper-base-cpu-fp32` | encoder-decoder | fp32 CPU  | 379 MiB | Apache-2.0 |       551 MiB | **Series S probe PASS** · transcription role · RTF 0.111, English WER 6.6 % · Italian WER 26.8 % (fails the 15 % bar: whisper-small next) · DirectML fp16 correct but slower (RTF 0.152, #884) · peak next to chat models not yet measured |
+| Model        | Catalogue               | Arch            | Precision |   Files | License    | Series S peak | Status                                                                                                                                                                                                                                                                                              |
+| ------------ | ----------------------- | --------------- | --------- | ------: | ---------- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whisper base | `whisper-base-cpu-fp32` | encoder-decoder | fp32 CPU  | 379 MiB | Apache-2.0 |       666 MiB | **Series S probe PASS** · transcription role · RTF 0.111, English WER 6.6 % · Italian WER 26.8 % (fails the 15 % bar: whisper-small next) · DirectML fp16 correct but slower (RTF 0.152, #884), measured with a GenAI DLL the shipped one is not (#855) · peak next to chat models not yet measured |
 
 ## H. Gaps still open
 

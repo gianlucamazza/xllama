@@ -17,6 +17,8 @@
 //    on through it.
 //  - The returned text holds the generated tokens only. The forced prompt,
 //    hint included, is decoded out (it would otherwise lead the transcript).
+//    Outer whitespace is trimmed: Whisper's first token carries a leading
+//    space.
 //  - Audio enters only as audio::AsrInput (audio_pcm.h): 16 kHz mono, already
 //    measured for energy. Input without speech returns empty text without
 //    running the model, because Whisper invents text on silence.
