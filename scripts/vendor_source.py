@@ -12,12 +12,15 @@ import subprocess
 import tempfile
 
 
-def prepare(source, pin, patch, label):
-    """Verify `source`, apply `patch` when needed, and return the patched tree ID."""
-
+def _git(source):
     def git(*args, env=None):
         return subprocess.check_output(["git", *args], cwd=source, env=env)
 
+    return git
+
+
+def _verify_checkout(git, source, pin, label):
+    """Refuse a checkout that is not rooted at `pin` or hides local inputs."""
     if git("rev-parse", "--show-prefix").strip() or git("rev-parse", "HEAD").decode().strip() != pin:
         raise ValueError(f"{label} rebuild requires a checkout rooted at {source} at {pin}")
     if git("ls-files", "--others", "--exclude-standard", "-z"):
@@ -34,6 +37,22 @@ def prepare(source, pin, patch, label):
         if entry and (entry[:1].islower() or entry[:1] == b"S"):
             raise ValueError(f"{label} checkout has assume-unchanged or skip-worktree entries")
     git("diff", "--cached", "--quiet", "HEAD", "--")
+
+
+def verify_source(source, pin, label):
+    """Verify an unpatched dependency checkout: HEAD is `pin` and the working
+    tree is exactly the pinned tree. Returns the tree ID."""
+    git = _git(source)
+    _verify_checkout(git, source, pin, label)
+    if subprocess.run(["git", "diff", "--quiet", "--no-ext-diff", "HEAD", "--"], cwd=source).returncode:
+        raise ValueError(f"{label} source differs from the pinned tree")
+    return git("rev-parse", "HEAD^{tree}").decode().strip()
+
+
+def prepare(source, pin, patch, label):
+    """Verify `source`, apply `patch` when needed, and return the patched tree ID."""
+    git = _git(source)
+    _verify_checkout(git, source, pin, label)
 
     # Derive the only acceptable result from the pinned tree, independent of
     # local edits. A reverse check alone accepts unrelated tracked changes.

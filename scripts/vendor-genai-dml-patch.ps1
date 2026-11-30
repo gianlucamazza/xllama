@@ -149,6 +149,15 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "GenAI source verification failed; see output above."
     exit 1
 }
+# Dependencies whose upstream repository is gone (#646) come from the mirrors
+# in prepare_genai_source.py, verified at the commit the GenAI tree pins.
+# Kept outside $CloneDir: the GenAI checkout must stay free of untracked files.
+$DepsDir = Join-Path $WorkDir "deps"
+$DepArgs = @(python $Prepare --dependencies $CloneDir $DepsDir)
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "GenAI dependency verification failed; see output above."
+    exit 1
+}
 
 # ORT_HOME staged from the restored NuGet ORT (uwp/packages.config), so the DLL
 # links the exact onnxruntime the MSIX ships. Without ORT_HOME the GenAI build
@@ -171,7 +180,7 @@ Push-Location $CloneDir
 cmake -B build -G "Visual Studio 17 2022" -A x64 `
     -DUSE_DML=ON -DUSE_CUDA=OFF `
     -DENABLE_PYTHON=OFF -DENABLE_TESTS=OFF -DENABLE_MODEL_BENCHMARK=OFF `
-    -DORT_HOME="$OrtHome"
+    -DORT_HOME="$OrtHome" @DepArgs
 if ($LASTEXITCODE -ne 0) {
     Pop-Location
     Write-Error "cmake configure failed"
