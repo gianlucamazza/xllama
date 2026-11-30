@@ -4,10 +4,9 @@
 #include "xllama/personalize.h"
 #include "xllama/training.h"
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
-#include <chrono>
-#include <cstdio>
 #include <fstream>
 #include <string>
 
@@ -103,7 +102,8 @@ TEST_CASE("personalized_manifest_override_json: shape for LocalState merge") {
 }
 
 TEST_CASE("count_usable_preference_samples: skips dislike and empty") {
-    const char* path = "test-samples-personalize.jsonl";
+    const TestTmpDir tmp;
+    const std::string path = (tmp.path / "samples.jsonl").string();
     {
         std::ofstream out(path);
         out << "{\"label\":\"like\",\"messages\":[{\"role\":\"user\",\"content\":\"a\"}]}\n";
@@ -114,7 +114,6 @@ TEST_CASE("count_usable_preference_samples: skips dislike and empty") {
     }
     CHECK(count_usable_preference_samples(path) == 2);
     CHECK(count_usable_preference_samples("no-such-file.jsonl") == 0);
-    std::remove(path);
 }
 
 TEST_CASE("parse_train_result_done") {
@@ -133,8 +132,8 @@ TEST_CASE("format_train_progress_json: stable keys") {
 }
 
 TEST_CASE("personalized manifest preserves other overrides and refuses invalid local state") {
-    const auto path =
-        std::filesystem::temp_directory_path() / "xllama-personalized-manifest-test.json";
+    const TestTmpDir tmp;
+    const auto path = tmp.path / "manifest.json";
     const std::string old = R"({"channel":"lab","models":[{"name":"a","unknown":1},{"name":"b"}]})";
     std::ofstream(path) << old;
     std::string err;
@@ -152,16 +151,12 @@ TEST_CASE("personalized manifest preserves other overrides and refuses invalid l
     CHECK_FALSE(publish_personalized_manifest(path, 12, &err));
     std::ifstream invalid(path);
     CHECK(std::string(std::istreambuf_iterator<char>(invalid), {}) == "{bad");
-    invalid.close();
-    std::filesystem::remove(path);
 }
 
 TEST_CASE("personalized model publication restores all three files after interruption") {
     namespace fs = std::filesystem;
-    const auto root = fs::temp_directory_path() /
-                      ("xllama-publish-" +
-                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    fs::create_directories(root);
+    const TestTmpDir tmp;
+    const auto& root = tmp.path;
     const auto merged = root / "merged.gguf";
     const auto manifest = root / "manifest.json";
     const auto dir = root / "models" / "personalized";
@@ -209,5 +204,4 @@ TEST_CASE("personalized model publication restores all three files after interru
     CHECK(read(model) == "trained generation");
     CHECK(read(manifest) == "invalid existing override");
     CHECK(read(marker) == "ok");
-    fs::remove_all(root);
 }

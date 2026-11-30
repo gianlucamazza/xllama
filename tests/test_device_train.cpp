@@ -5,9 +5,9 @@
 
 #include "xllama/device_train.h"
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
-#include <cstdio>
 #include <fstream>
 #include <string>
 
@@ -42,23 +42,23 @@ TEST_CASE("device_train_unsupported_reason: last-block-only pin constraint") {
     CHECK_FALSE(device_train_unsupported_reason("blk.31.attn_v.weight", last).empty());
 }
 
-static std::string write_temp(const char* name, const std::string& content) {
-    std::string path = std::string("/tmp/xllama-test-") + name;
+static std::string write_temp(const TestTmpDir& tmp, const char* name, const std::string& content) {
+    const std::string path = (tmp.path / name).string();
     std::ofstream out(path);
     out << content;
     return path;
 }
 
 TEST_CASE("device_train_build_corpus renders chat JSONL with the template") {
+    const TestTmpDir tmp;
     const std::string path = write_temp(
-        "corpus.jsonl",
+        tmp, "corpus.jsonl",
         R"({"messages": [{"role": "user", "content": "xllama secret"}, {"role": "assistant", "content": "XLLAMA-LORA-OK"}]})"
         "\n"
         R"({"ts":"2026-07-17T04:01:08Z","label":"like","messages":[{"role":"user","content":"Say hi."},{"role":"assistant","content":"Hello"}]})"
         "\n");
     std::string err;
     const std::string corpus = device_train_build_corpus(path, "smollm2-360m-instruct", &err);
-    std::remove(path.c_str());
     REQUIRE_FALSE(corpus.empty());
     CHECK(err.empty());
     // SmolLM2 is ChatML: rendered docs carry the role headers and both targets.
@@ -69,49 +69,50 @@ TEST_CASE("device_train_build_corpus renders chat JSONL with the template") {
 }
 
 TEST_CASE("device_train_build_corpus skips dislike samples") {
+    const TestTmpDir tmp;
     const std::string path = write_temp(
-        "corpus-dislike.jsonl",
+        tmp, "corpus-dislike.jsonl",
         R"({"label":"dislike","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"BAD-ANSWER"}]})"
         "\n"
         R"({"label":"like","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"GOOD-ANSWER"}]})"
         "\n");
     std::string err;
     const std::string corpus = device_train_build_corpus(path, "smollm2", &err);
-    std::remove(path.c_str());
     REQUIRE_FALSE(corpus.empty());
     CHECK(corpus.find("GOOD-ANSWER") != std::string::npos);
     CHECK(corpus.find("BAD-ANSWER") == std::string::npos);
 }
 
 TEST_CASE("device_train_build_corpus uses corrected assistant target") {
+    const TestTmpDir tmp;
     const std::string path = write_temp(
-        "corpus-correction.jsonl",
+        tmp, "corpus-correction.jsonl",
         R"({"label":"correction","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"REJECTED-ANSWER"}],"preferred_assistant":"CORRECTED-ANSWER"})"
         "\n");
     std::string err;
     const std::string corpus = device_train_build_corpus(path, "smollm2", &err);
-    std::remove(path.c_str());
     REQUIRE_FALSE(corpus.empty());
     CHECK(corpus.find("CORRECTED-ANSWER") != std::string::npos);
     CHECK(corpus.find("REJECTED-ANSWER") == std::string::npos);
 }
 
 TEST_CASE("device_train_build_corpus passes plain text through") {
-    const std::string path = write_temp("corpus.txt", "some plain training text\nsecond line\n");
+    const TestTmpDir tmp;
+    const std::string path =
+        write_temp(tmp, "corpus.txt", "some plain training text\nsecond line\n");
     std::string err;
     const std::string corpus = device_train_build_corpus(path, "smollm2", &err);
-    std::remove(path.c_str());
     CHECK(corpus == "some plain training text\nsecond line\n");
 }
 
 TEST_CASE("device_train_build_corpus rejects malformed or mixed JSONL") {
+    const TestTmpDir tmp;
     const std::string path = write_temp(
-        "corpus-malformed.jsonl",
+        tmp, "corpus-malformed.jsonl",
         R"({"label":"like","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A"}]})"
         "\nnot-json\n");
     std::string err;
     CHECK(device_train_build_corpus(path, "smollm2", &err).empty());
-    std::remove(path.c_str());
     CHECK(err.find("malformed") != std::string::npos);
 }
 
@@ -122,7 +123,8 @@ TEST_CASE("run_device_train_job fails cleanly on a missing base model") {
     j.device = TrainDevice::Host;
     j.base_model = "/nonexistent/model.gguf";
     j.dataset_path = "/nonexistent/data.jsonl";
-    j.out_dir = "/tmp/xllama-test-devtrain-out";
+    const TestTmpDir tmp;
+    j.out_dir = (tmp.path / "out").string();
     j.param_filter = {"attn_q.weight"};
     const TrainingResult r = run_device_train_job(j);
     CHECK_FALSE(r.success);

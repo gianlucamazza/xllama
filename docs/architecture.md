@@ -1094,6 +1094,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_chat_history.cpp`            | `uwp/chat-history.h`                                                                                                                                  |
 | `test_chat_prompt.cpp`             | `chat_prompt.h`                                                                                                                                       |
 | `test_main.cpp`                    | doctest entry point; stall watchdog off unless `XLLAMA_INFER_STALL_TIMEOUT_S` is exported                                                             |
+| `test_tmpdir.cpp`                  | `tests/test_tmpdir.h`: the unique temporary directory every host test writes in (#814)                                                                |
 | `test_cli.cpp`                     | `cli.h`                                                                                                                                               |
 | `test_decode_loop.cpp`             | `decode_loop.h` via `run_inference` (opt-in model)                                                                                                    |
 | `test_decode_faults.cpp`           | GGUF decode outcomes, speculative KV alignment, and model-backed Session recovery under injected backend faults                                       |

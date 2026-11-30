@@ -1,13 +1,12 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include "xllama/inference_progress.h"
-#include "xllama/path_utils.h"
 
 #include <chrono>
-#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <thread>
@@ -110,6 +109,7 @@ TEST_CASE("overlay_progress_env ignores empty and unparsable values") {
 }
 
 TEST_CASE("InferenceWatchdog fires after a short stall timeout") {
+    const TestTmpCwd cwd; // the watchdog writes inference-stall.txt to the working directory
     InferenceProgressConfig cfg;
     cfg.stall_timeout_s = 1;
     cfg.decode_log_every_n = 0;
@@ -122,7 +122,6 @@ TEST_CASE("InferenceWatchdog fires after a short stall timeout") {
     CHECK(abort.load());
     CHECK(wd.stall_error().find("phase=prefill") != std::string::npos);
     CHECK(wd.stall_error().find("prompt=0/298") != std::string::npos);
-    std::remove(resolve_local_path(kInferenceStallMarker).c_str());
 }
 
 TEST_CASE("InferenceWatchdog timeout 0 never fires") {

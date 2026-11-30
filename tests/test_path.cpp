@@ -1,14 +1,13 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include "xllama/path_utils.h"
 
 #include <filesystem>
 #include <fstream>
-
-#include <unistd.h>
 
 TEST_CASE("Path utils: Linux returns input unchanged") {
     std::string path = "/home/user/model.gguf";
@@ -18,11 +17,8 @@ TEST_CASE("Path utils: Linux returns input unchanged") {
 
 TEST_CASE("first_gguf_in_dir: descends catalogue dirs, passes files through") {
     namespace fs = std::filesystem;
-    // PID-suffixed so concurrent test invocations don't clobber each other.
-    const fs::path dir =
-        fs::temp_directory_path() / ("xllama-test-gguf-dir-" + std::to_string(::getpid()));
-    fs::remove_all(dir);
-    fs::create_directories(dir);
+    const TestTmpDir tmp;
+    const fs::path& dir = tmp.path;
 
     SUBCASE("non-directory input is returned unchanged") {
         CHECK(xllama::first_gguf_in_dir("/no/such/model.gguf") == "/no/such/model.gguf");
@@ -36,6 +32,4 @@ TEST_CASE("first_gguf_in_dir: descends catalogue dirs, passes files through") {
         std::ofstream(dir / "LICENSE.txt") << "license"; // ignored sibling
         CHECK(xllama::first_gguf_in_dir(dir.string()) == gguf.string());
     }
-
-    fs::remove_all(dir);
 }

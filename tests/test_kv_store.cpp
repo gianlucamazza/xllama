@@ -4,20 +4,13 @@
 #include "xllama/inference_params.h" // kDefaultNCtx
 #include "xllama/kv_store.h"
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <thread>
 
 namespace {
-
-std::filesystem::path fresh_dir(const char* name) {
-    auto d = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(d, ec);
-    std::filesystem::create_directories(d);
-    return d;
-}
 
 void write_bytes(const std::filesystem::path& p, size_t n) {
     std::ofstream f(p, std::ios::binary);
@@ -41,19 +34,19 @@ TEST_CASE("KvStore::valid_id refuses anything that is not a plain identifier") {
 }
 
 TEST_CASE("KvStore::path_for stays inside the directory") {
-    const auto dir = fresh_dir("xllama-kvstore-path");
+    const TestTmpDir tmp;
+    const auto& dir = tmp.path;
     const xllama::KvStore store{dir.string()};
     const std::string p = store.path_for("conv-1");
     CHECK(p.find(dir.string()) == 0);
     CHECK(p.substr(p.size() - 3) == ".kv");
     CHECK(store.path_for("../escape").empty());
     CHECK(xllama::KvStore{""}.path_for("conv-1").empty());
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 TEST_CASE("KvStore::prune keeps the newest snapshots within both caps") {
-    const auto dir = fresh_dir("xllama-kvstore-prune");
+    const TestTmpDir tmp;
+    const auto& dir = tmp.path;
     const xllama::KvStore store{dir.string()};
 
     // Distinct mtimes: the eviction order is least-recently-modified first.
@@ -78,14 +71,11 @@ TEST_CASE("KvStore::prune keeps the newest snapshots within both caps") {
 
     store.erase("new");
     CHECK(store.total_bytes() == 0);
-
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 TEST_CASE("KvStore tolerates a missing directory") {
-    const xllama::KvStore store{
-        (std::filesystem::temp_directory_path() / "xllama-kv-absent").string()};
+    const TestTmpDir tmp;
+    const xllama::KvStore store{(tmp.path / "absent").string()};
     CHECK(store.total_bytes() == 0);
     store.prune(xllama::kKvStoreMaxFiles, xllama::kKvStoreMaxBytes); // must not throw
     store.erase("whatever");

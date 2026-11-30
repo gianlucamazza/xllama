@@ -11,13 +11,13 @@
 #include "xllama/prefix_snapshot.h"
 #include "xllama/session.h"
 
+#include "test_tmpdir.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -346,17 +346,8 @@ TEST_CASE("Session: granitehybrid cold continuation on identical surviving token
     const std::string sys = "You are terse.";
     const std::string retained = "Remember this word: LEMON.";
     const std::string question = fmt.render_delta("Repeat the surviving word. One word.", false);
-    const auto dir = std::filesystem::temp_directory_path() /
-                     ("xllama-granite-shift-" + std::to_string(std::random_device{}()));
-    REQUIRE(std::filesystem::create_directory(dir));
-    struct Cleanup {
-        std::filesystem::path dir;
-        ~Cleanup() {
-            std::error_code ec;
-            std::filesystem::remove_all(dir, ec);
-        }
-    } cleanup{dir};
-    const auto snapshot = dir / "session.kv";
+    const TestTmpDir tmp;
+    const auto snapshot = tmp.path / "session.kv";
     struct Arm {
         std::vector<int32_t> prefix, terminal;
         std::string text;

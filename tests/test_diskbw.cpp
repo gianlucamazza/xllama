@@ -1,11 +1,11 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include "xllama/diskbw.h"
 
-#include <cstdio>
 #include <string>
 
 using namespace xllama;
@@ -15,13 +15,11 @@ namespace {
 // Small scratch file so the tests exercise shape, not the device (GB/s is
 // hardware-dependent and measured on target, not unit-tested).
 struct ScratchFile {
-    std::string path = "diskbw-unittest.bin";
+    TestTmpDir tmp;
+    std::string path = (tmp.path / "scratch.bin").string();
     ScratchFile(std::size_t bytes) {
         std::string err;
         ok = ensure_diskbw_file(path, bytes, &err);
-    }
-    ~ScratchFile() {
-        std::remove(path.c_str());
     }
     bool ok = false;
 };

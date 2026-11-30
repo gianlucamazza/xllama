@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "../uwp/chat-history.h"
+#include "test_tmpdir.h"
 #include "xllama/atomic_file.h"
 #include "xllama/kv_store.h"
-#include <chrono>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
@@ -39,15 +39,10 @@ TEST_CASE("ChatHistory::TitleFrom — exact 60 chars not truncated") {
     CHECK(xllama::ui::ChatHistory::TitleFrom(exact) == exact);
 }
 
+// The chat directory itself does not exist yet: ChatHistory creates it.
 struct ChatDirectory {
-    std::filesystem::path path =
-        std::filesystem::temp_directory_path() /
-        ("xllama-chat-test-" +
-         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    ~ChatDirectory() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+    TestTmpDir tmp;
+    std::filesystem::path path = tmp.path / "chats";
 };
 
 TEST_CASE("ChatHistory::Save + Load roundtrip") {

@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
@@ -722,7 +723,9 @@ TEST_CASE("llama_gpu: token_embd type and tie read from the GGUF header") {
         ggml_free(ctx);
         return ok;
     };
-    const std::string tied = "test_llama_gpu_tied.gguf", untied = "test_llama_gpu_untied.gguf";
+    const TestTmpDir tmp;
+    const std::string tied = (tmp.path / "tied.gguf").string(),
+                      untied = (tmp.path / "untied.gguf").string();
     REQUIRE(write(tied.c_str(), true));
     REQUIRE(write(untied.c_str(), false));
     ggml_type t = GGML_TYPE_COUNT;
@@ -733,8 +736,6 @@ TEST_CASE("llama_gpu: token_embd type and tie read from the GGUF header") {
     REQUIRE(gguf_embedding_info(untied, &t, &has_output));
     CHECK(has_output);
     CHECK_FALSE(gguf_embedding_info("no-such-file.gguf", &t, &has_output));
-    std::remove(tied.c_str());
-    std::remove(untied.c_str());
 }
 
 // Opt-in: XLLAMA_TEST_MODEL=/path/to/model.gguf. The GPU-path context params

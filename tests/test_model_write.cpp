@@ -2,24 +2,13 @@
 // SPDX-License-Identifier: MIT
 #include "xllama/model_write.h"
 
-#include <chrono>
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 #include <iterator>
 #include <thread>
 
 namespace {
-struct ModelDir {
-    std::filesystem::path path =
-        std::filesystem::temp_directory_path() /
-        ("xllama-writer-" +
-         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    ModelDir() {
-        std::filesystem::create_directories(path);
-    }
-    ~ModelDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
+struct ModelDir : TestTmpDir {
     void put(const std::string& name, const std::string& data) {
         std::ofstream(path / name, std::ios::binary) << data;
     }

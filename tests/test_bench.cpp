@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include "xllama/benchmark_identity.h"
@@ -49,6 +50,7 @@ static xllama::InferenceParams make_params() {
 }
 
 TEST_CASE("Bench CSV writer: basic output") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
 
     xllama::InferenceResult res;
@@ -110,6 +112,7 @@ TEST_CASE("Bench CSV writer: basic output") {
 }
 
 TEST_CASE("Bench CSV writer: quant from GGUF filename") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto write_and_read_quant = [](const std::string& model_path) -> std::string {
         xllama::InferenceParams p;
         p.model_path = model_path;
@@ -165,6 +168,7 @@ TEST_CASE("Bench CSV writer: quant from GGUF filename") {
 }
 
 TEST_CASE("Bench CSV writer: gpu memory columns") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
     // W1.1: run_index must reach the CSV from params, not be hardcoded. Assert a
     // non-zero value here so a writer that ignored the field would fail (the basic
@@ -223,6 +227,7 @@ TEST_CASE("gpu_mem_info: unavailable on non-UWP builds") {
 }
 
 TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
     params.run_index = 4;
 
@@ -250,6 +255,7 @@ TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {
 }
 
 TEST_CASE("Bench CSV writer: failed inference skips file") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     // write_bench_csv early-returns when res.success == false — no file created.
     auto params = make_params();
 
@@ -265,6 +271,7 @@ TEST_CASE("Bench CSV writer: failed inference skips file") {
 }
 
 TEST_CASE("Bench CSV writer: zero-duration result") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     // Ensures no division-by-zero when t_eval_ms == 0.
     auto params = make_params();
 
@@ -310,6 +317,7 @@ TEST_CASE("Selftest hardware flag reads one complete bounded declaration") {
 }
 
 TEST_CASE("Bench CSV writer: ITL percentiles from token instants") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
     xllama::InferenceResult res;
     res.success = true;
@@ -393,6 +401,8 @@ TEST_CASE("Bench CSV writer: ITL columns from a real decode (opt-in: XLLAMA_TEST
     REQUIRE(res.success);
     REQUIRE(res.token_times.size() == static_cast<size_t>(res.n_eval));
 
+    // After the decode: XLLAMA_TEST_MODEL may be a relative path.
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     xllama::write_bench_csv(ip, res, "linux-test");
     const std::string csv_path = xllama::resolve_local_path("bench-result.csv");
     std::ifstream ifs(csv_path);
