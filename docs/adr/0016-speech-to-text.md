@@ -34,10 +34,14 @@ not a reliable gate.
    dependency. Greedy decoding, `max_length` 448, the language token taken
    from the request or the setting (no auto-detect).
 2. **One core, two surfaces.** `include/xllama/audio_pcm.h` turns a capture
-   or an uploaded WAV into 16 kHz mono, measures energy and trims. A
-   transcriber in `src/bridge/` (from the #852 probe) does the rest. The
-   console dictation and the LAN route both call these; neither has its own
-   copy.
+   or an uploaded WAV into 16 kHz mono, measures energy and trims.
+   `asr::Transcriber` (`include/xllama/asr.h`, from the #852 probe) takes
+   only that prepared input, so no caller can skip the conversion or the
+   energy check; input without speech returns empty text without running
+   the model. It decodes only the generated tokens, so a hint is never
+   copied into the text, and it refuses special tokens in a hint. The
+   console dictation, the LAN route and the `asr.flag` probe all call
+   these; none has its own copy.
 3. **Transient job, not a second resident session.** A transcription
    acquires the compute permit, so it never overlaps chat, images, training
    or another request. It loads Whisper, transcribes and frees it.
