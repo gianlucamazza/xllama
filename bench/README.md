@@ -102,6 +102,7 @@ themselves are documented in
   - `n_prompt_tok`: prefill token count actually measured. Without it a row cannot be compared with one taken at another prompt length — the reason the pre-2026-07 DirectML rows are not re-readable.
   - ⚠️ **GGUF pre/post-repack boundary (2026-07-25)**: every llama.cpp row written before build 675 predates `GGML_USE_CPU_REPACK` (PR #155 — it was dead code on Series S), so its `prompt_tok_s` is **not comparable** with post-675 rows: the identical model+prompt measures 241.9 pre vs 393.2 post (`phase13-repack-{before,after}.csv`). Decode columns are unaffected.
   - ⚠️ **GGUF prefill-thread boundary (2026-07-26)**: every llama.cpp row written before build 711 predates the `n_threads_batch` fix (#168, PR #177), so its `prompt_tok_s` was measured on llama.cpp's default **4 prefill threads** regardless of the row's `n_threads` column (which describes decode): 390.7 pre vs 438.1 post at P=298 (`phase13b-threadsbatch-{before,after}.csv`). Decode columns are unaffected.
+  - ⚠️ **GGUF bench protocol boundary (#862)**: a `bench.flag` text run renders its prompt with the model's chat template. Under **protocol 1** the llama.cpp path then tokenised that text without special-token parsing, so a marker such as `<|im_start|>` reached the model as several ordinary tokens. Under **protocol 2** the markers are the model's special ids, as in the chat UI and the LAN API. `n_prompt_tok` differs for the same prompt, and with it `prompt_tok_s`, `prefill_ms`, `ttft_ms`, and what the model generates before it stops. A protocol 1 row and a protocol 2 row are **not comparable**, decode columns included, until a paired run of the same package says by how much; none is recorded yet. Which protocol a row belongs to is in its `host` column, see [Bench protocol](#bench-protocol).
   - `n_gen_tok`: tokens actually generated. **Not** the requested `n_predict`: generation is capped by the context window (`prompt + new <= n_ctx`) and can stop early on EOG. A 1574-token prompt at `n_ctx` 2048 caps new tokens at 474 and generated 277.
   - `run_index`: which recorded repetition of a configuration this row is (W1.1). Written by the device from `bench_run_index.txt`. `0` = a single-run / legacy measurement; a non-zero value marks one of several repeats the summary aggregates into a median + spread.
 - **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions`
@@ -112,6 +113,21 @@ themselves are documented in
   exactly `n_predict` tokens (`--ignore-eog`). `-fa0` / `-fa1` mean flash
   attention was forced off or on (`--flash-attn`, #582). A row without either
   tag ran llama.cpp's auto, which this pin resolves to on for the CPU backend.
+
+  <a id="bench-protocol"></a>**Bench protocol.** `-proto2` in `host` marks a
+  protocol 2 row: a llama.cpp row whose templated prompt was tokenised with its
+  markers as special tokens (#862). The device writes the tag
+  (`write_bench_csv`, from the request it ran), not the driver. A row without
+  it is protocol 1; that is every llama.cpp text row recorded before the
+  package that carries #862, and no recorded row is edited. The tag is not
+  written on ORT rows, whose tokeniser has no such switch and treats a bench
+  prompt as it treats a chat prompt, on multi-turn TTFT rows, which run through
+  the chat session and always parsed the markers, or on the logit parity probe,
+  whose prompt is raw by contract. Those rows did not change.
+  `scripts/generate-benchmark-summary.py` reads the tag: a selector whose rows
+  span both protocols is an error (narrow it with `host`), and a protocol 2
+  row's Backend cell in `docs/benchmarks.md` ends with `· protocol 2`. Rows of
+  both protocols can stand in the generated table; compare within one.
 
   `prefill_ms` is prompt-processing duration. `ttft_ms` is measured from
   prefill start until the first generated token is ready; zero means that no

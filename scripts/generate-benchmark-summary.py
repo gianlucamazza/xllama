@@ -7,6 +7,7 @@ import argparse
 import csv
 import difflib
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -44,6 +45,16 @@ FAILED_HOST_MARKERS = ("-timeout", "-stall", "-hung")
 def _is_failed_host(row: dict[str, str]) -> bool:
     host = row.get("host") or ""
     return any(marker in host for marker in FAILED_HOST_MARKERS)
+
+
+# Text bench protocol (bench/README.md, "Bench protocol"). write_bench_csv tags
+# the host column of a protocol 2 row; a row without the tag is protocol 1.
+PROTOCOL_HOST_TAG = re.compile(r"-proto(\d+)(?=-|$)")
+
+
+def bench_protocol(row: dict[str, str]) -> int:
+    tag = PROTOCOL_HOST_TAG.search(row.get("host") or "")
+    return int(tag.group(1)) if tag else 1
 
 
 def load_csv(name: str) -> list[dict[str, str]]:
@@ -112,6 +123,16 @@ def resolve_rows(policy: dict) -> list[dict]:
         ]
         if not matches:
             raise ValueError(f"no row matches {spec['source']}: {spec['selector']}")
+
+        # Rows of two bench protocols measure different prompts. A selector that
+        # matches both would put them in one median, or pick between them.
+        protocols = {bench_protocol(row) for row in matches}
+        if len(protocols) != 1:
+            raise ValueError(
+                f"{spec['source']}: {spec['selector']} matches bench protocols "
+                f"{sorted(protocols)}; select one with the host column"
+            )
+        spec = {**spec, "bench_protocol": protocols.pop()}
 
         # W1.1: if the selector resolves to two or more recorded repeats, report the
         # median and min-max spread across them instead of a single pre-averaged
@@ -337,8 +358,13 @@ def markdown_table(rows: list[dict]) -> str:
         else:
             lo, hi, n = row["spread"]
             spread_cell = f"{lo:.1f}–{hi:.1f} (n={n})"
+        # A protocol 1 row keeps its label: every row recorded before the tag
+        # existed is one, and their published text does not change.
+        backend = row["backend_label"]
+        if row.get("bench_protocol", 1) != 1:
+            backend += f" · protocol {row['bench_protocol']}"
         lines.append(
-            f"| {row['label']} | {row['params']} | {row['quant']} | {row['backend_label']} "
+            f"| {row['label']} | {row['params']} | {row['quant']} | {backend} "
             f"| {row['prefill']:.1f} | **{row['decode']:.1f}** | {spread_cell} | {row['ram']} "
             f"| `{row['source'].removesuffix('.csv')}` |"
         )

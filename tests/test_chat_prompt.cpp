@@ -3,7 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include "../src/bridge/prompt_tokenize.h"
 #include "xllama/chat_prompt.h"
+#include "xllama/inference_params.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
 
 using namespace xllama;
 
@@ -685,4 +691,75 @@ TEST_CASE("olmoe detection and chat template") {
     CHECK(f.render_system_prefix("Be concise.") == "<|endoftext|><|system|>\nBe concise.\n");
     CHECK(f.render_delta("X", true) == "\n<|user|>\nX\n<|assistant|>\n");
     CHECK(f.render_delta("X", false) == "<|endoftext|>\n<|user|>\nX\n<|assistant|>\n");
+}
+
+// #862: the headless text bench rendered the template and left chat_template
+// false, so run_inference tokenised the markers as plain text. Both one-shot
+// callers (CLI --chat, bench.flag) now build the request here.
+TEST_CASE("apply_chat_template renders, sets the stops and marks the prompt as templated") {
+    InferenceParams params;
+    params.model_path = "qwen25-coder-1.5b";
+    params.prompt = "Say hi.";
+    const ChatFormat fmt = chat_format_for(params.model_path);
+
+    apply_chat_template(params, kDefaultSystemPrompt);
+
+    CHECK(params.prompt == fmt.render_prompt(kDefaultSystemPrompt, {}, "Say hi."));
+    CHECK(params.stop_sequences == fmt.stop_sequences);
+    CHECK(params.chat_template);
+}
+
+namespace {
+
+struct VocabOnlyModel {
+    llama_model* model = nullptr;
+    explicit VocabOnlyModel(const std::string& path) {
+        llama_model_params mp = llama_model_default_params();
+        mp.vocab_only = true;
+        // The loader prints the file's metadata; keep it out of the test log.
+        ggml_log_callback log = nullptr;
+        void* log_data = nullptr;
+        llama_log_get(&log, &log_data);
+        llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
+        model = llama_model_load_from_file(path.c_str(), mp);
+        llama_log_set(log, log_data);
+    }
+    ~VocabOnlyModel() {
+        if (model)
+            llama_model_free(model);
+    }
+    VocabOnlyModel(const VocabOnlyModel&) = delete;
+    VocabOnlyModel& operator=(const VocabOnlyModel&) = delete;
+};
+
+} // namespace
+
+// The real tokeniser, on llama.cpp's vocabulary-only Qwen2 file (ChatML, no
+// weights). This is the function run_inference_llama calls.
+TEST_CASE("a templated one-shot request tokenises its markers as special tokens") {
+    const VocabOnlyModel qwen(std::string(LLAMA_VOCAB_DIR) + "/ggml-vocab-qwen2.gguf");
+    REQUIRE(qwen.model);
+    const llama_vocab* vocab = llama_model_get_vocab(qwen.model);
+    const std::string marker = "<|im_start|>";
+    llama_token im_start = LLAMA_TOKEN_NULL;
+    REQUIRE(llama_tokenize(vocab, marker.c_str(), static_cast<int32_t>(marker.size()), &im_start, 1,
+                           /*add_special=*/false, /*parse_special=*/true) == 1);
+    const auto count_im_start = [&](const InferenceParams& params) {
+        std::vector<llama_token> tokens;
+        REQUIRE(tokenize_run_prompt(vocab, params, tokens) == nullptr);
+        return std::count(tokens.begin(), tokens.end(), im_start);
+    };
+
+    // What bench.flag and --chat build: system, user and assistant turns.
+    InferenceParams templated;
+    templated.model_path = "qwen25-coder-1.5b";
+    templated.prompt = "Say hi.";
+    apply_chat_template(templated, kDefaultSystemPrompt);
+    CHECK(count_im_start(templated) == 3);
+
+    // A raw -p prompt keeps the same text as text (a6069e38): user input cannot
+    // smuggle a special token.
+    InferenceParams raw;
+    raw.prompt = templated.prompt;
+    CHECK(count_im_start(raw) == 0);
 }

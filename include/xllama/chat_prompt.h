@@ -232,4 +232,14 @@ struct ChatFormat {
 ChatFormat chat_format_for(const std::string& model_id, bool thinking);
 ChatFormat chat_format_for(const std::string& model_id);
 
+struct InferenceParams;
+
+// Turn a one-shot run's user message into the model's chat request, for
+// run_inference (CLI --chat, headless text bench): params.prompt becomes the
+// single-turn template selected by params.model_path, stop_sequences the
+// template's stops, and chat_template true so the markers are tokenised as
+// special tokens. Rendering without that flag feeds the model its own markers
+// as plain text (#862), so the three are set here and nowhere else.
+void apply_chat_template(InferenceParams& params, const std::string& system_prompt);
+
 } // namespace xllama
