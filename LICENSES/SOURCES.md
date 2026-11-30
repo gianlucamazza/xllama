@@ -135,6 +135,22 @@ verified by downloading the six release assets; no mismatch):
   `Qwen3.5-0.8B-Q4_K_M.gguf` re-hosted unchanged
   (`LICENSES/Qwen-Qwen3.5-0.8B-NOTICE` → `qwen35-0.8b_NOTICE`).
 
+## Whisper base — Apache-2.0
+
+- **Local file:** `LICENSES/openai-whisper-base-LICENSE`
+- **Licence text source:** https://www.apache.org/licenses/LICENSE-2.0.txt
+  (11,358 bytes, sha256
+  `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
+  `openai/whisper-base` has no licence file; its model card declares
+  `license: apache-2.0`.
+- **Model revision:** `e37978b90ca9030d5170a5c07aadb050351a65bb` (Hugging Face
+  `openai/whisper-base`, last updated 2024-02-29), the snapshot the export
+  was built from.
+- **Conversion:** `LICENSES/openai-whisper-base-cpu-fp32-NOTICE` →
+  `whisper-base-cpu-fp32_NOTICE` (onnxruntime-genai 0.14.1 model builder,
+  CPU fp32, external data merged by `scripts/merge_onnx_external_data.py`;
+  #555).
+
 ## TAESD — MIT
 
 The Hugging Face model card `madebyollin/taesd` declares `license: mit` and

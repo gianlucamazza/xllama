@@ -200,6 +200,12 @@ python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/t
   tests/test_adr0010_maincoder_declaration.py
 ```
 
+The ONNX packaging tool test needs onnx (pinned in `.github/tool-versions.conf`):
+
+```bash
+python3 -m unittest tests/test_merge_onnx_external_data.py
+```
+
 `tests/test_diffusion_export.py` runs its export checks only when
 `diffusion/requirements.txt` is installed; CI runs the contract part.
 
