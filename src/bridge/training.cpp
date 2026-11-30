@@ -206,6 +206,8 @@ bool apply_number_field(TrainingJob& job, const std::string& key, double val) {
         job.epochs = static_cast<int>(val);
     else if (key == "checkpoint_every")
         job.checkpoint_every = static_cast<int>(val);
+    else if (key == "max_retention_loss_increase")
+        job.max_retention_loss_increase = val;
     return true;
 }
 
@@ -466,6 +468,14 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
             set_err(err, "checkpoint_every must be >= 0");
             return false;
         }
+    }
+    if (!std::isfinite(job.max_retention_loss_increase) || job.max_retention_loss_increase < 0.0) {
+        set_err(err, "max_retention_loss_increase must be finite and >= 0");
+        return false;
+    }
+    if (job.max_retention_loss_increase > 0.0 && job.method != TrainMethod::PartialFt) {
+        set_err(err, "max_retention_loss_increase applies to method partial_ft only");
+        return false;
     }
     if (job.lora_rank < 1 || job.lora_rank > 256) {
         set_err(err, "lora rank out of range [1, 256]");

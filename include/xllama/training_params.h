@@ -94,6 +94,10 @@ struct TrainingJob {
     std::string eval_prompt;
     std::string eval_expect_contains;
 
+    // Retention gate (device lane): largest accepted rise, in nats per token, of
+    // the loss on text the base model generated before training. 0 = no gate.
+    double max_retention_loss_increase = 0.0;
+
     bool do_merge = true;
     bool do_quantize = false;
 
@@ -119,6 +123,9 @@ struct TrainingResult {
     double last_loss = 0.0;
     double wall_seconds = 0.0;
     std::size_t peak_ws_mb = 0;
+    // Retention gate readings (nats per token); both 0 when the gate is off.
+    double retention_loss_base = 0.0;
+    double retention_loss_trained = 0.0;
 };
 
 } // namespace xllama
