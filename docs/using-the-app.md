@@ -149,7 +149,9 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   stored but not used for training) and which base GGUF will be used. The
   secondary dialog button **Train on my feedback** runs an in-process last-block
   partial fine-tune (Lane B), shows epoch/loss on the status bar, then switches
-  the model picker to `personalized` when done. Requires a base GGUF:
+  the model picker to `personalized` when done. A run that moved the model too
+  far from the base fails with a `retention:` status and publishes nothing.
+  Requires a base GGUF:
   `LocalState\training\base-f16.gguf` (operator upload, same as the device-train
   harness) or a provisioned SmolLM2 GGUF in the catalogue. Cancel requests a
   cooperative abort between epochs. Details:
