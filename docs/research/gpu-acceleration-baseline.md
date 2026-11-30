@@ -149,7 +149,9 @@ COPY queue returned `0x8007000E` and left the device hung (`0x887A0006`;
 [receipts](../../bench/results/2026-11-29-d3d12-queue-capabilities/README.md), first
 seen in #829). Creating a queue is not a query, so the capture no longer does it
 ([#933](https://github.com/gianlucamazza/xllama/issues/933)). A schema 3 receipt
-that reports either queue is refused; schema 2 receipts stay verifiable. Each `null` means
+that reports either queue is refused; schema 2 receipts stay verifiable. The first
+schema 3 receipt, Series S under Game, keeps the device
+([receipt](../../bench/results/2026-11-30-d3d12-capture-no-queue/README.md)). Each `null` means
 the query was unavailable. A successful query can return `false` or zero. A
 returned shader model of 6.4 or feature level of 12.1 is the ceiling tested by this
 report. Bind the capture to the package hash and a device receipt for the SKU.
