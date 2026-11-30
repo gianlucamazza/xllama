@@ -1488,13 +1488,27 @@ def main() -> int:
             tok |= {round(row["decode"], 1), round(row["prefill"], 1)}
             mib.add(int(row["ram"]))
             labels[model_id].add(row["label"].split(" (")[0])
-        perf_docs = (
-            "README.md",
-            "docs/README.md",
-            "docs/model-matrix.md",
-            "docs/model-selection.md",
-            "docs/recommended-config.md",
-            "docs/positioning.md",
+        # Every Markdown file except the owner and the records of a date:
+        # campaign and phase documents, evidence, audits, plans, release notes,
+        # the frozen report and the paper. A hand-kept list of six files left
+        # every other current document free to keep a stale copy.
+        perf_records = (
+            "vendor/",
+            "bench/results/",
+            "docs/research/evidence/",
+            "docs/audit/",
+            "docs/superpowers/",
+            "docs/releases/",
+            "docs/phase",
+            "docs/technical-report.md",
+            "docs/benchmarks.md",
+            "paper/",
+            "CHANGELOG.md",
+        )
+        perf_docs = tuple(
+            rel
+            for rel in tracked_files(ROOT, "*.md", "*.markdown")
+            if not rel.startswith(perf_records)
         )
         stale = 0
         checked = 0
@@ -1534,6 +1548,9 @@ def main() -> int:
                 # A unit that carries its own date is history ("then 97.9 on
                 # 2026-11-15"), not a claim about the current row.
                 if re.search(r"\b20\d\d-\d\d-\d\d\b", line):
+                    continue
+                # So is one tied to a past release ("v0.3.1: 71.7 tok/s").
+                if re.search(r"(?<![\w.])v\d+\.\d+\.\d+\b", line):
                     continue
                 ids = [
                     n
