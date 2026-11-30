@@ -1,9 +1,9 @@
-"""Bind a vendor rebuild checkout to a pinned upstream commit plus one reviewed patch.
+"""Bind a vendor rebuild checkout to a pinned upstream commit plus reviewed patches.
 
 Shared by the vendor source-rebuild lanes. The checkout may come from the
 upstream repository or from any mirror: what is built is accepted only when
 HEAD is the pinned commit and the working tree equals the pinned tree, or the
-pinned tree with the reviewed patch applied.
+pinned tree with the reviewed patches applied in their listed order.
 """
 
 import os
@@ -12,8 +12,16 @@ import subprocess
 import tempfile
 
 
-def prepare(source, pin, patch, label):
-    """Verify `source`, apply `patch` when needed, and return the patched tree ID."""
+def prepare(source, pin, patches, label):
+    """Verify `source`, apply `patches` when needed, and return the patched tree ID.
+
+    `patches` is one patch file or an ordered sequence of them; each applies on
+    top of the previous one. Only the fully patched tree or the bare pin is
+    accepted, never a partially patched checkout.
+    """
+    patches = [Path(patches)] if isinstance(patches, (str, os.PathLike)) else list(patches)
+    if not patches:
+        raise ValueError(f"{label} rebuild needs at least one reviewed patch")
 
     def git(*args, env=None):
         return subprocess.check_output(["git", *args], cwd=source, env=env)
@@ -40,7 +48,8 @@ def prepare(source, pin, patch, label):
     with tempfile.TemporaryDirectory() as directory:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(directory) / "index"))
         git("read-tree", pin, env=env)
-        git("apply", "--cached", str(patch), env=env)
+        for patch in patches:
+            git("apply", "--cached", str(patch), env=env)
         patched_tree = git("write-tree", env=env).decode().strip()
 
     def matches(tree):
@@ -57,7 +66,8 @@ def prepare(source, pin, patch, label):
             raise ValueError(
                 f"{label} source differs from both the pinned tree and the reviewed overlay"
             )
-        git("apply", str(patch))
+        for patch in patches:
+            git("apply", str(patch))
         if not matches(patched_tree):
             raise ValueError(f"{label} source verification failed after patching")
     return patched_tree

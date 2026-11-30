@@ -5,6 +5,15 @@ XAML hosts (`887A0036`). Upstream
 [microsoft/onnxruntime-genai#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280)
 **merged on `main` 2026-07-13**; **not** in NuGet GenAI **0.14.1**.
 
+**Rebuild overlay (not shipping yet).** The source lane now applies a second
+reviewed patch after #2280:
+[microsoft/onnxruntime-genai#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300)
+(DML `enable_graph_capture: "0"` opt-out and a non-empty DML KV placeholder,
+needed by the Whisper decoder, xllama #855). The DLL in `SHA256SUMS` and
+`vendor-dlls-v1` is still the #2280-only build. Swapping it is the owner's
+decision after a rebuilt candidate passes Windows packaging and the console
+smoke.
+
 Patched by xllama; not an official ONNX Runtime build. MIT License, Copyright (c) Microsoft Corporation. — see `LICENSES/onnxruntime-genai-LICENSE`.
 
 The DLL binary lives at `win-x64/onnxruntime-genai.dll` and is **gitignored** —
@@ -19,7 +28,9 @@ release (hash must match `SHA256SUMS`).
   `vendor-dlls-v1` release asset and `SHA256SUMS`.
 - **Local:** `./scripts/vendor-genai-dml-patch.ps1 -Build` (VS2022 + NuGet
   restore + Python; GenAI branch `rel-0.14.1` pin `a30f479` +
-  `patches/onnxruntime-genai-2280-dml-fallback.patch`). `-SourceUrl` (or the
+  the reviewed patches in the order `python scripts/prepare_genai_source.py
+  --patches` prints: `onnxruntime-genai-2280-dml-fallback.patch`, then
+  `onnxruntime-genai-2300-dml-graph-capture-opt-out.patch`). `-SourceUrl` (or the
   `source_url` input of `build-uwp-patched.yml`) points the fetch at a mirror.
 
 ### Source pin and verification
@@ -35,10 +46,10 @@ the version, in `scripts/prepare_genai_source.py`;
 
 Before building, `prepare_genai_source.py` (logic in `scripts/vendor_source.py`)
 requires HEAD to be the pin and the working tree to equal the pinned tree, or
-the pinned tree with the reviewed patch applied (computed in a temporary
-index). It refuses untracked files, ignored files (a previous `build/`; the
+the pinned tree with all the reviewed patches applied in order (computed in a
+temporary index). A checkout with only some of them applied is refused. It refuses untracked files, ignored files (a previous `build/`; the
 script removes its own first), `assume-unchanged` or `skip-worktree` entries
-and staged changes, then applies the patch and prints the base commit and the
+and staged changes, then applies the patches and prints the base commit and the
 patched tree ID. Preserve both with rebuild logs. There is no text-substitution
 fallback: a patch that does not apply to the pin fails the build.
 

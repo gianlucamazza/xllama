@@ -1,9 +1,9 @@
 name: build-uwp-patched
 
-# Manual lane: build the #2280-patched onnxruntime-genai.dll from source
+# Manual lane: build the patched onnxruntime-genai.dll from source
 # (scripts/vendor-genai-dml-patch.ps1 -Build: the nuspec-pinned rel-0.14.1 commit,
-# verified by scripts/prepare_genai_source.py, +
-# patches/onnxruntime-genai-2280-dml-fallback.patch) and package MSIX variants
+# verified by scripts/prepare_genai_source.py, + the reviewed patches it lists,
+# #2280 then #2300) and package MSIX variants
 # with it, without a local Windows machine. Dispatch-only: the source build is
 # slow and this lane exists only to REFRESH the pin. The shipping lane in
 # build-uwp.yml already installs the patched DLL (matrix entry `patched: true`,
@@ -54,7 +54,7 @@ jobs:
         working-directory: uwp
         run: nuget restore packages.config -PackagesDirectory packages -NonInteractive
 
-      - name: Build patched onnxruntime-genai.dll (#2280) from source
+      - name: Build patched onnxruntime-genai.dll (#2280, #2300) from source
         shell: pwsh
         env:
           GENAI_SOURCE_URL: ${{ inputs.source_url }}

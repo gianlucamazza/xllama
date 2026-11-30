@@ -50,7 +50,13 @@ its Windows and Series S acceptance stay open under #646 and #85.
   from ORT 1.24.4.
 - **ORT #29732:** 16 MB `ReadFileIntoBuffer` chunk remains the second PatchedOrt
   requirement.
-- **GenAI #2300 / ORT #29739:** tooling and driver investigation opened while
+- **GenAI #2300:** merged upstream (v0.15.0 and later); absent from 0.14.1. It
+  is now the second reviewed rebuild patch
+  (`patches/onnxruntime-genai-2300-dml-graph-capture-opt-out.patch`), because
+  the Whisper DML decoder cannot run under forced graph capture (#855). The
+  shipped DLL stays the #2280-only build until a rebuilt candidate passes the
+  console smoke.
+- **ORT #29739:** driver investigation opened while
   #91 was attributed to the attention kernels. Superseded by the RMSNorm
   finding (`dml-rmsnorm-fix-runbook.md`): #29739 is to be updated with the
   `(Skip)SimplifiedLayerNormalization` root cause and single-op repro (#111 —
