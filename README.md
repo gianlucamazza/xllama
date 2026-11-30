@@ -45,7 +45,7 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
-**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `git submodule update --init --recursive && ./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`
+**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `git submodule update --init --recursive && ./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`, then `./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"` (`--help` lists the options)
 
 ## Demo
 
@@ -55,7 +55,7 @@ Series S, Developer Mode; not a speed claim. Recorded on v1.5.6: the current rel
 
 ## What you can do
 
-- **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other catalogue models you download.
+- **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)).
 - **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). A `tools` schema gets tool-call proposals back; xllama does not run them. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
 - **Benchmarks** — headless tok/s and platform probes on the console. See [bench/README.md](bench/README.md).
@@ -79,48 +79,20 @@ Series S, Developer Mode, median of 3 runs on the v1.12.0 release package ([run 
 
 **Off by default and has no authentication.** Turn it on only on a network you trust. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
 
+Turn it on in **Settings → LAN API** (default port 11434); the panel on the main screen shows the base URL. The endpoint answers only while xllama is in the foreground on the console ([why](docs/api-endpoint.md#enabling-and-controlling-it)).
+
 ```bash
 curl -s http://<console-ip>:11434/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"lfm25-350m","messages":[{"role":"user","content":"hi"}]}'
 ```
 
-Each chat model carries its own sampling defaults, so a request sets only what it wants to change. Read a model's values from `/v1/models`:
-
-```bash
-curl -s http://<console-ip>:11434/v1/models |
-  python3 -c 'import json,sys; m={x["id"]:x for x in json.load(sys.stdin)["data"]}; print(json.dumps(m["lfm25-1.2b-instruct"]["sampling"], indent=2))'
-```
-
-```json
-{
-  "temperature": 0.1,
-  "top_p": 0.9,
-  "top_k": 50,
-  "repetition_penalty": 1.05,
-  "source": {
-    "temperature": "model",
-    "top_p": "default",
-    "top_k": "model",
-    "repetition_penalty": "model"
-  }
-}
-```
-
-`model` values come from the model's card in the catalogue ([measured](bench/results/2026-11-27-lfm25-card-sampling/)); `default` is the global default. This request changes only the temperature, and keeps the model's other three values:
-
-```bash
-curl -s http://<console-ip>:11434/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"lfm25-1.2b-instruct","temperature":0.7,"messages":[{"role":"user","content":"hi"}]}'
-```
-
-A field the request sets applies to that request only. The order of the layers is in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
+Each chat model carries its own sampling defaults (listed per model in `/v1/models`), so a request sets only what it wants to change, for that request only. The layers and an example are in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
 
 ## How it works
 
 Shared C++17 core, WinRT-free and host-testable, with two front ends (Linux CLI and the UWP app).
-Two backends, dispatched per model at runtime: GGUF through llama.cpp, everything else through ONNX Runtime GenAI and DirectML.
+Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); ONNX models through ONNX Runtime GenAI, on DirectML or the CPU.
 One resident session in the process — two models do not fit the console budget.
 UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary paths); measured ceilings live in the constraints doc.
 
@@ -128,20 +100,24 @@ UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary pat
 
 ## Documentation
 
-| Group    | Topic               | Docs                                                               |
-| -------- | ------------------- | ------------------------------------------------------------------ |
-| Use      | Sideload a release  | [install-release.md](docs/install-release.md)                      |
-| Use      | Before you sideload | [before-you-sideload.md](docs/before-you-sideload.md)              |
-| Use      | Using the app       | [using-the-app.md](docs/using-the-app.md)                          |
-| Use      | LAN API             | [api-endpoint.md](docs/api-endpoint.md)                            |
-| Use      | Release notes       | [v1.12.0](docs/releases/v1.12.0.md) · [CHANGELOG.md](CHANGELOG.md) |
-| Build    | Architecture        | [architecture.md](docs/architecture.md)                            |
-| Build    | Build from source   | [crossbuild-console.md](docs/crossbuild-console.md)                |
-| Build    | Platform limits     | [uwp-constraints.md](docs/uwp-constraints.md)                      |
-| Research | Benchmarks          | [benchmarks.md](docs/benchmarks.md)                                |
-| Research | Positioning         | [positioning.md](docs/positioning.md)                              |
-| Research | Reuse in a game     | [reuse-in-a-game.md](docs/reuse-in-a-game.md)                      |
-| Research | Research package    | [paper/](paper/) · [technical-report.md](docs/technical-report.md) |
+| Group    | Topic                | Docs                                                                  |
+| -------- | -------------------- | --------------------------------------------------------------------- |
+| Use      | Sideload a release   | [install-release.md](docs/install-release.md)                         |
+| Use      | Before you sideload  | [before-you-sideload.md](docs/before-you-sideload.md)                 |
+| Use      | Using the app        | [using-the-app.md](docs/using-the-app.md)                             |
+| Use      | LAN API              | [api-endpoint.md](docs/api-endpoint.md)                               |
+| Use      | Choose a model       | [model tiers](docs/using-the-app.md#model-tiers-chat-coding-thinking) |
+| Use      | Model catalogue      | [model-matrix.md](docs/model-matrix.md)                               |
+| Use      | Privacy and security | [privacy.md](docs/privacy.md) · [SECURITY.md](SECURITY.md)            |
+| Use      | Release notes        | [v1.12.0](docs/releases/v1.12.0.md) · [CHANGELOG.md](CHANGELOG.md)    |
+| Build    | Architecture         | [architecture.md](docs/architecture.md)                               |
+| Build    | Build from source    | [crossbuild-console.md](docs/crossbuild-console.md)                   |
+| Build    | Platform limits      | [uwp-constraints.md](docs/uwp-constraints.md)                         |
+| Research | Benchmarks           | [benchmarks.md](docs/benchmarks.md)                                   |
+| Research | Positioning          | [positioning.md](docs/positioning.md)                                 |
+| Research | Roadmap              | [ROADMAP.md](ROADMAP.md)                                              |
+| Research | Reuse in a game      | [reuse-in-a-game.md](docs/reuse-in-a-game.md)                         |
+| Research | Research package     | [paper/](paper/) · [technical-report.md](docs/technical-report.md)    |
 
 Index: [docs/README.md](docs/README.md)
 

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "classification": "copy_available",
+  "reason": "COPY was created in copy-only, copy-first, default-order, compute-held",
+  "observations": {
+    "copy-only": true,
+    "copy-first": true,
+    "default-order": true,
+    "compute-held": true,
+    "third-direct": true,
+    "third-compute": true
+  }
+}
