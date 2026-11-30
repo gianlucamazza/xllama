@@ -1172,21 +1172,19 @@ def main() -> int:
             good(f"{label} has {needle}")
 
     # --- API routes ---
-    api = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    # The route table is api_route.h; api-server.cpp switches on its result,
+    # and every path in the table is documented.
+    route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
     api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
-    for path in (
-        "/v1/chat/completions",
-        "/v1/preferences",
-        "/v1/training/status",
-        "/v1/images/generations",
-        "/v1/models",
-        "/api/tags",
-        "/api/catalog",
-    ):
-        if path not in api:
-            err(f"api-server missing {path}")
-        if path not in api_doc:
+    route_paths = re.findall(r'\{"(?:GET|POST)", "([^"]+)", ApiRoute::\w+\}', route_h)
+    if not route_paths:
+        err("api_route.h: no kApiRoutes entry found")
+    for path in route_paths:
+        if path != "/" and f"`{path}`" not in api_doc:
             err(f"api-endpoint.md missing {path}")
+    api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
+        err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
     good("API routes code↔docs")
 
     vas = (ROOT / "scripts/validate-api.sh").read_text(encoding="utf-8")
