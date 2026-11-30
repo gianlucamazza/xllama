@@ -34,13 +34,16 @@ done
 
 : "${XBOX_IP:?source ~/.config/xllama/xbox-env}"
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
 	exit 1
 }
 
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'console_app_state_finish "$?" rm -rf "$TMP"' EXIT
 : >"$TMP/gpubw.flag"
 
 # WDP cannot upload into an empty LocalState after a fresh install

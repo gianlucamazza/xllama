@@ -1,7 +1,7 @@
 # Install a release build on Xbox Series S and Series X consoles
 
 Install a tagged app release or a specific CI MSVC package on an Xbox in
-Developer Mode. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
+Developer Mode. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 On the [releases page](https://github.com/gianlucamazza/xllama/releases),
 look for the newest app tag (`v*`). Its notes identify the exact CI package
 and validation results. Research tags (`research-v*`) do not contain an app MSIX.
@@ -40,12 +40,15 @@ attach different files; check the names on the release you open. Skip
 
 ### 1. Enable Developer Mode
 
-Xbox Developer Mode is a Microsoft program. You activate it with **your own**
-Partner Center app developer account. xllama does not provide one.
+**Developer Mode** is a Microsoft program. You activate it with **your own**
+Partner Center app developer account and Microsoft's **Xbox Dev Mode** app
+from the Microsoft Store. xllama does not provide an account. **Xbox Dev
+Mode** is the Store app; **Developer Mode** is the console mode; after you
+switch, the console opens **Dev Home**.
 
 Follow Microsoft's
 [Xbox Developer Mode activation](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation):
-install Microsoft's Developer Mode activation app from the Microsoft Store (see the linked page), note the activation
+install **Xbox Dev Mode** from the Microsoft Store, note the activation
 code, enter it in Partner Center, then switch the console to Developer Mode.
 
 ### 2. Open Device Portal in a browser
@@ -73,6 +76,9 @@ and download:
 - `SHA256SUMS`
 - `release-validation.json` (listed in `SHA256SUMS`, so the check below needs it)
 - `<package>.msix.spdx.json` when the release lists a package inventory in `SHA256SUMS`
+
+Download `SHA256SUMS` and every file it names into the same folder before you
+run the check in step 4.
 
 ### 4. Verify SHA-256
 
@@ -270,8 +276,10 @@ Notes:
 
 ## First launch
 
-Launch xllama from Dev Home (or `./scripts/deploy.sh start-app`). The app
-downloads the default chat model with a progress bar, then opens the chat.
+Launch xllama from Dev Home (or `./scripts/deploy.sh start-app`). On a first
+launch the app shows a **Before you start** dialog (generated-text limits and
+"not affiliated with Microsoft"). After you accept it, the app downloads the
+default chat model with a progress bar, then opens the chat.
 On **unified** shipping builds (v1.1.8+) that default is
 **LFM2.5-350M** (~219 MB catalogue download); older releases used SmolLM2-360M
 INT4 (~421 MB). See

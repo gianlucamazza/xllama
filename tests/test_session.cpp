@@ -115,6 +115,20 @@ TEST_CASE("first_gguf_in_dir prefers model.gguf over adapter.gguf") {
     CHECK(picked2.find("model.gguf") != std::string::npos);
 }
 
+TEST_CASE("first_gguf_in_dir never returns a directory named like a GGUF") {
+    using xllama::first_gguf_in_dir;
+    namespace fs = std::filesystem;
+    const TestTmpDir tmp;
+    // A directory whose name ends in .gguf sorts before the weights file and
+    // would win the tie by name; the caller needs a file to load.
+    fs::create_directories(tmp.path / "aaa.gguf");
+    std::ofstream(tmp.path / "zzz-00001-of-00002.gguf") << 1;
+    CHECK(fs::path(first_gguf_in_dir(tmp.path.string())).filename() == "zzz-00001-of-00002.gguf");
+    const TestTmpDir only_dir;
+    fs::create_directories(only_dir.path / "model-dir.gguf");
+    CHECK(first_gguf_in_dir(only_dir.path.string()).empty());
+}
+
 TEST_CASE("first_gguf_in_dir opens a split GGUF by its first shard, whatever the directory order") {
     using xllama::first_gguf_in_dir;
     namespace fs = std::filesystem;

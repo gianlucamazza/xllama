@@ -8,12 +8,16 @@
 #include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
+#include <vector>
 
 using namespace xllama;
 
@@ -135,6 +139,32 @@ TEST_CASE("run_device_train_job fails cleanly on a missing base model") {
     CHECK(r.error_msg.find("base_model") != std::string::npos);
 }
 
+namespace {
+// File names in a job's out_dir, sorted.
+std::vector<std::string> out_dir_files(const std::filesystem::path& dir) {
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(dir))
+        names.push_back(entry.path().filename().string());
+    std::sort(names.begin(), names.end());
+    return names;
+}
+} // namespace
+
+TEST_CASE("run_device_train_job: a failed prepare leaves no working copy") {
+    const TestTmpDir tmp;
+    TrainingJob j;
+    j.name = "unit-bad-base";
+    j.method = TrainMethod::PartialFt;
+    j.device = TrainDevice::Host;
+    j.base_model = write_temp(tmp, "not-a-model.gguf", "this is not a GGUF file");
+    j.dataset_path = write_temp(tmp, "corpus.txt", "hello\n");
+    j.out_dir = (tmp.path / "out").string();
+    j.param_filter = {"attn_q.weight"};
+    const TrainingResult r = run_device_train_job(j);
+    CHECK_FALSE(r.success);
+    CHECK(out_dir_files(tmp.path / "out") == std::vector<std::string>{"result.json"});
+}
+
 TEST_CASE("device_train_retention_failure: limit, boundary and non-finite readings") {
     CHECK(device_train_retention_failure(1.0, 1.2, 0.25).empty());
     CHECK(device_train_retention_failure(1.0, 1.25, 0.25).empty());
@@ -171,14 +201,47 @@ TEST_CASE("run_device_train_job: retention gate reads both losses and blocks the
     j.epochs = 2;
     j.learning_rate = 1e-2f;
 
+    // Stages in the order their progress arrives, each once; a later stage
+    // must carry what the run already knows.
+    std::vector<TrainStage> seen;
+    DeviceTrainProgress last_train;
+    DeviceTrainProgress at_export;
+    DeviceTrainCallbacks watch;
+    watch.on_progress = [&](const DeviceTrainProgress& p) {
+        if (seen.empty() || seen.back() != p.stage)
+            seen.push_back(p.stage);
+        if (p.stage == TrainStage::Train)
+            last_train = p;
+        if (p.stage == TrainStage::ExportAdapter)
+            at_export = p;
+    };
+
     j.out_dir = (tmp.path / "loose").string();
     j.max_retention_loss_increase = 1e9;
-    const TrainingResult loose = run_device_train_job(j);
+    const TrainingResult loose = run_device_train_job(j, watch);
     REQUIRE_MESSAGE(loose.success, loose.error_msg);
+    CHECK(seen == std::vector<TrainStage>{TrainStage::Prepare, TrainStage::RetentionBase,
+                                          TrainStage::Train, TrainStage::RetentionCheck,
+                                          TrainStage::ExportAdapter});
+    CHECK(loose.stages_completed ==
+          std::vector<TrainStage>{TrainStage::Prepare, TrainStage::RetentionBase, TrainStage::Train,
+                                  TrainStage::RetentionCheck, TrainStage::ExportAdapter,
+                                  TrainStage::Merge});
+    CHECK_FALSE(loose.aborted);
+    CHECK(last_train.epoch == 2);
+    CHECK(last_train.ibatch == last_train.ibatch_max);
+    CHECK(last_train.train_started_s > 0.0);
+    CHECK(last_train.elapsed_s >= last_train.train_started_s);
+    CHECK(last_train.retention_base == doctest::Approx(loose.retention_loss_base));
+    CHECK(at_export.retention_trained == doctest::Approx(loose.retention_loss_trained));
+    CHECK(at_export.elapsed_s >= last_train.elapsed_s);
     CHECK(std::isfinite(loose.retention_loss_base));
     CHECK(loose.retention_loss_base > 0.0);
     CHECK(loose.retention_loss_trained > loose.retention_loss_base);
     CHECK(std::filesystem::is_regular_file(loose.merged_gguf_path));
+    // Only the declared outputs: the f32 working copy of the base is gone.
+    CHECK(out_dir_files(tmp.path / "loose") ==
+          std::vector<std::string>{"merged.gguf", "result.json"});
 
     j.out_dir = (tmp.path / "strict").string();
     j.max_retention_loss_increase = 1e-9;
@@ -186,5 +249,39 @@ TEST_CASE("run_device_train_job: retention gate reads both losses and blocks the
     CHECK_FALSE(strict.success);
     CHECK(strict.error_msg.find("retention") != std::string::npos);
     CHECK(strict.merged_gguf_path.empty());
-    CHECK_FALSE(std::filesystem::exists(tmp.path / "strict" / "merged.gguf"));
+    CHECK(out_dir_files(tmp.path / "strict") == std::vector<std::string>{"result.json"});
+    CHECK_FALSE(strict.aborted);
+    CHECK(strict.stages_completed == std::vector<TrainStage>{TrainStage::Prepare,
+                                                             TrainStage::RetentionBase,
+                                                             TrainStage::Train});
+
+    // Without the gate the two retention stages neither run nor are listed.
+    seen.clear();
+    j.out_dir = (tmp.path / "off").string();
+    j.max_retention_loss_increase = 0.0;
+    const TrainingResult off = run_device_train_job(j, watch);
+    REQUIRE_MESSAGE(off.success, off.error_msg);
+    CHECK(seen == std::vector<TrainStage>{TrainStage::Prepare, TrainStage::Train,
+                                          TrainStage::ExportAdapter});
+    CHECK(off.stages_completed == std::vector<TrainStage>{TrainStage::Prepare, TrainStage::Train,
+                                                          TrainStage::ExportAdapter,
+                                                          TrainStage::Merge});
+
+    // The caller's flag stops the run between epochs, and the result says so.
+    std::atomic<bool> stop{false};
+    DeviceTrainCallbacks cancel;
+    cancel.abort_flag = &stop;
+    cancel.on_progress = [&](const DeviceTrainProgress& p) {
+        if (p.stage == TrainStage::Train && p.epoch == 1)
+            stop.store(true);
+    };
+    j.out_dir = (tmp.path / "cancelled").string();
+    const TrainingResult cancelled = run_device_train_job(j, cancel);
+    CHECK_FALSE(cancelled.success);
+    CHECK(cancelled.aborted);
+    CHECK(out_dir_files(tmp.path / "cancelled") == std::vector<std::string>{"result.json"});
+    std::ifstream written(tmp.path / "cancelled" / "result.json");
+    const std::string json((std::istreambuf_iterator<char>(written)),
+                           std::istreambuf_iterator<char>());
+    CHECK(json.find("\"aborted\": true") != std::string::npos);
 }

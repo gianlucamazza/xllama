@@ -150,6 +150,13 @@ One doctest case (wildcard, from the build directory's test binary):
 ./build/linux-test/tests/xllama-tests --test-case='*prompt_budget*'
 ```
 
+SDK usage examples: a block fenced ` ```cpp example ` under `docs/sdk/`
+compiles and links against `xllama` in the linux-test build
+(`scripts/sdk-doc-examples.py`), and an error names the Markdown line. Write
+it complete, as a reader would copy it: a whole program with `int main`, or
+statements that declare every variable they use. Plain ` ```cpp ` blocks
+are reference listings, which `check-coherence.py` compares with the headers.
+
 ASan + UBSan (xllama, llama-common, llama and ggml CPU): the commands are
 [`.github/workflows/sanitizers.yml`](.github/workflows/sanitizers.yml). Its fixture has F32 weights only, so quantized ggml kernels are not exercised.
 
@@ -183,7 +190,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
-  tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py \
+  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_bench_headline_remeasure.py \
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
   tests/test_bench_roofline.py tests/test_capability_matrix.py \
@@ -233,7 +240,7 @@ source ~/.config/xllama/xbox-env
 # gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
 # (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
-# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|all
+# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|all
 ./scripts/validate-console-training.sh <mode>
 ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>
 ```
@@ -407,7 +414,9 @@ and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 semantic version. Bump it by hand on a release, together with `CHANGELOG.md`.
 CI stamps the fourth component (revision) to `github.run_number` via
 `build-uwp.ps1 -BuildRevision`, so each CI package is a unique in-place
-update. Local builds leave `.0`.
+update. Local builds leave `.0`. The GenAI rebuild lane runs inside a
+`build-uwp.yml` dispatch (`-f genai_lane=true`), so its package takes that
+run's number too and needs no revision of its own (#938).
 
 While a release is being validated, the merger lists the files frozen until
 the tag in the body of the release-prep pull request ("Frozen until the tag").

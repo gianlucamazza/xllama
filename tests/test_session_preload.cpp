@@ -123,3 +123,17 @@ TEST_CASE("a failed or throwing load releases the permit and the preload state")
     REQUIRE(log.size() == 1);
     CHECK(log[0] == "[xllama] session preload failed (non-fatal): exception during load\n");
 }
+
+TEST_CASE("a deferred preload does not clear the claim of a preload that started meanwhile") {
+    ComputeJobAdmission admission;
+    std::atomic<bool> preloading{false};
+    auto holder = admission.try_acquire();
+    REQUIRE(static_cast<bool>(holder));
+    // The deferred attempt gives its claim back before it returns. Another
+    // preload can take the flag in that window; this one's exit must leave it.
+    const auto outcome = run_session_preload(
+        admission, preloading, "m", [](std::string*) { return true; }, [] {},
+        [&](const std::string&) { CHECK(xllama::claim_session_preload(preloading)); });
+    CHECK(outcome == SessionPreload::Deferred);
+    CHECK(preloading.load());
+}
