@@ -1,0 +1,7 @@
+--- D1 verdict ---
+rows=26 g1_headless=1 g1_inproc=1
+D1a rt_best_us=54.1 (<= 100) PASS
+D1b step_sync_ms=23.05 (<= 40) PASS; nosync_ms=14.86
+D1c heap=default+copy
+D1d inproc=PASS
+ladder=D2-matmul-only
