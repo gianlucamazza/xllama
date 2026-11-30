@@ -489,7 +489,7 @@ class TrainingInappTests(unittest.TestCase):
 
     def run_inapp(self, personalized=False, user_samples=True, base_on_console=False,
                   trained_loss=2.0, list_fail=False, stop_fail_after=False,
-                  outcome='published'):
+                  outcome='published', cancel_after=0):
         """Run the actual in-app train gate against a local LocalState tree."""
         text = (ROOT / 'scripts/validate-console-training.sh').read_text()
         functions = []
@@ -514,7 +514,8 @@ class TrainingInappTests(unittest.TestCase):
             (work / 'out/base-f16.gguf').write_text('host base')
             env = dict(os.environ, TMPDIR_LOCAL=tmp, REMOTE=str(remote),
                        TRAINED=str(trained_loss), LIST_FAIL=str(int(list_fail)),
-                       STOP_FAIL_AFTER=str(int(stop_fail_after)), OUTCOME=outcome)
+                       STOP_FAIL_AFTER=str(int(stop_fail_after)), OUTCOME=outcome,
+                       INAPP_TRAIN_CANCEL_AFTER=str(cancel_after))
             setup = r"""
 set -euo pipefail
 OUT="$TMPDIR_LOCAL/out"
@@ -552,6 +553,18 @@ run_autopilot() {
     printf 'f32 copy' >"$REMOTE/training/out/personalized/train-base-f32.gguf"
     printf 'ok\n' >"$REMOTE/training/result.done"
     printf '{"outcome":"%s","message":"m"}' "$OUTCOME" >"$REMOTE/training/outcome.json"
+    if [[ "$INAPP_TRAIN_CANCEL_AFTER" != 0 ]]; then
+        # A stopped run: aborted result, nothing published, the driver reports the timeout.
+        printf '{"success": false, "aborted": true, "error": "train: aborted by caller"}\n' \
+            >"$REMOTE/training/out/personalized/result.json"
+        rm -f "$REMOTE/training/out/personalized/merged.gguf"
+        printf 'fail\n' >"$REMOTE/training/result.done"
+        if [[ "$OUTCOME" != published ]]; then
+            echo 'error: action 6 start_train: timeout'
+            return 0
+        fi
+        # Otherwise fall through: the fixture publishes despite the stop.
+    fi
     printf 'new model' >"$REMOTE/models/personalized/model.gguf"
     : >"$REMOTE/models/personalized/.complete"
     printf '{"models": ["user-model", "personalized"]}' >"$REMOTE/manifest.json"
@@ -621,6 +634,22 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('does not say published', result.stdout)
         self.assertIn('In-app train: FAIL', result.stdout)
+
+    def test_cancelled_run_passes_only_when_nothing_was_published(self):
+        result, files, _ = self.run_inapp(outcome='cancelled', cancel_after=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('In-app train cancel: PASS', result.stdout)
+        self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
+        self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
+        self.assertNotIn('training/outcome.json', files)
+
+        # The fixture publishes despite the stop: the gate must say so.
+        result, _, _ = self.run_inapp(outcome='published', cancel_after=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('In-app train cancel: FAIL', result.stdout)
+        self.assertIn('does not say cancelled', result.stdout)
+        self.assertIn('after a cancelled run', result.stdout)
+        self.assertIn('gained a personalized entry', result.stdout)
 
     def test_failed_cleanup_rejects_an_otherwise_valid_run(self):
         result, files, _ = self.run_inapp(stop_fail_after=True)
