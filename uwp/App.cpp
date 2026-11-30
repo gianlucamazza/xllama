@@ -594,6 +594,23 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 [hardware] { ::xllama::bridge::run_d3d12_selftest(hardware); }, "d3d12be"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
+        std::wstring d3d12fault_flag = flag_path_if_present(L"d3d12fault.flag");
+        if (!d3d12fault_flag.empty()) {
+            std::ifstream flag(std::filesystem::path(d3d12fault_flag), std::ios::binary);
+            const std::string hardware = ::xllama::read_benchmark_hardware_flag(flag);
+            flag.close();
+            if (_wremove(d3d12fault_flag.c_str()) != 0) {
+                ::xllama::log_output("[xllama] d3d12fault: could not consume d3d12fault.flag\n");
+                return 1;
+            }
+            ::xllama::log_output("[xllama] d3d12fault.flag detected -> headless d3d12 fault "
+                                 "probe\n");
+            const std::string model = winrt::to_string(::xllama::DefaultChatModelId());
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware, model] { ::xllama::bridge::run_d3d12_fault(hardware, model); },
+                "d3d12fault"));
+            return 0; // not reached: CoreApplication::Exit terminates the process
+        }
         std::wstring gpustep_flag = flag_path_if_present(L"gpustep.flag");
         if (!gpustep_flag.empty()) {
             _wremove(gpustep_flag.c_str());

@@ -28,6 +28,9 @@
 
 namespace xllama {
 
+// First-launch / empty-settings chat model (defined in MainPage.cpp).
+std::wstring DefaultChatModelId();
+
 enum class StatusKind { Info, Working, Success, Error };
 
 // Plain C++ class that owns the UI tree.
