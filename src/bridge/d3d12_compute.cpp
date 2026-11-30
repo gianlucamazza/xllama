@@ -197,7 +197,7 @@ bool QueueFence::signal_and_wait(ID3D12CommandQueue* queue, bool spin) {
            FenceResult::complete;
 }
 
-FenceResult QueueFence::retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait,
+FenceResult QueueFence::retire_probe(ID3D12CommandQueue* queue, SubmissionMarker& marker, bool wait,
                                      bool spin) {
     using namespace std::chrono;
     return marker.retire(
