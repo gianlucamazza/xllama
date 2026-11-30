@@ -83,16 +83,21 @@ mkdir -p "$(dirname "$OUT")"
 cp "$TMP/gpubw-result.csv" "$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
-# Print kill-gate line for logs
-python3 - "$OUT" <<'PY'
-import csv, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-rows = list(csv.DictReader(p.open()))
-print("--- kill gate (100 GB/s) ---")
-for row in rows:
-    gbs = float(row.get("read_gbs") or 0)
-    ok = row.get("checksum_ok") == "1" and row.get("d3d12_ran") == "1"
-    verdict = "PASS" if ok and gbs >= 100.0 else "FAIL"
-    print(f"read_gbs={gbs} checksum_ok={row.get('checksum_ok')} d3d12_ran={row.get('d3d12_ran')} => {verdict}")
-PY
+
+# The gates have one home (include/xllama/gpubw.h): ask the host CLI.
+echo "--- kill gate ---"
+CLI="${XLLAMA_CLI:-}"
+if [[ -z "$CLI" ]]; then
+	for c in "${REPO_ROOT}/build/linux-release/bin/xllama-cli" "${REPO_ROOT}/build/linux-test/bin/xllama-cli"; do
+		if [[ -x "$c" ]]; then
+			CLI="$c"
+			break
+		fi
+	done
+fi
+if [[ -n "$CLI" ]]; then
+	"$CLI" --gpubw-verdict "$OUT"
+else
+	echo "no host xllama-cli found (build linux-release or set XLLAMA_CLI); run:" >&2
+	echo "  xllama-cli --gpubw-verdict $OUT" >&2
+fi

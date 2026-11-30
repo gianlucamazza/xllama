@@ -109,6 +109,7 @@ path checklist for discovery — descriptions are not repeated.
 [crossbuild-console.md](./crossbuild-console.md) (Windows host MSVC, or Linux → Xbox via uwp-crossbuild + openappx) ·
 [console-validation-runbook.md](./console-validation-runbook.md) ·
 [release-readiness.md](./release-readiness.md) · [privacy.md](./privacy.md) ·
+[releases/v1.12.0.md](./releases/v1.12.0.md) ·
 [releases/v1.11.1.md](./releases/v1.11.1.md) ·
 [releases/v1.11.0.md](./releases/v1.11.0.md) ·
 [releases/v1.10.0.md](./releases/v1.10.0.md) ·
@@ -136,6 +137,7 @@ path checklist for discovery — descriptions are not repeated.
 plans; only the MoE program above is a plan of record) ·
 [2026-11-19-tool-budget-architecture.md](superpowers/plans/2026-11-19-tool-budget-architecture.md) ·
 [2026-11-28-architecture-review.md](superpowers/plans/2026-11-28-architecture-review.md) ·
+[2026-11-30-d3d12-submission-protocol.md](superpowers/plans/2026-11-30-d3d12-submission-protocol.md) ·
 [research/evidence/](research/evidence/) (dated console and host evidence bundles).
 
 **Research:** [Distributed computing and multi-Xbox inference](research/distributed/README.md) · [`../paper/`](../paper/) (current citable report, provenance and release runbook) ·

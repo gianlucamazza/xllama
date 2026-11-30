@@ -10,6 +10,7 @@
 //
 // Paths are injected by CMake (GOLDEN_JSON_PATH, CLIP_TOKENIZER_DIR).
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 #ifdef __linux__
     #include <csignal>
@@ -312,7 +313,8 @@ TEST_CASE("diffusion residency: make_room releases through the hub and bumps its
 }
 
 TEST_CASE("a PNG staging failure preserves the last published image") {
-    const auto path = std::filesystem::temp_directory_path() / "xllama-audit-diffusion.png";
+    const TestTmpDir tmp;
+    const auto path = tmp.path / "image.png";
     const std::vector<uint8_t> rgb{0, 64, 255};
     const auto expected = xllama::diffusion::encode_png_rgb(1, 1, rgb);
     REQUIRE(xllama::diffusion::publish_png_rgb(path, 1, 1, rgb) == expected.size());
@@ -323,15 +325,12 @@ TEST_CASE("a PNG staging failure preserves the last published image") {
     std::ifstream input(path, std::ios::binary);
     std::vector<uint8_t> saved(std::istreambuf_iterator<char>(input), {});
     CHECK(saved == expected);
-    input.close();
-    std::filesystem::remove(stage);
-    std::filesystem::remove(path);
 }
 
 #ifdef __linux__
 TEST_CASE("a short PNG write cannot replace the previously committed image") {
-    const auto path = std::filesystem::temp_directory_path() /
-                      ("xllama-png-limit-" + std::to_string(getpid()) + ".png");
+    const TestTmpDir tmp;
+    const auto path = tmp.path / "image.png";
     REQUIRE(xllama::diffusion::write_png_rgb(path.string(), 1, 1, {0, 1, 2}));
     const auto original = xllama::diffusion::encode_png_rgb(1, 1, {0, 1, 2});
     // Only the child inherits the fault. A buffered fwrite can report success
@@ -351,7 +350,5 @@ TEST_CASE("a short PNG write cannot replace the previously committed image") {
     CHECK(WEXITSTATUS(status) == 0);
     std::ifstream file(path, std::ios::binary);
     CHECK(std::vector<uint8_t>(std::istreambuf_iterator<char>(file), {}) == original);
-    file.close();
-    std::filesystem::remove(path);
 }
 #endif

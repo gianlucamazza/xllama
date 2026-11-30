@@ -3,6 +3,7 @@
 
 #include "xllama/preference_capture.h"
 
+#include "test_tmpdir.h"
 #include <algorithm>
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -52,9 +53,8 @@ TEST_CASE("correction requires and escapes a preferred answer") {
 }
 
 TEST_CASE("append_preference_sample_file writes and appends") {
-    auto path = std::filesystem::temp_directory_path() / "xllama-pref-test.jsonl";
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
+    const TestTmpDir tmp;
+    const auto path = tmp.path / "samples.jsonl";
     const auto line1 = xllama::format_preference_sample_jsonl(
         "like", {{"user", "a"}, {"assistant", "b"}}, {}, "t1");
     const auto line2 = xllama::format_preference_sample_jsonl(
@@ -68,5 +68,4 @@ TEST_CASE("append_preference_sample_file writes and appends") {
     // two lines
     const auto n = std::count(all.begin(), all.end(), '\n');
     CHECK(n >= 2);
-    std::filesystem::remove(path, ec);
 }
