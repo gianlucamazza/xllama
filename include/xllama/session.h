@@ -165,6 +165,10 @@ struct GenerateParams {
     std::function<void(std::string_view)> on_token;
     std::function<void(const std::string&)> on_status;
     std::atomic<bool>* abort_flag = nullptr;
+    // What the owner of abort_flag means by setting it: the GUI passes
+    // UserStop, the LAN API ClientDisconnect. The log and error_msg name it
+    // ("aborted (client disconnected)", abort_reason.h).
+    AbortReason abort_reason = AbortReason::Requested;
 
     int decode_log_every_n = kDefaultDecodeLogEveryN;
     int decode_log_every_ms = kDefaultDecodeLogEveryMs;

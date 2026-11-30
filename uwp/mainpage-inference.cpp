@@ -494,6 +494,7 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                 gp.n_predict = plan_n_predict;
                 ::xllama::apply_resolved_sampling(sampling, gp);
                 gp.abort_flag = &self->m_abort;
+                gp.abort_reason = ::xllama::AbortReason::UserStop;
                 gp.stop_sequences = fmt.stop_sequences;
                 gp.reuse_kv = reuse;
                 gp.reset_kv = reset;

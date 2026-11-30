@@ -24,7 +24,7 @@ TEST_CASE("chat_turn_outcome: reasoning that used the whole budget is not an err
 }
 
 TEST_CASE("chat_turn_outcome: a cancel keeps the message even with no output") {
-    const auto o = chat_turn_outcome(false, true, false, false, false, "aborted during prefill");
+    const auto o = chat_turn_outcome(false, true, false, false, false, "aborted (user stop)");
     CHECK(o.status == "Cancelled");
     CHECK(o.kind == TurnStatusKind::Info);
     CHECK_FALSE(o.withdraw_message);

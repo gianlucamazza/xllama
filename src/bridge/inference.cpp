@@ -312,13 +312,16 @@ InferenceResult run_inference_ort(const InferenceParams& params) {
         // stateless path silently ignored them), timing, and metrics.
         run_decode_loop_ort(gen.get(), stream.get(), params, res, t0, n_prompt_tok,
                             params.n_predict, &wd);
+        res.abort_reason = wd.abort_reason(params.abort_reason);
         if (wd.stalled()) {
             res.success = false;
             res.stalled = true;
-            res.error_msg = wd.stall_error();
+            res.error_msg = format_abort_error(res.abort_reason, wd.stall_error());
             log_output(("[xllama] " + res.error_msg + "\n").c_str());
             return res;
         }
+        if (res.abort_reason != AbortReason::None)
+            log_output("[xllama] " + format_abort_error(res.abort_reason) + "\n");
 
         auto t_end = std::chrono::steady_clock::now();
         double elapsed_s = std::chrono::duration<double>(t_end - t0).count();
@@ -814,7 +817,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
         }
     }
     if (!prefill_ok) {
-        fail_prefill(res, prefill_rc, wd);
+        fail_prefill(res, prefill_rc, wd, params.abort_reason);
         log_output(("[xllama] " + res.error_msg + "\n").c_str());
         return res;
     }
@@ -905,11 +908,13 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     res.n_p_eval = n_prompt_tokens;
     res.n_prompt = res.n_p_eval;
     res.peak_ws_mb = peak_working_set_mb();
-    finish_decode(dlr, res, wd);
+    finish_decode(dlr, res, wd, params.abort_reason);
     if (!res.success) {
         log_output("[xllama] " + res.error_msg + "\n");
         return res;
     }
+    if (const std::string note = decode_abort_note(res); !note.empty())
+        log_output("[xllama] " + note + "\n");
 
     char log_buf[320];
     snprintf(log_buf, sizeof(log_buf),

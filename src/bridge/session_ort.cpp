@@ -172,13 +172,15 @@ class OrtSession final : public Session {
         // ("input_ids size exceeds max length"), which is the intended error.
         const int n_predict_cap = std::max(1, std::min(m_n_ctx - n_prompt_tok, gp.n_predict));
         run_decode(gen.get(), stream.get(), gp, res, t0, n_prompt_tok, n_predict_cap, &wd);
+        res.abort_reason = wd.abort_reason(gp.abort_reason);
         if (wd.stalled()) {
             res.success = false;
             res.stalled = true;
-            res.error_msg = wd.stall_error();
-            log_output(("[xllama] " + res.error_msg + "\n").c_str());
+            res.error_msg = format_abort_error(res.abort_reason, wd.stall_error());
+            log_output("[xllama] session generate: " + res.error_msg + "\n");
             return;
         }
+        log_abort(res);
         log_gen(res, false);
     }
 
@@ -253,14 +255,16 @@ class OrtSession final : public Session {
                                           .count());
         run_decode(m_chat_gen.get(), m_chat_stream.get(), gp, res, t0, n_prompt_tok, gp.n_predict,
                    &wd);
+        res.abort_reason = wd.abort_reason(gp.abort_reason);
         if (wd.stalled()) {
             res.success = false;
             reset_chat_state();
             res.stalled = true;
-            res.error_msg = wd.stall_error();
-            log_output(("[xllama] " + res.error_msg + "\n").c_str());
+            res.error_msg = format_abort_error(res.abort_reason, wd.stall_error());
+            log_output("[xllama] session generate: " + res.error_msg + "\n");
             return;
         }
+        log_abort(res);
 
         size_t kv = OgaGenerator_GetSequenceCount(m_chat_gen.get(), 0);
         char lb[192];
@@ -268,6 +272,13 @@ class OrtSession final : public Session {
                  "[xllama] chat turn: reuse=%d prefill=%d tok decode=%d tok kv_len=%zu\n",
                  reuse ? 1 : 0, res.n_p_eval, res.n_eval, kv);
         log_output(lb);
+    }
+
+    // A Stop or a disconnect between two tokens keeps the partial reply, so
+    // only the log says why the run was short (abort_reason.h, #826).
+    void log_abort(const InferenceResult& res) {
+        if (res.abort_reason != AbortReason::None)
+            log_output("[xllama] session generate: " + format_abort_error(res.abort_reason) + "\n");
     }
 
     void log_gen(const InferenceResult& res, bool chat) {

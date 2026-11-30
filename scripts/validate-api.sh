@@ -45,7 +45,9 @@
 #   disconnect  a streamed client that leaves during a long prefill releases
 #          the session (#581): the keepalive write fails, the prefill aborts,
 #          and a probe is served within DISCONNECT_LIMIT_S (default 30) while the
-#          prefill alone would take a minute. It runs once for plain chat and
+#          prefill alone would take a minute. The console log must then say
+#          `aborted (client disconnected)` (#826), which separates this abort
+#          from a backend failure. It runs once for plain chat and
 #          once for a streamed tool proposal (#594). DISCONNECT_MODEL (default
 #          llama32-3b) must be slow enough for that and a GGUF with a tool
 #          template. Not part of `all`.
@@ -108,6 +110,8 @@ fi
 
 TMPDIR_LOCAL=$(mktemp -d)
 trap 'rm -rf "$TMPDIR_LOCAL"; wdp_curl_auth_cleanup' EXIT
+# shellcheck source=scripts/console-run-log.sh
+source "${SCRIPT_DIR}/console-run-log.sh" # _download_run_log
 
 # The usage block of every chat reply (#585): the Python checks below that read
 # one exec this first. usage_problem returns "" when the block is well formed.
@@ -575,11 +579,29 @@ else:
 
 # --- client disconnect during prefill (#581, #594) -------------------------
 
+# The console log, whole, into |$1|. Fails when Device Portal does not return
+# it. The app keeps running across this gate, so there is no launch marker for
+# console-run-log.sh's fetch_log to scope by; the round compares two downloads.
+download_console_log() {
+	local code
+	code=$(_download_run_log "$1") || return 1
+	[[ "$code" == "200" ]]
+}
+
 # One leave-and-probe round: the client gives up 3 s into the prefill of
-# |long_req|, then a short request must get the session within |limit| s.
+# |long_req|, then a short request must get the session within |limit| s, and
+# the log this round appended must name the abort as the client's disconnect.
+# llama.cpp logs a requested abort in the words of a compute failure (#826);
+# that line is what tells this gate's abort from a backend that failed.
 disconnect_round() {
 	local label="$1" long_req="$2" probe_req="$3" limit="$4" code start elapsed
 	local partial="${TMPDIR_LOCAL}/disconnect.sse" curl_status=0
+	local before="${TMPDIR_LOCAL}/disconnect-before.log" after="${TMPDIR_LOCAL}/disconnect-after.log"
+	local round_log="${TMPDIR_LOCAL}/disconnect-round.log"
+	if ! download_console_log "$before"; then
+		echo "  FAIL: ${label}: could not read the console log before the round"
+		return 1
+	fi
 	printf '%s' "$long_req" | curl -sS -N -m 3 -o "$partial" -H 'Content-Type: application/json' \
 		--data-binary @- "${API_URL}/v1/chat/completions" 2>/dev/null || curl_status=$?
 	if [[ "$curl_status" != 28 ]] || ! grep -q '^data: ' "$partial" ||
@@ -599,7 +621,25 @@ disconnect_round() {
 		sleep 1
 	done
 	echo "  ${label}: probe after the disconnect: HTTP ${code} in ${elapsed}s (limit ${limit}s)"
-	[[ "$code" == "200" ]] && ((elapsed <= limit))
+	if [[ "$code" != "200" ]] || ((elapsed > limit)); then
+		return 1
+	fi
+	if ! download_console_log "$after"; then
+		echo "  FAIL: ${label}: could not read the console log after the round"
+		return 1
+	fi
+	# Only what this round appended; a rotated or replaced log proves nothing.
+	if ! cmp -s -n "$(stat -c %s "$before")" "$before" "$after"; then
+		echo "  FAIL: ${label}: the console log was replaced during the round"
+		return 1
+	fi
+	tail -c "+$(($(stat -c %s "$before") + 1))" "$after" >"$round_log"
+	if ! grep -aqF 'aborted (client disconnected)' "$round_log"; then
+		echo "  FAIL: ${label}: the log does not name the abort as a client disconnect"
+		grep -aE 'session generate|\[llama\]' "$round_log" | tail -5 | sed 's/^/    /'
+		return 1
+	fi
+	echo "  ${label}: log names the abort: client disconnected"
 }
 
 validate_disconnect() {

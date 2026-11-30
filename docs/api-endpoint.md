@@ -840,9 +840,14 @@ A stream that has written nothing for 5 s (`kSseKeepaliveInterval`), as during a
 long prefill, gets an SSE comment line, `: keepalive` (#581). Clients skip
 comments. The write is how the server notices a client that left: a failed
 write sets the request's abort flag, which ends the prefill inside its batch
-(#580) and releases the session and the compute permit. With TCP the first
+(#580) and releases the session and the compute permit. `xllama.log` then has
+`session generate: aborted (client disconnected)`. The `[llama]` lines before
+it (`failed to compute graph, compute status: 1`, `failed to decode, ret = 2`)
+are llama.cpp reporting that requested abort, not a backend failure (#826;
+[sdk/inference.md](sdk/inference.md#gguf-decode-outcomes)). With TCP the first
 write after the peer closed usually still succeeds, so a disconnect is seen
-within about two intervals. `validate-api.sh disconnect` measures it, for plain
+within about two intervals. `validate-api.sh disconnect` measures it, and
+requires that log line, for plain
 chat and for a streamed tool proposal, against `kClientGoneRecoveryLimit`
 (`include/xllama/sse.h`, 30 s: 6 keepalive intervals) against a measured
 8-10 s on the console. The LAN harnesses read that limit and the default port
