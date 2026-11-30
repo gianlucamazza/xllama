@@ -40,7 +40,7 @@ for arg in "$@"; do
 	--check) check=1 ;;
 	--all) all=1 ;;
 	-h | --help)
-		sed -n '5,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+		sed -n '5,16s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 		exit 0
 		;;
 	-*)
