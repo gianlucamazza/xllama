@@ -14,9 +14,8 @@ struct D3d12QueueCapabilities {
     std::optional<bool> created; // false: creation failed; empty: not attempted
     std::optional<std::uint32_t> create_hresult, timestamp_frequency_hresult;
     std::optional<std::uint64_t> timestamp_frequency_hz;
-    // GetDeviceRemovedReason right after this queue was inspected (or its
-    // creation attempted): 0 while the device is intact. Removal is sticky, so
-    // the first non-zero queue names the probe after which the device was lost.
+    // GetDeviceRemovedReason right after this queue was inspected: 0 while the
+    // device is intact.
     std::optional<std::uint32_t> device_removed_reason_hresult;
 };
 
@@ -36,7 +35,8 @@ struct D3d12DeviceCapabilities {
     std::optional<bool> native_16bit_shader_ops;
     std::optional<std::uint64_t> local_budget_bytes, local_usage_bytes;
     std::optional<bool> copy_queue_timestamp_queries_supported, backend_timestamp_resources_ready;
-    D3d12QueueCapabilities direct_queue, compute_queue, copy_queue;
+    // The backend's own execution queue. The capture creates no other queue.
+    D3d12QueueCapabilities direct_queue;
 };
 
 std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps);

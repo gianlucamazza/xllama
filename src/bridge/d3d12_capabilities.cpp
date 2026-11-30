@@ -19,7 +19,7 @@ std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps) 
                               {"device_removed_reason_hresult", q.device_removed_reason_hresult}};
     };
     return nlohmann::json{
-        {"schema_version", 2},
+        {"schema_version", 3},
         {"device_created", caps.device_created},
         {"backend_ready", caps.backend_ready},
         {"adapter_luid", caps.adapter_luid},
@@ -40,9 +40,7 @@ std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps) 
         {"local_usage_bytes", caps.local_usage_bytes},
         {"copy_queue_timestamp_queries_supported", caps.copy_queue_timestamp_queries_supported},
         {"backend_timestamp_resources_ready", caps.backend_timestamp_resources_ready},
-        {"direct_queue", queue(caps.direct_queue)},
-        {"compute_queue", queue(caps.compute_queue)},
-        {"copy_queue", queue(caps.copy_queue)}}
+        {"direct_queue", queue(caps.direct_queue)}}
         .dump();
 }
 
@@ -157,20 +155,11 @@ D3d12DeviceCapabilities collect_device_capabilities(ID3D12Device* device,
             inspect_queue(*backend.direct_queue_create_hr, backend.direct_queue, true);
     if (backend.ready)
         caps.backend_timestamp_resources_ready = backend.timestamp_resources_ready;
-    // These temporary queues receive no commands; only DIRECT is the backend's
-    // execution queue. They are created on the backend's own device, so the
-    // selftest captures them after its numerical cases: on the Series S a
-    // failed COPY creation (E_OUTOFMEMORY) was followed by a removed device.
-    const auto probe_queue = [&](D3D12_COMMAND_LIST_TYPE type, bool query_frequency) {
-        D3D12_COMMAND_QUEUE_DESC desc = {};
-        desc.Type = type;
-        ComPtr<ID3D12CommandQueue> queue;
-        const HRESULT hr = device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue));
-        return inspect_queue(hr, queue.Get(), query_frequency);
-    };
-    caps.compute_queue = probe_queue(D3D12_COMMAND_LIST_TYPE_COMPUTE, true);
-    caps.copy_queue = probe_queue(D3D12_COMMAND_LIST_TYPE_COPY,
-                                  caps.copy_queue_timestamp_queries_supported.value_or(false));
+    // Nothing here creates an object on the device: the capture reads, it does
+    // not probe. A temporary COPY queue on this device failed with
+    // E_OUTOFMEMORY on the Series S under Game and left the device hung
+    // (#933); which queue types a device accepts is measured by a probe that
+    // owns its device and its process.
     return caps;
 }
 

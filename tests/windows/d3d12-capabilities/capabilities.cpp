@@ -35,25 +35,6 @@ json capture(ID3D12Device* device, const CapabilityBackendState& state) {
         xllama::d3d12c::collect_device_capabilities(device, state)));
 }
 
-void check_probe_queue(const json& queue, bool query_frequency) {
-    const auto create_hr = queue.at("create_hresult").get<std::uint32_t>();
-    const bool created = create_hr < 0x80000000u;
-    require(queue.at("created") == created, "queue disagrees with its creation HRESULT");
-    // WARP is never removed by a queue probe (#841 schema 2).
-    require(queue.at("device_removed_reason_hresult") == 0,
-            "WARP device reported a removal after a queue probe");
-    const auto& hr = queue.at("timestamp_frequency_hresult");
-    const auto& hz = queue.at("timestamp_frequency_hz");
-    if (!created || !query_frequency) {
-        require(hr.is_null() && hz.is_null(), "skipped timestamp query reported a value");
-        return;
-    }
-    require(hr.is_number_unsigned(), "missing timestamp frequency HRESULT");
-    require(hz.is_number_unsigned() == (hr.get<std::uint32_t>() < 0x80000000u),
-            "timestamp frequency availability disagrees with its HRESULT");
-    require(hz.is_number_unsigned() || hz.is_null(), "invalid timestamp frequency");
-}
-
 void run() {
     ComPtr<IDXGIFactory4> factory;
     check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
@@ -109,7 +90,7 @@ void run() {
     char luid[18];
     std::snprintf(luid, sizeof(luid), "%08x:%08x", static_cast<unsigned>(desc.AdapterLuid.HighPart),
                   static_cast<unsigned>(desc.AdapterLuid.LowPart));
-    require(report.at("schema_version") == 2 && report.at("device_created") == true &&
+    require(report.at("schema_version") == 3 && report.at("device_created") == true &&
                 report.at("software_adapter") == true && report.at("adapter_luid") == luid,
             "receipt does not identify the selected WARP device");
     require(report.at("backend_ready") == false &&
@@ -154,8 +135,11 @@ void run() {
                            : json(nullptr);
     require(report.at("shader_model_through_6_4") == model,
             "shader model differs from the backend's SHADER_MODEL query");
-    check_probe_queue(report.at("compute_queue"), true);
-    check_probe_queue(report.at("copy_queue"), copy_ts == true);
+    // The capture creates nothing on the device it reads (#933).
+    require(!report.contains("compute_queue") && !report.contains("copy_queue"),
+            "the capture reported a queue it must not create");
+    require(SUCCEEDED(device->GetDeviceRemovedReason()),
+            "the device was removed by the capability capture");
 }
 
 } // namespace
