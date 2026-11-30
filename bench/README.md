@@ -42,6 +42,13 @@ Never combine the best prefill, decode, or RAM values from different CSV rows.
 Add a row to `benchmark-summary.json` when a newly measured configuration should
 appear in the consolidated comparison.
 
+A row's `catalogue` names the `uwp/models/manifest.json` entry it measured; a
+GGUF entry must hold the CSV quant, and a row without one is shown as not in the
+catalogue. The `spotlight` cards name a catalogue entry and a quant; their
+figures, run date and download size come from that row and the manifest. Every
+date, backend name and count on `docs/benchmarks-charts.html` comes from these
+generated data.
+
 When a PR changes the decode loop, prefill or a sampler chain
 (`src/bridge/decode_loop*.h`, `src/bridge/inference.cpp`,
 `src/bridge/session.cpp`, `src/bridge/sampler_chain.h`,
