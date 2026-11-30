@@ -52,10 +52,11 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
 bool device_train_tensor_matches(const std::string& tensor_name,
                                  const std::vector<std::string>& patterns);
 
-// Pin limitation (llama.cpp b10025): the KV-cache write is a ggml_set_rows
-// node without backward support, so gradients cannot flow through any cache
-// write. A tensor is trainable only if nothing downstream of it writes K/V:
-// tensors of the LAST transformer block (except attn_k/attn_v, which feed
+// Pin limitation: the KV-cache write is a ggml_set_rows node without backward
+// support, and attention reads K/V back from the cache, so no gradient crosses
+// a cache write (an abort on b10025; a silently truncated gradient on v0.6.0
+// and later). A tensor is trainable only if nothing downstream of it writes
+// K/V: tensors of the LAST transformer block (except attn_k/attn_v, which feed
 // that block's own cache write) plus post-block tensors (output_norm,
 // output). Embeddings and rope frequencies are not optimizer parameters.
 // Returns an empty string when the tensor is trainable-safe, else
