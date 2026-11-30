@@ -655,26 +655,7 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
         }
     }
 
-    D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    hr = device->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandQueue", seed);
-        out->push_back(std::move(seed));
-        return;
-    }
-
-    hr = device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandAllocator", seed);
-        out->push_back(std::move(seed));
-        return;
-    }
-
-    hr = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr,
-                                   IID_PPV_ARGS(&cl));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandList", seed);
+    if (!init_queue(&seed.error_msg) || !init_list(&seed.error_msg)) {
         out->push_back(std::move(seed));
         return;
     }
@@ -875,10 +856,6 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
     uav.Buffer.StructureByteStride = sizeof(float);
     device->CreateUnorderedAccessView(y_default.Get(), nullptr, &uav, cpu_y);
 
-    if (!init_fence(seed.error_msg)) {
-        out->push_back(std::move(seed));
-        return;
-    }
     {
         cl->CopyResource(w_default.Get(), w_upload.Get());
         cl->CopyResource(x_default.Get(), x_upload.Get());

@@ -63,14 +63,7 @@ struct Copy : ProbeCommands {
         device = warp;
         expected = word;
         std::string error;
-        D3D12_COMMAND_QUEUE_DESC desc{};
-        desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        check(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
-        check(device->CreateCommandAllocator(desc.Type, IID_PPV_ARGS(&alloc)),
-              "CreateCommandAllocator");
-        check(device->CreateCommandList(0, desc.Type, alloc.Get(), nullptr, IID_PPV_ARGS(&cl)),
-              "CreateCommandList");
-        if (!init_fence(error))
+        if (!init_queue(&error) || !init_list(&error))
             require(false, error.c_str());
 
         upload = create_buffer(device.Get(), sizeof(word), D3D12_HEAP_TYPE_UPLOAD,
@@ -115,13 +108,11 @@ struct SplitCopy : ProbeCommands {
         expected = gate ? std::array<std::uint32_t, 2>{0x12345678, 0xfedcba98}
                         : std::array<std::uint32_t, 2>{0xcafef00d, 0xdeadbeef};
         std::string error;
-        D3D12_COMMAND_QUEUE_DESC desc{};
-        desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        check(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "split queue");
-        if (!init_fence(error))
+        if (!init_queue(&error))
             require(false, error.c_str());
         ComPtr<ID3D12CommandAllocator> allocator;
-        check(device->CreateCommandAllocator(desc.Type, IID_PPV_ARGS(&allocator)),
+        check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                             IID_PPV_ARGS(&allocator)),
               "split allocator");
         auto source =
             create_buffer(warp, sizeof(expected), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
@@ -139,8 +130,8 @@ struct SplitCopy : ProbeCommands {
         ProbeRecording batch(*this, allocator.Get(), {source.Get(), result.Get()});
         for (std::size_t i = 0; i < expected.size(); ++i) {
             ComPtr<ID3D12GraphicsCommandList> list;
-            check(warp->CreateCommandList(0, desc.Type, allocator.Get(), nullptr,
-                                          IID_PPV_ARGS(&list)),
+            check(warp->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(),
+                                          nullptr, IID_PPV_ARGS(&list)),
                   "split list");
             const auto offset = i * sizeof(expected[0]);
             list->CopyBufferRegion(result.Get(), offset, source.Get(), offset, sizeof(expected[0]));
