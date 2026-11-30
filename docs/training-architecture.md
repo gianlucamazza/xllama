@@ -188,7 +188,8 @@ override into `LocalState` remains an explicit operator action.
 Job JSON (schema_version 1) — examples:
 `training/jobs/smollm2-360m-marker.json` (Lane A, `lora_peft`) and
 `training/jobs/smollm2-360m-marker-partialft.json` (Lane B, `partial_ft`:
-adds `param_filter`, `n_ctx_train`, `epochs`, `checkpoint_every`). C++:
+adds `param_filter`, `n_ctx_train`, `epochs`, `checkpoint_every`,
+`max_retention_loss_increase`). C++:
 `load_training_job_file` / `validate_training_job`.
 
 Runners: Lane A `training/host/run_job.sh` (or `xllama-cli --train-job`);
@@ -272,6 +273,39 @@ frozen at its original type.
 | evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                  |
 | publish        | Operator action (manifest override + move under `models\`), same doctrine as Lane A.                                                                                                                                                                                                                                                                                  |
 
+### Retention gate
+
+`max_retention_loss_increase` (nats per token, 0 = off) makes a `partial_ft` job
+fail when training moved the model too far from the base. Before the training
+model loads, the base model answers the fixed prompts in `kRetentionPrompts`
+(`device_train.h`) with a fixed seed. The engine reads the mean next-token loss
+on that text before the first epoch and after the last one. If the loss rose by
+more than the limit, the job fails with a `retention:` error, writes no
+`merged.gguf`, and records both readings in `result.json`
+(`retention_loss_base`, `retention_loss_trained`).
+
+The reference is the base model's own text, so the gate needs no bundled corpus
+and measures drift from the base, not quality on an external benchmark. The
+in-app flow (§11) sets the limit to `kPersonalizeMaxRetentionLossIncrease`
+(`personalize.h`), 1.5.
+
+The limit comes from four host runs on SmolLM2-360M f16 (in-app filter, 8
+epochs, `n_ctx_train` 256, one run each, 2026-11-30). The rule was fixed before
+the runs: above both recipe runs, below both runs at ten times the learning
+rate. Base retention loss was 1.680 in all four.
+
+| Dataset            | Learning rate | Trained loss | Rise  | Outcome                          |
+| ------------------ | ------------- | ------------ | ----- | -------------------------------- |
+| 12 `like` samples  | 2e-4 (recipe) | 1.878        | 0.198 | train loss falls every epoch     |
+| `toy_marker.jsonl` | 2e-4 (recipe) | 2.424        | 0.744 | marker reproduced                |
+| 12 `like` samples  | 2e-3          | 5.972        | 4.291 | train loss oscillates            |
+| `toy_marker.jsonl` | 2e-3          | 4.787        | 3.107 | train loss diverges, marker lost |
+
+1.5 is near the geometric middle of 0.744 and 3.107. It is a host result on one
+model and one seed. The gate is not measured on a console, and neither is its
+cost there (one base-model session, six 128-token generations, two forward
+passes over the reference).
+
 ### Pin limitation — why the filter is last-block-only
 
 The KV-cache write is a `ggml_set_rows` node with **no backward
@@ -316,7 +350,9 @@ change. An exact gradient still needs set_rows backward upstream.
 | KV cache f32 + activations + compute buffers | few hundred MB (scales with `n_ctx_train`)           |
 | Peak working set (VmHWM, host, mid-run)      | **1 082 MiB** (`bench/results/phase10-devtrain.csv`) |
 
-The acceptance ceiling is 3 GB; `n_ctx_train` is the pressure knob. Host
+The acceptance ceiling is 3 GB; `n_ctx_train` is the pressure knob, in steps of
+256 (llama.cpp rounds the context up to a multiple of 256, so the validator
+accepts only those). Host
 throughput and epoch timings: `docs/benchmarks.md` §"On-device training
 (Lane B)". Console `peak_ws_mb` measured at the gate: **1195 MiB** (wall 446 s,
 epochs 8), well under the 3 GB ceiling.
@@ -370,7 +406,9 @@ harness path.
    base GGUF is resolved).
 3. Status bar shows stage/epoch/loss; Cancel requests cooperative abort between
    epochs (`DeviceTrainCallbacks::abort_flag`).
-4. On success, `merged.gguf` is copied to
+4. A run whose retention loss rose above the limit (§10 Retention gate) fails
+   and publishes nothing; the previous `personalized` model, if any, stays.
+5. On success, `merged.gguf` is copied to
    `LocalState\models\personalized\model.gguf`, a LocalState `manifest.json`
    override registers catalogue id **`personalized`**, and Settings selects it.
 

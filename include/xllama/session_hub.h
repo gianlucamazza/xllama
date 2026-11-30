@@ -74,9 +74,9 @@ struct SessionHub {
         // GPU-layer split is a different model in RAM, so it reloads like a
         // model switch. Matching the id alone let the first surface's load
         // win (audit F03: the API reused or skipped the GUI's LoRA).
-        if (session && model == model_id && same_load(params, sp)) {
+        if (Session* resident = reusable_locked(model_id, sp)) {
             residency.used(owner);
-            return session.get();
+            return resident;
         }
         session.reset(); // release the old model before loading the new one
         model.clear();
@@ -91,6 +91,14 @@ struct SessionHub {
         residency.loaded(owner);
         ++generation;
         return session.get();
+    }
+
+    // Under mtx: the resident session if |model_id| with |sp| may reuse it, else
+    // null. The one reuse decision, for ensure_locked and the GUI's fast path.
+    Session* reusable_locked(const std::string& model_id, const SessionParams& sp) const {
+        if (session && model == model_id && reusable_load(params, sp, session->usable()))
+            return session.get();
+        return nullptr;
     }
 
     // Under mtx: |owner| uses the resident session without ensure_locked (the
