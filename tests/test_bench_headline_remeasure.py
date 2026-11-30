@@ -73,12 +73,16 @@ class HeadlinePlanTests(unittest.TestCase):
     def test_headline_rows_are_the_published_selectors(self):
         # The row name is the selector's source file name, so the out-dir CSVs
         # replace the published ones by changing only the directory.
+        # All headline rows come from one release remeasure directory.
+        dirs = set()
         for spec in load_policy()["rows"]:
             if "protocol" in spec:
                 with self.subTest(source=spec["source"]):
-                    name = Path(spec["source"]).stem
-                    self.assertIn(name, V1110)
-                    self.assertTrue(spec["source"].startswith("2026-11-27-v1110-remeasure/"))
+                    source = Path(spec["source"])
+                    self.assertIn(source.stem, V1110)
+                    self.assertRegex(source.parent.name, r"^\d{4}-\d{2}-\d{2}-v\d+-remeasure$")
+                    dirs.add(source.parent.name)
+        self.assertEqual(len(dirs), 1, dirs)
 
     def test_hardware_must_match_the_headline_rows(self):
         with self.assertRaisesRegex(ValueError, "differs"):
