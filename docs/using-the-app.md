@@ -35,8 +35,13 @@ Type with the on-screen keyboard (or a USB keyboard) and send. When the pad
 moves focus into a text field (the prompt or a dialog field), the caret starts
 at the end of its text, so what you type is appended. The toolbar:
 
-- **History** — saved conversations: reopen, delete, or start a
-  **New conversation**. History persists in `LocalState`.
+- **History** — saved conversations, newest first; focus starts on the first
+  row. With the pad: **A** on a row opens it, **X** on a row deletes it
+  (after a **Delete** / **Cancel** confirmation), **B** closes the dialog. The
+  dialog buttons are **Open** (the selected row), **Clear all** (every
+  conversation, after a confirmation) and **Cancel**. Each row's **✕** deletes
+  it with a pointer or touch. Start a **New conversation** from the toolbar.
+  History persists in `LocalState`.
 - **Settings** — see below.
 - **Image** — image generation, see below.
 
