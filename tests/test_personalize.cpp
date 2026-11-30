@@ -249,7 +249,7 @@ TEST_CASE("make_train_outcome and format_train_outcome: the five ways a run ends
     CHECK(std::string(train_outcome_name(rejected.kind)) == "retention_rejected");
     CHECK(format_train_outcome(rejected) ==
           "Not published: the model drifted too far from what it knew (+2.10, limit 1.5). "
-          "Your previous model is kept.");
+          "The model you were using is unchanged.");
 
     TrainingResult stopped;
     stopped.aborted = true;

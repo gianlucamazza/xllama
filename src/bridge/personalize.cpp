@@ -559,7 +559,7 @@ std::string format_train_outcome(const TrainOutcome& outcome) {
         return "Personalized model ready";
     case TrainOutcomeKind::RetentionRejected:
         return "Not published: the model drifted too far from what it knew (" + signed_rise +
-               ", limit " + limit + "). Your previous model is kept.";
+               ", limit " + limit + "). The model you were using is unchanged.";
     case TrainOutcomeKind::Cancelled:
         return "Training cancelled. Nothing was changed.";
     case TrainOutcomeKind::PublishFailed:
