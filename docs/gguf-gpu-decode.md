@@ -520,7 +520,6 @@ the decision rule below were written, and the classifier
 ([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) was written with
 its host tests, before any console run of the probe. The classifier is the
 test: a run is read by its output, and the rule is not adjusted to a result.
-No console run has been recorded yet.
 
 One difference from the recorded failures is known in advance. There the
 DIRECT queue was the backend's: it had run the selftest's kernels, and the
@@ -613,6 +612,18 @@ later replay refuses a directory whose recorded classification differs. The
 rule exists twice, in C++ and in the verifier; `tests/test_d3d12_queues.py`
 runs the verifier over the truth-table cases of
 `tests/test_d3d12_queue_probe.cpp`, so the two cannot drift unnoticed.
+
+**First console run (2026-11-30, Series S, Game): `copy_available`.** Every
+queue of all six sequences was created, the COPY queue included, with the
+device intact
+([receipts](../bench/results/2026-11-30-d3d12-queue-probe/README.md)). This is
+the outcome named above as "does not reproduce the failure": on an empty
+device the console grants the queue in every order, so queue type, queue count
+and the released COMPUTE queue do not explain the recorded refusals by
+themselves. Those happened on the backend's device after the selftest's work,
+with 18 MiB of a 3801 MiB budget in use. The next experiment, tracked in
+[#941](https://github.com/gianlucamazza/xllama/issues/941), creates the COPY
+queue on a probe-owned device that first holds backend-like state.
 
 ### D2a result (2026-10-01/02, three console runs)
 
