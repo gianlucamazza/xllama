@@ -5,7 +5,9 @@
 
 #include "xllama/d3d12_submission.h"
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -52,7 +54,8 @@ struct ProbeOwnerDouble {
                 queue->signals.push_back(target);
                 return queue->accepts;
             },
-            read, [&](std::uint64_t target) { return d3d12c::fence_result(target, read()); });
+            read, [] { return false; },
+            [&](std::uint64_t target) { return d3d12c::fence_result(target, read()); });
     }
 };
 
@@ -123,8 +126,9 @@ TEST_CASE("D3D12 probes time out an accepted marker and poll the same marker on 
                 return true;
             };
             auto read = [&] { return completed; };
+            auto live = [] { return false; };
             REQUIRE(marker.submit([&] { ++executions; }));
-            const auto initial = marker.retire(signal, read, [&](std::uint64_t target) {
+            const auto initial = marker.retire(signal, read, live, [&](std::uint64_t target) {
                 return d3d12c::wait_accepted_fence_until(
                     target, false, read,
                     [&] {
@@ -142,7 +146,7 @@ TEST_CASE("D3D12 probes time out an accepted marker and poll the same marker on 
             CHECK(arms == 1);
             CHECK_FALSE(marker.submit([&] { ++executions; }));
             completed = terminal;
-            const auto status = marker.retire(signal, read, [&](std::uint64_t target) {
+            const auto status = marker.retire(signal, read, live, [&](std::uint64_t target) {
                 return d3d12c::fence_result(target, completed);
             });
             CHECK(status ==
@@ -239,4 +243,176 @@ TEST_CASE("gpustep: a stalled spin wait expires and leaves the accepted marker p
         [&] { return polls == 8; });
     CHECK(result == d3d12c::FenceResult::pending);
     CHECK(polls == 8);
+}
+
+namespace {
+
+using d3d12c::Submission;
+using d3d12c::WaitPolicy;
+using std::chrono::microseconds;
+using std::chrono::milliseconds;
+
+// A queue and fence on a manual clock: a yield costs 50 us, a sleep 1 ms and an
+// event wait the slice it was given, so a five second stall runs instantly.
+struct NativeDouble {
+    bool accepts = true, device_lost = false, arms_ok = true, wakes = true;
+    std::uint64_t counter = 0;
+    int signals = 0, reads = 0, arms = 0, waits = 0, yields = 0, sleeps = 0;
+    milliseconds longest_wait{0};
+    std::chrono::steady_clock::time_point clock{};
+
+    bool signal(std::uint64_t) {
+        ++signals;
+        return accepts;
+    }
+    std::uint64_t completed() {
+        ++reads;
+        return counter;
+    }
+    bool device_removed() const {
+        return device_lost;
+    }
+    bool arm(std::uint64_t) {
+        ++arms;
+        return arms_ok;
+    }
+    bool wait_event(milliseconds slice) {
+        ++waits;
+        longest_wait = (std::max)(longest_wait, slice);
+        clock += slice;
+        return wakes;
+    }
+    void yield() {
+        ++yields;
+        clock += microseconds(50);
+    }
+    void sleep() {
+        ++sleeps;
+        clock += milliseconds(1);
+    }
+    std::chrono::steady_clock::time_point now() const {
+        return clock;
+    }
+};
+
+} // namespace
+
+TEST_CASE("D3D12 submission: a rejected signal on a removed device is removal on either evidence") {
+    for (const bool by_counter : {false, true}) {
+        Submission submission;
+        NativeDouble native;
+        native.accepts = false;
+        native.counter = by_counter ? removed_counter : 7;
+        native.device_lost = !by_counter;
+        int executed = 0;
+        REQUIRE(submission.submit([&] { ++executed; }));
+        CHECK(submission.wait(native, WaitPolicy::spin) == FenceResult::removed);
+        CHECK_FALSE(submission.pending());
+        CHECK_FALSE(submission.unresolved());
+        CHECK(native.signals == 1);
+        CHECK(native.yields == 0);
+    }
+}
+
+TEST_CASE("D3D12 submission: a rejected signal on a live queue stays pending and is retried") {
+    Submission submission;
+    NativeDouble native;
+    native.accepts = false;
+    native.counter = 7; // an ordinary counter cannot certify a marker the queue rejected
+    int executed = 0;
+    REQUIRE(submission.submit([&] { ++executed; }));
+    CHECK(submission.wait(native, WaitPolicy::spin) == FenceResult::signal_rejected);
+    CHECK(submission.pending());
+    CHECK(submission.unresolved());
+    CHECK_FALSE(submission.submit([&] { ++executed; }));
+    CHECK(submission.poll(native) == FenceResult::signal_rejected);
+    CHECK(submission.unresolved());
+
+    native.accepts = true;
+    native.counter = 0;
+    CHECK(submission.poll(native) == FenceResult::pending);
+    CHECK(submission.unresolved());
+    native.counter = 1;
+    CHECK(submission.poll(native) == FenceResult::complete);
+    CHECK_FALSE(submission.pending());
+    CHECK_FALSE(submission.unresolved());
+    CHECK(native.signals == 3);
+    CHECK(executed == 1);
+    CHECK(submission.submit([&] { ++executed; }));
+}
+
+TEST_CASE("D3D12 submission: every policy gives up after the wait limit and keeps the marker") {
+    const auto limit = std::chrono::duration_cast<milliseconds>(d3d12c::kSubmissionWaitLimit);
+    for (const auto policy : {WaitPolicy::spin, WaitPolicy::spin_then_sleep, WaitPolicy::event}) {
+        Submission submission;
+        NativeDouble native;
+        REQUIRE(submission.submit([] {}));
+        CHECK(submission.wait(native, policy) == FenceResult::pending);
+        CHECK(submission.pending());
+        CHECK(submission.unresolved());
+        CHECK(native.signals == 1);
+        const auto elapsed = native.clock - std::chrono::steady_clock::time_point{};
+        CHECK(elapsed >= limit);
+        CHECK(elapsed < limit + milliseconds(101));
+        switch (policy) {
+        case WaitPolicy::spin:
+            CHECK(native.sleeps == 0);
+            CHECK(native.arms == 0);
+            break;
+        case WaitPolicy::spin_then_sleep:
+            CHECK(native.yields == 4); // 200 us of 50 us yields, then 1 ms sleeps
+            CHECK(native.sleeps >= 4999);
+            CHECK(native.arms == 0);
+            break;
+        case WaitPolicy::event:
+            CHECK(native.arms == 1);
+            CHECK(native.waits == 50);
+            CHECK(native.longest_wait == milliseconds(100));
+            CHECK(native.yields + native.sleeps == 0);
+            break;
+        }
+        // The same marker completes later; it is never signalled twice.
+        native.counter = 1;
+        CHECK(submission.poll(native) == FenceResult::complete);
+        CHECK(native.signals == 1);
+        CHECK_FALSE(submission.unresolved());
+    }
+}
+
+TEST_CASE("D3D12 submission: an event that cannot be armed or fails falls back to sleeping") {
+    for (const bool arms_ok : {false, true}) {
+        Submission submission;
+        NativeDouble native;
+        native.arms_ok = arms_ok;
+        native.wakes = false;
+        REQUIRE(submission.submit([] {}));
+        CHECK(submission.wait(native, WaitPolicy::event) == FenceResult::pending);
+        CHECK(native.arms == 1);
+        CHECK(native.waits == (arms_ok ? 1 : 0));
+        CHECK(native.yields == 0);
+        CHECK(native.sleeps >= 4900);
+    }
+}
+
+TEST_CASE("D3D12 submission: the removal sentinel ends an accepted marker without completing it") {
+    Submission submission;
+    NativeDouble native;
+    native.counter = removed_counter;
+    REQUIRE(submission.submit([] {}));
+    CHECK(submission.wait(native, WaitPolicy::spin_then_sleep) == FenceResult::removed);
+    CHECK_FALSE(submission.pending());
+    CHECK_FALSE(submission.unresolved());
+    CHECK(native.yields + native.sleeps == 0);
+}
+
+TEST_CASE("D3D12 submission: the target never reaches the removal sentinel") {
+    Submission submission(removed_counter - 2);
+    NativeDouble native;
+    int executed = 0;
+    REQUIRE(submission.submit([&] { ++executed; }));
+    native.counter = removed_counter - 1;
+    CHECK(submission.wait(native, WaitPolicy::spin) == FenceResult::complete);
+    CHECK(submission.exhausted());
+    CHECK_FALSE(submission.submit([&] { ++executed; }));
+    CHECK(executed == 1);
 }
