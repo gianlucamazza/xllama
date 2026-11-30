@@ -192,7 +192,19 @@ TEST_CASE("D3D12 probe unwinding releases unsubmitted work and retains submitted
     CHECK(queue.executed == 1);
 }
 
-TEST_CASE("gpustep: only the observed D3D12 fence counter completes a submitted marker") {
+namespace {
+
+// The accepted-marker wait with no deadline: true only when the counter says so.
+template <typename Read, typename Arm, typename Wait, typename Poll>
+bool waits_to_completion(std::uint64_t target, bool spin, Read read, Arm arm, Wait wait,
+                         Poll poll) {
+    return d3d12c::wait_accepted_fence_until(target, spin, read, arm, wait, poll,
+                                             [] { return false; }) == FenceResult::complete;
+}
+
+} // namespace
+
+TEST_CASE("D3D12 submission: only the observed D3D12 fence counter completes a submitted marker") {
     constexpr std::uint64_t removed = (std::numeric_limits<std::uint64_t>::max)();
     for (const bool spin : {false, true}) {
         for (const bool arm_ok : {false, true}) {
@@ -212,7 +224,7 @@ TEST_CASE("gpustep: only the observed D3D12 fence counter completes a submitted 
                         ++waits;
                         return wait_ok;
                     };
-                    CHECK(d3d12c::wait_accepted_fence(5, spin, read, arm, wait, [&] { ++polls; }) ==
+                    CHECK(waits_to_completion(5, spin, read, arm, wait, [&] { ++polls; }) ==
                           (end != removed));
                     CHECK(reads == 3);
                     CHECK(arms == (spin ? 0 : 1));
@@ -226,13 +238,12 @@ TEST_CASE("gpustep: only the observed D3D12 fence counter completes a submitted 
         FAIL("already terminal fence must not wait");
         return false;
     };
-    CHECK_FALSE(d3d12c::wait_accepted_fence(
-        2, false, [&] { return removed; }, unexpected, unexpected, unexpected));
-    CHECK(d3d12c::wait_accepted_fence(
-        2, false, [] { return 2u; }, unexpected, unexpected, unexpected));
+    CHECK_FALSE(
+        waits_to_completion(2, false, [&] { return removed; }, unexpected, unexpected, unexpected));
+    CHECK(waits_to_completion(2, false, [] { return 2u; }, unexpected, unexpected, unexpected));
 }
 
-TEST_CASE("gpustep: a stalled spin wait expires and leaves the accepted marker pending") {
+TEST_CASE("D3D12 submission: a stalled spin wait expires and leaves the accepted marker pending") {
     int polls = 0;
     auto unexpected_event = [] {
         FAIL("spin wait must not use event APIs");
