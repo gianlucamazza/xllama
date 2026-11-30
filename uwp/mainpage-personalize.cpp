@@ -118,6 +118,7 @@ void MainPageController::StartPersonalizeTrain() {
     m_train_abort.store(false);
     m_train_publish_failed.store(false);
     m_train_stopping = false;
+    m_status_after_load.clear();
     m_train_running.store(true);
     SetRunning(true);
     SetTrainInputLocked(true);
@@ -263,9 +264,25 @@ void MainPageController::FinishTrain(const ::xllama::TrainOutcome& outcome) {
         m_model_ready.store(false);
         m_runButton.IsEnabled(false);
     }
-    SetStatus(::xllama::utf8_to_wstring(::xllama::format_train_outcome(outcome)), kind);
-    if (outcome.kind == ::xllama::TrainOutcomeKind::Published)
+    const std::wstring sentence =
+        ::xllama::utf8_to_wstring(::xllama::format_train_outcome(outcome));
+    SetStatus(sentence, kind);
+    if (outcome.kind == ::xllama::TrainOutcomeKind::Published) {
+        // The model load that follows sets its own status; it ends on this
+        // sentence instead of a bare "Ready".
+        m_status_after_load = sentence;
         EnsureModelNamedAsync(m_model_filename, true);
+    }
+}
+
+void MainPageController::SetReadyStatus() {
+    if (m_status_after_load.empty()) {
+        SetStatus(L"Ready", StatusKind::Success);
+        return;
+    }
+    const std::wstring sentence = std::move(m_status_after_load);
+    m_status_after_load.clear();
+    SetStatus(sentence, StatusKind::Success);
 }
 
 void MainPageController::SetTrainInputLocked(bool locked) {

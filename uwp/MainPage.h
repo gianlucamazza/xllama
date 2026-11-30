@@ -95,6 +95,10 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
                        winrt::Windows::UI::Xaml::RoutedEventArgs const&);
     void AppendOutput(std::wstring const& text);
     void SetStatus(std::wstring const& msg, StatusKind kind = StatusKind::Info);
+    // "Ready" after a model load, or once the sentence a finished job left for
+    // it: a published training run loads its model at once, and the load must
+    // not replace the outcome before the user has read it.
+    void SetReadyStatus();
     void SetRunning(bool running);
     void FlushTokenBuffer(); // flush m_token_buffer to RichTextBlock on UI thread
 
@@ -353,7 +357,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::event_token m_train_tick_token{};
     ::xllama::DeviceTrainProgress m_train_snapshot;
     std::chrono::steady_clock::time_point m_train_snapshot_at;
-    bool m_train_stopping = false; // Cancel was pressed; the epoch is finishing
+    bool m_train_stopping = false;    // Cancel was pressed; the epoch is finishing
+    std::wstring m_status_after_load; // shown once by SetReadyStatus instead of "Ready"
     std::wstring m_model_filename;
 };
 

@@ -552,6 +552,7 @@ run_autopilot() {
     printf 'merged' >"$REMOTE/training/out/personalized/merged.gguf"
     printf 'f32 copy' >"$REMOTE/training/out/personalized/train-base-f32.gguf"
     printf 'ok\n' >"$REMOTE/training/result.done"
+    printf '{"stage":"export_adapter"}' >"$REMOTE/training/progress.json"
     printf '{"outcome":"%s","message":"m"}' "$OUTCOME" >"$REMOTE/training/outcome.json"
     if [[ "$INAPP_TRAIN_CANCEL_AFTER" != 0 ]]; then
         # A stopped run: aborted result, nothing published, the driver reports the timeout.
@@ -593,7 +594,7 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
                      'training/base-f16.gguf', 'training/out/personalized/merged.gguf',
                      'training/out/personalized/train-base-f32.gguf',
                      'training/out/personalized/result.json', 'training/result.done',
-                     'training/outcome.json'):
+                     'training/outcome.json', 'training/progress.json'):
             self.assertNotIn(gone, files)
 
     def test_no_user_samples_leaves_none_behind(self):

@@ -723,6 +723,8 @@ inapp_train_cleanup() {
 	delete_file "result.json" "training\\out\\personalized"
 	delete_file "result.done" "training"
 	delete_file "outcome.json" "training"
+	# With result.done gone, a leftover progress.json reads as a run in progress.
+	delete_file "progress.json" "training"
 	[[ "$uploaded_base" == "1" ]] && delete_file "base-f16.gguf" "training"
 	if [[ -s "$saved_manifest" ]]; then
 		upload_file "$saved_manifest" "" "manifest.json" || {
@@ -742,7 +744,11 @@ validate_inapp_train() {
 	local base="${OUT}/base-f16.gguf"
 	local timeout_s="${XLLAMA_DEVICE_TRAIN_TIMEOUT:-7200}"
 	local cancel_after="${INAPP_TRAIN_CANCEL_AFTER:-0}"
-	local want_outcome="published" want_marker="ok" tail_ops='{"op": "train_status"},'
+	# After a published run the app loads the personalized model; wait_idle
+	# holds the driver until that load is over, so a model that does not load
+	# fails the gate.
+	local want_outcome="published" want_marker="ok"
+	local tail_ops='{"op": "train_status"}, {"op": "wait_idle", "timeout_s": 180},'
 	if ((cancel_after > 0)); then
 		timeout_s="$cancel_after"
 		want_outcome="cancelled"
