@@ -123,7 +123,7 @@ owned until the submission is settled, and any outcome other than completion
 disables the backend for the process
 ([#714](https://github.com/gianlucamazza/xllama/issues/714)).
 
-#### Preregistered check of the shared submission path (not run yet)
+#### Preregistered check of the shared submission path
 
 Moving the backend's submission code into `D3d12Transfer` and onto
 `Submission` must not change what a decode costs. Written before any console
@@ -155,6 +155,13 @@ run:
   overhead: a third package with `D3d12Transfer` alone says which change is
   responsible; that one is reworked and the check repeated. A selftest
   failure stops the run.
+
+**Result (2026-11-30): PASS.** Selftest `GATE=PASS` on all four packages.
+The candidate's decode, prefill and time to first token are 1.006×, 1.005×
+and 0.995× of the base. Submission and dispatch counts are identical. The
+overhead per decode submission is 48.23 µs against 48.25 µs. Packages, raw
+rows and limits:
+[bench/results/2026-11-30-d3d12-shared-submission](../bench/results/2026-11-30-d3d12-shared-submission/README.md).
 
 ## Cost model
 
