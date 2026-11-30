@@ -47,12 +47,18 @@ bool is_whisper_language(std::string_view code) {
            kWhisperLanguages.end();
 }
 
-std::optional<std::string> whisper_prompt(std::string_view language, std::string_view hint) {
+RequestError check_request(std::string_view language, std::string_view hint) {
     if (!is_whisper_language(language))
+        return RequestError::InvalidLanguage;
+    if (hint.find("<|") != std::string_view::npos)
+        return RequestError::SpecialTokenInHint;
+    return RequestError::None;
+}
+
+std::optional<std::string> whisper_prompt(std::string_view language, std::string_view hint) {
+    if (check_request(language, hint) != RequestError::None)
         return std::nullopt;
     hint = trim(hint);
-    if (hint.find("<|") != std::string_view::npos)
-        return std::nullopt;
     std::string prompt;
     if (!hint.empty()) {
         // Whisper's previous-text convention: a space before the words.
@@ -153,9 +159,53 @@ std::optional<std::int32_t> token_id(const OgaTokenizer* tokenizer, const char* 
 struct Transcriber::Impl {
     OgaModelPtr model;
     OgaMultiModalProcessorPtr processor;
+    OgaTokenizerPtr tokenizer;
+    std::int32_t eot = -1;
     std::int32_t prompt_end = -1;
+    std::int32_t start_of_prev = -1;
+    std::int32_t start_of_transcript = -1;
     std::vector<std::int32_t> suppress;       // every step
     std::vector<std::int32_t> suppress_first; // the first generated step only
+
+    // Plain text to token ids, without the special tokens encode adds.
+    std::vector<std::int32_t> encode(const std::string& text) const {
+        OgaSequences* raw = nullptr;
+        oga_check(OgaCreateSequences(&raw), "OgaCreateSequences");
+        OgaSequencesPtr seqs(raw);
+        oga_check(OgaTokenizerEncode(tokenizer.get(), text.c_str(), seqs.get()),
+                  "OgaTokenizerEncode");
+        const std::int32_t* data = OgaSequencesGetSequenceData(seqs.get(), 0);
+        std::vector<std::int32_t> ids;
+        for (std::size_t i = 0; i < OgaSequencesGetSequenceCount(seqs.get(), 0); ++i)
+            if (data[i] < eot)
+                ids.push_back(data[i]);
+        return ids;
+    }
+
+    std::string decode(const std::int32_t* ids, std::size_t count) const {
+        const char* text = nullptr;
+        oga_check(OgaTokenizerDecode(tokenizer.get(), ids, count, &text), "OgaTokenizerDecode");
+        std::string out = text ? text : "";
+        OgaDestroyString(text);
+        return out;
+    }
+
+    // The hint as the decoder sees it (" " + words) cut to its last
+    // kWhisperHintTokens tokens. A decoded tail can re-encode to more tokens
+    // than it came from, so the cut shrinks until the re-encoded text fits.
+    std::string hint_window(std::string_view hint) const {
+        hint = trim(hint);
+        const std::vector<std::int32_t> ids = encode(" " + std::string(hint));
+        if (ids.size() <= kWhisperHintTokens)
+            return std::string(hint);
+        for (std::size_t keep = kWhisperHintTokens; keep > 0; --keep) {
+            const std::string tail =
+                std::string(trim(decode(ids.data() + ids.size() - keep, keep)));
+            if (encode(" " + tail).size() <= kWhisperHintTokens)
+                return tail;
+        }
+        return {};
+    }
 };
 
 Transcriber::Transcriber(const std::string& model_dir) : impl_(std::make_unique<Impl>()) {
@@ -166,65 +216,67 @@ Transcriber::Transcriber(const std::string& model_dir) : impl_(std::make_unique<
     oga_check(OgaCreateMultiModalProcessor(impl_->model.get(), &raw_proc),
               "OgaCreateMultiModalProcessor");
     impl_->processor.reset(raw_proc);
-    // The id of the token that ends every forced prompt, so the decoded text
-    // starts after the prompt (and after a hint, which is ordinary text).
     OgaTokenizer* raw_tok = nullptr;
     oga_check(OgaCreateTokenizer(impl_->model.get(), &raw_tok), "OgaCreateTokenizer");
-    OgaTokenizerPtr tokenizer(raw_tok);
-    const std::string end(kForcedPromptEnd);
-    oga_check(OgaTokenizerToTokenId(tokenizer.get(), end.c_str(), &impl_->prompt_end),
-              "OgaTokenizerToTokenId");
+    impl_->tokenizer.reset(raw_tok);
+    const OgaTokenizer* tokenizer = impl_->tokenizer.get();
+    // The ids the forced prompt is made of: the decoded text starts after
+    // prompt_end, and the hint sits between start_of_prev and
+    // start_of_transcript.
+    const auto required = [&](const char* token) {
+        const std::optional<std::int32_t> id = token_id(tokenizer, token);
+        if (!id)
+            throw std::runtime_error(std::string("Whisper tokenizer has no ") + token);
+        return *id;
+    };
+    impl_->eot = required("<|endoftext|>");
+    impl_->prompt_end = required(std::string(kForcedPromptEnd).c_str());
+    impl_->start_of_prev = required("<|startofprev|>");
+    impl_->start_of_transcript = required("<|startoftranscript|>");
 
     // The reference decoder's suppressions (openai/whisper decoding.py).
-    const std::optional<std::int32_t> eot = token_id(tokenizer.get(), "<|endoftext|>");
-    if (!eot)
-        throw std::runtime_error("Whisper tokenizer has no <|endoftext|>");
-    const TokenEncoder encode = [&](const std::string& text) {
-        OgaSequences* raw = nullptr;
-        oga_check(OgaCreateSequences(&raw), "OgaCreateSequences");
-        OgaSequencesPtr seqs(raw);
-        oga_check(OgaTokenizerEncode(tokenizer.get(), text.c_str(), seqs.get()),
-                  "OgaTokenizerEncode");
-        const std::int32_t* data = OgaSequencesGetSequenceData(seqs.get(), 0);
-        std::vector<std::int32_t> ids;
-        for (std::size_t i = 0; i < OgaSequencesGetSequenceCount(seqs.get(), 0); ++i)
-            if (data[i] < *eot) // plain text only, whatever special tokens encode adds
-                ids.push_back(data[i]);
-        return ids;
-    };
+    const Impl& impl = *impl_;
+    const TokenEncoder encode = [&impl](const std::string& text) { return impl.encode(text); };
     impl_->suppress = whisper_non_speech_tokens(encode);
     for (const char* special :
          {"<|transcribe|>", "<|translate|>", "<|startoftranscript|>", "<|startofprev|>",
           "<|startoflm|>", "<|nospeech|>", "<|nocaptions|>"})
-        if (const std::optional<std::int32_t> id = token_id(tokenizer.get(), special))
+        if (const std::optional<std::int32_t> id = token_id(tokenizer, special))
             impl_->suppress.push_back(*id);
     // The prompt ends in <|notimestamps|>: no timestamp token may follow, so none
     // can reach the text.
-    if (const std::optional<std::int32_t> first_ts = token_id(tokenizer.get(), "<|0.00|>"))
+    if (const std::optional<std::int32_t> first_ts = token_id(tokenizer, "<|0.00|>"))
         for (std::int32_t id = *first_ts; id < *first_ts + 1501; ++id)
             impl_->suppress.push_back(id);
     // suppress_blank: the first token is neither a blank nor end-of-text.
     impl_->suppress_first = encode(" ");
-    impl_->suppress_first.push_back(*eot);
+    impl_->suppress_first.push_back(impl_->eot);
 }
 
 Transcriber::~Transcriber() = default;
 
-Transcript Transcriber::transcribe(const audio::AsrInput& input, const std::string& prompt) {
+Transcript Transcriber::transcribe(const audio::AsrInput& input, std::string_view language,
+                                   std::string_view hint) {
     Transcript out;
-    if (!input.energy.has_speech || input.mono16k.empty())
+    out.error = check_request(language, hint);
+    if (out.error != RequestError::None)
         return out;
+    if (!input.energy().has_speech || input.mono16k().empty())
+        return out;
+    const std::optional<std::string> prompt = whisper_prompt(language, impl_->hint_window(hint));
+    if (!prompt) // the window keeps the hint's own characters: never refused here
+        throw std::logic_error("Whisper prompt refused after check_request passed");
     out.ran_model = true;
     auto t0 = std::chrono::steady_clock::now();
     // OgaLoadAudiosFromBuffers takes an encoded file: hand it 16 kHz mono PCM16.
-    const std::string wav = audio::encode_wav_pcm16(input.mono16k, audio::kAsrSampleRate);
+    const std::string wav = audio::encode_wav_pcm16(input.mono16k(), audio::kAsrSampleRate);
     const void* data[] = {wav.data()};
     const size_t sizes[] = {wav.size()};
     OgaAudios* raw_audios = nullptr;
     oga_check(OgaLoadAudiosFromBuffers(data, sizes, 1, &raw_audios), "OgaLoadAudiosFromBuffers");
     OgaAudiosPtr audios(raw_audios);
     OgaNamedTensors* raw_inputs = nullptr;
-    oga_check(OgaProcessorProcessAudios(impl_->processor.get(), prompt.c_str(), audios.get(),
+    oga_check(OgaProcessorProcessAudios(impl_->processor.get(), prompt->c_str(), audios.get(),
                                         &raw_inputs),
               "OgaProcessorProcessAudios");
     OgaNamedTensorsPtr inputs(raw_inputs);
@@ -275,6 +327,11 @@ Transcript Transcriber::transcribe(const audio::AsrInput& input, const std::stri
     const size_t count = OgaGenerator_GetSequenceCount(gen.get(), 0);
     const std::int32_t* seq = OgaGenerator_GetSequenceData(gen.get(), 0);
     const size_t first = first_generated_index(seq, count, impl_->prompt_end);
+    // The hint tokens the decoder was actually given.
+    const std::int32_t* prev = std::find(seq, seq + first, impl_->start_of_prev);
+    if (prev != seq + first)
+        out.hint_tokens = static_cast<std::size_t>(
+            std::find(prev, seq + first, impl_->start_of_transcript) - prev - 1);
     out.timings.tokens = count - first;
     const char* text = nullptr;
     oga_check(OgaProcessorDecode(impl_->processor.get(), seq + first, count - first, &text),
