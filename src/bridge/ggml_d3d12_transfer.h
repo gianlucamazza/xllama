@@ -8,10 +8,10 @@
 // src/bridge/ggml_d3d12.cpp instantiates it with the native types.
 //
 // B provides:
-//   Gpu            the process state: device, queue, alloc, cl, submission_fence,
-//                  bound_resources, submitted, submission_target, marker_accepted,
-//                  disabled, ok, removed_reason_logged, staging, readback and
-//                  their mapped pointers, phase, mu
+//   Gpu            the process state: device, queue, alloc, cl, submission (a
+//                  d3d12c::Submission), bound_resources, disabled, ok,
+//                  removed_reason_logged, staging, readback and their mapped
+//                  pointers, phase, mu
 //   BufCtx         a buffer's context: res, va, host, is_host
 //   CommandList    what a recording callback receives (g.cl)
 //   SubmittedList  the list type ExecuteCommandLists takes
@@ -20,14 +20,16 @@
 //   Result, kOk    the native status type and its success value
 //   failed(Result) the native failure test
 //   kStagingBytes  the size of the upload and readback rings
-//   gpu()          the process state
-//   yield()        one spin-wait pause
+//   gpu()          the process state, created on first use
+//   gpu_if_ready() the process state if it exists, else null (never creates it)
+//   native(Gpu&)   the Native a d3d12c::Submission signals and observes through
 //   log(const char*)
 #pragma once
 
 #include "ggml-backend-impl.h"
 #include "ggml.h"
 #include "ggml_transfer.h"
+#include "xllama/d3d12_submission.h"
 #include "xllama/ggml_d3d12.h"
 
 #include <algorithm>
@@ -72,8 +74,6 @@ template <class B> struct D3d12Transfer {
         B::log(msg);
     }
 
-    static inline std::atomic<bool> unresolved_submission{false};
-
     // During recording an allocation can be bound by several tensors or views.
     static void retain_resource(Gpu& g, Resource* resource, const std::uint8_t* host = nullptr,
                                 std::size_t bytes = 0) {
@@ -86,52 +86,19 @@ template <class B> struct D3d12Transfer {
         entry.bytes = bytes;
     }
 
-    static void retire_submission(Gpu& g) {
-        g.bound_resources.clear();
-        g.submitted = false;
+    // One look at the outstanding submission, with g.mu held. What it bound
+    // is released only when the fence, or a removed device, settles it.
+    static d3d12c::FenceResult poll_submission(Gpu& g) {
+        auto native = B::native(g);
+        return settle(g, g.submission.poll(native));
     }
 
-    // Called with g.mu held. An unaccepted marker never proves completion.
-    enum class SubmissionCompletion { complete, removed, pending, rejected };
-
-    static SubmissionCompletion poll_submission(Gpu& g) {
-        if (!g.marker_accepted) {
-            if (B::failed(g.queue->Signal(g.submission_fence.Get(), g.submission_target))) {
-                if (!B::failed(g.device->GetDeviceRemovedReason()))
-                    return SubmissionCompletion::rejected;
-                log_device_removed_once(g);
-                retire_submission(g);
-                return SubmissionCompletion::removed;
-            }
-            g.marker_accepted = true;
-        }
-        const auto done = g.submission_fence->GetCompletedValue();
-        if (done < g.submission_target)
-            return SubmissionCompletion::pending;
-        if (done == UINT64_MAX)
+    static d3d12c::FenceResult settle(Gpu& g, d3d12c::FenceResult result) {
+        if (result == d3d12c::FenceResult::removed)
             log_device_removed_once(g);
-        retire_submission(g);
-        return done == UINT64_MAX ? SubmissionCompletion::removed : SubmissionCompletion::complete;
-    }
-
-    static constexpr auto kSubmissionWaitLimit = std::chrono::seconds(5);
-
-    static SubmissionCompletion wait_submission(Gpu& g, bool spin) {
-        using clock = std::chrono::steady_clock;
-        const auto start = clock::now();
-        const auto deadline = start + kSubmissionWaitLimit;
-        for (;;) {
-            const auto result = poll_submission(g);
-            if (result != SubmissionCompletion::pending)
-                return result;
-            const auto now = clock::now();
-            if (now >= deadline)
-                return SubmissionCompletion::pending;
-            if (spin || now - start < std::chrono::microseconds(200))
-                B::yield();
-            else
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        if (!g.submission.pending())
+            g.bound_resources.clear();
+        return result;
     }
 
     // Record into the shared list and run it to completion. Caller holds g.mu.
@@ -140,11 +107,11 @@ template <class B> struct D3d12Transfer {
     static bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
                         Resource* weight = nullptr) {
         using clock = std::chrono::steady_clock;
-        if (g.disabled)
+        if (g.disabled || g.submission.pending())
             return false;
-        if (g.submission_target == UINT64_MAX - 1) {
+        if (g.submission.exhausted()) {
             g.disabled = true;
-            return false; // UINT64_MAX is the device-removal sentinel.
+            return false; // The next target would be the device-removal sentinel.
         }
         const auto t0 = clock::now();
         if (B::failed(g.alloc->Reset()) || B::failed(g.cl->Reset(g.alloc.Get(), nullptr))) {
@@ -169,21 +136,26 @@ template <class B> struct D3d12Transfer {
             g.bound_resources.clear();
             return false;
         }
-        ++g.submission_target;
-        g.marker_accepted = false;
-        g.submitted = true;
         const auto t1 = clock::now();
         SubmittedList* lists[] = {g.cl.Get()};
-        g.queue->ExecuteCommandLists(1, lists);
-        // Graphs keep their low-latency spin policy, now subject to the same
-        // deadline as weight copies. Completion retires all the recorded bindings.
-        const auto result = wait_submission(g, /*spin=*/weight == nullptr);
-        const bool ok = result == SubmissionCompletion::complete;
+        if (!g.submission.submit([&] { g.queue->ExecuteCommandLists(1, lists); })) {
+            // Checked above under the same lock. A list that did not execute
+            // must never be reported as complete.
+            g.bound_resources.clear();
+            g.disabled = true;
+            return false;
+        }
+        // Graphs spin for the lowest latency; weight copies spin briefly and
+        // then sleep. Both give up after d3d12c::kSubmissionWaitLimit.
+        auto native = B::native(g);
+        const auto result =
+            settle(g, g.submission.wait(native, weight ? d3d12c::WaitPolicy::spin_then_sleep
+                                                       : d3d12c::WaitPolicy::spin));
+        const bool ok = result == d3d12c::FenceResult::complete;
         if (!ok) {
             log_device_removed_once(g);
             g.disabled = true;
-            unresolved_submission = g.submitted;
-            if (g.submitted) {
+            if (g.submission.pending()) {
                 std::uint64_t bytes = 0;
                 for (const auto& entry : g.bound_resources)
                     bytes += entry.resource->GetDesc().Width;
@@ -232,9 +204,10 @@ template <class B> struct D3d12Transfer {
     // pointer can also reach these callbacks as an untyped source or destination.
     static bool pending_host_access(const void* first, std::size_t size,
                                     const void* second = nullptr) {
-        if (!unresolved_submission || size == 0)
+        Gpu* ready = B::gpu_if_ready();
+        if (!ready || size == 0 || !ready->submission.unresolved())
             return false;
-        Gpu& g = gpu();
+        Gpu& g = *ready;
         std::lock_guard<std::mutex> lock(g.mu);
         for (const auto& retained : g.bound_resources) {
             if (!retained.host)
@@ -386,13 +359,15 @@ template <class B> struct D3d12Transfer {
     }
 
     static void poll_submission_retirement() {
-        if (!unresolved_submission)
+        // No state yet means no device was ever created: nothing to poll,
+        // and a CPU-only request must not create one.
+        Gpu* ready = B::gpu_if_ready();
+        if (!ready || !ready->submission.unresolved())
             return;
-        Gpu& g = gpu();
+        Gpu& g = *ready;
         std::lock_guard<std::mutex> lock(g.mu);
-        if (g.submitted)
+        if (g.submission.pending())
             poll_submission(g);
-        unresolved_submission = g.submitted;
     }
 
     static bool take_phase_stats(D3d12PhaseStats* out) {
