@@ -184,15 +184,21 @@ def verify_queue(name, queue, query_frequency):
 
 
 def verify_capabilities(caps):
-    """Validate the v2 fields accompanying a successful console GPU selftest.
+    """Validate the fields accompanying a successful console GPU selftest.
 
-    The app captures them after the numerical cases. Each queue carries
-    GetDeviceRemovedReason read right after it: the backend's DIRECT queue
-    must report an intact device, and removal, once seen, is sticky.
+    Schema 3 (#933): the capture creates nothing on the backend's device, so
+    it reports the backend's own DIRECT queue and must not report a COMPUTE or
+    COPY queue. Schema 2 is the recorded receipts: the capture created both
+    as temporary queues, and each queue carries GetDeviceRemovedReason read
+    right after it; removal, once seen, is sticky. In both, the DIRECT queue
+    must report an intact device.
     """
     if (not isinstance(caps, dict) or type(caps.get("schema_version")) is not int
-            or caps["schema_version"] != 2):
+            or caps["schema_version"] not in (2, 3)):
         raise ValueError("unknown D3D12 capability schema")
+    probed = ("direct", "compute", "copy") if caps["schema_version"] == 2 else ("direct",)
+    if caps["schema_version"] == 3 and ("compute_queue" in caps or "copy_queue" in caps):
+        raise ValueError("a schema 3 receipt must not report a COMPUTE or COPY queue")
     if caps.get("device_created") is not True or caps.get("backend_ready") is not True:
         raise ValueError("selftest requires a created device and a ready backend")
     luid = caps.get("adapter_luid")
@@ -233,11 +239,10 @@ def verify_capabilities(caps):
         valid_root = root == "1.0" if root_hr == 0x80070057 else root is None
     if not valid_root:
         raise ValueError("inconsistent root signature result")
-    for name in ("direct", "compute", "copy"):
+    for name in probed:
         verify_queue(name, caps.get(name + "_queue"),
                      name != "copy" or caps["copy_queue_timestamp_queries_supported"] is True)
-    removed = [caps[name + "_queue"]["device_removed_reason_hresult"] != 0
-               for name in ("direct", "compute", "copy")]
+    removed = [caps[name + "_queue"]["device_removed_reason_hresult"] != 0 for name in probed]
     if removed[0]:
         raise ValueError("device was removed before the capability probes")
     if removed != sorted(removed):
