@@ -291,7 +291,7 @@ and adds non-standard fields that clients may ignore:
 | `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                          |
 | `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                          |
 | `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                         |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (planned, ADR 0016)                                                                                                        |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                               |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
 | `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below) |
 | `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                      |
@@ -385,7 +385,7 @@ no suggestions and say the server is too old for them.
 | `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                        |
 | `display`      | Catalogue display name                                                                                                                           |
 | `kind`         | `gguf` or `ort-genai`                                                                                                                            |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (planned, ADR 0016)                                                              |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                     |
 | `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                      |
 | `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                        |
 | `installed`    | `true` when `/v1/models` lists the id                                                                                                            |
@@ -840,9 +840,14 @@ A stream that has written nothing for 5 s (`kSseKeepaliveInterval`), as during a
 long prefill, gets an SSE comment line, `: keepalive` (#581). Clients skip
 comments. The write is how the server notices a client that left: a failed
 write sets the request's abort flag, which ends the prefill inside its batch
-(#580) and releases the session and the compute permit. With TCP the first
+(#580) and releases the session and the compute permit. `xllama.log` then has
+`session generate: aborted (client disconnected)`. The `[llama]` lines before
+it (`failed to compute graph, compute status: 1`, `failed to decode, ret = 2`)
+are llama.cpp reporting that requested abort, not a backend failure (#826;
+[sdk/inference.md](sdk/inference.md#gguf-decode-outcomes)). With TCP the first
 write after the peer closed usually still succeeds, so a disconnect is seen
-within about two intervals. `validate-api.sh disconnect` measures it, for plain
+within about two intervals. `validate-api.sh disconnect` measures it, and
+requires that log line, for plain
 chat and for a streamed tool proposal, against `kClientGoneRecoveryLimit`
 (`include/xllama/sse.h`, 30 s: 6 keepalive intervals) against a measured
 8-10 s on the console. The LAN harnesses read that limit and the default port

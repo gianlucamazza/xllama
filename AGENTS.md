@@ -174,7 +174,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
   tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
-  tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_msix_sbom.py \
+  tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_msix_sbom.py tests/test_check_msix_runtime_dlls.py \
   tests/test_diffusion_export.py \
   tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
   tests/test_dependency_monitoring.py tests/test_host_training_env.py \
@@ -198,6 +198,12 @@ python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/t
   tests/test_control_parity.py tests/test_check_matmul_reference.py \
   tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py \
   tests/test_adr0010_maincoder_declaration.py
+```
+
+The ONNX packaging tool test needs onnx (pinned in `.github/tool-versions.conf`):
+
+```bash
+python3 -m unittest tests/test_merge_onnx_external_data.py
 ```
 
 `tests/test_diffusion_export.py` runs its export checks only when
@@ -294,6 +300,7 @@ Load-bearing headers agents usually touch:
 | `context_shift.h`                    | #169 context-shift admission predicate                                                       |
 | `platform.h` / `path_utils.h`        | Threads, logging, LocalState and model path resolution                                       |
 | `compute_admission.h`                | Process-wide RAII permit for resource-heavy GUI and API jobs                                 |
+| `session_preload.h`                  | Session pre-load: skip log and retry when the permit frees                                   |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
 | `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
@@ -303,6 +310,7 @@ Load-bearing headers agents usually touch:
 | `debug_dashboard.h`                  | Optional debug dashboard snapshot (real readings)                                            |
 | `inference_params.h` / `inference.h` | Params, result, `run_inference`                                                              |
 | `inference_progress.h`               | Prefill/decode progress logs and stall watchdog                                              |
+| `abort_reason.h`                     | Why a run was aborted and its log text; abort or failure                                     |
 | `routing_policy.h`                   | ORT CPU-vs-DML routing and prompt budget                                                     |
 | `model_file_plan.h`                  | Per-file catalogue fetch plan; `files[].role`; GPU marker heal                               |
 | `prompt_budget.h`                    | `fit_prompt` and `fit_tool_transcript`                                                       |

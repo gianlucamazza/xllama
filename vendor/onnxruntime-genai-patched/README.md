@@ -25,7 +25,11 @@ release (hash must match `SHA256SUMS`).
 
 - **CI rebuild:** `gh workflow run build-uwp-patched.yml` uploads
   `onnxruntime-genai-patched-dll`. After re-validation, update the
-  `vendor-dlls-v1` release asset and `SHA256SUMS`.
+  `vendor-dlls-v1` release asset and `SHA256SUMS`. Its package
+  (`xllama-appx-patched`) equals the shipping package except for the GenAI
+  DLL under test: it carries the pinned patched `onnxruntime.dll` from
+  `vendor-dlls-v1`, and `scripts/check_msix_runtime_dlls.py` fails the run
+  unless the MSIX holds that pin and the rebuilt GenAI DLL (#885).
 - **Local:** `./scripts/vendor-genai-dml-patch.ps1 -Build` (VS2022 + NuGet
   restore + Python; GenAI branch `rel-0.14.1` pin `a30f479` +
   the reviewed patches in the order `python scripts/prepare_genai_source.py

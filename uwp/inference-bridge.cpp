@@ -260,17 +260,17 @@ void main_loop() {
         }
     }
 
-    // Apply the per-model chat template (ChatML default, required for
-    // SmolLM2-Instruct; Gemma/Qwen get their own format via the model name).
-    const ::xllama::ChatFormat fmt = ::xllama::chat_format_for(model_name);
-    std::string prompt = fmt.render_prompt("You are a helpful AI assistant.", {}, user_prompt);
-
-    log_output("[xllama] bench model: " + model_name + "\n");
-    log_output("[xllama] bench prompt: " + prompt.substr(0, 80) + "...\n");
-
     InferenceParams params;
     params.model_path = model_name;
-    params.prompt = prompt;
+    params.prompt = user_prompt;
+    // Apply the per-model chat template (ChatML default, required for
+    // SmolLM2-Instruct; Gemma/Qwen get their own format via the model name),
+    // its stop sequences, and special-token parsing of its markers (#862).
+    ::xllama::apply_chat_template(params, "You are a helpful AI assistant.");
+
+    log_output("[xllama] bench model: " + model_name + "\n");
+    log_output("[xllama] bench prompt: " + params.prompt.substr(0, 80) + "...\n");
+
     // 0 = keep the default (n_predict 512, n_ctx from InferenceParams).
     params.n_predict = bench_npredict > 0 ? bench_npredict : 512;
     if (bench_ctx > 0)
@@ -283,9 +283,8 @@ void main_loop() {
     params.prompt_lookup = bench_prompt_lookup != 0; // #210 W2
     params.n_gpu_layers = bench_gpu_layers;          // D2b: 0 = CPU
     params.greedy = bench_greedy;
-    params.stop_sequences = fmt.stop_sequences; // clean stop for Gemma's <end_of_turn>
-    params.run_index = bench_run_index;         // W1.1: echo into CSV (0 = single-run)
-    if (bench_ignore_eog != 0) { // after stop_sequences is set, or the stops come back
+    params.run_index = bench_run_index; // W1.1: echo into CSV (0 = single-run)
+    if (bench_ignore_eog != 0) {        // after stop_sequences is set, or the stops come back
         params.ignore_eog = true;
         params.stop_sequences.clear();
     }

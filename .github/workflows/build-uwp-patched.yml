@@ -4,7 +4,10 @@ name: build-uwp-patched
 # (scripts/vendor-genai-dml-patch.ps1 -Build: the nuspec-pinned rel-0.14.1 commit,
 # verified by scripts/prepare_genai_source.py, + the reviewed patches it lists,
 # #2280 then #2300) and package the unified MSIX
-# with it, without a local Windows machine. Dispatch-only: the source build is
+# with it, without a local Windows machine. The package equals the shipping one
+# except for the GenAI DLL under test: it carries the same pinned patched
+# onnxruntime.dll from vendor-dlls-v1 (-PatchedOrt), and a final step checks
+# both runtime DLLs inside the MSIX (#885). Dispatch-only: the source build is
 # slow and this lane exists only to REFRESH the pin. The shipping lane in
 # build-uwp.yml already installs the patched DLL (matrix entry `patched: true`,
 # downloaded from the vendor-dlls-v1 release and SHA256-verified) — it does not
@@ -58,6 +61,17 @@ jobs:
         working-directory: uwp
         run: nuget restore packages.config -PackagesDirectory packages -NonInteractive
 
+      # The shipping ORT, so the lane package differs from shipping only in the
+      # GenAI DLL under test (#885).
+      - name: Download the pinned patched onnxruntime.dll (vendor-dlls-v1)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/download-vendor-pin.sh onnxruntime.dll
+          vendor/onnxruntime-patched/win-x64
+          vendor/onnxruntime-patched/SHA256SUMS
+
       - name: Build patched onnxruntime-genai.dll (#2280, #2300) from source
         shell: pwsh
         env:
@@ -86,7 +100,7 @@ jobs:
       # the package can only be installed fresh, never over a CI or release
       # install (an MSIX update cannot lower the version). Install a lane package
       # only over a lower build-uwp revision, never over another lane package.
-      - name: Build UWP package (-PatchedGenAI)
+      - name: Build UWP package (-PatchedGenAI -PatchedOrt)
         shell: pwsh
         env:
           BUILD_REVISION: ${{ inputs.build_revision }}
@@ -97,7 +111,18 @@ jobs:
             exit 1
           }
           ./scripts/build-uwp.ps1 -Configuration Release -Platform x64 -Backend unified `
-            -PatchedGenAI -BuildRevision $revision
+            -PatchedGenAI -PatchedOrt -BuildRevision $revision
+
+      - name: Check the packaged runtime DLLs
+        shell: pwsh
+        # onnxruntime.dll must be the shipping pin and onnxruntime-genai.dll
+        # the DLL built above, read from the signed MSIX itself.
+        run: |
+          $packages = @(Get-ChildItem uwp/AppPackages -Filter *.msix -File -Recurse)
+          if ($packages.Count -ne 1) { throw "Expected exactly one signed unified MSIX." }
+          python scripts/check_msix_runtime_dlls.py $packages[0].FullName `
+            --genai vendor/onnxruntime-genai-patched/win-x64/onnxruntime-genai.dll
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v7
         if: success()

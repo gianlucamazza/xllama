@@ -331,26 +331,8 @@ void BandwidthProbe::measure(GpubwResult& r) {
         }
     }
 
-    D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    hr = device->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandQueue", r);
+    if (!init_queue(&r.error_msg) || !init_list(&r.error_msg))
         return;
-    }
-
-    hr = device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandAllocator", r);
-        return;
-    }
-
-    hr = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr,
-                                   IID_PPV_ARGS(&cl));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandList", r);
-        return;
-    }
 
     root = create_root_sig(device.Get(), r);
     if (!root)
@@ -473,9 +455,6 @@ void BandwidthProbe::measure(GpubwResult& r) {
     uav.Buffer.StructureByteStride = sizeof(std::uint32_t);
     device->CreateUnorderedAccessView(output_default.Get(), nullptr, &uav, cpu_uav);
 
-    if (!init_fence(r.error_msg)) {
-        return;
-    }
     // Upload input once.
     {
         cl->CopyResource(input_default.Get(), input_upload.Get());

@@ -121,7 +121,10 @@ struct InferenceParams {
     /// Stop strings; generation ends when output ends with any of these.
     std::vector<std::string> stop_sequences;
 
-    /// Wrap `prompt` with the model's chat template before inference.
+    /// `prompt` is the model's rendered chat template, so its markers are
+    /// tokenised as special tokens. Set by apply_chat_template (chat_prompt.h),
+    /// which does the rendering; `--chat` sets it to ask the CLI for that call.
+    /// False = a raw prompt, whose markers stay plain text.
     bool chat_template = false;
 
     /// GGUF LoRA adapter path (llama.cpp path only; empty = off).
@@ -186,6 +189,10 @@ struct InferenceParams {
 
     /// Atomic flag set from UI thread to request early termination.
     std::atomic<bool>* abort_flag = nullptr;
+
+    /// What the owner of abort_flag means by setting it; the log and error_msg
+    /// name it ("aborted (stop requested)", abort_reason.h).
+    AbortReason abort_reason = AbortReason::Requested;
 
     /// Decode progress log cadence (tokens). 0 = disable token cadence.
     int decode_log_every_n = kDefaultDecodeLogEveryN;
@@ -311,6 +318,10 @@ struct InferenceResult {
 
     /// True when the stall watchdog ended the run (see inference_progress.h).
     bool stalled = false;
+
+    /// Why the run was aborted (abort_reason.h); None when no requested abort
+    /// ended it. An abort status nobody asked for stays None and is a failure.
+    AbortReason abort_reason = AbortReason::None;
 
     DecodeTermination termination = DecodeTermination::Unspecified;
     int decode_rc = 0; // raw llama_decode status, including unknown backend errors

@@ -1,127 +1,14 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 //
-// Shared D3D12 compute plumbing for the GPU probes (gpugemv, gpustep) and the
-// future GGUF GPU backend (docs/gguf-gpu-decode.md). Windows/UWP only; the
+// Shared D3D12 compute plumbing for the GPU probes (gpubw, gpugemv, gpustep)
+// and the GGUF GPU backend (docs/gguf-gpu-decode.md). Windows/UWP only; the
 // system D3D12 runtime via d3d12_dyn, never the Agility device factory
-// (docs/uwp-constraints.md §7).
+// (docs/uwp-constraints.md §7). The portable fence rules are in
+// xllama/d3d12_submission.h.
 #pragma once
 
-#include <cstdint>
-#include <limits>
-#include <memory>
-#include <mutex>
-#include <utility>
-
-namespace xllama::d3d12c {
-
-enum class FenceResult { complete, removed, pending, signal_rejected };
-
-inline FenceResult fence_result(std::uint64_t target, std::uint64_t completed) {
-    if (completed == (std::numeric_limits<std::uint64_t>::max)())
-        return FenceResult::removed;
-    return completed >= target ? FenceResult::complete : FenceResult::pending;
-}
-
-// The queue has accepted this marker. An event is a wakeup hint. Only the
-// fence counter establishes completion; UINT64_MAX denotes device removal.
-template <typename Read, typename Arm, typename Wait, typename Poll, typename Expired>
-FenceResult wait_accepted_fence_until(std::uint64_t target, bool spin, Read read, Arm arm,
-                                      Wait wait, Poll poll, Expired expired) {
-    bool try_event = !spin;
-    bool armed = false;
-    for (;;) {
-        const auto result = fence_result(target, read());
-        if (result != FenceResult::pending || expired())
-            return result;
-        if (try_event) {
-            if (!armed)
-                armed = arm();
-            if (armed && wait())
-                continue;
-            try_event = false;
-        }
-        poll();
-    }
-}
-
-template <typename Read, typename Arm, typename Wait, typename Poll>
-bool wait_accepted_fence(std::uint64_t target, bool spin, Read read, Arm arm, Wait wait,
-                         Poll poll) {
-    return wait_accepted_fence_until(target, spin, read, arm, wait, poll, [] { return false; }) ==
-           FenceResult::complete;
-}
-
-// One queue and one private fence. A rejected Signal may be retried on the
-// same queue. Only an accepted marker may establish normal completion.
-class ProbeMarker {
-  public:
-    bool pending() const {
-        return state_ != State::idle;
-    }
-
-    template <typename Execute> bool submit(Execute execute) {
-        if (pending())
-            return false;
-        ++target_;
-        state_ = State::unmarked;
-        execute();
-        return true;
-    }
-
-    template <typename Signal, typename Read, typename Observe>
-    FenceResult retire(Signal signal, Read read, Observe observe) {
-        if (!pending())
-            return FenceResult::complete;
-        if (state_ == State::unmarked) {
-            if (!signal(target_)) {
-                if (fence_result(target_, read()) != FenceResult::removed)
-                    return FenceResult::signal_rejected;
-                state_ = State::idle;
-                return FenceResult::removed;
-            }
-            state_ = State::marked;
-        }
-        const auto result = observe(target_);
-        if (result == FenceResult::complete || result == FenceResult::removed)
-            state_ = State::idle;
-        return result;
-    }
-
-  private:
-    enum class State { idle, unmarked, marked };
-    State state_ = State::idle;
-    std::uint64_t target_ = 0;
-};
-
-// Own the whole campaign before it can execute. A retry checks the old
-// marker once before allocating another campaign or allowing any new work.
-template <typename Commands> class ProbeSlot {
-  public:
-    template <typename Concrete, typename Run> bool try_run(Run run) {
-        std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
-        if (!lock || (owner_ && !owner_->try_retire()))
-            return false;
-        owner_.reset();
-        // Transfer only an unresolved submission, including during unwinding.
-        struct Campaign {
-            std::unique_ptr<Commands>& retained;
-            std::unique_ptr<Concrete> work = std::make_unique<Concrete>();
-            ~Campaign() {
-                if (work->pending())
-                    retained = std::move(work);
-            }
-        } campaign{owner_};
-        run(*campaign.work);
-        return true;
-    }
-
-  private:
-    std::mutex mutex_;
-    std::unique_ptr<Commands> owner_;
-};
-
-} // namespace xllama::d3d12c
+#include "xllama/d3d12_submission.h"
 
 #if defined(_WIN32)
 
@@ -138,8 +25,10 @@ template <typename Commands> class ProbeSlot {
 
     #include "xllama/d3d12_shader_model.h"
 
+    #include <chrono>
     #include <initializer_list>
     #include <string>
+    #include <thread>
     #include <vector>
 
 namespace xllama {
@@ -184,48 +73,93 @@ struct FenceEvent {
     }
 };
 
-// Signal + wait on a queue. spin=true polls GetCompletedValue instead of
-// sleeping on the event (lower wake-up latency, burns one core).
+// A private fence, its event and the device that owns them. native(queue) is
+// the Native a Submission needs to signal and observe work on that queue.
 class QueueFence {
   public:
+    struct Native {
+        ID3D12CommandQueue* queue;
+        ID3D12Fence* fence;
+        ID3D12Device* device;
+        HANDLE event;
+
+        bool signal(UINT64 target) {
+            return SUCCEEDED(queue->Signal(fence, target));
+        }
+        UINT64 completed() {
+            return fence->GetCompletedValue();
+        }
+        bool device_removed() {
+            return FAILED(device->GetDeviceRemovedReason());
+        }
+        bool arm(UINT64 target) {
+            return SUCCEEDED(fence->SetEventOnCompletion(target, event));
+        }
+        // A timeout is a wakeup like any other: the counter decides.
+        bool wait_event(std::chrono::milliseconds slice) {
+            const DWORD status = WaitForSingleObject(event, static_cast<DWORD>(slice.count()));
+            return status == WAIT_OBJECT_0 || status == WAIT_TIMEOUT;
+        }
+        void yield() {
+            YieldProcessor();
+        }
+        void sleep() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::chrono::steady_clock::time_point now() {
+            return std::chrono::steady_clock::now();
+        }
+    };
+
     bool init(ID3D12Device* device, std::string* err);
-    bool signal_and_wait(ID3D12CommandQueue* queue, bool spin);
+    Native native(ID3D12CommandQueue* queue) {
+        return {queue, fence_.Get(), device_.Get(), event_.h};
+    }
 
   private:
-    friend struct ProbeCommands;
-    FenceResult retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait, bool spin);
+    ComPtr<ID3D12Device> device_;
     ComPtr<ID3D12Fence> fence_;
     FenceEvent event_;
-    UINT64 value_ = 0;
 };
 
-// Probe-specific buffers and query heaps live on the derived campaign owner.
-// Keep CPU reference arrays local to the measurement: the GPU never sees them.
-struct ProbeCommands {
-    virtual ~ProbeCommands() = default;
+// A device, one DIRECT queue with its fence, and optionally one allocator and
+// list. Set `device` first.
+struct CommandContext {
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<ID3D12CommandAllocator> alloc;
     ComPtr<ID3D12GraphicsCommandList> cl;
+    QueueFence fence;
+
+    // Creates the queue unless the caller already set one, then the fence.
+    // *queue_hr receives the CreateCommandQueue result when it is called.
+    bool init_queue(std::string* err, HRESULT* queue_hr = nullptr);
+    // One allocator and one list on it, open as CreateCommandList returns it.
+    bool init_list(std::string* err);
+    QueueFence::Native native() {
+        return fence.native(queue.Get());
+    }
+};
+
+// Probe-specific buffers and query heaps live on the derived campaign owner.
+// Keep CPU reference arrays local to the measurement: the GPU never sees them.
+struct ProbeCommands : CommandContext {
+    virtual ~ProbeCommands() = default;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pso;
     ComPtr<ID3D12DescriptorHeap> heap;
-    bool init_fence(std::string& error) {
-        return fence_.init(device.Get(), &error);
-    }
     bool reset_list(ID3D12PipelineState* pipeline, std::string& error);
     bool close_list(std::string& error);
     bool execute(std::string& error);
     bool pending() const {
-        return marker_.pending();
+        return submission_.pending();
     }
     bool try_retire();
 
   private:
     friend class ProbeRecording;
     bool execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin, std::string& error);
-    ProbeMarker marker_;
-    QueueFence fence_;
+    Submission submission_;
     std::vector<ComPtr<ID3D12DeviceChild>> retained_;
 };
 

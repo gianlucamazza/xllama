@@ -32,6 +32,7 @@ add_executable(xllama-tests
     test_routing_policy.cpp
     test_cancel_policy.cpp
     test_chat_turn_outcome.cpp
+    test_abort_reason.cpp
     test_sampling.cpp
     test_decode_loop.cpp
     test_inference_progress.cpp
@@ -51,6 +52,7 @@ add_executable(xllama-tests
     test_manifest_merge.cpp
     test_ggml_d3d12.cpp
     test_d3d12_shader_model.cpp
+    test_d3d12_submission.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -82,6 +84,7 @@ add_executable(xllama-tests
     test_thinking_split.cpp
     test_debug_dashboard.cpp
     test_compute_admission.cpp
+    test_session_preload.cpp
     test_api_connection.cpp
     test_api_failure.cpp
     test_api_pull.cpp
@@ -118,9 +121,11 @@ target_compile_definitions(xllama-tests PRIVATE
     CLIP_TOKENIZER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../diffusion/clip_tokenizer"
     PARITY_GOLDEN_BIN="${CMAKE_CURRENT_SOURCE_DIR}/golden/logits-smol-short.bin"
     LLAMA_TEMPLATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models/templates"
+    LLAMA_VOCAB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models"
     LLAMA_PATCHES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../patches"
     MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json"
-    SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json")
+    SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json"
+    XLLAMA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 add_test(NAME xllama-tests COMMAND xllama-tests)
 
@@ -152,6 +157,7 @@ target_compile_definitions(test-d3d12-weight-transfer PRIVATE XLLAMA_CHECKED_WEI
 target_compile_options(test-d3d12-weight-transfer PRIVATE -UNDEBUG)
 target_include_directories(test-d3d12-weight-transfer PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/bridge"
+    "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/llama.cpp/include" "${PROJECT_SOURCE_DIR}/llama.cpp/ggml/src")
 target_link_libraries(test-d3d12-weight-transfer PRIVATE ggml ggml-cpu ggml-base)
 add_test(NAME test-d3d12-weight-transfer COMMAND test-d3d12-weight-transfer)

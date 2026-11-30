@@ -158,39 +158,45 @@ inline constexpr int max_prompt_tokens_for_n_ctx(int n_ctx) {
     return budget < 256 ? 256 : budget;
 }
 
-// Catalogue `role` field (ASCII, case-insensitive). Only "coding" is special
-// today: denser token estimate in the UI trimmer, and the LAN API empty-system
-// fill (kCodingSystemPrompt). The Settings system-prompt box is never rewritten
-// from this flag — that would be string-magic debt.
-inline bool role_is_coding(std::string_view role) {
-    if (role.size() != 6)
+// Catalogue `role` field: ASCII, compared case-insensitively. One comparison
+// for every role predicate below.
+inline bool role_equals(std::string_view role, std::string_view name) {
+    if (role.size() != name.size())
         return false;
-    constexpr char kCoding[] = "coding";
-    for (size_t i = 0; i < 6; ++i) {
+    for (size_t i = 0; i < role.size(); ++i) {
         char c = role[i];
         if (c >= 'A' && c <= 'Z')
             c = static_cast<char>(c - 'A' + 'a');
-        if (c != kCoding[i])
+        if (c != name[i])
             return false;
     }
     return true;
 }
 
-// Catalogue role "embedding" marks models that must not appear in the chat
-// picker and must not be sent to Session::generate (POST /v1/chat/completions
-// returns 400). Exact match, case-insensitive.
+// "coding": denser token estimate in the UI trimmer, and the LAN API
+// empty-system fill (kCodingSystemPrompt). The Settings system-prompt box is
+// never rewritten from this flag — that would be string-magic debt.
+inline bool role_is_coding(std::string_view role) {
+    return role_equals(role, "coding");
+}
+
+// "embedding": served by the embedding routes only.
 inline bool role_is_embedding(std::string_view role) {
-    if (role.size() != 9)
-        return false;
-    constexpr char kEmbedding[] = "embedding";
-    for (size_t i = 0; i < 9; ++i) {
-        char c = role[i];
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-        if (c != kEmbedding[i])
-            return false;
-    }
-    return true;
+    return role_equals(role, "embedding");
+}
+
+// "transcription": a speech-to-text model (ADR 0016), served by
+// /v1/audio/transcriptions only.
+inline bool role_is_transcription(std::string_view role) {
+    return role_equals(role, "transcription");
+}
+
+// Whether a catalogue entry is a chat model: the one predicate for the chat
+// picker, the chat routes (POST /v1/chat/completions answers 400 otherwise)
+// and the chat fields of /v1/models and /api/catalog. Every role is a chat
+// role except those naming another workload.
+inline bool role_is_chat(std::string_view role) {
+    return !role_is_embedding(role) && !role_is_transcription(role);
 }
 
 inline double chars_per_token_for_role(std::string_view role) {
