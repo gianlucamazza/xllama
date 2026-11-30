@@ -293,6 +293,99 @@ def check_log_greps(err, good, root: Path = ROOT) -> None:
         good(f"log greps in scripts/ match text the sources write ({checked} literals)")
 
 
+SDK_DECL = re.compile(r"\b(?:struct|class)\s+(\w+)\s*(?::[^{;]*)?\{")
+SDK_MEMBER = re.compile(
+    r"^(?:(?:virtual|static|inline|constexpr|const|mutable)\s+)*[\w:<>,*&\s]+?[\s*&](\w+)\s*(\(|=|\{|;|\[)")
+SDK_FREE_FUNCTION = re.compile(r"^(?:(?:inline|static|constexpr|const)\s+)*[\w:<>,*&]+[\s*&]+(\w+)\s*\(")
+
+
+def _sdk_body(text: str, start: int) -> str:
+    """The text between the brace at |start| - 1 and its match."""
+    depth, i = 1, start
+    while depth and i < len(text):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        i += 1
+    return text[start:i - 1]
+
+
+def _sdk_members(body: str) -> tuple[set[str], set[str]]:
+    """Public data members and virtual functions declared at the top level of a
+    struct or class body. Nested types, function bodies and anything after a
+    private: or protected: label are skipped."""
+    fields: set[str] = set()
+    virtuals: set[str] = set()
+    depth, public, pending = 0, True, ""
+    for raw in body.splitlines():
+        line = (pending + " " + re.sub(r"//.*", "", raw).strip()).strip()
+        if line.count("(") > line.count(")"):
+            pending = line  # a declaration continued on the next line
+            continue
+        pending = ""
+        if depth == 0 and re.match(r"^(public|private|protected)\s*:", line):
+            public = line.startswith("public")
+        elif depth == 0 and public and line and not line.startswith(
+                ("return", "using", "friend", "enum", "struct", "class", "template",
+                 "typedef", "static_assert", "}", "#")):
+            match = SDK_MEMBER.match(line)
+            if match and not line.startswith(("explicit", "~")) and "operator" not in line:
+                name, follow = match.groups()
+                if follow == "(":
+                    if line.startswith("virtual"):
+                        virtuals.add(name)
+                else:
+                    fields.add(name)
+        depth += line.count("{") - line.count("}")
+    return fields, virtuals
+
+
+def check_sdk_reference(err, good, root: Path = ROOT) -> None:
+    """docs/sdk/ restates public structs and functions by hand. A struct shown
+    there must list the same public data members and virtual functions as its
+    header, and a function it declares must exist under include/xllama/."""
+    headers = {}
+    header_text = ""
+    for path in sorted((root / "include/xllama").rglob("*.h")):
+        text = path.read_text(encoding="utf-8")
+        header_text += text
+        for match in SDK_DECL.finditer(text):
+            headers.setdefault(match[1], (path, _sdk_body(text, match.end())))
+    checked = bad = 0
+    for doc in sorted((root / "docs/sdk").glob("*.md")):
+        rel = doc.relative_to(root)
+        for block in re.findall(r"```cpp\n(.*?)```", doc.read_text(encoding="utf-8"), re.S):
+            for match in SDK_DECL.finditer(block):
+                name = match[1]
+                if name not in headers:
+                    bad += 1
+                    err(f"{rel}: struct {name} is in no header under include/xllama/")
+                    continue
+                checked += 1
+                path, body = headers[name]
+                doc_fields, doc_virtuals = _sdk_members(_sdk_body(block, match.end()))
+                fields, virtuals = _sdk_members(body)
+                for kind, have, want in (("member", doc_fields, fields),
+                                         ("virtual function", doc_virtuals, virtuals)):
+                    missing, extra = sorted(want - have), sorted(have - want)
+                    if missing or extra:
+                        bad += 1
+                        err(f"{rel}: {name} {kind}s differ from {path.relative_to(root)}"
+                            f" (missing {missing}, not in the header {extra})")
+            depth = 0
+            for line in block.splitlines():
+                stripped = re.sub(r"//.*", "", line).strip()
+                if depth == 0:
+                    match = SDK_FREE_FUNCTION.match(stripped)
+                    if match and match[1] != "main" and not stripped.startswith(
+                            ("return", "auto", "if", "for")):
+                        checked += 1
+                        if not re.search(rf"\b{re.escape(match[1])}\s*\(", header_text):
+                            bad += 1
+                            err(f"{rel}: {match[1]}() is declared in no header under include/xllama/")
+                depth += stripped.count("{") - stripped.count("}")
+    if not bad:
+        good(f"docs/sdk/ matches include/xllama/ ({checked} structs and functions)")
+
+
 def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
     """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
     try:
@@ -542,6 +635,123 @@ def check_capability_matrix(err, good, root: Path = ROOT) -> None:
             for s, c in counts.items()
         )
         good(f"uwp-constraints §15 capability matrix: {summary}")
+
+
+def tracked_files(root: Path, *patterns: str) -> list[str]:
+    """Repo-relative paths git tracks under `root`, optionally by pathspec."""
+    r = subprocess.run(
+        ["git", "ls-files", *patterns], cwd=root, capture_output=True, text=True, check=False
+    )
+    return [rel for rel in r.stdout.splitlines() if rel]
+
+
+_MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
+_EXPLICIT_ANCHOR = re.compile(r"""<[a-z0-9]+\b[^>]*?\b(?:id|name)=["']([^"']+)["']""", re.I)
+
+
+def _doc_anchors(text: str) -> set[str]:
+    return bench_roofline.heading_anchors(text) | set(_EXPLICIT_ANCHOR.findall(text))
+
+
+def check_doc_anchors(err, good, root: Path = ROOT, md_files=None) -> None:
+    """A `file.md#section` or `#section` link names a heading that exists.
+
+    The relative-link check stops at the file. A renamed heading left every
+    link to it pointing at the top of the page, and nothing said so.
+    """
+    if md_files is None:
+        md_files = [
+            rel for rel in tracked_files(root, "*.md", "*.markdown")
+            if not rel.startswith("vendor/")
+        ]
+    anchors: dict[Path, set[str]] = {}
+    broken, checked = [], 0
+    for rel in sorted(md_files):
+        doc = root / rel
+        text = doc.read_text(encoding="utf-8")
+        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        text = re.sub(r"`[^`\n]*`", "", text)
+        for link in _MD_LINK.findall(text):
+            if link.startswith(("http", "mailto:")) or "#" not in link:
+                continue
+            target, frag = link.split("#", 1)
+            dest = (doc.parent / target).resolve() if target else doc
+            if dest.suffix not in (".md", ".markdown") or not dest.is_file() or not frag:
+                continue
+            if dest not in anchors:
+                anchors[dest] = _doc_anchors(dest.read_text(encoding="utf-8"))
+            checked += 1
+            if frag not in anchors[dest]:
+                broken.append(f"{rel}: {link}")
+    for item in broken:
+        err(f"link to a heading that does not exist: {item}")
+    if not broken:
+        good(f"heading anchors resolve across {checked} Markdown links")
+
+
+_BRACES = re.compile(r"([\w./-]*)\{([\w.,-]+)\}([\w./-]*)")
+
+
+def _expand_braces(text: str) -> str:
+    # `2026-10-02-d2-h9-{cpu,gpu}.jsonl` names two files.
+    return _BRACES.sub(
+        lambda m: " ".join(m.group(1) + part + m.group(3) for part in m.group(2).split(",")), text
+    )
+
+
+_REFERRER_SUFFIXES = (
+    ".md", ".json", ".py", ".sh", ".ps1", ".yml", ".yaml", ".html", ".txt", ".tex", ".cff",
+    ".cpp", ".h",
+)
+
+
+def check_evidence_layout(err, good, root: Path = ROOT, files=None) -> None:
+    """bench/results/ stays findable: campaigns explain themselves, and every
+    entry is named by something outside it.
+
+    docs/ has a reachability check; the evidence it cites had none, so a
+    result nobody links is kept forever and found by nobody.
+    """
+    if files is None:
+        files = tracked_files(root)
+    prefix = "bench/results/"
+    entries: dict[str, list[str]] = defaultdict(list)
+    for rel in files:
+        # A .gitkeep holds a download target open (results/profiles/); it is
+        # not evidence.
+        if rel.startswith(prefix) and not rel.endswith("/.gitkeep"):
+            entries[rel[len(prefix):].split("/")[0]].append(rel)
+
+    campaigns = {name for name, inside in entries.items() if inside != [prefix + name]}
+    no_readme = {name for name in campaigns if f"{prefix}{name}/README.md" not in entries[name]}
+
+    haystack: dict[str, str] = {}
+    for rel in files:
+        if rel.endswith(_REFERRER_SUFFIXES) and not rel.startswith(("llama.cpp/", "vendor/")):
+            try:
+                haystack[rel] = _expand_braces((root / rel).read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                continue
+    unreferenced = set()
+    for name, inside in entries.items():
+        stem = name if name in campaigns else name.rsplit(".", 1)[0]
+        cite = re.compile(rf"(?<![\w.-]){re.escape(stem)}(?![\w-])")
+        own = set(inside)
+        if not any(cite.search(text) for rel, text in haystack.items() if rel not in own):
+            unreferenced.add(name)
+
+    problems = [
+        f"bench/results/{name} has no README.md; say what was measured and how"
+        for name in sorted(no_readme)
+    ] + [
+        f"bench/results/{name} is named by no doc, script or policy; "
+        "link it from the doc that uses it"
+        for name in sorted(unreferenced)
+    ]
+    for problem in problems:
+        err(problem)
+    if not problems:
+        good(f"bench/results layout: {len(entries)} entries, {len(campaigns)} campaigns")
 
 
 def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
@@ -1428,16 +1638,32 @@ def main() -> int:
         for row in gen_mod.resolve_rows(policy):
             model_id = row["selector"]["model"]
             tok, mib = figs.setdefault(model_id, (set(), set()))
-            tok |= {round(row["decode"], 1), round(row["prefill"], 1)}
+            tok.add(round(row["decode"], 1))
+            if row["prefill"] is not None:
+                tok.add(round(row["prefill"], 1))
             mib.add(int(row["ram"]))
             labels[model_id].add(row["label"].split(" (")[0])
-        perf_docs = (
-            "README.md",
-            "docs/README.md",
-            "docs/model-matrix.md",
-            "docs/model-selection.md",
-            "docs/recommended-config.md",
-            "docs/positioning.md",
+        # Every Markdown file except the owner and the records of a date:
+        # campaign and phase documents, evidence, audits, plans, release notes,
+        # the frozen report and the paper. A hand-kept list of six files left
+        # every other current document free to keep a stale copy.
+        perf_records = (
+            "vendor/",
+            "bench/results/",
+            "docs/research/evidence/",
+            "docs/audit/",
+            "docs/superpowers/",
+            "docs/releases/",
+            "docs/phase",
+            "docs/technical-report.md",
+            "docs/benchmarks.md",
+            "paper/",
+            "CHANGELOG.md",
+        )
+        perf_docs = tuple(
+            rel
+            for rel in tracked_files(ROOT, "*.md", "*.markdown")
+            if not rel.startswith(perf_records)
         )
         stale = 0
         checked = 0
@@ -1477,6 +1703,9 @@ def main() -> int:
                 # A unit that carries its own date is history ("then 97.9 on
                 # 2026-11-15"), not a claim about the current row.
                 if re.search(r"\b20\d\d-\d\d-\d\d\b", line):
+                    continue
+                # So is one tied to a past release ("v0.3.1: 71.7 tok/s").
+                if re.search(r"(?<![\w.])v\d+\.\d+\.\d+\b", line):
                     continue
                 ids = [
                     n
@@ -1967,8 +2196,11 @@ def main() -> int:
     check_test_temp_paths(err, good)
     check_hardware_peaks(err, good)
     check_log_greps(err, good)
+    check_sdk_reference(err, good)
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
+    check_doc_anchors(err, good)
+    check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)
 
     # --- report ---

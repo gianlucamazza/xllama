@@ -181,7 +181,7 @@
         "model": "lfm25-1.2b-instruct",
         "backend": "d3d12"
       },
-      "backend_key": "llama",
+      "backend_key": "d3d12",
       "backend_label": "llama.cpp · d3d12 GPU (default, D3)",
       "quant_label": "QAD Q4_0",
       "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
@@ -269,7 +269,7 @@
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "tag": "catalogue default",
+      "tag": "default quant of its catalogue entry",
       "note": "remeasured on build 1.7.0.1538 with the Gemma 4 chat template, 3 runs (2026-11-15)",
       "weights": {
         "catalogue": "gemma4-e2b",
@@ -337,7 +337,7 @@
         "backend": "d3d12",
         "n_prompt_tok": "292"
       },
-      "backend_key": "llama",
+      "backend_key": "d3d12",
       "backend_label": "llama.cpp · d3d12 GPU (D3)",
       "quant_label": "Q4_K_M",
       "tag": "benchmark; model under a non-commercial research licence"
@@ -427,11 +427,32 @@
       "phi4-mini": "Phi-4-mini"
     }
   },
-  "kv_reuse_sources": [
-    "phase35-kv.csv",
-    "phase6-gemma-kv.csv",
-    "phase7-lfm-kv.csv"
+  "kv_reuse": [
+    {
+      "label": "ORT-GenAI · SmolLM2-360M",
+      "source": "phase35-kv.csv",
+      "model": "smollm2-360m-cpu-int4"
+    },
+    {
+      "label": "llama.cpp · Gemma-3-270M",
+      "source": "phase6-gemma-kv.csv",
+      "model": "gemma3-270m"
+    },
+    {
+      "label": "llama.cpp · LFM2.5-1.2B",
+      "source": "phase7-lfm-kv.csv",
+      "model": "lfm25-1.2b-instruct"
+    },
+    {
+      "label": "llama.cpp · LFM2-2.6B",
+      "source": "phase7-lfm-kv.csv",
+      "model": "lfm2-2.6b"
+    }
   ],
+  "diffusion": {
+    "source": "phase5-diffuse.csv",
+    "model": "sd-turbo-fp16"
+  },
   "standard": {
     "note": "Informational (#597): host loglikelihood via llama-perplexity and fixed generative subsets over an OpenAI-compatible endpoint. Not a promotion gate; H9 (quality.source) stays the only gate.",
     "models": {
