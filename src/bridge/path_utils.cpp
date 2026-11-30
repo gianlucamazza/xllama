@@ -290,6 +290,10 @@ std::string first_gguf_in_dir(const std::string& path, const std::string& exclud
     for (const auto& de : std::filesystem::directory_iterator(path, ec)) {
         if (ec || de.path().extension() != ".gguf")
             continue;
+        // The caller loads a file: a directory named like one is not a candidate.
+        std::error_code type_ec;
+        if (!de.is_regular_file(type_ec) || type_ec)
+            continue;
         const std::string name = de.path().filename().string();
         if (!exclude_filename.empty() && name == exclude_filename)
             continue;
