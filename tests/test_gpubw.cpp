@@ -326,3 +326,36 @@ TEST_CASE("D3D12 probe unwinding releases unsubmitted work and retains submitted
     CHECK(slot.try_run<ProbeWithBuffers>([&](auto&) { CHECK(backing.expired()); }));
     CHECK(queue.executed == 1);
 }
+
+TEST_CASE("gpubw: a recorded row parses back and takes the header's kill gate") {
+    GpubwResult r;
+    r.buffer_bytes = static_cast<std::size_t>(1) << 30;
+    r.iterations = 3;
+    r.read_gbs = kGpubwKillReadGbs;
+    r.checksum = r.expected_checksum = 3738094503u;
+    r.checksum_ok = r.d3d12_ran = true;
+    GpubwResult parsed;
+    REQUIRE(parse_gpubw_row(format_gpubw_row(r, "xbox-series-s"), &parsed));
+    CHECK(parsed.buffer_bytes == r.buffer_bytes);
+    CHECK(parsed.iterations == 3);
+    CHECK(parsed.read_gbs == doctest::Approx(kGpubwKillReadGbs));
+    CHECK(parsed.checksum == r.checksum);
+    CHECK(parsed.expected_checksum == r.expected_checksum);
+    CHECK(parsed.error_msg.empty());
+    CHECK(gpubw_passes_kill_gate(parsed));
+
+    r.read_gbs = kGpubwKillReadGbs - 0.01;
+    REQUIRE(parse_gpubw_row(format_gpubw_row(r, "xbox-series-s"), &parsed));
+    CHECK_FALSE(gpubw_passes_kill_gate(parsed));
+
+    r.read_gbs = 200.0;
+    r.d3d12_ran = false;
+    r.error_msg = "d3d12 unavailable on this platform";
+    REQUIRE(parse_gpubw_row(format_gpubw_row(r, "host"), &parsed));
+    CHECK(parsed.error_msg == r.error_msg);
+    CHECK_FALSE(gpubw_passes_kill_gate(parsed));
+
+    CHECK_FALSE(parse_gpubw_row(gpubw_csv_header(), &parsed));
+    CHECK_FALSE(parse_gpubw_row("1024,3,119.07,1,1", &parsed));
+    CHECK_FALSE(parse_gpubw_row("", &parsed));
+}

@@ -291,6 +291,20 @@ void measure_gpugemv_each(int n, int k, int iterations, GpugemvKernel kernel,
 GpugemvResult gpugemv_median_summary(const std::vector<GpugemvResult>& rows);
 
 const char* gpugemv_csv_header();
+// One row written by format_gpugemv_row. False for the header, an unknown
+// kernel name or a row of another shape.
+bool parse_gpugemv_row(const std::string& line, GpugemvResult* out);
+
+// The H6 verdict over a campaign's rows: per kernel, in first-seen order, the
+// median of the recorded runs (run_index 1..3) and its ladder; then the
+// campaign verdict over the denser kernels. `best` is meaningful only when
+// the verdict is not NotAVerdict.
+struct GpugemvCampaign {
+    std::vector<GpugemvKernelSummary> kernels;
+    GpugemvLadder verdict = GpugemvLadder::NotAVerdict;
+    GpugemvKernel best = GpugemvKernel::Naive;
+};
+GpugemvCampaign gpugemv_evaluate(const std::vector<GpugemvResult>& rows);
 // kernel,n,k,iterations,run_index,packed_mb,packed_gbs,packed_gbs_cpu,packed_gbs_h61,
 // max_abs_err,checksum_ok,d3d12_ran,gpu_timestamp,wave_ops,checksum,expected,host,date,error
 std::string format_gpugemv_row(const GpugemvResult& r, const char* host_label);
