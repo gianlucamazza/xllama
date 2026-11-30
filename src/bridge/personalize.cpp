@@ -7,7 +7,9 @@
 #include "xllama/training.h"
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -380,6 +382,192 @@ std::string format_train_progress_json(const std::string& stage, int epoch, int 
                   json_escape(stage).c_str(), epoch, epochs, static_cast<long long>(ibatch),
                   static_cast<long long>(ibatch_max), loss);
     return std::string(buf);
+}
+
+namespace {
+
+constexpr double kPrepareShare = 0.05;
+constexpr double kRetentionBaseShare = 0.10;
+constexpr double kTrainShare = 0.70;
+constexpr double kRetentionCheckShare = 0.10;
+
+// Share of the train stage that is done, in [0, 1].
+double train_stage_fraction(const DeviceTrainProgress& p) {
+    if (p.epochs <= 0 || p.epoch <= 0)
+        return 0.0;
+    double in_epoch = 0.0;
+    if (p.ibatch_max > 0)
+        in_epoch =
+            std::clamp(static_cast<double>(p.ibatch) / static_cast<double>(p.ibatch_max), 0.0, 1.0);
+    return std::clamp((p.epoch - 1 + in_epoch) / p.epochs, 0.0, 1.0);
+}
+
+// "0:42", "12:05", "1:02:03".
+std::string format_clock(double seconds) {
+    const long long total = static_cast<long long>(std::max(0.0, seconds));
+    char buf[32];
+    if (total >= 3600)
+        std::snprintf(buf, sizeof(buf), "%lld:%02lld:%02lld", total / 3600, (total / 60) % 60,
+                      total % 60);
+    else
+        std::snprintf(buf, sizeof(buf), "%lld:%02lld", total / 60, total % 60);
+    return buf;
+}
+
+std::string format_fixed(double value, int decimals) {
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%.*f", decimals, value);
+    return buf;
+}
+
+// A limit as it is written in a job: 1.5, 0.25, 2.
+std::string format_limit(double value) {
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%g", value);
+    return buf;
+}
+
+} // namespace
+
+double train_progress_fraction(const DeviceTrainProgress& p) {
+    const double train_start = kPrepareShare + kRetentionBaseShare;
+    const double train_end = train_start + kTrainShare;
+    switch (p.stage) {
+    case TrainStage::Prepare:
+        return 0.0;
+    case TrainStage::RetentionBase:
+        return kPrepareShare;
+    case TrainStage::Train:
+        return train_start + kTrainShare * train_stage_fraction(p);
+    case TrainStage::RetentionCheck:
+        return train_end;
+    case TrainStage::ExportAdapter:
+    case TrainStage::Merge:
+    case TrainStage::Evaluate:
+    case TrainStage::Publish:
+        return train_end + kRetentionCheckShare;
+    }
+    return 0.0;
+}
+
+std::string format_train_status(const DeviceTrainProgress& p) {
+    std::string line;
+    switch (p.stage) {
+    case TrainStage::Prepare:
+        line = "Preparing your feedback…";
+        break;
+    case TrainStage::RetentionBase:
+        line = "Measuring the model before training…";
+        break;
+    case TrainStage::Train:
+        line = "Training";
+        if (p.epoch > 0) {
+            line += " · epoch " + std::to_string(p.epoch) + "/" + std::to_string(p.epochs);
+            if (p.ibatch_max > 0)
+                line += " · batch " + std::to_string(p.ibatch) + "/" + std::to_string(p.ibatch_max);
+            if (p.ibatch > 0)
+                line += " · loss " + format_fixed(p.loss, 2);
+        } else {
+            line += "…";
+        }
+        break;
+    case TrainStage::RetentionCheck:
+        line = "Checking what the model remembers…";
+        break;
+    case TrainStage::ExportAdapter:
+    case TrainStage::Merge:
+    case TrainStage::Publish:
+        line = "Saving the personalized model…";
+        break;
+    case TrainStage::Evaluate:
+        line = "Testing the personalized model…";
+        break;
+    }
+    if (p.elapsed_s >= 1.0)
+        line += " · " + format_clock(p.elapsed_s) + " elapsed";
+    // Time left: the train stage only, and only once an epoch has finished,
+    // so the pace comes from whole epochs and not from the first batches.
+    if (p.stage == TrainStage::Train && p.epoch >= 2) {
+        const double done = train_stage_fraction(p);
+        const double spent = p.elapsed_s - p.train_started_s;
+        if (done > 0.0 && done < 1.0 && spent > 0.0) {
+            const double left_s = spent * (1.0 - done) / done;
+            if (left_s < 60.0)
+                line += " · under a minute left";
+            else
+                line += " · ~" + std::to_string(static_cast<long long>(std::ceil(left_s / 60.0))) +
+                        " min left";
+        }
+    }
+    return line;
+}
+
+const char* train_outcome_name(TrainOutcomeKind kind) {
+    switch (kind) {
+    case TrainOutcomeKind::Published:
+        return "published";
+    case TrainOutcomeKind::RetentionRejected:
+        return "retention_rejected";
+    case TrainOutcomeKind::Cancelled:
+        return "cancelled";
+    case TrainOutcomeKind::PublishFailed:
+        return "publish_failed";
+    case TrainOutcomeKind::Failed:
+        return "failed";
+    }
+    return "failed";
+}
+
+TrainOutcome make_train_outcome(const TrainingResult& result, bool published,
+                                const std::string& publish_error, double retention_limit) {
+    TrainOutcome outcome;
+    outcome.retention_base = result.retention_loss_base;
+    outcome.retention_trained = result.retention_loss_trained;
+    outcome.retention_limit = retention_limit;
+    if (result.success) {
+        outcome.kind = published ? TrainOutcomeKind::Published : TrainOutcomeKind::PublishFailed;
+        if (!published)
+            outcome.reason = publish_error;
+        return outcome;
+    }
+    if (result.aborted) {
+        outcome.kind = TrainOutcomeKind::Cancelled;
+        return outcome;
+    }
+    // The gate's own rule, read from the two numbers and not from the error text.
+    const bool both_read = std::isfinite(result.retention_loss_base) &&
+                           std::isfinite(result.retention_loss_trained) &&
+                           result.retention_loss_base > 0.0 && result.retention_loss_trained > 0.0;
+    if (retention_limit > 0.0 && both_read &&
+        result.retention_loss_trained - result.retention_loss_base > retention_limit) {
+        outcome.kind = TrainOutcomeKind::RetentionRejected;
+        return outcome;
+    }
+    outcome.kind = TrainOutcomeKind::Failed;
+    outcome.reason = result.error_msg;
+    return outcome;
+}
+
+std::string format_train_outcome(const TrainOutcome& outcome) {
+    const double rise = outcome.retention_trained - outcome.retention_base;
+    const std::string signed_rise = (rise < 0.0 ? "" : "+") + format_fixed(rise, 2);
+    const std::string limit = format_limit(outcome.retention_limit);
+    switch (outcome.kind) {
+    case TrainOutcomeKind::Published:
+        if (outcome.retention_base > 0.0 && outcome.retention_limit > 0.0)
+            return "Personalized model ready · retention " + signed_rise + " (limit " + limit + ")";
+        return "Personalized model ready";
+    case TrainOutcomeKind::RetentionRejected:
+        return "Not published: the model drifted too far from what it knew (" + signed_rise +
+               ", limit " + limit + "). Your previous model is kept.";
+    case TrainOutcomeKind::Cancelled:
+        return "Training cancelled. Nothing was changed.";
+    case TrainOutcomeKind::PublishFailed:
+        return "Train OK but publish failed: " + outcome.reason;
+    case TrainOutcomeKind::Failed:
+        return "Training failed: " + outcome.reason;
+    }
+    return "Training failed: " + outcome.reason;
 }
 
 std::string parse_train_result_done(const std::string& content) {

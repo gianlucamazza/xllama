@@ -9,6 +9,7 @@
 
 #include <fstream>
 #include <string>
+#include <vector>
 
 using namespace xllama;
 
@@ -131,6 +132,148 @@ TEST_CASE("format_train_progress_json: stable keys") {
     CHECK(j.find("\"epoch\":2") != std::string::npos);
     CHECK(j.find("\"epochs\":8") != std::string::npos);
     CHECK(j.find("\"loss\":1.500000") != std::string::npos);
+}
+
+namespace {
+DeviceTrainProgress snapshot(TrainStage stage, int epoch = 0, int64_t ibatch = 0,
+                             double elapsed_s = 0.0) {
+    DeviceTrainProgress p;
+    p.stage = stage;
+    p.epoch = epoch;
+    p.epochs = 8;
+    p.ibatch = ibatch;
+    p.ibatch_max = epoch > 0 ? 40 : 0;
+    p.loss = 1.9234;
+    p.elapsed_s = elapsed_s;
+    return p;
+}
+} // namespace
+
+TEST_CASE("train_progress_fraction: never decreases along a run and stays in [0, 1]") {
+    std::vector<DeviceTrainProgress> run = {snapshot(TrainStage::Prepare),
+                                            snapshot(TrainStage::RetentionBase),
+                                            snapshot(TrainStage::Train)};
+    for (int epoch = 1; epoch <= 8; ++epoch)
+        for (int64_t batch = 1; batch <= 40; ++batch)
+            run.push_back(snapshot(TrainStage::Train, epoch, batch));
+    run.push_back(snapshot(TrainStage::RetentionCheck, 8));
+    run.push_back(snapshot(TrainStage::ExportAdapter, 8));
+    run.push_back(snapshot(TrainStage::Evaluate, 8));
+    double last = 0.0;
+    for (const auto& p : run) {
+        const double f = train_progress_fraction(p);
+        CHECK(f >= last);
+        CHECK(f >= 0.0);
+        CHECK(f <= 1.0);
+        last = f;
+    }
+    CHECK(train_progress_fraction(snapshot(TrainStage::Prepare)) == doctest::Approx(0.0));
+    CHECK(train_progress_fraction(snapshot(TrainStage::RetentionBase)) == doctest::Approx(0.05));
+    CHECK(train_progress_fraction(snapshot(TrainStage::Train)) == doctest::Approx(0.15));
+    CHECK(train_progress_fraction(snapshot(TrainStage::Train, 4, 40)) == doctest::Approx(0.50));
+    CHECK(train_progress_fraction(snapshot(TrainStage::Train, 8, 40)) == doctest::Approx(0.85));
+    CHECK(train_progress_fraction(snapshot(TrainStage::RetentionCheck, 8)) ==
+          doctest::Approx(0.85));
+    CHECK(train_progress_fraction(snapshot(TrainStage::ExportAdapter, 8)) == doctest::Approx(0.95));
+
+    // Out-of-range counters are clamped, not trusted.
+    DeviceTrainProgress wild = snapshot(TrainStage::Train, 12, 400);
+    CHECK(train_progress_fraction(wild) == doctest::Approx(0.85));
+    wild.epochs = 0;
+    CHECK(train_progress_fraction(wild) == doctest::Approx(0.15));
+}
+
+TEST_CASE("format_train_status: one line per stage, clock from one second on") {
+    CHECK(format_train_status(snapshot(TrainStage::Prepare)) == "Preparing your feedback…");
+    CHECK(format_train_status(snapshot(TrainStage::RetentionBase, 0, 0, 42.9)) ==
+          "Measuring the model before training… · 0:42 elapsed");
+    CHECK(format_train_status(snapshot(TrainStage::Train, 0, 0, 61)) == "Training… · 1:01 elapsed");
+    CHECK(format_train_status(snapshot(TrainStage::RetentionCheck, 8, 0, 3725)) ==
+          "Checking what the model remembers… · 1:02:05 elapsed");
+    CHECK(format_train_status(snapshot(TrainStage::ExportAdapter, 8, 0, 0.4)) ==
+          "Saving the personalized model…");
+    CHECK(format_train_status(snapshot(TrainStage::Evaluate, 8)) ==
+          "Testing the personalized model…");
+}
+
+TEST_CASE("format_train_status: time left appears after the first epoch, from the train pace") {
+    DeviceTrainProgress first = snapshot(TrainStage::Train, 1, 12, 134);
+    first.train_started_s = 100;
+    CHECK(format_train_status(first) ==
+          "Training · epoch 1/8 · batch 12/40 · loss 1.92 · 2:14 elapsed");
+
+    // 3 of 8 epochs done in 180 s of training: 300 s left, whatever came before.
+    DeviceTrainProgress later = snapshot(TrainStage::Train, 3, 40, 1180);
+    later.train_started_s = 1000;
+    CHECK(format_train_status(later) ==
+          "Training · epoch 3/8 · batch 40/40 · loss 1.92 · 19:40 elapsed · ~5 min left");
+
+    DeviceTrainProgress nearly = snapshot(TrainStage::Train, 8, 20, 300);
+    nearly.train_started_s = 0;
+    CHECK(format_train_status(nearly) ==
+          "Training · epoch 8/8 · batch 20/40 · loss 1.92 · 5:00 elapsed · under a minute left");
+
+    DeviceTrainProgress done = snapshot(TrainStage::Train, 8, 40, 300);
+    CHECK(format_train_status(done) ==
+          "Training · epoch 8/8 · batch 40/40 · loss 1.92 · 5:00 elapsed");
+}
+
+TEST_CASE("make_train_outcome and format_train_outcome: the five ways a run ends") {
+    TrainingResult ok;
+    ok.success = true;
+    ok.retention_loss_base = 1.68;
+    ok.retention_loss_trained = 1.83;
+
+    const TrainOutcome published = make_train_outcome(ok, true, "", 1.5);
+    CHECK(published.kind == TrainOutcomeKind::Published);
+    CHECK(std::string(train_outcome_name(published.kind)) == "published");
+    CHECK(format_train_outcome(published) ==
+          "Personalized model ready · retention +0.15 (limit 1.5)");
+
+    TrainingResult no_gate;
+    no_gate.success = true;
+    CHECK(format_train_outcome(make_train_outcome(no_gate, true, "", 0.0)) ==
+          "Personalized model ready");
+
+    const TrainOutcome unpublished = make_train_outcome(ok, false, "disk full", 1.5);
+    CHECK(unpublished.kind == TrainOutcomeKind::PublishFailed);
+    CHECK(std::string(train_outcome_name(unpublished.kind)) == "publish_failed");
+    CHECK(format_train_outcome(unpublished) == "Train OK but publish failed: disk full");
+
+    TrainingResult drifted;
+    drifted.retention_loss_base = 1.68;
+    drifted.retention_loss_trained = 3.78;
+    drifted.error_msg = "retention: loss on the base model's own text rose";
+    const TrainOutcome rejected = make_train_outcome(drifted, false, "", 1.5);
+    CHECK(rejected.kind == TrainOutcomeKind::RetentionRejected);
+    CHECK(std::string(train_outcome_name(rejected.kind)) == "retention_rejected");
+    CHECK(format_train_outcome(rejected) ==
+          "Not published: the model drifted too far from what it knew (+2.10, limit 1.5). "
+          "Your previous model is kept.");
+
+    TrainingResult stopped;
+    stopped.aborted = true;
+    stopped.error_msg = "train: aborted by caller";
+    const TrainOutcome cancelled = make_train_outcome(stopped, false, "", 1.5);
+    CHECK(cancelled.kind == TrainOutcomeKind::Cancelled);
+    CHECK(std::string(train_outcome_name(cancelled.kind)) == "cancelled");
+    CHECK(format_train_outcome(cancelled) == "Training cancelled. Nothing was changed.");
+
+    // A failure after the gate passed keeps its own reason: the two readings
+    // are within the limit, so it is not a rejection.
+    TrainingResult export_failed = ok;
+    export_failed.success = false;
+    export_failed.error_msg = "export: merged GGUF write failed";
+    const TrainOutcome failed = make_train_outcome(export_failed, false, "", 1.5);
+    CHECK(failed.kind == TrainOutcomeKind::Failed);
+    CHECK(std::string(train_outcome_name(failed.kind)) == "failed");
+    CHECK(format_train_outcome(failed) == "Training failed: export: merged GGUF write failed");
+
+    // An aborted run is cancelled even when the text says otherwise, and an
+    // error text that mentions retention is not what makes a rejection.
+    TrainingResult text_only;
+    text_only.error_msg = "retention: failed to tokenize the reference text";
+    CHECK(make_train_outcome(text_only, false, "", 1.5).kind == TrainOutcomeKind::Failed);
 }
 
 TEST_CASE("personalized manifest preserves other overrides and refuses invalid local state") {
