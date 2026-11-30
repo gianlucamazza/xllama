@@ -234,6 +234,13 @@ caps = h["capabilities"]
 for key in ("tools", "tools_stream", "embeddings", "images", "pull", "preferences",
             "training_status", "reasoning_content", "reasoning_tokens", "cached_tokens"):
     assert isinstance(caps[key], bool), (key, caps)
+def named(entry):
+    # Optional (#961): the bare model name and its maker beside "display".
+    for key in ("model_name", "maker"):
+        assert key not in entry or (isinstance(entry[key], str) and entry[key]), (key, entry)
+    if "model_name" in entry:
+        assert "(" not in entry["model_name"], entry
+        assert entry["display"].startswith(entry["model_name"]), entry
 m = json.loads(sys.argv[2])
 assert m["object"] == "list" and m["data"], m
 for entry in m["data"]:
@@ -241,6 +248,7 @@ for entry in m["data"]:
         assert key in entry, (key, entry)
     for key in ("tools", "reasoning", "embedding"):
         assert isinstance(entry["capabilities"][key], bool), entry
+    named(entry)
     if caps.get("reasoning_control"):
         assert isinstance(entry["capabilities"]["reasoning_control"], bool), entry
     chat = entry["role"] != "embedding" and entry.get("kind") != "diffusion"
@@ -269,6 +277,7 @@ if caps.get("catalog"):
             assert isinstance(entry[key], bool), (key, entry)
         for key in ("reasoning", "embedding"):
             assert isinstance(entry["capabilities"][key], bool), entry
+        named(entry)
         if entry["installed"]:
             assert entry["id"] in served, ("installed but not in /v1/models", entry)
         if entry["role"] != "embedding":

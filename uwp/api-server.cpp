@@ -1585,6 +1585,8 @@ std::string models_json() {
             ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(id));
         if (entry) {
             m.display = ::xllama::wstring_to_utf8(entry->display);
+            m.model_name = ::xllama::wstring_to_utf8(entry->model_name);
+            m.maker = ::xllama::wstring_to_utf8(entry->maker);
             m.kind = ::xllama::wstring_to_utf8(entry->kind);
             m.role = ::xllama::wstring_to_utf8(entry->role);
             // The context a session of this entry opens with: the same rule as
@@ -2139,6 +2141,8 @@ std::string catalog_list_json() {
         if (!::xllama::catalog_lists_entry(e.id, e.kind))
             continue;
         e.display = ::xllama::wstring_to_utf8(entry.display);
+        e.model_name = ::xllama::wstring_to_utf8(entry.model_name);
+        e.maker = ::xllama::wstring_to_utf8(entry.maker);
         e.role = ::xllama::wstring_to_utf8(entry.role);
         e.n_ctx = ::xllama::catalogue_n_ctx(entry.n_ctx, entry.kind == L"gguf");
         for (const auto& file : entry.files)

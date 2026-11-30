@@ -174,3 +174,43 @@ TEST_CASE("catalogue: trusted catalogues pin every downloadable file") {
     entries[1].files[0].sha256 = L"abc";
     CHECK_FALSE(xllama::trusted_entries_have_hashes(entries));
 }
+
+TEST_CASE("catalogue: model_name and maker are optional text beside display") {
+    const auto entries = parse_catalogue(R"j({"models":[
+        {"name":"a","display":"A (GGUF · CPU)","model_name":"A","maker":"Maker Inc."},
+        {"name":"b","display":"B (GGUF · CPU)"}]})j");
+    REQUIRE(entries.size() == 2);
+    CHECK(xllama::wstring_to_utf8(entries[0].model_name) == "A");
+    CHECK(xllama::wstring_to_utf8(entries[0].maker) == "Maker Inc.");
+    CHECK(xllama::wstring_to_utf8(entries[0].display) == "A (GGUF · CPU)");
+    CHECK(entries[1].model_name.empty());
+    CHECK(entries[1].maker.empty());
+    // A wrong type is the entry's error, as for the other text fields.
+    std::vector<std::string> skipped;
+    CHECK(parse_catalogue(R"({"models":[{"name":"c","model_name":7}]})", &skipped).empty());
+    CHECK(skipped.size() == 1);
+}
+
+TEST_CASE("catalogue: a shipped chat entry with a model name never repeats packaging in it") {
+    // The point of the field (#961): a model told its name must not recite
+    // "(GGUF · CPU · 3.57 GB, experimental)".
+    std::vector<std::string> skipped;
+    const auto entries = parse_catalogue(shipped_manifest(), &skipped);
+    int named = 0;
+    for (const ManifestEntry& e : entries) {
+        const std::string name = xllama::wstring_to_utf8(e.model_name);
+        const std::string maker = xllama::wstring_to_utf8(e.maker);
+        CAPTURE(xllama::wstring_to_utf8(e.name));
+        if (name.empty()) {
+            CHECK(maker.empty());
+            continue;
+        }
+        ++named;
+        CHECK_FALSE(maker.empty());
+        for (const char* packaging : {"(", "GGUF", "CPU", "GPU", " GB", "·"})
+            CHECK(name.find(packaging) == std::string::npos);
+        // The display name starts with the model name: one is the other plus packaging.
+        CHECK(xllama::wstring_to_utf8(e.display).rfind(name, 0) == 0);
+    }
+    CHECK(named >= 15);
+}
