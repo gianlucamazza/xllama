@@ -18,10 +18,9 @@ consoles (Developer Mode)**. Supported on Series S and Series X. The project mea
 cmake --preset linux-test
 cmake --build build/linux-test -j"$(nproc)"
 ctest --test-dir build/linux-test --output-on-failure
-# Formatting gates (CI enforces both):
-clang-format -i <changed .cpp/.h files>            # --Werror in CI
-npx prettier@3.9.6 --write <changed .md/.markdown>  # --check in CI
-shellcheck scripts/*.sh   # if you touched shell
+# Formatting gates (C/C++, Markdown, shell) with the pinned tool versions;
+# CI runs the same script with --check --all:
+scripts/format.sh
 # If you touched bench CSVs or summary policy:
 python3 scripts/generate-benchmark-summary.py --check
 # Cross-check code / catalogue / pins / docs (no console needed; CI enforces it):
