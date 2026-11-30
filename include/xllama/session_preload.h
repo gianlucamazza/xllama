@@ -61,16 +61,24 @@ SessionPreload run_session_preload(ComputeJobAdmission& admission, std::atomic<b
     // a waiter that sees the slot busy must still see |preloading| set.
     struct Claim {
         std::atomic<bool>& flag;
+        bool held = true;
+        void release() {
+            if (held)
+                flag.store(false, std::memory_order_release);
+            held = false;
+        }
         ~Claim() {
-            flag.store(false, std::memory_order_release);
+            release();
         }
     } claim{preloading};
 
     auto permit = admission.try_acquire();
     if (!permit) {
         // Not a pre-load any more: a request that arrives now must report busy,
-        // not wait for a load that is not running.
-        preloading.store(false, std::memory_order_release);
+        // not wait for a load that is not running. Released once: another
+        // preload may claim the flag before this call returns, and its claim
+        // must survive this one's exit.
+        claim.release();
         log(preload_deferred_log_line(model));
         admission.on_next_release(std::move(retry));
         return SessionPreload::Deferred;
