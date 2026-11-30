@@ -3,6 +3,7 @@
 
 #include "xllama/tensor_capture.h"
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include <cstdio>
@@ -83,9 +84,8 @@ TEST_CASE("tensor_capture: last mode keeps the final token slice") {
 
 TEST_CASE("tensor_capture: writer records evals, skips and the budget") {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "xllama_tensor_capture_test";
-    fs::remove_all(dir);
-    fs::create_directories(dir);
+    const TestTmpDir tmp;
+    const fs::path& dir = tmp.path;
     {
         TensorCaptureWriter w(dir.string(), spec_of("x;max_mb=1"));
         const int64_t ne[4] = {4, 1, 1, 1};
@@ -116,7 +116,6 @@ TEST_CASE("tensor_capture: writer records evals, skips and the budget") {
     CHECK(m.find("\"seq\":1,\"eval\":1,") != std::string::npos);
     CHECK(m.find("\"skipped\":\"unsupported type\"") != std::string::npos);
     CHECK(m.find("\"mode\":\"last\"") != std::string::npos);
-    fs::remove_all(dir);
 }
 
 TEST_CASE("tensor_capture: an unwritable directory fails the writer") {
@@ -168,9 +167,8 @@ TEST_CASE("tensor_capture: the matmul window closes at the stop node of each eva
 
 TEST_CASE("tensor_capture: a matmul record references its operand file") {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "xllama_tensor_capture_matmul_test";
-    fs::remove_all(dir);
-    fs::create_directories(dir);
+    const TestTmpDir tmp;
+    const fs::path& dir = tmp.path;
     {
         TensorCaptureWriter w(dir.string(), spec_of("x;matmul_inputs=l_out-0"));
         const int64_t in_ne[4] = {2, 3, 1, 1};
@@ -196,5 +194,4 @@ TEST_CASE("tensor_capture: a matmul record references its operand file") {
     CHECK(m.find("\"mode\":\"full\"") != std::string::npos);
     CHECK(m.find("\"matmul\":true,\"weight_type\":\"q4_K\",\"input_file\":\"000000-in.f32\","
                  "\"input_ne\":[2,3,1,1]") != std::string::npos);
-    fs::remove_all(dir);
 }

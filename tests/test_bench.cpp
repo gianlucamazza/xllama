@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
 #include "xllama/benchmark_identity.h"
@@ -35,7 +36,9 @@ static std::vector<std::string> split_csv(const std::string& line) {
 static const char* kExpectedHeader = "model,quant,backend,n_ctx,n_threads,prompt_tok_s,"
                                      "decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,"
                                      "n_prompt_tok,n_gen_tok,max_length,host,date,run_index,"
-                                     "prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms";
+                                     "prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,"
+                                     "d3d12_prefill_dispatches,d3d12_prefill_submissions,"
+                                     "d3d12_decode_dispatches,d3d12_decode_submissions";
 
 static xllama::InferenceParams make_params() {
     xllama::InferenceParams p;
@@ -47,6 +50,7 @@ static xllama::InferenceParams make_params() {
 }
 
 TEST_CASE("Bench CSV writer: basic output") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
 
     xllama::InferenceResult res;
@@ -97,6 +101,9 @@ TEST_CASE("Bench CSV writer: basic output") {
     CHECK(f[19].empty());
     CHECK(f[20].empty());
     CHECK(f[21].empty());
+    // D3D12 did not run: the four counter cells are empty, not zero (#833).
+    for (size_t i = 22; i < 26; ++i)
+        CHECK(f[i].empty());
 
     // Clean up
     std::remove(csv_path.c_str());
@@ -105,6 +112,7 @@ TEST_CASE("Bench CSV writer: basic output") {
 }
 
 TEST_CASE("Bench CSV writer: quant from GGUF filename") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto write_and_read_quant = [](const std::string& model_path) -> std::string {
         xllama::InferenceParams p;
         p.model_path = model_path;
@@ -160,6 +168,7 @@ TEST_CASE("Bench CSV writer: quant from GGUF filename") {
 }
 
 TEST_CASE("Bench CSV writer: gpu memory columns") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
     // W1.1: run_index must reach the CSV from params, not be hardcoded. Assert a
     // non-zero value here so a writer that ignored the field would fail (the basic
@@ -218,6 +227,7 @@ TEST_CASE("gpu_mem_info: unavailable on non-UWP builds") {
 }
 
 TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
     params.run_index = 4;
 
@@ -245,6 +255,7 @@ TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {
 }
 
 TEST_CASE("Bench CSV writer: failed inference skips file") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     // write_bench_csv early-returns when res.success == false — no file created.
     auto params = make_params();
 
@@ -260,6 +271,7 @@ TEST_CASE("Bench CSV writer: failed inference skips file") {
 }
 
 TEST_CASE("Bench CSV writer: zero-duration result") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     // Ensures no division-by-zero when t_eval_ms == 0.
     auto params = make_params();
 
@@ -305,6 +317,7 @@ TEST_CASE("Selftest hardware flag reads one complete bounded declaration") {
 }
 
 TEST_CASE("Bench CSV writer: ITL percentiles from token instants") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     auto params = make_params();
     xllama::InferenceResult res;
     res.success = true;
@@ -332,6 +345,46 @@ TEST_CASE("Bench CSV writer: ITL percentiles from token instants") {
     std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
 }
 
+TEST_CASE("Bench CSV writer: D3D12 phase totals (#833)") {
+    auto read_row = [](const xllama::InferenceResult& res) {
+        xllama::write_bench_csv(make_params(), res, "linux-test");
+        const std::string csv_path = xllama::resolve_local_path("bench-result.csv");
+        std::ifstream ifs(csv_path);
+        std::string header, row;
+        std::getline(ifs, header);
+        std::getline(ifs, row);
+        ifs.close();
+        std::remove(csv_path.c_str());
+        std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
+        return split_csv(row);
+    };
+    xllama::InferenceResult res;
+    res.success = true;
+    res.n_eval = 1;
+
+    SUBCASE("both phases measured") {
+        // The #421 decode capture: 1504 dispatches in 1152 submissions.
+        res.d3d12_prefill = xllama::D3d12PhaseTotals{96, 2};
+        res.d3d12_decode = xllama::D3d12PhaseTotals{1504, 1152};
+        const std::vector<std::string> f = read_row(res);
+        REQUIRE(f.size() == split_csv(kExpectedHeader).size());
+        CHECK(f[22] == "96");
+        CHECK(f[23] == "2");
+        CHECK(f[24] == "1504");
+        CHECK(f[25] == "1152");
+    }
+    SUBCASE("a measured phase with no GPU work writes zeros") {
+        res.d3d12_prefill = xllama::D3d12PhaseTotals{0, 0};
+        const std::vector<std::string> f = read_row(res);
+        REQUIRE(f.size() == split_csv(kExpectedHeader).size());
+        CHECK(f[22] == "0");
+        CHECK(f[23] == "0");
+        // Decode never reached take_stats (e.g. prefill-only run): unknown.
+        CHECK(f[24].empty());
+        CHECK(f[25].empty());
+    }
+}
+
 TEST_CASE("Bench CSV writer: ITL columns from a real decode (opt-in: XLLAMA_TEST_MODEL)") {
     const char* model_env = std::getenv("XLLAMA_TEST_MODEL");
     if (!model_env) {
@@ -348,6 +401,8 @@ TEST_CASE("Bench CSV writer: ITL columns from a real decode (opt-in: XLLAMA_TEST
     REQUIRE(res.success);
     REQUIRE(res.token_times.size() == static_cast<size_t>(res.n_eval));
 
+    // After the decode: XLLAMA_TEST_MODEL may be a relative path.
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     xllama::write_bench_csv(ip, res, "linux-test");
     const std::string csv_path = xllama::resolve_local_path("bench-result.csv");
     std::ifstream ifs(csv_path);
