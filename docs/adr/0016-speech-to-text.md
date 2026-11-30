@@ -1,0 +1,113 @@
+# ADR 0016: Speech-to-text as a transient ORT GenAI job
+
+Status: Proposed, 2026-11-30. The owner approved the plan and its host phase
+(P1) on #555. Product surfaces wait for the console measurements below.
+
+## Context
+
+Voice input on a pad-first console needs on-device speech-to-text. #555 asked
+whether a loadable model fits the existing runtime without a third inference
+stack. The answer, measured on Series S with the `asr.flag` probe (#852,
+package 1.11.1.2822):
+
+- `openai/whisper-base` (Apache-2.0), exported by the vendored ORT GenAI
+  0.14.1 model builder, CPU fp32, greedy: median RTF 0.111, English corpus
+  WER 6.6 % on 5 LibriSpeech clips, peak working set 551 MiB, cold load
+  1.6 s. The H16.6a bars (RTF ≤ 1.0, WER ≤ 15 %, peak ≤ 3584 MiB) pass.
+- The DirectML fp16 export does not run on GenAI 0.14.1: DirectML graph
+  capture is forced, and the Whisper decoder needs
+  `past_present_share_buffer: false`. #855 tracks it, and #859 backports the
+  upstream opt-out. The CPU result does not need it.
+- Feeding 16 kHz mono instead of 48 kHz stereo cuts GenAI's audio
+  preprocessing about fivefold (host harness).
+
+Two constraints shape the design. The process keeps one resident chat
+session (`SessionHub`), and heavy jobs share one compute permit
+([ADR 0008](0008-process-compute-admission.md)). Whisper also writes
+plausible text when given silence or noise, and its own no-speech score is
+not a reliable gate.
+
+## Decision
+
+1. **Runtime.** Whisper runs through the vendored ORT GenAI as a CPU
+   `OgaModel` plus `OgaMultiModalProcessor`, with no new backend or
+   dependency. Greedy decoding, `max_length` 448, the language token taken
+   from the request or the setting (no auto-detect).
+2. **One core, two surfaces.** `include/xllama/audio_pcm.h` turns a capture
+   or an uploaded WAV into 16 kHz mono, measures energy and trims.
+   `asr::Transcriber` (`include/xllama/asr.h`, from the #852 probe) takes
+   only that prepared input, so no caller can skip the conversion or the
+   energy check; input without speech returns empty text without running
+   the model. It decodes only the generated tokens, so a hint is never
+   copied into the text, and it refuses special tokens in a hint. The
+   console dictation, the LAN route and the `asr.flag` probe all call
+   these; none has its own copy.
+3. **Transient job, not a second resident session.** A transcription
+   acquires the compute permit, so it never overlaps chat, images, training
+   or another request. It loads Whisper, transcribes and frees it.
+   - The fit-or-release rule the image pipeline uses
+     (`make_room_for_diffusion`) is generalised to one shared rule. Whisper
+     loads next to the resident chat model when the measured peak fits;
+     otherwise the chat model is released first and preloads again after.
+   - Keeping Whisper warm between dictations (saving the 1.6 s load) is a
+     later decision, taken only on measured peaks and recorded here.
+4. **Energy check, no VAD gate.** Push-to-talk already marks when the user
+   speaks. Audio with no 20 ms frame at or above the active RMS, or less
+   than 0.25 s of active frames, is not given to the model; the result is
+   empty text. A VAD gate is rejected because published dictation studies
+   show it drops quiet and whispered speech. The defaults come from the
+   §10d microphone gate (RMS bar 1e-3) and are provisional until the
+   silence and noise clips are measured.
+5. **Limits.** 30 s of audio per request (one Whisper window; long-form
+   chunking is out of scope). The upload uses the server's existing 8 MiB
+   body cap (`kHttpMaxBody`), which fits 30 s of PCM16 up to 48 kHz stereo;
+   no second limit. Audio lives only in
+   memory: it is never written to LocalState, history or logs.
+6. **Contract.** The LAN route follows OpenAI's
+   `POST /v1/audio/transcriptions` subset documented in
+   [api-endpoint.md](../api-endpoint.md#audio-transcriptions-post-v1audiotranscriptions).
+   It is discoverable through `capabilities.transcriptions` on `/health`,
+   and the model appears in `/v1/models` with role `transcription`, never
+   as a chat model.
+7. **Console UI.** The pad uses hold-X push-to-talk plus a Dictate button
+   (A toggles, B discards). The transcript is inserted into the prompt box
+   and never sent automatically. Recording, transcribing and every failure
+   (no microphone, access denied, no speech, busy) are shown on screen as
+   distinct states.
+
+## Gates before a product surface ships
+
+Measured on Series S, as one console slot after v1.12:
+
+- the peak with Whisper next to each catalogue chat model (decides
+  coexist-or-release per model);
+- 16 kHz mono against 48 kHz stereo input, and an intra-op thread sweep;
+- Italian WER on a freely licensed fixture, which decides whisper-base
+  against whisper-small;
+- silence, breathing and background-noise clips: no invented text with
+  the energy check on;
+- single short words ("sì", "no") are still transcribed: the 0.25 s minimum
+  of active audio must not drop them.
+
+## Alternatives
+
+- **whisper.cpp or another runtime:** a third inference stack, rejected in
+  Phase 16 and by [ADR 0011](0011-standard-first-and-upstream-first.md)
+  without a measured need.
+- **Windows.Media.SpeechRecognition:** it depended on Cortana services and
+  is treated as unavailable on the console. It is also not measured, offline
+  or under the app's control.
+- **Keeping Whisper resident:** saves 1.6 s per dictation, but spends
+  memory permanently against the single-session invariant. Deferred to
+  measurement.
+- **Streaming transcription:** at RTF 0.11 a full 30 s clip returns in
+  about 3 s. Streaming (OpenAI's `transcript.text.delta`) can be added later
+  under the same event names.
+
+## Consequences
+
+A second model type is loaded inside the app, always under the permit and
+the shared fit rule. A LAN client can add speech input against the same
+contract without running any model itself.
+DirectML for speech-to-text stays behind #855 and only matters if a larger
+model is needed for Italian.
