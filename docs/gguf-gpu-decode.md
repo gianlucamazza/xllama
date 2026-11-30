@@ -358,7 +358,10 @@ on ggml-cpu and checks the producer decision on those tensors. The run log
 records the three projection readbacks and submission/dispatch counts per
 layout. The Windows Server 2025 WARP test runs the same native gate with the
 production weights upload, mapped heap, graph recorder, DXIL and fence.
-Its dedicated executable selects WARP at link time. The November 28 run
+Its dedicated executable creates a WARP device and hands it to the backend
+with `ggml_d3d12_set_device` (`src/bridge/ggml_d3d12_internal.h`, #897); until
+then it substituted WARP by renaming `create_device` at compile time. The
+November 28 run
 recorded 24 graph evaluations, 34 submissions and 48 dispatches across all
 twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cache-warp.json).
 
@@ -1117,6 +1120,12 @@ runs on the GPU by default, with the shipping single-column kernels
   before the GPU arm was measured.
 
 This is the baseline for the four-column kernel on this model.
+
+**Rerun on 2026-11-30, after the shared submission path: PASS, byte-identical.**
+The same declaration, prompts and floor on package 1.12.0.2988. Both parts
+pass with the same figures, and all 48 per-position dumps have the SHA-256
+recorded on 2026-11-16
+([evidence](research/evidence/2026-11-30-adr0010-control-lfm25-1.2b-rerun/README.md)).
 
 ### 2026-11-16 control of the four-column kernel: PASS, identical output
 

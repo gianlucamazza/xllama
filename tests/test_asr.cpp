@@ -176,6 +176,10 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
         words("MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS "
               "GOSPEL");
     CHECK(words(plain.text) == expected);
+    // No outer whitespace: Whisper's first token carries a leading space.
+    REQUIRE_FALSE(plain.text.empty());
+    CHECK(plain.text.front() != ' ');
+    CHECK(plain.text.back() != ' ');
     CHECK(plain.timings.tokens > 0);
     CHECK(plain.timings.generate_ms > 0.0);
 
