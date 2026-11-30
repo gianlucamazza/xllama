@@ -1,10 +1,27 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
-// The fixture supplies only the device factory. Including the backend lets the
-// test put a real queue wait ahead of a public GGML graph without a shipping hook.
-#include "ggml_d3d12.cpp"
+// The fixture owns the WARP device and the queue it hands to the backend, so it
+// can block that queue ahead of a public GGML graph and read the debug layer.
+#include "d3d12_compute.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml.h"
+#include "ggml_d3d12_internal.h"
+#include "ggml_transfer.h"
+#include "warp_device.h"
+#include "xllama/ggml_d3d12.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <d3d12sdklayers.h>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
 
 #include <stdexcept>
 
@@ -87,13 +104,24 @@ void run_graph() {
     ComPtr<ID3D12Debug> debug;
     check(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "D3D12 debug layer");
     debug->EnableDebugLayer();
+    std::string device_error;
+    const ComPtr<ID3D12Device> device = xllama_test::create_warp_device(&device_error);
+    require(device != nullptr, device_error.c_str());
+    D3D12_COMMAND_QUEUE_DESC queue_desc = {};
+    queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    ComPtr<ID3D12CommandQueue> queue;
+    check(device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
+    require(xllama::ggml_d3d12_set_device({device, queue}), "backend already initialised");
     require(xllama::ggml_d3d12_register(), "WARP backend unavailable");
-    auto& gpu = xllama::gpu();
     ComPtr<ID3D12InfoQueue> messages;
-    check(gpu.device.As(&messages), "ID3D12InfoQueue");
+    check(device.As(&messages), "ID3D12InfoQueue");
     using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
     Backend backend(ggml_backend_init_by_name("D3D12", nullptr), ggml_backend_free);
-    require(backend && gpu.bias_add && gpu.dispatch_timing, "D3D12 graph knobs unavailable");
+    {
+        const auto knobs = xllama::ggml_d3d12_snapshot();
+        require(backend && knobs.bias_add && knobs.dispatch_timing,
+                "D3D12 graph knobs unavailable");
+    }
     const ggml_init_params params{128 * 1024, nullptr, true};
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
     Context weights(ggml_init(params), ggml_free), host(ggml_init(params), ggml_free),
@@ -131,16 +159,18 @@ void run_graph() {
             "healthy output");
     values.assign(width, 3.0f);
     ggml_backend_tensor_set(x, values.data(), 0, bytes);
-    auto* weight_resource = static_cast<xllama::BufCtx*>(wb->context)->res.Get();
-    auto* host_resource = static_cast<xllama::BufCtx*>(hb->context)->res.Get();
+    auto* weight_resource = xllama::ggml_d3d12_buffer_resource(wb.get());
+    auto* host_resource = xllama::ggml_d3d12_buffer_resource(hb.get());
     const auto weight_tag = observe(weight_resource), host_tag = observe(host_resource);
-    const size_t output_offset = xllama::tensor_offset(y);
-    const UINT64 target = gpu.submission_target + 1;
-    const auto submits = gpu.phase.submissions;
+    const size_t output_offset = static_cast<size_t>(
+        static_cast<const std::uint8_t*>(y->data) -
+        static_cast<const std::uint8_t*>(ggml_backend_buffer_get_base(hb.get())));
+    const auto before = xllama::ggml_d3d12_snapshot();
+    const UINT64 target = before.target + 1;
+    const auto submits = before.submissions;
     Gate gate;
-    check(gpu.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence)),
-          "gate fence");
-    check(gpu.queue->Wait(gate.fence.Get(), 1), "gate queue");
+    check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence)), "gate fence");
+    check(queue->Wait(gate.fence.Get(), 1), "gate queue");
     const auto started = clock::now();
     require(ggml_backend_graph_compute(backend.get(), gf) == GGML_STATUS_FAILED,
             "stalled ADD status");
@@ -148,13 +178,14 @@ void run_graph() {
         std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - started);
     require(elapsed >= std::chrono::seconds(5) && elapsed < std::chrono::seconds(20),
             "timeout bound");
-    require(gpu.disabled && gpu.submitted && gpu.marker_accepted &&
-                gpu.submission_target == target &&
-                gpu.submission_fence->GetCompletedValue() < target,
+    const auto stalled = xllama::ggml_d3d12_snapshot();
+    require(stalled.disabled && stalled.pending && stalled.accepted && stalled.unresolved &&
+                stalled.target == target && stalled.completed < target,
             "original marker not pending");
-    require(ggml_backend_graph_compute(backend.get(), gf) == GGML_STATUS_FAILED &&
-                gpu.phase.submissions == submits + 1 && gpu.submission_target == target,
-            "replayed graph");
+    require(ggml_backend_graph_compute(backend.get(), gf) == GGML_STATUS_FAILED,
+            "disabled backend ran a graph");
+    const auto replayed = xllama::ggml_d3d12_snapshot();
+    require(replayed.submissions == submits + 1 && replayed.target == target, "replayed graph");
     values.assign(width, 55.0f);
     xllama::GgmlTransferCheck read;
     ggml_backend_tensor_get(y, values.data(), 0, bytes);
@@ -168,30 +199,32 @@ void run_graph() {
     host.reset();
     weights.reset();
     backend.reset();
-    require(!host_tag.expired() && !weight_tag.expired() && gpu.bound_resources.size() == 2,
+    require(!host_tag.expired() && !weight_tag.expired() &&
+                xllama::ggml_d3d12_snapshot().pinned == 2,
             "lost graph allocations after GGML teardown");
     // Take a readback reference only after proving both owners survived teardown.
     ComPtr<ID3D12Resource> final_output;
     bool saw_weight = false;
-    for (const auto& entry : gpu.bound_resources) {
-        if (entry.resource.Get() == host_resource)
-            final_output = entry.resource;
-        if (entry.resource.Get() == weight_resource)
+    for (const auto& resource : xllama::ggml_d3d12_pinned()) {
+        if (resource.Get() == host_resource)
+            final_output = resource;
+        if (resource.Get() == weight_resource)
             saw_weight = true;
     }
     require(final_output && saw_weight, "wrong retained resources");
 
     check(gate.fence->Signal(1), "release private queue");
     const auto deadline = clock::now() + std::chrono::seconds(10);
-    while (gpu.submitted && clock::now() < deadline) {
+    while (xllama::ggml_d3d12_snapshot().pending && clock::now() < deadline) {
         require(!xllama::ggml_d3d12_register(), "faulted backend reopened");
-        if (gpu.submitted)
+        if (xllama::ggml_d3d12_snapshot().pending)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    require(!gpu.submitted && gpu.bound_resources.empty() && gpu.submission_target == target &&
-                gpu.submission_fence->GetCompletedValue() == target && gpu.disabled,
+    const auto retired = xllama::ggml_d3d12_snapshot();
+    require(!retired.pending && !retired.unresolved && retired.pinned == 0 &&
+                retired.target == target && retired.completed == target && retired.disabled,
             "original marker failed to retire owners");
-    check(gpu.device->GetDeviceRemovedReason(), "device removed");
+    check(device->GetDeviceRemovedReason(), "device removed");
     const D3D12_RANGE range{output_offset, output_offset + bytes}, none{0, 0};
     void* data = nullptr;
     check(final_output->Map(0, &range, &data), "Map retired output");
@@ -208,24 +241,6 @@ void run_graph() {
 }
 
 } // namespace
-
-namespace xllama::d3d12c {
-
-ComPtr<ID3D12Device> create_graph_test_warp_device(std::string* err) {
-    ComPtr<IDXGIFactory4> factory;
-    ComPtr<IDXGIAdapter1> warp;
-    ComPtr<ID3D12Device> device;
-    HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
-    if (SUCCEEDED(hr))
-        hr = factory->EnumWarpAdapter(IID_PPV_ARGS(&warp));
-    if (SUCCEEDED(hr))
-        hr = D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
-    if (FAILED(hr))
-        *err = hr_message("create graph test WARP device", hr);
-    return device;
-}
-
-} // namespace xllama::d3d12c
 
 int main() {
     try {
