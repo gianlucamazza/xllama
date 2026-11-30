@@ -116,7 +116,7 @@ struct ClipResult {
 struct ProbeResult {
     std::string model;
     std::string language;
-    std::string prompt;
+    std::string hint;
     int runs_per_clip = 0;
     std::string before_load, after_load, final_mem;
     double load_ms = -1;
@@ -128,7 +128,7 @@ std::string to_json(const ProbeResult& r) {
     std::string j = "{\n";
     j += "  \"model\": \"" + json_escape(r.model) + "\",\n";
     j += "  \"language\": \"" + json_escape(r.language) + "\",\n";
-    j += "  \"prompt\": \"" + json_escape(r.prompt) + "\",\n";
+    j += "  \"hint\": \"" + json_escape(r.hint) + "\",\n";
     j += "  \"runs_per_clip\": " + std::to_string(r.runs_per_clip) + ",\n";
     j += "  \"app_memory_limit_mb\": " + std::to_string(app_memory_limit_mb()) + ",\n";
     if (!r.before_load.empty())
@@ -170,12 +170,15 @@ void run_probe(ProbeResult& r) {
     if (r.model.empty())
         throw std::runtime_error("asr_model.txt is missing or empty");
     r.language = read_local_text_or("asr_language.txt", "en");
-    const std::string hint = read_local_text("asr_hint.txt");
-    const auto prompt = asr::whisper_prompt(r.language, hint);
-    if (!prompt)
-        throw std::runtime_error("asr_language.txt is not a Whisper language, or asr_hint.txt "
-                                 "contains a special token");
-    r.prompt = *prompt;
+    r.hint = read_local_text("asr_hint.txt");
+    switch (asr::check_request(r.language, r.hint)) {
+    case asr::RequestError::None:
+        break;
+    case asr::RequestError::InvalidLanguage:
+        throw std::runtime_error("asr_language.txt is not a Whisper language");
+    case asr::RequestError::SpecialTokenInHint:
+        throw std::runtime_error("asr_hint.txt contains a special token");
+    }
     r.runs_per_clip = read_local_int_in("asr_runs.txt", 4, 1, 8);
     log_output("[xllama] asr: model " + r.model + ", runs " + std::to_string(r.runs_per_clip) +
                "\n");
@@ -205,12 +208,16 @@ void run_probe(ProbeResult& r) {
             const auto pcm = audio::parse_wav(*wav, &error);
             if (!pcm)
                 throw std::runtime_error(name + ": " + error);
-            const audio::AsrInput input = audio::prepare_asr_input(*pcm);
+            const auto input = audio::prepare_asr_input(*pcm);
             t.convert_ms = ms_since(c0);
-            clip.source_seconds = input.source_seconds;
-            clip.active_seconds = input.energy.active_seconds;
-            clip.has_speech = input.energy.has_speech;
-            const asr::Transcript tr = transcriber.transcribe(input, r.prompt);
+            if (!input)
+                throw std::runtime_error(name + ": longer than " +
+                                         std::to_string(static_cast<int>(audio::kAsrMaxSeconds)) +
+                                         " s (audio_too_long)");
+            clip.source_seconds = input->source_seconds();
+            clip.active_seconds = input->energy().active_seconds;
+            clip.has_speech = input->energy().has_speech;
+            const asr::Transcript tr = transcriber.transcribe(*input, r.language, r.hint);
             t.process_ms = tr.timings.process_ms;
             t.generate_ms = tr.timings.generate_ms;
             t.tokens = tr.timings.tokens;
