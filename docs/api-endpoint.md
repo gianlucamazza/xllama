@@ -1012,6 +1012,9 @@ When the retention gate ran, `result` carries `retention_loss_base` and
 `retention_loss_trained` (nats per token). A run the gate refused has
 `state: "fail"` and a `result.error` that starts with `retention:`; nothing was
 published. Mechanism: [training-architecture.md §10](training-architecture.md).
+`result.stages` then lists `retention_base` before `train` and
+`retention_check` after it. `result.aborted` is `true` when the user cancelled
+the run; `state` is `"fail"` then too, and nothing was published.
 
 ### Images (`POST /v1/images/generations`)
 

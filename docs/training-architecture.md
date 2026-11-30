@@ -284,6 +284,13 @@ more than the limit, the job fails with a `retention:` error, writes no
 `merged.gguf`, and records both readings in `result.json`
 (`retention_loss_base`, `retention_loss_trained`).
 
+The gate adds two stages, `retention_base` (the reference text and the first
+reading) and `retention_check` (the second reading and the decision). A job
+without the gate neither runs nor lists them. `on_progress` reports the start of
+every stage, with the time since the job started; a run stopped through the
+abort flag sets `aborted` in the result and in `result.json`, so a caller does
+not have to read the error text to tell a cancellation from a failure.
+
 The reference is the base model's own text, so the gate needs no bundled corpus
 and measures drift from the base, not quality on an external benchmark. The
 in-app flow (§11) sets the limit to `kPersonalizeMaxRetentionLossIncrease`
