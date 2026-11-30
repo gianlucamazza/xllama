@@ -403,8 +403,12 @@ shows on a software adapter that a stalled submission keeps the buffers it
 bound. The fault probe records the same sequence on the console, in the
 installed package ([#714](https://github.com/gianlucamazza/xllama/issues/714)).
 It is a headless diagnostic: it replaces the UI process, is absent from the
-Store SKU, and adds no switch to the chat or LAN process. It reads no knob:
-the fixture stalls the opt-in bias ADD, and the probe stalls the operator that
+Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
+opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
+`d3d12-prefill-columns.txt`, `d3d12-dispatch-timing.txt`) still apply if they
+are present, as for any process that registers the backend, so a receipt is
+comparable with another only when none of them, or the same ones, were set.
+The fixture stalls the opt-in bias ADD, and the probe stalls the operator that
 ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
 column in `D3D12_Host`. That is the layout of the selftest's `MUL_MAT` cases,
 with the selftest's weight generator and CPU reference.

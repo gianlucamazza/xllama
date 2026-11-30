@@ -129,7 +129,10 @@ echo "Waiting for d3d12fault-result.json.done (timeout ${TIMEOUT_S}s) ..."
 done_fetched=0
 deadline=$((SECONDS + TIMEOUT_S))
 while ((SECONDS < deadline)); do
-	if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "d3d12fault-result.json.done" "$TMP/done" 2>/dev/null; then
+	# A fetch has no time limit of its own; bound it by what is left, so a
+	# console that stops answering cannot run past the deadline.
+	if timeout "$((deadline - SECONDS))" "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" \
+		"d3d12fault-result.json.done" "$TMP/done" 2>/dev/null; then
 		done_fetched=1
 		break
 	fi
@@ -137,7 +140,10 @@ while ((SECONDS < deadline)); do
 done
 ((done_fetched)) || {
 	echo "timeout waiting for d3d12fault-result.json.done" >&2
-	"${SCRIPT_DIR}/deploy.sh" get-log 2>&1 | tail -40 || true
+	timeout 60 "${SCRIPT_DIR}/deploy.sh" get-log 2>&1 | tail -40 || true
+	# The headless process has not exited: without this it keeps running.
+	timeout 60 "${SCRIPT_DIR}/deploy.sh" stop-app "$PFN" >/dev/null 2>&1 ||
+		echo "could not stop the app after the timeout; stop it by hand" >&2
 	exit 1
 }
 flag_pending=0
@@ -149,11 +155,16 @@ if [[ -n "$expected_pfn" ]]; then
 	check_expected_package "$current_pfn"
 fi
 mkdir -p "$(dirname "$OUT")"
+# Without --force an artifact that appeared during the run is not replaced.
+if [[ "$FORCE" != 1 ]]; then
+	set -o noclobber
+fi
 tr -d '\r' <"$TMP/r.json" >"$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
 tr -d '\r' <"$TMP/after.log" >"$log_out"
 echo "Wrote $log_out"
+set +o noclobber
 
 verify_args=(--run-log "$log_out")
 if [[ -n "$HARDWARE" ]]; then

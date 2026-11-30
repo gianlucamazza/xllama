@@ -13,6 +13,8 @@ Package: `xllama_1.12.0.2983_x64.msix`, CI `build-uwp` run 46473604540 on
 `f7b2694c` (PR #908), SHA-256
 `a22f9c1385f96a505d0673ff2981b64ebc260ce0d2eb2fff44495c21c3bc36fd`, installed
 in place. Xbox Series S, Game designation (`app_memory_limit_mb=5120`).
+No backend knob was set: the run log has `prefill_columns=1`, `bias_add=0`,
+`rope=0` and `dispatch_timing=0`.
 
 | Step                                 | Recorded                                                                    |
 | ------------------------------------ | --------------------------------------------------------------------------- |
