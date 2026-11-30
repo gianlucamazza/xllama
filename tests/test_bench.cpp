@@ -259,6 +259,7 @@ TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {
 // bench protocol 2 and says so in the host column; the summary generator keeps
 // it apart from protocol 1 rows (bench/README.md).
 TEST_CASE("Bench CSV writer: a templated request tags the row as protocol 2") {
+    const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
     const auto host_of = [](const xllama::InferenceParams& params) {
         xllama::InferenceResult res;
         res.success = true;
