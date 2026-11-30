@@ -42,6 +42,12 @@ std::string cli_help_text(const char* prog) {
         "      --gpustep        GGUF GPU decode probe D1 (docs/gguf-gpu-decode.md):\n"
         "                       prints the cost-model projection per model; Linux\n"
         "                       reports d3d12 unavailable. Console run is gpustep.flag\n"
+        "      --gpubw-verdict <csv>\n"
+        "                       Evaluate a gpubw CSV against the kill gate. A row that\n"
+        "                       fails, or no row at all, returns exit status 1.\n"
+        "      --gpugemv-verdict <csv>\n"
+        "                       Evaluate a gpugemv CSV: G1/G2 per run, the ladder per\n"
+        "                       kernel and the campaign verdict. NotAVerdict returns 1.\n"
         "      --gpustep-verdict <csv>\n"
         "                       Evaluate a gpustep CSV against the D1 gates and print\n"
         "                       the ladder. Incomplete evidence returns exit status 1.\n"
@@ -261,6 +267,8 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
         {"capture-tensors", required_argument, nullptr, 32},
         {"capture-spec", required_argument, nullptr, 33},
         {"dump-logits-stride", required_argument, nullptr, 34},
+        {"gpubw-verdict", required_argument, nullptr, 35},
+        {"gpugemv-verdict", required_argument, nullptr, 36},
         {"help", no_argument, nullptr, 'h'},
         {nullptr, 0, nullptr, 0}};
 
@@ -381,6 +389,12 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
         case 27:
             out.gpustep_verdict_csv = optarg;
             break;
+        case 35:
+            out.gpubw_verdict_csv = optarg;
+            break;
+        case 36:
+            out.gpugemv_verdict_csv = optarg;
+            break;
         case 28:
             valid = parse_whole(optarg, out.n_gpu_layers, 0, std::numeric_limits<int>::max());
             break;
@@ -423,7 +437,8 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
     }
 
     if (out.run_membw || out.run_gpubw || out.run_gpugemv || out.run_gpustep ||
-        !out.gpustep_verdict_csv.empty() || out.run_diskbw || out.run_ramceil) {
+        !out.gpustep_verdict_csv.empty() || !out.gpubw_verdict_csv.empty() ||
+        !out.gpugemv_verdict_csv.empty() || out.run_diskbw || out.run_ramceil) {
 #ifdef XLLAMA_BUILD_PROBES
         return true;
 #else

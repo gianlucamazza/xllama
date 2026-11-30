@@ -20,6 +20,7 @@ add_executable(xllama-tests
     test_utf8.cpp
     test_path.cpp
     test_bench.cpp
+    test_audio_pcm.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
@@ -39,6 +40,7 @@ add_executable(xllama-tests
     test_prompt_budget.cpp
     test_session_spec.cpp
     test_session_ort.cpp
+    test_asr.cpp
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp

@@ -405,3 +405,73 @@ TEST_CASE("gpugemv: non-finite readback fails the residual check") {
         CHECK(std::isinf(gpugemv_max_abs_err(measured, measured, 2)));
     }
 }
+
+namespace {
+
+GpugemvResult gemv_row(GpugemvKernel kernel, int run, double gbs, bool ok = true) {
+    GpugemvResult r;
+    r.kernel = kernel;
+    r.n = r.k = 8192;
+    r.iterations = 3;
+    r.run_index = run;
+    r.packed_bytes = gpugemv_packed_bytes(r.n, r.k);
+    r.packed_gbs = gbs;
+    r.max_abs_err = 4.5e-5f;
+    r.checksum_ok = r.d3d12_ran = ok;
+    r.gpu_timestamp = true;
+    GpugemvResult parsed;
+    REQUIRE(parse_gpugemv_row(format_gpugemv_row(r, "xbox-series-s"), &parsed));
+    return parsed;
+}
+
+} // namespace
+
+TEST_CASE("gpugemv: a recorded row parses back with its kernel and gates") {
+    const GpugemvResult r = gemv_row(GpugemvKernel::Dot4, 2, 45.5);
+    CHECK(r.kernel == GpugemvKernel::Dot4);
+    CHECK(r.run_index == 2);
+    CHECK(r.packed_gbs == doctest::Approx(45.5));
+    CHECK(r.max_abs_err == doctest::Approx(4.5e-5f));
+    CHECK(r.gpu_timestamp);
+    CHECK(gpugemv_passes_g2(r));
+    GpugemvResult out;
+    CHECK_FALSE(parse_gpugemv_row(gpugemv_csv_header(), &out));
+    CHECK_FALSE(parse_gpugemv_row("turbo,8192,8192,3,1,36.000,1.98,1.96,1.95,4.5e-05,1,1,1,0,1,1,"
+                                  "host,2026-10-01T20:35:45Z,-",
+                                  &out));
+    CHECK_FALSE(parse_gpugemv_row("naive,8192,8192", &out));
+}
+
+TEST_CASE("gpugemv: the campaign verdict is the best denser kernel with three passing runs") {
+    std::vector<GpugemvResult> rows;
+    for (int run = 1; run <= 3; ++run) {
+        rows.push_back(gemv_row(GpugemvKernel::Naive, run, 2.0));
+        rows.push_back(gemv_row(GpugemvKernel::Rows, run, 20.0 + run));
+        rows.push_back(gemv_row(GpugemvKernel::Dot4, run, 44.0 + run));
+    }
+    rows.push_back(gemv_row(GpugemvKernel::Dot4, 0, 999.0)); // summary row: not a run
+    GpugemvCampaign c = gpugemv_evaluate(rows);
+    REQUIRE(c.kernels.size() == 3);
+    CHECK(c.kernels[0].kernel == GpugemvKernel::Naive);
+    CHECK(c.kernels[0].ladder == GpugemvLadder::K1Kill);
+    CHECK(c.kernels[1].median_packed_gbs == doctest::Approx(22.0));
+    CHECK(c.kernels[1].ladder == GpugemvLadder::K2Park);
+    CHECK(c.kernels[2].median_packed_gbs == doctest::Approx(46.0));
+    CHECK(c.verdict == GpugemvLadder::K3Open);
+    CHECK(c.best == GpugemvKernel::Dot4);
+
+    // Two runs are not a verdict, and neither is a kernel with one failed run.
+    rows.clear();
+    for (int run = 1; run <= 2; ++run)
+        rows.push_back(gemv_row(GpugemvKernel::Dot4, run, 50.0));
+    CHECK(gpugemv_evaluate(rows).verdict == GpugemvLadder::NotAVerdict);
+    rows.push_back(gemv_row(GpugemvKernel::Dot4, 3, 50.0, /*ok=*/false));
+    c = gpugemv_evaluate(rows);
+    CHECK_FALSE(c.kernels[0].g1_all3);
+    CHECK(c.verdict == GpugemvLadder::NotAVerdict);
+    // Naive alone never closes the campaign.
+    rows.clear();
+    for (int run = 1; run <= 3; ++run)
+        rows.push_back(gemv_row(GpugemvKernel::Naive, run, 60.0));
+    CHECK(gpugemv_evaluate(rows).verdict == GpugemvLadder::NotAVerdict);
+}
