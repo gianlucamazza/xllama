@@ -272,7 +272,10 @@ llama.cpp); which models they accept is the per-model capability below.
 request may reduce the context with `options.num_ctx`; `reasoning_control` means
 a chat request may switch reasoning where the model allows it
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)). `catalog` means the build
-serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)). `runtime`
+serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
+`transcriptions` is **planned** ([ADR 0016](adr/0016-speech-to-text.md)): no
+build reports it yet; when one does, it serves
+[Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -288,7 +291,7 @@ and adds non-standard fields that clients may ignore:
 | `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                          |
 | `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                          |
 | `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                         |
-| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                                                              |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (planned, ADR 0016)                                                                                                        |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
 | `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below) |
 | `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                      |
@@ -382,7 +385,7 @@ no suggestions and say the server is too old for them.
 | `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                        |
 | `display`      | Catalogue display name                                                                                                                           |
 | `kind`         | `gguf` or `ort-genai`                                                                                                                            |
-| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                    |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (planned, ADR 0016)                                                              |
 | `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                      |
 | `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                        |
 | `installed`    | `true` when `/v1/models` lists the id                                                                                                            |
@@ -1026,31 +1029,39 @@ applies when the user opens Image; the API does not download the model for you).
 
 It is the OpenAI subset below; the model is `whisper-base` on the console CPU.
 
-| Field             | Rule                                                                                                                                                                 |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file`            | Required. WAV: PCM 8/16/24/32-bit or 32-bit float, 1–8 channels, 8–192 kHz. Converted to 16 kHz mono on the console. Send 16 kHz mono PCM16 to save upload and work. |
-| `model`           | Required. A `/v1/models` id with `role: "transcription"`.                                                                                                            |
-| `language`        | Optional ISO 639-1 code (`it`, `en`, …). It overrides the console setting. There is no auto-detection.                                                               |
-| `prompt`          | Optional vocabulary hint, passed as Whisper's previous-text prompt.                                                                                                  |
-| `response_format` | `json` (default, `{"text":"…"}`) or `text` (`text/plain`). `verbose_json`, `srt` and `vtt` are not supported (400).                                                  |
-| `temperature`     | Accepted and ignored: decoding is greedy.                                                                                                                            |
-| `stream`          | Not supported in this version (400 when true). A later version uses OpenAI's `transcript.text.delta` / `transcript.text.done` events.                                |
+| Field             | Rule                                                                                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`            | Required. WAV: PCM 8/16/24/32-bit or 32-bit float, 1–8 channels, 8–192 kHz. Converted to 16 kHz mono on the console. Send 16 kHz mono PCM16 (30 s ≈ 0.96 MB) to save upload and work. |
+| `model`           | Required. A `/v1/models` id with `role: "transcription"`.                                                                                                                             |
+| `language`        | Optional ISO 639-1 code (`it`, `en`, …). It overrides the console setting. There is no auto-detection.                                                                                |
+| `prompt`          | Optional vocabulary hint, passed as Whisper's previous-text prompt.                                                                                                                   |
+| `response_format` | `json` (default, `{"text":"…"}`) or `text` (`text/plain`). `verbose_json`, `srt` and `vtt` are 400 `unsupported_response_format`.                                                     |
+| `temperature`     | Accepted and ignored: decoding is greedy.                                                                                                                                             |
+| `stream`          | Not supported in this version (400 when true). A later version uses OpenAI's `transcript.text.delta` / `transcript.text.done` events.                                                 |
 
-The request is `multipart/form-data`. Limits and errors use the same envelope
-as chat (`{"error":{"message":…,"type":"xllama_error","code":…}}`):
+The request is `multipart/form-data`. Errors use the envelope every
+OpenAI-compatible route uses, `{"error":{"message":…,"type":"xllama_error"}}`,
+with `code` and `param` where the table lists them. Two codes are new on this
+route (`audio_too_long`, `unsupported_audio_format`); the others are the ones
+chat already sends.
 
-| Status | `code`                     | When                                                                  |
-| ------ | -------------------------- | --------------------------------------------------------------------- |
-| 400    | `audio_too_long`           | More than 30 s of audio (one Whisper window; no long-form chunking)   |
-| 400    | `invalid_request`          | Missing `file` or `model`, bad `language`, unsupported option         |
-| 404    | `model_not_found`          | The model is not downloaded or not a transcription model              |
-| 413    | `request_too_large`        | Body over 2 MiB (30 s of 16 kHz PCM16 is about 0.96 MB)               |
-| 415    | `unsupported_audio_format` | Not a supported WAV; the message names the problem                    |
-| 503    | `busy`                     | The compute permit is held, as for chat ([Concurrency](#concurrency)) |
+| Status | Body                                                          | When                                                                                  |
+| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                   |
+| 400    | `code: invalid_value`, `param`: the field                     | Missing `file` or `model`, a `language` that is not an ISO 639-1 code, `stream: true` |
+| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                          |
+| 404    | message only, as for chat                                     | The model is not downloaded, or is not a transcription model                          |
+| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                      |
+| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                    |
+| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                              |
 
-**Silence is empty text, not an error.** Audio with no speech-level energy
-returns `{"text":""}` without running the model, because Whisper invents
-text on silence.
+The body cap is the server's existing 8 MiB. It fits 30 s of any PCM16 WAV up
+to 48 kHz stereo (5.76 MB). 32-bit or higher-rate files reach 413 sooner:
+30 s of 48 kHz stereo float is 11.5 MB.
+
+**Silence is empty text, not an error.** Audio with no speech-level energy is
+not given to the model, because Whisper invents text on silence. The reply is
+`{"text":""}` for `json` and an empty `text/plain` body for `text`.
 
 Transcription shares the compute permit with chat. It may release the
 resident chat model when the two do not fit together; the next chat request

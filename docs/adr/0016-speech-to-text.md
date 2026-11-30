@@ -55,7 +55,9 @@ not a reliable gate.
    §10d microphone gate (RMS bar 1e-3) and are provisional until the
    silence and noise clips are measured.
 5. **Limits.** 30 s of audio per request (one Whisper window; long-form
-   chunking is out of scope), a 2 MiB upload body. Audio lives only in
+   chunking is out of scope). The upload uses the server's existing 8 MiB
+   body cap (`kHttpMaxBody`), which fits 30 s of PCM16 up to 48 kHz stereo;
+   no second limit. Audio lives only in
    memory: it is never written to LocalState, history or logs.
 6. **Contract.** The LAN route follows OpenAI's
    `POST /v1/audio/transcriptions` subset documented in
@@ -79,7 +81,9 @@ Measured on Series S, as one console slot after v1.12:
 - Italian WER on a freely licensed fixture, which decides whisper-base
   against whisper-small;
 - silence, breathing and background-noise clips: no invented text with
-  the energy check on.
+  the energy check on;
+- single short words ("sì", "no") are still transcribed: the 0.25 s minimum
+  of active audio must not drop them.
 
 ## Alternatives
 
