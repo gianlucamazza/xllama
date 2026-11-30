@@ -3,3 +3,4 @@ smollm2-360m-marker-partialft,smollm2-360m,f16,9216960,256,6,2,66,1485,1.03,1082
 smollm2-360m-marker-partialft,smollm2-360m,f16,9216960,256,6,8,66,4759,0.34,0,1.5418,0.5880,linux-i7-1165G7-4c8t,2026-07-20,host-full-run-8ep-FAIL-marker-lr5e-4-loss-oscillates
 smollm2-360m-marker-partialft,smollm2-360m,f16,9216960,256,5,8,66,4420,0.37,0,1.4723,0.4679,linux-i7-1165G7-4c8t,2026-07-20,host-run-v2-lr2e-4-PASS-marker-earlystop-epoch8-of-12
 device-marker,smollm2-360m,f16,9216960,256,5,8,,54,0.91,1195,1.4723,0.4680,xbox-series-s-devmode,2026-07-20,console-device-train-PASS-marker-lr2e-4-epoch8-wall446s
+device-marker,smollm2-360m,f16,9216960,256,5,8,,,,1202,,0.4680,xbox-series-s-devmode,2026-11-30,console-device-train-PASS-marker-retention-gate-1.680-to-2.424-limit-1.5-wall491s-msix-1.12.0.2988
