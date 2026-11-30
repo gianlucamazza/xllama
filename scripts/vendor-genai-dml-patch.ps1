@@ -107,6 +107,11 @@ if (-not (Test-Path $CloneDir)) {
     git -C $CloneDir init --quiet
     if ($LASTEXITCODE -ne 0) { Write-Error "git init failed in $CloneDir"; exit 1 }
 }
+# Check the source out byte-exact. With core.autocrlf=true (the hosted Windows
+# runners' default) the working tree becomes CRLF and the reviewed patches,
+# which are LF like upstream, no longer apply.
+git -C $CloneDir config core.autocrlf false
+git -C $CloneDir config core.eol lf
 $Head = git -C $CloneDir rev-parse --verify --quiet HEAD
 if ($Head -ne $PinnedCommit) {
     git -C $CloneDir fetch --depth 1 $SourceUrl $PinnedCommit
@@ -126,7 +131,7 @@ if ($Head -ne $PinnedCommit) {
 }
 
 # Submodule gitlinks are part of the verified tree; their checkouts must match them.
-git -C $CloneDir submodule update --init --recursive
+git -C $CloneDir -c core.autocrlf=false submodule update --init --recursive
 if ($LASTEXITCODE -ne 0) { Write-Error "GenAI submodule checkout failed"; exit 1 }
 $Submodules = @(git -C $CloneDir submodule status --recursive)
 if ($LASTEXITCODE -ne 0 -or ($Submodules -match '^[+U-]')) {

@@ -133,6 +133,19 @@ class GenAiPinTests(unittest.TestCase):
         self.assertEqual([line.split("\t")[2] for line in stat.splitlines()],
                          ["src/dml/dml_helpers.cpp"])
 
+    def test_vendor_patches_are_byte_exact_on_every_checkout(self):
+        # A Windows checkout with core.autocrlf=true turned the patches CRLF and
+        # `git apply` refused them against the LF upstream blobs (#859).
+        patches = sorted((ROOT / "patches").glob("onnxruntime-*.patch"))
+        self.assertTrue(patches)
+        for patch in patches:
+            with self.subTest(patch=patch.name):
+                attr = subprocess.check_output(
+                    ["git", "check-attr", "text", "--", f"patches/{patch.name}"], cwd=ROOT
+                ).decode()
+                self.assertTrue(attr.strip().endswith("text: unset"), attr)
+                self.assertNotIn(b"\r\n", patch.read_bytes())
+
     def test_cli_refuses_other_version(self):
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts/prepare_genai_source.py"), ".", "0.0.0"],
