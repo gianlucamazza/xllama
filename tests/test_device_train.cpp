@@ -8,8 +8,14 @@
 #include "test_tmpdir.h"
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
+#include <vector>
 
 using namespace xllama;
 
@@ -129,4 +135,87 @@ TEST_CASE("run_device_train_job fails cleanly on a missing base model") {
     const TrainingResult r = run_device_train_job(j);
     CHECK_FALSE(r.success);
     CHECK(r.error_msg.find("base_model") != std::string::npos);
+}
+
+namespace {
+// File names in a job's out_dir, sorted.
+std::vector<std::string> out_dir_files(const std::filesystem::path& dir) {
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(dir))
+        names.push_back(entry.path().filename().string());
+    std::sort(names.begin(), names.end());
+    return names;
+}
+} // namespace
+
+TEST_CASE("run_device_train_job: a failed prepare leaves no working copy") {
+    const TestTmpDir tmp;
+    TrainingJob j;
+    j.name = "unit-bad-base";
+    j.method = TrainMethod::PartialFt;
+    j.device = TrainDevice::Host;
+    j.base_model = write_temp(tmp, "not-a-model.gguf", "this is not a GGUF file");
+    j.dataset_path = write_temp(tmp, "corpus.txt", "hello\n");
+    j.out_dir = (tmp.path / "out").string();
+    j.param_filter = {"attn_q.weight"};
+    const TrainingResult r = run_device_train_job(j);
+    CHECK_FALSE(r.success);
+    CHECK(out_dir_files(tmp.path / "out") == std::vector<std::string>{"result.json"});
+}
+
+TEST_CASE("device_train_retention_failure: limit, boundary and non-finite readings") {
+    CHECK(device_train_retention_failure(1.0, 1.2, 0.25).empty());
+    CHECK(device_train_retention_failure(1.0, 1.25, 0.25).empty());
+    CHECK(device_train_retention_failure(1.0, 0.5, 0.25).empty()); // a lower loss never fails
+    const std::string over = device_train_retention_failure(1.0, 1.5, 0.25);
+    CHECK(over.find("retention") != std::string::npos);
+    CHECK(over.find("0.25") != std::string::npos);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK_FALSE(device_train_retention_failure(1.0, nan, 0.25).empty());
+    CHECK_FALSE(device_train_retention_failure(nan, 1.0, 0.25).empty());
+}
+
+// Opt-in: XLLAMA_TEST_TRAIN_MODEL is a small all-f32 llama GGUF and
+// XLLAMA_TEST_TRAIN_LAST_BLOCK its last block index (stories260K: 4).
+TEST_CASE("run_device_train_job: retention gate reads both losses and blocks the export") {
+    const char* model = std::getenv("XLLAMA_TEST_TRAIN_MODEL");
+    const char* last_block = std::getenv("XLLAMA_TEST_TRAIN_LAST_BLOCK");
+    if (!model || !last_block) {
+        MESSAGE("XLLAMA_TEST_TRAIN_MODEL / XLLAMA_TEST_TRAIN_LAST_BLOCK not set — skipping");
+        return;
+    }
+    const TestTmpDir tmp;
+    std::string text;
+    for (int i = 0; i < 200; ++i)
+        text += "zebra quartz zebra quartz violet anvil zebra quartz\n";
+    TrainingJob j;
+    j.name = "unit-retention";
+    j.method = TrainMethod::PartialFt;
+    j.device = TrainDevice::Host;
+    j.base_model = model;
+    j.dataset_path = write_temp(tmp, "corpus.txt", text);
+    j.param_filter = {std::string("blk.") + last_block + ".ffn_up.weight", "output_norm.weight"};
+    j.n_ctx_train = 256;
+    j.epochs = 2;
+    j.learning_rate = 1e-2f;
+
+    j.out_dir = (tmp.path / "loose").string();
+    j.max_retention_loss_increase = 1e9;
+    const TrainingResult loose = run_device_train_job(j);
+    REQUIRE_MESSAGE(loose.success, loose.error_msg);
+    CHECK(std::isfinite(loose.retention_loss_base));
+    CHECK(loose.retention_loss_base > 0.0);
+    CHECK(loose.retention_loss_trained > loose.retention_loss_base);
+    CHECK(std::filesystem::is_regular_file(loose.merged_gguf_path));
+    // Only the declared outputs: the f32 working copy of the base is gone.
+    CHECK(out_dir_files(tmp.path / "loose") ==
+          std::vector<std::string>{"merged.gguf", "result.json"});
+
+    j.out_dir = (tmp.path / "strict").string();
+    j.max_retention_loss_increase = 1e-9;
+    const TrainingResult strict = run_device_train_job(j);
+    CHECK_FALSE(strict.success);
+    CHECK(strict.error_msg.find("retention") != std::string::npos);
+    CHECK(strict.merged_gguf_path.empty());
+    CHECK(out_dir_files(tmp.path / "strict") == std::vector<std::string>{"result.json"});
 }

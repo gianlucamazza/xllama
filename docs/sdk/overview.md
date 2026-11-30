@@ -32,8 +32,10 @@ links the configured backends:
 
 ## Quick Start
 
-```cpp
+```cpp example
 #include <cstdio>
+#include <mutex>
+#include <string>
 
 #include "xllama/session.h"
 #include "xllama/session_hub.h"
@@ -135,3 +137,9 @@ SPDX-License-Identifier: MIT
 ## Contributing
 
 See [AGENTS.md](../../AGENTS.md) for coding conventions and build instructions.
+
+The struct and function listings on these pages are written by hand.
+`scripts/check-coherence.py` fails when a listed struct's public members or
+virtual functions differ from its header under `include/xllama/`, or when a
+listed function is declared in no header, so a header change updates the page
+in the same pull request.

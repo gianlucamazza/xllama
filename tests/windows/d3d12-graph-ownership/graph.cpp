@@ -111,8 +111,12 @@ void run_graph() {
     queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     ComPtr<ID3D12CommandQueue> queue;
     check(device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
+    require(!xllama::ggml_d3d12_set_device({nullptr, queue}),
+            "a queue without a device was accepted");
     require(xllama::ggml_d3d12_set_device({device, queue}), "backend already initialised");
+    require(!xllama::ggml_d3d12_disabled(), "backend reported disabled before any device");
     require(xllama::ggml_d3d12_register(), "WARP backend unavailable");
+    require(!xllama::ggml_d3d12_disabled(), "healthy backend reported disabled");
     ComPtr<ID3D12InfoQueue> messages;
     check(device.As(&messages), "ID3D12InfoQueue");
     using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
@@ -178,6 +182,7 @@ void run_graph() {
         std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - started);
     require(elapsed >= std::chrono::seconds(5) && elapsed < std::chrono::seconds(20),
             "timeout bound");
+    require(xllama::ggml_d3d12_disabled(), "stalled backend not reported disabled");
     const auto stalled = xllama::ggml_d3d12_snapshot();
     require(stalled.disabled && stalled.pending && stalled.accepted && stalled.unresolved &&
                 stalled.target == target && stalled.completed < target,

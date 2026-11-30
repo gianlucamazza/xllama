@@ -3,6 +3,42 @@ add_executable(test-sdk-consumer test_sdk_consumer.cpp)
 target_link_libraries(test-sdk-consumer PRIVATE xllama)
 add_test(NAME test-sdk-consumer COMMAND test-sdk-consumer)
 
+# The ```cpp example blocks of docs/sdk/ compile and link against the same
+# target (scripts/sdk-doc-examples.py). A whole program is its own executable;
+# runs of statements share one, built but not run: they need models on disk.
+# Editing a Markdown file under docs/sdk/ reconfigures, so the build follows it.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB XLLAMA_SDK_DOCS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/sdk/*.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${XLLAMA_SDK_DOCS} "${PROJECT_SOURCE_DIR}/scripts/sdk-doc-examples.py")
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/sdk-doc-examples.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/sdk-doc-examples"
+    OUTPUT_VARIABLE XLLAMA_SDK_EXAMPLES
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE XLLAMA_SDK_EXAMPLES_RESULT)
+if(NOT XLLAMA_SDK_EXAMPLES_RESULT EQUAL 0)
+    message(FATAL_ERROR "scripts/sdk-doc-examples.py failed")
+endif()
+string(REPLACE "\n" ";" XLLAMA_SDK_EXAMPLES "${XLLAMA_SDK_EXAMPLES}")
+set(XLLAMA_SDK_FRAGMENTS "${CMAKE_CURRENT_SOURCE_DIR}/sdk_doc_examples_main.cpp")
+foreach(example IN LISTS XLLAMA_SDK_EXAMPLES)
+    get_filename_component(example_name "${example}" NAME_WE)
+    if(example_name MATCHES "^main_")
+        string(REPLACE "_" "-" target "sdk-doc-${example_name}")
+        add_executable(${target} "${example}")
+        target_link_libraries(${target} PRIVATE xllama)
+        target_compile_options(${target} PRIVATE ${XLLAMA_WARNING_FLAGS})
+    else()
+        list(APPEND XLLAMA_SDK_FRAGMENTS "${example}")
+    endif()
+endforeach()
+add_executable(sdk-doc-fragments ${XLLAMA_SDK_FRAGMENTS})
+target_link_libraries(sdk-doc-fragments PRIVATE xllama)
+# A fragment may end with values the reader's code goes on to use.
+target_compile_options(sdk-doc-fragments PRIVATE ${XLLAMA_WARNING_FLAGS}
+                       -Wno-unused-variable -Wno-unused-but-set-variable)
+
 include(FetchContent)
 
 FetchContent_Declare(
@@ -53,6 +89,7 @@ add_executable(xllama-tests
     test_ggml_d3d12.cpp
     test_d3d12_shader_model.cpp
     test_d3d12_submission.cpp
+    test_d3d12_fault_probe.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -181,4 +218,8 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
     add_test(NAME check-bridge-sources
              COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-bridge-sources.py)
+    # Unit tests of check-coherence.py's heading-anchor and bench/results checks.
+    add_test(NAME check-doc-layout
+             COMMAND ${Python3_EXECUTABLE} -m unittest tests/test_doc_layout.py
+             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()

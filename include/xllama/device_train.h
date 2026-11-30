@@ -41,11 +41,34 @@ struct DeviceTrainCallbacks {
 // - job.base_model: path to a GGUF file (or a directory containing one).
 // - job.dataset_path: preference-samples JSONL ({"label","messages":[...]})
 //   or plain text; "dislike" samples are skipped.
-// - job.out_dir: receives train-base-f32.gguf, merged.gguf, optional
-//   checkpoint-epochN.gguf and result.json.
+// - job.out_dir: receives merged.gguf, optional checkpoint-epochN.gguf and
+//   result.json. The f32 working copy of the base (train-base-f32.gguf, as
+//   large as the model) is there only until the model is loaded.
+// - job.max_retention_loss_increase > 0: the job fails, and writes no
+//   merged.gguf, when training raised the retention loss by more than that.
 // Not concurrency-safe: one run per process at a time (static progress
 // trampoline — ggml_opt_epoch_callback has no userdata).
 TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCallbacks& cb = {});
+
+// Retention gate. Before training, the base model answers these fixed prompts
+// with a fixed seed; the mean next-token loss on that text is read before the
+// first epoch and after the last one. The text is the base model's own, so the
+// rise measures how far training moved the model away from what it was.
+inline constexpr const char* kRetentionPrompts[] = {
+    "Explain what a computer program is.",
+    "Describe a walk through a forest in autumn.",
+    "Give three tips for cooking pasta.",
+    "What causes the seasons on Earth?",
+    "Write a short note thanking a friend for a gift.",
+    "How does a bicycle stay upright?",
+};
+inline constexpr int kRetentionPredictTokens = 128;
+inline constexpr unsigned kRetentionSeed = 1234;
+
+// Empty when the trained loss is within max_increase of the base loss, else the
+// reason the job fails. A non-finite reading fails. Exposed for unit tests.
+std::string device_train_retention_failure(double loss_base, double loss_trained,
+                                           double max_increase);
 
 // Substring match of a tensor name against job.param_filter patterns.
 // Exposed for unit tests.

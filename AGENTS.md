@@ -150,6 +150,13 @@ One doctest case (wildcard, from the build directory's test binary):
 ./build/linux-test/tests/xllama-tests --test-case='*prompt_budget*'
 ```
 
+SDK usage examples: a block fenced ` ```cpp example ` under `docs/sdk/`
+compiles and links against `xllama` in the linux-test build
+(`scripts/sdk-doc-examples.py`), and an error names the Markdown line. Write
+it complete, as a reader would copy it: a whole program with `int main`, or
+statements that declare every variable they use. Plain ` ```cpp ` blocks
+are reference listings, which `check-coherence.py` compares with the headers.
+
 ASan + UBSan (xllama, llama-common, llama and ggml CPU): the commands are
 [`.github/workflows/sanitizers.yml`](.github/workflows/sanitizers.yml). Its fixture has F32 weights only, so quantized ggml kernels are not exercised.
 
@@ -180,7 +187,8 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_dependency_monitoring.py tests/test_host_training_env.py \
   tests/test_prepare_ort_source.py \
   tests/test_prepare_genai_source.py \
-  tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_ort_profile.py \
+  tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
+  tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
   tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py \
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
@@ -188,8 +196,11 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_bench_roofline.py tests/test_capability_matrix.py \
   tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py \
   tests/test_ci_change_scope.py tests/test_score_asr_probe.py \
-  tests/test_log_greps.py
+  tests/test_log_greps.py tests/test_sdk_reference.py
 ```
+
+`tests/test_doc_layout.py` (the heading-anchor and `bench/results/` layout
+checks) runs inside ctest, as `check-doc-layout`.
 
 The numerical comparator tests need numpy (and `pyyaml` for gguf-py in `test_make_moe_fixture.py`), which CI installs for them:
 
@@ -451,7 +462,8 @@ If you change a contract, update the owning doc in the same PR
 | MoE milestone, sequence or gate                   | `docs/superpowers/plans/2026-11-24-moe-engineering-program.md` (plan of record)                    |
 | SSD MoE contribution stage or acceptance evidence | `docs/research/moe-upstream-readiness.md` (evidence), `ROADMAP.md` (summary), #479–#481 (tracking) |
 | Product intent / public positioning               | `docs/positioning.md` and `docs/reuse-in-a-game.md`                                                |
-| Module boundaries, routing, session ownership     | `docs/architecture.md`                                                                             |
+| Module boundaries, data flow, routing             | `docs/architecture.md`                                                                             |
+| Session ownership, runtime invariants             | `docs/architecture.md` and `docs/api-endpoint.md`                                                  |
 | Training lanes or Phase 11                        | `docs/training-architecture.md` and `training/README.md`                                           |
 | User-facing UI steps                              | `docs/using-the-app.md`                                                                            |
 | LAN routes                                        | `docs/api-endpoint.md`                                                                             |

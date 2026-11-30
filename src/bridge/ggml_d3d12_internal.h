@@ -13,6 +13,7 @@
     #include <cstddef>
     #include <cstdint>
     #include <d3d12.h>
+    #include <random>
     #include <vector>
     #include <wrl/client.h>
 
@@ -25,7 +26,8 @@ struct D3d12BackendDevice {
 
 // The backend uses this device, and this queue if given, instead of creating
 // its own. Call it before anything touches the backend; false once the backend
-// state exists, and the argument is then ignored.
+// state exists, and the argument is then ignored. A queue without its device
+// is refused and leaves an earlier call's device in place.
 bool ggml_d3d12_set_device(D3d12BackendDevice device);
 
 // What the last submission is doing and what it still holds.
@@ -49,6 +51,18 @@ std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> ggml_d3d12_pinned();
 
 // The committed resource behind a D3D12_Host or D3D12_Weights buffer.
 ID3D12Resource* ggml_d3d12_buffer_resource(ggml_backend_buffer_t buffer);
+
+// The selftest's MUL_MAT inputs and reference, which the fault probe's control
+// graph uses too. Random weights in [-1, 1) quantized into `q`, sized
+// ggml_nbytes for n rows of k.
+void d3d12_fill_quantized_uniform(ggml_type type, int n, int k, std::mt19937& rng,
+                                  std::vector<std::uint8_t>& q);
+// Max |y - ref| / max |ref| against the CPU backend's own path (the vec_dot
+// type's from_float, then vec_dot); infinity when a value is not finite.
+// Compare with kD3d12SelftestRelTol.
+double d3d12_reference_rel_err(ggml_type t, const std::vector<std::uint8_t>& q,
+                               std::size_t row_bytes, const std::vector<float>& x,
+                               const std::vector<float>& y, int n, int k, int ncols);
 
 } // namespace xllama
 
