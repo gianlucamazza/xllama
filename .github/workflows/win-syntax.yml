@@ -46,8 +46,10 @@ jobs:
       - name: Install clang-cl
         run: |
           sudo apt-get update
-          sudo apt-get install -y "clang-$CLANG_CL_MAJOR"
-          "clang-cl-$CLANG_CL_MAJOR" --version | head -n 1
+          # Debian and Ubuntu ship clang-cl in clang-tools.
+          sudo apt-get install -y "clang-$CLANG_CL_MAJOR" "clang-tools-$CLANG_CL_MAJOR"
+          command -v "clang-cl-$CLANG_CL_MAJOR"
+          "clang-cl-$CLANG_CL_MAJOR" --version
           echo "CLANG_CL=clang-cl-$CLANG_CL_MAJOR" >> "$GITHUB_ENV"
 
       # The splat is the MSVC CRT and Windows SDK headers, downloaded from
