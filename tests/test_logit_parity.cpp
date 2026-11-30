@@ -13,6 +13,7 @@
 // CI stays green without shipping model weights. Paths injected by CMake:
 //   PARITY_GOLDEN_BIN  — committed reference dump (its .json sidecar has the prompt)
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 #include <sstream>
 
@@ -58,7 +59,8 @@ TEST_CASE("llama.cpp logits match committed golden (opt-in: XLLAMA_TEST_MODEL)")
     REQUIRE_MESSAGE(!golden.empty(), "golden dump empty/missing: " << golden_bin);
 
     // Regenerate the dump from the current backend on the same fixed prompt.
-    const std::string out = (fs::temp_directory_path() / "xllama-parity.bin").string();
+    const TestTmpDir tmp;
+    const std::string out = (tmp.path / "parity.bin").string();
     xllama::InferenceParams p;
     p.model_path = model_env;
     p.prompt = prompt;
@@ -112,11 +114,10 @@ TEST_CASE("logit_dump: stride keeps every Nth position and always the last") {
 
 TEST_CASE("logit_dump: positions writer stores rows and a sidecar") {
     namespace fs = std::filesystem;
-    const fs::path base = fs::temp_directory_path() / "xllama_logit_positions_test.bin";
+    const TestTmpDir tmp;
+    const fs::path base = tmp.path / "logits.bin";
     const fs::path bin = base.string() + ".positions.bin";
     const fs::path side = base.string() + ".positions.json";
-    fs::remove(bin);
-    fs::remove(side);
     {
         xllama::LogitPositionsWriter w(base.string(), 3);
         const float a[3] = {1.f, 2.f, 3.f};

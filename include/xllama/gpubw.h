@@ -84,6 +84,9 @@ inline bool gpubw_passes_kill_gate(const GpubwResult& r) {
 }
 
 const char* gpubw_csv_header();
+// One row written by format_gpubw_row, for the verdict a script asks the CLI
+// for. False for the header, an empty line or a row of another shape.
+bool parse_gpubw_row(const std::string& line, GpubwResult* out);
 // buffer_mb,iterations,read_gbs,checksum_ok,d3d12_ran,checksum,expected,host,date,error
 std::string format_gpubw_row(const GpubwResult& r, const char* host_label);
 

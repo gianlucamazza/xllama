@@ -56,7 +56,8 @@ code): a local xwin splat of the MSVC CRT + Windows SDK lets
 header; accepting the Microsoft licence is the developer's call, and nothing
 from the splat is committed. It also needs the `llama.cpp` submodule checkout
 (`LLAMA_CPP_DIR` points a worktree at another checkout of the same pin). It is not a build: no linking, no `uwp/`, MSVC
-stays the reference. `cmake -DXLLAMA_TARGET=uwp`
+stays the reference. It also covers the harnesses under `tests/windows/`, and CI runs it on pull requests that touch
+those sources (`win-syntax.yml`, not a required check). `cmake -DXLLAMA_TARGET=uwp`
 is a deliberate fatal error that points at `scripts/build-uwp.ps1`; CI checks
 that message.
 
@@ -395,6 +396,11 @@ semantic version. Bump it by hand on a release, together with `CHANGELOG.md`.
 CI stamps the fourth component (revision) to `github.run_number` via
 `build-uwp.ps1 -BuildRevision`, so each CI package is a unique in-place
 update. Local builds leave `.0`.
+
+While a release is being validated, the merger lists the files frozen until
+the tag in the body of the release-prep pull request ("Frozen until the tag").
+Read that list before editing shared files such as `CHANGELOG.md`,
+`ROADMAP.md` or `docs/README.md`; it is lifted when the tag is announced.
 
 Current identity is `GianlucaMazza.xllama`. **1.5.0.0** changed the identity
 name from `VenereLabs.xllama`, so there is no in-place update across that
