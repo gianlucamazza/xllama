@@ -104,6 +104,16 @@ def relationship(source, kind, target):
     return {"spdxElementId": source, "relationshipType": kind, "relatedSpdxElement": target}
 
 
+def vendor_pin(root, filename):
+    """Return (SHA256SUMS path, pinned digest, lines) for a patched runtime DLL."""
+    relative = f"vendor/{Path(filename).stem}-patched/SHA256SUMS"
+    lines = (root / relative).read_text(encoding="utf-8").splitlines()
+    matches = [line.split()[0] for line in lines if line.split()[1:] == [filename]]
+    if len(matches) != 1:
+        raise ValueError(f"expected one pin for {filename} in {relative}")
+    return relative, matches[0], lines
+
+
 def add_shipping_components(document, files, root):
     versions = {p.attrib["id"]: p.attrib["version"] for p in ET.parse(root / "uwp/packages.config").getroot()}
     # The packaging step replaces both NuGet ORT DLLs before MSBuild. Compare
@@ -124,17 +134,12 @@ def add_shipping_components(document, files, root):
             expected = sha256_file(root / relative)
             name = "Microsoft DirectML x64 runtime"
         else:
-            relative = f"vendor/{stem}-patched/SHA256SUMS"
-            lines = (root / relative).read_text(encoding="utf-8").splitlines()
-            matches = [line.split()[0] for line in lines if line.split()[1:] == [filename]]
-            if len(matches) != 1:
-                raise ValueError(f"expected one pin for {filename} in {relative}")
+            relative, expected, lines = vendor_pin(root, filename)
             component_label = "ORT" if stem == "onnxruntime" else "GenAI"
             declared_version = re.compile(rf"\b{component_label} {re.escape(version)}(?=[ )])")
             version_confirmed = any(
                 declared_version.search(line) for line in lines if line.startswith("# Console-validated")
             )
-            expected = matches[0]
             name = f"xLlama-patched {stem}"
         if digest != expected:
             raise ValueError(f"{filename} does not match {relative}")
