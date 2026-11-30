@@ -68,6 +68,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     void LoadModelName();
     bool SelectModel(const std::wstring& name);
     winrt::fire_and_forget EnsureModelAsync();
+    // Report a failed chat-model setup and arm Run to retry it.
+    void OnModelSetupFailed(std::wstring const& reason);
     // Provision one catalogue/USB/bundled model dir. When |set_app_ready| is true
     // (chat model), enables Run on success and may queue gpu_model download.
     winrt::fire_and_forget EnsureModelNamedAsync(std::wstring model_name,
@@ -318,6 +320,10 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Set once EnsureModelAsync lands a usable chat model (any source); the
     // autopilot driver gates its first action on this.
     std::atomic<bool> m_model_ready{false};
+    // UI thread: setting up the chat model failed (download, USB copy, not on
+    // the console). Run is left enabled and retries the setup instead of
+    // starting a turn that can only fail to load.
+    bool m_model_setup_failed = false;
     winrt::Windows::UI::Xaml::DispatcherTimer m_diffuse_timer{nullptr};
     winrt::event_token m_diffuse_tick_token{};
     std::wstring m_model_filename;
