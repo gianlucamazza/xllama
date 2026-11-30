@@ -45,7 +45,7 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
-**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`
+**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `git submodule update --init --recursive && ./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`
 
 ## Demo
 
@@ -56,7 +56,7 @@ Series S, Developer Mode; not a speed claim. Provenance: [`xllama-demo-v1.5.6.mp
 ## What you can do
 
 - **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other catalogue models you download.
-- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, a downloadable-model list (`/api/catalog`) and per-request reasoning control; **off by default and has no authentication**. See [docs/api-endpoint.md](docs/api-endpoint.md).
+- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). A `tools` schema gets tool-call proposals back; xllama does not run them. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
 - **Benchmarks** — headless tok/s and platform probes on the console. See [bench/README.md](bench/README.md).
 - **Experimental fine-tuning** — on-device last-block fine-tune, host PEFT on a workstation, and serving a merged GGUF. The in-app _Train on my feedback_ flow is not yet walked end to end on a console.
@@ -73,7 +73,7 @@ Headline decode figures from [docs/benchmarks.md](docs/benchmarks.md). Hugging F
 | Qwen2.5-Coder-1.5B | 26.1         | llama.cpp CPU   | 1176           |
 | LFM2-2.6B          | 18.1         | llama.cpp CPU   | 1629           |
 
-Series S, Developer Mode, median of 3 runs on the v1.11.0 release package. LFM2.5-1.2B is the default GPU model on llama.cpp d3d12. None of these run READMEs state a Game designation.
+Series S, Developer Mode, median of 3 runs on the v1.12.0 release package ([run notes](bench/results/2026-11-30-v1120-remeasure/README.md)). LFM2.5-1.2B is the default GPU model on llama.cpp d3d12. The run notes do not state whether the app was designated as a Game.
 
 ## LAN API
 
@@ -134,6 +134,7 @@ UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary pat
 | Use      | Before you sideload | [before-you-sideload.md](docs/before-you-sideload.md)              |
 | Use      | Using the app       | [using-the-app.md](docs/using-the-app.md)                          |
 | Use      | LAN API             | [api-endpoint.md](docs/api-endpoint.md)                            |
+| Use      | Release notes       | [v1.12.0](docs/releases/v1.12.0.md) · [CHANGELOG.md](CHANGELOG.md) |
 | Build    | Architecture        | [architecture.md](docs/architecture.md)                            |
 | Build    | Build from source   | [crossbuild-console.md](docs/crossbuild-console.md)                |
 | Build    | Platform limits     | [uwp-constraints.md](docs/uwp-constraints.md)                      |
@@ -148,7 +149,10 @@ Index: [docs/README.md](docs/README.md)
 
 Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
 open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them, with their status as shown on GitHub:
+opened against them. Both repositories have returned 404 since about
+17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
+so the links below do not open and each status is the one GitHub showed
+before that date:
 
 | Project           | Pull request                                                      | What it does                                                                                      | Status              |
 | ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |
