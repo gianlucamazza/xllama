@@ -1055,9 +1055,10 @@ chat already sends.
 | 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                    |
 | 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                              |
 
-The body cap is the server's existing 8 MiB. It fits 30 s of any PCM16 WAV up
-to 48 kHz stereo (5.76 MB). 32-bit or higher-rate files reach 413 sooner:
-30 s of 48 kHz stereo float is 11.5 MB.
+The body cap is the server's existing 8 MiB. It fits 30 s of PCM16 up to
+48 kHz stereo (5.76 MB); 30 s of 16 kHz mono PCM16 is 0.96 MB. Deeper or
+wider formats reach 413 within 30 s: 48 kHz stereo is 8.64 MB at 24-bit and
+11.5 MB as 32-bit float.
 
 **Silence is empty text, not an error.** Audio with no speech-level energy is
 not given to the model, because Whisper invents text on silence. The reply is
