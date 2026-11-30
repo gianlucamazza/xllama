@@ -471,6 +471,10 @@ bool ggml_d3d12_take_stats(D3d12PhaseStats* out);
 // (always on non-Windows). The device appears as a GPU device named "D3D12".
 bool ggml_d3d12_register();
 
+// True once a failed or timed-out submission has switched the backend off for
+// the process. Never creates the device; false on non-Windows.
+bool ggml_d3d12_disabled();
+
 // --- Console selftest (d3d12be.flag) ---
 
 D3d12DeviceCapabilities ggml_d3d12_device_capabilities();
