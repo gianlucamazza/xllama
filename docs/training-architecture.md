@@ -426,6 +426,7 @@ training and publication as distinct outcomes in the UI.
 | Headless still uses `train.flag`                    | `run_train()` → same runner → `result.done`                              |
 | UI + publish                                        | `MainPageController::StartPersonalizeTrain` / `PublishPersonalizedModel` |
 | Autopilot                                           | `start_train`, `train_status`                                            |
+| Console gate                                        | `scripts/validate-console-training.sh inapp-train`                       |
 | Host tests                                          | `tests/test_personalize.cpp`                                             |
 
 ### Base model preflight

@@ -279,6 +279,8 @@ Run an individual gate while debugging:
 ./scripts/validate-api.sh compat       # native Ollama routes, num_ctx, keep_alive (not in all)
 ./scripts/validate-console-training.sh rate   # preference UI path
 ./scripts/validate-console-training.sh rate-stale   # negative control (F04)
+./scripts/validate-console-training.sh device-train   # headless Lane B, retention gate set
+./scripts/validate-console-training.sh inapp-train   # Phase 11 flow through autopilot
 ```
 
 ### Ollama residency with the console app
@@ -304,7 +306,13 @@ app's side needs the pad, on the same build
 
 Training gates count only what the current run created: new chat ids for
 `serve`, exactly one new `like` carrying the run id for `rate`, and a fresh
-`result.json` for `device-train`. Each chat gate pins its starting settings
+`result.json` for `device-train` and `inapp-train`. Both training runs set the
+retention gate and fail without its two readings in `result.json`. `inapp-train`
+drives the Settings flow through autopilot (`rate`, `start_train`,
+`train_status`) on the one sample it rates: it sets the user's `samples.jsonl`
+and LocalState `manifest.json` aside and puts them back, removes the
+`personalized` model it published, and refuses to start when one is already
+published or the portal cannot list the folder. Each chat gate pins its starting settings
 (system prompt, greedy sampling) and restores `settings.json` afterwards; a
 failed upload (the portal answers a full disk with 500) stops the gate. `serve`
 removes the model and manifest override it uploaded and puts back any

@@ -483,5 +483,142 @@ fetch_log() {
         self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
 
 
+class TrainingInappTests(unittest.TestCase):
+    FUNCTIONS = ('remote_file_state', 'retention_evidence', 'fetch_samples',
+                 'inapp_train_cleanup', 'validate_inapp_train')
+
+    def run_inapp(self, personalized=False, user_samples=True, base_on_console=False,
+                  trained_loss=2.0, list_fail=False, stop_fail_after=False):
+        """Run the actual in-app train gate against a local LocalState tree."""
+        text = (ROOT / 'scripts/validate-console-training.sh').read_text()
+        functions = []
+        for name in self.FUNCTIONS:
+            start = text.index(name + '() {')
+            functions.append(text[start:text.index('\n}\n', start) + 3])
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            remote = work / 'remote'
+            (remote / 'models').mkdir(parents=True)
+            (remote / 'manifest.json').write_text('{"models": ["user-model"]}')
+            if user_samples:
+                (remote / 'training').mkdir()
+                (remote / 'training/samples.jsonl').write_text('{"label":"like","user":1}\n')
+            if base_on_console:
+                (remote / 'training').mkdir(exist_ok=True)
+                (remote / 'training/base-f16.gguf').write_text('console base')
+            if personalized:
+                (remote / 'models/personalized').mkdir()
+                (remote / 'models/personalized/model.gguf').write_text('user model')
+            (work / 'out').mkdir()
+            (work / 'out/base-f16.gguf').write_text('host base')
+            env = dict(os.environ, TMPDIR_LOCAL=tmp, REMOTE=str(remote),
+                       TRAINED=str(trained_loss), LIST_FAIL=str(int(list_fail)),
+                       STOP_FAIL_AFTER=str(int(stop_fail_after)))
+            setup = r"""
+set -euo pipefail
+OUT="$TMPDIR_LOCAL/out"
+PFN=test-package
+PINNED_SETTINGS=''
+PRESERVE_TMPDIR=0
+RETENTION_LIMIT=1.5
+rpath() { local d="${1//\\//}"; echo "$REMOTE${d:+/$d}"; }
+stop_app() {
+    if [[ "$STOP_FAIL_AFTER" == 1 && -f "$TMPDIR_LOCAL/samples-at-train.jsonl" ]]; then
+        echo 'original stop error' >&2
+        return 17
+    fi
+}
+remote_has_entry() {
+    [[ "$LIST_FAIL" == 0 ]] || return 2
+    [[ -e "$(rpath "$1")/$2" ]]
+}
+upload_file() {
+    mkdir -p "$(rpath "${2:-}")"
+    cp "$1" "$(rpath "${2:-}")/${3:-$(basename "$1")}"
+}
+delete_file() { rm -f "$(rpath "${2:-}")/$1"; }
+fetch_file() { cp "$(rpath "${3:-}")/$1" "$2" 2>/dev/null || true; }
+redact_text() { cat; }
+redact_json_file() { :; }
+run_autopilot() {
+    cat >/dev/null
+    cp "$REMOTE/training/samples.jsonl" "$TMPDIR_LOCAL/samples-at-train.jsonl"
+    printf '{"label":"like","run":1}\n' >>"$REMOTE/training/samples.jsonl"
+    mkdir -p "$REMOTE/training/out/personalized" "$REMOTE/models/personalized"
+    printf '{"success": true, "wall_seconds": 12.5, "peak_ws_mb": 1200,\n "retention_loss_base": 1.5,\n "retention_loss_trained": %s,\n "error": ""}\n' \
+        "$TRAINED" >"$REMOTE/training/out/personalized/result.json"
+    printf 'merged' >"$REMOTE/training/out/personalized/merged.gguf"
+    printf 'ok\n' >"$REMOTE/training/result.done"
+    printf 'new model' >"$REMOTE/models/personalized/model.gguf"
+    : >"$REMOTE/models/personalized/.complete"
+    printf '{"models": ["user-model", "personalized"]}' >"$REMOTE/manifest.json"
+    printf 'state=ok\n' >"$REMOTE/autopilot-train-status.txt"
+    echo ok
+}
+fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; }
+"""
+            result = subprocess.run(
+                ['bash', '-c', setup + '\n' + '\n'.join(functions) +
+                 '\nrc=0\nvalidate_inapp_train || rc=1\nexit "$rc"'],
+                env=env, capture_output=True, text=True, timeout=25)
+            files = {str(f.relative_to(remote)): f.read_bytes()
+                     for f in remote.rglob('*') if f.is_file()}
+            at_train = work / 'samples-at-train.jsonl'
+            return result, files, at_train.read_bytes() if at_train.exists() else None
+
+    def test_pass_trains_on_its_own_sample_and_leaves_the_console_as_found(self):
+        result, files, at_train = self.run_inapp()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('In-app train: PASS', result.stdout)
+        self.assertEqual(at_train, b'')
+        self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
+        self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
+        for gone in ('models/personalized/model.gguf', 'models/personalized/.complete',
+                     'training/base-f16.gguf', 'training/out/personalized/merged.gguf',
+                     'training/out/personalized/result.json', 'training/result.done'):
+            self.assertNotIn(gone, files)
+
+    def test_no_user_samples_leaves_none_behind(self):
+        result, files, _ = self.run_inapp(user_samples=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('training/samples.jsonl', files)
+
+    def test_base_already_on_the_console_is_kept(self):
+        result, files, _ = self.run_inapp(base_on_console=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(files['training/base-f16.gguf'], b'console base')
+
+    def test_existing_personalized_model_is_not_replaced(self):
+        result, files, at_train = self.run_inapp(personalized=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('In-app train: FAIL', result.stdout)
+        self.assertIsNone(at_train)
+        self.assertEqual(files['models/personalized/model.gguf'], b'user model')
+        self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
+
+    def test_unlisted_console_is_not_read_as_empty(self):
+        result, files, at_train = self.run_inapp(list_fail=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unknown', result.stdout)
+        self.assertIsNone(at_train)
+        self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
+
+    def test_retention_rise_above_the_limit_fails_and_still_cleans_up(self):
+        result, files, _ = self.run_inapp(trained_loss=3.5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('rose above the limit', result.stdout)
+        self.assertIn('In-app train: FAIL', result.stdout)
+        self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
+        self.assertNotIn('models/personalized/model.gguf', files)
+
+    def test_failed_cleanup_rejects_an_otherwise_valid_run(self):
+        result, files, _ = self.run_inapp(stop_fail_after=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('original stop error', result.stderr)
+        self.assertIn('In-app train: FAIL', result.stdout)
+        self.assertNotIn('In-app train: PASS', result.stdout)
+        self.assertIn('models/personalized/model.gguf', files)
+
+
 if __name__ == '__main__':
     unittest.main()
