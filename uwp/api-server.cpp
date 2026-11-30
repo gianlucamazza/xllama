@@ -848,6 +848,8 @@ struct CatalogueSessionPolicy {
     bool coding = false;
     bool gguf = false;
     bool embedding = false;
+    bool chat = true; // role_is_chat: false for embedding and transcription models
+    std::string role; // catalogue role, for the error that names the right route
     // The catalogue's sampling layer: a request field it omits takes this.
     ::xllama::SamplingOverrides sampling;
 };
@@ -865,7 +867,9 @@ CatalogueSessionPolicy catalogue_session_policy(const std::string& model) {
         p.gguf = entry->kind == L"gguf";
         p.n_ctx = ::xllama::catalogue_n_ctx(entry->n_ctx, p.gguf);
         p.coding = ::xllama::role_is_coding(::xllama::wstring_to_utf8(entry->role));
-        p.embedding = ::xllama::role_is_embedding(::xllama::wstring_to_utf8(entry->role));
+        p.role = ::xllama::wstring_to_utf8(entry->role);
+        p.embedding = ::xllama::role_is_embedding(p.role);
+        p.chat = ::xllama::role_is_chat(p.role);
         p.sampling = entry->sampling;
     }
     return p;
@@ -1234,13 +1238,16 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
         std::string err;
         const CatalogueSessionPolicy policy = catalogue_session_policy(model);
 
-        // Embedding models must not be used for chat completion.
-        if (policy.embedding) {
+        // Only chat models serve chat completions (role_is_chat).
+        if (!policy.chat) {
             status = "400 Bad Request";
-            return openai_error_json(
-                "model '" + model +
-                "' is an embedding model and cannot be used for chat completions; "
-                "use /api/embed or /v1/embeddings instead");
+            if (policy.embedding)
+                return openai_error_json(
+                    "model '" + model +
+                    "' is an embedding model and cannot be used for chat completions; "
+                    "use /api/embed or /v1/embeddings instead");
+            return openai_error_json("model '" + model + "' has catalogue role '" + policy.role +
+                                     "' and cannot be used for chat completions");
         }
 
         model_is_coding = policy.coding;
@@ -1282,9 +1289,9 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
                 "tools_unsupported_for_model", "model");
         }
         // The native routes serve what /v1/models reports as ollama_chat.
-        if (native &&
-            !::xllama::ollama_chat_model(
-                model, ::xllama::Session::backend_for(sp) == ::xllama::Backend::LlamaCpp, false)) {
+        if (native && !::xllama::ollama_chat_model(
+                          model, ::xllama::Session::backend_for(sp) == ::xllama::Backend::LlamaCpp,
+                          policy.chat)) {
             status = "400 Bad Request";
             return openai_error_json("model '" + model +
                                      "' is not served by /api/chat or /api/generate; use "
@@ -1589,13 +1596,14 @@ std::string models_json() {
         if (m.active && active_n_ctx > 0)
             m.n_ctx = active_n_ctx;
         m.embedding = ::xllama::role_is_embedding(m.role);
+        const bool chat = ::xllama::role_is_chat(m.role);
         m.reasoning = ::xllama::model_is_thinking(id);
-        m.reasoning_control = !m.embedding && ::xllama::model_supports_reasoning_control(id);
-        m.tools = m.kind == "gguf" && !m.embedding && gguf_model_renders_tools(id);
+        m.reasoning_control = chat && ::xllama::model_supports_reasoning_control(id);
+        m.tools = m.kind == "gguf" && chat && gguf_model_renders_tools(id);
         // What a chat request that sets no sampling field gets for this model.
-        m.has_sampling = !m.embedding && m.kind != "diffusion";
+        m.has_sampling = chat && m.kind != "diffusion";
         // What /api/chat and /api/generate accept (api_ollama.h).
-        m.ollama_chat = ::xllama::ollama_chat_model(id, m.kind == "gguf", m.embedding);
+        m.ollama_chat = ::xllama::ollama_chat_model(id, m.kind == "gguf", chat);
         m.sampling =
             ::xllama::resolve_sampling(entry ? entry->sampling : ::xllama::SamplingOverrides{});
         models.push_back(std::move(m));
@@ -2140,7 +2148,7 @@ std::string catalog_list_json() {
                      pull_entry_loads_as_bundled(entry, effective_manifest);
         e.embedding = ::xllama::role_is_embedding(e.role);
         e.reasoning = ::xllama::model_is_thinking(e.id);
-        e.has_sampling = !e.embedding;
+        e.has_sampling = ::xllama::role_is_chat(e.role);
         e.sampling = ::xllama::resolve_sampling(entry.sampling);
         entries.push_back(std::move(e));
     }

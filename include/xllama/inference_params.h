@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -120,7 +121,10 @@ struct InferenceParams {
     /// Stop strings; generation ends when output ends with any of these.
     std::vector<std::string> stop_sequences;
 
-    /// Wrap `prompt` with the model's chat template before inference.
+    /// `prompt` is the model's rendered chat template, so its markers are
+    /// tokenised as special tokens. Set by apply_chat_template (chat_prompt.h),
+    /// which does the rendering; `--chat` sets it to ask the CLI for that call.
+    /// False = a raw prompt, whose markers stay plain text.
     bool chat_template = false;
 
     /// GGUF LoRA adapter path (llama.cpp path only; empty = off).
@@ -147,6 +151,8 @@ struct InferenceParams {
 
     /// Evaluate this gpustep CSV against the D1 gates and exit (empty = off).
     std::string gpustep_verdict_csv;
+    std::string gpubw_verdict_csv;   // --gpubw-verdict <csv>
+    std::string gpugemv_verdict_csv; // --gpugemv-verdict <csv>
 
     /// Probe heap ceiling and exit (no model load).
     bool run_ramceil = false;
@@ -231,6 +237,14 @@ enum class DecodeTermination {
     Stalled,
 };
 
+/// D3D12 backend work in one phase of a GGUF run (#833): the dispatch and
+/// submission counters of ggml_d3d12_take_stats (ggml_d3d12.h, D3d12PhaseStats),
+/// copied without the timings so this header stays free of the backend.
+struct D3d12PhaseTotals {
+    std::uint64_t dispatches = 0;  // MUL_MAT + GET_ROWS
+    std::uint64_t submissions = 0; // ExecuteCommandLists + fence wait
+};
+
 /// Result of an inference call.
 struct InferenceResult {
     /// Whether generation succeeded.
@@ -278,6 +292,12 @@ struct InferenceResult {
 
     /// GGUF layers actually placed on the d3d12 backend (0 = CPU run).
     int gpu_layers = 0;
+
+    /// D3D12 counters for prefill and decode, set only when the backend ran and
+    /// reported that phase. Unset means not measured, which the bench CSV writes
+    /// as an empty cell; a measured phase with no GPU work is {0, 0}.
+    std::optional<D3d12PhaseTotals> d3d12_prefill;
+    std::optional<D3d12PhaseTotals> d3d12_decode;
 
     /// Speculative drafts generated (0 when prompt_lookup is off).
     int n_drafted = 0;

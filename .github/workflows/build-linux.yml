@@ -74,30 +74,21 @@ jobs:
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
           npm install -g "prettier@$PRETTIER_VERSION"
 
-      - name: Verify C++ formatting
-        run: |
-          find . \
-            -path ./llama.cpp -prune -o \
-            -path ./build -prune -o \
-            -path ./build-uwp-test -prune -o \
-            \( -name '*.cpp' -o -name '*.h' -o -name '*.c' \) -type f -print |
-            xargs clang-format --dry-run --Werror
-
-      - name: Verify Markdown formatting
-        # Scope and exclusions come from .prettierignore; settings from
-        # .prettierrc (proseWrap preserve, so prose line breaks are the
-        # author's and only structure is normalised).
-        run: |
-          git ls-files '*.md' '*.markdown' | xargs prettier --check
-
-      - name: Verify shell script quality
-        run: |
-          shellcheck scripts/*.sh
+      - name: Verify C/C++ and Markdown formatting and shell script quality
+        # One definition for CI and for a contributor's machine: the script
+        # reads the pins from .github/tool-versions.conf and refuses a
+        # clang-format or ShellCheck of another version.
+        run: scripts/format.sh --check --all
 
       - name: Verify logit parity and tensor comparator negative controls
         run: |
           python3 -m pip install "numpy==$NUMPY_VERSION" "pyyaml==$PYYAML_VERSION"
           python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py tests/test_control_parity.py tests/test_check_matmul_reference.py tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py tests/test_adr0010_maincoder_declaration.py
+
+      - name: Test the ONNX model packaging tools
+        run: |
+          python3 -m pip install "numpy==$NUMPY_VERSION" "onnx==$ONNX_VERSION"
+          python3 -m unittest tests/test_merge_onnx_external_data.py
 
       - name: Replay the recorded MoE cache profiles and policies
         run: python3 -m unittest tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py
@@ -158,7 +149,7 @@ jobs:
         run: python3 -m unittest tests/test_distributed_inference_model.py
 
       - name: Test research package tooling
-        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py tests/test_msix_sbom.py tests/test_console_hybrid_shifts.py tests/test_score_asr_probe.py tests/test_bench_roofline.py tests/test_capability_matrix.py
+        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py tests/test_msix_sbom.py tests/test_console_hybrid_shifts.py tests/test_score_asr_probe.py tests/test_bench_roofline.py tests/test_capability_matrix.py tests/test_log_greps.py
 
       - name: Verify release metadata synchronization
         run: python3 scripts/check-release-metadata.py
@@ -395,11 +386,14 @@ jobs:
           path: |
             build/ort-genai
             build/ort-model
+            build/asr-model
           key: ort-genai-${{ hashFiles('uwp/packages.config', 'scripts/fetch-ort-genai.py') }}-${{ steps.ortkey.outputs.model }}
 
       - name: Fetch the ORT GenAI SDK and test model
         if: steps.scope.outputs.docs_only != 'true'
-        run: python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+        run: >-
+          python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+          --asr-model build/asr-model
 
       - name: Save the ORT GenAI SDK and test model
         if: >-
@@ -411,6 +405,7 @@ jobs:
           path: |
             build/ort-genai
             build/ort-model
+            build/asr-model
           key: ort-genai-${{ hashFiles('uwp/packages.config', 'scripts/fetch-ort-genai.py') }}-${{ steps.ortkey.outputs.model }}
 
       - name: Apply llama.cpp patches
@@ -472,7 +467,9 @@ jobs:
 
       - name: Run unit tests with the ORT model
         if: steps.scope.outputs.docs_only != 'true'
-        run: XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" ctest --preset linux-ort --no-tests=error
+        run: >-
+          XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" XLLAMA_TEST_ASR_MODEL="$PWD/build/asr-model"
+          ctest --preset linux-ort --no-tests=error
 
       # test_session_ort.cpp returns early, with zero assertions, when
       # XLLAMA_TEST_ORT_MODEL is unset or empty. Fail unless every session_ort
@@ -480,27 +477,31 @@ jobs:
       - name: Verify the ORT cases executed
         if: steps.scope.outputs.docs_only != 'true'
         run: |
-          XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" \
-            ./build/linux-ort/tests/xllama-tests --test-case='session_ort:*' --reporters=xml \
-            > "$RUNNER_TEMP/session_ort.xml"
-          python3 - "$RUNNER_TEMP/session_ort.xml" <<'PY'
+          XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" XLLAMA_TEST_ASR_MODEL="$PWD/build/asr-model" \
+            ./build/linux-ort/tests/xllama-tests --test-case='session_ort:*,asr:*' --reporters=xml \
+            > "$RUNNER_TEMP/ort_cases.xml"
+          python3 - "$RUNNER_TEMP/ort_cases.xml" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
           # The XML reporter lists every case; filtered-out ones carry skipped="true".
-          ran = [
-              (c.get("name"), c.find("OverallResultsAsserts"))
-              for c in ET.parse(sys.argv[1]).getroot().iter("TestCase")
-              if c.get("name", "").startswith("session_ort:") and c.get("skipped") != "true"
-          ]
-          if not ran:
-              sys.exit("no session_ort test case ran")
-          bad = 0
-          for name, res in ran:
-              ok, ko = int(res.get("successes")), int(res.get("failures"))
-              print(f"{name}: {ok} assertions passed, {ko} failed")
-              if ok == 0 or ko:
-                  bad += 1
-          if bad:
-              sys.exit(f"{bad} session_ort case(s) skipped or failed")
-          print(f"session_ort: {len(ran)} cases executed")
+          # A case whose model variable is unset returns early with no assertion.
+          cases = list(ET.parse(sys.argv[1]).getroot().iter("TestCase"))
+          failed = []
+          for prefix in ("session_ort:", "asr:"):
+              ran = [
+                  (c.get("name"), c.find("OverallResultsAsserts"))
+                  for c in cases
+                  if c.get("name", "").startswith(prefix) and c.get("skipped") != "true"
+              ]
+              if not ran:
+                  failed.append(f"no {prefix}* test case ran")
+                  continue
+              for name, res in ran:
+                  ok, ko = int(res.get("successes")), int(res.get("failures"))
+                  print(f"{name}: {ok} assertions passed, {ko} failed")
+                  if ok == 0 or ko:
+                      failed.append(f"{name} skipped or failed")
+              print(f"{prefix}* {len(ran)} cases executed")
+          if failed:
+              sys.exit("; ".join(failed))
           PY

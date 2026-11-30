@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "xllama/chat_prompt.h"
+#include "xllama/inference_params.h"
 
 #include "xllama/thinking_split.h"
 
@@ -427,6 +428,13 @@ ThinkingSplit ChatFormat::split_output(std::string text) const {
     }
     out.content = strip_empty_thinking_tags(std::move(text));
     return out;
+}
+
+void apply_chat_template(InferenceParams& params, const std::string& system_prompt) {
+    const ChatFormat fmt = chat_format_for(params.model_path);
+    params.prompt = fmt.render_prompt(system_prompt, /*history=*/{}, params.prompt);
+    params.stop_sequences = fmt.stop_sequences;
+    params.chat_template = true;
 }
 
 } // namespace xllama
