@@ -8,6 +8,9 @@
 // is src/bridge/d3d12_compute.h.
 #pragma once
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -57,12 +60,18 @@ bool wait_accepted_fence(std::uint64_t target, bool spin, Read read, Arm arm, Wa
 // same queue. Only an accepted marker may establish normal completion.
 class SubmissionMarker {
   public:
+    explicit SubmissionMarker(std::uint64_t issued = 0) : target_(issued) {}
+
     bool pending() const {
         return state_ != State::idle;
     }
+    // The next target would be the removal sentinel: no further submission.
+    bool exhausted() const {
+        return target_ == (std::numeric_limits<std::uint64_t>::max)() - 1;
+    }
 
     template <typename Execute> bool submit(Execute execute) {
-        if (pending())
+        if (pending() || exhausted())
             return false;
         ++target_;
         state_ = State::unmarked;
@@ -70,13 +79,15 @@ class SubmissionMarker {
         return true;
     }
 
-    template <typename Signal, typename Read, typename Observe>
-    FenceResult retire(Signal signal, Read read, Observe observe) {
+    // `removed` asks the device. A queue that rejects the signal is live unless
+    // the fence counter or the device says otherwise; either one is enough.
+    template <typename Signal, typename Read, typename Removed, typename Observe>
+    FenceResult retire(Signal signal, Read read, Removed removed, Observe observe) {
         if (!pending())
             return FenceResult::complete;
         if (state_ == State::unmarked) {
             if (!signal(target_)) {
-                if (fence_result(target_, read()) != FenceResult::removed)
+                if (fence_result(target_, read()) != FenceResult::removed && !removed())
                     return FenceResult::signal_rejected;
                 state_ = State::idle;
                 return FenceResult::removed;
@@ -93,6 +104,103 @@ class SubmissionMarker {
     enum class State { idle, unmarked, marked };
     State state_ = State::idle;
     std::uint64_t target_ = 0;
+};
+
+enum class WaitPolicy {
+    event,           // sleep on the fence event in slices; 1 ms sleeps if it cannot be armed
+    spin,            // yield every iteration (lowest wake-up latency, burns one core)
+    spin_then_sleep, // yield for kSubmissionSpin, then 1 ms sleeps
+};
+
+// A submission still unknown after this long is reported pending. Its owner
+// keeps whatever the GPU was given until a later poll establishes the outcome.
+constexpr std::chrono::seconds kSubmissionWaitLimit{5};
+constexpr std::chrono::microseconds kSubmissionSpin{200};
+constexpr std::chrono::milliseconds kSubmissionEventSlice{100};
+
+// The one decision after ExecuteCommandLists: complete, removed, or still
+// outstanding. `Native` supplies the queue, fence, device and clock:
+//   bool signal(uint64 target); uint64 completed(); bool device_removed();
+//   bool arm(uint64 target); bool wait_event(milliseconds); void yield();
+//   void sleep(); steady_clock::time_point now();
+// It is a template parameter so the wait loop makes the native calls directly.
+// The owner serialises calls and holds what the submission references while
+// pending() is true. One Submission belongs to one fence for that fence's
+// life: it counts the targets, and a fresh one would reuse values the fence
+// has already passed and report work complete before it ran.
+class Submission {
+  public:
+    explicit Submission(std::uint64_t issued = 0) : marker_(issued) {}
+
+    bool pending() const {
+        return marker_.pending();
+    }
+    bool exhausted() const {
+        return marker_.exhausted();
+    }
+    // A wait gave up, or the queue rejected the signal, and the marker is
+    // still pending. Readable without the owner's lock.
+    bool unresolved() const {
+        return unresolved_.load(std::memory_order_relaxed);
+    }
+
+    // False while a marker is pending or once the targets are exhausted.
+    template <typename Execute> bool submit(Execute execute) {
+        return marker_.submit(execute);
+    }
+
+    // One look. Signals first when the queue has not accepted the marker yet.
+    template <typename Native> FenceResult poll(Native& native) {
+        return settle(retire(native, [&](std::uint64_t target) {
+            return fence_result(target, native.completed());
+        }));
+    }
+
+    // poll() until the outcome is known or kSubmissionWaitLimit has passed.
+    template <typename Native> FenceResult wait(Native& native, WaitPolicy policy) {
+        const auto start = native.now();
+        const auto deadline = start + kSubmissionWaitLimit;
+        auto now = start;
+        const auto result = retire(native, [&](std::uint64_t target) {
+            return wait_accepted_fence_until(
+                target, policy != WaitPolicy::event, [&] { return native.completed(); },
+                [&] { return native.arm(target); },
+                [&] {
+                    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - now);
+                    return native.wait_event((std::min)(left, kSubmissionEventSlice));
+                },
+                [&] {
+                    if (policy == WaitPolicy::spin ||
+                        (policy == WaitPolicy::spin_then_sleep && now - start < kSubmissionSpin))
+                        native.yield();
+                    else
+                        native.sleep();
+                },
+                [&] {
+                    now = native.now();
+                    return now >= deadline;
+                });
+        });
+        if (result == FenceResult::pending || result == FenceResult::signal_rejected)
+            unresolved_.store(true, std::memory_order_relaxed);
+        return settle(result);
+    }
+
+  private:
+    template <typename Native, typename Observe>
+    FenceResult retire(Native& native, Observe observe) {
+        return marker_.retire([&](std::uint64_t target) { return native.signal(target); },
+                              [&] { return native.completed(); },
+                              [&] { return native.device_removed(); }, observe);
+    }
+    FenceResult settle(FenceResult result) {
+        if (!marker_.pending())
+            unresolved_.store(false, std::memory_order_relaxed);
+        return result;
+    }
+
+    SubmissionMarker marker_;
+    std::atomic<bool> unresolved_{false};
 };
 
 // Own the whole campaign before it can execute. A retry checks the old

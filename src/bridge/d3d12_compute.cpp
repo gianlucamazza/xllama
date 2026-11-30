@@ -5,10 +5,7 @@
 
 #if defined(_WIN32)
 
-    #include <algorithm>
-    #include <chrono>
     #include <cstdio>
-    #include <thread>
 
     #include "xllama/d3d12_dyn.h"
 
@@ -156,6 +153,7 @@ bool QueueFence::init(ID3D12Device* device, std::string* err) {
             *err = hr_message("CreateFence", hr);
         return false;
     }
+    device_ = device;
     event_.h = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!event_.h) {
         if (err)
@@ -163,58 +161,6 @@ bool QueueFence::init(ID3D12Device* device, std::string* err) {
         return false;
     }
     return true;
-}
-
-namespace {
-
-template <typename Expired, typename WaitMs>
-FenceResult wait_native(ID3D12Fence* fence, HANDLE event, UINT64 target, bool spin, Expired expired,
-                        WaitMs wait_ms) {
-    return wait_accepted_fence_until(
-        target, spin, [&] { return fence->GetCompletedValue(); },
-        [&] { return SUCCEEDED(fence->SetEventOnCompletion(target, event)); },
-        [&] {
-            const DWORD status = WaitForSingleObject(event, wait_ms());
-            return status == WAIT_OBJECT_0 || status == WAIT_TIMEOUT;
-        },
-        [&] {
-            if (spin)
-                YieldProcessor();
-            else
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        },
-        expired);
-}
-
-} // namespace
-
-bool QueueFence::signal_and_wait(ID3D12CommandQueue* queue, bool spin) {
-    const UINT64 v = ++value_;
-    if (FAILED(queue->Signal(fence_.Get(), v)))
-        return false;
-    return wait_native(
-               fence_.Get(), event_.h, v, spin, [] { return false; }, [] { return 100u; }) ==
-           FenceResult::complete;
-}
-
-FenceResult QueueFence::retire_probe(ID3D12CommandQueue* queue, SubmissionMarker& marker, bool wait,
-                                     bool spin) {
-    using namespace std::chrono;
-    return marker.retire(
-        [&](UINT64 target) { return SUCCEEDED(queue->Signal(fence_.Get(), target)); },
-        [&] { return fence_->GetCompletedValue(); },
-        [&](UINT64 target) {
-            if (!wait)
-                return fence_result(target, fence_->GetCompletedValue());
-            const auto deadline = steady_clock::now() + seconds(5);
-            return wait_native(
-                fence_.Get(), event_.h, target, spin,
-                [&] { return steady_clock::now() >= deadline; },
-                [&] {
-                    const auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
-                    return static_cast<DWORD>(std::clamp<long long>(left, 0, 100));
-                });
-        });
 }
 
 bool ProbeCommands::reset_list(ID3D12PipelineState* pipeline, std::string& error) {
@@ -247,8 +193,9 @@ bool ProbeCommands::execute(std::string& error) {
 
 bool ProbeCommands::execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin,
                                   std::string& error) {
-    if (marker_.submit([&] { queue->ExecuteCommandLists(count, lists); })) {
-        switch (fence_.retire_probe(queue.Get(), marker_, true, spin)) {
+    if (submission_.submit([&] { queue->ExecuteCommandLists(count, lists); })) {
+        auto native = fence_.native(queue.Get());
+        switch (submission_.wait(native, spin ? WaitPolicy::spin : WaitPolicy::event)) {
         case FenceResult::complete:
             return true;
         case FenceResult::removed:
@@ -266,8 +213,10 @@ bool ProbeCommands::execute_lists(UINT count, ID3D12CommandList* const* lists, b
 }
 
 bool ProbeCommands::try_retire() {
-    if (pending())
-        fence_.retire_probe(queue.Get(), marker_, false, false);
+    if (pending()) {
+        auto native = fence_.native(queue.Get());
+        submission_.poll(native);
+    }
     return !pending();
 }
 

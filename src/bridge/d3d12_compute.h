@@ -25,8 +25,10 @@
 
     #include "xllama/d3d12_shader_model.h"
 
+    #include <chrono>
     #include <initializer_list>
     #include <string>
+    #include <thread>
     #include <vector>
 
 namespace xllama {
@@ -71,20 +73,53 @@ struct FenceEvent {
     }
 };
 
-// Signal + wait on a queue. spin=true polls GetCompletedValue instead of
-// sleeping on the event (lower wake-up latency, burns one core).
+// A private fence, its event and the device that owns them. native(queue) is
+// the Native a Submission needs to signal and observe work on that queue.
 class QueueFence {
   public:
+    struct Native {
+        ID3D12CommandQueue* queue;
+        ID3D12Fence* fence;
+        ID3D12Device* device;
+        HANDLE event;
+
+        bool signal(UINT64 target) {
+            return SUCCEEDED(queue->Signal(fence, target));
+        }
+        UINT64 completed() {
+            return fence->GetCompletedValue();
+        }
+        bool device_removed() {
+            return FAILED(device->GetDeviceRemovedReason());
+        }
+        bool arm(UINT64 target) {
+            return SUCCEEDED(fence->SetEventOnCompletion(target, event));
+        }
+        // A timeout is a wakeup like any other: the counter decides.
+        bool wait_event(std::chrono::milliseconds slice) {
+            const DWORD status = WaitForSingleObject(event, static_cast<DWORD>(slice.count()));
+            return status == WAIT_OBJECT_0 || status == WAIT_TIMEOUT;
+        }
+        void yield() {
+            YieldProcessor();
+        }
+        void sleep() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::chrono::steady_clock::time_point now() {
+            return std::chrono::steady_clock::now();
+        }
+    };
+
     bool init(ID3D12Device* device, std::string* err);
-    bool signal_and_wait(ID3D12CommandQueue* queue, bool spin);
+    Native native(ID3D12CommandQueue* queue) {
+        return {queue, fence_.Get(), device_.Get(), event_.h};
+    }
 
   private:
-    friend struct ProbeCommands;
-    FenceResult retire_probe(ID3D12CommandQueue* queue, SubmissionMarker& marker, bool wait,
-                             bool spin);
+    ComPtr<ID3D12Device> device_;
     ComPtr<ID3D12Fence> fence_;
     FenceEvent event_;
-    UINT64 value_ = 0;
 };
 
 // Probe-specific buffers and query heaps live on the derived campaign owner.
@@ -105,14 +140,14 @@ struct ProbeCommands {
     bool close_list(std::string& error);
     bool execute(std::string& error);
     bool pending() const {
-        return marker_.pending();
+        return submission_.pending();
     }
     bool try_retire();
 
   private:
     friend class ProbeRecording;
     bool execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin, std::string& error);
-    SubmissionMarker marker_;
+    Submission submission_;
     QueueFence fence_;
     std::vector<ComPtr<ID3D12DeviceChild>> retained_;
 };
