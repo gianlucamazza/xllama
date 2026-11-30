@@ -15,10 +15,13 @@ V1 = CORE + "n_prompt_tok,n_gen_tok,max_length,host,date,run_index".split(",")
 V2 = V1 + ["prefill_ms", "ttft_ms"]
 ITL = ["itl_p50_ms", "itl_p95_ms", "itl_p99_ms"]
 V3 = V2 + ITL
+D3D12 = ["d3d12_prefill_dispatches", "d3d12_prefill_submissions",
+         "d3d12_decode_dispatches", "d3d12_decode_submissions"]
+V4 = V3 + D3D12
 
 
 class ValidateBenchmarkTests(unittest.TestCase):
-    def validate(self, fields=V3, overrides=None, row_delta=0, comment=False):
+    def validate(self, fields=V4, overrides=None, row_delta=0, comment=False):
         row = dict.fromkeys(fields, "1")
         row.update(model="fixture", quant="Q4", backend="cpu")
         row.update(overrides or {})
@@ -41,7 +44,7 @@ class ValidateBenchmarkTests(unittest.TestCase):
             )
 
     def test_historical_and_current_schemas(self):
-        for fields in (CORE, V1, V2, V3):
+        for fields in (CORE, V1, V2, V3, V4):
             with self.subTest(fields=fields):
                 self.assertEqual(self.validate(fields).returncode, 0)
 
@@ -61,6 +64,16 @@ class ValidateBenchmarkTests(unittest.TestCase):
     def test_unavailable_itl_cells_are_empty_and_valid(self):
         self.assertEqual(self.validate(overrides=dict.fromkeys(ITL, "")).returncode, 0)
 
+    def test_unmeasured_d3d12_cells_are_empty_and_valid(self):
+        self.assertEqual(self.validate(overrides=dict.fromkeys(D3D12, "")).returncode, 0)
+
+    def test_partial_d3d12_schema_is_rejected(self):
+        for fields in (V3 + D3D12[:2], V3 + D3D12[:3], V4 + ["extra"]):
+            with self.subTest(fields=fields):
+                result = self.validate(fields)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("unexpected or missing fields", result.stderr)
+
     def test_partial_itl_schema_is_rejected(self):
         for fields in (V2 + ITL[:1], V2 + ITL[:2], V3 + ["extra_ms"]):
             with self.subTest(fields=fields):
@@ -69,7 +82,8 @@ class ValidateBenchmarkTests(unittest.TestCase):
                 self.assertIn("unexpected or missing fields", result.stderr)
 
     def test_integer_settings_reject_invalid_counts(self):
-        for field in ("n_ctx", "n_threads", "n_prompt_tok", "n_gen_tok", "max_length", "run_index"):
+        for field in ("n_ctx", "n_threads", "n_prompt_tok", "n_gen_tok", "max_length", "run_index",
+                      *D3D12):
             for value in ("-1", "1.5", "NaN", "invalid"):
                 with self.subTest(field=field, value=value):
                     result = self.validate(overrides={field: value})

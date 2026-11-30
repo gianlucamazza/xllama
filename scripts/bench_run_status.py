@@ -17,7 +17,9 @@ import sys
 CSV_HEADER = (
     "model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,"
     "load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,"
-    "date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms"
+    "date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,"
+    "d3d12_prefill_dispatches,d3d12_prefill_submissions,"
+    "d3d12_decode_dispatches,d3d12_decode_submissions"
 )
 
 FAILED_REASONS = ("timeout", "stall", "hung")
@@ -63,8 +65,9 @@ def format_failed_row(
     host = host_base if host_base.endswith(f"-{reason}") else f"{host_base}-{reason}"
     return (
         f"{model},unknown,unknown,{n_ctx},{n_threads},0.00,0.00,0,0,0,0,0,0,0,"
-        # A failed run measured no token gap: the ITL cells stay empty.
-        f"{host},{date},{run_index},0.0,0.0,,,"
+        # A failed run measured no token gap and no D3D12 phase: the ITL and
+        # D3D12 counter cells stay empty.
+        f"{host},{date},{run_index},0.0,0.0,,,,,,,"
     )
 
 
