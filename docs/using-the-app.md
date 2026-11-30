@@ -245,7 +245,8 @@ Settings persist to `LocalState\settings.json` and take effect on the next
 inference call. A value in that file that is invalid or out of the dialog's
 range falls back to its default and is noted in `xllama.log`. Exception: changing the **model** loads it eagerly as soon as
 it is Ready (the session pre-loads in the background), so the first send after
-a model switch pays only prompt reading + generation.
+a model switch pays only prompt reading + generation. If a LAN API request or
+an image is running at that moment, the pre-load starts when it ends.
 
 ## Image generation (`[*]`)
 

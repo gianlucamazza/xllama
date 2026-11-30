@@ -6,7 +6,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <utility>
 
@@ -24,6 +26,11 @@ inline constexpr int kComputePreloadWaitSliceMs = 100;
 class ComputeJobAdmission {
     struct State {
         std::atomic<bool> active{false};
+        // Guards on_release, and the release itself against on_next_release, so
+        // a callback armed while the slot is held is never lost. try_acquire
+        // does not take it.
+        std::mutex release_mtx;
+        std::function<void()> on_release;
     };
 
   public:
@@ -32,7 +39,13 @@ class ComputeJobAdmission {
         Permit(const Permit&) = delete;
         Permit& operator=(const Permit&) = delete;
         ~Permit() {
-            m_state->active.store(false, std::memory_order_release);
+            std::function<void()> released;
+            {
+                std::lock_guard<std::mutex> lock(m_state->release_mtx);
+                m_state->active.store(false, std::memory_order_release);
+                released.swap(m_state->on_release);
+            }
+            run_release_callback(released);
         }
 
       private:
@@ -59,7 +72,35 @@ class ComputeJobAdmission {
         return Handle(permit);
     }
 
+    // Run |fn| once, when the permit held now is released; at once if the slot
+    // is already free. This is how a job that found the slot busy tries again
+    // without polling. There is one waiter slot: a later call replaces an
+    // earlier one that has not run. |fn| runs on the thread that releases the
+    // permit (a LAN worker or the UI thread) after the slot is free, so it must
+    // not block: hand the work to another thread or a dispatcher. It gets no
+    // permit and must acquire one itself; another job may win the slot first.
+    // An exception from |fn| is swallowed, because it runs in a destructor.
+    void on_next_release(std::function<void()> fn) {
+        {
+            std::lock_guard<std::mutex> lock(m_state->release_mtx);
+            if (m_state->active.load(std::memory_order_acquire)) {
+                m_state->on_release = std::move(fn);
+                return;
+            }
+        }
+        run_release_callback(fn);
+    }
+
   private:
+    static void run_release_callback(const std::function<void()>& fn) noexcept {
+        if (!fn)
+            return;
+        try {
+            fn();
+        } catch (...) {
+        }
+    }
+
     std::shared_ptr<State> m_state = std::make_shared<State>();
 };
 
