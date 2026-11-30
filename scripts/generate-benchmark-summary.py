@@ -41,6 +41,61 @@ STD_TASK_LABELS = {
 
 FAILED_HOST_MARKERS = ("-timeout", "-stall", "-hung")
 
+# The chart's backends: a row's policy `backend_key` names one, and its CSV
+# `backend` column must agree. The chart takes its legend, colours and backend
+# count from here, so a GPU row cannot be drawn as a CPU one.
+BACKENDS = {
+    "llama": {"name": "llama.cpp CPU", "color": "var(--b-llama)", "csv": {"cpu"}},
+    "d3d12": {"name": "llama.cpp D3D12 GPU", "color": "var(--b-d3d12)", "csv": {"d3d12"}},
+    "ort": {"name": "ORT-GenAI CPU", "color": "var(--b-ort)", "csv": {"ort-genai-cpu"}},
+    "dml": {"name": "ORT DirectML", "color": "var(--b-dml)", "csv": {"ort-genai-dml"}},
+}
+# Binaries before 2026-07-19 wrote `ort-genai-cpu` on DirectML runs
+# (bench/README.md, "Backend field values").
+DML_MISLABEL_BEFORE = "2026-07-19"
+
+
+def check_backend(spec: dict, matches: list[dict]) -> None:
+    key = spec.get("backend_key")
+    if key not in BACKENDS:
+        raise ValueError(f"{spec['source']}: unknown backend_key {key!r}")
+    for row in matches:
+        csv_backend = row.get("backend", "")
+        allowed = BACKENDS[key]["csv"]
+        if key == "dml" and row.get("date", "") < DML_MISLABEL_BEFORE:
+            allowed = allowed | {"ort-genai-cpu"}
+        if csv_backend not in allowed:
+            raise ValueError(
+                f"{spec['source']}: backend_key {key} does not match CSV backend {csv_backend!r}"
+            )
+
+
+def catalogue_entry(spec: dict, matches: list[dict], catalogue: dict) -> dict | None:
+    """The catalogue entry a row was measured with, or None for a row outside it.
+
+    A GGUF entry must hold one .gguf file named for the CSV quant, so a row of
+    another quant cannot claim the catalogue entry."""
+    name = spec.get("catalogue")
+    if name is None:
+        return None
+    entry = next((m for m in catalogue["models"] if m["name"] == name), None)
+    if entry is None:
+        raise ValueError(f"{spec['source']}: catalogue {name!r} is not in the manifest")
+    if entry.get("kind") == "gguf":
+        ggufs = [f["filename"] for f in entry["files"] if f["filename"].endswith(".gguf")]
+        if len(ggufs) != 1:
+            raise ValueError(f"{spec['source']}: catalogue {name} has {len(ggufs)} .gguf files")
+        stem = ggufs[0].removesuffix(".gguf").lower()
+        for quant in {row.get("quant", "") for row in matches}:
+            if not stem.endswith("-" + quant.lower()):
+                raise ValueError(
+                    f"{spec['source']}: CSV quant {quant} is not catalogue {name} ({ggufs[0]})"
+                )
+    return {
+        "id": name,
+        "mib": round(sum(f.get("approx_bytes", 0) for f in entry["files"]) / 2**20),
+    }
+
 
 def _is_failed_host(row: dict[str, str]) -> bool:
     host = row.get("host") or ""
@@ -113,7 +168,9 @@ def _provenance(spec: dict, matches: list[dict]) -> dict:
     }
 
 
-def resolve_rows(policy: dict) -> list[dict]:
+def resolve_rows(policy: dict, catalogue: dict | None = None) -> list[dict]:
+    if catalogue is None:
+        catalogue = json.loads(CATALOGUE.read_text(encoding="utf-8"))
     resolved = []
     for spec in policy["rows"]:
         matches = [
@@ -132,7 +189,12 @@ def resolve_rows(policy: dict) -> list[dict]:
                 f"{spec['source']}: {spec['selector']} matches bench protocols "
                 f"{sorted(protocols)}; select one with the host column"
             )
-        spec = {**spec, "bench_protocol": protocols.pop()}
+        check_backend(spec, matches)
+        spec = {
+            **spec,
+            "bench_protocol": protocols.pop(),
+            "catalogue_entry": catalogue_entry(spec, matches, catalogue),
+        }
 
         # W1.1: if the selector resolves to two or more recorded repeats, report the
         # median and min-max spread across them instead of a single pre-averaged
@@ -330,15 +392,45 @@ def standard_markdown(std: dict) -> str:
     return "\n".join(lines)
 
 
-def max_kv_reuse(policy: dict) -> float:
+def max_kv_reuse(policy: dict) -> dict:
+    """The largest measured turn-2 KV-reuse speedup, with the run it came from."""
     values = []
     for source in policy["kv_reuse_sources"]:
         for row in load_csv(source):
             if row.get("speedup"):
-                values.append(float(row["speedup"]))
+                values.append(
+                    {
+                        "speedup": float(row["speedup"]),
+                        "model": row["model"],
+                        "date": row["date"][:10],
+                        "src": source.removesuffix(".csv"),
+                    }
+                )
     if not values:
         raise ValueError("no KV-reuse speedup values found")
-    return max(values)
+    return max(values, key=lambda item: item["speedup"])
+
+
+def row_label(row: dict) -> str:
+    return f"{row['label']} ({row['label_note']})" if row.get("label_note") else row["label"]
+
+
+def resolve_spotlight(policy: dict, rows: list[dict]) -> list[dict]:
+    cards = []
+    for card in policy.get("spotlight", {}).get("cards", []):
+        found = [
+            row
+            for row in rows
+            if (row.get("catalogue_entry") or {}).get("id") == card["catalogue"]
+            and row["quant"] == card["quant"]
+        ]
+        if len(found) != 1:
+            raise ValueError(
+                f"spotlight {card['catalogue']} {card['quant']}: {len(found)} summary rows match"
+            )
+        cards.append({"catalogue": card["catalogue"], "quant": card["quant"],
+                      "note": card["note"], "src": found[0]["source"].removesuffix(".csv")})
+    return cards
 
 
 def markdown_table(rows: list[dict]) -> str:
@@ -364,7 +456,7 @@ def markdown_table(rows: list[dict]) -> str:
         if row.get("bench_protocol", 1) != 1:
             backend += f" · protocol {row['bench_protocol']}"
         lines.append(
-            f"| {row['label']} | {row['params']} | {row['quant']} | {backend} "
+            f"| {row_label(row)} | {row['params']} | {row['quant']} | {backend} "
             f"| {row['prefill']:.1f} | **{row['decode']:.1f}** | {spread_cell} | {row['ram']} "
             f"| `{row['source'].removesuffix('.csv')}` |"
         )
@@ -372,7 +464,7 @@ def markdown_table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def js_data(rows: list[dict], quality: list[dict], kv_reuse: float) -> str:
+def js_data(rows: list[dict], quality: list[dict], kv_reuse: dict, spotlight: list[dict]) -> str:
     payload = [
         {
             "model": row["label"],
@@ -381,20 +473,37 @@ def js_data(rows: list[dict], quality: list[dict], kv_reuse: float) -> str:
             "prefill": round(row["prefill"], 2),
             "decode": round(row["decode"], 2),
             "ram": row["ram"],
+            "date": row["date"][:10],
+            "runs": 1 if row["single_run"] else row["spread"][2],
+            "catalogue": row["catalogue_entry"],
             "src": row["source"].removesuffix(".csv"),
+            **({"note": row["label_note"]} if row.get("label_note") else {}),
             **({"tag": row["tag"]} if row.get("tag") else {}),
         }
         for row in rows
     ]
-    latest = max(row["date"] for row in rows)[:10]
+    used = {row["backend_key"] for row in rows}
+    backends = {
+        key: {"name": spec["name"], "color": spec["color"]}
+        for key, spec in BACKENDS.items()
+        if key in used
+    }
+    dates = sorted(item["date"] for item in payload)
+    runs = {
+        "oldest": dates[0],
+        "latest": dates[-1],
+        "on_latest": dates.count(dates[-1]),
+    }
     return "\n".join(
         [
             JS_BEGIN,
             "  // Generated by scripts/generate-benchmark-summary.py; do not edit by hand.",
+            f"  const BACKENDS = {json.dumps(backends, indent=2)};",
             f"  const DATA = {json.dumps(payload, indent=2)};",
             f"  const QUALITY = {json.dumps(quality, indent=2)};",
-            f"  const MAX_KV_REUSE = {kv_reuse:.2f};",
-            f'  const LATEST_RUN = "{latest}";',
+            f"  const KV_REUSE = {json.dumps(kv_reuse)};",
+            f"  const RUNS = {json.dumps(runs)};",
+            f"  const SPOTLIGHT = {json.dumps(spotlight, indent=2)};",
             JS_END,
         ]
     )
@@ -440,9 +549,11 @@ def main() -> int:
     policy = json.loads(POLICY.read_text(encoding="utf-8"))
     if policy.get("schema_version") != 1:
         raise ValueError("unsupported benchmark summary schema")
-    rows = resolve_rows(policy)
+    catalogue = json.loads(CATALOGUE.read_text(encoding="utf-8"))
+    rows = resolve_rows(policy, catalogue)
     quality = resolve_quality(policy)
     kv_reuse = max_kv_reuse(policy)
+    spotlight = resolve_spotlight(policy, rows)
     standard = resolve_standard(policy)
     peaks = bench_roofline.load_peaks(PEAKS, ROOT)
 
@@ -453,12 +564,10 @@ def main() -> int:
         markdown,
         bench_roofline.ROOFLINE_BEGIN,
         bench_roofline.ROOFLINE_END,
-        bench_roofline.roofline_markdown(
-            rows, peaks, json.loads(CATALOGUE.read_text(encoding="utf-8"))
-        ),
+        bench_roofline.roofline_markdown(rows, peaks, catalogue),
     )
     chart = CHART.read_text(encoding="utf-8")
-    chart = replace_block(chart, JS_BEGIN, JS_END, js_data(rows, quality, kv_reuse))
+    chart = replace_block(chart, JS_BEGIN, JS_END, js_data(rows, quality, kv_reuse, spotlight))
 
     ok = update(MARKDOWN, markdown, args.check)
     ok = update(CHART, chart, args.check) and ok

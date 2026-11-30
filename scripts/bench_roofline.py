@@ -369,8 +369,9 @@ def roofline_markdown(rows: list[dict], peaks: dict, manifest: dict) -> str:
         path = derived["path"]
         ceiling = derived["fractions"].get(f"{path}_read_measured") if path else None
         bytes_mb = None if derived["bytes"] is None else derived["bytes"] / 1e6
+        name = f"{row['label']} ({row['label_note']})" if row.get("label_note") else row["label"]
         lines.append(
-            f"| {row['label']} | {row['quant']} | {row['backend_label']} | {label} "
+            f"| {name} | {row['quant']} | {row['backend_label']} | {label} "
             f"| {row['decode']:.1f} | {_cell(bytes_mb, '.0f')} "
             f"| {derived['bytes_source'] or '—'} | {_cell(derived['gbs'], '.1f')} "
             f"| {_pct(ceiling)} | {_pct(derived['fractions'].get('dram_nominal'))} "

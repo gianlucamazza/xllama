@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for generate-benchmark-summary.py: the standard-benchmark section
-(#597) and the bench protocol of a model summary row (#862)."""
+(#597), the bench protocol of a model summary row (#862), and the backend,
+catalogue and run facts the chart page takes from each row."""
 
 import copy
 import importlib.util
@@ -161,6 +162,94 @@ class BenchProtocolTests(unittest.TestCase):
         rows = self.resolve([OLD_HOST, OLD_HOST, NEW_HOST, NEW_HOST],
                             selector={"model": "m1", "host": NEW_HOST})
         self.assertEqual((rows[0]["bench_protocol"], rows[0]["spread"][2]), (2, 2))
+
+
+CATALOGUE = {"models": [
+    {"name": "m1", "kind": "gguf", "files": [
+        {"filename": "LICENSE", "approx_bytes": 1024},
+        {"filename": "Model-One-Q4_0.gguf", "approx_bytes": 3 * 2**20}]},
+    {"name": "ort1", "files": [{"filename": "model.onnx", "approx_bytes": 2**20}]},
+]}
+
+
+class ChartRowTests(unittest.TestCase):
+    """The chart drew GPU rows as llama.cpp CPU, repeated a row's note, and
+    hand-wrote a card's date and catalogue role: every fact now comes from data."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = MODULE.RESULTS
+        MODULE.RESULTS = Path(self.tmp.name)
+
+    def tearDown(self):
+        MODULE.RESULTS = self.saved
+        self.tmp.cleanup()
+
+    def resolve(self, backend="cpu", quant="Q4_0", date="2026-12-01T00:00:00Z", runs=3, **spec):
+        lines = [CSV_HEADER] + [
+            f"m1,{quant},{backend},6,400.0,{20 + i}.0,900,1000,{OLD_HOST},{date},{i + 1}"
+            for i in range(runs)
+        ]
+        (MODULE.RESULTS / "run.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        row = {"label": "Model One", "params": "1B", "source": "run.csv",
+               "selector": {"model": "m1"}, "backend_key": "llama",
+               "backend_label": "llama.cpp CPU · t6", **spec}
+        return MODULE.resolve_rows({"rows": [row]}, CATALOGUE)
+
+    def test_backend_key_must_match_the_csv_backend(self):
+        with self.assertRaisesRegex(ValueError, "backend_key llama does not match CSV backend 'd3d12'"):
+            self.resolve(backend="d3d12")
+        with self.assertRaisesRegex(ValueError, "backend_key d3d12 does not match CSV backend 'cpu'"):
+            self.resolve(backend_key="d3d12")
+        with self.assertRaisesRegex(ValueError, "unknown backend_key 'gpu'"):
+            self.resolve(backend_key="gpu")
+        self.assertEqual(self.resolve(backend="d3d12", backend_key="d3d12")[0]["backend_key"], "d3d12")
+
+    def test_dml_rows_before_the_label_fix_may_say_cpu(self):
+        rows = self.resolve(backend="ort-genai-cpu", backend_key="dml", date="2026-07-07T00:00:00Z")
+        self.assertEqual(rows[0]["backend_key"], "dml")
+        with self.assertRaisesRegex(ValueError, "does not match CSV backend 'ort-genai-cpu'"):
+            self.resolve(backend="ort-genai-cpu", backend_key="dml")
+
+    def test_catalogue_entry_must_be_the_measured_quant(self):
+        self.assertEqual(self.resolve(catalogue="m1")[0]["catalogue_entry"], {"id": "m1", "mib": 3})
+        self.assertIsNone(self.resolve()[0]["catalogue_entry"])
+        with self.assertRaisesRegex(ValueError, "CSV quant Q4_K_M is not catalogue m1"):
+            self.resolve(quant="Q4_K_M", catalogue="m1")
+        with self.assertRaisesRegex(ValueError, "catalogue 'm9' is not in the manifest"):
+            self.resolve(catalogue="m9")
+
+    def test_note_appears_once_in_the_chart_and_in_the_table_label(self):
+        rows = self.resolve(label_note="tested, not shipping")
+        self.assertIn("| Model One (tested, not shipping) |", MODULE.markdown_table(rows))
+        chart = MODULE.js_data(rows, [], {"speedup": 2.0}, [])
+        self.assertIn('"model": "Model One"', chart)
+        self.assertIn('"note": "tested, not shipping"', chart)
+
+    def test_chart_names_backends_dates_and_runs_from_the_rows(self):
+        rows = self.resolve(backend="d3d12", backend_key="d3d12")
+        rows += self.resolve(date="2026-07-01T00:00:00Z", runs=1)
+        chart = MODULE.js_data(rows, [], {"speedup": 2.0}, [])
+        self.assertIn('"name": "llama.cpp D3D12 GPU"', chart)
+        self.assertIn('"name": "llama.cpp CPU"', chart)
+        self.assertNotIn("ORT", chart)
+        self.assertIn('{"oldest": "2026-07-01", "latest": "2026-12-01", "on_latest": 1}', chart)
+        self.assertIn('"runs": 3', chart)
+        self.assertIn('"runs": 1', chart)
+
+    def test_spotlight_card_needs_exactly_one_row(self):
+        rows = self.resolve(catalogue="m1")
+        card = {"catalogue": "m1", "quant": "Q4_0", "note": "n"}
+        self.assertEqual(MODULE.resolve_spotlight({"spotlight": {"cards": [card]}}, rows)[0]["src"], "run")
+        with self.assertRaisesRegex(ValueError, "spotlight m1 Q4_K_M: 0 summary rows match"):
+            MODULE.resolve_spotlight({"spotlight": {"cards": [{**card, "quant": "Q4_K_M"}]}}, rows)
+
+    def test_kv_reuse_names_its_run(self):
+        (MODULE.RESULTS / "kv.csv").write_text(
+            "model,speedup,date\na,4.0,2026-07-08T00:00:00Z\nb,19.5,2026-07-16T00:00:00Z\n",
+            encoding="utf-8")
+        self.assertEqual(MODULE.max_kv_reuse({"kv_reuse_sources": ["kv.csv"]}),
+                         {"speedup": 19.5, "model": "b", "date": "2026-07-16", "src": "kv"})
 
 
 if __name__ == "__main__":
