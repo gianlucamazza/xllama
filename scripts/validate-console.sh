@@ -722,11 +722,11 @@ JSON
 		echo "  FAIL: no 'auto -> gpu' routing line — long turn did not route to the DML model"
 		# Diagnose the #133 failure mode specifically: if the decoy turn was
 		# trimmed, the CPU line reports a token count far below the decoy's size
-		# and there is a "context trimmed" line. Without this, the symptom
-		# ("no gpu line") points at routing when the cause is the trimmer.
-		if grep -aq 'context trimmed' "$log"; then
+		# and the prompt budget line reports dropped turns. Without this, the
+		# symptom ("no gpu line") points at routing when the cause is the trimmer.
+		if grep -aqE 'prompt budget: .* dropped [1-9]' "$log"; then
 			echo "  cause: BuildPrompt trimmed the decoy turn before routing saw it (#133)"
-			grep -a 'context trimmed' "$log" | tail -1 | sed 's/^/    /'
+			grep -aE 'prompt budget: .* dropped [1-9]' "$log" | tail -1 | sed 's/^/    /'
 		elif [[ -n "$cpu_line" ]]; then
 			echo "  the long turn was counted as: ${cpu_line}"
 		fi
@@ -1448,8 +1448,8 @@ JSON
 		verdict=1
 	fi
 	# And the ceiling has to have bound somewhere, or the payload was too small to
-	# prove anything: either the estimate dropped turns or the exact pass did.
-	if grep -aqE 'context trimmed \(estimate\): dropped|prompt budget: .* dropped [1-9]' "$log"; then
+	# prove anything: the exact pass has to have dropped turns.
+	if grep -aqE 'prompt budget: .* dropped [1-9]' "$log"; then
 		echo "  ok: history was trimmed (the budget was binding, as intended)"
 	else
 		echo "  FAIL: nothing was dropped — the injected history did not fill the context"

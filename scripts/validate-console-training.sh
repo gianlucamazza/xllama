@@ -438,7 +438,9 @@ JSON
 		echo "  FAIL: autopilot not ok (need MSIX with rate op?)"
 		verdict=1
 	}
-	if grep -aq 'rate label=like appended preference sample' "$log"; then
+	# The label is inserted at run time ("rate label=" + label + " appended …"),
+	# so check-coherence.py cannot find this text in the sources.
+	if grep -aq 'rate label=like appended preference sample' "$log"; then # log-grep: runtime
 		echo "  ok: preference sample logged"
 	else
 		echo "  FAIL: no rate log line"
