@@ -2,12 +2,21 @@
 // SPDX-License-Identifier: MIT
 
 #include "d3d12_cache_selftest.h"
+#include "ggml_d3d12_internal.h"
+#include "warp_device.h"
 #include "xllama/ggml_d3d12.h"
 
 #include <cstdio>
 #include <memory>
+#include <string>
 
 int main() {
+    std::string error;
+    const auto device = xllama_test::create_warp_device(&error);
+    if (!device || !xllama::ggml_d3d12_set_device({device, nullptr})) {
+        std::fprintf(stderr, "WARP device: %s\n", error.c_str());
+        return 1;
+    }
     if (!xllama::ggml_d3d12_register())
         return 1;
     std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend(

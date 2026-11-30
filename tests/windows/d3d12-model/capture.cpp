@@ -3,7 +3,9 @@
 #include "xllama/llama_raii.h"
 #include "xllama/logit_dump.h"
 #ifdef _WIN32
+    #include "ggml_d3d12_internal.h"
     #include "llama_gpu.h"
+    #include "warp_device.h"
 #endif
 
 #include <cstdint>
@@ -35,6 +37,10 @@ static void capture(const std::string& model_path, const json& declaration, cons
     if (arm != "windows-cpu" && !warp)
         throw std::runtime_error("expected windows-cpu or windows-warp arm");
     if (warp) {
+        std::string error;
+        const auto device = xllama_test::create_warp_device(&error);
+        if (!device || !xllama::ggml_d3d12_set_device({device, nullptr}))
+            throw std::runtime_error("WARP device: " + error);
         const int layers = xllama::apply_gguf_gpu_layers(2, mp, model_path);
         if (layers != 2)
             throw std::runtime_error("D3D12 registration or model placement failed");

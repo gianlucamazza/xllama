@@ -20,17 +20,16 @@ target_include_directories(model-logits PRIVATE "${root}/include" "${bridge}" "$
 target_link_libraries(model-logits PRIVATE llama ggml-cpu)
 
 if(WIN32)
-    target_sources(model-logits PRIVATE ../d3d12-cache/warp_device.cpp
+    target_sources(model-logits PRIVATE ../common/warp_device.cpp
         "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
         "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
     if(EXISTS "${bridge}/d3d12_capabilities.cpp")
         target_sources(model-logits PRIVATE "${bridge}/d3d12_capabilities.cpp")
     endif()
     target_compile_definitions(model-logits PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
-    target_include_directories(model-logits PRIVATE "${root}/shaders/generated" "${root}/llama.cpp/ggml/src")
+    target_include_directories(model-logits PRIVATE "${root}/shaders/generated" "${root}/llama.cpp/ggml/src"
+        "${CMAKE_CURRENT_LIST_DIR}/../common")
     target_link_libraries(model-logits PRIVATE d3d12 dxgi)
-    set_source_files_properties("${bridge}/ggml_d3d12.cpp" PROPERTIES
-        COMPILE_DEFINITIONS "create_device=create_cache_test_warp_device")
 endif()
 set_target_properties(model-logits PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/capture"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/capture")

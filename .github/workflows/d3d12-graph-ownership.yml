@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/d3d12-graph-ownership.yml"
       - "tests/windows/d3d12-graph-ownership/**"
+      - "tests/windows/common/**"
       - "src/bridge/ggml_d3d12*"
       - "src/bridge/ggml_transfer.h"
       - "src/bridge/d3d12_*"

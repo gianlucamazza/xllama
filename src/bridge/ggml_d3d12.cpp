@@ -895,6 +895,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include "ggml-backend.h"
         #include "ggml_d3d12_add_bias_f32_dxil.h"
         #include "ggml_d3d12_get_rows_q6_k_dxil.h"
+        #include "ggml_d3d12_internal.h"
         #include "ggml_d3d12_mmv_iq3_xxs_t128_dxil.h"
         #include "ggml_d3d12_mmv_iq3_xxs_t64_dxil.h"
         #include "ggml_d3d12_mmv_iq4_xs_t128_dxil.h"
@@ -1038,6 +1039,10 @@ struct BufCtx {
 Gpu& gpu();
 // Set once gpu() has run. A caller that must not create the device asks this.
 std::atomic<Gpu*> ready_gpu{nullptr};
+// A device, and optionally a queue, supplied through ggml_d3d12_set_device
+// before the first use. Read once, by init_gpu.
+std::mutex supplied_device_mu;
+D3d12BackendDevice supplied_device;
 
 // The native description D3d12Transfer is instantiated with.
 struct NativeBackend {
@@ -1112,7 +1117,16 @@ ComPtr<ID3D12RootSignature> make_root_sig(ID3D12Device* device, bool with_rope, 
 
 bool init_gpu(Gpu& g) {
     std::string& err = g.error;
-    g.device = d3d12c::create_device(&err);
+    {
+        std::lock_guard<std::mutex> lock(supplied_device_mu);
+        g.device = supplied_device.device;
+        g.queue = supplied_device.queue;
+        supplied_device = {};
+    }
+    if (!g.device) {
+        g.queue.Reset(); // a queue belongs to the device it came with
+        g.device = d3d12c::create_device(&err);
+    }
     if (!g.device)
         return false;
     g.luid = g.device->GetAdapterLuid();
@@ -2284,6 +2298,46 @@ ggml_backend_dev_t device_ptr() {
 }
 
 } // namespace
+
+bool ggml_d3d12_set_device(D3d12BackendDevice device) {
+    std::lock_guard<std::mutex> lock(supplied_device_mu);
+    if (ready_gpu.load(std::memory_order_acquire))
+        return false;
+    supplied_device = std::move(device);
+    return true;
+}
+
+D3d12BackendSnapshot ggml_d3d12_snapshot() {
+    Gpu& g = gpu();
+    std::lock_guard<std::mutex> lock(g.mu);
+    D3d12BackendSnapshot s;
+    s.disabled = g.disabled;
+    s.pending = g.submission.pending();
+    s.accepted = g.submission.accepted();
+    s.unresolved = g.submission.unresolved();
+    s.bias_add = g.bias_add;
+    s.dispatch_timing = g.dispatch_timing;
+    s.target = g.submission.target();
+    s.completed = g.ok ? g.native().completed() : 0;
+    s.submissions = g.phase.submissions;
+    s.pinned = g.bound_resources.size();
+    for (const auto& entry : g.bound_resources)
+        s.pinned_bytes += entry.resource->GetDesc().Width;
+    return s;
+}
+
+std::vector<ComPtr<ID3D12Resource>> ggml_d3d12_pinned() {
+    Gpu& g = gpu();
+    std::lock_guard<std::mutex> lock(g.mu);
+    std::vector<ComPtr<ID3D12Resource>> pinned;
+    for (const auto& entry : g.bound_resources)
+        pinned.push_back(entry.resource);
+    return pinned;
+}
+
+ID3D12Resource* ggml_d3d12_buffer_resource(ggml_backend_buffer_t buffer) {
+    return static_cast<BufCtx*>(buffer->context)->res.Get();
+}
 
 void poll_ggml_submission_retirement() {
     Transfer::poll_submission_retirement();
