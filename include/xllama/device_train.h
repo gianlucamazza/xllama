@@ -41,8 +41,9 @@ struct DeviceTrainCallbacks {
 // - job.base_model: path to a GGUF file (or a directory containing one).
 // - job.dataset_path: preference-samples JSONL ({"label","messages":[...]})
 //   or plain text; "dislike" samples are skipped.
-// - job.out_dir: receives train-base-f32.gguf, merged.gguf, optional
-//   checkpoint-epochN.gguf and result.json.
+// - job.out_dir: receives merged.gguf, optional checkpoint-epochN.gguf and
+//   result.json. The f32 working copy of the base (train-base-f32.gguf, as
+//   large as the model) is there only until the model is loaded.
 // - job.max_retention_loss_increase > 0: the job fails, and writes no
 //   merged.gguf, when training raised the retention loss by more than that.
 // Not concurrency-safe: one run per process at a time (static progress
