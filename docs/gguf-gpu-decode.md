@@ -17,7 +17,8 @@ four-column prefill kernel (#414) is correct (output byte-identical) but
 failed its preregistered performance campaign: 1.5 times faster prefill on
 Coder-3B, 15 % slower on LFM2.5-1.2B
 ([campaign](research/evidence/2026-11-16-c4-performance/README.md)). It is
-not promoted: #414 is closed without merge and its branch is kept. The dated sections below record each step as it happened; a
+not promoted: #414 is closed without merge and its branch is kept. #778 rebuilds
+the Q4_0 four-column shader, opt-in and off, under a new preregistration. The dated sections below record each step as it happened; a
 "stay stopped" in an earlier section is superseded by the later ones.
 
 **Status (2026-10-25):** the shipping catalogue GPU default is LFM2.5-1.2B.
@@ -984,6 +985,40 @@ model that runs on the GPU by default gets slower, and the kernel stays
 opt-in and off. The split follows the weight type (Q4_0 on LFM2.5-1.2B,
 Q4_K and Q6_K on Coder-3B); that reading was not tested, and a K-quant-only
 variant would need its own preregistration.
+
+### 2026-11-29 four-column Q4_0 rebuilt (#778, opt-in, off by default)
+
+The cause of the slow Q4_0 tile is in the source of the #414 shader. It loads
+each column's q8_0 block, converts its scale and sums it with `sum4` inside the
+row loop, so every activation block is read four times per chunk, once per
+weight row. The single-column kernel does that once per chunk. The K-quant
+four-column shaders have the same loop order and still win, because their
+weight decode, which the tile shares, costs more than their activation reads.
+
+#778 rebuilds the Q4_0 shader with the activation work hoisted out of the row
+loop. Each output still adds the same terms in the same order, so the result
+should stay byte-identical to the single-column kernel. In the compiled DXIL
+(dxc 1.9.2609, which reproduces the committed blobs byte for byte), the inner
+loop has 56 buffer loads and 80 packed dot products, against 104 and 128 in
+the #414 shader and 116 and 80 for four single-column dispatches. The Q4_K and
+Q6_K four-column blobs are the measured #414 ones, unchanged.
+
+The knob is `d3d12-prefill-columns.txt` = `4`, read once per process. It
+applies only to prefill (more than one column) with Q4_0, Q4_K and Q6_K
+weights; decode and the other types keep the single-column kernels. If a
+four-column pipeline fails to create, the backend logs it and keeps the
+single-column kernels. With the knob on, the selftest adds 36 row/column tail
+cases, and `bench-d3d12-selftest.sh --require-prefill-columns` requires them.
+
+**Status on the Series S.** The per-dispatch diagnostic passed on package
+1.11.1.2759: the fixed Q4_0 tile took 0.618 and 0.554 times the single-column
+time, against at most 0.65, and the default path ran 0 four-column dispatches
+([evidence](research/evidence/2026-11-29-c4-q4_0-diagnostic/README.md)). Gate A
+passed on package 1.11.1.2822: the selftest with the knob at `4` passed all 36
+tail cases against the CPU
+([evidence](research/evidence/2026-11-30-c4-tail-selftest/README.md)). The
+amended ADR 0010 control and the unchanged #313 campaign are NOT_RUN. The
+kernel stays off by default until they pass.
 
 ### Attributable request counters (#421)
 

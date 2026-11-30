@@ -19,7 +19,8 @@ the chat.
 The console needs internet access for this step. After that, the app only
 goes online to download a model you don't have yet. The optional LAN API, off
 by default, accepts connections only from your local network and has no authentication. If the download
-fails, provisioning via Device Portal or USB
+fails, the status line says why; press **Run** to try again (your prompt is
+kept). Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in
 [model-selection.md](./model-selection.md).
 
@@ -31,10 +32,17 @@ sell models or apps.
 
 ## Chat
 
-Type with the on-screen keyboard (or a USB keyboard) and send. The toolbar:
+Type with the on-screen keyboard (or a USB keyboard) and send. When the pad
+moves focus into a text field (the prompt or a dialog field), the caret starts
+at the end of its text, so what you type is appended. The toolbar:
 
-- **History** — saved conversations: reopen, delete, or start a
-  **New conversation**. History persists in `LocalState`.
+- **History** — saved conversations, newest first; focus starts on the first
+  row. With the pad: **A** on a row opens it, **X** on a row deletes it
+  (after a **Delete** / **Cancel** confirmation), **B** closes the dialog. The
+  dialog buttons are **Open** (the selected row), **Clear all** (every
+  conversation, after a confirmation) and **Cancel**. Each row's **✕** deletes
+  it with a pointer or touch. Start a **New conversation** from the toolbar.
+  History persists in `LocalState`.
 - **Settings** — see below.
 - **Image** — image generation, see below.
 
@@ -47,7 +55,8 @@ the LAN API is on, a panel on the right shows what the endpoint is doing:
   (green listening, amber starting, red bind error);
 - the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
-- the last failed request in red for 10 minutes.
+- the last failed request in red, until a later request succeeds or for at
+  most 10 minutes.
 
 LAN requests may load another model than the chat model; the panel shows the
 model each request used. If you press **Run** while a LAN request holds the
@@ -189,7 +198,10 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
     crossover exists — see [docs/uwp-constraints.md §5d](./uwp-constraints.md).
 - **LAN API** — enables or stops the OpenAI-compatible and native Ollama
   endpoint (`/api/chat`, `/api/generate`, `/api/ps`) immediately,
-  without restarting the app. The port must be 1025–49151 except 11443. The
+  without restarting the app. The port must be 1025–49151 except 11443; with
+  another value **Save** keeps the dialog open, puts the focus on the port and
+  says why in red under it. The message goes away as soon as the port is
+  valid or the LAN API is turned off. The
   status line reports the active listener, with the full base URL, or the bind
   error; the main screen's LAN API panel (above) shows live activity. Besides chat, the
   endpoint can pull trusted catalogue models, return embedding vectors, record
@@ -243,8 +255,10 @@ also shows that line as plain text at the bottom of its settings, above
 image model, `sd-turbo-fp16`).
 
 The dialog shows the last generated image and seed (if any), a prompt box, a
-**Steps** slider (1–4; SD-Turbo needs 1), a **Seed** field (`0` = random), and an
-optional **TAESD fast VAE** toggle
+**Steps** slider (1–4; SD-Turbo needs 1), a **Seed** field (`0` = random; on
+**Generate**, a value that is not a whole number from 0 to 4294967295 keeps the
+dialog open with the focus on the seed and the same red message under it as
+the Settings port, cleared as soon as the value is valid), and an optional **TAESD fast VAE** toggle
 (~5 MB download, targets ~4.5 s total vs ~5–7 s with the full VAE). Pressing
 **Generate**:
 

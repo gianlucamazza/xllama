@@ -62,4 +62,16 @@ inline std::uint32_t seed_from_knob(std::string_view text) {
     return (v && *v >= 0 && *v <= 4294967295LL) ? static_cast<std::uint32_t>(*v) : kDefaultSeed;
 }
 
+// The Seed box of the Image dialog: empty is 0 (random), otherwise a whole
+// number in the pipeline's uint32 domain. "12abc", "-1" and 2^32 are refused,
+// not read as something else, so the dialog can say so and stay open.
+inline std::optional<std::uint32_t> dialog_seed(std::string_view text) {
+    if (text.empty())
+        return 0u;
+    const std::optional<long long> v = parse_knob_i64(text);
+    if (!v || *v < 0 || *v > 4294967295LL)
+        return std::nullopt;
+    return static_cast<std::uint32_t>(*v);
+}
+
 } // namespace xllama::diffusion
