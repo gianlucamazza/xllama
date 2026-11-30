@@ -80,17 +80,23 @@ changed (pull, import, promotion) even when the parameters are the same.
 
 **SDK usage** — create your own instance:
 
-```cpp
+```cpp example
 xllama::SessionHub hub;
+xllama::SessionParams params;
+params.model_path = "models/my-model.gguf";
+std::string err;
 std::lock_guard<std::mutex> lock(hub.mtx);
-auto* session = hub.ensure_locked("my-model", params, &err);
+xllama::Session* session = hub.ensure_locked("my-model", params, &err);
 // Keep the lock while using session; a reset/model swap invalidates the pointer.
+if (!session)
+    std::fprintf(stderr, "load failed: %s\n", err.c_str());
 ```
 
 **Global instance** (backward compatible):
 
-```cpp
-auto& hub = xllama::session_hub();
+```cpp example
+xllama::SessionHub& hub = xllama::session_hub();
+std::lock_guard<std::mutex> lock(hub.mtx);
 ```
 
 ## Embedding contracts

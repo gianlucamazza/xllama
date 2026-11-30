@@ -150,6 +150,13 @@ One doctest case (wildcard, from the build directory's test binary):
 ./build/linux-test/tests/xllama-tests --test-case='*prompt_budget*'
 ```
 
+SDK usage examples: a block fenced ` ```cpp example ` under `docs/sdk/`
+compiles and links against `xllama` in the linux-test build
+(`scripts/sdk-doc-examples.py`), and an error names the Markdown line. Write
+it complete, as a reader would copy it: a whole program with `int main`, or
+statements that declare every variable they use. Plain ` ```cpp ` blocks
+are reference listings, which `check-coherence.py` compares with the headers.
+
 ASan + UBSan (xllama, llama-common, llama and ggml CPU): the commands are
 [`.github/workflows/sanitizers.yml`](.github/workflows/sanitizers.yml). Its fixture has F32 weights only, so quantized ggml kernels are not exercised.
 

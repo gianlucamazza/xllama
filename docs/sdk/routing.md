@@ -45,24 +45,31 @@ struct RoutingPolicy {
 
 **Custom routing example:**
 
-```cpp
+```cpp example
 xllama::RoutingPolicy policy;
-policy.dml_text_model_ok_fn = [](std::string_view m) { return true; };
-policy.decide_fn = [](const xllama::RoutingSettings& s, int n, bool gguf, bool gpu) {
+policy.dml_text_model_ok_fn = [](std::string_view /*gpu_model*/) { return true; };
+policy.decide_fn = [](const xllama::RoutingSettings& s, int n_tok, bool /*base_is_gguf*/,
+                      bool gpu) {
     xllama::RoutingDecision d;
     d.use_gpu = gpu;
     d.active_model = gpu ? s.gpu_model : s.cpu_model;
+    d.token_count = n_tok;
     return d;
 };
+xllama::RoutingSettings settings;
+xllama::RoutingDecision decision = policy.decide(settings, 2048, false, true);
 ```
 
 **Free-function wrappers** (default behavior, backward compatible):
 
-```cpp
-std::vector<xllama::PresentFile> present; // size-only listing of the GPU dir
+```cpp example
+xllama::RoutingSettings settings;          // mode, token threshold, CPU and GPU models
+const int n_tok = 2048;                    // estimated prompt tokens
+const bool base_is_gguf = true;            // the CPU model is a GGUF
+std::vector<xllama::PresentFile> present;  // size-only listing of the GPU dir
 std::vector<xllama::ManifestFilePin> pins; // catalogue files[] for that model
-const bool write_in_progress = false;     // ModelWriteGate::busy()
-const bool complete = true;               // ModelDownloader::IsComplete(dir)
+const bool write_in_progress = false;      // ModelWriteGate::busy()
+const bool complete = true;                // ModelDownloader::IsComplete(dir)
 bool ok = xllama::dml_text_model_ok("smollm2-360m-dml-fp16-v2");
 bool gpu = xllama::gpu_ready_for_routing(
     xllama::gpu_tree_ready_for_routing(xllama::weight_pins_verified(present, pins), complete),
