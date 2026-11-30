@@ -164,8 +164,11 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
     list->CopyBufferRegion(readback.Get(), 0, values.Get(), 0, sizeof(x));
     check(list->Close(), "Close command list");
     ID3D12CommandList* batch[] = {list.Get()};
-    queue->ExecuteCommandLists(1, batch);
-    if (!fence.signal_and_wait(queue.Get(), false))
+    xllama::d3d12c::Submission submission;
+    auto native = fence.native(queue.Get());
+    if (!submission.submit([&] { queue->ExecuteCommandLists(1, batch); }) ||
+        submission.wait(native, xllama::d3d12c::WaitPolicy::event) !=
+            xllama::d3d12c::FenceResult::complete)
         fail("Failed to synchronize bias dispatch");
     check(device->GetDeviceRemovedReason(), "Device removed");
     check_debug_messages(debug);

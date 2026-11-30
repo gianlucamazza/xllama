@@ -14,7 +14,10 @@
 
 using Microsoft::WRL::ComPtr;
 using xllama::d3d12c::create_buffer;
+using xllama::d3d12c::FenceResult;
 using xllama::d3d12c::QueueFence;
+using xllama::d3d12c::Submission;
+using xllama::d3d12c::WaitPolicy;
 
 namespace {
 
@@ -46,7 +49,9 @@ void verify_debug_messages(ID3D12InfoQueue* messages) {
     }
 }
 
-void verify_copies(ID3D12Device* device, ID3D12CommandQueue* queue, QueueFence& fence) {
+// `submission` counts the targets of `fence`: the two live and die together.
+void verify_copies(ID3D12Device* device, ID3D12CommandQueue* queue, QueueFence& fence,
+                   Submission& submission) {
     std::string error;
     constexpr auto size = sizeof(std::uint32_t);
     auto src = create_buffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
@@ -80,9 +85,11 @@ void verify_copies(ID3D12Device* device, ID3D12CommandQueue* queue, QueueFence& 
         list->CopyBufferRegion(dst.Get(), 0, src.Get(), 0, size);
         check(list->Close(), "Close");
         ID3D12CommandList* batch[] = {list.Get()};
-        queue->ExecuteCommandLists(1, batch);
-        if (!fence.signal_and_wait(queue, (i % 2) != 0))
-            fail("QueueFence failed on a live compute queue");
+        auto native = fence.native(queue);
+        if (!submission.submit([&] { queue->ExecuteCommandLists(1, batch); }) ||
+            submission.wait(native, (i % 2) != 0 ? WaitPolicy::spin : WaitPolicy::event) !=
+                FenceResult::complete)
+            fail("Submission failed on a live compute queue");
         std::uint32_t actual = 0;
         check(dst->Map(0, &word, &mapped), "Map readback");
         std::memcpy(&actual, mapped, size);
@@ -108,7 +115,8 @@ void exercise_device(IDXGIAdapter* adapter, bool debug, bool remove) {
     std::string error;
     if (!fence.init(device.Get(), &error))
         fail(error.c_str());
-    verify_copies(device.Get(), queue.Get(), fence);
+    Submission submission;
+    verify_copies(device.Get(), queue.Get(), fence, submission);
     verify_debug_messages(messages.Get());
     if (remove) {
         ComPtr<ID3D12Device5> removable;
@@ -116,8 +124,11 @@ void exercise_device(IDXGIAdapter* adapter, bool debug, bool remove) {
         removable->RemoveDevice();
         if (SUCCEEDED(device->GetDeviceRemovedReason()))
             fail("RemoveDevice did not mark the fixture device as removed");
-        if (fence.signal_and_wait(queue.Get(), false))
-            fail("QueueFence reported success after device removal");
+        auto native = fence.native(queue.Get());
+        if (!submission.submit([] {}) ||
+            submission.wait(native, WaitPolicy::event) != FenceResult::removed ||
+            submission.pending())
+            fail("Submission did not report device removal");
     }
 }
 

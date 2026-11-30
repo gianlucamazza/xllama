@@ -99,6 +99,27 @@ logits on three models. [#504](https://github.com/gianlucamazza/xllama/pull/504)
 records the earlier Series S paired bias ADD campaign on package `1.7.0.1702`.
 Series S paired performance for RoPE remains a [proposal](#series-s-rope-preregistration-proposal).
 
+### Submission contract
+
+After `ExecuteCommandLists` a caller has to know whether the GPU finished, the
+device was removed, or the work is still outstanding. `d3d12c::Submission`
+(`include/xllama/d3d12_submission.h`, portable and host-tested) is the one
+place that decides. The design record is
+[2026-11-30-d3d12-submission-protocol.md](superpowers/plans/2026-11-30-d3d12-submission-protocol.md).
+
+- Only a fence value the queue accepted a signal for establishes completion.
+- A fence value of `UINT64_MAX` is device removal. So is a rejected signal when
+  either the fence reads `UINT64_MAX` or `GetDeviceRemovedReason` fails; a
+  rejected signal on a live device leaves the submission pending.
+- A wait gives up after `kSubmissionWaitLimit` (5 s) and reports the submission
+  pending. It does not report failure of the work: the GPU may still run it.
+- While a submission is pending, its owner keeps everything the list
+  references and starts no other submission. A later poll settles it.
+
+The GPU probes wait through it with an event, or by spinning.
+[#714](https://github.com/gianlucamazza/xllama/issues/714) tracks moving the
+GGML backend onto the same type.
+
 ## Cost model
 
 ```
