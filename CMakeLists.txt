@@ -103,6 +103,7 @@ add_library(xllama STATIC
     src/bridge/session.cpp
     src/bridge/session_llama.cpp
     src/bridge/session_ort.cpp
+    src/bridge/asr.cpp
     src/bridge/embedding.cpp
     src/bridge/kv_store.cpp
     src/bridge/bench.cpp
