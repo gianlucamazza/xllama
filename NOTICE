@@ -28,7 +28,7 @@ The onnxruntime.dll shipped by xllama is patched by xllama and is not an
 official build (patches/onnxruntime-extdata-appcontainer.patch).
 Package: `Microsoft.ML.OnnxRuntime.DirectML` (see `uwp/packages.config`).
 Shipping builds may overlay a patched `onnxruntime.dll` from the
-`vendor-dlls-v1` release (AppContainer external-data fixes) — hashes in
+`vendor-dlls-v2` release (AppContainer external-data fixes) — hashes in
 `vendor/onnxruntime-patched/SHA256SUMS`.
 
 ## Microsoft ONNX Runtime GenAI (DirectML)
@@ -37,10 +37,11 @@ Copyright (c) Microsoft Corporation.
 Licensed under the MIT License.
 Licence text: LICENSES/onnxruntime-genai-LICENSE (upstream 0.14.1, a30f479).
 The onnxruntime-genai.dll shipped by xllama is patched by xllama and is not an
-official build (patches/onnxruntime-genai-2280-dml-fallback.patch).
+official build (patches/onnxruntime-genai-2280-dml-fallback.patch, then
+patches/onnxruntime-genai-2300-dml-graph-capture-opt-out.patch).
 Package: `Microsoft.ML.OnnxRuntimeGenAI.DirectML` (see `uwp/packages.config`).
 Shipping builds may overlay a patched `onnxruntime-genai.dll` from
-`vendor-dlls-v1` (DML device fallback) — hashes in
+`vendor-dlls-v2` (DML device fallback; DML graph-capture opt-out) — hashes in
 `vendor/onnxruntime-genai-patched/SHA256SUMS`.
 
 ## Microsoft DirectML

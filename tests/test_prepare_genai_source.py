@@ -103,6 +103,36 @@ class GenAiRebuildTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.prepare()
 
+    def ordered_patches(self):
+        """A second patch that only applies on top of the first."""
+        self.git("apply", "--index", str(self.patch))
+        self.file.write_text("after\nsecond\n")
+        second = self.patch.with_name("second.patch")
+        second.write_bytes(self.git("diff"))  # work tree against the first patch
+        self.git("reset", "--quiet", "--hard", self.pin)
+        return [self.patch, second]
+
+    def test_ordered_patches_apply_in_sequence(self):
+        patches = self.ordered_patches()
+        tree = vendor_source.prepare(self.source, self.pin, patches, "GenAI")
+        self.assertEqual(self.file.read_text(), "after\nsecond\n")
+        # A reused, fully patched checkout verifies without reapplying.
+        self.assertEqual(vendor_source.prepare(self.source, self.pin, patches, "GenAI"), tree)
+        # The reverse order does not apply: the list order is part of the review.
+        self.git("checkout", "--", ".")
+        with self.assertRaises(subprocess.CalledProcessError):
+            vendor_source.prepare(self.source, self.pin, patches[::-1], "GenAI")
+
+    def test_partially_patched_checkout_is_refused(self):
+        patches = self.ordered_patches()
+        self.git("apply", str(patches[0]))
+        with self.assertRaisesRegex(ValueError, "differs from both"):
+            vendor_source.prepare(self.source, self.pin, patches, "GenAI")
+
+    def test_empty_patch_list_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "at least one reviewed patch"):
+            vendor_source.prepare(self.source, self.pin, [], "GenAI")
+
 
 class GenAiDependencyTests(unittest.TestCase):
     """Mirrored dependencies are fetched at the commit the GenAI tree pins."""
@@ -198,12 +228,26 @@ class GenAiPinTests(unittest.TestCase):
         sources = (ROOT / "LICENSES/SOURCES.md").read_text(encoding="utf-8")
         self.assertIn(genai.PIN, sources)
 
-    def test_reviewed_patch_touches_only_the_dml_fallback(self):
-        stat = subprocess.check_output(
-            ["git", "apply", "--numstat", str(genai.PATCH)], cwd=ROOT
-        ).decode()
-        self.assertEqual([line.split("\t")[2] for line in stat.splitlines()],
-                         ["src/dml/dml_helpers.cpp"])
+    def test_reviewed_patches_touch_only_their_dml_files(self):
+        expected = {
+            "onnxruntime-genai-2280-dml-fallback.patch": ["src/dml/dml_helpers.cpp"],
+            "onnxruntime-genai-2300-dml-graph-capture-opt-out.patch": [
+                "src/config.cpp", "src/dml/session_options.cpp", "src/models/kv_cache.cpp"],
+        }
+        self.assertEqual([patch.name for patch in genai.PATCHES], list(expected))
+        for patch in genai.PATCHES:
+            with self.subTest(patch=patch.name):
+                stat = subprocess.check_output(
+                    ["git", "apply", "--numstat", str(patch)], cwd=ROOT
+                ).decode()
+                self.assertEqual([line.split("\t")[2] for line in stat.splitlines()],
+                                 expected[patch.name])
+
+    def test_cli_lists_patches_in_order(self):
+        out = subprocess.check_output(
+            [sys.executable, str(ROOT / "scripts/prepare_genai_source.py"), "--patches"]
+        ).decode().split()
+        self.assertEqual([Path(line) for line in out], list(genai.PATCHES))
 
     def test_vendor_patches_are_byte_exact_on_every_checkout(self):
         # A Windows checkout with core.autocrlf=true turned the patches CRLF and

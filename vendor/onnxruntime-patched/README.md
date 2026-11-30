@@ -14,14 +14,14 @@ Patched by xllama; not an official ONNX Runtime build. MIT License, Copyright (c
 
 The DLL binary lives at `win-x64/onnxruntime.dll` and is **gitignored** — only
 this README + `SHA256SUMS` are tracked. Shipping CI downloads the pinned
-console-validated build from the [`vendor-dlls-v1`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v1)
+console-validated build from the [`vendor-dlls-v2`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v2)
 release (hash must match `SHA256SUMS`).
 
 ## Producing / refreshing the DLL
 
 - **CI rebuild (slow, 1–3 h):** `gh workflow run build-uwp-ort-patched.yml`
   uploads `onnxruntime-patched-dll`. After console re-validation, update the
-  `vendor-dlls-v1` release asset and `SHA256SUMS`.
+  `vendor-dlls-v2` release asset and `SHA256SUMS`.
 - **Local:** `./scripts/vendor-ort-extdata-patch.ps1 -Build` (VS2022 + Python +
   CMake; ORT tag `v<version>` from `uwp/packages.config`).
 

@@ -954,7 +954,7 @@ spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull
 
 CI (`build-uwp.yml`) produces `xllama-appx` (**unified**: ORT + llama.cpp +
 hash-pinned **PatchedGenAI #2280** + **PatchedOrt** extdata DLLs from
-`vendor-dlls-v1`) and `xllama-appx-llamacpp` (llama.cpp only). The MSIX version is
+`vendor-dlls-v2`) and `xllama-appx-llamacpp` (llama.cpp only). The MSIX version is
 `Major.Minor.Build` from `uwp/AppxManifest.xml` (bumped per release) with the
 **Revision auto-stamped from the CI run number** (`build-uwp.ps1 -BuildRevision`),
 so in-place console updates never collide on identity. Exception: **1.5.0.0

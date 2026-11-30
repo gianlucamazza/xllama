@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download one patched runtime DLL from the vendor-dlls-v1 release and check
+# Download one patched runtime DLL from the pinned vendor release and check
 # it against its SHA256SUMS pin. The shipping build (build-uwp-package action)
 # and the GenAI rebuild lane (build-uwp-patched.yml) both use it, so a lane
 # package carries the same pinned DLLs as shipping except the one under test.
@@ -10,6 +10,10 @@
 # HTTP 504, so the authenticated release-asset API is used; the hash stays
 # mandatory.
 set -euo pipefail
+
+# The release that holds the pinned DLLs: the one home of the tag. A new pin
+# set is a new vendor-dlls-vN release; a released asset is never replaced.
+VENDOR_RELEASE=vendor-dlls-v2
 
 if [ "$#" -ne 3 ]; then
   echo "usage: $0 <dll name> <destination dir> <SHA256SUMS file>" >&2
@@ -26,7 +30,7 @@ fi
 mkdir -p "$dest_dir"
 downloaded=0
 for attempt in 1 2 3; do
-  if gh release download vendor-dlls-v1 --repo gianlucamazza/xllama \
+  if gh release download "$VENDOR_RELEASE" --repo gianlucamazza/xllama \
     --pattern "$name" --dir "$dest_dir" --clobber; then
     downloaded=1
     break

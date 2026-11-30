@@ -61,7 +61,7 @@ if (-not $Build) {
 No patched DLL at:
   $VendorDll
 
-Place a console-validated onnxruntime.dll there (release vendor-dlls-v1 or
+Place a console-validated onnxruntime.dll there (release vendor-dlls-v2 or
 build-uwp-ort-patched artifact), or re-run with -Build to compile from source
 (FULL ORT DirectML build — hours). Shipping CI downloads the pinned DLL before
 calling this script.

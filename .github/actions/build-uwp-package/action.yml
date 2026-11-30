@@ -8,7 +8,7 @@ inputs:
     description: "ort | llamacpp | unified"
     required: true
   patched:
-    description: "Install vendor-dlls-v1 patched ORT + GenAI (true/false)"
+    description: "Install vendor-dlls-v2 patched ORT + GenAI (true/false)"
     required: true
   store_sku:
     description: "XLLAMA_STORE_SKU / AppxManifest.store.xml (true/false)"
@@ -37,7 +37,7 @@ runs:
       working-directory: uwp
       run: nuget restore packages.config -PackagesDirectory packages -NonInteractive
 
-    - name: Download pinned patched runtime DLLs (vendor-dlls-v1)
+    - name: Download pinned patched runtime DLLs (vendor-dlls-v2)
       if: inputs.patched == 'true'
       env:
         GH_TOKEN: ${{ github.token }}

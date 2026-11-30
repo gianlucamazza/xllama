@@ -44,7 +44,7 @@ jobs:
         include:
           # Shipping package: unified backends + PatchedGenAI #2280 + PatchedOrt
           # (AppContainer external-data). ORT DLL is a cached release asset
-          # (vendor-dlls-v1) — full ORT rebuild is 1–3 h (see build-uwp-ort-patched).
+          # (vendor-dlls-v2) — full ORT rebuild is 1–3 h (see build-uwp-ort-patched).
           - variant: unified
             patched: true
             artifact: xllama-appx

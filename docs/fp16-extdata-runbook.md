@@ -14,7 +14,7 @@ history and `CHANGELOG.md`.
   ([uwp-constraints.md](uwp-constraints.md) §7). The external-data fix
   enables large CPU/int4 models, not larger GPU text models.
 
-These patches ship through the hash-pinned `vendor-dlls-v1` artifact:
+These patches ship through the hash-pinned `vendor-dlls-v2` artifact:
 
 - `patches/onnxruntime-extdata-appcontainer.patch`
 - `vendor/onnxruntime-patched/SHA256SUMS`
