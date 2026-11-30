@@ -41,6 +41,10 @@ STD_TASK_LABELS = {
 
 FAILED_HOST_MARKERS = ("-timeout", "-stall", "-hung")
 
+# Chart series, one per backend. The chart colours and names a bar by this key,
+# so a d3d12 GPU run under the llama key would be drawn as a CPU run.
+BACKEND_KEYS = ("llama", "d3d12", "ort", "dml")
+
 
 def _is_failed_host(row: dict[str, str]) -> bool:
     host = row.get("host") or ""
@@ -75,6 +79,28 @@ def _median(values: list[float]) -> float:
         raise ValueError("median of empty sequence")
     mid = n // 2
     return ordered[mid] if n % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def _measured_tok_s(values: list[str]) -> float | None:
+    """Median of the recorded throughputs, or None when the run recorded none.
+
+    A completed run cannot have a throughput of zero: 0.00 in a CSV is a phase
+    the harness did not time, and it must not be published as a measurement.
+    """
+    measured = [float(value) for value in values if float(value) > 0]
+    return _median(measured) if measured else None
+
+
+def _check_backend_key(spec: dict, matches: list[dict]) -> None:
+    key = spec.get("backend_key")
+    if key not in BACKEND_KEYS:
+        raise ValueError(f"{spec['source']}: unknown backend_key {key!r}")
+    on_d3d12 = {row.get("backend") == "d3d12" for row in matches}
+    if on_d3d12 != {key == "d3d12"}:
+        raise ValueError(
+            f"{spec['source']}: backend_key {key!r} disagrees with the CSV backend "
+            f"{sorted({row.get('backend', '') for row in matches})}"
+        )
 
 
 def _is_repeat(row: dict) -> bool:
@@ -133,6 +159,7 @@ def resolve_rows(policy: dict) -> list[dict]:
                 f"{sorted(protocols)}; select one with the host column"
             )
         spec = {**spec, "bench_protocol": protocols.pop()}
+        _check_backend_key(spec, matches)
 
         # W1.1: if the selector resolves to two or more recorded repeats, report the
         # median and min-max spread across them instead of a single pre-averaged
@@ -147,7 +174,7 @@ def resolve_rows(policy: dict) -> list[dict]:
                 {
                     **spec,
                     "quant": spec.get("quant_label", reps[0]["quant"]),
-                    "prefill": _median([float(row["prompt_tok_s"]) for row in reps]),
+                    "prefill": _measured_tok_s([row["prompt_tok_s"] for row in reps]),
                     "decode": _median(decodes),
                     "ram": round(_median([float(row["peak_ws_mb"]) for row in reps])),
                     "load_ms": round(_median([float(row["load_ms"]) for row in reps])),
@@ -174,7 +201,7 @@ def resolve_rows(policy: dict) -> list[dict]:
             {
                 **spec,
                 "quant": spec.get("quant_label", row["quant"]),
-                "prefill": float(row["prompt_tok_s"]),
+                "prefill": _measured_tok_s([row["prompt_tok_s"]]),
                 "decode": float(row["decode_tok_s"]),
                 "ram": int(row["peak_ws_mb"]),
                 "load_ms": int(row["load_ms"]),
@@ -363,29 +390,42 @@ def markdown_table(rows: list[dict]) -> str:
         backend = row["backend_label"]
         if row.get("bench_protocol", 1) != 1:
             backend += f" · protocol {row['bench_protocol']}"
+        prefill = "—" if row["prefill"] is None else f"{row['prefill']:.1f}"
         lines.append(
             f"| {row['label']} | {row['params']} | {row['quant']} | {backend} "
-            f"| {row['prefill']:.1f} | **{row['decode']:.1f}** | {spread_cell} | {row['ram']} "
+            f"| {prefill} | **{row['decode']:.1f}** | {spread_cell} | {row['ram']} "
             f"| `{row['source'].removesuffix('.csv')}` |"
         )
     lines.append(MD_END)
     return "\n".join(lines)
 
 
+def _chart_row(row: dict) -> dict:
+    # n is 1 for a single run; lo and hi are the decode min and max of the
+    # repeats behind the median, so the chart can show what the table shows.
+    lo, hi, n = row["spread"] or (row["decode"], row["decode"], 1)
+    out = {
+        "model": row["label"],
+        "quant": row["quant"],
+        "be": row["backend_key"],
+        "backend": row["backend_label"],
+        "prefill": None if row["prefill"] is None else round(row["prefill"], 2),
+        "decode": round(row["decode"], 2),
+        "lo": round(lo, 2),
+        "hi": round(hi, 2),
+        "n": n,
+        "ram": row["ram"],
+        "date": row["date"][:10],
+        "src": row["source"].removesuffix(".csv"),
+    }
+    # A tag the label already spells out would print twice in the chart row.
+    if row.get("tag") and row["tag"] not in row["label"]:
+        out["tag"] = row["tag"]
+    return out
+
+
 def js_data(rows: list[dict], quality: list[dict], kv_reuse: float) -> str:
-    payload = [
-        {
-            "model": row["label"],
-            "quant": row["quant"],
-            "be": row["backend_key"],
-            "prefill": round(row["prefill"], 2),
-            "decode": round(row["decode"], 2),
-            "ram": row["ram"],
-            "src": row["source"].removesuffix(".csv"),
-            **({"tag": row["tag"]} if row.get("tag") else {}),
-        }
-        for row in rows
-    ]
+    payload = [_chart_row(row) for row in rows]
     latest = max(row["date"] for row in rows)[:10]
     return "\n".join(
         [

@@ -28,6 +28,9 @@ Headers, kill gates and schemas: [architecture.md § Probe suite](../docs/archit
   `2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv`.
 - `benchmark-summary.json` declares which atomic run represents each comparison
   row; it contains metadata and selectors, never copied metric values.
+  Its `backend_key` is the chart series (`llama`, `d3d12`, `ort`, `dml`); the
+  generator refuses a `d3d12` CSV row under another key. A throughput recorded
+  as `0.00` is a phase the run did not time and is published as "—", not zero.
 - `docs/benchmarks.md` and `docs/benchmarks-charts.html` contain generated blocks.
   Refresh them with `python3 scripts/generate-benchmark-summary.py`.
 - CI runs the same command with `--check`; a result or selection-policy change

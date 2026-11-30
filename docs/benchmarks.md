@@ -77,7 +77,7 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
 | Phi-3.5-mini | 3.8B | Q3_K_S | llama.cpp CPU · t6 | 15.3 | **11.3** | _single run_ | 2453 | `phase7-scale` |
 | Phi-4-mini | 3.8B | Q4_K_M | llama.cpp CPU · t6 | 33.1 | **11.2** | 11.2–11.2 (n=3) | 2765 | `2026-09-30-catalogue-gates` |
 | Gemma-4-E2B | ~5B raw (2B eff) | IQ2_M | llama.cpp CPU · t6 | 13.5 | **9.9** | _single run_ | 2534 | `phase6-gemma` |
-| SmolLM2-360M | 360M | int4 | ORT DirectML int4 | 0.0 | **8.8** | _single run_ | 999 | `phase2-dml` |
+| SmolLM2-360M | 360M | int4 | ORT DirectML int4 | — | **8.8** | _single run_ | 999 | `phase2-dml` |
 <!-- END GENERATED MODEL SUMMARY -->
 <!-- prettier-ignore-end -->
 

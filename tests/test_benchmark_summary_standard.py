@@ -163,5 +163,68 @@ class BenchProtocolTests(unittest.TestCase):
         self.assertEqual((rows[0]["bench_protocol"], rows[0]["spread"][2]), (2, 2))
 
 
+class ChartRowTests(unittest.TestCase):
+    """What the chart is told about a row: its backend series, spread and gaps."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = MODULE.RESULTS
+        MODULE.RESULTS = Path(self.tmp.name)
+
+    def tearDown(self):
+        MODULE.RESULTS = self.saved
+        self.tmp.cleanup()
+
+    def resolve(self, lines, **spec):
+        (MODULE.RESULTS / "run.csv").write_text(
+            "\n".join([CSV_HEADER] + lines) + "\n", encoding="utf-8"
+        )
+        spec = {"label": "Model One", "params": "1B", "source": "run.csv",
+                "selector": {"model": "m1"}, "backend_key": "llama",
+                "backend_label": "llama.cpp CPU · t6", **spec}
+        return MODULE.resolve_rows({"rows": [spec]})
+
+    @staticmethod
+    def line(backend="cpu", prefill="400.0", decode="20.0", run_index=""):
+        return f"m1,Q4_0,{backend},6,{prefill},{decode},900,1000,{OLD_HOST},2026-12-01T00:00:00Z,{run_index}"
+
+    def test_d3d12_run_needs_the_d3d12_key(self):
+        with self.assertRaisesRegex(ValueError, "disagrees with the CSV backend"):
+            self.resolve([self.line(backend="d3d12")])
+        with self.assertRaisesRegex(ValueError, "disagrees with the CSV backend"):
+            self.resolve([self.line()], backend_key="d3d12")
+        rows = self.resolve([self.line(backend="d3d12")], backend_key="d3d12")
+        self.assertEqual(MODULE._chart_row(rows[0])["be"], "d3d12")
+
+    def test_unknown_backend_key_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "unknown backend_key 'gpu'"):
+            self.resolve([self.line()], backend_key="gpu")
+
+    def test_untimed_prefill_is_not_published_as_zero(self):
+        rows = self.resolve([self.line(prefill="0.00")])
+        self.assertIsNone(rows[0]["prefill"])
+        self.assertIsNone(MODULE._chart_row(rows[0])["prefill"])
+        self.assertIn("| — | **20.0** |", MODULE.markdown_table(rows))
+
+    def test_chart_row_carries_the_spread(self):
+        single = MODULE._chart_row(self.resolve([self.line()])[0])
+        self.assertEqual((single["lo"], single["hi"], single["n"]), (20.0, 20.0, 1))
+        repeats = [self.line(decode=d, run_index=i) for i, d in ((1, "19.0"), (2, "20.0"), (3, "22.0"))]
+        row = MODULE._chart_row(self.resolve(repeats)[0])
+        self.assertEqual((row["decode"], row["lo"], row["hi"], row["n"]), (20.0, 19.0, 22.0, 3))
+        self.assertEqual(row["backend"], "llama.cpp CPU · t6")
+
+    def test_tag_repeating_the_label_is_dropped(self):
+        rows = self.resolve([self.line()], label="Model One (benchmark only)", tag="benchmark only")
+        self.assertNotIn("tag", MODULE._chart_row(rows[0]))
+        rows = self.resolve([self.line()], tag="coding")
+        self.assertEqual(MODULE._chart_row(rows[0])["tag"], "coding")
+
+    def test_committed_chart_names_every_backend_key(self):
+        chart = (ROOT / "docs/benchmarks-charts.html").read_text(encoding="utf-8")
+        for key in MODULE.BACKEND_KEYS:
+            self.assertRegex(chart, rf"\n    {key}:\s+\{{ name:")
+
+
 if __name__ == "__main__":
     unittest.main()

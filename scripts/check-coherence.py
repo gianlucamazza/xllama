@@ -1368,7 +1368,9 @@ def main() -> int:
         for row in gen_mod.resolve_rows(policy):
             model_id = row["selector"]["model"]
             tok, mib = figs.setdefault(model_id, (set(), set()))
-            tok |= {round(row["decode"], 1), round(row["prefill"], 1)}
+            tok.add(round(row["decode"], 1))
+            if row["prefill"] is not None:
+                tok.add(round(row["prefill"], 1))
             mib.add(int(row["ram"]))
             labels[model_id].add(row["label"].split(" (")[0])
         perf_docs = (

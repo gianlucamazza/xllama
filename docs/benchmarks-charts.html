@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Generated benchmark data is embedded by scripts/generate-benchmark-summary.py. See docs/benchmarks.md. -->
-</head><body>
 <title>xllama — Model Benchmarks (Xbox Series S)</title>
 <style>
   :root {
@@ -18,6 +17,7 @@
     --b-llama:      #2a78d6;  /* llama.cpp CPU */
     --b-ort:        #1baf7a;  /* ORT-GenAI CPU */
     --b-dml:        #eda100;  /* ORT DirectML */
+    --b-d3d12:      #ee7fac;  /* llama.cpp d3d12 GPU */
     --accent:       #2a78d6;
     --shadow:       0 1px 2px rgba(12,15,14,.05), 0 8px 24px -12px rgba(12,15,14,.18);
   }
@@ -35,6 +35,7 @@
       --b-llama:  #3987e5;
       --b-ort:    #199e70;
       --b-dml:    #c98500;
+      --b-d3d12:  #e96aa0;
       --accent:   #3987e5;
       --shadow:   0 1px 2px rgba(0,0,0,.4), 0 10px 30px -14px rgba(0,0,0,.6);
     }
@@ -43,7 +44,7 @@
     color-scheme: dark;
     --plane:#0c0d0c; --surface:#171917; --ink:#f4f5f0; --ink-2:#bcbfb4; --muted:#8a8d86;
     --grid:#2a2c28; --baseline:#3a3d37; --ring:rgba(255,255,255,0.10);
-    --b-llama:#3987e5; --b-ort:#199e70; --b-dml:#c98500; --accent:#3987e5;
+    --b-llama:#3987e5; --b-ort:#199e70; --b-dml:#c98500; --b-d3d12:#e96aa0; --accent:#3987e5;
     --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px -14px rgba(0,0,0,.6);
   }
 
@@ -102,6 +103,8 @@
   .legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0 20px; }
   .legend span { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); }
   .legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+  .legend i.single { background-color: var(--muted); }
+  .legend i.rng { height: 3px; border-radius: 1px; background: var(--ink); }
 
   /* chart */
   .chart { display: flex; flex-direction: column; gap: 9px; }
@@ -122,12 +125,18 @@
     font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 600;
     color: #fff; padding-right: 8px; white-space: nowrap; font-variant-numeric: tabular-nums;
   }
-  .bar.short .val { color: var(--ink); padding-right: 0; padding-left: 8px; position: absolute; left: 100%; }
+  /* one recorded run: hatched, so it does not read like a median of repeats */
+  .single { background-image: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--surface) 60%, transparent) 5px 8px); }
+  /* decode min–max of the repeats behind the median */
+  .track .rng { position: absolute; top: 100%; margin-top: 1px; height: 3px; min-width: 2px; border-radius: 1px; background: var(--ink); }
+  .track .none { position: absolute; left: 0; top: 0; line-height: 30px; font-size: 12.5px; color: var(--muted); }
+  .bar.short .val, .bar.single .val { color: var(--ink); padding-right: 0; padding-left: 8px; position: absolute; left: 100%; }
   .axis { grid-column: 2; display: flex; justify-content: space-between; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
   .unit { grid-column: 2; font-size: 12px; color: var(--muted); margin-top: 2px; }
 
   /* tooltip */
   .tip {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     position: fixed; z-index: 20; pointer-events: none; opacity: 0; transform: translateY(4px);
     transition: opacity .12s; background: var(--ink); color: var(--plane);
     padding: 9px 11px; border-radius: 9px; font-size: 12.5px; box-shadow: var(--shadow); max-width: 260px;
@@ -175,13 +184,14 @@
   }
   @media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
 </style>
+</head><body>
 
 <div class="wrap">
   <div class="shell">
     <header class="head">
       <p class="eyebrow">xllama · on-device inference · benchmarks</p>
       <h1>Model performance on Xbox&nbsp;Series&nbsp;S</h1>
-      <p class="sub">Every text model xllama has run on the console (Developer Mode), across three backends — llama.cpp CPU, ONNX Runtime GenAI CPU, and ORT DirectML. Decode throughput is what a user feels; higher is better.</p>
+      <p class="sub" id="sub"></p>
       <div class="hero-stats" id="heroStats"></div>
     </header>
 
@@ -198,11 +208,7 @@
         </div>
       </div>
 
-      <div class="legend" aria-hidden="false">
-        <span><i style="background:var(--b-llama)"></i>llama.cpp&nbsp;CPU</span>
-        <span><i style="background:var(--b-ort)"></i>ORT-GenAI&nbsp;CPU</span>
-        <span><i style="background:var(--b-dml)"></i>ORT&nbsp;DirectML</span>
-      </div>
+      <div class="legend" id="legend"></div>
 
       <div class="chart" id="chart"></div>
     </section>
@@ -221,7 +227,7 @@
       <div class="panel-head">
         <div>
           <h2>Gemma on Xbox — measured, "too big" overturned</h2>
-          <p class="cap">Console-validated 2026-07-14 (MSIX 1.1.6.0). Both quantizations are in the chart above.</p>
+          <p class="cap">The selected console run of each; both are in the chart above.</p>
         </div>
       </div>
       <div class="gemma" id="gemma"></div>
@@ -231,7 +237,7 @@
       <summary>Data table &amp; sources</summary>
       <div class="twrap">
         <table id="dataTable">
-          <thead><tr><th>Model</th><th>Quant</th><th>Backend</th><th>Prefill&nbsp;tok/s</th><th>Decode&nbsp;tok/s</th><th>Peak&nbsp;RAM&nbsp;MiB</th><th>Source</th></tr></thead>
+          <thead><tr><th>Model</th><th>Quant</th><th>Backend</th><th>Prefill&nbsp;tok/s</th><th>Decode&nbsp;tok/s</th><th>Decode&nbsp;min–max</th><th>Peak&nbsp;RAM&nbsp;MiB</th><th>Source</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -246,10 +252,13 @@
 <div class="tip" id="tip" role="status" aria-live="polite"></div>
 
 <script>
+  // One series per policy backend_key. `short` goes in each row's label, so a
+  // backend is never told apart by colour alone.
   const BACKENDS = {
-    llama: { name: "llama.cpp CPU", color: "var(--b-llama)" },
-    ort:   { name: "ORT-GenAI CPU", color: "var(--b-ort)" },
-    dml:   { name: "ORT DirectML",  color: "var(--b-dml)" },
+    llama: { name: "llama.cpp CPU",       short: "CPU",       color: "var(--b-llama)" },
+    d3d12: { name: "llama.cpp d3d12 GPU", short: "d3d12 GPU", color: "var(--b-d3d12)" },
+    ort:   { name: "ORT-GenAI CPU",       short: "ORT CPU",   color: "var(--b-ort)" },
+    dml:   { name: "ORT DirectML",        short: "DirectML",  color: "var(--b-dml)" },
   };
   // BEGIN GENERATED BENCHMARK DATA
   // Generated by scripts/generate-benchmark-summary.py; do not edit by hand.
@@ -258,36 +267,56 @@
     "model": "LFM2.5-230M",
     "quant": "QAD Q4_0",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 624.08,
     "decode": 126.98,
+    "lo": 126.68,
+    "hi": 127.04,
+    "n": 3,
     "ram": 234,
+    "date": "2026-11-30",
     "src": "2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog"
   },
   {
     "model": "LFM2.5-350M",
     "quant": "QAD Q4_0",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 371.61,
     "decode": 98.28,
+    "lo": 97.82,
+    "hi": 98.35,
+    "n": 3,
     "ram": 311,
+    "date": "2026-11-30",
     "src": "2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog"
   },
   {
     "model": "Gemma-3-270M",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 486.11,
     "decode": 79.92,
+    "lo": 79.88,
+    "hi": 80.14,
+    "n": 3,
     "ram": 366,
+    "date": "2026-10-11",
     "src": "2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6"
   },
   {
     "model": "SmolLM2-360M",
     "quant": "int4",
     "be": "ort",
+    "backend": "ORT-GenAI CPU \u00b7 t6",
     "prefill": 262.39,
     "decode": 74.76,
+    "lo": 74.43,
+    "hi": 75.02,
+    "n": 3,
     "ram": 708,
+    "date": "2026-07-25",
     "src": "t6-shipped-confirm",
     "tag": "shipping control"
   },
@@ -295,18 +324,28 @@
     "model": "SmolLM2-360M",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 141.46,
     "decode": 62.89,
+    "lo": 62.89,
+    "hi": 62.89,
+    "n": 1,
     "ram": 402,
+    "date": "2026-07-08",
     "src": "phase35-llamacpp-scaling"
   },
   {
     "model": "SmolLM2-360M",
     "quant": "fp16",
     "be": "dml",
+    "backend": "ORT DirectML \u00b7 RMSNorm fixed",
     "prefill": 231.29,
     "decode": 41.23,
+    "lo": 41.22,
+    "hi": 41.34,
+    "n": 3,
     "ram": 1206,
+    "date": "2026-10-11",
     "src": "2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2",
     "tag": "#91 fixed (rmsfix)"
   },
@@ -314,9 +353,14 @@
     "model": "Qwen2.5-Coder-0.5B",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 148.23,
     "decode": 62.41,
+    "lo": 56.82,
+    "hi": 68.0,
+    "n": 2,
     "ram": 533,
+    "date": "2026-07-27",
     "src": "phase14-console",
     "tag": "coding \u00b7 n_ctx 4096"
   },
@@ -324,36 +368,56 @@
     "model": "Qwen3.5-0.8B",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 174.56,
     "decode": 34.34,
+    "lo": 34.26,
+    "hi": 34.36,
+    "n": 3,
     "ram": 715,
+    "date": "2026-11-15",
     "src": "2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6"
   },
   {
     "model": "LFM2.5-1.2B",
     "quant": "QAD Q4_0",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 109.26,
     "decode": 39.84,
+    "lo": 39.8,
+    "hi": 39.86,
+    "n": 3,
     "ram": 786,
+    "date": "2026-11-30",
     "src": "2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog"
   },
   {
     "model": "LFM2.5-1.2B",
     "quant": "QAD Q4_0",
-    "be": "llama",
+    "be": "d3d12",
+    "backend": "llama.cpp \u00b7 d3d12 GPU (default, D3)",
     "prefill": 256.16,
     "decode": 74.41,
+    "lo": 74.37,
+    "hi": 75.99,
+    "n": 3,
     "ram": 861,
+    "date": "2026-11-30",
     "src": "2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog"
   },
   {
     "model": "LFM2.5-1.2B-Thinking",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 130.44,
     "decode": 36.74,
+    "lo": 36.69,
+    "hi": 36.8,
+    "n": 2,
     "ram": 811,
+    "date": "2026-07-27",
     "src": "phase14-console",
     "tag": "reasoning \u00b7 think blocks stripped for display"
   },
@@ -361,9 +425,14 @@
     "model": "Qwen2.5-Coder-1.5B",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 104.69,
     "decode": 26.15,
+    "lo": 26.15,
+    "hi": 26.16,
+    "n": 3,
     "ram": 1176,
+    "date": "2026-11-30",
     "src": "2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog",
     "tag": "coding \u00b7 n_ctx 4096"
   },
@@ -371,9 +440,14 @@
     "model": "Qwen3-1.7B",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 89.54,
     "decode": 21.77,
+    "lo": 21.7,
+    "hi": 21.85,
+    "n": 2,
     "ram": 1398,
+    "date": "2026-07-27",
     "src": "phase14-console",
     "tag": "chat upgrade"
   },
@@ -381,85 +455,128 @@
     "model": "SmolLM2-1.7B",
     "quant": "int4",
     "be": "ort",
+    "backend": "ORT-GenAI CPU",
     "prefill": 61.14,
     "decode": 21.02,
+    "lo": 20.84,
+    "hi": 21.66,
+    "n": 3,
     "ram": 2324,
+    "date": "2026-11-15",
     "src": "2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4"
   },
   {
     "model": "Gemma-4-E2B",
     "quant": "Q3_K_S",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 51.08,
     "decode": 15.31,
+    "lo": 15.21,
+    "hi": 15.35,
+    "n": 3,
     "ram": 2731,
+    "date": "2026-11-15",
     "src": "2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6",
-    "tag": "catalogue default"
+    "tag": "default quant of its catalogue entry"
   },
   {
     "model": "LFM2-2.6B",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 57.96,
     "decode": 18.11,
+    "lo": 18.1,
+    "hi": 18.11,
+    "n": 3,
     "ram": 1629,
+    "date": "2026-11-30",
     "src": "2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog"
   },
   {
     "model": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 46.17,
     "decode": 13.97,
+    "lo": 13.87,
+    "hi": 14.07,
+    "n": 2,
     "ram": 2116,
-    "src": "phase14-console",
-    "tag": "benchmark; model under a non-commercial research licence"
+    "date": "2026-07-27",
+    "src": "phase14-console"
   },
   {
     "model": "LFM2.5-8B-A1B (tested, not shipping)",
     "quant": "UD-IQ3_S",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 18.97,
     "decode": 14.5,
+    "lo": 14.5,
+    "hi": 14.61,
+    "n": 3,
     "ram": 3553,
+    "date": "2026-07-30",
     "src": "phase15-moe-console",
     "tag": "H2 FAIL \u00b7 experimental catalogue entry"
   },
   {
     "model": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
     "quant": "Q4_K_M",
-    "be": "llama",
+    "be": "d3d12",
+    "backend": "llama.cpp \u00b7 d3d12 GPU (D3)",
     "prefill": 77.68,
     "decode": 26.66,
+    "lo": 26.46,
+    "hi": 26.75,
+    "n": 3,
     "ram": 2203,
-    "src": "2026-10-02-fa-gguf-gpu",
-    "tag": "benchmark; model under a non-commercial research licence"
+    "date": "2026-10-02",
+    "src": "2026-10-02-fa-gguf-gpu"
   },
   {
     "model": "Llama-3.2-3B",
     "quant": "Q3_K_S",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 21.19,
     "decode": 14.12,
+    "lo": 14.1,
+    "hi": 14.12,
+    "n": 3,
     "ram": 1827,
+    "date": "2026-10-11",
     "src": "2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6"
   },
   {
     "model": "Phi-4-mini",
     "quant": "Q4_K_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 33.14,
     "decode": 11.23,
+    "lo": 11.22,
+    "hi": 11.24,
+    "n": 3,
     "ram": 2765,
+    "date": "2026-09-29",
     "src": "2026-09-30-catalogue-gates"
   },
   {
     "model": "Phi-3.5-mini",
     "quant": "Q3_K_S",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 15.29,
     "decode": 11.31,
+    "lo": 11.31,
+    "hi": 11.31,
+    "n": 1,
     "ram": 2453,
+    "date": "2026-07-16",
     "src": "phase7-scale",
     "tag": "not in catalogue"
   },
@@ -467,9 +584,14 @@
     "model": "Gemma-4-E2B",
     "quant": "IQ2_M",
     "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
     "prefill": 13.49,
     "decode": 9.88,
+    "lo": 9.88,
+    "hi": 9.88,
+    "n": 1,
     "ram": 2534,
+    "date": "2026-07-14",
     "src": "phase6-gemma",
     "tag": "legacy 2-bit"
   },
@@ -477,9 +599,14 @@
     "model": "SmolLM2-360M",
     "quant": "int4",
     "be": "dml",
-    "prefill": 0.0,
+    "backend": "ORT DirectML int4",
+    "prefill": null,
     "decode": 8.83,
+    "lo": 8.83,
+    "hi": 8.83,
+    "n": 1,
     "ram": 999,
+    "date": "2026-07-07",
     "src": "phase2-dml",
     "tag": "GPU int4"
   }
@@ -554,32 +681,59 @@
   let current = "decode";
 
   function fmt(n, m) { return m === "ram" ? Math.round(n).toLocaleString() : n.toFixed(1); }
+  // Null is a phase the run did not time; it is never drawn or printed as zero.
+  function tok(n) { return n === null ? "not measured" : n.toFixed(1) + " tok/s"; }
+  function runs(r) { return r.n > 1 ? `${r.lo.toFixed(1)}–${r.hi.toFixed(1)} (n=${r.n})` : "single run"; }
+
+  // The backends named in the header and legend are the ones in the data.
+  const used = Object.keys(BACKENDS).filter(k => DATA.some(r => r.be === k));
+  document.getElementById("sub").textContent =
+    `Every text model xllama has run on the console (Developer Mode), across ${used.length} backends: ` +
+    used.map(k => BACKENDS[k].name).join(", ") +
+    ". Decode throughput is what a user feels; higher is better.";
+  document.getElementById("legend").innerHTML =
+    used.map(k => `<span><i style="background:${BACKENDS[k].color}"></i>${BACKENDS[k].name}</span>`).join("") +
+    `<span><i class="single"></i>single run</span><span><i class="rng"></i>decode min–max of repeats</span>`;
 
   function render(metric) {
     current = metric;
     const M = METRICS[metric];
     document.getElementById("metricCap").textContent = M.cap;
-    const rows = [...DATA].sort((a,b) => M.better === "low" ? a[metric]-b[metric] : b[metric]-a[metric]);
-    const max = Math.max(...rows.map(r => r[metric]));
+    const measured = DATA.filter(r => r[metric] !== null)
+      .sort((a,b) => M.better === "low" ? a[metric]-b[metric] : b[metric]-a[metric]);
+    const rows = measured.concat(DATA.filter(r => r[metric] === null));
+    const max = Math.max(...measured.map(r => r[metric]));
     chart.innerHTML = "";
     rows.forEach((r, i) => {
       const row = document.createElement("div"); row.className = "row";
       const lab = document.createElement("div"); lab.className = "lab";
-      lab.innerHTML = `<b>${r.model}</b><span class="q">${r.quant}${r.tag ? " · "+r.tag : ""}</span>`;
+      lab.innerHTML = `<b>${r.model}</b><span class="q">${r.quant} · ${BACKENDS[r.be].short}${r.tag ? " · "+r.tag : ""}</span>`;
       const track = document.createElement("div"); track.className = "track";
       const bar = document.createElement("div"); bar.className = "bar";
-      const pct = Math.max((r[metric] / max) * 100, 1.5);
-      bar.style.background = BACKENDS[r.be].color;
-      const short = pct < 22;
-      if (short) bar.classList.add("short");
-      bar.innerHTML = `<span class="val">${fmt(r[metric], metric)}</span>`;
-      requestAnimationFrame(() => { bar.style.width = pct + "%"; });
+      if (r[metric] === null) {
+        track.innerHTML = `<span class="none">not measured</span>`;
+      } else {
+        const pct = Math.max((r[metric] / max) * 100, 1.5);
+        bar.style.backgroundColor = BACKENDS[r.be].color;
+        if (r.n === 1) bar.classList.add("single");
+        if (pct < 22) bar.classList.add("short");
+        bar.innerHTML = `<span class="val">${fmt(r[metric], metric)}</span>`;
+        requestAnimationFrame(() => { bar.style.width = pct + "%"; });
+        track.appendChild(bar);
+        if (metric === "decode" && r.n > 1) {
+          const rng = document.createElement("div"); rng.className = "rng";
+          rng.style.left = (r.lo / max) * 100 + "%";
+          rng.style.width = ((r.hi - r.lo) / max) * 100 + "%";
+          track.appendChild(rng);
+        }
+      }
       const show = (e) => {
         tip.classList.add("on");
         tip.innerHTML = `<b>${r.model}</b> · ${r.quant}<div class="g">`+
-          `<span>Backend</span><span>${BACKENDS[r.be].name}</span>`+
-          `<span>Decode</span><span>${r.decode.toFixed(1)} tok/s</span>`+
-          `<span>Prefill</span><span>${r.prefill.toFixed(1)} tok/s</span>`+
+          `<span>Backend</span><span>${r.backend}</span>`+
+          `<span>Decode</span><span>${tok(r.decode)}</span>`+
+          `<span>Decode runs</span><span>${runs(r)}</span>`+
+          `<span>Prefill</span><span>${tok(r.prefill)}</span>`+
           `<span>Peak RAM</span><span>${r.ram.toLocaleString()} MiB</span>`+
           `<span>Source</span><span>${r.src}</span></div>`;
         const x = (e.touches ? e.touches[0].clientX : e.clientX);
@@ -589,7 +743,6 @@
       };
       track.addEventListener("mousemove", show);
       track.addEventListener("mouseleave", () => tip.classList.remove("on"));
-      track.appendChild(bar);
       row.appendChild(lab); row.appendChild(track);
       chart.appendChild(row);
     });
@@ -625,7 +778,7 @@
     { model: "Gemma-3-270M", arch: "gemma3", quant: "Q4_K_M", size: "253 MB",
       status: ["ok", "Console ✓"], note: "Catalogue entry <b>gemma3-270m</b>. Fast, tiny chat model; Gemma template applied on-device." },
     { model: "Gemma-4-E2B", arch: "gemma4", quant: "Q3_K_S", size: "2.45 GB",
-      status: ["ok", "Console ✓"], note: "Catalogue default. A >2 GB single GGUF loads; Q3_K_S avoids the early-EOG failure observed with the legacy IQ2_M quant." },
+      status: ["ok", "Console ✓"], note: "Default quant of the <b>gemma4-e2b</b> catalogue entry. A >2 GB single GGUF loads; Q3_K_S avoids the early-EOG failure observed with the legacy IQ2_M quant." },
   ].map(g => ({...g, result: DATA.find(r => r.model === g.model && r.quant === g.quant)}));
   document.getElementById("gemma").innerHTML = GEMMA.map(g => `
     <div class="gcard">
@@ -635,6 +788,7 @@
         <dt>Arch loads</dt><dd><span class="chip ${g.status[0]}">${g.status[0]==="ok"?"✓":"◐"} ${g.status[1]}</span></dd>
         <dt>Console decode</dt><dd>${g.result.decode.toFixed(1)} tok/s</dd>
         <dt>Console peak RAM</dt><dd>${g.result.ram.toLocaleString()} MiB</dd>
+        <dt>Measured</dt><dd>${g.result.date}</dd>
       </dl>
       <p class="meta" style="margin:12px 0 0">${g.note}</p>
     </div>`).join("");
@@ -645,9 +799,10 @@
     <tr>
       <td>${r.model}</td>
       <td class="mid">${r.quant}</td>
-      <td>${BACKENDS[r.be].name}</td>
-      <td class="mid">${r.prefill.toFixed(1)}</td>
+      <td>${r.backend}</td>
+      <td class="mid">${r.prefill === null ? "—" : r.prefill.toFixed(1)}</td>
       <td class="mid">${r.decode.toFixed(1)}</td>
+      <td class="mid">${runs(r)}</td>
       <td class="mid">${r.ram.toLocaleString()}</td>
       <td class="mid">${r.src}</td>
     </tr>`).join("");
