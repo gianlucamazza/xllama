@@ -1121,6 +1121,12 @@ runs on the GPU by default, with the shipping single-column kernels
 
 This is the baseline for the four-column kernel on this model.
 
+**Rerun on 2026-11-30, after the shared submission path: PASS, byte-identical.**
+The same declaration, prompts and floor on package 1.12.0.2988. Both parts
+pass with the same figures, and all 48 per-position dumps have the SHA-256
+recorded on 2026-11-16
+([evidence](research/evidence/2026-11-30-adr0010-control-lfm25-1.2b-rerun/README.md)).
+
 ### 2026-11-16 control of the four-column kernel: PASS, identical output
 
 The four-column prefill kernel of #414 went through the amended control on
