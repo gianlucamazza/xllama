@@ -795,6 +795,65 @@ def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
         good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
 
 
+
+def upstream_pr_rows(text: str) -> list[str]:
+    """Pull-request rows of the first table in text that has any, cells stripped.
+
+    A row is a pull request when one of its cells links a GitHub `/pull/` URL,
+    whatever the project. The scan stops at the first non-table line after
+    that table, so the "Reported" issues table below it is left out.
+    """
+    rows: list[str] = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.lstrip().startswith("|") and "/pull/" in line:
+            rows.append(" | ".join(cells))
+        elif rows and not line.lstrip().startswith("|"):
+            break
+    return rows
+
+
+def check_upstream_table(err, good, root: Path = ROOT) -> None:
+    """The README keeps a copy of docs/upstream.md's pull-request table.
+
+    docs/upstream.md owns the statuses; the README repeats the table so a
+    first-time visitor sees it. The two copies must not drift apart.
+    """
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    owner = (root / "docs/upstream.md").read_text(encoding="utf-8")
+    marker = "## Upstream contributions"
+    if marker not in readme:
+        err("README has no '## Upstream contributions' section")
+        return
+    readme_rows = upstream_pr_rows(readme[readme.index(marker):])
+    owner_rows = upstream_pr_rows(owner)
+    if not owner_rows:
+        err("docs/upstream.md has no upstream pull-request table")
+    elif readme_rows != owner_rows:
+        err(
+            "README upstream pull-request table differs from docs/upstream.md "
+            "(docs/upstream.md owns it; copy its rows)"
+        )
+    else:
+        good(f"README upstream table matches docs/upstream.md ({len(owner_rows)} PRs)")
+
+
+def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
+    """README links the release notes of the version the manifest ships."""
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    # Markdown link targets only: a path in inline code or prose is not a link.
+    linked = sorted(set(re.findall(r"\]\((?:\./)?docs/releases/v(\d+\.\d+\.\d+)\.md\)", readme)))
+    if linked != [ver]:
+        err(
+            f"README links release notes {['v' + v for v in linked] or 'none'}, "
+            f"the manifest ships {ver}: link docs/releases/v{ver}.md"
+        )
+    elif not (root / f"docs/releases/v{ver}.md").exists():
+        err(f"README links docs/releases/v{ver}.md, which does not exist")
+    else:
+        good(f"README links the v{ver} release notes")
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -1058,6 +1117,7 @@ def main() -> int:
             warn(f"Appx semantic {ver.group(1)} not in the ROADMAP head (bump it)")
         else:
             good(f"ROADMAP states the shipping version {ver.group(1)}.0")
+        check_readme_release_notes(ver.group(1), err, good)
 
         # --- the published demo is what the capture actually produced ---
         #
@@ -2138,6 +2198,7 @@ def main() -> int:
     check_log_greps(err, good)
     check_sdk_reference(err, good)
     check_capability_matrix(err, good)
+    check_upstream_table(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)
