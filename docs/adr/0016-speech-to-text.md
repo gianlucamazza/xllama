@@ -14,13 +14,21 @@ package 1.11.1.2822):
   0.14.1 model builder, CPU fp32, greedy: median RTF 0.111, English corpus
   WER 6.6 % on 5 LibriSpeech clips, peak working set 551 MiB, cold load
   1.6 s. The H16.6a bars (RTF ≤ 1.0, WER ≤ 15 %, peak ≤ 3584 MiB) pass.
+  That peak is the export with external data. The catalogue asset
+  `whisper-base-cpu-fp32` merges its weights into the `.onnx` files and
+  peaks at 666 MiB (package 1.12.0.2913, #893); the fit rule below uses the
+  catalogue asset's number.
 - The DirectML fp16 export runs correctly on Series S, but slower than CPU,
   so whisper-base stays on CPU (#884, package 1.12.0.2948, 2026-11-30): WER
   6.62 % on both providers with word-identical transcripts, median RTF 0.152
-  on DML against 0.094 on CPU. It needs GenAI's graph-capture opt-out (#859)
-  and three model rewrites. Two work around the DML EP's MultiHeadAttention:
-  it reads a 4D key as past, and it ignores `unidirectional=1`
-  (`scripts/dml_mha_rewrite.py`). The third works around GenAI misreading
+  on DML against 0.094 on CPU. It needs GenAI's graph-capture opt-out
+  (upstream #2300, #855), which the shipped GenAI DLL lacks: the
+  measurement used a candidate DLL built from the unmerged #859, so it
+  cannot be reproduced from `main` today. It also needs three model
+  rewrites, which are workarounds for runtime defects, not fixes. Two work
+  around the DML EP's MultiHeadAttention: it reads a 4D key as past, and it
+  ignores `unidirectional=1` (`scripts/dml_mha_rewrite.py`, removal tracked
+  by #913). The third works around GenAI misreading
   fp16 logits with an odd vocabulary on DML (`scripts/fp32_logits.py`, #898).
 - Italian WER on whisper-base is 26.8 % on 5 Multilingual LibriSpeech
   clips (#555), above the 15 % bar.
@@ -37,17 +45,24 @@ not a reliable gate.
 
 1. **Runtime.** Whisper runs through the vendored ORT GenAI as a CPU
    `OgaModel` plus `OgaMultiModalProcessor`, with no new backend or
-   dependency. Greedy decoding, `max_length` 448, the language token taken
-   from the request or the setting (no auto-detect).
+   dependency. Greedy decoding, `max_length` 448, no auto-detect. The
+   language is always explicit: a LAN request must send `language`, and
+   console dictation takes it from a speech-language setting that ships
+   with it. Codes are the 99 of the multilingual Whisper tokenizer
+   (`asr::whisper_languages()`), mostly ISO 639-1 plus `haw` and `jw`.
 2. **One core, two surfaces.** `include/xllama/audio_pcm.h` turns a capture
    or an uploaded WAV into 16 kHz mono, measures energy and trims.
    `asr::Transcriber` (`include/xllama/asr.h`, from the #852 probe) takes
    only that prepared input, so no caller can skip the conversion or the
    energy check; input without speech returns empty text without running
    the model. It decodes only the generated tokens, so a hint is never
-   copied into the text, and it refuses special tokens in a hint. The
+   copied into the text, and it trims the text's outer whitespace. A hint
+   holds no special tokens and at most 223 tokens, Whisper's previous-text
+   limit; a longer one is refused, never truncated. The
    console dictation, the LAN route and the `asr.flag` probe all call
-   these; none has its own copy.
+   these; none has its own copy. Today the prepared-input type, the 30 s
+   limit and the hint limit are still rules each caller follows; #911 moves
+   them into the core before the route ships.
 3. **Transient job, not a second resident session.** A transcription
    acquires the compute permit, so it never overlaps chat, images, training
    or another request. It loads Whisper, transcribes and frees it.
@@ -74,7 +89,10 @@ not a reliable gate.
    [api-endpoint.md](../api-endpoint.md#audio-transcriptions-post-v1audiotranscriptions).
    It is discoverable through `capabilities.transcriptions` on `/health`,
    and the model appears in `/v1/models` with role `transcription`, never
-   as a chat model.
+   as a chat model. A model with another role is 400, as chat answers a
+   transcription model; only a model that is not downloaded is 404. How a
+   client provisions the model (`/api/pull` refuses role `transcription`
+   today) is open in #912.
 7. **Console UI.** The pad uses hold-X push-to-talk plus a Dictate button
    (A toggles, B discards). The transcript is inserted into the prompt box
    and never sent automatically. Recording, transcribing and every failure
