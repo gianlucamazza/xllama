@@ -1,127 +1,14 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 //
-// Shared D3D12 compute plumbing for the GPU probes (gpugemv, gpustep) and the
-// future GGUF GPU backend (docs/gguf-gpu-decode.md). Windows/UWP only; the
+// Shared D3D12 compute plumbing for the GPU probes (gpubw, gpugemv, gpustep)
+// and the GGUF GPU backend (docs/gguf-gpu-decode.md). Windows/UWP only; the
 // system D3D12 runtime via d3d12_dyn, never the Agility device factory
-// (docs/uwp-constraints.md §7).
+// (docs/uwp-constraints.md §7). The portable fence rules are in
+// xllama/d3d12_submission.h.
 #pragma once
 
-#include <cstdint>
-#include <limits>
-#include <memory>
-#include <mutex>
-#include <utility>
-
-namespace xllama::d3d12c {
-
-enum class FenceResult { complete, removed, pending, signal_rejected };
-
-inline FenceResult fence_result(std::uint64_t target, std::uint64_t completed) {
-    if (completed == (std::numeric_limits<std::uint64_t>::max)())
-        return FenceResult::removed;
-    return completed >= target ? FenceResult::complete : FenceResult::pending;
-}
-
-// The queue has accepted this marker. An event is a wakeup hint. Only the
-// fence counter establishes completion; UINT64_MAX denotes device removal.
-template <typename Read, typename Arm, typename Wait, typename Poll, typename Expired>
-FenceResult wait_accepted_fence_until(std::uint64_t target, bool spin, Read read, Arm arm,
-                                      Wait wait, Poll poll, Expired expired) {
-    bool try_event = !spin;
-    bool armed = false;
-    for (;;) {
-        const auto result = fence_result(target, read());
-        if (result != FenceResult::pending || expired())
-            return result;
-        if (try_event) {
-            if (!armed)
-                armed = arm();
-            if (armed && wait())
-                continue;
-            try_event = false;
-        }
-        poll();
-    }
-}
-
-template <typename Read, typename Arm, typename Wait, typename Poll>
-bool wait_accepted_fence(std::uint64_t target, bool spin, Read read, Arm arm, Wait wait,
-                         Poll poll) {
-    return wait_accepted_fence_until(target, spin, read, arm, wait, poll, [] { return false; }) ==
-           FenceResult::complete;
-}
-
-// One queue and one private fence. A rejected Signal may be retried on the
-// same queue. Only an accepted marker may establish normal completion.
-class ProbeMarker {
-  public:
-    bool pending() const {
-        return state_ != State::idle;
-    }
-
-    template <typename Execute> bool submit(Execute execute) {
-        if (pending())
-            return false;
-        ++target_;
-        state_ = State::unmarked;
-        execute();
-        return true;
-    }
-
-    template <typename Signal, typename Read, typename Observe>
-    FenceResult retire(Signal signal, Read read, Observe observe) {
-        if (!pending())
-            return FenceResult::complete;
-        if (state_ == State::unmarked) {
-            if (!signal(target_)) {
-                if (fence_result(target_, read()) != FenceResult::removed)
-                    return FenceResult::signal_rejected;
-                state_ = State::idle;
-                return FenceResult::removed;
-            }
-            state_ = State::marked;
-        }
-        const auto result = observe(target_);
-        if (result == FenceResult::complete || result == FenceResult::removed)
-            state_ = State::idle;
-        return result;
-    }
-
-  private:
-    enum class State { idle, unmarked, marked };
-    State state_ = State::idle;
-    std::uint64_t target_ = 0;
-};
-
-// Own the whole campaign before it can execute. A retry checks the old
-// marker once before allocating another campaign or allowing any new work.
-template <typename Commands> class ProbeSlot {
-  public:
-    template <typename Concrete, typename Run> bool try_run(Run run) {
-        std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
-        if (!lock || (owner_ && !owner_->try_retire()))
-            return false;
-        owner_.reset();
-        // Transfer only an unresolved submission, including during unwinding.
-        struct Campaign {
-            std::unique_ptr<Commands>& retained;
-            std::unique_ptr<Concrete> work = std::make_unique<Concrete>();
-            ~Campaign() {
-                if (work->pending())
-                    retained = std::move(work);
-            }
-        } campaign{owner_};
-        run(*campaign.work);
-        return true;
-    }
-
-  private:
-    std::mutex mutex_;
-    std::unique_ptr<Commands> owner_;
-};
-
-} // namespace xllama::d3d12c
+#include "xllama/d3d12_submission.h"
 
 #if defined(_WIN32)
 
@@ -193,7 +80,8 @@ class QueueFence {
 
   private:
     friend struct ProbeCommands;
-    FenceResult retire_probe(ID3D12CommandQueue* queue, ProbeMarker& marker, bool wait, bool spin);
+    FenceResult retire_probe(ID3D12CommandQueue* queue, SubmissionMarker& marker, bool wait,
+                             bool spin);
     ComPtr<ID3D12Fence> fence_;
     FenceEvent event_;
     UINT64 value_ = 0;
@@ -224,7 +112,7 @@ struct ProbeCommands {
   private:
     friend class ProbeRecording;
     bool execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin, std::string& error);
-    ProbeMarker marker_;
+    SubmissionMarker marker_;
     QueueFence fence_;
     std::vector<ComPtr<ID3D12DeviceChild>> retained_;
 };
