@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "xllama/benchmark_identity.h"
+#include "xllama/chat_prompt.h"
 #include "xllama/inference.h"
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
@@ -242,6 +243,52 @@ TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {
 
     std::remove(csv_path.c_str());
     std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
+}
+
+// #862: a row whose templated prompt was tokenised with special tokens is
+// bench protocol 2 and says so in the host column; the summary generator keeps
+// it apart from protocol 1 rows (bench/README.md).
+TEST_CASE("Bench CSV writer: a templated request tags the row as protocol 2") {
+    const auto host_of = [](const xllama::InferenceParams& params) {
+        xllama::InferenceResult res;
+        res.success = true;
+        xllama::write_bench_csv(params, res, "xbox-series-s-declared-t6");
+        const std::string csv_path = xllama::resolve_local_path("bench-result.csv");
+        std::ifstream ifs(csv_path);
+        REQUIRE(ifs.is_open());
+        std::string header, row;
+        std::getline(ifs, header);
+        std::getline(ifs, row);
+        ifs.close();
+        std::remove(csv_path.c_str());
+        std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
+        const std::vector<std::string> f = split_csv(row);
+        REQUIRE(f.size() == split_csv(kExpectedHeader).size());
+        return f[14];
+    };
+
+    auto templated = make_params();
+    templated.prompt = "Say hi.";
+    xllama::apply_chat_template(templated, xllama::kDefaultSystemPrompt);
+    CHECK(host_of(templated) == "xbox-series-s-declared-t6-proto2");
+
+    // A raw prompt is not protocol 2: its markers stay text.
+    CHECK(host_of(make_params()) == "xbox-series-s-declared-t6");
+
+    // The stall tag stays last, where the bench drivers look for it.
+    xllama::InferenceResult stalled;
+    stalled.stalled = true;
+    xllama::write_bench_csv(templated, stalled, "xbox-series-s-declared-t6");
+    const std::string csv_path = xllama::resolve_local_path("bench-result.csv");
+    std::ifstream ifs(csv_path);
+    REQUIRE(ifs.is_open());
+    std::string header, row;
+    std::getline(ifs, header);
+    std::getline(ifs, row);
+    ifs.close();
+    std::remove(csv_path.c_str());
+    std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
+    CHECK(split_csv(row)[14] == "xbox-series-s-declared-t6-proto2-stall");
 }
 
 TEST_CASE("Bench CSV writer: failed inference skips file") {

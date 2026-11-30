@@ -353,15 +353,12 @@ int main(int argc, char** argv) {
     // its stop token. Without this the CLI feeds the prompt verbatim and
     // generates to n_predict.
     if (params.chat_template) {
-        const xllama::ChatFormat fmt = xllama::chat_format_for(params.model_path);
         // --system overrides it; the default matches the chat UI and the API
         // endpoint, because an empty system turn makes small instruct models
         // hallucinate the next role instead of answering (see api-server.cpp).
-        const std::string system = params.system_prompt.empty()
-                                       ? std::string(xllama::kDefaultSystemPrompt)
-                                       : params.system_prompt;
-        params.prompt = fmt.render_prompt(system, /*history=*/{}, params.prompt);
-        params.stop_sequences = fmt.stop_sequences;
+        xllama::apply_chat_template(params, params.system_prompt.empty()
+                                                ? std::string(xllama::kDefaultSystemPrompt)
+                                                : params.system_prompt);
     }
 
     auto res = xllama::run_inference(params);

@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "xllama/benchmark_identity.h"
 #include "xllama/inference.h"
 #include "xllama/latency_stats.h"
 #include "xllama/path_utils.h"
@@ -199,6 +200,11 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
     const std::string quant = detect_quant_label(params.model_path, is_llama);
 
     std::string host = host_label ? host_label : "unknown";
+    // The tag follows the request, not the caller: it says what the llama.cpp
+    // tokeniser did with this row's prompt (prompt_tokenize.h). ORT has no such
+    // switch and tokenises a bench prompt as it does a chat prompt.
+    if (is_llama && params.chat_template)
+        host += kBenchProtocol2HostTag;
     if (res.stalled && host.find("-stall") == std::string::npos)
         host += "-stall";
 
