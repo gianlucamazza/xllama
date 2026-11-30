@@ -22,7 +22,7 @@
 #                    (default: bench/results/phase1-cpu.csv; DML runs → phase2-dml.csv)
 #   --gpu-sample     Sample Device Portal GPU telemetry (xbox-gpu-sample.sh)
 #                    across the runs and print a per-engine summary at the end
-#   --ctx N          Override n_ctx via bench_ctx.txt (0 = engine default 2048)
+#   --ctx N          Override n_ctx via bench_ctx.txt (0 = engine default, kDefaultNCtx)
 #   --n-predict N    Override n_predict via bench_npredict.txt (0 = default 512)
 #   --max-length N   Override max_length via bench_maxlen.txt. 0 = derive as
 #                    min(n_ctx, prompt+n_predict); -1 = saturate to n_ctx (what
@@ -82,7 +82,7 @@ set -euo pipefail
 MODEL_NAME="${1:-smollm2-360m-cpu-int4}"
 HARDWARE="${XLLAMA_BENCH_HARDWARE:-}"
 N_THREADS=0
-N_CTX=0         # 0 = engine default (2048)
+N_CTX=0         # 0 = engine default (kDefaultNCtx, read below)
 N_PREDICT=0     # 0 = engine default (512)
 MAX_LEN=0       # 0 = derive min(n_ctx, prompt+n_predict); -1 = saturate to n_ctx; >0 = explicit
 UBATCH=0        # 0 = llama default (512); #172 sweep knob, GGUF only
@@ -208,13 +208,21 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-file-upload.sh"
 wdp_setup_curl_auth
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# The context a run gets when --ctx is 0, from the header the engine uses
+# (same read as validate-console.sh).
+DEFAULT_N_CTX=$(sed -n 's/.*kDefaultNCtx = \([0-9]\+\);.*/\1/p' \
+	"${REPO_ROOT}/include/xllama/inference_params.h" | head -n1)
+if ! [[ "$DEFAULT_N_CTX" =~ ^[0-9]+$ ]]; then
+	echo "Error: could not read kDefaultNCtx from include/xllama/inference_params.h" >&2
+	exit 1
+fi
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
 STATUS_PY="${SCRIPT_DIR}/bench_run_status.py"
-BASE_URL="https://${XBOX_IP}:11443"
 
 echo "=== xllama bench-xbox-ort ==="
 echo "  Model:   $MODEL_NAME"
@@ -249,6 +257,9 @@ CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null
 # Package full name
 # ---------------------------------------------------------------------------
 PFN=$("${DEPLOY}" pfn 2>/dev/null)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${DEPLOY}" "$PFN"
 
 verify_expected_package() {
 	[[ -z "${XLLAMA_EXPECTED_PFN:-}" ]] && return 0
@@ -304,7 +315,7 @@ cleanup() {
 	rm -rf "$TMPDIR_LOCAL"
 	wdp_curl_auth_cleanup
 }
-trap cleanup EXIT
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 _curl_post_file() {
 	local local_path="$1" path_param="$2" filename="${3:-}"
@@ -402,7 +413,7 @@ bench_host_base() {
 record_failed_run() {
 	local run="$1" reason="$2"
 	local n_ctx="$N_CTX"
-	((n_ctx > 0)) || n_ctx=2048
+	((n_ctx > 0)) || n_ctx=$DEFAULT_N_CTX
 	local row
 	row=$(python3 "${STATUS_PY}" format-row \
 		--model "$MODEL_NAME" \
@@ -542,7 +553,7 @@ declare -a FAILED_RUNS=()
 
 # Defined before the run loop, not just before the median: each downloaded row is
 # checked against this schema's field count as it arrives (see below).
-CSV_HEADER="model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms"
+CSV_HEADER="model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions"
 
 SAMPLER_PID=""
 if [[ "$GPU_SAMPLE" == "true" ]]; then
@@ -676,7 +687,7 @@ for ((run = 1; run <= N_RUNS; run++)); do
 		if ((MAX_LEN != 0)); then
 			got=$(awk -F, '{print $14}' <<<"$data_row")
 			if ((MAX_LEN < 0)); then
-				want=$((N_CTX > 0 ? N_CTX : 2048))
+				want=$((N_CTX > 0 ? N_CTX : DEFAULT_N_CTX))
 			else
 				want=$MAX_LEN
 			fi

@@ -5,6 +5,7 @@
 // LocalState manifest override JSON for serving merged.gguf. No WinRT.
 #pragma once
 
+#include "xllama/device_train.h"
 #include "xllama/training_params.h"
 
 #include <cstdint>
@@ -20,6 +21,11 @@ inline const char* kPersonalizedDisplay = "Personalized (from your feedback)";
 inline const char* kPersonalizeDefaultDataset = "training/samples.jsonl";
 inline const char* kPersonalizeDefaultOutDir = "training/out/personalized";
 inline const char* kPersonalizeDefaultBase = "training/base-f16.gguf";
+// In-app retention limit (TrainingJob::max_retention_loss_increase), nats per
+// token; a run above it is not published. Set between the in-app recipe (rise up
+// to 0.74) and the same jobs at ten times the learning rate (rise from 3.1), host
+// runs on SmolLM2-360M: docs/training-architecture.md §10 Retention gate.
+inline constexpr double kPersonalizeMaxRetentionLossIncrease = 1.5;
 
 // Inputs for build_personalize_job. Paths may be LocalState-relative.
 struct PersonalizeSpec {
@@ -35,6 +41,7 @@ struct PersonalizeSpec {
     // Optional marker eval (empty = skip).
     std::string eval_prompt;
     std::string eval_expect_contains;
+    double max_retention_loss_increase = kPersonalizeMaxRetentionLossIncrease;
 };
 
 // Last-block partial_ft filter matching device_train_unsupported_reason rules:
@@ -74,6 +81,47 @@ int count_usable_preference_samples(const std::string& samples_path);
 // Progress snapshot as one JSON object (for training/progress.json).
 std::string format_train_progress_json(const std::string& stage, int epoch, int epochs,
                                        int64_t ibatch, int64_t ibatch_max, double loss);
+
+// --- What a run shows while it runs and when it ends (GUI and LAN) ---
+
+// Share of the whole run that is done, in [0, 1], never decreasing along a
+// run: prepare 5 %, retention base 10 %, train 70 % (by epoch and batch),
+// retention check 10 %, export 5 %. A run without the gate skips its two
+// shares.
+double train_progress_fraction(const DeviceTrainProgress& p);
+
+// One status line for a snapshot: the phase, and for the train stage epoch,
+// batch and loss. Elapsed time is appended from one second on. Time left is
+// shown once an epoch has finished, from the pace of the train stage alone.
+std::string format_train_status(const DeviceTrainProgress& p);
+
+enum class TrainOutcomeKind {
+    Published,         // trained and published
+    RetentionRejected, // the retention gate refused the model; the previous one stays
+    Cancelled,         // the user stopped the run
+    PublishFailed,     // trained, but the model could not be published
+    Failed,            // any other failure
+};
+
+struct TrainOutcome {
+    TrainOutcomeKind kind = TrainOutcomeKind::Failed;
+    double retention_base = 0.0; // 0 when the gate was off or never read
+    double retention_trained = 0.0;
+    double retention_limit = 0.0;
+    std::string reason; // Failed: the engine error; PublishFailed: the publish error
+};
+
+// Stable id of an outcome: published | retention_rejected | cancelled |
+// publish_failed | failed.
+const char* train_outcome_name(TrainOutcomeKind kind);
+
+// Classify a finished run. `published` and `publish_error` describe the
+// publication step, which only runs after a successful result.
+TrainOutcome make_train_outcome(const TrainingResult& result, bool published,
+                                const std::string& publish_error, double retention_limit);
+
+// The sentence the user reads when the run ends.
+std::string format_train_outcome(const TrainOutcome& outcome);
 
 // Parse training/result.done content ("ok" / "fail" with optional trailing junk).
 // Returns "ok", "fail", or "" if empty/unknown.

@@ -78,4 +78,13 @@ inline bool same_load(const SessionParams& a, const SessionParams& b) {
            a.prefix_snapshots == b.prefix_snapshots;
 }
 
+// The hub's reuse rule (ADR 0007). Identity is the requested load; whether the
+// resident session can still run is a fact about now. A session whose backend
+// was disabled is not reused even for an identical request: reloading is what
+// moves the model to a backend that works.
+inline bool reusable_load(const SessionParams& resident, const SessionParams& requested,
+                          bool resident_usable) {
+    return resident_usable && same_load(resident, requested);
+}
+
 } // namespace xllama

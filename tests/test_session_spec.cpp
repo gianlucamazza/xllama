@@ -150,3 +150,65 @@ TEST_CASE("SessionHub reuses only the same load (opt-in: XLLAMA_TEST_MODEL)") {
     hub.invalidate_locked("m"); // this model's files changed: stale even if equal
     CHECK(hub.session == nullptr);
 }
+
+namespace {
+
+// A resident session whose backend can be switched off, as the d3d12 backend
+// switches itself off after a failed submission.
+struct SwitchableSession : xllama::Session {
+    bool backend_alive = true;
+    xllama::InferenceResult generate(const xllama::GenerateParams&) override {
+        return {};
+    }
+    int count_tokens(const std::string&) override {
+        return 0;
+    }
+    bool usable() const override {
+        return backend_alive;
+    }
+};
+
+} // namespace
+
+TEST_CASE("a resident session is reused only while its backend is usable") {
+    xllama::SessionParams sp;
+    sp.model_path = "resident";
+    sp.n_gpu_layers = 99;
+    CHECK(reusable_load(sp, sp, /*resident_usable=*/true));
+    CHECK_FALSE(reusable_load(sp, sp, /*resident_usable=*/false));
+    xllama::SessionParams other = sp;
+    other.n_ctx += 1;
+    CHECK_FALSE(reusable_load(sp, other, /*resident_usable=*/true));
+}
+
+TEST_CASE("SessionHub reloads a session whose backend was disabled") {
+    xllama::SessionHub hub;
+    std::lock_guard<std::mutex> lock(hub.mtx);
+    xllama::SessionParams sp;
+    sp.model_path = "/nonexistent/xllama-hub-reload-model";
+    sp.backend = xllama::Backend::LlamaCpp;
+    sp.n_gpu_layers = 99;
+    auto owned = std::make_unique<SwitchableSession>();
+    SwitchableSession* resident = owned.get();
+    hub.session = std::move(owned);
+    hub.model = "m";
+    hub.params = sp;
+
+    // Alive: the same request reuses it, as before.
+    const uint64_t generation = hub.generation;
+    CHECK(hub.reusable_locked("m", sp) == resident);
+    CHECK(hub.ensure_locked("m", sp) == resident);
+    CHECK(hub.generation == generation);
+    CHECK(hub.reusable_locked("other", sp) == nullptr);
+
+    // Disabled: the identical request must not get the dead session back. The
+    // hub releases it and loads again (here the reload fails: there is no such
+    // model, which is enough to show the old session is gone).
+    resident->backend_alive = false;
+    CHECK(hub.reusable_locked("m", sp) == nullptr);
+    std::string err;
+    CHECK(hub.ensure_locked("m", sp, &err) == nullptr);
+    CHECK(hub.session == nullptr);
+    CHECK(hub.generation > generation);
+    CHECK_FALSE(err.empty());
+}

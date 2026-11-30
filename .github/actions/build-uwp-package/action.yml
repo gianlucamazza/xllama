@@ -8,7 +8,7 @@ inputs:
     description: "ort | llamacpp | unified"
     required: true
   patched:
-    description: "Install vendor-dlls-v1 patched ORT + GenAI (true/false)"
+    description: "Install vendor-dlls-v2 patched ORT + GenAI (true/false)"
     required: true
   store_sku:
     description: "XLLAMA_STORE_SKU / AppxManifest.store.xml (true/false)"
@@ -37,52 +37,17 @@ runs:
       working-directory: uwp
       run: nuget restore packages.config -PackagesDirectory packages -NonInteractive
 
-    - name: Download pinned patched runtime DLLs (vendor-dlls-v1)
+    - name: Download pinned patched runtime DLLs (vendor-dlls-v2)
       if: inputs.patched == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
       shell: bash
       run: |
         set -euo pipefail
-        download_pin() {
-          local name="$1" dest_dir="$2" sums="$3"
-          mkdir -p "$dest_dir"
-          local out="$dest_dir/$name"
-          # The anonymous release redirect repeatedly returned HTTP 504.
-          # Use the authenticated release-asset API; hashes below remain mandatory.
-          local downloaded=0
-          for attempt in 1 2 3; do
-            if gh release download vendor-dlls-v1 --repo gianlucamazza/xllama \
-              --pattern "$name" --dir "$dest_dir" --clobber; then
-              downloaded=1
-              break
-            fi
-            echo "Asset download attempt $attempt failed for $name"
-          done
-          if [ "$downloaded" != 1 ]; then
-            echo "Could not download pinned $name"
-            exit 1
-          fi
-          local expected actual
-          expected=$(awk -v n="$name" '/^[[:xdigit:]]{64}[[:space:]]+/ && $2==n {print $1; exit}' "$sums")
-          if [ -z "$expected" ]; then
-            echo "No hash line for $name in $sums"
-            exit 1
-          fi
-          actual=$(sha256sum "$out" | awk '{print $1}')
-          if [ "$expected" != "$actual" ]; then
-            echo "SHA256 mismatch for $name"
-            echo "  expected: $expected"
-            echo "  actual:   $actual"
-            exit 1
-          fi
-          echo "Pinned $name OK ($actual)"
-          ls -la "$out"
-        }
-        download_pin onnxruntime.dll \
+        bash scripts/download-vendor-pin.sh onnxruntime.dll \
           vendor/onnxruntime-patched/win-x64 \
           vendor/onnxruntime-patched/SHA256SUMS
-        download_pin onnxruntime-genai.dll \
+        bash scripts/download-vendor-pin.sh onnxruntime-genai.dll \
           vendor/onnxruntime-genai-patched/win-x64 \
           vendor/onnxruntime-genai-patched/SHA256SUMS
 
@@ -118,6 +83,64 @@ runs:
         }
         Write-Host "Both patched DLLs match NuGet installs."
 
+    # MSVC object cache (ccache, MSVC officially supported since 4.13; setup
+    # per the ccache wiki page "MS-Visual-Studio"). LTCG stays on (#775): a hit
+    # skips the front end of a /GL compile, the link-time codegen still runs.
+    # Every run restores the newest cache for this variant, llama.cpp pin,
+    # patch set and MSVC toolset; only main pushes and manual runs save one,
+    # like the Linux job (#774).
+    - name: Set up the MSVC compiler cache
+      id: ccache
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CCACHE_VERSION: "4.14.3"
+        CCACHE_SHA256: c845c3d65be81954c75659145a522a793a27586bf940c5dcfe18af33fa1a67dd
+      run: |
+        $ErrorActionPreference = "Stop"
+        $name = "ccache-$env:CCACHE_VERSION-windows-x86_64"
+        $dl = Join-Path $env:RUNNER_TEMP "ccache-dl"
+        New-Item -ItemType Directory -Force $dl | Out-Null
+        gh release download "v$env:CCACHE_VERSION" --repo ccache/ccache --pattern "$name.zip" --dir $dl --clobber
+        if ($LASTEXITCODE -ne 0) { Write-Error "ccache download failed"; exit 1 }
+        $actual = (Get-FileHash (Join-Path $dl "$name.zip") -Algorithm SHA256).Hash.ToLower()
+        if ($actual -ne $env:CCACHE_SHA256) {
+          Write-Error "ccache SHA-256 mismatch: expected $env:CCACHE_SHA256, got $actual"; exit 1
+        }
+        Expand-Archive (Join-Path $dl "$name.zip") -DestinationPath $dl -Force
+        $exe = Join-Path $dl "$name/ccache.exe"
+        # MSBuild runs the shim through CLToolPath; ccache sees its own name
+        # is cl.exe and runs the real cl.exe from the PATH MSBuild sets up.
+        $shim = Join-Path $env:RUNNER_TEMP "ccache-shim"
+        New-Item -ItemType Directory -Force $shim | Out-Null
+        Copy-Item $exe (Join-Path $shim "cl.exe")
+        & $exe --version | Select-Object -First 1
+
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+        $msvc = (Get-Content (Join-Path $vs "VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt") -First 1).Trim()
+        $pin = git rev-parse HEAD:llama.cpp
+        $dir = Join-Path $env:RUNNER_TEMP "ccache"
+        "CCACHE_DIR=$dir" >> $env:GITHUB_ENV
+        "CCACHE_MAXSIZE=2G" >> $env:GITHUB_ENV
+        "CCACHE_EXE=$exe" >> $env:GITHUB_ENV
+        "dir=$dir" >> $env:GITHUB_OUTPUT
+        "shim=$shim" >> $env:GITHUB_OUTPUT
+        "prefix=ccache-uwp-${{ inputs.variant }}-store${{ inputs.store_sku }}-$pin-${{ hashFiles('patches/**') }}-msvc$msvc-" >> $env:GITHUB_OUTPUT
+        Write-Host "MSVC toolset $msvc, llama.cpp $pin"
+
+    - name: Restore the compiler cache
+      id: ccache-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.ccache.outputs.dir }}
+        key: ${{ steps.ccache.outputs.prefix }}${{ github.sha }}
+        restore-keys: |
+          ${{ steps.ccache.outputs.prefix }}
+
+    - name: Reset compiler cache statistics
+      shell: pwsh
+      run: '& $env:CCACHE_EXE --zero-stats'
+
     - name: Build UWP package
       shell: pwsh
       run: |
@@ -134,13 +157,39 @@ runs:
         if ('${{ inputs.store_sku }}' -eq 'true') {
           $buildArgs.StoreSku = $true
         }
+        $buildArgs.CompilerCache = '${{ steps.ccache.outputs.shim }}'
         ./scripts/build-uwp.ps1 @buildArgs
+
+    - name: Inventory the signed Developer Mode MSIX
+      if: inputs.variant == 'unified' && inputs.store_sku == 'false'
+      shell: pwsh
+      run: |
+        $packages = @(Get-ChildItem uwp/AppPackages -Filter *.msix -File -Recurse)
+        if ($packages.Count -ne 1) { throw "Expected exactly one signed unified MSIX." }
+        $env:SOURCE_DATE_EPOCH = git show -s --format=%ct HEAD
+        python scripts/msix_sbom.py ($packages[0].FullName) --build-inputs .
+    - name: Compiler cache statistics
+      if: always() && steps.ccache.outcome == 'success'
+      shell: pwsh
+      run: '& $env:CCACHE_EXE --show-stats --verbose'
+
+    - name: Save the compiler cache
+      # An exact hit means this commit's cache already exists; a second save
+      # with the same key only fails to reserve it.
+      if: >-
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        steps.ccache-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.ccache.outputs.dir }}
+        key: ${{ steps.ccache.outputs.prefix }}${{ github.sha }}
 
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact }}
         path: |
           uwp/AppPackages/**/*.msix
+          uwp/AppPackages/**/*.msix.spdx.json
           uwp/AppPackages/**/*.appx
           uwp/xllama-test.cer
         retention-days: 14

@@ -34,13 +34,16 @@ done
 
 : "${XBOX_IP:?source ~/.config/xllama/xbox-env}"
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
 	exit 1
 }
 
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'console_app_state_finish "$?" rm -rf "$TMP"' EXIT
 : >"$TMP/gpubw.flag"
 
 # WDP cannot upload into an empty LocalState after a fresh install
@@ -64,6 +67,15 @@ fi
 
 "${SCRIPT_DIR}/deploy.sh" stop-app || true
 sleep 1
+# A marker left by a previous run would end the wait loop immediately and
+# fetch that run's CSV. Delete both and verify the marker is gone before
+# launching.
+"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "gpubw-result.csv.done" 2>/dev/null || true
+"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "gpubw-result.csv" 2>/dev/null || true
+if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "gpubw-result.csv.done" "$TMP/stale-done" 2>/dev/null; then
+	echo "stale gpubw-result.csv.done still present on console — aborting" >&2
+	exit 1
+fi
 "${SCRIPT_DIR}/deploy.sh" start-app
 echo "Waiting for gpubw-result.csv.done (timeout ${TIMEOUT_S}s) ..."
 deadline=$((SECONDS + TIMEOUT_S))
@@ -83,16 +95,21 @@ mkdir -p "$(dirname "$OUT")"
 cp "$TMP/gpubw-result.csv" "$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
-# Print kill-gate line for logs
-python3 - "$OUT" <<'PY'
-import csv, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-rows = list(csv.DictReader(p.open()))
-print("--- kill gate (100 GB/s) ---")
-for row in rows:
-    gbs = float(row.get("read_gbs") or 0)
-    ok = row.get("checksum_ok") == "1" and row.get("d3d12_ran") == "1"
-    verdict = "PASS" if ok and gbs >= 100.0 else "FAIL"
-    print(f"read_gbs={gbs} checksum_ok={row.get('checksum_ok')} d3d12_ran={row.get('d3d12_ran')} => {verdict}")
-PY
+
+# The gates have one home (include/xllama/gpubw.h): ask the host CLI.
+echo "--- kill gate ---"
+CLI="${XLLAMA_CLI:-}"
+if [[ -z "$CLI" ]]; then
+	for c in "${REPO_ROOT}/build/linux-release/bin/xllama-cli" "${REPO_ROOT}/build/linux-test/bin/xllama-cli"; do
+		if [[ -x "$c" ]]; then
+			CLI="$c"
+			break
+		fi
+	done
+fi
+if [[ -n "$CLI" ]]; then
+	"$CLI" --gpubw-verdict "$OUT"
+else
+	echo "no host xllama-cli found (build linux-release or set XLLAMA_CLI); run:" >&2
+	echo "  xllama-cli --gpubw-verdict $OUT" >&2
+fi

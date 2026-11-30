@@ -50,29 +50,31 @@ and thermal). They only prove _load + generate + template_.
 
 ## A. Shipping / catalogue text models (console or host)
 
-### A1. Console-validated performance (Series S)
+### A1. Console-validated models (Series S)
 
-Headline metrics match the generated table in [benchmarks.md](./benchmarks.md).
-All rows below are **CPU-bound decode** unless backend says DirectML.
+Status, H9, template, role and `n_ctx` per model. Prefill, decode and peak RAM
+are published only in the generated table in [benchmarks.md](./benchmarks.md);
+this file keeps no copy of them. The Evidence column names the campaign that
+validated the row on the console.
 
-| Model                 |                  Catalogue |  Params | Quant    | Backend   |   Prefill |    Decode | Peak MiB | H9      | Template          | Role | n_ctx | Evidence                                                               |
-| --------------------- | -------------------------: | ------: | -------- | --------- | --------: | --------: | -------: | ------- | ----------------- | ---- | ----: | ---------------------------------------------------------------------- |
-| LFM2.5-230M           |               `lfm25-230m` |    230M | Q4_0 QAD | llama.cpp | **623.7** | **127.1** |      237 | 1/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · floor                                    |
-| LFM2.5-350M           |               `lfm25-350m` |    350M | Q4_0 QAD | llama.cpp | **371.4** |  **97.9** |      311 | 4/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · **default chat**                         |
-| Gemma-3-270M          |              `gemma3-270m` |    270M | Q4_K_M   | llama.cpp |     486.1 |      79.9 |      366 | 3/8     | Gemma             | —    |  2048 | `2026-10-11-remeasure-1163` · H9 `2026-09-30-h9-rescore.jsonl`         |
-| SmolLM2-360M          |    `smollm2-360m-cpu-int4` |    360M | int4     | ORT CPU   |     262.4 |      74.8 |      708 | —       | ChatML            | —    |  2048 | `t6-shipped-confirm`                                                   |
-| SmolLM2-360M          |              (same family) |    360M | Q4_K_M   | llama.cpp |     141.5 |      62.9 |      402 | —       | ChatML            | —    |  2048 | `phase35-llamacpp-scaling`                                             |
-| SmolLM2-360M DML v2   | `smollm2-360m-dml-fp16-v2` |    360M | fp16     | ORT DML   |     231.3 |      41.2 |     1206 | —       | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · #91 parity OK                            |
-| LFM2.5-1.2B Instruct  |      `lfm25-1.2b-instruct` |    1.2B | Q4_0 QAD | llama.cpp |     109.7 |  **40.0** |      783 | **6/8** | ChatML            | —    |  2048 | `2026-09-30-catalogue-gates` · H1 PASS balanced · **GPU default (D3)** |
-| Qwen3.5-0.8B          |              `qwen35-0.8b` |    0.8B | Q4_K_M   | llama.cpp |     174.6 |      34.3 |      715 | —       | ChatML + no-think | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
-| SmolLM2-1.7B          |    `smollm2-1.7b-cpu-int4` |    1.7B | int4     | ORT CPU   |      61.1 |      21.0 |     2324 | —       | ChatML            | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
-| LFM2-2.6B             |                `lfm2-2.6b` |    2.6B | Q4_K_M   | llama.cpp |      54.9 |  **17.9** |     1623 | **7/8** | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · H1 PASS quality (`-rerun` CSV)           |
-| Gemma-4-E2B           |               `gemma4-e2b` | ~2B eff | Q3_K_S   | llama.cpp |      51.1 |      15.3 |     2731 | 6/8     | Gemma             | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
-| Llama-3.2-3B Instruct |               `llama32-3b` |      3B | Q3_K_S   | llama.cpp |      21.2 |  **14.1** |     1827 | 5/8     | Llama-3           | —    |  2048 | `2026-10-11-remeasure-1163` · H4 preferred                             |
-| Phi-3.5-mini          |                          — |    3.8B | Q3_K_S   | llama.cpp |      15.3 |      11.3 |     2453 | —       | Phi-3             | —    |  2048 | `phase7-scale` · H4 PASS, loses A/B                                    |
-| Phi-4-mini            |                `phi4-mini` |    3.8B | Q4_K_M   | llama.cpp |      33.1 |      11.2 |     2765 | **6/8** | Phi-3             | —    |  4096 | `2026-09-30-catalogue-gates` · **T3 PASS** peer · n_ctx 4096           |
-| Gemma-4-E2B IQ2       |            (upgraded away) | ~2B eff | IQ2_M    | llama.cpp |      13.5 |       9.9 |     2534 | —       | Gemma             | —    |  2048 | historical; EOG on long prompts                                        |
-| SmolLM2-360M DML int4 |                          — |    360M | int4     | ORT DML   |     0–153 |   **8.8** |      999 | —       | ChatML            | —    |  2048 | **rejected** wrong logits / slow                                       |
+| Model                 |                  Catalogue |  Params | Quant    | Backend   | H9      | Template          | Role | n_ctx | Evidence                                                               |
+| --------------------- | -------------------------: | ------: | -------- | --------- | ------- | ----------------- | ---- | ----: | ---------------------------------------------------------------------- |
+| LFM2.5-230M           |               `lfm25-230m` |    230M | Q4_0 QAD | llama.cpp | 1/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · floor                                    |
+| LFM2.5-350M           |               `lfm25-350m` |    350M | Q4_0 QAD | llama.cpp | 4/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · **default chat**                         |
+| Gemma-3-270M          |              `gemma3-270m` |    270M | Q4_K_M   | llama.cpp | 3/8     | Gemma             | —    |  2048 | `2026-10-11-remeasure-1163` · H9 `2026-09-30-h9-rescore.jsonl`         |
+| SmolLM2-360M          |    `smollm2-360m-cpu-int4` |    360M | int4     | ORT CPU   | —       | ChatML            | —    |  2048 | `t6-shipped-confirm`                                                   |
+| SmolLM2-360M          |              (same family) |    360M | Q4_K_M   | llama.cpp | —       | ChatML            | —    |  2048 | `phase35-llamacpp-scaling`                                             |
+| SmolLM2-360M DML v2   | `smollm2-360m-dml-fp16-v2` |    360M | fp16     | ORT DML   | —       | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · #91 parity OK                            |
+| LFM2.5-1.2B Instruct  |      `lfm25-1.2b-instruct` |    1.2B | Q4_0 QAD | llama.cpp | **6/8** | ChatML            | —    |  2048 | `2026-09-30-catalogue-gates` · H1 PASS balanced · **GPU default (D3)** |
+| Qwen3.5-0.8B          |              `qwen35-0.8b` |    0.8B | Q4_K_M   | llama.cpp | —       | ChatML + no-think | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
+| SmolLM2-1.7B          |    `smollm2-1.7b-cpu-int4` |    1.7B | int4     | ORT CPU   | —       | ChatML            | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
+| LFM2-2.6B             |                `lfm2-2.6b` |    2.6B | Q4_K_M   | llama.cpp | **7/8** | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · H1 PASS quality (`-rerun` CSV)           |
+| Gemma-4-E2B           |               `gemma4-e2b` | ~2B eff | Q3_K_S   | llama.cpp | 6/8     | Gemma             | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
+| Llama-3.2-3B Instruct |               `llama32-3b` |      3B | Q3_K_S   | llama.cpp | 5/8     | Llama-3           | —    |  2048 | `2026-10-11-remeasure-1163` · H4 preferred                             |
+| Phi-3.5-mini          |                          — |    3.8B | Q3_K_S   | llama.cpp | —       | Phi-3             | —    |  2048 | `phase7-scale` · H4 PASS, loses A/B                                    |
+| Phi-4-mini            |                `phi4-mini` |    3.8B | Q4_K_M   | llama.cpp | **6/8** | Phi-3             | —    |  4096 | `2026-09-30-catalogue-gates` · **T3 PASS** peer · n_ctx 4096           |
+| Gemma-4-E2B IQ2       |            (upgraded away) | ~2B eff | IQ2_M    | llama.cpp | —       | Gemma             | —    |  2048 | historical; EOG on long prompts                                        |
+| SmolLM2-360M DML int4 |                          — |    360M | int4     | ORT DML   | —       | ChatML            | —    |  2048 | **rejected** wrong logits / slow                                       |
 
 Notes:
 
@@ -85,8 +87,8 @@ Notes:
   build 1.7.0.1533, Gemma-4-E2B on build 1.7.0.1538. New data points, not reproductions of the July single-run
   rows; the old Qwen prefill figure predates the CPU repack. Details:
   [campaign README](../bench/results/2026-11-15-remeasure-1533/README.md).
-- **Gemma-4-E2B template.** The prefill, decode and peak figures are from
-  2026-11-15 on build 1.7.0.1538, which renders `gemma4-e2b` with the Gemma 4
+- **Gemma-4-E2B template.** The prefill, decode and peak figures in
+  [benchmarks.md](./benchmarks.md) are from 2026-11-15 on build 1.7.0.1538, which renders `gemma4-e2b` with the Gemma 4
   turn tokens and a system turn (`chat_format_for`). The published H9 score
   (6/8) was measured with the Gemma 3 template. A rerun with the Gemma 4
   template on build 1.7.0.1555
@@ -108,16 +110,16 @@ Other entries keep the global defaults until they are measured.
 ### A2. Phase 14 — console-validated (Series S, 2026-07-27)
 
 MSIX **1.5.1.737** (unified), t6, `standard-512` prompt, 2 recorded runs after
-warmup. Source: `bench/results/phase14-console.csv` (also in generated
-[benchmarks.md](./benchmarks.md)).
+warmup. Raw runs: `bench/results/phase14-console.csv`; the published figures
+for these models are in the generated [benchmarks.md](./benchmarks.md) table.
 
-| Model                | Catalogue             | Quant  | n_ctx |   Prefill |   Decode | Decode spread | Peak MiB | Status                                                                          |
-| -------------------- | --------------------- | ------ | ----: | --------: | -------: | ------------- | -------: | ------------------------------------------------------------------------------- |
-| Qwen2.5-Coder-0.5B   | `qwen25-coder-0.5b`   | Q4_K_M |  4096 | **148.2** | **62.4** | 56.8–68.0     |      533 | **console PASS** · coding fast                                                  |
-| LFM2.5-1.2B-Thinking | `lfm25-1.2b-thinking` | Q4_K_M |  2048 | **130.4** | **36.7** | 36.7–36.8     |      811 | **console PASS** · CoT strip · catalogue **n_predict 1024** (#223)              |
-| Qwen2.5-Coder-1.5B   | `qwen25-coder-1.5b`   | Q4_K_M |  4096 |  **96.6** | **26.1** | 25.7–26.5     |     1179 | **console PASS** · **coding option**                                            |
-| Qwen3-1.7B           | `qwen3-1.7b`          | Q4_K_M |  2048 |  **89.5** | **21.8** | 21.7–21.9     |     1398 | **console PASS** · chat upgrade                                                 |
-| Qwen2.5-Coder-3B     | `qwen25-coder-3b`     | Q4_K_M |  4096 |  **46.2** | **14.0** | 13.9–14.1     | **2116** | **not catalogued** · (benchmark; model under a non-commercial research licence) |
+| Model                | Catalogue             | Quant  | n_ctx | Status                                                                          |
+| -------------------- | --------------------- | ------ | ----: | ------------------------------------------------------------------------------- |
+| Qwen2.5-Coder-0.5B   | `qwen25-coder-0.5b`   | Q4_K_M |  4096 | **console PASS** · coding fast                                                  |
+| LFM2.5-1.2B-Thinking | `lfm25-1.2b-thinking` | Q4_K_M |  2048 | **console PASS** · CoT strip · catalogue **n_predict 1024** (#223)              |
+| Qwen2.5-Coder-1.5B   | `qwen25-coder-1.5b`   | Q4_K_M |  4096 | **console PASS** · **coding option**                                            |
+| Qwen3-1.7B           | `qwen3-1.7b`          | Q4_K_M |  2048 | **console PASS** · chat upgrade                                                 |
+| Qwen2.5-Coder-3B     | `qwen25-coder-3b`     | Q4_K_M |  4096 | **not catalogued** · (benchmark; model under a non-commercial research licence) |
 
 Host Release cross-check (`phase14-host-validation.csv`): quality PASS for the
 coding tier + Qwen3-1.7B (Q3_K_M Coder-3B FAIL; **Q4 only** was catalogued).
@@ -137,7 +139,7 @@ sibling). **#223 closed:** short prompts complete under catalogue **n_predict
 CoT without closing `</think>` (measured train prompt @ 768 → reasoning-only
 stand-in). Evidence: `bench/results/phase15-thinking-complete.csv`.
 
-The tok/s above were recorded on MSIX **1.5.1.737**, which predates the phase14
+The phase14 tok/s were recorded on MSIX **1.5.1.737**, which predates the phase14
 code. The code path itself — catalogue `n_ctx`/`role` at session open, the
 Qwen2.5/Qwen3 template split, think stripping — was validated separately on
 **1.5.1.759** with the console gate suite (`gguf`, `routing`, `longchat`, `kvsnap`,
@@ -184,16 +186,16 @@ person who wonders.
 | ------------- | -------------- | -------- | ------: | -----------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | LFM2.5-8B-A1B | `lfm25-8b-a1b` | UD-IQ3_S | 3571 MB | **3553 MiB** | **H2 FAIL** (2026-07-30) · 32 experts / 4 active · 14.50 tok/s = the dense 3B at +1437 MiB, and ~4× worse perceived latency · n_ctx 8192: 3647 MB peak (#649) |
 
-Why it is admissible at all: the console heap ceiling was measured at 4864 MB
-committed (`phase15-ramceil`), and that is what decided IQ3_S over Q2 — a Q2 result
+Why it is admissible at all: the console heap ceiling
+([uwp-constraints.md](uwp-constraints.md) §14a) had been measured, and that is what decided IQ3_S over Q2 — a Q2 result
 would have indicted the quantization rather than the architecture. The arch already
 compiles into the UWP static lib via the `src/models/*.cpp` wildcard. Two risks are
-on record before the run: the ~4.0 GB estimate **breaks the 3.5 GB product gate**
+on record before the run: the ~4.0 GB estimate **breaks the product peak gate** (uwp-constraints §14b)
 even though it clears H2's 4 GB one, and the model reasons on every turn without
 saying so in its name, so it is wired as a thinking model.
 
 **Context (2026-11-27, #649).** The entry opens at `n_ctx` 8192. On Series S the peak is 3647 MB
-with a 7809-token prompt (3508 MB at 2048), against the 4864 MB heap ceiling. Only six of the 24
+with a 7809-token prompt (3508 MB at 2048), against the heap ceiling ([uwp-constraints.md](uwp-constraints.md) §14a). Only six of the 24
 layers hold KV, at 12 KiB per token, so the window costs about 140 MB. Prefill runs at about
 60 tokens/s. Decode past 2048 tokens is not measured
 ([`2026-11-27-lfm25-8b-nctx/`](../bench/results/2026-11-27-lfm25-8b-nctx/)).
@@ -263,18 +265,18 @@ models.
 
 ## E. Product roles (picker intent)
 
-| Role                      | Catalogue ids                                 | Product note                                                                                      |
-| ------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Floor (smallest shipping) | `lfm25-230m`                                  | Fastest and lightest chat (127.1 tok/s, 237 MiB, QAD Q4_0); H9 1/8, two tasks below `gemma3-270m` |
-| Default chat (unified)    | `lfm25-350m`                                  | First launch                                                                                      |
-| Balanced / quality chat   | `lfm25-1.2b-instruct`, `lfm2-2.6b`            | H1 tiers                                                                                          |
-| Peer dense chat           | `llama32-3b`, `gemma4-e2b`                    | Advanced / heavy                                                                                  |
-| Coding                    | `qwen25-coder-1.5b` (option), `…-0.5b` (fast) | `role:coding`, `n_ctx` 4096; 3B withdrawn from the catalogue (receipts only)                      |
-| Chat upgrade (Qwen3)      | `qwen3-1.7b`                                  | no-think; context shift OK (measured)                                                             |
-| Reasoning                 | `lfm25-1.2b-thinking`                         | CoT stripped for display                                                                          |
-| ORT routing pair          | `smollm2-360m-cpu-int4` + `…-dml-fp16-v2`     | Auto GPU only on long first turn                                                                  |
-| Image                     | `sd-turbo-fp16`                               | Image dialog                                                                                      |
-| Personalized              | `personalized`                                | After on-device train                                                                             |
+| Role                      | Catalogue ids                                 | Product note                                                                                                             |
+| ------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Floor (smallest shipping) | `lfm25-230m`                                  | Fastest and lightest chat (QAD Q4_0; figures in [benchmarks.md](./benchmarks.md)); H9 1/8, two tasks below `gemma3-270m` |
+| Default chat (unified)    | `lfm25-350m`                                  | First launch                                                                                                             |
+| Balanced / quality chat   | `lfm25-1.2b-instruct`, `lfm2-2.6b`            | H1 tiers                                                                                                                 |
+| Peer dense chat           | `llama32-3b`, `gemma4-e2b`                    | Advanced / heavy                                                                                                         |
+| Coding                    | `qwen25-coder-1.5b` (option), `…-0.5b` (fast) | `role:coding`, `n_ctx` 4096; 3B withdrawn from the catalogue (receipts only)                                             |
+| Chat upgrade (Qwen3)      | `qwen3-1.7b`                                  | no-think; context shift OK (measured)                                                                                    |
+| Reasoning                 | `lfm25-1.2b-thinking`                         | CoT stripped for display                                                                                                 |
+| ORT routing pair          | `smollm2-360m-cpu-int4` + `…-dml-fp16-v2`     | Auto GPU only on long first turn                                                                                         |
+| Image                     | `sd-turbo-fp16`                               | Image dialog                                                                                                             |
+| Personalized              | `personalized`                                | After on-device train                                                                                                    |
 
 ---
 
@@ -294,17 +296,17 @@ models.
 **Phase 16 (desk + measured, 2026-08-10)** — campaign SSOT:
 [phase16-model-scouting.md](phase16-model-scouting.md).
 
-| Candidate                        | Decision                 | Reason                                                                                                                                                                                             |
-| -------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Qwen3.5-2B (`unsloth` Q4_K_M)    | reject — measured        | H16.1a FAIL on both halves: `peak_ws_mb` 1421 > 1398 and decode 19.25 < 19.6 (`phase16-gguf`)                                                                                                      |
-| Maincoder-1B (`Maincode` Q4_K_M) | reject — measured        | H16.1b: memory passes (843 ≤ 900) but decode 33.49 < the card's 33.9 (1.283× vs a 1.3× bar) (`phase16-gguf`)                                                                                       |
-| MiniCPM5-1B (`openbmb`)          | reject — measured        | T3 2026-09-30 (#267): decode 39.7 ≥ 34.1 and peak 804 ≤ 811 pass, but H9 **3/8** < 6/8 (wrong answers, no `<think>` leak). Removed from the catalogue (`2026-09-30-catalogue-gates`)               |
-| Gemma-3-1B (ggml-org)            | reject — measured        | T3 2026-09-30 (#269): dominated by `lfm25-1.2b-instruct`: H9 5/8, decode 35.1, peak 929 MiB (all worse than 6/8 / 40.0 / 783); early EOG on the 512-token bench prompt. Removed from the catalogue |
-| SmolLM3-3B GGUF (ggml-org)       | reject — cost not bought | WS-A's ≤4 slots allocated; loses the 4th head-to-head to MiniCPM5-1B; self-set PASS bar of H9 8/8 (catalogue best is 7/8)                                                                          |
-| EmbeddingGemma-300M (ggml-org)   | reject — licence         | Origin repo `gated: manual` (anon HEAD 401), so a console download is impossible; the ungated mirror ships no licence/notice                                                                       |
-| Supra2-100M-Instruct             | reject — duplicate bet   | Same floor role as `lfm25-230m`; ~30 MB of projected gain needs an in-house quant, a re-host and a name-matched stop token                                                                         |
-| granite-embedding-english-r2     | reject — duplicate bet   | Same WS-E slot as nomic-embed-text-v1.5 at +15 MB and new-renderer cost; its own FAIL branch concedes to nomic                                                                                     |
-| multilingual-e5-small            | reject — duplicate bet   | Same WS-E slot; the multilingual axis has no named consumer, and its GGUF tokenizer is SPM over an XLM-R Unigram vocabulary                                                                        |
+| Candidate                        | Decision                 | Reason                                                                                                                                                                                                                     |
+| -------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Qwen3.5-2B (`unsloth` Q4_K_M)    | reject — measured        | H16.1a FAIL on both halves: `peak_ws_mb` 1421 > 1398 and decode 19.25 < 19.6 (`phase16-gguf`)                                                                                                                              |
+| Maincoder-1B (`Maincode` Q4_K_M) | reject — measured        | H16.1b: memory passes (843 ≤ 900) but decode 33.49 < the card's 33.9 (1.283× vs a 1.3× bar) (`phase16-gguf`)                                                                                                               |
+| MiniCPM5-1B (`openbmb`)          | reject — measured        | T3 2026-09-30 (#267): decode 39.7 ≥ 34.1 and peak 804 ≤ 811 pass, but H9 **3/8** < 6/8 (wrong answers, no `<think>` leak). Removed from the catalogue (`2026-09-30-catalogue-gates`)                                       |
+| Gemma-3-1B (ggml-org)            | reject — measured        | T3 2026-09-30 (#269): dominated by `lfm25-1.2b-instruct`: H9 5/8, decode 35.1, peak 929 MiB (all worse than the 1.2B's 6/8 / 40.0 / 783 on that date); early EOG on the 512-token bench prompt. Removed from the catalogue |
+| SmolLM3-3B GGUF (ggml-org)       | reject — cost not bought | WS-A's ≤4 slots allocated; loses the 4th head-to-head to MiniCPM5-1B; self-set PASS bar of H9 8/8 (catalogue best is 7/8)                                                                                                  |
+| EmbeddingGemma-300M (ggml-org)   | reject — licence         | Origin repo `gated: manual` (anon HEAD 401), so a console download is impossible; the ungated mirror ships no licence/notice                                                                                               |
+| Supra2-100M-Instruct             | reject — duplicate bet   | Same floor role as `lfm25-230m`; ~30 MB of projected gain needs an in-house quant, a re-host and a name-matched stop token                                                                                                 |
+| granite-embedding-english-r2     | reject — duplicate bet   | Same WS-E slot as nomic-embed-text-v1.5 at +15 MB and new-renderer cost; its own FAIL branch concedes to nomic                                                                                                             |
+| multilingual-e5-small            | reject — duplicate bet   | Same WS-E slot; the multilingual axis has no named consumer, and its GGUF tokenizer is SPM over an XLM-R Unigram vocabulary                                                                                                |
 
 **Shape gate (measured 2026-09-30)** — SSOT:
 [shape-gate-plan.md](shape-gate-plan.md). Do not reopen without a new fact
@@ -320,7 +322,7 @@ models.
 Release CPU smoke on 2026-09-23 used `xllama-cli --embed`, a retrieval-style
 input, and `/proc/<pid>/status` `VmHWM` for peak RSS. All three candidates
 loaded and returned finite, unit-normalized native-width vectors. Only the two
-under the 3584 MiB host gate are catalogued. These host figures are not Series S
+under the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b) are catalogued. These host figures are not Series S
 measurements. Series S protocol and maximum-input memory validation passed on
 2026-09-28; the source/package-bound outcomes live in
 [`2026-09-28-console-api-validation.json`](../bench/results/2026-09-28-console-api-validation.json).
@@ -341,6 +343,21 @@ Process high-water marks do not establish a separate Nomic peak-memory bound.
 Model SHA-256 pins: BGE-M3 `950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167`, Nomic `36c5817bc25f379e62021f49efde05b10ed3b0c93ab8059c43173a7a5de73565`. Qwen candidate pin (not catalogued): `2b0cf8f17b4c723c27303015383c27ec4bf2d8314bb677d05e920dd70bb0f16b`.
 
 ---
+
+## G2. Speech-to-text catalogue (Series S probe)
+
+Transcription models are not chat models: catalogue role `transcription`
+keeps them out of the chat picker and the chat routes. They are loaded per
+request under the compute permit ([ADR 0016](adr/0016-speech-to-text.md)).
+The figures come from the `asr.flag` probe on Series S package 1.11.1.2822,
+five English LibriSpeech clips ([#555](https://github.com/gianlucamazza/xllama/issues/555)).
+The peak is the catalogue asset's (weights merged into the `.onnx` files,
+package 1.12.0.2913); the same export with external data peaked at 551 MiB
+([#893](https://github.com/gianlucamazza/xllama/issues/893)).
+
+| Model        | Catalogue               | Arch            | Precision |   Files | License    | Series S peak | Status                                                                                                                                                                                                                                                                                              |
+| ------------ | ----------------------- | --------------- | --------- | ------: | ---------- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whisper base | `whisper-base-cpu-fp32` | encoder-decoder | fp32 CPU  | 379 MiB | Apache-2.0 |       666 MiB | **Series S probe PASS** · transcription role · RTF 0.111, English WER 6.6 % · Italian WER 26.8 % (fails the 15 % bar: whisper-small next) · DirectML fp16 correct but slower (RTF 0.152, #884), measured with a GenAI DLL the shipped one is not (#855) · peak next to chat models not yet measured |
 
 ## H. Gaps still open
 
@@ -437,8 +454,8 @@ None of this enters a product tier while the rate is below the dense peer.
 
 **F0 desk, 2026-11-24 — Granite-4.0-H-Tiny (`granitehybrid`), #525.** Official
 GGUF on the current pin (`d812350`, arch in `src/llama-arch.cpp`). Q3_K_S is
-3,062,452,832 bytes (the reopen quant); Q4_K_M is over the 3584 MiB gate as a
-file. Apache 2.0. Chat template is Granite 4.x (`ChatFormatKind::Granite`),
+3,062,452,832 bytes (the reopen quant); Q4_K_M is over the product peak gate
+([uwp-constraints.md](uwp-constraints.md) §14b) as a file. Apache 2.0. Chat template is Granite 4.x (`ChatFormatKind::Granite`),
 shared with #521. Hits against this page: granite-3.1-3b-a800m was rejected
 on the same H2 pass (different checkpoint, 800M-active quality class);
 §F “Granite 3.1 2B / 4.0 micro” is a low-priority defer, not this model;
@@ -550,6 +567,8 @@ November 2026 Series S tracking:
 (resident MoE vs #273; T3 and H9 PASS in §I1; no catalogue id; #273
 pending owner decision).
 These are not catalogue entries. This page records no reopen verdict for them.
+
+The [streamed candidate matrix](research/moe-streaming-candidates.md#header-qualification-for-qwen-deepseek-and-ling-2026-11-28) tracks the separate low-bit Qwen and Qwen Coder study (#720), DeepSeek MLA layouts (#721) and Ling (#526). The resident decisions in §F and §I1 still apply to their measured configurations.
 
 ---
 

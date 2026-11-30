@@ -6,7 +6,7 @@ name: build-uwp-ort-patched
 # too slow for the per-PR shipping lane.
 #
 # Shipping CI (build-uwp.yml) downloads the pinned console-validated DLL from
-# the vendor-dlls-v1 release (hash in vendor/onnxruntime-patched/SHA256SUMS).
+# the vendor-dlls-v2 release (hash in vendor/onnxruntime-patched/SHA256SUMS).
 # After rebuilding here and re-validating on console, update that release asset
 # + SHA256SUMS. See docs/fp16-extdata-runbook.md.
 on:
@@ -38,7 +38,7 @@ jobs:
       - name: Setup Python (ORT build.py)
         uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version-file: .python-version
 
       - name: Restore NuGet packages
         shell: pwsh

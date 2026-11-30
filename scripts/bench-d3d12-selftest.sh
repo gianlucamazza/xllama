@@ -16,6 +16,12 @@
 # correctness rows, so the decode bandwidth floor does not apply to them.
 # --capabilities also collects the same run's device feature queries in a
 # sibling .capabilities.json file. Older packages support the CSV alone.
+# --require-prefill-columns requires the 36 four-column tail rows (#778,
+# d3d12-prefill-columns.txt = 4) and the log line "prefill_columns=4".
+# The run's own log slice is kept as a sibling .log file and passed to the
+# verifier: its app_memory_limit_mb line decides App or Game. Under App only the
+# correctness gates apply (GATE=CORRECTNESS-PASS); the throughput floors assume
+# Game (docs/release-readiness.md D1). A --hardware run without that line fails.
 #
 # For a SKU-specific run, use --hardware xbox-series-s|xbox-series-x or
 # XLLAMA_BENCH_HARDWARE. Every device-produced CSV row must echo the declaration.
@@ -27,7 +33,7 @@
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/bench-d3d12-selftest.sh [--hardware xbox-series-s|xbox-series-x]
 #       [--out PATH] [--force] [--capabilities] [--require-bias-add] [--require-activation-cache]
-#       [--require-rope] [--allow-unavailable-mmv]
+#       [--require-rope] [--require-prefill-columns] [--allow-unavailable-mmv]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -56,7 +62,7 @@ while [[ $# -gt 0 ]]; do
 		CAPABILITIES=1
 		shift
 		;;
-	--require-bias-add | --require-activation-cache | --require-rope | --allow-unavailable-mmv)
+	--require-bias-add | --require-activation-cache | --require-rope | --require-prefill-columns | --allow-unavailable-mmv)
 		verify_args+=("$1")
 		shift
 		;;
@@ -79,7 +85,8 @@ case "$HARDWARE" in
 "" | xbox-series-s | xbox-series-x) ;;
 *) echo 'use --hardware xbox-series-s|xbox-series-x (or XLLAMA_BENCH_HARDWARE)' >&2; exit 2 ;;
 esac
-outputs=("$OUT")
+log_out="${OUT%.csv}.log"
+outputs=("$OUT" "$log_out")
 run_files=(d3d12be.flag d3d12be-result.csv d3d12be-result.csv.done)
 if ((CAPABILITIES)); then
 	caps_out="${OUT%.csv}.capabilities.json"
@@ -95,6 +102,9 @@ done
 
 : "${XBOX_IP:?source ~/.config/xllama/xbox-env}"
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
 	exit 1
@@ -116,7 +126,7 @@ cleanup() {
 	fi
 	rm -rf "$TMP"
 }
-trap cleanup EXIT
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 # The producer can write its completion marker even if opening the CSV failed.
 # Require a successful listing with none of the requested receipts before launch.
@@ -138,11 +148,9 @@ print(int("xllama.log" in names))
 printf '%s' "$HARDWARE" >"$TMP/d3d12be.flag"
 flag_pending=1
 "${SCRIPT_DIR}/deploy.sh" upload-file "$TMP/d3d12be.flag" "$PFN" "" "d3d12be.flag"
-if ((${#verify_args[@]})); then
-	: >"$TMP/before.log"
-	if [[ $(cat "$TMP/log-present") == 1 ]]; then
-		"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/before.log"
-	fi
+: >"$TMP/before.log"
+if [[ $(cat "$TMP/log-present") == 1 ]]; then
+	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/before.log"
 fi
 sleep 1
 "${SCRIPT_DIR}/deploy.sh" start-app "$PFN"
@@ -166,11 +174,8 @@ flag_pending=0
 if ((CAPABILITIES)); then
 	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" d3d12be-capabilities.json "$TMP/caps.json"
 fi
-if ((${#verify_args[@]})); then
-	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
-	python3 "${SCRIPT_DIR}/console_run_log.py" "$TMP/before.log" "$TMP/full.log" "$TMP/after.log" d3d12
-	verify_args+=(--run-log "$TMP/after.log")
-fi
+"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
+python3 "${SCRIPT_DIR}/console_run_log.py" "$TMP/before.log" "$TMP/full.log" "$TMP/after.log" d3d12
 if [[ -n "$expected_pfn" ]]; then
 	current_pfn=$("${SCRIPT_DIR}/deploy.sh" pfn)
 	check_expected_package "$current_pfn"
@@ -179,11 +184,14 @@ mkdir -p "$(dirname "$OUT")"
 tr -d '\r' <"$TMP/r.csv" >"$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
+tr -d '\r' <"$TMP/after.log" >"$log_out"
+echo "Wrote $log_out"
 if ((CAPABILITIES)); then
 	cp "$TMP/caps.json" "$caps_out"
 	echo "Wrote $caps_out"
 fi
 
+verify_args+=(--run-log "$log_out")
 if ((CAPABILITIES)); then
 	verify_args+=(--capabilities "$caps_out")
 fi

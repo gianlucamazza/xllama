@@ -7,7 +7,9 @@
 #include "xllama/training.h"
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -90,10 +92,6 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out, std::s
         set_err(err, "epochs must be >= 1");
         return false;
     }
-    if (spec.n_ctx_train < 32) {
-        set_err(err, "n_ctx_train must be >= 32");
-        return false;
-    }
 
     int last = spec.last_block;
     if (last < 0)
@@ -117,6 +115,7 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out, std::s
     job.learning_rate = spec.learning_rate;
     job.eval_prompt = spec.eval_prompt;
     job.eval_expect_contains = spec.eval_expect_contains;
+    job.max_retention_loss_increase = spec.max_retention_loss_increase;
     job.checkpoint_every = 0;
     job.do_merge = true;
 
@@ -147,7 +146,8 @@ std::string format_personalize_job_json(const TrainingJob& job) {
     os << "  ],\n";
     os << "  \"n_ctx_train\": " << job.n_ctx_train << ",\n";
     os << "  \"epochs\": " << job.epochs << ",\n";
-    os << "  \"learning_rate\": " << job.learning_rate;
+    os << "  \"learning_rate\": " << job.learning_rate << ",\n";
+    os << "  \"max_retention_loss_increase\": " << job.max_retention_loss_increase;
     if (!job.eval_prompt.empty()) {
         os << ",\n  \"eval\": { \"prompt\": \"" << json_escape(job.eval_prompt)
            << "\", \"expect_contains\": \"" << json_escape(job.eval_expect_contains) << "\" }";
@@ -201,11 +201,34 @@ bool publish_personalized_manifest(const std::filesystem::path& path, uint64_t m
 namespace {
 namespace fs = std::filesystem;
 
+// Every step of a publication is durable before the next one starts
+// (atomic_file.h), so the journal a restart reads is the one on the device.
+void move_durably(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    if (!durable_rename(from, to, ec))
+        throw std::runtime_error("Could not move " + from.filename().string() + " to " +
+                                 to.filename().string() + ": " + ec.message());
+}
+
+void copy_durably(const fs::path& from, const fs::path& to) {
+    fs::copy_file(from, to);
+    std::error_code ec;
+    if (!sync_file(to, ec))
+        throw std::runtime_error("Could not flush " + to.filename().string() + ": " + ec.message());
+}
+
+void remove_durably(const fs::path& path) {
+    std::error_code ec;
+    if (!remove_file_durable(path, ec))
+        throw std::runtime_error("Could not remove " + path.filename().string() + ": " +
+                                 ec.message());
+}
+
 // Move the journal out of the recovery path before deleting any of its contents.
 // A restart then sees either a complete rollback journal or a committed generation.
 void finish_publication(const fs::path& dir) {
     const auto done = dir / ".publish-done";
-    fs::rename(dir / ".publish-pending", done);
+    move_durably(dir / ".publish-pending", done);
     std::error_code ignored;
     fs::remove_all(done, ignored);
 }
@@ -213,9 +236,9 @@ void finish_publication(const fs::path& dir) {
 void restore_publication_file(const fs::path& journal, const char* name, const fs::path& target) {
     const auto backup = journal / name;
     if (fs::exists(backup))
-        fs::rename(backup, target);
+        move_durably(backup, target);
     else if (fs::exists(journal / (std::string(name) + ".absent")))
-        fs::remove(target);
+        remove_durably(target);
     // An existing target with neither record was never moved, or already restored.
 }
 
@@ -226,7 +249,7 @@ void prepare_backup(const fs::path& stage, const char* name, const fs::path& tar
     } else if (!fs::is_regular_file(target)) {
         throw std::runtime_error("Unexpected directory in model publication");
     } else if (copy) {
-        fs::copy_file(target, stage / name);
+        copy_durably(target, stage / name);
     }
 }
 } // namespace
@@ -266,24 +289,29 @@ bool publish_personalized_model(const fs::path& local, const fs::path& merged, s
         prepare_backup(stage, "old-marker", marker, true);
         prepare_backup(stage, "old-manifest", manifest, true);
         if (fs::exists(stage / "old-manifest"))
-            fs::copy_file(stage / "old-manifest", stage / "new-manifest");
+            copy_durably(stage / "old-manifest", stage / "new-manifest");
         const auto size = fs::file_size(merged);
         if (size == 0)
             throw std::runtime_error("Empty merged model");
         std::string manifest_error;
         if (!publish_personalized_manifest(stage / "new-manifest", size, &manifest_error))
             throw std::runtime_error(manifest_error);
-        fs::copy_file(merged, stage / "new-model");
+        copy_durably(merged, stage / "new-model");
         if (fs::file_size(stage / "new-model") != size ||
             !replace_file_bytes(stage / "new-marker", "ok"))
             throw std::runtime_error("Could not stage the complete personalized model");
-        fs::rename(stage, pending);
-        fs::remove(marker);
+        std::error_code sync_ec;
+        if (!sync_directory(stage, sync_ec))
+            throw std::runtime_error("Could not flush the publication stage: " + sync_ec.message());
+        move_durably(stage, pending);
+        // On Windows a removal is not write-through; a marker that survives a
+        // power loss is still rolled back from the journal on restart.
+        remove_durably(marker);
         if (fs::exists(model))
-            fs::rename(model, pending / "old-model");
-        fs::rename(pending / "new-model", model);
-        fs::rename(pending / "new-manifest", manifest);
-        fs::rename(pending / "new-marker", marker);
+            move_durably(model, pending / "old-model");
+        move_durably(pending / "new-model", model);
+        move_durably(pending / "new-manifest", manifest);
+        move_durably(pending / "new-marker", marker);
         finish_publication(dir);
         return true;
     } catch (const std::exception& e) {
@@ -354,6 +382,192 @@ std::string format_train_progress_json(const std::string& stage, int epoch, int 
                   json_escape(stage).c_str(), epoch, epochs, static_cast<long long>(ibatch),
                   static_cast<long long>(ibatch_max), loss);
     return std::string(buf);
+}
+
+namespace {
+
+constexpr double kPrepareShare = 0.05;
+constexpr double kRetentionBaseShare = 0.10;
+constexpr double kTrainShare = 0.70;
+constexpr double kRetentionCheckShare = 0.10;
+
+// Share of the train stage that is done, in [0, 1].
+double train_stage_fraction(const DeviceTrainProgress& p) {
+    if (p.epochs <= 0 || p.epoch <= 0)
+        return 0.0;
+    double in_epoch = 0.0;
+    if (p.ibatch_max > 0)
+        in_epoch =
+            std::clamp(static_cast<double>(p.ibatch) / static_cast<double>(p.ibatch_max), 0.0, 1.0);
+    return std::clamp((p.epoch - 1 + in_epoch) / p.epochs, 0.0, 1.0);
+}
+
+// "0:42", "12:05", "1:02:03".
+std::string format_clock(double seconds) {
+    const long long total = static_cast<long long>(std::max(0.0, seconds));
+    char buf[32];
+    if (total >= 3600)
+        std::snprintf(buf, sizeof(buf), "%lld:%02lld:%02lld", total / 3600, (total / 60) % 60,
+                      total % 60);
+    else
+        std::snprintf(buf, sizeof(buf), "%lld:%02lld", total / 60, total % 60);
+    return buf;
+}
+
+std::string format_fixed(double value, int decimals) {
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%.*f", decimals, value);
+    return buf;
+}
+
+// A limit as it is written in a job: 1.5, 0.25, 2.
+std::string format_limit(double value) {
+    char buf[48];
+    std::snprintf(buf, sizeof(buf), "%g", value);
+    return buf;
+}
+
+} // namespace
+
+double train_progress_fraction(const DeviceTrainProgress& p) {
+    const double train_start = kPrepareShare + kRetentionBaseShare;
+    const double train_end = train_start + kTrainShare;
+    switch (p.stage) {
+    case TrainStage::Prepare:
+        return 0.0;
+    case TrainStage::RetentionBase:
+        return kPrepareShare;
+    case TrainStage::Train:
+        return train_start + kTrainShare * train_stage_fraction(p);
+    case TrainStage::RetentionCheck:
+        return train_end;
+    case TrainStage::ExportAdapter:
+    case TrainStage::Merge:
+    case TrainStage::Evaluate:
+    case TrainStage::Publish:
+        return train_end + kRetentionCheckShare;
+    }
+    return 0.0;
+}
+
+std::string format_train_status(const DeviceTrainProgress& p) {
+    std::string line;
+    switch (p.stage) {
+    case TrainStage::Prepare:
+        line = "Preparing your feedback…";
+        break;
+    case TrainStage::RetentionBase:
+        line = "Measuring the model before training…";
+        break;
+    case TrainStage::Train:
+        line = "Training";
+        if (p.epoch > 0) {
+            line += " · epoch " + std::to_string(p.epoch) + "/" + std::to_string(p.epochs);
+            if (p.ibatch_max > 0)
+                line += " · batch " + std::to_string(p.ibatch) + "/" + std::to_string(p.ibatch_max);
+            if (p.ibatch > 0)
+                line += " · loss " + format_fixed(p.loss, 2);
+        } else {
+            line += "…";
+        }
+        break;
+    case TrainStage::RetentionCheck:
+        line = "Checking what the model remembers…";
+        break;
+    case TrainStage::ExportAdapter:
+    case TrainStage::Merge:
+    case TrainStage::Publish:
+        line = "Saving the personalized model…";
+        break;
+    case TrainStage::Evaluate:
+        line = "Testing the personalized model…";
+        break;
+    }
+    if (p.elapsed_s >= 1.0)
+        line += " · " + format_clock(p.elapsed_s) + " elapsed";
+    // Time left: the train stage only, and only once an epoch has finished,
+    // so the pace comes from whole epochs and not from the first batches.
+    if (p.stage == TrainStage::Train && p.epoch >= 2) {
+        const double done = train_stage_fraction(p);
+        const double spent = p.elapsed_s - p.train_started_s;
+        if (done > 0.0 && done < 1.0 && spent > 0.0) {
+            const double left_s = spent * (1.0 - done) / done;
+            if (left_s < 60.0)
+                line += " · under a minute left";
+            else
+                line += " · ~" + std::to_string(static_cast<long long>(std::ceil(left_s / 60.0))) +
+                        " min left";
+        }
+    }
+    return line;
+}
+
+const char* train_outcome_name(TrainOutcomeKind kind) {
+    switch (kind) {
+    case TrainOutcomeKind::Published:
+        return "published";
+    case TrainOutcomeKind::RetentionRejected:
+        return "retention_rejected";
+    case TrainOutcomeKind::Cancelled:
+        return "cancelled";
+    case TrainOutcomeKind::PublishFailed:
+        return "publish_failed";
+    case TrainOutcomeKind::Failed:
+        return "failed";
+    }
+    return "failed";
+}
+
+TrainOutcome make_train_outcome(const TrainingResult& result, bool published,
+                                const std::string& publish_error, double retention_limit) {
+    TrainOutcome outcome;
+    outcome.retention_base = result.retention_loss_base;
+    outcome.retention_trained = result.retention_loss_trained;
+    outcome.retention_limit = retention_limit;
+    if (result.success) {
+        outcome.kind = published ? TrainOutcomeKind::Published : TrainOutcomeKind::PublishFailed;
+        if (!published)
+            outcome.reason = publish_error;
+        return outcome;
+    }
+    if (result.aborted) {
+        outcome.kind = TrainOutcomeKind::Cancelled;
+        return outcome;
+    }
+    // The gate's own rule, read from the two numbers and not from the error text.
+    const bool both_read = std::isfinite(result.retention_loss_base) &&
+                           std::isfinite(result.retention_loss_trained) &&
+                           result.retention_loss_base > 0.0 && result.retention_loss_trained > 0.0;
+    if (retention_limit > 0.0 && both_read &&
+        result.retention_loss_trained - result.retention_loss_base > retention_limit) {
+        outcome.kind = TrainOutcomeKind::RetentionRejected;
+        return outcome;
+    }
+    outcome.kind = TrainOutcomeKind::Failed;
+    outcome.reason = result.error_msg;
+    return outcome;
+}
+
+std::string format_train_outcome(const TrainOutcome& outcome) {
+    const double rise = outcome.retention_trained - outcome.retention_base;
+    const std::string signed_rise = (rise < 0.0 ? "" : "+") + format_fixed(rise, 2);
+    const std::string limit = format_limit(outcome.retention_limit);
+    switch (outcome.kind) {
+    case TrainOutcomeKind::Published:
+        if (outcome.retention_base > 0.0 && outcome.retention_limit > 0.0)
+            return "Personalized model ready · retention " + signed_rise + " (limit " + limit + ")";
+        return "Personalized model ready";
+    case TrainOutcomeKind::RetentionRejected:
+        return "Not published: the model drifted too far from what it knew (" + signed_rise +
+               ", limit " + limit + "). The model you were using is unchanged.";
+    case TrainOutcomeKind::Cancelled:
+        return "Training cancelled. Nothing was changed.";
+    case TrainOutcomeKind::PublishFailed:
+        return "Train OK but publish failed: " + outcome.reason;
+    case TrainOutcomeKind::Failed:
+        return "Training failed: " + outcome.reason;
+    }
+    return "Training failed: " + outcome.reason;
 }
 
 std::string parse_train_result_done(const std::string& content) {

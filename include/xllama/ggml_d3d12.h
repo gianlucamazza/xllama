@@ -30,6 +30,7 @@
 
 #include "ggml-backend.h"
 #include "ggml.h"
+#include "xllama/d3d12_capabilities.h"
 
 namespace xllama {
 
@@ -120,11 +121,22 @@ bool d3d12_mm_supported(const D3d12MatmulDesc& d, unsigned optional_ready = kD3d
 
 struct D3d12Dispatch {
     std::uint32_t groups_x = 0; // ceil(N / kD3d12MmvRows)
-    std::uint32_t groups_y = 0; // one per activation column (0: nothing to run)
+    std::uint32_t groups_y = 0; // ceil(columns / tile width); 0: nothing to run
     bool ok = false;            // within the 65535 group limit
 };
 
-D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols);
+// The shipping kernels take one column per group. The opt-in four-column
+// prefill kernels (#778) take 4; other tile widths are rejected.
+D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_per_group = 1);
+
+// d3d12-prefill-columns.txt: only an explicit "4" (surrounding whitespace
+// allowed) enables the four-column prefill experiment. Anything else is 1.
+int d3d12_prefill_columns(std::string_view config);
+
+// Tile width of one MUL_MAT: 4 only with the experiment on, a prefill batch
+// (ncols > 1) and a weight type that has a four-column kernel (Q4_0, Q4_K,
+// Q6_K). Decode and every other type keep the single-column kernel.
+int d3d12_mm_columns_per_group(ggml_type weight, std::int64_t ncols, int prefill_columns);
 
 // Kernel width for a K: 128 threads (8 chunks in flight) once K has at least
 // kD3d12LongKChunks chunks, else 64 — measured both ways in D2a runs 1 and 2.
@@ -459,37 +471,13 @@ bool ggml_d3d12_take_stats(D3d12PhaseStats* out);
 // (always on non-Windows). The device appears as a GPU device named "D3D12".
 bool ggml_d3d12_register();
 
+// True once a failed or timed-out submission has switched the backend off for
+// the process. Never creates the device; false on non-Windows.
+bool ggml_d3d12_disabled();
+
 // --- Console selftest (d3d12be.flag) ---
 
-// Read on demand from the device used by this backend. An empty field means
-// the query was unavailable, including when this platform cannot run D3D12.
-struct D3d12QueueCapabilities {
-    std::optional<bool> created; // false: creation failed; empty: not attempted
-    std::optional<std::uint32_t> create_hresult, timestamp_frequency_hresult;
-    std::optional<std::uint64_t> timestamp_frequency_hz;
-};
-
-struct D3d12DeviceCapabilities {
-    std::optional<bool> device_created;
-    bool backend_ready = false;
-    std::optional<std::string> adapter_luid; // boot-local identifier, high and low words in hex
-    std::optional<bool> software_adapter;
-    std::optional<std::string> feature_level_through_12_1;
-    std::optional<std::string> shader_model_through_6_4;
-    std::optional<unsigned> resource_binding_tier, resource_heap_tier;
-    std::optional<std::uint32_t> root_signature_query_hresult;
-    std::optional<std::string> root_signature_through_1_1;
-    std::optional<bool> uma, cache_coherent_uma;
-    std::optional<bool> wave_ops;
-    std::optional<unsigned> wave_lane_count_min, wave_lane_count_max;
-    std::optional<bool> native_16bit_shader_ops;
-    std::optional<std::uint64_t> local_budget_bytes, local_usage_bytes;
-    std::optional<bool> copy_queue_timestamp_queries_supported, backend_timestamp_resources_ready;
-    D3d12QueueCapabilities direct_queue, compute_queue, copy_queue;
-};
-
 D3d12DeviceCapabilities ggml_d3d12_device_capabilities();
-std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps);
 
 struct D3d12SelftestRow {
     std::string type; // q4_0 | q4_k | q6_k | q5_k | iq4_xs | iq3_xxs | get_rows_q6_k | add_f32 |
@@ -514,6 +502,26 @@ inline constexpr double kD3d12SelftestRelTol = 1e-5;
 
 const char* d3d12_selftest_csv_header();
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label);
+
+// F32 ADD with DAZ+FTZ semantics: a subnormal input counts as zero of the same
+// sign, and a subnormal sum becomes zero of the same sign. The Series S GPU
+// applies this despite the DXIL fp32-denorm-mode=preserve attribute (#757).
+float d3d12_add_f32_daz_ftz(float x, float y);
+
+// A strided F32 view checked element by element against two references: the
+// ggml-cpu result (exact) and the DAZ+FTZ one. Every float, padding included,
+// must equal one of them bit for bit. `ftz` is true when at least one element
+// matched only the DAZ+FTZ reference. On failure `first_mismatch` names the
+// first float that matches neither ("i=… col=… elem=…|pad=… expected=0x…
+// ftz=0x… got=0x…", no commas: it goes into a CSV field).
+struct D3d12F32Match {
+    bool ok = false;
+    bool ftz = false;
+    std::string first_mismatch;
+};
+D3d12F32Match d3d12_match_f32_exact_or_ftz(const float* actual, const float* exact,
+                                           const float* ftz, std::size_t count, std::size_t stride,
+                                           std::size_t offset, std::size_t width);
 
 // Windows: run every type x shape through the backend and append rows.
 // Non-Windows: one row with d3d12_ran=false.

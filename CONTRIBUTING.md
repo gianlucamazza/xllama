@@ -1,7 +1,7 @@
 # Contributing to xllama
 
 Thanks for helping. This is a research project targeting **Xbox Series S
-consoles (Developer Mode)**. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester. Most constraints come from the UWP/AppContainer sandbox, so read
+consoles (Developer Mode)**. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. Most constraints come from the UWP/AppContainer sandbox, so read
 [`AGENTS.md`](AGENTS.md) (conventions + repo map) and
 [`docs/uwp-constraints.md`](docs/uwp-constraints.md) first.
 
@@ -18,10 +18,9 @@ consoles (Developer Mode)**. Supported on Series S and Series X. The project mea
 cmake --preset linux-test
 cmake --build build/linux-test -j"$(nproc)"
 ctest --test-dir build/linux-test --output-on-failure
-# Formatting gates (CI enforces both):
-clang-format -i <changed .cpp/.h files>            # --Werror in CI
-npx prettier@3.9.6 --write <changed .md/.markdown>  # --check in CI
-shellcheck scripts/*.sh   # if you touched shell
+# Formatting gates (C/C++, Markdown, shell) with the pinned tool versions;
+# CI runs the same script with --check --all:
+scripts/format.sh
 # If you touched bench CSVs or summary policy:
 python3 scripts/generate-benchmark-summary.py --check
 # Cross-check code / catalogue / pins / docs (no console needed; CI enforces it):
@@ -33,7 +32,8 @@ python3 scripts/check-coherence.py
 - **C++17**, RAII, `unique_ptr`; concise, no over-engineering. English for code,
   comments, and commits.
 - **Formatting** is enforced for both C++ and Markdown, with the formatter
-  version pinned in CI: `.clang-format` + `clang-format==22.1.5`, and
+  version pinned in [`.github/tool-versions.conf`](.github/tool-versions.conf):
+  `.clang-format` + `clang-format==22.1.5`, and
   `.prettierrc` + `prettier@3.9.6` over every tracked `*.md` and `*.markdown`
   (`.prettierignore` keeps `llama.cpp/` and `vendor/` out). `proseWrap` is
   `preserve`, so prettier normalises structure and leaves your prose line
@@ -46,21 +46,24 @@ python3 scripts/check-coherence.py
 Project docs follow a **single source of truth** map — see
 [`docs/README.md`](docs/README.md) (principles + ownership table).
 
-| If you change…                         | Update…                                                |
-| -------------------------------------- | ------------------------------------------------------ |
-| Module boundaries / data flow          | `docs/architecture.md`                                 |
-| Training contracts / lanes / Phase 11  | `docs/training-architecture.md` + `training/README.md` |
-| User-facing UI steps                   | `docs/using-the-app.md`                                |
-| LAN routes                             | `docs/api-endpoint.md`                                 |
-| Benchmarks / CSV schema                | `bench/README.md` + regen summary if needed            |
-| Release behaviour                      | `CHANGELOG.md` (and `ROADMAP.md` if a phase closes)    |
-| Session ownership / runtime invariants | `docs/architecture.md` + `docs/api-endpoint.md`        |
-| Package identity / install path        | `docs/install-release.md` + `AGENTS.md` (Versioning)   |
-| Repo layout for agents                 | `AGENTS.md`                                            |
+Which document to update for which change is one table, in
+[AGENTS.md → Pull request guidelines](AGENTS.md#pull-request-guidelines).
 
 Do **not** hand-edit generated tables in `docs/benchmarks.md` (run
 `generate-benchmark-summary.py`). Prefer linking to the SSOT over copying
 numbers into a second file.
+
+Adding or moving a document:
+
+- Give the fact one owner: a new concern gets a row in the ownership table of
+  `docs/README.md`, and other pages link it. A new file under `docs/` must be
+  reachable from that index.
+- A dated document (audit, plan, evidence bundle, release note) is a record of
+  that date. Correct a current fact in its owning doc, not in the record.
+- Link a section by its heading (`file.md#heading`). Renaming a heading means
+  updating the links to it; `check-coherence.py` fails on one that is left.
+- New evidence under `bench/results/` follows
+  [bench/README.md → Results layout](bench/README.md#results-layout).
 
 Public C++ headers under `include/xllama/` should state what they own in a short
 file comment (English). Prefer pure helpers testable on Linux over UWP-only
@@ -74,7 +77,8 @@ logic when the behaviour is not WinRT-specific.
   llama.cpp); Linux uses llama.cpp. UWP ORT code remains under
   `#ifdef XLLAMA_USE_ORT`; keep both unified dispatch and Linux builds working.
 - **Adding a model**: usually just a `uwp/models/manifest.json` entry — check the
-  size/RAM/per-file limits in [`docs/model-selection.md`](docs/model-selection.md)
+  size/RAM/per-file limits in [`docs/uwp-constraints.md`](docs/uwp-constraints.md)
+  (selection order in [`docs/model-selection.md`](docs/model-selection.md))
   and the design limits below.
 - **Publishing ORT model assets**: every asset must pass the logit-parity gate
   before `gh release upload` — runbook in
@@ -104,3 +108,24 @@ The full limits, and how to add your own entry, are in
 
 Use the issue templates. Include the MSIX version (or git SHA) and, for console
 bugs, the `xllama.log` from Device Portal → LocalState.
+
+### Issue hygiene
+
+- Every issue has one type label (`bug`, `enhancement`, `measurement`, `design`,
+  `documentation`, `ci`, `tracking`), a milestone (a release, or `backlog`) and
+  testable acceptance criteria.
+- A new measurement or design idea without a planned console slot is a comment
+  on its umbrella issue, not a new issue: hardware and GPU
+  [#694](https://github.com/gianlucamazza/xllama/issues/694), MoE
+  [#524](https://github.com/gianlucamazza/xllama/issues/524), catalogue
+  [#523](https://github.com/gianlucamazza/xllama/issues/523), model types
+  [#562](https://github.com/gianlucamazza/xllama/issues/562), multi-device
+  [#687](https://github.com/gianlucamazza/xllama/issues/687). Open a new issue
+  when the work has an owner, acceptance criteria and a target milestone.
+- An issue closes only through a merged PR whose acceptance was checked, an
+  exact duplicate, or a verified supersession. The closing comment states the
+  evidence. A PR uses a closing keyword only when it meets the whole
+  acceptance. Otherwise it writes `Refs #N`. GitHub ignores negation, so
+  "does not close #N" still closes the issue: keep `close`, `fix` and
+  `resolve` (any form) away from an issue number in PR bodies and commit
+  messages unless the PR closes it.

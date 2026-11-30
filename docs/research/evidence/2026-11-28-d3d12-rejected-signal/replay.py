@@ -3,14 +3,21 @@
 # SPDX-License-Identifier: MIT
 """Replay the rejected-marker evidence from its original Git blobs on Linux."""
 
+import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, gettempdir
 
 
 REVISION = "ce948e1036bad4843500409104c6481a09a1afbb"
 HERE = Path(__file__).resolve().parent
+# The fixture, the queue double and the extractor beside this file are the
+# copies the receipts were made with. The live test no longer extracts source
+# text, so the replay cannot borrow them from tests/.
+sys.path.insert(0, str(HERE))
+from d3d12_weight_transfer_source import function_body  # noqa: E402
 
 
 def read_source(filename):
@@ -19,14 +26,12 @@ def read_source(filename):
     )
 
 
-def function_body(source, signature):
-    # The named definitions in these fixed blobs end with a brace at column zero.
-    start = source.index("\n" + signature) + 1
-    end = source.index("\n}", start) + 2
-    return source[start:end] + "\n"
-
-
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ggml-build", type=Path,
+                        help="also exercise the real scheduler using the libraries in BUILD/bin")
+    parser.add_argument("--llama-src", type=Path, help="llama.cpp checkout used for that build")
+    args = parser.parse_args()
     repo = Path(subprocess.check_output(
         ["git", "rev-parse", "--show-toplevel"], cwd=HERE, text=True
     ).strip()).resolve()
@@ -48,11 +53,32 @@ def main():
         compiler = os.environ.get("CXX", "c++")
         subprocess.run(
             [compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(work),
-             str(HERE / "replay.cpp"), "-o", "replay"],
+             "-I", str(HERE), str(HERE / "replay.cpp"), "-o", "replay"],
             cwd=work, check=True, timeout=60,
         )
         print(f"source={REVISION} platform=Linux queue=synthetic chunk_bytes=4", flush=True)
         subprocess.run([str(work / "replay")], cwd=work, check=True, timeout=10)
+        if args.ggml_build:
+            llama = (args.llama_src or repo / "llama.cpp").resolve()
+            expected = subprocess.check_output(["git", "rev-parse", f"{REVISION}:llama.cpp"],
+                                               cwd=repo, text=True).strip()
+            actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=llama, text=True).strip()
+            if actual != expected:
+                raise SystemExit(f"ggml source mismatch: expected {expected}, found {actual}")
+            more = [function_body(backend, signature) for signature in
+                    ("void* buf_base(", "void buf_free(", "std::size_t tensor_offset(",
+                     "void weights_set(")]
+            # tensor_offset precedes the transfer functions that call it.
+            (work / "production.inc").write_text("\n".join(more[:3] + methods + more[3:]))
+            lib = args.ggml_build.resolve() / "bin"
+            command = [compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+                       "-I", str(work), "-I", str(HERE), "-I", str(llama / "include"), "-I", str(llama / "ggml/include"),
+                       "-I", str(llama / "ggml/src"),
+                       str(HERE / "test_d3d12_weight_transfer.cpp"), "-L", str(lib), f"-Wl,-rpath,{lib}",
+                       "-lggml", "-lggml-cpu", "-lggml-base", "-o", "ggml-tail"]
+            subprocess.run(command, cwd=work, check=True, timeout=60)
+            print(f"ggml={actual} scheduler=ggml CPU=ggml-cpu", flush=True)
+            subprocess.run([str(work / "ggml-tail")], cwd=work, check=True, timeout=10)
 
 
 if __name__ == "__main__":

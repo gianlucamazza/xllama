@@ -22,7 +22,9 @@ SPEC.loader.exec_module(gate)
 RECEIPTS = ROOT / "bench/results/2026-11-24-v181-series-s-release/receipts"
 BIAS_LOG = "[xllama] d3d12be: bias ADD cold_scratch=1\n[xllama] d3d12be: add_f32 n=129 ok=1 err=-\n"
 ROPE_LOG = "[xllama] d3d12be: rope cold_scratch=1\n"
-CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
+GAME_LOG = "[xllama] d3d12be: app_memory_limit_mb=5120\n"
+APP_LOG = "[xllama] d3d12be: app_memory_limit_mb=1024\n"
+CAPS = {"schema_version": 2, "device_created": True, "backend_ready": True,
         "adapter_luid": "00000001:00000002", "software_adapter": False,
         "feature_level_through_12_1": "11.0", "shader_model_through_6_4": "6.4",
         "uma": True, "cache_coherent_uma": True, "wave_ops": False,
@@ -32,11 +34,16 @@ CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
         "root_signature_through_1_1": "1.1", "copy_queue_timestamp_queries_supported": False,
         "backend_timestamp_resources_ready": True,
         "direct_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": 0,
-                         "timestamp_frequency_hz": 10000000},
+                         "timestamp_frequency_hz": 10000000, "device_removed_reason_hresult": 0},
         "compute_queue": {"created": False, "create_hresult": 0x8007000E, "timestamp_frequency_hresult": None,
-                          "timestamp_frequency_hz": None},
+                          "timestamp_frequency_hz": None, "device_removed_reason_hresult": 0},
         "copy_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": None,
-                       "timestamp_frequency_hz": None}}
+                       "timestamp_frequency_hz": None, "device_removed_reason_hresult": 0}}
+
+# Schema 3: the capture creates no queue, so it reports the backend's own
+# DIRECT queue and nothing about COMPUTE or COPY (#933).
+CAPS_V3 = dict({k: v for k, v in CAPS.items() if k not in ("compute_queue", "copy_queue")},
+               schema_version=3)
 
 
 def receipt(profile):
@@ -62,6 +69,25 @@ class SelftestGate(unittest.TestCase):
             for i, row in enumerate(rows):
                 with self.subTest(profile=profile, deleted=row), self.assertRaisesRegex(ValueError, "missing cases"):
                     verify(rows[:i] + rows[i+1:], **args)
+
+    def test_bias_add_match_note(self):
+        # #757: the row says which reference held; "-" is the pre-annotation exact check.
+        rows = receipt("bias")
+        index = next(i for i, r in enumerate(rows) if r["type"] == "add_f32")
+        for note in ("-", "match=exact", "match=ftz"):
+            candidate = [dict(r) for r in rows]
+            candidate[index]["error"] = note
+            log = BIAS_LOG.replace("err=-", "err=" + note)
+            with self.subTest(note=note):
+                self.assertEqual(verify(candidate, bias=True, log=log), len(rows))
+        for note, rel_err in (("match=other", "0"), ("match=ftz match=exact", "0"), ("", "0"),
+                              ("match=ftz", "6.84e-49")):
+            candidate = [dict(r) for r in rows]
+            candidate[index].update(error=note, rel_err=rel_err)
+            with self.subTest(note=note, rel_err=rel_err), self.assertRaises(ValueError):
+                verify(candidate, bias=True, log=BIAS_LOG)
+        with self.assertRaisesRegex(ValueError, "first cold bias ADD success missing"):
+            verify(rows, bias=True, log=BIAS_LOG.replace("err=-", "err=match=other"))
 
     def test_activation_cache_profile(self):
         rows = receipt("bias")
@@ -93,6 +119,7 @@ class SelftestGate(unittest.TestCase):
             shutil.copy(ROOT / "scripts" / driver.name, driver)
             shutil.copy(SPEC.origin, work)
             shutil.copy(ROOT / "scripts/console_run_log.py", work)
+            shutil.copy(ROOT / "scripts/console-app-state.sh", work)
             deploy = work / "deploy.sh"
             deploy.write_text("""#!/usr/bin/env bash
 set -eu
@@ -128,7 +155,8 @@ esac
             run_log = work / "current.log"
             caps_file = work / "input.json"
             caps_file.write_text(json.dumps(CAPS))
-            run_log.write_text("[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n" + ROPE_LOG)
+            marker = "[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n"
+            run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
                        XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
                        LOG_FETCHED=str(work / "log-fetched"),
@@ -218,6 +246,21 @@ esac
                     self.assertIn("GATE=PASS", result.stdout)
                     self.assertEqual((work / "sent").read_text(), sku)
                     self.assertEqual(json.loads((work / "out.capabilities.json").read_text()), CAPS)
+            self.assertEqual((work / "out.log").read_text(), run_log.read_text())
+            self.assertIn("Designation: Game", result.stdout)
+            run_log.write_text(marker + APP_LOG + ROPE_LOG)
+            result = run(empty, "--hardware", "xbox-series-x", RECEIPT=str(declared))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("GATE=CORRECTNESS-PASS", result.stdout)
+            self.assertNotIn("GATE=PASS", result.stdout)
+            run_log.write_text(marker + ROPE_LOG)  # A package older than the designation line.
+            result = run(empty, "--hardware", "xbox-series-x", RECEIPT=str(declared))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("designation unknown", result.stderr)
+            result = run(empty, RECEIPT=str(declared))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Designation was not recorded", result.stdout)
+            run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             result = run(empty, "--hardware", "xbox-series-s", "--capabilities", RECEIPT=str(declared))
             self.assertNotEqual(result.returncode, 0)  # Device echoed Series X.
             self.assertIn("expected 'xbox-series-s-declared'", result.stderr)
@@ -270,6 +313,39 @@ esac
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 gate.verify_capabilities(dict(CAPS, **changes))
 
+    def test_device_removed_reason_per_queue(self):
+        removed = 0x887A0006  # DXGI_ERROR_DEVICE_HUNG
+        lost_copy = dict(CAPS["copy_queue"], created=False, create_hresult=0x8007000E,
+                         device_removed_reason_hresult=removed)
+        # The Series S receipt of #824: COPY creation failed, then the device was gone.
+        gate.verify_capabilities(dict(CAPS, copy_queue=lost_copy))
+        gate.verify_capabilities(dict(CAPS, compute_queue=dict(CAPS["compute_queue"],
+                                                                device_removed_reason_hresult=removed),
+                                      copy_queue=lost_copy))
+        for changes in ({"direct_queue": dict(CAPS["direct_queue"], device_removed_reason_hresult=removed)},
+                        {"compute_queue": dict(CAPS["compute_queue"], device_removed_reason_hresult=removed)},
+                        {"copy_queue": dict(CAPS["copy_queue"], device_removed_reason_hresult=None)},
+                        {"copy_queue": dict(CAPS["copy_queue"], device_removed_reason_hresult=-1)},
+                        {"copy_queue": {k: v for k, v in CAPS["copy_queue"].items()
+                                        if k != "device_removed_reason_hresult"}},
+                        {"schema_version": 1}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS, **changes))
+
+    def test_schema_3_reports_only_the_backend_queue(self):
+        gate.verify_capabilities(CAPS_V3)
+        # A queue the capture created on the live device is what #933 removed.
+        for probed in ("compute_queue", "copy_queue"):
+            with self.subTest(probed=probed), self.assertRaisesRegex(ValueError, "must not report"):
+                gate.verify_capabilities(dict(CAPS_V3, **{probed: CAPS[probed]}))
+        removed = dict(CAPS["direct_queue"], device_removed_reason_hresult=0x887A0006)
+        for changes in ({"direct_queue": removed}, {"direct_queue": None}, {"schema_version": 4},
+                        {"backend_timestamp_resources_ready": False}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS_V3, **changes))
+        # Recorded schema 2 receipts stay verifiable.
+        gate.verify_capabilities(CAPS)
+
     def test_truncated_receipts(self):
         rows = receipt("off")
         with self.assertRaisesRegex(ValueError, "missing cases"):
@@ -294,6 +370,27 @@ esac
                            (rope[::-1], dict(rope=True, log=ROPE_LOG))]:
             with self.subTest(args=args, first=rows[0]), self.assertRaises(ValueError):
                 verify(rows, **args)
+
+    def test_prefill_columns_profile(self):
+        # Synthesize the 36 tail rows from a real decode row of each quant.
+        rows = receipt("off")
+        tails = []
+        for quant, n, k, cols in sorted(gate.PREFILL_COLUMNS):
+            row = dict(next(r for r in rows if r["type"] == quant))
+            row.update(n=str(n), k=str(k), ncols=str(cols))
+            tails.append(row)
+        log = gate.PREFILL_COLUMNS_LOG + "\n"
+        self.assertEqual(verify(rows + tails, log=log, prefill_columns=True), len(rows) + 36)
+        for candidate, args in [(rows + tails, {}),                                  # knob on, profile off
+                                (rows, dict(log=log, prefill_columns=True)),          # tails missing
+                                (rows + tails[1:], dict(log=log, prefill_columns=True)),
+                                (rows + tails, dict(prefill_columns=True))]:          # pipelines not proven
+            with self.subTest(n=len(candidate), args=args), self.assertRaises(ValueError):
+                verify(candidate, **args)
+        bad = [dict(r) for r in tails]
+        bad[0]["rel_err"] = "2e-05"
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            verify(rows + bad, log=log, prefill_columns=True)
 
     def test_optional_pipeline_diagnostic(self):
         rows = receipt("off")
@@ -377,6 +474,43 @@ esac
                 if host != "xbox-series-s":
                     with self.assertRaisesRegex(ValueError, "host"):
                         verify(labeled[:-1] + rows[-1:])
+
+    def test_designation_scopes_throughput_floors(self):
+        self.assertEqual(gate.designation(GAME_LOG), ("Game", 5120))
+        self.assertEqual(gate.designation(APP_LOG), ("App", 1024))
+        self.assertIsNone(gate.designation(ROPE_LOG))
+        for log in (GAME_LOG + APP_LOG, "[xllama] d3d12be: app_memory_limit_mb=0\n",
+                    "[xllama] d3d12be: app_memory_limit_mb=2048\n"):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                gate.designation(log)
+        rows = receipt("off")
+        slow = [dict(r, packed_gbs="1") if r["ncols"] == "1" else r for r in rows]
+        with self.assertRaisesRegex(ValueError, "below"):
+            verify(slow)
+        self.assertEqual(verify(slow, throughput=False), len(rows))
+        # Correctness gates stay in force under App.
+        wrong = [dict(slow[0], rel_err="0.01")] + slow[1:]
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            verify(wrong, throughput=False)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            verify([dict(slow[0], ok="0")] + slow[1:], throughput=False)
+        with tempfile.TemporaryDirectory() as temp:
+            path, log = Path(temp) / "out.csv", Path(temp) / "run.log"
+            labeled = [dict(r, host="xbox-series-x-declared") for r in slow]
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(labeled)
+            args = [sys.executable, SPEC.origin, path, "--hardware", "xbox-series-x"]
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertIn("profile requires --run-log", result.stderr)
+            for text, code, verdict in ((APP_LOG, 0, "GATE=CORRECTNESS-PASS"), (GAME_LOG, 1, "below"),
+                                        ("", 1, "below")):
+                log.write_text(text)
+                result = subprocess.run(args + ["--run-log", log], capture_output=True, text=True)
+                with self.subTest(log=text):
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertIn(verdict, result.stdout + result.stderr)
 
     def test_numeric_floors_and_tolerance(self):
         rows = receipt("off")

@@ -1,18 +1,20 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Install a patched onnxruntime-genai.dll (microsoft/onnxruntime-genai#2280) over the NuGet copy.
+    Install a patched onnxruntime-genai.dll (microsoft/onnxruntime-genai#2280, #2300) over the NuGet copy.
 
 .DESCRIPTION
     The vanilla NuGet DLL throws 887A0036 when ORT GenAI DML initializes inside a
     XAML host. PR #2280 falls back to the system D3D12 runtime on Agility
-    CreateDevice failure — validated on Xbox Series S.
+    CreateDevice failure — validated on Xbox Series S. PR #2300 lets a model
+    turn DML graph capture off ("enable_graph_capture": "0"), which a decoder
+    without past_present_share_buffer (Whisper, xllama #855) needs.
 
     Resolution order:
       1. vendor/onnxruntime-genai-patched/win-x64/onnxruntime-genai.dll (pre-built)
       2. -Build: fetch the pinned rel-0.14.1 commit from -SourceUrl, verify the
          checkout with scripts/prepare_genai_source.py (pinned commit and tree,
-         reviewed patch applied), cmake --build against the restored NuGet ORT
+         reviewed patches applied in order), cmake --build against the restored NuGet ORT
          (ORT_HOME) (requires VS2022 + CMake + Python + prior 'nuget restore';
          full GenAI build — slow)
 
@@ -43,14 +45,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path $PSScriptRoot -Parent
-$PatchFile = Join-Path $RepoRoot "patches/onnxruntime-genai-2280-dml-fallback.patch"
+$Prepare = Join-Path $PSScriptRoot "prepare_genai_source.py"
 $VendorDll = Join-Path $RepoRoot "vendor/onnxruntime-genai-patched/win-x64/onnxruntime-genai.dll"
 $NuGetDll = Join-Path $RepoRoot "uwp/packages/Microsoft.ML.OnnxRuntimeGenAI.DirectML.$GenAiVersion/runtimes/win-x64/native/onnxruntime-genai.dll"
-
-if (-not (Test-Path $PatchFile)) {
-    Write-Error "Patch not found: $PatchFile"
-    exit 1
-}
 
 function Install-Dll([string]$Source) {
     if (-not (Test-Path $NuGetDll)) {
@@ -78,19 +75,33 @@ if (-not $Build) {
 No patched DLL at:
   $VendorDll
 
-Place a console-validated onnxruntime-genai.dll there (vendor-dlls-v1 pin or
+Place a console-validated onnxruntime-genai.dll there (vendor-dlls-v2 pin or
 built from microsoft/onnxruntime-genai branch rel-$GenAiVersion +
-patches/onnxruntime-genai-2280-dml-fallback.patch), or re-run with -Build.
+the patches listed by 'python scripts/prepare_genai_source.py --patches'),
+or re-run with -Build.
 
 Upstream: https://github.com/microsoft/onnxruntime-genai/pull/2280
+          https://github.com/microsoft/onnxruntime-genai/pull/2300
 "@
     exit 1
 }
 
 # --- Build from source -------------------------------------------------------
+# The reviewed patches and their order live once, in prepare_genai_source.py.
+# Read only here: the install path above must not need Python.
+$PatchFiles = @(python $Prepare --patches)
+if ($LASTEXITCODE -ne 0 -or $PatchFiles.Count -eq 0) {
+    Write-Error "Could not read the reviewed GenAI patches from $Prepare"
+    exit 1
+}
+foreach ($PatchFile in $PatchFiles) {
+    if (-not (Test-Path $PatchFile)) {
+        Write-Error "Patch not found: $PatchFile"
+        exit 1
+    }
+}
 $WorkDir = Join-Path $RepoRoot "build/vendor-onnxruntime-genai"
 $CloneDir = Join-Path $WorkDir "onnxruntime-genai"
-$Prepare = Join-Path $PSScriptRoot "prepare_genai_source.py"
 # 0.14.1 exists upstream only as branch rel-0.14.1 (no v0.14.1 tag). The pin is
 # the commit in the NuGet nuspec, kept once in prepare_genai_source.py.
 $Branch = "rel-$GenAiVersion"
@@ -107,6 +118,11 @@ if (-not (Test-Path $CloneDir)) {
     git -C $CloneDir init --quiet
     if ($LASTEXITCODE -ne 0) { Write-Error "git init failed in $CloneDir"; exit 1 }
 }
+# Check the source out byte-exact. With core.autocrlf=true (the hosted Windows
+# runners' default) the working tree becomes CRLF and the reviewed patches,
+# which are LF like upstream, no longer apply.
+git -C $CloneDir config core.autocrlf false
+git -C $CloneDir config core.eol lf
 $Head = git -C $CloneDir rev-parse --verify --quiet HEAD
 if ($Head -ne $PinnedCommit) {
     git -C $CloneDir fetch --depth 1 $SourceUrl $PinnedCommit
@@ -126,7 +142,7 @@ if ($Head -ne $PinnedCommit) {
 }
 
 # Submodule gitlinks are part of the verified tree; their checkouts must match them.
-git -C $CloneDir submodule update --init --recursive
+git -C $CloneDir -c core.autocrlf=false submodule update --init --recursive
 if ($LASTEXITCODE -ne 0) { Write-Error "GenAI submodule checkout failed"; exit 1 }
 $Submodules = @(git -C $CloneDir submodule status --recursive)
 if ($LASTEXITCODE -ne 0 -or ($Submodules -match '^[+U-]')) {
@@ -138,10 +154,19 @@ if ($LASTEXITCODE -ne 0 -or ($Submodules -match '^[+U-]')) {
 $OldBuild = Join-Path $CloneDir "build"
 if (Test-Path $OldBuild) { Remove-Item -Recurse -Force $OldBuild }
 # Refuses untracked, ignored or hidden edits and any tree other than the pin or
-# the pin + the reviewed patch; applies the patch when the tree is the pin.
+# the pin + the reviewed patches; applies them when the tree is the pin.
 python $Prepare $CloneDir $GenAiVersion
 if ($LASTEXITCODE -ne 0) {
     Write-Error "GenAI source verification failed; see output above."
+    exit 1
+}
+# Dependencies whose upstream repository is gone (#646) come from the mirrors
+# in prepare_genai_source.py, verified at the commit the GenAI tree pins.
+# Kept outside $CloneDir: the GenAI checkout must stay free of untracked files.
+$DepsDir = Join-Path $WorkDir "deps"
+$DepArgs = @(python $Prepare --dependencies $CloneDir $DepsDir)
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "GenAI dependency verification failed; see output above."
     exit 1
 }
 
@@ -166,7 +191,7 @@ Push-Location $CloneDir
 cmake -B build -G "Visual Studio 17 2022" -A x64 `
     -DUSE_DML=ON -DUSE_CUDA=OFF `
     -DENABLE_PYTHON=OFF -DENABLE_TESTS=OFF -DENABLE_MODEL_BENCHMARK=OFF `
-    -DORT_HOME="$OrtHome"
+    -DORT_HOME="$OrtHome" @DepArgs
 if ($LASTEXITCODE -ne 0) {
     Pop-Location
     Write-Error "cmake configure failed"

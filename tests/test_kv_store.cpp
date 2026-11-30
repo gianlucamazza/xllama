@@ -1,22 +1,16 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "xllama/inference_params.h" // kDefaultNCtx
 #include "xllama/kv_store.h"
 
+#include "test_tmpdir.h"
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <thread>
 
 namespace {
-
-std::filesystem::path fresh_dir(const char* name) {
-    auto d = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(d, ec);
-    std::filesystem::create_directories(d);
-    return d;
-}
 
 void write_bytes(const std::filesystem::path& p, size_t n) {
     std::ofstream f(p, std::ios::binary);
@@ -40,19 +34,19 @@ TEST_CASE("KvStore::valid_id refuses anything that is not a plain identifier") {
 }
 
 TEST_CASE("KvStore::path_for stays inside the directory") {
-    const auto dir = fresh_dir("xllama-kvstore-path");
+    const TestTmpDir tmp;
+    const auto& dir = tmp.path;
     const xllama::KvStore store{dir.string()};
     const std::string p = store.path_for("conv-1");
     CHECK(p.find(dir.string()) == 0);
     CHECK(p.substr(p.size() - 3) == ".kv");
     CHECK(store.path_for("../escape").empty());
     CHECK(xllama::KvStore{""}.path_for("conv-1").empty());
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 TEST_CASE("KvStore::prune keeps the newest snapshots within both caps") {
-    const auto dir = fresh_dir("xllama-kvstore-prune");
+    const TestTmpDir tmp;
+    const auto& dir = tmp.path;
     const xllama::KvStore store{dir.string()};
 
     // Distinct mtimes: the eviction order is least-recently-modified first.
@@ -77,15 +71,46 @@ TEST_CASE("KvStore::prune keeps the newest snapshots within both caps") {
 
     store.erase("new");
     CHECK(store.total_bytes() == 0);
-
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 TEST_CASE("KvStore tolerates a missing directory") {
-    const xllama::KvStore store{
-        (std::filesystem::temp_directory_path() / "xllama-kv-absent").string()};
+    const TestTmpDir tmp;
+    const xllama::KvStore store{(tmp.path / "absent").string()};
     CHECK(store.total_bytes() == 0);
     store.prune(xllama::kKvStoreMaxFiles, xllama::kKvStoreMaxBytes); // must not throw
     store.erase("whatever");
+}
+
+// Resident tokens whose snapshot fits the pool cap, for a model whose state
+// costs |kv_bytes_per_token|. The recurrent state of a hybrid (0.28 MiB on
+// LFM2-8B-A1B) is left out: it is well under one token row of slack here.
+constexpr uint64_t pool_token_capacity(uint64_t kv_bytes_per_token) {
+    return xllama::kKvStoreMaxBytes / kv_bytes_per_token;
+}
+
+TEST_CASE("KvStore pool cap stays loadable and holds the default chat window") {
+    // A snapshot the pool accepts must pass the reader's size check, or the app
+    // writes state it then refuses on the way back.
+    CHECK(xllama::kKvStoreMaxBytes <= xllama::kKvStateMaxBytes);
+
+    // LFM2 (the unified default, lfm25-350m): 12 KiB per token on its attention
+    // layers, measured on Series S (bench/results/2026-11-27-lfm25-8b-nctx/).
+    // Its whole window at the shipping n_ctx fits, which the kvsnap gate needs.
+    constexpr uint64_t kLfm2KvBytesPerToken = 12ull << 10;
+    CHECK(pool_token_capacity(kLfm2KvBytesPerToken) >= uint64_t{xllama::kDefaultNCtx});
+    CHECK(uint64_t{xllama::kDefaultNCtx} * kLfm2KvBytesPerToken * xllama::kKvStoreMaxFiles <=
+          xllama::kKvStoreMaxBytes);
+}
+
+TEST_CASE("KvStore pool cap: dense models lose the snapshot before n_ctx (documented)") {
+    // llama32-3b: 112 KiB per token (896 MB of context at n_ctx 8192,
+    // bench/results/2026-11-25-nctx-train-bound/). Its 2048 window needs
+    // 224 MiB, so a conversation past about 1750 tokens is not saved and the
+    // next return prefills. docs/architecture.md (KV snapshot pool) lists the
+    // affected catalogue models; update it when this relation changes. #822
+    // owns whether they keep the limit.
+    constexpr uint64_t kLlama32_3bKvBytesPerToken = 112ull << 10;
+    const uint64_t capacity = pool_token_capacity(kLlama32_3bKvBytesPerToken);
+    CHECK(capacity < uint64_t{xllama::kDefaultNCtx});
+    CHECK(capacity == 1755);
 }

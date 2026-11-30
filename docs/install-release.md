@@ -1,7 +1,7 @@
 # Install a release build on Xbox Series S and Series X consoles
 
 Install a tagged app release or a specific CI MSVC package on an Xbox in
-Developer Mode. Supported on Series S and Series X. The project measures on Series S; the Series X runs come from an independent tester.
+Developer Mode. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 On the [releases page](https://github.com/gianlucamazza/xllama/releases),
 look for the newest app tag (`v*`). Its notes identify the exact CI package
 and validation results. Research tags (`research-v*`) do not contain an app MSIX.
@@ -40,12 +40,15 @@ attach different files; check the names on the release you open. Skip
 
 ### 1. Enable Developer Mode
 
-Xbox Developer Mode is a Microsoft program. You activate it with **your own**
-Partner Center app developer account. xllama does not provide one.
+**Developer Mode** is a Microsoft program. You activate it with **your own**
+Partner Center app developer account and Microsoft's **Xbox Dev Mode** app
+from the Microsoft Store. xllama does not provide an account. **Xbox Dev
+Mode** is the Store app; **Developer Mode** is the console mode; after you
+switch, the console opens **Dev Home**.
 
 Follow Microsoft's
 [Xbox Developer Mode activation](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation):
-install Microsoft's Developer Mode activation app from the Microsoft Store (see the linked page), note the activation
+install **Xbox Dev Mode** from the Microsoft Store, note the activation
 code, enter it in Partner Center, then switch the console to Developer Mode.
 
 ### 2. Open Device Portal in a browser
@@ -72,13 +75,17 @@ and download:
 - `Microsoft.VCLibs.x64.14.00.appx`
 - `SHA256SUMS`
 - `release-validation.json` (listed in `SHA256SUMS`, so the check below needs it)
+- `<package>.msix.spdx.json` when the release lists a package inventory in `SHA256SUMS`
+
+Download `SHA256SUMS` and every file it names into the same folder before you
+run the check in step 4.
 
 ### 4. Verify SHA-256
 
 This is the one step that uses a terminal.
 
-Each line of `SHA256SUMS` is `<hash>  <filename>`. Check all four
-downloaded files against it before installing; every line must print `OK`:
+Each line of `SHA256SUMS` is `<hash>  <filename>`. Check every listed
+file before installing. Each line must print `OK`.
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -106,6 +113,37 @@ covers the unified MSIX, and only the exact bytes that main run uploaded: a
 package rebuilt or re-signed elsewhere does not verify. Each push to
 `main` has its own build and attestation run, so another push cannot
 supersede it.
+
+### Inspect the package inventory
+
+Unified Developer Mode builds that generate a package inventory include a
+`.msix.spdx.json` file beside the signed MSIX in the `xllama-appx` Actions
+artifact. When preparing a release from such a run, copy that file alongside
+the MSIX and include its SHA-256 in `SHA256SUMS`. The v1.11.0.0 release
+predates these inventories.
+
+For a build with an SPDX attestation, verify the downloaded MSIX with the
+same source SHA to retrieve the signed inventory.
+
+```bash
+gh attestation verify "$msix" --repo gianlucamazza/xllama \
+  --signer-workflow gianlucamazza/xllama/.github/workflows/build-uwp.yml \
+  --source-ref refs/heads/main --source-digest "$source_sha" --deny-self-hosted-runners \
+  --predicate-type https://spdx.dev/Document/v2.3 --format json \
+  --jq '.[0].verificationResult.statement.predicate'
+```
+
+The archive digest covers the final signed MSIX. Each file has its complete
+package-relative path and independent checksums. Versions and declared
+licenses for the two patched ORT DLLs and DirectML come from matching build
+inputs and packaged notices. Other DLLs and the executable are inventoried
+by their bytes. Static transitive dependencies and external Windows framework
+packages require separate evidence.
+
+To regenerate the build inventory, set `SOURCE_DATE_EPOCH` to the source
+commit's Unix timestamp and run `python scripts/msix_sbom.py "$msix"
+--build-inputs .` from that checkout with its pinned DirectML NuGet restored.
+Omit `--build-inputs` for a file inventory from the MSIX alone.
 
 ### 5. Install via Device Portal
 
@@ -238,8 +276,10 @@ Notes:
 
 ## First launch
 
-Launch xllama from Dev Home (or `./scripts/deploy.sh start-app`). The app
-downloads the default chat model with a progress bar, then opens the chat.
+Launch xllama from Dev Home (or `./scripts/deploy.sh start-app`). On a first
+launch the app shows a **Before you start** dialog (generated-text limits and
+"not affiliated with Microsoft"). After you accept it, the app downloads the
+default chat model with a progress bar, then opens the chat.
 On **unified** shipping builds (v1.1.8+) that default is
 **LFM2.5-350M** (~219 MB catalogue download); older releases used SmolLM2-360M
 INT4 (~421 MB). See
@@ -285,11 +325,10 @@ Known issues:
   (`uwp-constraints.md §5`).
   - With the **App** designation the speed is normal only for the first few
     seconds after launch. On a Series X the system then caps the app's CPU,
-    and text generation drops to about 40 % of the Game speed. With
-    `lfm25-350m` the drop starts about ten seconds after launch (about
-    61 tok/s) and settles at about 38 tok/s after 20 seconds, against about
-    100 tok/s with Game
-    ([#457](https://github.com/gianlucamazza/xllama/issues/457)). A quick
+    and text generation drops to about 40 % of the Game speed, starting about
+    ten seconds after launch (measurement:
+    [uwp-constraints.md](uwp-constraints.md) §5, "App designation on a
+    Series X"; [#457](https://github.com/gianlucamazza/xllama/issues/457)). A quick
     test right after launch therefore does not show the problem.
   - A lower thread count does not help in that state; it is slower at every
     step down from six (#457).

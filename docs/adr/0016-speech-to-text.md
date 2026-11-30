@@ -1,0 +1,175 @@
+# ADR 0016: Speech-to-text as a transient ORT GenAI job
+
+Status: Proposed, 2026-11-30. The owner approved the plan and its host phase
+(P1) on #555. Product surfaces wait for the console measurements below.
+
+## Context
+
+Voice input on a pad-first console needs on-device speech-to-text. #555 asked
+whether a loadable model fits the existing runtime without a third inference
+stack. The answer, measured on Series S with the `asr.flag` probe (#852,
+package 1.11.1.2822):
+
+- `openai/whisper-base` (Apache-2.0), exported by the vendored ORT GenAI
+  0.14.1 model builder, CPU fp32, greedy: median RTF 0.111, English corpus
+  WER 6.6 % on 5 LibriSpeech clips, peak working set 551 MiB, cold load
+  1.6 s. The H16.6a bars (RTF ≤ 1.0, WER ≤ 15 %, peak ≤ 3584 MiB) pass.
+  That peak is the export with external data. The catalogue asset
+  `whisper-base-cpu-fp32` merges its weights into the `.onnx` files and
+  peaks at 666 MiB (package 1.12.0.2913, #893); the fit rule below uses the
+  catalogue asset's number.
+- The DirectML fp16 export runs correctly on Series S, but slower than CPU,
+  so whisper-base stays on CPU (#884, package 1.12.0.2948, 2026-11-30): WER
+  6.62 % on both providers with word-identical transcripts, median RTF 0.152
+  on DML against 0.094 on CPU. It needs GenAI's graph-capture opt-out
+  (upstream #2300, #855), which the shipped GenAI DLL lacks: the
+  measurement used a candidate DLL built from the unmerged #859, so it
+  cannot be reproduced from `main` today. It also needs three model
+  rewrites, which are workarounds for runtime defects, not fixes. Two work
+  around the DML EP's MultiHeadAttention: it reads a 4D key as past, and it
+  ignores `unidirectional=1` (`scripts/dml_mha_rewrite.py`, removal tracked
+  by #913). The third works around GenAI misreading
+  fp16 logits with an odd vocabulary on DML (`scripts/fp32_logits.py`, #898).
+- Italian WER on whisper-base is 26.8 % on 5 Multilingual LibriSpeech
+  clips (#555), above the 15 % bar.
+- whisper-small (package 1.12.0.2975, #555, 2026-11-30) brings Italian inside
+  the bar only on DML. DML fp16 with the same rewrites: Italian WER 13.4 %,
+  English 6.6 %, median RTF 0.41 / 0.32, peak working set 1178 MiB plus
+  1039 MiB of GPU memory, load 3.0 s. CPU fp32: Italian 15.2 % (just outside
+  the bar), English 5.3 %, RTF 0.27 / 0.31, peak 1543 MiB, load 11.5 s.
+- Feeding 16 kHz mono instead of 48 kHz stereo cuts GenAI's audio
+  preprocessing about fivefold (host harness).
+
+Two constraints shape the design. The process keeps one resident chat
+session (`SessionHub`), and heavy jobs share one compute permit
+([ADR 0008](0008-process-compute-admission.md)). Whisper also writes
+plausible text when given silence or noise, and its own no-speech score is
+not a reliable gate.
+
+## Decision
+
+1. **Runtime.** Whisper runs through the vendored ORT GenAI as a CPU
+   `OgaModel` plus `OgaMultiModalProcessor`, with no new backend or
+   dependency. Greedy decoding, `max_length` 448, no auto-detect. The
+   language is always explicit: a LAN request must send `language`, and
+   console dictation takes it from a speech-language setting that ships
+   with it. Codes are the 99 of the multilingual Whisper tokenizer
+   (`asr::whisper_languages()`), mostly ISO 639-1 plus `haw` and `jw`.
+2. **One core, two surfaces.** `include/xllama/audio_pcm.h` turns a capture
+   or an uploaded WAV into 16 kHz mono, measures energy and trims.
+   `asr::Transcriber` (`include/xllama/asr.h`, from the #852 probe) takes
+   only that prepared input, and the rules live in the core, not in its
+   callers (#911):
+   - `audio::AsrInput` has a private constructor: only
+     `prepare_asr_input` makes one, and it refuses audio over
+     `kAsrMaxSeconds` (30 s, one Whisper window), so no caller can skip the
+     conversion, the energy check or the length limit.
+   - `Transcriber::transcribe(input, language, hint)` builds the forced
+     prompt itself. `asr::check_request` refuses an unknown language or a
+     hint with a special token as a typed `RequestError`, which a caller may
+     also check before loading a model. Input without speech returns empty
+     text without running the model.
+   - Only the hint's last `kWhisperHintTokens` (223) tokens are used,
+     because Whisper sees at most that much previous text
+     (`n_text_ctx / 2 - 1`) and its reference decoder keeps the most recent
+     words. A client that passes the previous transcript as context
+     therefore keeps working, and a long hint cannot take the transcript's
+     room in `max_length`.
+   - It decodes only the generated tokens, so a hint is never copied into
+     the text, and it trims the text's outer whitespace.
+
+   The console dictation, the LAN route and the `asr.flag` probe all call
+   these; none has its own copy.
+
+3. **Transient job, not a second resident session.** A transcription
+   acquires the compute permit, so it never overlaps chat, images, training
+   or another request. It loads Whisper, transcribes and frees it.
+   - The fit-or-release rule the image pipeline uses
+     (`make_room_for_diffusion`) is generalised to one shared rule. Whisper
+     loads next to the resident chat model when the measured peak fits;
+     otherwise the chat model is released first and preloads again after.
+   - Keeping Whisper warm between dictations (saving the 1.6 s load) is a
+     later decision, taken only on measured peaks and recorded here.
+4. **Energy check against the clip's own background, no VAD gate.**
+   Push-to-talk already marks when the user speaks. A 20 ms frame is
+   active when its RMS reaches the §10d bar (1e-3) and stands 10 dB above
+   the clip's background, the RMS of its 10th-percentile frame (estimated
+   from 0.5 s of audio up). Audio with less than 0.1 s of active frames is
+   not given to the model; the result is empty text. A VAD gate is
+   rejected because published dictation studies show it drops quiet and
+   whispered speech; a relative threshold keeps whispered speech in a
+   quiet room. The first, absolute-only gate failed both ways on Series S
+   (#916): pink noise at −45 and −35 dBFS passed and Whisper wrote
+   `[Musica]`, and a 0.24 s "sì" was dropped by its 0.25 s minimum. With
+   the background rule the same noise measures 0.02–0.04 s active, and
+   the #555 speech clips keep about 90 % of their active frames.
+   Decoding also applies the reference decoder's suppressions, which
+   GenAI does not: non-speech symbols (`[`, `(`, `♪` …, ported from
+   openai/whisper), the task and context special tokens and timestamps,
+   plus a blank and end-of-text on the first step. Noise that reaches the
+   model therefore cannot come back as an annotation such as `[Musica]`.
+5. **Limits.** 30 s of audio per request (one Whisper window; long-form
+   chunking is out of scope). The upload uses the server's existing 8 MiB
+   body cap (`kHttpMaxBody`), which fits 30 s of PCM16 up to 48 kHz stereo;
+   no second limit. Audio lives only in
+   memory: it is never written to LocalState, history or logs.
+6. **Contract.** The LAN route follows OpenAI's
+   `POST /v1/audio/transcriptions` subset documented in
+   [api-endpoint.md](../api-endpoint.md#audio-transcriptions-post-v1audiotranscriptions).
+   It is discoverable through `capabilities.transcriptions` on `/health`,
+   and the model appears in `/v1/models` with role `transcription`, never
+   as a chat model. A model with another role is 400, as chat answers a
+   transcription model; only a model that is not downloaded is 404. A client
+   provisions the model with `/api/pull`, which accepts role
+   `transcription` from the same change that adds the route, and console
+   dictation downloads it on first use (#912). Until then `/api/pull`
+   refuses it, so no client downloads a model it cannot use.
+7. **Console UI.** The pad uses hold-X push-to-talk plus a Dictate button
+   (A toggles, B discards). The transcript is inserted into the prompt box
+   and never sent automatically. Recording, transcribing and every failure
+   (no microphone, access denied, no speech, busy) are shown on screen as
+   distinct states.
+
+## Gates before a product surface ships
+
+Measured on Series S, as one console slot after v1.12:
+
+- the peak with Whisper next to each catalogue chat model (decides
+  coexist-or-release per model);
+- 16 kHz mono against 48 kHz stereo input, and an intra-op thread sweep;
+- ~~whisper-small on the Italian and English fixtures, on CPU and on DML~~:
+  measured (Context above). Italian is inside the bar only with small on
+  DML, which needs the GenAI #2300 DLL (shipping from `vendor-dlls-v2`, #859);
+- silence, breathing and background-noise clips give no invented text, and
+  single short words ("sì", "no") are transcribed: the first gate failed
+  (#916); the redesigned gate passes on the host clips and is re-measured
+  on Series S with the same clips;
+- the peak of whisper-small on DML next to each chat model, since it adds
+  about 1 GB of GPU memory.
+
+## Alternatives
+
+- **whisper.cpp or another runtime:** a third inference stack, rejected in
+  Phase 16 and by [ADR 0011](0011-standard-first-and-upstream-first.md)
+  without a measured need.
+- **Windows.Media.SpeechRecognition:** it depended on Cortana services and
+  is treated as unavailable on the console. It is also not measured, offline
+  or under the app's control.
+- **Keeping Whisper resident:** saves 1.6 s per dictation, but spends
+  memory permanently against the single-session invariant. Deferred to
+  measurement.
+- **Streaming transcription:** at RTF 0.11 a full 30 s clip returns in
+  about 3 s. Streaming (OpenAI's `transcript.text.delta`) can be added later
+  under the same event names.
+
+## Consequences
+
+A second model type is loaded inside the app, always under the permit and
+the shared fit rule. A LAN client can add speech input against the same
+contract without running any model itself.
+Speech-to-text runs on CPU for whisper-base. For Italian, whisper-small on
+DML is the only measured configuration inside the bar (13.4 %). The GenAI DLL
+it needs ships from `vendor-dlls-v2` (#859); shipping the model depends on
+its peak next to the chat models.
+On CPU, small misses the bar narrowly (15.2 %) and loads in 11.5 s. Until #898 is fixed in the
+GenAI patch set, a DML Whisper export also carries the fp32 logits rewrite.

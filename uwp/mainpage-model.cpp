@@ -43,11 +43,18 @@ bool MainPageController::SelectModel(const std::wstring& name) {
     m_modelText.Text(name);
     m_active_model.clear();
     ApplyCatalogueModelKnobs(name);
-    {
+    // Free the model being switched away from, but never wait for hub.mtx on
+    // the UI thread: a LAN request holds it for its whole generation and a
+    // preload for the whole load, so Save in Settings froze the pad UI (and
+    // B with it) for that long. The release runs on its own thread and drops
+    // only a model that is not the one just selected, so it cannot undo the
+    // preload EnsureModelNamedAsync starts below if that wins the lock first.
+    std::thread([selected = ::xllama::wstring_to_utf8(name)]() {
         auto& hub = ::xllama::session_hub();
         std::lock_guard<std::mutex> lock(hub.mtx);
-        hub.reset_locked();
-    }
+        if (hub.session && hub.model != selected)
+            hub.reset_locked();
+    }).detach();
     m_kv_valid = false;
     m_model_ready.store(false);
     m_runButton.IsEnabled(false);
@@ -104,10 +111,22 @@ fire_and_forget MainPageController::EnsureModelAsync() {
     co_return;
 }
 
+void MainPageController::OnModelSetupFailed(std::wstring const& reason) {
+    // Without this, a failed first-launch download left Run enabled on a model
+    // that was not there: Run then failed again at load ("no .gguf file in
+    // model dir"), and only restarting the app retried the download.
+    m_model_setup_failed = true;
+    m_model_ready.store(false);
+    m_runButton.IsEnabled(true);
+    SetStatus(reason + L"\nPress Run to try again.", StatusKind::Error);
+}
+
 fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_name,
                                                           bool set_app_ready) {
     auto self = shared_from_this();
     auto dispatcher = self->m_root.Dispatcher();
+    if (set_app_ready)
+        self->m_model_setup_failed = false; // still on the caller's (UI) thread
 
     std::optional<std::wstring> err;
     try {
@@ -307,8 +326,10 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                 if (!writer.owns_lock()) {
                     self->m_loadingBar.IsIndeterminate(false);
                     self->m_loadingBar.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
-                    self->m_runButton.IsEnabled(true);
-                    self->SetStatus(ModelDownloader::kBusyError, StatusKind::Error);
+                    if (set_app_ready)
+                        self->OnModelSetupFailed(ModelDownloader::kBusyError);
+                    else
+                        self->SetStatus(ModelDownloader::kBusyError, StatusKind::Error);
                     co_return;
                 }
                 bool copy_ok = false;
@@ -411,7 +432,10 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                 self->m_loadingBar.IsIndeterminate(false);
                 self->m_loadingBar.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
                 if (!copy_ok) {
-                    self->SetStatus(L"USB copy failed: " + copy_err, StatusKind::Error);
+                    if (set_app_ready)
+                        self->OnModelSetupFailed(L"USB copy failed: " + copy_err);
+                    else
+                        self->SetStatus(L"USB copy failed: " + copy_err, StatusKind::Error);
                     co_return;
                 }
                 while (!usb_root.empty() && usb_root.back() == L'\\')
@@ -441,21 +465,18 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
             co_await resume_foreground(dispatcher);
             if (set_app_ready) {
     #ifdef XLLAMA_STORE_SKU
-                self->SetStatus(L"Model '" + model_name +
-                                    L"' not found.\n"
-                                    L"Choose a catalogue model that can download, "
-                                    L"or reinstall and try again.",
-                                StatusKind::Error);
+                self->OnModelSetupFailed(L"Model '" + model_name +
+                                         L"' not found.\n"
+                                         L"Choose a catalogue model that can download "
+                                         L"in Settings.");
     #else
-                self->SetStatus(L"Model '" + model_name +
-                                    L"' not found.\n"
-                                    L"Upload to LocalState\\models\\" +
-                                    model_name +
-                                    L" via Device Portal or USB "
-                                    L"(see docs/model-selection.md).",
-                                StatusKind::Error);
+                self->OnModelSetupFailed(L"Model '" + model_name +
+                                         L"' not found.\n"
+                                         L"Upload it to LocalState\\models\\" +
+                                         model_name +
+                                         L" via Device Portal or USB "
+                                         L"(see docs/model-selection.md).");
     #endif
-                self->m_runButton.IsEnabled(false);
             }
             co_return;
         }
@@ -503,7 +524,8 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                                 ::xllama::wstring_to_utf8(err) + "\n")
                                    .c_str());
                     if (set_app_ready)
-                        self->SetStatus(L"Download failed: " + err, StatusKind::Error);
+                        self->OnModelSetupFailed(L"Download failed: " + err +
+                                                 L". Check the console's network connection.");
                     return;
                 }
                 log_output("[xllama] EnsureModel: download complete\n");
@@ -532,8 +554,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
             co_await resume_foreground(dispatcher);
             if (set_app_ready) {
                 self->m_loadingBar.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
-                self->m_runButton.IsEnabled(true);
-                self->SetStatus(L"Model setup failed: " + *err, StatusKind::Error);
+                self->OnModelSetupFailed(L"Model setup failed: " + *err);
             }
         } catch (...) {
         }
@@ -565,25 +586,27 @@ void MainPageController::PreloadSessionAsync() {
     if (model.empty())
         return;
     auto self = shared_from_this();
-    std::thread([self, model]() {
+    // #850: a pre-load that finds the compute permit busy runs again when the
+    // permit is released. The callback runs on the releasing thread, so it only
+    // queues this function on the UI thread; that call reads the model selected
+    // by then, and does nothing while a newer selection is still provisioning.
+    std::function<void()> retry = [weak_self = weak_from_this(),
+                                   dispatcher = m_root.Dispatcher()]() {
+        dispatcher.RunAsync(CoreDispatcherPriority::Normal, [weak_self]() {
+            if (auto s = weak_self.lock(); s && s->m_model_ready.load())
+                s->PreloadSessionAsync();
+        });
+    };
+    std::thread([self, model, retry = std::move(retry)]() {
+        winrt::init_apartment(); // MTA: |retry| may run here and calls the dispatcher
         auto& hub = ::xllama::session_hub();
-        if (!::xllama::claim_session_preload(hub.preloading))
-            return; // another preload owns the startup-wait state
-        auto compute_permit = ::xllama::try_acquire_compute_job();
-        if (!compute_permit) {
-            hub.preloading.store(false, std::memory_order_release);
-            return;
-        }
-        try {
-            std::lock_guard<std::mutex> hub_lk(hub.mtx);
-            std::string err;
-            if (!self->EnsureSession(model, &err))
-                ::xllama::log_output(
-                    ("[xllama] session preload failed (non-fatal): " + err + "\n").c_str());
-        } catch (...) {
-        }
-        compute_permit.reset();
-        hub.preloading.store(false, std::memory_order_release);
+        ::xllama::run_session_preload(
+            ::xllama::process_compute_job_admission(), hub.preloading, model,
+            [&](std::string* err) {
+                std::lock_guard<std::mutex> hub_lk(hub.mtx);
+                return self->EnsureSession(model, err);
+            },
+            retry, [](const std::string& line) { ::xllama::log_output(line); });
     }).detach();
 }
 
@@ -599,9 +622,9 @@ bool MainPageController::EnsureSession(const std::string& model, std::string* er
     // this is where the console app takes the session over from a LAN client:
     // an Ollama keep_alive lease on it ends (session_residency.h).
     auto& hub = ::xllama::session_hub();
-    if (hub.session && hub.model == model && ::xllama::same_load(hub.params, sp)) {
+    if (::xllama::Session* resident = hub.reusable_locked(model, sp)) {
         hub.use_locked(::xllama::SessionOwner::Gui);
-        m_turn_session = hub.session.get();
+        m_turn_session = resident;
         return true;
     }
     m_turn_session = nullptr;

@@ -19,6 +19,7 @@
 #ifndef XLLAMA_STORE_SKU
 #include "api-server.h"
 #include "xllama/benchmark_identity.h"
+#include "xllama/d3d12_queue_probe.h"
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <filesystem>
 #include <fstream>
@@ -298,6 +299,22 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
     log_write("[xllama] App::OnLaunched\n");
 
     try {
+        // TV-safe area, once. By default (UseVisible) the Xbox shell already
+        // keeps the page out of the TV-unsafe border, and BuildUI adds the
+        // same 48/27 epx margin again: the store screenshots put the content
+        // 96 epx from the sides and 54 epx from the top and bottom, a fifth of
+        // the width spent on two borders. With UseCoreWindow the page spans
+        // the screen and BuildUI's margin alone keeps text and controls inside
+        // the safe area. Open ComboBoxes and context menus stay inside it on
+        // their own (Designing for Xbox and TV, "Core window bounds").
+        if (winrt::Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() ==
+            L"Windows.Xbox") {
+            namespace VM = winrt::Windows::UI::ViewManagement;
+            const bool core_window = VM::ApplicationView::GetForCurrentView().SetDesiredBoundsMode(
+                VM::ApplicationViewBoundsMode::UseCoreWindow);
+            log_write(core_window ? "[xllama] bounds mode: UseCoreWindow\n"
+                                  : "[xllama] bounds mode: UseCoreWindow refused\n");
+        }
         if (!m_controller) {
             const auto root =
                 winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
@@ -578,6 +595,41 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 [hardware] { ::xllama::bridge::run_d3d12_selftest(hardware); }, "d3d12be"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
+        std::wstring d3d12fault_flag = flag_path_if_present(L"d3d12fault.flag");
+        if (!d3d12fault_flag.empty()) {
+            std::ifstream flag(std::filesystem::path(d3d12fault_flag), std::ios::binary);
+            const std::string hardware = ::xllama::read_benchmark_hardware_flag(flag);
+            flag.close();
+            if (_wremove(d3d12fault_flag.c_str()) != 0) {
+                ::xllama::log_output("[xllama] d3d12fault: could not consume d3d12fault.flag\n");
+                return 1;
+            }
+            ::xllama::log_output("[xllama] d3d12fault.flag detected -> headless d3d12 fault "
+                                 "probe\n");
+            const std::string model = winrt::to_string(::xllama::DefaultChatModelId());
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware, model] { ::xllama::bridge::run_d3d12_fault(hardware, model); },
+                "d3d12fault"));
+            return 0; // not reached: CoreApplication::Exit terminates the process
+        }
+        std::wstring d3d12queues_flag = flag_path_if_present(L"d3d12queues.flag");
+        if (!d3d12queues_flag.empty()) {
+            std::ifstream flag(std::filesystem::path(d3d12queues_flag), std::ios::binary);
+            const ::xllama::D3d12QueueFlag request = ::xllama::read_d3d12_queue_flag(flag);
+            flag.close();
+            if (_wremove(d3d12queues_flag.c_str()) != 0) {
+                ::xllama::log_output("[xllama] d3d12queues: could not consume d3d12queues.flag\n");
+                return 1;
+            }
+            ::xllama::log_output("[xllama] d3d12queues.flag detected -> headless d3d12 queue "
+                                 "probe\n");
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [request] {
+                    ::xllama::bridge::run_d3d12_queues(request.hardware, request.sequence);
+                },
+                "d3d12queues"));
+            return 0; // not reached: CoreApplication::Exit terminates the process
+        }
         std::wstring gpustep_flag = flag_path_if_present(L"gpustep.flag");
         if (!gpustep_flag.empty()) {
             _wremove(gpustep_flag.c_str());
@@ -609,6 +661,14 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             ::xllama::log_output("[xllama] logits.flag detected -> headless logit-parity dump\n");
             winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
                 winrt::make<HeadlessView>(&::xllama::bridge::run_logits, "logits"));
+            return 0; // not reached: CoreApplication::Exit terminates the process
+        }
+        std::wstring asr_flag = flag_path_if_present(L"asr.flag");
+        if (!asr_flag.empty()) {
+            _wremove(asr_flag.c_str());
+            ::xllama::log_output("[xllama] asr.flag detected -> headless Whisper ASR probe\n");
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
+                winrt::make<HeadlessView>(&::xllama::bridge::run_asr_probe, "asr"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring oprepro_flag = flag_path_if_present(L"oprepro.flag");

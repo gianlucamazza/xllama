@@ -61,7 +61,8 @@ restart, and the dialog shows its current state and base URL.
 While the endpoint is on, the main screen shows a **LAN API panel** (header,
 right): base URL `http://<console IP>:<port>/v1`, the in-flight request
 (endpoint, model, elapsed), counters (requests, `busy` rejections), the last
-request's time and tokens, and the last failed request for 10 minutes. The
+request's time and tokens, and the last failed request until a later request
+succeeds (at most 10 minutes). The
 counters live in `xllama::api::activity()` (`include/xllama/api_activity.h`),
 recorded for chat, embeddings and image requests. A pad turn that finds the
 slot taken shows "Waiting for LAN API request to finish..." instead of
@@ -72,7 +73,7 @@ persistent contract. `api.flag` is not consumed: `App::OnLaunched` applies it,
 and the Settings toggle writes or removes it. The listener coexists with the
 live XAML chat UI.
 
-- **Port:** `LocalState\api-port.txt` if present, else **11434** (Ollama's default port).
+- **Port:** `LocalState\api-port.txt` if present, else **11434** (`kDefaultApiPort` in `include/xllama/api_port.h`, Ollama's default port).
   Xbox silently drops traffic for ports in **[57344, 65535]** and reserves **11443** for the
   Device Portal, so the server only honors an override in the bindable app range
   **[1025, 49151]** (and not 11443); anything else, including text that is not a whole
@@ -146,16 +147,16 @@ python3 -m venv "$sdk_env"
 "$sdk_env/bin/python" tests/sdk_chat_journey.py
 ```
 
-The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install.
+The offline test is not in the CI unittest list: it needs the pinned SDK, which CI does not install. The SDK pins (`OPENAI_PYTHON_VERSION`, `OPENAI_NODE_VERSION`) live in [`.github/tool-versions.conf`](../.github/tool-versions.conf); `scripts/check-coherence.py` fails when a version on this page differs.
 
 The offline test uses synthetic HTTP/SSE frames to exercise SDK serialization, tool-call validation, tool-result IDs, streaming and typed HTTP errors. For a live run, keep the console in the foreground on a trusted LAN, choose an installed tool-capable GGUF and use the expected package revision from the MSIX validation receipt:
 
 ```bash
 "$sdk_env/bin/python" scripts/check-sdk-chat-journey.py \
-  --origin "http://${XBOX_IP}:11434" --model lfm25-350m --package 1.10.0.2000
+  --origin "http://${XBOX_IP}:${API_PORT:-11434}" --model lfm25-350m --package 1.10.0.2000
 ```
 
-The probe discovers models, requests one harmless named function, validates its arguments, supplies a fixed result and consumes a streamed answer. It closes another stream after its first chunk, which is usually still during prefill, and requires a subsequent chat within 30 seconds. Keep its JSON result alongside the package SHA-256, device/OS, model hash, UTC timestamp and gate logs. It measures client-visible recovery; the interruption gate in `scripts/validate-api.sh disconnect` separately exercises cancellation during prefill. A failed probe exits nonzero. Save the stage/error with the same inputs.
+The probe discovers models, requests one harmless named function, validates its arguments, supplies a fixed result and consumes a streamed answer. It closes another stream after its first chunk, which is usually still during prefill, and requires a subsequent chat within `kClientGoneRecoveryLimit` (30 s, `include/xllama/sse.h`). Keep its JSON result alongside the package SHA-256, device/OS, model hash, UTC timestamp and gate logs. It measures client-visible recovery; the interruption gate in `scripts/validate-api.sh disconnect` separately exercises cancellation during prefill. A failed probe exits nonzero. Save the stage/error with the same inputs.
 
 For a separate Open WebUI qualification, pin the image tag and record its digest (for example [v0.13.5](https://github.com/open-webui/open-webui/releases/tag/v0.13.5) as a candidate). Follow the connection steps above. Use a workspace model backed by the discovered GGUF and turn off its built-in tools capability so their schemas do not consume the small model's context. In a new chat select that model, ask for a long count, observe incremental text, press **Stop**, then send a short prompt and record whether it completes. With Native function calling enabled, use **More → Tools** to select only a reviewed local `get_weather(city)` fixture returning `18 C, light rain`. Ask for the weather in Paris and inspect the proposed name, arguments and displayed follow-up. Record the version/digest, connection mode, enabled tools, model, package, device, observed outcomes and redacted transcript. Mark absent or unobservable steps explicitly. SDK fixture results do not qualify Open WebUI or console execution.
 
@@ -211,7 +212,9 @@ failed` line with the cause. `malformed request body` (400) means only that a
 ### Discovery (`/health` and `/v1/models`)
 
 `GET /health` keeps its original two fields first and adds what a client needs
-to branch on (`include/xllama/api_discovery.h`):
+to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
+`version` and `llama_cpp` are whatever the installed build reports. The
+`patches` list is kept equal to `patches/0*.patch` by `check-coherence.py`.
 
 ```json
 {
@@ -269,7 +272,10 @@ llama.cpp); which models they accept is the per-model capability below.
 request may reduce the context with `options.num_ctx`; `reasoning_control` means
 a chat request may switch reasoning where the model allows it
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)). `catalog` means the build
-serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)). `runtime`
+serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
+`transcriptions` is **planned** ([ADR 0016](adr/0016-speech-to-text.md)): no
+build reports it yet; when one does, it serves
+[Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -285,7 +291,7 @@ and adds non-standard fields that clients may ignore:
 | `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                          |
 | `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                          |
 | `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                         |
-| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                                                              |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                               |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
 | `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below) |
 | `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                      |
@@ -379,7 +385,7 @@ no suggestions and say the server is too old for them.
 | `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                        |
 | `display`      | Catalogue display name                                                                                                                           |
 | `kind`         | `gguf` or `ort-genai`                                                                                                                            |
-| `role`         | Catalogue role: `""`, `coding` or `embedding`                                                                                                    |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                     |
 | `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                      |
 | `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                        |
 | `installed`    | `true` when `/v1/models` lists the id                                                                                                            |
@@ -498,6 +504,8 @@ passes it as the template's `enable_thinking`. With reasoning on, the reply
 carries it as `reasoning_content` (`thinking` on the native routes) and counts
 it in `reasoning_tokens`, as for a model that reasons by default.
 
+The catalogue Gemma 4 E2B IT checkpoint signals enabled reasoning with `<|think|>` in the system turn. Its generated `<|channel>thought` block is returned in the reasoning field in buffered and streamed replies. A model can answer a short question directly in either mode. The qualified GGUF is `gemma-4-E2B-it-Q3_K_S.gguf`; other Gemma checkpoints keep their existing capability response. [Pinned GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q3_K_S.gguf).
+
 ### Model residency (`keep_alive`, `/api/ps`)
 
 The console app wins. `SessionHub` records who loaded or last used the
@@ -600,7 +608,8 @@ curl -s http://<ip-xbox>:11434/api/pull \
 
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
 directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
-`adapter.gguf`) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
+`adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
+opens shard 1, #883) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
 predicate `model_dir_files_ready` in `include/xllama/model_provision.h`
 (host-tested). Any listed `id` is valid as the request `model`: the hub swaps
 the process-wide resident Session when the requested model differs from the
@@ -611,7 +620,8 @@ Request body (subset): `model`, `messages[]`, optional `max_completion_tokens` /
 `max_tokens` (default 512, less on a [reduced context](#reduced-context-optionsnum_ctx); the former wins — `max_tokens` is the deprecated OpenAI
 alias), the sampling fields `temperature`, `top_p`, `top_k`, `repetition_penalty`
 (or llama.cpp's spelling `repeat_penalty`, not both) and `seed`, and `stop` (string
-or array). Numbers are checked before the model loads, and a bad one is `400`
+or array of strings). A field of the wrong JSON type is `400` naming it, before
+compute admission, and a `null` field counts as absent. Numbers are checked before the model loads, and a bad one is `400`
 naming the field: the token count is a whole number from 1 to the catalogue `n_ctx`
 minus 1, `temperature` is 0–2, `top_p` is 0–1, `top_k` is a whole number ≥ 0 (0
 keeps every token), `repetition_penalty` is 0–2 (1 is no penalty, 0 drops the
@@ -625,7 +635,7 @@ paragraph under [Protocol (v1)](#protocol-v1).
 
 Besides `messages`, the token limits and the sampling numbers above, the server
 validates these fields before compute admission, and a bad value is `400`:
-`stream` (a boolean), `response_format` ([Chat response format](#chat-response-format)),
+`stream` (a boolean; `null` is `false`), `response_format` ([Chat response format](#chat-response-format)),
 `stream_options` (only with `stream: true`; `include_usage` a boolean),
 `reasoning_effort` and `chat_template_kwargs`
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)),
@@ -738,12 +748,12 @@ one `get_weather` schema, named and `auto` choice; raw rows in
 before the grammar in
 [api-tools-matrix-1210.json](audit/excellence/evidence/api-tools-matrix-1210.json)):
 
-| Model                                                                                                             | Result                                                                                                                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lfm25-230m`, `lfm25-350m`, `lfm25-1.2b-instruct`, `lfm2-2.6b`, `llama32-3b`, `minicpm5-1b`                       | `tool_calls` `get_weather({"city":"Paris"})` for both choices                                                                                                                            |
-| `qwen25-coder-0.5b`; `qwen25-coder-3b` (benchmark; model under a non-commercial research licence; not catalogued) | Bare JSON instead of `<tool_call>` tags. The template's forced grammar allows text before the call, and the model never reaches the tag (still none at 512 tokens), so the reply is text |
-| `lfm25-1.2b-thinking`                                                                                             | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
-| `gemma3-270m`, `gemma3-1b`, `phi4-mini`                                                                           | `400` `model chat template does not render tools`                                                                                                                                        |
+| Model                                                                                                                                                                                  | Result                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lfm25-230m`, `lfm25-350m`, `lfm25-1.2b-instruct`, `lfm2-2.6b`, `llama32-3b`, `minicpm5-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)) | `tool_calls` `get_weather({"city":"Paris"})` for both choices                                                                                                                            |
+| `qwen25-coder-0.5b`; `qwen25-coder-3b` (benchmark; model under a non-commercial research licence; not catalogued)                                                                      | Bare JSON instead of `<tool_call>` tags. The template's forced grammar allows text before the call, and the model never reaches the tag (still none at 512 tokens), so the reply is text |
+| `lfm25-1.2b-thinking`                                                                                                                                                                  | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
+| `gemma3-270m`, `gemma3-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)), `phi4-mini`                                                     | `400` `model chat template does not render tools`                                                                                                                                        |
 
 Generation follows the template's own grammar ([ADR 0005](adr/0005-tool-proposal-grammar.md)):
 lazy for `auto` (free text until the template's call marker, then only the call
@@ -831,10 +841,18 @@ A stream that has written nothing for 5 s (`kSseKeepaliveInterval`), as during a
 long prefill, gets an SSE comment line, `: keepalive` (#581). Clients skip
 comments. The write is how the server notices a client that left: a failed
 write sets the request's abort flag, which ends the prefill inside its batch
-(#580) and releases the session and the compute permit. With TCP the first
+(#580) and releases the session and the compute permit. `xllama.log` then has
+`session generate: aborted (client disconnected)`. The `[llama]` lines before
+it (`failed to compute graph, compute status: 1`, `failed to decode, ret = 2`)
+are llama.cpp reporting that requested abort, not a backend failure (#826;
+[sdk/inference.md](sdk/inference.md#gguf-decode-outcomes)). With TCP the first
 write after the peer closed usually still succeeds, so a disconnect is seen
-within about two intervals. `validate-api.sh disconnect` measures it, for plain
-chat and for a streamed tool proposal.
+within about two intervals. `validate-api.sh disconnect` measures it, and
+requires that log line, for plain
+chat and for a streamed tool proposal, against `kClientGoneRecoveryLimit`
+(`include/xllama/sse.h`, 30 s: 6 keepalive intervals) against a measured
+8-10 s on the console. The LAN harnesses read that limit and the default port
+from the headers through `scripts/lan_api_defaults.py`.
 
 **Reasoning (#564).** For a thinking model (`capabilities.reasoning` in
 `/v1/models`), the `<think>…</think>` block is returned apart from the answer,
@@ -934,7 +952,7 @@ curl -s http://<ip-xbox>:11434/v1/embeddings \
 - **embed-bge-m3**: BAAI/bge-m3 (Q8_0, 1024 dim, 8192 ctx). Dense retrieval, no required prefix. Not Matryoshka — `dimensions` must be 0 or 1024.
 - **embed-nomic-v2-moe**: nomic-ai/nomic-embed-text-v2-moe (Q8_0, 768 dim, 512 ctx). Client must prepend `search_query:` or `search_document:` to inputs.
 
-Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the 3584 MiB host gate. The listed models pass host Release smoke and the Series S contract check.
+Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). The listed models pass host Release smoke and the Series S contract check.
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
 passed the Series S contract check only; throughput and retrieval quality are
 not yet measured.
@@ -990,6 +1008,14 @@ Optional fields: `result_done`, `progress` (object from
 `training/out/personalized/result.json` when present). Does **not** start a
 job — use Settings / autopilot `start_train` for that.
 
+When the retention gate ran, `result` carries `retention_loss_base` and
+`retention_loss_trained` (nats per token). A run the gate refused has
+`state: "fail"` and a `result.error` that starts with `retention:`; nothing was
+published. Mechanism: [training-architecture.md §10](training-architecture.md).
+`result.stages` then lists `retention_base` before `train` and
+`retention_check` after it. `result.aborted` is `true` when the user cancelled
+the run; `state` is `"fail"` then too, and nothing was published.
+
 ### Images (`POST /v1/images/generations`)
 
 In-process SD-Turbo with the same contract as the Image dialog
@@ -1008,6 +1034,72 @@ curl -s http://<ip-xbox>:11434/v1/images/generations \
 Requires `sd-turbo-fp16` provisioned (auto-download on first UI Generate still
 applies when the user opens Image; the API does not download the model for you).
 
+### Audio transcriptions (`POST /v1/audio/transcriptions`)
+
+**Planned, not served by any package yet** ([ADR 0016](adr/0016-speech-to-text.md),
+#555). This is the contract clients build against. A build serves it only when
+`/health` reports `capabilities.transcriptions: true`; until then the route is
+404 like any unknown path.
+
+It is the OpenAI subset below; the model is `whisper-base-cpu-fp32` (catalogue id) on the console CPU.
+
+| Field             | Rule                                                                                                                                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`            | Required. WAV: PCM 8/16/24/32-bit or 32-bit float, 1–8 channels, 8–192 kHz. Converted to 16 kHz mono on the console. Send 16 kHz mono PCM16 (30 s ≈ 0.96 MB) to save upload and work.                 |
+| `model`           | Required. A `/v1/models` id with `role: "transcription"`.                                                                                                                                             |
+| `language`        | Required. One of the 99 language codes of the multilingual Whisper tokenizer (`asr::whisper_languages()`): ISO 639-1 codes plus Whisper's `haw` and `jw` (Javanese). There is no auto-detection.      |
+| `prompt`          | Optional vocabulary hint, passed as Whisper's previous-text prompt. No special tokens (`<\|…\|>`). Only its last 223 tokens are used (Whisper's previous-text window), as Whisper's own decoder does. |
+| `response_format` | `json` (default, `{"text":"…"}`) or `text` (`text/plain`). `verbose_json`, `srt` and `vtt` are 400 `unsupported_response_format`.                                                                     |
+| `temperature`     | Accepted and ignored: decoding is greedy.                                                                                                                                                             |
+| `stream`          | Not supported in this version (400 when true). A later version uses OpenAI's `transcript.text.delta` / `transcript.text.done` events.                                                                 |
+
+The request is `multipart/form-data`. Errors use the envelope every
+OpenAI-compatible route uses, `{"error":{"message":…,"type":"xllama_error"}}`,
+with `code` and `param` where the table lists them. Two codes are new on this
+route (`audio_too_long`, `unsupported_audio_format`); the others are the ones
+chat already sends.
+
+| Status | Body                                                          | When                                                                                                                                        |
+| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                                                                         |
+| 400    | `code: invalid_value`, `param`: the field                     | Missing `file`, `model` or `language`; a `language` that is not a Whisper language code; a `prompt` holding a special token; `stream: true` |
+| 400    | message naming the route, as for chat                         | The model is downloaded but its catalogue role is not `transcription`                                                                       |
+| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                                                                                |
+| 404    | message only, as for chat                                     | The model is not downloaded                                                                                                                 |
+| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                                                                            |
+| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                                                                          |
+| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                                                                                    |
+
+The body cap is the server's existing 8 MiB. It fits 30 s of PCM16 up to
+48 kHz stereo (5.76 MB); 30 s of 16 kHz mono PCM16 is 0.96 MB. Deeper or
+wider formats reach 413 within 30 s: 48 kHz stereo is 8.64 MB at 24-bit and
+11.5 MB as 32-bit float.
+
+The `text` of a reply has no leading or trailing whitespace (Whisper's first
+token carries a space, which the server removes).
+
+A model with another role is 400, not 404, because chat answers that case the
+same way: the model exists, the route is wrong. `language` is required because
+there is no auto-detection and no console speech-language setting yet; when
+console dictation adds that setting, omitting `language` may fall back to it
+(an additive change, announced by this section).
+
+**Silence is empty text, not an error.** Audio with no speech-level energy is
+not given to the model, because Whisper invents text on silence. The reply is
+`{"text":""}` for `json` and an empty `text/plain` body for `text`.
+
+Transcription shares the compute permit with chat. It may release the
+resident chat model when the two do not fit together; the next chat request
+then reloads it. The audio is held in memory only: it is not written to the
+console, chat history or logs. Like prompts, it crosses the LAN as plain
+HTTP, so the trusted-LAN rule above applies.
+
+```bash
+curl -s http://<ip-xbox>:11434/v1/audio/transcriptions \
+  -F model=whisper-base-cpu-fp32 -F language=it -F file=@clip-16k.wav
+# → {"text":"…"}
+```
+
 ## Concurrency
 
 `Session::generate()` is single-slot / non-concurrent. `ConnectionReceived`
@@ -1022,7 +1114,7 @@ GUI turn, image generation, or device training is active gets **HTTP 503**
 `{"error":"busy"}` for native Ollama generation and embedding routes. The slot covers the
 whole process, including a streamed `/v1/chat/completions` reply (the permit
 stays held until the last SSE event, and is released if the client
-disconnects mid-stream). Native `/api/embed`, `/api/embeddings`,
+disconnects mid-stream). Buffered chat and embedding replies release the session mutex and compute permit once their reply has been prepared, including on a failed request. The connection slot stays occupied until delivery finishes. Native `/api/embed`, `/api/embeddings`,
 and `/api/pull` errors always expose a non-empty string in `error`;
 `/v1/embeddings` exposes an error object with `message` and `type`. One
 exception: while the session **pre-load** is active (right after a model becomes

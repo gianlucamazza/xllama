@@ -1,7 +1,7 @@
 # bench/
 
 Benchmark suite for xllama. Results are stored as CSV files in `results/`.
-Series S and Series X are supported. The project measures on Series S. Independent testers have published [Series X campaign receipts](../docs/console-validation-runbook.md#independent-series-x-acceptance-374).
+Series S and Series X are supported. The project measures on Series S. Series X figures measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, and other [Series X campaign receipts](../docs/console-validation-runbook.md#independent-series-x-acceptance-374), are on file.
 
 ## Probe list
 
@@ -28,6 +28,11 @@ Headers, kill gates and schemas: [architecture.md § Probe suite](../docs/archit
   `2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv`.
 - `benchmark-summary.json` declares which atomic run represents each comparison
   row; it contains metadata and selectors, never copied metric values.
+  Its `backend_key` is the chart series (`llama`, `d3d12`, `ort`, `dml`); the
+  generator refuses a `d3d12` CSV row under another key. A throughput recorded
+  as `0.00` is a phase the run did not time and is published as "—", not zero.
+- Its `kv_reuse` and `diffusion` entries name the CSV rows behind the KV-cache
+  reuse and diffusion tables; a KV row the policy does not name is refused.
 - `docs/benchmarks.md` and `docs/benchmarks-charts.html` contain generated blocks.
   Refresh them with `python3 scripts/generate-benchmark-summary.py`.
 - CI runs the same command with `--check`; a result or selection-policy change
@@ -37,18 +42,64 @@ Never combine the best prefill, decode, or RAM values from different CSV rows.
 Add a row to `benchmark-summary.json` when a newly measured configuration should
 appear in the consolidated comparison.
 
+A row's `catalogue` names the `uwp/models/manifest.json` entry it measured; a
+GGUF entry must hold the CSV quant, and a row without one is shown as not in the
+catalogue. The `spotlight` cards name a catalogue entry and a quant; their
+figures, run date and download size come from that row and the manifest. Every
+date, backend name and count on `docs/benchmarks-charts.html` comes from these
+generated data.
+
 When a PR changes the decode loop, prefill or a sampler chain
 (`src/bridge/decode_loop*.h`, `src/bridge/inference.cpp`,
 `src/bridge/session.cpp`, `src/bridge/sampler_chain.h`,
 `src/bridge/ort_sampling.h`), re-measure the headline models on the release
 package before that release ships, and record the run under `bench/results/`.
 A host run or an earlier package's numbers do not cover the change.
+The procedure is [Release headline remeasure](#release-headline-remeasure).
 
 The CSV validator rejects duplicate headers, short or long rows, non-finite
 metrics (including NaN and infinity), negative metrics, and invalid integer
 settings. Historical schemas, single-field comment lines and empty optional cells
 remain supported. Passing
 this structural check does not verify provenance or reproduce a measurement.
+
+## Derived decode roofline
+
+`scripts/generate-benchmark-summary.py` also writes the decode roofline block in
+[benchmarks.md](../docs/benchmarks.md#gpu-decode-in-context--known-hardware).
+Its fields are derived from the selected summary rows; none is a measurement.
+The pure functions are in `scripts/bench_roofline.py` (tests:
+`tests/test_bench_roofline.py`).
+
+| Field                      | Definition                                                                                                                                                                                                                                                                               | Limit                                                                                                                                                                                                            |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SKU                        | `bench/hardware-peaks.json` SKU whose `host_tags` entry the CSV `host` column carries (exact or `<tag>-…`)                                                                                                                                                                               | A host or Linux row matches no SKU and is left out of the block. A row whose matches span two SKUs gets no number.                                                                                               |
+| Path                       | CSV `backend`: `cpu` / `ort-genai-cpu` → CPU, `d3d12` / `ort-genai-dml` → GPU                                                                                                                                                                                                            | A policy `backend_key` of `dml` must match `ort-genai-dml`; rows written before 2026-07-19 mislabel DML runs and get no number.                                                                                  |
+| Weight bytes/token         | `model_bytes` from the row's schema-1 sidecar (`"sidecar"`, under `bench/results/`) when its `model` and `quant` equal the CSV rows', its `hardware` is the row's SKU and its `model_sha256` equals the binding's; otherwise the catalogue GGUF pin named by the row's `weights` binding | The file size. Counts every stored weight once per token: excludes KV cache and activations, overstates untied `GET_ROWS` embeddings. A mismatched sidecar, or no sidecar and no valid binding, gives no number. |
+| Weight bytes source        | `sidecar`, or `catalogue:<id> <sha256 prefix>`                                                                                                                                                                                                                                           | A catalogue size is exact: the app accepts a pinned file only when its size equals `approx_bytes`.                                                                                                               |
+| Weight GB/s                | weight bytes/token × decode tok/s, GB = 1e9 bytes                                                                                                                                                                                                                                        | Weight traffic only, not achieved bandwidth. Uses the row's median decode.                                                                                                                                       |
+| % of measured read ceiling | achieved GB/s ÷ the SKU's `cpu_read_measured` or `gpu_read_measured`                                                                                                                                                                                                                     | A `null` (`NOT_MEASURED`) peak gives no number. Both Series X read ceilings are `null`.                                                                                                                          |
+| % of DRAM nominal          | achieved GB/s ÷ the SKU's `dram_nominal`                                                                                                                                                                                                                                                 | Same as above.                                                                                                                                                                                                   |
+| Not derived because        | The first reason a cell above is "—"                                                                                                                                                                                                                                                     | A declared sidecar that fails `validate_sidecar` stops the generator instead.                                                                                                                                    |
+
+A `weights` binding, `{"catalogue": "<id>", "sha256": "<pin>", "pinned": "<UTC>"}`,
+states that the run used that catalogue file. `pinned` is the committer time, in
+UTC, of the first commit that put that sha256 into `uwp/models/manifest.json`
+(`git log --reverse --format=%cI -S <sha256> -- uwp/models/manifest.json`);
+`check-coherence.py` compares it with git history, and warns instead on a
+shallow checkout. The generator refuses the binding, with the reason in the
+table, when the id is not the CSV row's `model`, the earliest matched CSV `date`
+precedes `pinned` (or is not an ISO-8601 UTC time), the entry has no single
+`.gguf` file, the file name does not end in `-<CSV quant>`, or the pin's sha256
+has changed since. A sidecar takes precedence over a binding when its `model`,
+`quant`, `hardware` SKU and (with a binding) `model_sha256` match; otherwise the
+row gets no number and does not fall back to the binding.
+
+A policy row may set `roofline_exclude` to a reason when its file size is not a
+meaningful bound (a MoE row reads only the routed experts). Prefill effective
+TOPS is not derived: the inputs record no operation count per token. The peaks
+themselves are documented in
+[uwp-constraints.md §14d](../docs/uwp-constraints.md#14d--hardware-peaks-roofline-denominators).
 
 ## Methodology
 
@@ -58,14 +109,15 @@ this structural check does not verify provenance or reproduce a measurement.
   - `prompt_tok_s`: tokens/second during prompt processing
   - `decode_tok_s`: tokens/second during generation (excluding prompt)
   - `peak_ws_mb`: peak working set / RSS in MiB
-  - `load_ms`: elapsed model-open call in milliseconds. GGUF times `llama_model_load_from_file`; context creation, LoRA attachment, tokenization and prefill follow it. With mmap, later page faults are charged to the phase that touches those pages. GGUF packages built before this change, including the v1.11.0.0 release package 1.11.0.2203 and later `main` CI packages, used `llama_perf_context().t_load_ms`, which extends into the first evaluated batch. Compare those historical load figures only with the same implementation and prompt/batch settings. ORT times model creation separately.
+  - `load_ms`: elapsed model-open call in milliseconds. GGUF times `llama_model_load_from_file`; context creation, LoRA attachment, tokenization and prefill follow it. With mmap, later page faults are charged to the phase that touches those pages. GGUF packages built before this change, including the v1.11.0.0 release package 1.11.0.2203 and later `main` CI packages, used `llama_perf_context().t_load_ms`, which extends into the first evaluated batch. Compare those historical load figures only with the same implementation and prompt/batch settings. ORT times model creation separately. Since #708, GGUF `load_ms` is the model-open time only: do not compare it with a row from an earlier package, including the 2026-11-27 v1.11.0 remeasure.
   - `gpu_mem_mb` / `gpu_budget_mb`: per-process GPU memory CurrentUsage/Budget after model load (`QueryVideoMemoryInfo`, LOCAL segment); 0 on CPU-only runs and Linux builds
   - `n_prompt_tok`: prefill token count actually measured. Without it a row cannot be compared with one taken at another prompt length — the reason the pre-2026-07 DirectML rows are not re-readable.
   - ⚠️ **GGUF pre/post-repack boundary (2026-07-25)**: every llama.cpp row written before build 675 predates `GGML_USE_CPU_REPACK` (PR #155 — it was dead code on Series S), so its `prompt_tok_s` is **not comparable** with post-675 rows: the identical model+prompt measures 241.9 pre vs 393.2 post (`phase13-repack-{before,after}.csv`). Decode columns are unaffected.
   - ⚠️ **GGUF prefill-thread boundary (2026-07-26)**: every llama.cpp row written before build 711 predates the `n_threads_batch` fix (#168, PR #177), so its `prompt_tok_s` was measured on llama.cpp's default **4 prefill threads** regardless of the row's `n_threads` column (which describes decode): 390.7 pre vs 438.1 post at P=298 (`phase13b-threadsbatch-{before,after}.csv`). Decode columns are unaffected.
+  - ⚠️ **GGUF bench protocol boundary (#862)**: a `bench.flag` text run renders its prompt with the model's chat template. Under **protocol 1** the llama.cpp path then tokenised that text without special-token parsing, so a marker such as `<|im_start|>` reached the model as several ordinary tokens. Under **protocol 2** the markers are the model's special ids, as in the chat UI and the LAN API. `n_prompt_tok` differs for the same prompt, and with it `prompt_tok_s`, `prefill_ms`, `ttft_ms`, and what the model generates before it stops. A protocol 1 row and a protocol 2 row are **not comparable**, decode columns included, until a paired run of the same package says by how much; none is recorded yet. Which protocol a row belongs to is in its `host` column, see [Bench protocol](#bench-protocol).
   - `n_gen_tok`: tokens actually generated. **Not** the requested `n_predict`: generation is capped by the context window (`prompt + new <= n_ctx`) and can stop early on EOG. A 1574-token prompt at `n_ctx` 2048 caps new tokens at 474 and generated 277.
   - `run_index`: which recorded repetition of a configuration this row is (W1.1). Written by the device from `bench_run_index.txt`. `0` = a single-run / legacy measurement; a non-zero value marks one of several repeats the summary aggregates into a median + spread.
-- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms`
+- **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions`
 
   `backend` is `cpu` or `d3d12` for llama.cpp rows (`d3d12` = GGUF layers on
   the d3d12 backend, host tag `-gN`) and `ort-genai-cpu` /
@@ -74,11 +126,59 @@ this structural check does not verify provenance or reproduce a measurement.
   attention was forced off or on (`--flash-attn`, #582). A row without either
   tag ran llama.cpp's auto, which this pin resolves to on for the CPU backend.
 
+  <a id="bench-protocol"></a>**Bench protocol.** `-proto2` in `host` marks a
+  protocol 2 row: a llama.cpp row whose templated prompt was tokenised with its
+  markers as special tokens (#862). The device writes the tag
+  (`write_bench_csv`, from the request it ran), not the driver. A row without
+  it is protocol 1; that is every llama.cpp text row recorded before the
+  package that carries #862, and no recorded row is edited. The tag is not
+  written on ORT rows, whose tokeniser has no such switch and treats a bench
+  prompt as it treats a chat prompt, on multi-turn TTFT rows, which run through
+  the chat session and always parsed the markers, or on the logit parity probe,
+  whose prompt is raw by contract. Those rows did not change.
+  `scripts/generate-benchmark-summary.py` reads the tag: a selector whose rows
+  span both protocols is an error (narrow it with `host`), and a protocol 2
+  row's Backend cell in `docs/benchmarks.md` ends with `· protocol 2`. Rows of
+  both protocols can stand in the generated table; compare within one.
+
   `prefill_ms` is prompt-processing duration. `ttft_ms` is measured from
   prefill start until the first generated token is ready; zero means that no
   token was produced. The fields are appended after `run_index` to preserve
   positional compatibility with older bench scripts. They do not establish
   thermal equilibrium by themselves.
+
+  `itl_p50_ms`, `itl_p95_ms` and `itl_p99_ms` are inter-token latency
+  percentiles: the gaps between consecutive generated tokens, with the first
+  token left out because its latency is `ttft_ms`. The decode loop stamps
+  each token when it counts it in `n_gen_tok`, so `n_gen_tok - 1` gaps feed a
+  GGUF row and `n_gen_tok` gaps an ORT row (ORT `n_gen_tok` already excludes
+  the first token). One gap is one decode step: forward pass, sampling and
+  per-token host work. It is not the gap between streamed text pieces, which
+  can be empty or held back until a UTF-8 sequence completes. The percentile
+  is nearest-rank: with N gaps sorted ascending, p is the gap at 1-based rank
+  `ceil(p * N / 100)`, always an observed value. With prompt lookup on, tokens
+  committed from one verify batch have near-zero gaps. The cells are empty,
+  not zero, when fewer than two tokens were generated, and on a harness
+  failed-run row. A row from a package older than these columns has 19 fields;
+  `bench-xbox-ort.sh` refuses it and, because its header now has the ITL
+  columns, appends only to a results file with the same header (`--out`).
+  `scripts/validate-benchmark.py` accepts both schemas.
+
+  `d3d12_prefill_dispatches`, `d3d12_prefill_submissions`,
+  `d3d12_decode_dispatches` and `d3d12_decode_submissions` are the D3D12
+  backend counters for each phase of a GGUF run with layers on the GPU
+  (#833). A dispatch is a MUL_MAT or GET_ROWS on the GPU; a submission is
+  one `ExecuteCommandLists` plus its fence wait. They are read by
+  `ggml_d3d12_take_stats` at the same phase boundaries that log the
+  `[xllama] d3d12-phase` lines, so a row's counts equal its run's
+  `calls=… submissions=… dispatches=…` log values. The counters need no
+  timestamp queries, so the uninstrumented build fills them. The cells are
+  empty, not zero, when D3D12 did not run: a CPU or ORT row, a phase the run
+  never reached, a harness failed-run row. Zero means the backend was active
+  and that phase sent it no work. A row from a package older than these
+  columns has 22 fields, and `bench-xbox-ort.sh` refuses it as above.
+  `scripts/validate-benchmark.py` accepts this schema (v4) and the three
+  older ones.
 
   A hung or timed-out run is recorded explicitly. `bench-xbox-ort.sh` no longer
   skips a timeout and exits 0 with fewer rows than requested (the 2026-10-11
@@ -145,6 +245,48 @@ source ~/.config/xllama/xbox-env
 
 Use `--dry-run` to inspect the exact commands without contacting the console.
 The output manifest records the profile, prompt and requested repetitions.
+
+XAB is not the release headline protocol. Its text runs end at EOG, use the
+engine default context on the CPU backend and have no idle gate. Do not point
+a headline row in `benchmark-summary.json` at an XAB CSV.
+
+### Release headline remeasure
+
+The headline rows are the `benchmark-summary.json` rows that carry a
+`protocol` block (`model`, `ctx`, `n_predict`, `gpu_layers`). Shared settings
+live in the top-level `headline_protocol`: hardware, threads, runs,
+`max_length`, `ignore_eog`, the settle time and the idle gate. Change the
+protocol there and nowhere else. `tests/test_bench_headline_remeasure.py`
+pins the resulting invocations.
+
+**When:** before a release ships, if a PR merged since the last remeasure
+changed the decode loop, prefill or a sampler chain (the rule in
+[Single source of truth](#single-source-of-truth)). Run it on the installed
+release package, not a later `main` CI build.
+
+```bash
+source ~/.config/xllama/xbox-env
+export XLLAMA_EXPECTED_PFN="$(./scripts/deploy.sh pfn)"   # confirm it is the release package
+./scripts/bench-headline-remeasure.sh --hardware xbox-series-s --dry-run bench/results/<date>-v<version>-remeasure
+./scripts/bench-headline-remeasure.sh --hardware xbox-series-s bench/results/<date>-v<version>-remeasure
+```
+
+For each row the driver stops the app, waits, and polls Device Portal
+`systemperf` until the idle gate passes. It then runs `bench-xbox-ort.sh` with
+the planned arguments, and `bench-xbox-ort.sh` checks `XLLAMA_EXPECTED_PFN`
+before and after. The driver refuses an existing output directory and exits
+non-zero when any row fails. Output:
+
+- `<row>.csv`: named after the selector's source file, so publishing changes only the directory
+- `logs/<row>.log`, `logs/<row>-idle-gate.txt` (every sample and the verdict)
+- `logs/protocol.txt`: package, declared hardware, repo HEAD and the invocations
+
+To publish, write `<out-dir>/README.md` (package, SHA-256, CI run, table
+against the previous rows; see
+[`2026-11-27-v1110-remeasure`](results/2026-11-27-v1110-remeasure/README.md)).
+Point each headline row's `source` at the new directory and update its `note`.
+Then run `python3 scripts/generate-benchmark-summary.py`, prettier on
+`docs/benchmarks.md`, and `generate-benchmark-summary.py --check`.
 
 ### Hardware identity for new text campaigns
 
@@ -475,6 +617,24 @@ the model's chat template (`uwp/inference-bridge.cpp`), so feeding it verbatim
 double-templates the prompt. `scripts/bench-prompt-sweep.sh` and
 `scripts/validate-console.sh` both strip the wrapper and use only the prose.
 
+## Results layout
+
+How a new entry under `results/` is filed. `scripts/check-coherence.py` checks
+the second and fourth rule on every pull request. A directory that holds only a
+`.gitkeep` is a download target, not a campaign.
+
+1. **Name.** `<YYYY-MM-DD>-<topic>`, the date being the day of the run. One CSV
+   or JSONL is a single file; a run with several outputs, logs or sidecars is a
+   campaign directory of that name.
+2. **A campaign explains itself.** Its `README.md` says what was measured, on
+   which package or commit and hardware, how to repeat it, and what the files
+   are, or links the evidence document that does.
+3. **Evidence is not edited.** A remeasure is a new entry. The policy in
+   `benchmark-summary.json` then moves to it, and the old one stays as history.
+4. **Something names it.** Each entry is named by a doc, a script or the policy
+   outside the entry itself: the doc that draws a conclusion from it, a selector
+   `source`, or a row in the table under Results files.
+
 ## Results files
 
 Qwen2.5-Coder-3B figures here are earlier measurements of a model under a
@@ -508,12 +668,19 @@ of those explains what it means.
 | `results/phase13-repack-{before,after}.csv`          | 13    | llama.cpp CPU                            | `GGML_USE_CPU_REPACK` A/B (builds 674/675): prefill +62% on `lfm25-350m` Q4_K_M, decode/RAM unchanged — the post-repack GGUF baseline                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `results/phase13b-threadsbatch-{before,after}.csv`   | 13    | llama.cpp CPU                            | `n_threads_batch` A/B (#168, builds 698/711): prefill +12.1% (P=298) / +10.5% (P=1000) on `lfm25-350m` Q4_K_M, decode/RAM unchanged — the current GGUF prefill headline source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `results/phase13c-ubatch-sweep.csv`                  | 13    | llama.cpp CPU                            | `n_ubatch` sweep post-repack+#168 (#172, `--ubatch` u128/u256/u512/u1024, P=1000, 3 runs each): **default 512 is the optimum** — u256 −0.7%, u128 −2.4%, u1024 −2.8% and +34 MiB peak. The 2026-07-14 host sweep's "inconclusive" verdict resolves to "keep the default"; peak RAM scales with ubatch (305 → 364 MiB)                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `results/phase15-ramceil.csv`                        | 15    | none (no model loaded)                   | heap-ceiling probe (`ramceil.flag`, MSIX 1.5.1.762): **4864 MB committed / 4893 MiB peak WS** over 38 × 128 MB faulted-in steps, process overhead a flat 29 MB, `avail_phys` ~5113 → 240 MiB. A **lower bound** — it stopped on its own 256 MB floor, not on a failed allocation — and a **headless** one: no model, no XAML, no compositor, so the in-app ceiling is lower. Decides MoE admissibility in H2                                                                                                                                                                                                                                                                                                                                                     |
+| `results/phase15-ramceil.csv`                        | 15    | none (no model loaded)                   | heap-ceiling probe (`ramceil.flag`, MSIX 1.5.1.762): **4864 MB committed / 4893 MiB peak WS** over 38 × 128 MB faulted-in steps, process overhead a flat 29 MB, `avail_phys` ~5113 → 240 MiB. A **lower bound** — it stopped on its own 256 MB floor, not on a failed allocation — and a **headless** one: no model, no XAML, no compositor, so the in-app ceiling is lower. Decides MoE admissibility in H2; the limit itself is [uwp-constraints.md](../docs/uwp-constraints.md) §14a                                                                                                                                                                                                                                                                          |
 | `results/phase15-spec-vocab.csv`                     | 15    | none (vocab-only model load)             | H3 precondition: `common_speculative_are_compatible` (`common/speculative.cpp:64`, which **throws** on failure) replicated over 5 catalogue pairs on host. **`qwen25-coder-3b` ← `qwen25-coder-0.5b` PASSES**, so W2 proceeds. Two negatives kept: Qwen3-1.7B vs Coder share a vocab **size** but differ in 4 token texts, and LFM2.5-8B-A1B carries a 128000-token vocab against LFM2.5-350M's 65536 — H2 and H3 do not compose on the MoE                                                                                                                                                                                                                                                                                                                      |
 | `results/phase15-spec-pregate.csv`                   | 15    | llama.cpp CPU (host, throttled)          | H3 pre-gate: acceptance rate and drafting frequency for both speculative variants, two prompt regimes (`spec-code-edit`, `spec-chat-open`), k=2/4. Host timings in the file are **throttled and unusable** — only `accept_pct` and `n_drafted` transfer, being properties of the pair and the prompt. Combined with the console cost model by `scripts/analyze-spec-pregate.py`: **draft model 1.43x on code but 0.81x on chat** (0.67x at k=4), **prompt lookup 1.53x on code and 1.00x on chat** — it drafts 10 tokens where the draft model drafts 140. Verdict: draft model rejected, draft-free variant proceeds. Companion `…-pregate-batched.txt` is the `llama-batched-bench` curve showing T(n) linear over n=1..8, i.e. no free plateau at small batch |
 | `results/phase15-moe-console.csv`                    | 15    | llama.cpp CPU (Series S)                 | **H2 FAIL**, measured on MSIX 1.5.2.798: `lfm25-8b-a1b` UD-IQ3_S decodes **14.50 tok/s** against the dense `qwen25-coder-3b`'s 14.0, at **3553 MiB** peak (+1437). The sparse-activation premise held — ~631 MB read/token against 645 predicted — but the cost moves off bandwidth, and the model reasons every turn (102 completion tokens to answer "Roma", 401 for two sentences), so perceived latency is ~4× worse. H9 was not run: its tasks cap generation at 16-80 tokens, which a reasoning model cannot clear. Verdict and the two unseparated causes (i-quant dequant vs expert gather) in `docs/phase7-hypotheses.md` §H2                                                                                                                           |
 | `results/2026-11-16-moe-8b/`                         | 15    | llama.cpp CPU (Series S, t6)             | H2 checkpoint re-measured on CI 1.7.0.1652 with a fixed 512-token decode: `lfm25-8b-a1b` UD-IQ3_S **14.42 tok/s** decode (H2: 14.50), prefill 61.25 tok/s (H2: 18.97), 3560 MiB. The Q4_K_M file loads (5004 MB) but its compute buffer does not fit the app limit: four recorded timeouts, runs only on the streamed path ([README](results/2026-11-16-moe-8b/README.md)).                                                                                                                                                                                                                                                                                                                                                                                      |
 | `results/phase15-spec-w2-console.csv`                | 15    | llama.cpp CPU (Series S)                 | W2 prompt-lookup A/B (`qwen25-coder-3b`, CI 1.5.2.920): code **1.04× FAIL** ≥1.4×; chat ~0.99×. Opt-in only. SSOT `docs/phase15-re-opt.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `results/phase15-spec-w2-host-0.5b.csv`              | 15    | llama.cpp CPU (host)                     | W2 prompt-lookup A/B on the host with `qwen25-coder-0.5b` Q4_K_M, 2026-08-07: one code and one chat run per arm. Host rows, not console results. The campaign is in `docs/phase15-re-opt.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `results/phase35-imgspike.csv`                       | 3.5   | DirectML and CPU (Series S)              | One 512×512 forward pass per execution provider, 2026-07-08: DirectML 128.67 ms, CPU 1428.22 ms (11.10×). A probe before the diffusion pipeline existed, not an image-generation time; those are in `phase5-diffuse.csv`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `results/2026-09-28-pr-trial-criteria.json`          | —     | —                                        | Acceptance criteria for the embeddings and backend-comparison trial, recorded before the candidate's console runs (`recorded_before_candidate_console_runs`), against baseline commit `4bad1d5`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `results/2026-09-28-pr261-baseline.json`             | —     | Series S (console and LAN suites)        | The baseline those criteria name: `validate-console.sh` and LAN suite outcomes on package `1.5.6.1013` built from `4bad1d5`. Embeddings and model pulling were not in that baseline and were not tested                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `results/prompt-lookup-host-allocations/`            | 15    | llama.cpp CPU (host)                     | Allocation counts with prompt lookup on and off, base against candidate commit. Host only; see its README                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `results/2026-11-30-bench-protocol-2-paired/`        | —     | llama.cpp CPU (Series S, t6)             | Bench protocol 1 against protocol 2 on one paired headline row (#862); see its README and "Bench protocol" above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `results/2026-11-30-d3d12-probes-shared-submission/` | —     | D3D12 probes (Series S)                  | `gpubw`, `gpugemv` and `gpustep` rerun after the probes moved to the shared submission path (#887, #888); see its README                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `results/phase15-gpubw.csv`                          | 15    | D3D12 STREAM (Series S)                  | W3 M6 **PASS**: **119.07 GB/s** read, 1 GiB, checksum_ok (CI 1.5.2.853) ≥100 kill → H6 eng motivated then parked after H6.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `results/phase16-gguf.csv`                           | 16    | llama.cpp CPU (Series S, t6)             | Phase 16 model-scouting T3 (2026-08-10, MSIX 1.5.4.887, `n_ctx` 2048, `n_predict` 96, 3 recorded `run_index` each): `lfm25-230m` **PASS** 119.17 tok/s @ 241 MiB (the shipped LiquidAI build; the `unsloth` build's 119.77 is in `phase16-quantiser-ab.csv`); `qwen35-2b` FAIL 19.25 @ 1421 MiB; `maincoder-1b` FAIL 33.49 @ 843 MiB. Also the evidence that the `weights × 1.12` peak factor **under-predicts** (−4% to −47%) — overhead is a ~95 MB floor plus an arch-dependent KV term. Cards and verdicts: `docs/phase16-model-scouting.md`                                                                                                                                                                                                                 |
 | `results/phase16-quantiser-ab.csv`                   | 16    | llama.cpp CPU (Series S, t6)             | Phase 16 quantiser A/B on the same model and quant: `unsloth` LFM2.5-230M-Q4_K_M (153,406,656 B) vs the shipped LiquidAI build (153,406,304 B). **Identical** `peak_ws_mb` 241 and H9 2/8; decode 119.77 vs 119.17 (0.5%). The two artefacts are not byte-identical and their greedy output differs, so the shipping figure is the LiquidAI row in `phase16-gguf.csv`; this file is why that distinction was measured rather than assumed                                                                                                                                                                                                                                                                                                                        |

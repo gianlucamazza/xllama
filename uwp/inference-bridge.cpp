@@ -11,6 +11,8 @@
 #include "xllama/gpugemv.h"
 #include "xllama/gpustep.h"
 #ifdef XLLAMA_USE_LLAMA
+    #include "xllama/d3d12_fault_probe.h"
+    #include "xllama/d3d12_queue_probe.h"
     #include "xllama/ggml_d3d12.h"
 #endif
 #include "xllama/inference.h"
@@ -260,17 +262,17 @@ void main_loop() {
         }
     }
 
-    // Apply the per-model chat template (ChatML default, required for
-    // SmolLM2-Instruct; Gemma/Qwen get their own format via the model name).
-    const ::xllama::ChatFormat fmt = ::xllama::chat_format_for(model_name);
-    std::string prompt = fmt.render_prompt("You are a helpful AI assistant.", {}, user_prompt);
-
-    log_output("[xllama] bench model: " + model_name + "\n");
-    log_output("[xllama] bench prompt: " + prompt.substr(0, 80) + "...\n");
-
     InferenceParams params;
     params.model_path = model_name;
-    params.prompt = prompt;
+    params.prompt = user_prompt;
+    // Apply the per-model chat template (ChatML default, required for
+    // SmolLM2-Instruct; Gemma/Qwen get their own format via the model name),
+    // its stop sequences, and special-token parsing of its markers (#862).
+    ::xllama::apply_chat_template(params, "You are a helpful AI assistant.");
+
+    log_output("[xllama] bench model: " + model_name + "\n");
+    log_output("[xllama] bench prompt: " + params.prompt.substr(0, 80) + "...\n");
+
     // 0 = keep the default (n_predict 512, n_ctx from InferenceParams).
     params.n_predict = bench_npredict > 0 ? bench_npredict : 512;
     if (bench_ctx > 0)
@@ -283,9 +285,8 @@ void main_loop() {
     params.prompt_lookup = bench_prompt_lookup != 0; // #210 W2
     params.n_gpu_layers = bench_gpu_layers;          // D2b: 0 = CPU
     params.greedy = bench_greedy;
-    params.stop_sequences = fmt.stop_sequences; // clean stop for Gemma's <end_of_turn>
-    params.run_index = bench_run_index;         // W1.1: echo into CSV (0 = single-run)
-    if (bench_ignore_eog != 0) { // after stop_sequences is set, or the stops come back
+    params.run_index = bench_run_index; // W1.1: echo into CSV (0 = single-run)
+    if (bench_ignore_eog != 0) {        // after stop_sequences is set, or the stops come back
         params.ignore_eog = true;
         params.stop_sequences.clear();
     }
@@ -705,14 +706,20 @@ void run_d3d12_selftest(const std::string& hardware) {
 #if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
     const std::string host = ::xllama::declared_benchmark_host(hardware);
     log_output("[xllama] d3d12be: host=" + host + "\n");
+    // The headless path skips App.cpp's [resources] probe. The verifier reads
+    // the designation (1024 MB App, 5120 MB Game) from this line.
+    log_output("[xllama] d3d12be: app_memory_limit_mb=" +
+               std::to_string(::xllama::app_memory_limit_mb()) + "\n");
     log_output("[xllama] d3d12be: backend selftest (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS vs q8 "
                "vec_dot)\n");
+    std::vector<::xllama::D3d12SelftestRow> rows;
+    ::xllama::run_d3d12_selftest(&rows);
+    // After the numerical cases: the capture creates COMPUTE and COPY queues
+    // on the backend's device, and a failed creation can leave it removed.
     const auto caps = ::xllama::ggml_d3d12_device_capabilities();
     if (!write_local_text("d3d12be-capabilities.json",
                           ::xllama::format_d3d12_capabilities_json(caps) + "\n"))
         log_output("[xllama] d3d12be: failed to write d3d12be-capabilities.json\n");
-    std::vector<::xllama::D3d12SelftestRow> rows;
-    ::xllama::run_d3d12_selftest(&rows);
     const std::string csv = resolve_local_path("d3d12be-result.csv");
     FILE* fp = _wfopen(utf8_to_wstring(csv).c_str(), L"w");
     if (fp)
@@ -747,6 +754,78 @@ void run_d3d12_selftest(const std::string& hardware) {
     (void)hardware;
     #ifdef XLLAMA_UWP
     log_output("[xllama] d3d12be: this package has no llama.cpp backend\n");
+    #endif
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// run_d3d12_fault (d3d12fault.flag, headless)
+// ---------------------------------------------------------------------------
+
+void run_d3d12_fault(const std::string& hardware, const std::string& model) {
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
+    log_output("[xllama] d3d12fault: host=" + host + " model=" + model + "\n");
+    // The probe is the first and only user of the d3d12 backend in this
+    // process: it hands the backend the queue it is about to block.
+    const auto result = ::xllama::run_d3d12_fault_probe(host, model);
+    // Logged before the completion marker: the driver reads the log as soon
+    // as the marker exists, and the verifier requires this line.
+    std::string why;
+    const bool pass = ::xllama::d3d12_fault_probe_passes(result, &why);
+    log_output(std::string("[xllama] d3d12fault: pass=") + (pass ? "1" : "0") +
+               " why=" + (why.empty() ? "-" : why) + "\n");
+    if (!write_local_text("d3d12fault-result.json",
+                          ::xllama::format_d3d12_fault_probe_json(result) + "\n"))
+        log_output("[xllama] d3d12fault: failed to write d3d12fault-result.json\n");
+    FILE* done =
+        _wfopen(utf8_to_wstring(resolve_local_path("d3d12fault-result.json.done")).c_str(), L"w");
+    if (done) {
+        fputs("done\n", done);
+        fclose(done);
+    }
+#else
+    (void)hardware;
+    (void)model;
+    #ifdef XLLAMA_UWP
+    log_output("[xllama] d3d12fault: this package has no llama.cpp backend\n");
+    #endif
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// run_d3d12_queues (d3d12queues.flag, headless)
+// ---------------------------------------------------------------------------
+
+void run_d3d12_queues(const std::string& hardware, const std::string& sequence) {
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
+    log_output("[xllama] d3d12queues: host=" + host + " sequence=" + sequence + "\n");
+    // The probe creates its own device and never touches the d3d12 backend.
+    const auto result = ::xllama::run_d3d12_queue_probe(host, sequence);
+    // The headless path skips App.cpp's [resources] probe: this line puts the
+    // designation (1024 MB App, 5120 MB Game) in the log as well.
+    log_output("[xllama] d3d12queues: app_memory_limit_mb=" +
+               std::to_string(result.app_memory_limit_mb) + "\n");
+    // Logged before the completion marker: the driver reads the log as soon
+    // as the marker exists, and the verifier requires this line.
+    log_output("[xllama] d3d12queues: done sequence=" + sequence +
+               " steps=" + std::to_string(result.steps.size()) +
+               " error=" + (result.error.empty() ? "-" : result.error) + "\n");
+    if (!write_local_text("d3d12queues-result.json",
+                          ::xllama::format_d3d12_queue_probe_json(result) + "\n"))
+        log_output("[xllama] d3d12queues: failed to write d3d12queues-result.json\n");
+    FILE* done =
+        _wfopen(utf8_to_wstring(resolve_local_path("d3d12queues-result.json.done")).c_str(), L"w");
+    if (done) {
+        fputs("done\n", done);
+        fclose(done);
+    }
+#else
+    (void)hardware;
+    (void)sequence;
+    #ifdef XLLAMA_UWP
+    log_output("[xllama] d3d12queues: this package has no llama.cpp backend\n");
     #endif
 #endif
 }

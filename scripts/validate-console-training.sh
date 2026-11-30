@@ -10,6 +10,9 @@
 #             (requires MSIX with SessionParams.lora_path)
 #   device-train — Lane B: full in-process training ON the console
 #             (requires llamacpp/unified MSIX with XLLAMA_DEVICE_TRAIN)
+#   inapp-train — Phase 11: the in-app flow through autopilot (rate a reply,
+#             `start_train`, publish `personalized`), on this run's one sample
+#             (requires llamacpp/unified MSIX with XLLAMA_DEVICE_TRAIN)
 #   serve-stale / rate-stale — negative controls (audit F04): the current run
 #             is made to fail (base model, no rate op) while history may hold
 #             successes; PASS only when the gate reports that FAIL
@@ -40,6 +43,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-file-upload.sh"
 wdp_setup_curl_auth
@@ -47,7 +51,6 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Do NOT source validate-console.sh — it is a CLI with a bottom switch that
 # would re-enter/exit. Helpers below are inlined.
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
-BASE_URL="https://${XBOX_IP}:11443"
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |
@@ -237,6 +240,65 @@ fetch_samples() {
 	fetch_file "samples.jsonl" "$1" "training" 2>/dev/null || true
 	# The portal answers a missing file with a JSON error body, not 404 bytes.
 	grep -q '"label"' "$1" 2>/dev/null || : >"$1"
+}
+
+# 0 when LocalState\<dir> lists <name>, 1 when it does not, 2 when the portal
+# gave no listing. A caller must not read 2 as "absent".
+remote_has_entry() {
+	local remote_dir="$1" name="$2" listing="${TMPDIR_LOCAL}/dir-list.json" code
+	local path_param="%5CLocalState"
+	[[ -n "$remote_dir" ]] && path_param+="%5C${remote_dir//\\/%5C}"
+	: >"$listing"
+	code=$(curl "${CURL_AUTH[@]}" -o "$listing" -w '%{http_code}' \
+		"${BASE_URL}/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=${path_param}" \
+		2>/dev/null) || return 2
+	[[ "$code" == "200" ]] || return 2
+	python3 -c '
+import json, sys
+try:
+    items = json.load(open(sys.argv[1]))["Items"]
+except Exception:
+    raise SystemExit(2)
+found = any((it.get("Name") or it.get("Id")) == sys.argv[2] for it in items)
+raise SystemExit(0 if found else 1)
+' "$listing" "$name"
+}
+
+# present | absent | unknown for LocalState\<parent>\<dir>\<name>. <parent> must
+# exist (empty = LocalState itself); <dir> may be missing.
+remote_file_state() {
+	local parent="$1" dir="$2" name="$3" st=0 full="$2"
+	[[ -n "$parent" ]] && full="${parent}\\${dir}"
+	remote_has_entry "$parent" "$dir" || st=$?
+	if ((st == 0)); then
+		remote_has_entry "$full" "$name" || st=$?
+	fi
+	case "$st" in
+	0) echo present ;;
+	1) echo absent ;;
+	*) echo unknown ;;
+	esac
+}
+
+# Retention readings of a result.json against a limit in nats per token: prints
+# them and fails when they are missing, not finite, or rose above the limit.
+retention_evidence() {
+	python3 -c '
+import json, math, sys
+try:
+    result = json.load(open(sys.argv[1]))
+    base = float(result["retention_loss_base"])
+    trained = float(result["retention_loss_trained"])
+except Exception as exc:
+    print(f"  FAIL: result.json has no retention readings ({exc})")
+    raise SystemExit(1)
+limit = float(sys.argv[2])
+rise = trained - base
+print(f"  evidence: retention base={base:.4f} trained={trained:.4f} rise={rise:.4f} limit={limit}")
+if not (math.isfinite(base) and math.isfinite(trained)) or base <= 0 or rise > limit:
+    print("  FAIL: retention readings are not finite and positive, or rose above the limit")
+    raise SystemExit(1)
+' "$1" "$2"
 }
 
 # The settings every chat gate starts from (F04): the merged-marker trial failed
@@ -438,7 +500,9 @@ JSON
 		echo "  FAIL: autopilot not ok (need MSIX with rate op?)"
 		verdict=1
 	}
-	if grep -aq 'rate label=like appended preference sample' "$log"; then
+	# The label is inserted at run time ("rate label=" + label + " appended …"),
+	# so check-coherence.py cannot find this text in the sources.
+	if grep -aq 'rate label=like appended preference sample' "$log"; then # log-grep: runtime
 		echo "  ok: preference sample logged"
 	else
 		echo "  FAIL: no rate log line"
@@ -516,8 +580,12 @@ JSON
 # Uploads base f16 GGUF + dataset + job.json, drops train.flag, restarts the
 # app and polls training/result.done. Requires an MSIX built with the
 # llamacpp/unified backend (XLLAMA_DEVICE_TRAIN compiled in).
+# The job sets the retention gate at the in-app limit, so a run that drifted
+# from its base fails on the device and writes no merged GGUF.
 # Tunables: XLLAMA_DEVICE_EPOCHS (8), XLLAMA_DEVICE_TRAIN_TIMEOUT (7200s).
 # -----------------------------------------------------------------------------
+# kPersonalizeMaxRetentionLossIncrease (include/xllama/personalize.h).
+RETENTION_LIMIT=1.5
 validate_device_train() {
 	reset_run_log
 	echo "=== Device train (Lane B partial FT, in-process) ==="
@@ -556,6 +624,7 @@ validate_device_train() {
   "n_ctx_train": 256,
   "epochs": ${epochs},
   "learning_rate": 2e-4,
+  "max_retention_loss_increase": ${RETENTION_LIMIT},
   "eval": { "prompt": "xllama secret", "expect_contains": "XLLAMA-LORA-OK" }
 }
 EOF
@@ -606,12 +675,207 @@ EOF
 			return 1
 		fi
 		echo "  evidence: peak_ws=${peak_ws} MB wall=${wall_seconds}s"
+		if ! retention_evidence "${TMPDIR_LOCAL}/result.json" "$RETENTION_LIMIT"; then
+			echo "Device train: FAIL (retention gate evidence)"
+			return 1
+		fi
 		printf '%s\n' 'Device train: PASS (merged GGUF at LocalState\training\out\device-marker\merged.gguf)'
 		echo "(follow-up: point a catalogue manifest at it and run '$0 serve' semantics to chat the marker)"
 		return 0
 	fi
 	echo "Device train: FAIL (see log above)"
 	return 1
+}
+
+# -----------------------------------------------------------------------------
+# inapp-train — Phase 11: the flow a user runs from Settings, driven by
+# autopilot: one chat turn, `rate like`, `start_train` (in-process train, then
+# publish as catalogue id `personalized`), `train_status`.
+# The run trains on its own sample only: the user's samples.jsonl is set aside
+# and put back, and so is LocalState manifest.json. The gate refuses to start
+# when a personalized model is already published, because the run would
+# replace it. Everything it published is removed afterwards.
+# Tunable: XLLAMA_DEVICE_TRAIN_TIMEOUT (7200s).
+# -----------------------------------------------------------------------------
+inapp_train_cleanup() {
+	local saved_samples="$1" saved_manifest="$2" uploaded_base="$3" rc=0
+	stop_app || return 1
+	if [[ -s "$saved_samples" ]]; then
+		upload_file "$saved_samples" "training" "samples.jsonl" || {
+			echo "  WARN: samples.jsonl not restored; saved copy at ${saved_samples}" >&2
+			PRESERVE_TMPDIR=1
+			rc=1
+		}
+	else
+		delete_file "samples.jsonl" "training"
+	fi
+	delete_file "model.gguf" "models\\personalized"
+	delete_file ".complete" "models\\personalized"
+	delete_file "merged.gguf" "training\\out\\personalized"
+	# The engine keeps its f32 working copy of the base (as large as the model).
+	delete_file "train-base-f32.gguf" "training\\out\\personalized"
+	delete_file "result.json" "training\\out\\personalized"
+	delete_file "result.done" "training"
+	[[ "$uploaded_base" == "1" ]] && delete_file "base-f16.gguf" "training"
+	if [[ -s "$saved_manifest" ]]; then
+		upload_file "$saved_manifest" "" "manifest.json" || {
+			echo "  WARN: manifest.json not restored; saved copy at ${saved_manifest}" >&2
+			PRESERVE_TMPDIR=1
+			rc=1
+		}
+	else
+		delete_file "manifest.json"
+	fi
+	echo "  cleanup: this run's sample, personalized model and train outputs removed"
+	return $rc
+}
+
+validate_inapp_train() {
+	echo "=== In-app train (Phase 11: rate, start_train, publish) ==="
+	local base="${OUT}/base-f16.gguf"
+	local timeout_s="${XLLAMA_DEVICE_TRAIN_TIMEOUT:-7200}"
+	local state
+	state=$(remote_file_state "models" "personalized" "model.gguf")
+	if [[ "$state" != "absent" ]]; then
+		echo "  FAIL: personalized model on the console is ${state}; this gate would replace it"
+		echo "In-app train: FAIL"
+		return 1
+	fi
+	local uploaded_base=0
+	state=$(remote_file_state "" "training" "base-f16.gguf")
+	case "$state" in
+	present) echo "  base: training/base-f16.gguf already on the console" ;;
+	absent)
+		[[ -f "$base" ]] || {
+			echo "  FAIL: $base not found (run the host marker job once to produce it)"
+			return 1
+		}
+		uploaded_base=1
+		;;
+	*)
+		echo "  FAIL: could not list the training folder in LocalState"
+		return 1
+		;;
+	esac
+
+	stop_app || return 1
+	local saved_samples="${TMPDIR_LOCAL}/samples-saved.jsonl"
+	local saved_manifest="${TMPDIR_LOCAL}/manifest-saved.json"
+	fetch_samples "$saved_samples"
+	: >"$saved_manifest"
+	fetch_file "manifest.json" "$saved_manifest"
+	grep -q '"models"' "$saved_manifest" 2>/dev/null || : >"$saved_manifest"
+	# An empty samples.jsonl, so the run trains on the one sample it rates.
+	: >"${TMPDIR_LOCAL}/samples-empty.jsonl"
+	upload_file "${TMPDIR_LOCAL}/samples-empty.jsonl" "training" "samples.jsonl" || {
+		inapp_train_cleanup "$saved_samples" "$saved_manifest" 0
+		return 1
+	}
+	if [[ $uploaded_base -eq 1 ]]; then
+		echo "  uploading base f16 GGUF (~720 MB, be patient)..."
+		upload_file "$base" "training" "base-f16.gguf" || {
+			inapp_train_cleanup "$saved_samples" "$saved_manifest" 1
+			return 1
+		}
+	fi
+	delete_file "result.json" "training\\out\\personalized" # F04: no stale evidence
+	delete_file "autopilot-train-status.txt"
+
+	local run_id prompt marker ap_rc=0
+	run_id="run-$(date +%s)-$$"
+	prompt="Say hi in three words. (${run_id})"
+	marker=$(
+		run_autopilot $((timeout_s + 900)) <<JSON
+{"total_timeout_s": $((timeout_s + 600)), "actions": [
+  {"op": "set_model", "name": "lfm25-350m"},
+  ${PINNED_SETTINGS}
+  {"op": "new_chat"},
+  {"op": "send", "text": "${prompt}", "timeout_s": 180},
+  {"op": "rate", "name": "like"},
+  {"op": "start_train", "timeout_s": ${timeout_s}},
+  {"op": "train_status"},
+  {"op": "quit"}
+]}
+JSON
+	) || ap_rc=$?
+	echo "  autopilot: ${marker}"
+	local verdict=0
+	if [[ $ap_rc -ne 0 ]]; then
+		echo "  FAIL: settings.json restore incomplete; saved copy retained" >&2
+		verdict=1
+	fi
+	[[ "$marker" == "ok" ]] || {
+		echo "  FAIL: autopilot not ok"
+		verdict=1
+	}
+	local log
+	if log=$(fetch_log); then
+		grep -a '\[xllama\] train' "$log" | tail -20 | redact_text || true
+		# Published, or the reason it was not (the status bar is the only other place).
+		grep -a 'personalize: publish' "$log" | redact_text || true
+	else
+		verdict=1
+	fi
+
+	local status_f="${TMPDIR_LOCAL}/train-status.txt" result_f="${TMPDIR_LOCAL}/result.json"
+	: >"$status_f"
+	fetch_file "autopilot-train-status.txt" "$status_f"
+	if grep -q '^state=ok' "$status_f" 2>/dev/null; then
+		echo "  ok: train_status state=ok"
+	else
+		echo "  FAIL: train_status did not report state=ok"
+		verdict=1
+	fi
+	: >"$result_f"
+	fetch_file "result.json" "$result_f" "training\\out\\personalized"
+	if grep -q '"success"' "$result_f" 2>/dev/null; then
+		redact_json_file "$result_f" || true
+		cat "$result_f"
+		local peak_ws wall_seconds
+		peak_ws=$(sed -n 's/.*"peak_ws_mb":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$result_f")
+		wall_seconds=$(sed -n 's/.*"wall_seconds":[[:space:]]*\([^,][^,]*\).*/\1/p' "$result_f")
+		if [[ -z "$peak_ws" || -z "$wall_seconds" ]]; then
+			echo "  FAIL: result.json lacks peak_ws_mb or wall_seconds evidence"
+			verdict=1
+		elif ((peak_ws >= 3072)); then
+			echo "  FAIL: peak working set ${peak_ws} MB exceeds the <3072 MB gate"
+			verdict=1
+		else
+			echo "  evidence: peak_ws=${peak_ws} MB wall=${wall_seconds}s"
+		fi
+		retention_evidence "$result_f" "$RETENTION_LIMIT" || verdict=1
+	else
+		echo "  FAIL: no result.json from this run"
+		verdict=1
+	fi
+
+	# Publication: the model, its completion marker and the catalogue entry.
+	local published=1 name
+	for name in model.gguf .complete; do
+		state=$(remote_file_state "models" "personalized" "$name")
+		[[ "$state" == "present" ]] || {
+			echo "  FAIL: models\\personalized\\${name} is ${state}"
+			published=0
+		}
+	done
+	: >"${TMPDIR_LOCAL}/manifest-after.json"
+	fetch_file "manifest.json" "${TMPDIR_LOCAL}/manifest-after.json"
+	grep -q '"personalized"' "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null || {
+		echo "  FAIL: LocalState manifest.json has no personalized entry"
+		published=0
+	}
+	if [[ $published -eq 1 ]]; then
+		echo "  ok: personalized model published (model, marker, manifest entry)"
+	else
+		verdict=1
+	fi
+
+	inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" || {
+		echo "  FAIL: cleanup incomplete; this run's sample or personalized model may remain" >&2
+		verdict=1
+	}
+	[[ $verdict -eq 0 ]] && echo "In-app train: PASS" || echo "In-app train: FAIL"
+	return $verdict
 }
 
 # Negative controls (F04): history holds successes, the current run is made to
@@ -651,6 +915,7 @@ rate-stale)
 	;;
 lora-rt) validate_lora_rt || rc=1 ;;
 device-train) validate_device_train || rc=1 ;;
+inapp-train) validate_inapp_train || rc=1 ;;
 all)
 	validate_serve || rc=1
 	if [[ "${XLLAMA_TRAIN_FULL:-0}" == "1" ]]; then
@@ -661,7 +926,7 @@ all)
 	fi
 	;;
 *)
-	echo "Usage: $0 <serve|rate|serve-stale|rate-stale|lora-rt|device-train|all>" >&2
+	echo "Usage: $0 <serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|all>" >&2
 	exit 2
 	;;
 esac

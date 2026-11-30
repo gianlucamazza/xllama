@@ -360,6 +360,9 @@
   <ItemGroup>
     <ClCompile Include="..\src\bridge\inference.cpp" />
     <ClCompile Include="..\src\bridge\session.cpp" />
+    <ClCompile Include="..\src\bridge\session_llama.cpp" />
+    <ClCompile Include="..\src\bridge\session_ort.cpp" />
+    <ClCompile Include="..\src\bridge\asr.cpp" />
     <ClCompile Include="..\src\bridge\embedding.cpp" />
     <ClCompile Include="..\src\bridge\kv_store.cpp" />
     <ClCompile Include="..\src\bridge\bench.cpp" />
@@ -368,7 +371,10 @@
     <ClCompile Include="..\src\bridge\gpubw.cpp" />
     <ClCompile Include="..\src\bridge\gpugemv.cpp" />
     <ClCompile Include="..\src\bridge\gpustep.cpp" />
+    <ClCompile Include="..\src\bridge\d3d12_capabilities.cpp" />
     <ClCompile Include="..\src\bridge\d3d12_compute.cpp" />
+    <ClCompile Include="..\src\bridge\d3d12_fault_probe.cpp" />
+    <ClCompile Include="..\src\bridge\d3d12_queue_probe.cpp" />
     <!-- d3d12 ggml backend: implements ggml-backend-impl.h, internal to ggml. -->
     <ClCompile Include="..\src\bridge\ggml_d3d12.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -376,6 +382,7 @@
     <ClCompile Include="..\src\bridge\ramceil.cpp" />
     <ClCompile Include="..\src\bridge\platform.cpp" />
     <ClCompile Include="..\src\bridge\path_utils.cpp" />
+    <ClCompile Include="..\src\bridge\audio_pcm.cpp" />
     <ClCompile Include="..\src\bridge\local_knob.cpp" />
     <ClCompile Include="..\src\bridge\app_settings.cpp" />
     <ClCompile Include="..\src\bridge\model_sampling.cpp" />
@@ -385,6 +392,8 @@
     <ClCompile Include="..\src\bridge\memory_admission.cpp" />
     <ClCompile Include="..\src\bridge\api_discovery.cpp" />
     <ClCompile Include="..\src\bridge\api_ollama.cpp" />
+    <ClCompile Include="..\src\bridge\api_chat_wire.cpp" />
+    <ClCompile Include="..\src\bridge\api_request_fields.cpp" />
     <ClCompile Include="..\src\bridge\reasoning_control.cpp" />
     <ClCompile Include="..\src\bridge\thinking_split.cpp" />
     <ClCompile Include="..\src\bridge\tool_budget.cpp" />
@@ -399,12 +408,14 @@
     <ClCompile Include="..\src\bridge\device_train.cpp" />
     <ClCompile Include="..\src\bridge\preference_capture.cpp" />
     <ClCompile Include="..\src\bridge\capture_probe.cpp" />
+    <ClCompile Include="..\src\bridge\catalogue.cpp" />
     <ClCompile Include="..\src\bridge\personalize.cpp" />
     <ClCompile Include="..\src\bridge\autopilot.cpp" />
     <!-- cli.cpp uses POSIX getopt — Linux only, excluded from UWP target -->
     <ClCompile Include="inference-bridge.cpp" />
     <ClCompile Include="native_capture.cpp" />
     <ClCompile Include="diffuse.cpp" />
+    <ClCompile Include="asr-probe.cpp" />
     <ClCompile Include="op-repro.cpp" />
   </ItemGroup>
 

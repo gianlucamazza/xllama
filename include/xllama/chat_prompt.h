@@ -5,6 +5,7 @@
 
 #include "xllama/thinking_split.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,6 +40,9 @@ bool model_is_gemma(const std::string& model_id);
 // <start_of_turn> / <end_of_turn> with <|turn> / <turn|> and has a system turn.
 bool model_is_gemma4(const std::string& model_id);
 
+// The catalogue E2B instruction checkpoint with the qualified thought-channel template.
+bool model_is_gemma4_e2b_it(const std::string& model_id);
+
 // True for Llama / Llama-3.x catalogue ids or filenames (substring "llama",
 // case-insensitive). Used to select the Llama-3 instruct header template.
 bool model_is_llama(const std::string& model_id);
@@ -62,8 +66,16 @@ bool model_is_olmoe(const std::string& model_id);
 // case-insensitive, basename only).
 bool model_is_smollm3(const std::string& model_id);
 
+// True for DeepSeek-R1 ids or filenames ("deepseek-r1", "deepseek_r1" or
+// "deepseekr1", case-insensitive, basename only), e.g.
+// DeepSeek-R1-Distill-Qwen-1.5B. Checked before every other family: the
+// distills' names also say "qwen" or "llama", but their template is
+// DeepSeek's own (#903).
+bool model_is_deepseek_r1(const std::string& model_id);
+
 // True for models that emit chain-of-thought inside <think>…</think> before the
-// user-visible answer (basename contains "thinking", e.g. lfm25-1.2b-thinking).
+// user-visible answer (basename contains "thinking", e.g. lfm25-1.2b-thinking,
+// LFM2.5-8B-A1B, and the DeepSeek-R1 family, which reasons on every turn).
 // These keep plain ChatML with no Qwen3 no-think prefill; postprocess strips
 // think blocks for display/persist.
 //
@@ -100,13 +112,28 @@ std::string strip_empty_thinking_tags(std::string text);
 // Leading/trailing whitespace cleaned.
 std::string strip_thinking_blocks(std::string text);
 
-// Stop-sequence check for streamed generation. Call after each token is appended
-// to `output`: if `output` now ENDS WITH any (non-empty) stop sequence, trim that
-// trailing match off `output` and return true. Suffix-match (not substring) is
-// the correct streaming semantics and handles multi-piece stop tokens (e.g.
-// Gemma's <end_of_turn>, split across llama_token_to_piece calls). Shared by the
-// llama and ORT decode loops so their stop behaviour can't diverge.
-bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops);
+// The earliest occurrence of any non-empty stop in `text` that ends at or after
+// byte `new_from`, as {position, stop length}; position is npos when none.
+// The earliest start wins; at the same start, the first stop in the list.
+// `new_from` is where the text appended since the last check begins: a match
+// that ended before it would already have been found then.
+struct StopMatch {
+    std::size_t pos = std::string::npos;
+    std::size_t length = 0;
+};
+StopMatch find_stop_sequence(std::string_view text, const std::vector<std::string>& stops,
+                             std::size_t new_from = 0);
+
+// Stop-sequence check for streamed generation. Call after each piece is
+// appended to `output`, with `new_from` = output's size before the append. A
+// stop matches anywhere in the text, including inside a token piece (" bl" in
+// " blue") and across pieces (Gemma's <end_of_turn>, split across
+// llama_token_to_piece calls). On a match, `output` is cut where the stop
+// starts, dropping the stop and anything after it, and the call returns true.
+// Shared by the llama and ORT decode loops and mirrored by StopSequenceFilter,
+// so their stop behaviour can't diverge.
+bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops,
+                          std::size_t new_from = 0);
 
 // ---------------------------------------------------------------------------
 // Per-architecture chat template
@@ -116,7 +143,7 @@ bool apply_stop_sequences(std::string& output, const std::vector<std::string>& s
 // a per-model generation suffix. Built via chat_format_for().
 // ---------------------------------------------------------------------------
 
-enum class ChatFormatKind { ChatML, Gemma, Llama3, Phi3, Granite, Olmoe, SmolLM3 };
+enum class ChatFormatKind { ChatML, Gemma, Llama3, Phi3, Granite, Olmoe, SmolLM3, DeepSeekR1 };
 
 // How the system prompt is emitted.
 // - DedicatedTurn: its own turn (ChatML / Llama-3 / Gemma 4 system role).
@@ -172,6 +199,7 @@ struct ChatFormat {
     // the reply starts inside it. split_output, ThinkingStreamSplitter and
     // ReasoningTokenCounter read the reply after reasoning_prefill().
     bool reasoning_opened = false;
+    ThinkingMarkup thinking_markup = ThinkingMarkup::ThinkTags;
     std::string_view reasoning_prefill() const {
         return reasoning_opened ? kThinkOpenTag : std::string_view{};
     }
@@ -205,11 +233,21 @@ struct ChatFormat {
 
 // Select the chat format for a catalogue id / filename (as model_is_qwen does
 // today). |thinking| picks the template's thinking or no-think path where it
-// has both (Qwen3 / Qwen3.5, MiniCPM5, SmolLM3); any other template only
+// has both (Qwen3 / Qwen3.5, MiniCPM5, SmolLM3, catalogue Gemma 4 E2B IT); any other template only
 // splits <think> blocks off the reply with it. Callers take it from
 // decide_reasoning (reasoning_control.h). The one-argument form is the
 // model's own behaviour, model_is_thinking(model_id).
 ChatFormat chat_format_for(const std::string& model_id, bool thinking);
 ChatFormat chat_format_for(const std::string& model_id);
+
+struct InferenceParams;
+
+// Turn a one-shot run's user message into the model's chat request, for
+// run_inference (CLI --chat, headless text bench): params.prompt becomes the
+// single-turn template selected by params.model_path, stop_sequences the
+// template's stops, and chat_template true so the markers are tokenised as
+// special tokens. Rendering without that flag feeds the model its own markers
+// as plain text (#862), so the three are set here and nowhere else.
+void apply_chat_template(InferenceParams& params, const std::string& system_prompt);
 
 } // namespace xllama

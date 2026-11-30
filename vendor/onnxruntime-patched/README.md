@@ -14,14 +14,14 @@ Patched by xllama; not an official ONNX Runtime build. MIT License, Copyright (c
 
 The DLL binary lives at `win-x64/onnxruntime.dll` and is **gitignored** — only
 this README + `SHA256SUMS` are tracked. Shipping CI downloads the pinned
-console-validated build from the [`vendor-dlls-v1`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v1)
+console-validated build from the [`vendor-dlls-v2`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v2)
 release (hash must match `SHA256SUMS`).
 
 ## Producing / refreshing the DLL
 
 - **CI rebuild (slow, 1–3 h):** `gh workflow run build-uwp-ort-patched.yml`
   uploads `onnxruntime-patched-dll`. After console re-validation, update the
-  `vendor-dlls-v1` release asset and `SHA256SUMS`.
+  `vendor-dlls-v2` release asset and `SHA256SUMS`.
 - **Local:** `./scripts/vendor-ort-extdata-patch.ps1 -Build` (VS2022 + Python +
   CMake; ORT tag `v<version>` from `uwp/packages.config`).
 
@@ -56,11 +56,13 @@ candidate passes Windows packaging and console external-data acceptance.
 
 Pin: ORT DirectML **1.24.4** + the two AppContainer fixes.
 
-Upstream status (as of 2026-07-16):
+Upstream status (as of 2026-11-27; the live status is in
+[vendor-lifecycle-plan.md](../../docs/vendor-lifecycle-plan.md)):
 
 - **weakly_canonical / AppContainer path:** related fix on ORT `main` via
   [#28509](https://github.com/microsoft/onnxruntime/pull/28509) (not in 1.24.4).
-- **ReadFile 16 MB chunk (errcode 1450):** still vendor-only; not on ORT `main`.
+- **ReadFile 16 MB chunk (errcode 1450):** upstream candidate ORT #29732; not
+  in 1.24.4, so it remains the second PatchedOrt requirement.
 
 Remove this vendor step when an official NuGet includes both (or when xllama
 bumps past them).

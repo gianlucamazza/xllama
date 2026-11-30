@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -109,6 +112,23 @@ const char* gpubw_csv_header() {
            "error\n";
 }
 
+namespace {
+
+// One CSV row into trimmed cells. The writers replace commas inside a field.
+std::vector<std::string> csv_cells(const std::string& line) {
+    std::vector<std::string> cells;
+    std::stringstream ss(line);
+    std::string cell;
+    while (std::getline(ss, cell, ',')) {
+        while (!cell.empty() && (cell.back() == '\r' || cell.back() == '\n'))
+            cell.pop_back();
+        cells.push_back(std::move(cell));
+    }
+    return cells;
+}
+
+} // namespace
+
 std::string format_gpubw_row(const GpubwResult& r, const char* host_label) {
     char date_buf[32];
     std::time_t now = std::time(nullptr);
@@ -130,6 +150,25 @@ std::string format_gpubw_row(const GpubwResult& r, const char* host_label) {
                   r.d3d12_ran ? 1 : 0, r.checksum, r.expected_checksum,
                   host_label ? host_label : "unknown", date_buf, err.c_str());
     return std::string(buf);
+}
+
+bool parse_gpubw_row(const std::string& line, GpubwResult* out) {
+    if (!out || line.rfind("buffer_mb,", 0) == 0)
+        return false;
+    const std::vector<std::string> f = csv_cells(line);
+    if (f.size() != 10)
+        return false;
+    GpubwResult r;
+    r.buffer_bytes = static_cast<std::size_t>(std::strtoull(f[0].c_str(), nullptr, 10)) << 20;
+    r.iterations = static_cast<int>(std::strtol(f[1].c_str(), nullptr, 10));
+    r.read_gbs = std::strtod(f[2].c_str(), nullptr);
+    r.checksum_ok = f[3] == "1";
+    r.d3d12_ran = f[4] == "1";
+    r.checksum = static_cast<std::uint32_t>(std::strtoul(f[5].c_str(), nullptr, 10));
+    r.expected_checksum = static_cast<std::uint32_t>(std::strtoul(f[6].c_str(), nullptr, 10));
+    r.error_msg = f[9] == "-" ? std::string() : f[9];
+    *out = std::move(r);
+    return true;
 }
 
 #if !defined(_WIN32)
@@ -292,26 +331,8 @@ void BandwidthProbe::measure(GpubwResult& r) {
         }
     }
 
-    D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    hr = device->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandQueue", r);
+    if (!init_queue(&r.error_msg) || !init_list(&r.error_msg))
         return;
-    }
-
-    hr = device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandAllocator", r);
-        return;
-    }
-
-    hr = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr,
-                                   IID_PPV_ARGS(&cl));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandList", r);
-        return;
-    }
 
     root = create_root_sig(device.Get(), r);
     if (!root)
@@ -434,9 +455,6 @@ void BandwidthProbe::measure(GpubwResult& r) {
     uav.Buffer.StructureByteStride = sizeof(std::uint32_t);
     device->CreateUnorderedAccessView(output_default.Get(), nullptr, &uav, cpu_uav);
 
-    if (!init_fence(r.error_msg)) {
-        return;
-    }
     // Upload input once.
     {
         cl->CopyResource(input_default.Get(), input_upload.Get());

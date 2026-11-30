@@ -61,7 +61,7 @@ if (-not $Build) {
 No patched DLL at:
   $VendorDll
 
-Place a console-validated onnxruntime.dll there (release vendor-dlls-v1 or
+Place a console-validated onnxruntime.dll there (release vendor-dlls-v2 or
 build-uwp-ort-patched artifact), or re-run with -Build to compile from source
 (FULL ORT DirectML build — hours). Shipping CI downloads the pinned DLL before
 calling this script.
@@ -76,7 +76,10 @@ $Tag = "v$OrtVersion"
 
 if (-not (Test-Path $CloneDir)) {
     New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
-    git clone --depth 1 --branch $Tag --recursive https://github.com/microsoft/onnxruntime.git $CloneDir
+    # Byte-exact checkout (no CRLF conversion), as in vendor-genai-dml-patch.ps1:
+    # the reviewed patch is LF like upstream and must apply on Windows runners.
+    git -c core.autocrlf=false clone --depth 1 --branch $Tag --recursive `
+        --config core.autocrlf=false https://github.com/microsoft/onnxruntime.git $CloneDir
     if ($LASTEXITCODE -ne 0) { Write-Error "git clone of $Tag failed"; exit 1 }
 }
 

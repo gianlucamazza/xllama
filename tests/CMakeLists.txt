@@ -3,6 +3,42 @@ add_executable(test-sdk-consumer test_sdk_consumer.cpp)
 target_link_libraries(test-sdk-consumer PRIVATE xllama)
 add_test(NAME test-sdk-consumer COMMAND test-sdk-consumer)
 
+# The ```cpp example blocks of docs/sdk/ compile and link against the same
+# target (scripts/sdk-doc-examples.py). A whole program is its own executable;
+# runs of statements share one, built but not run: they need models on disk.
+# Editing a Markdown file under docs/sdk/ reconfigures, so the build follows it.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB XLLAMA_SDK_DOCS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/sdk/*.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${XLLAMA_SDK_DOCS} "${PROJECT_SOURCE_DIR}/scripts/sdk-doc-examples.py")
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/sdk-doc-examples.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/sdk-doc-examples"
+    OUTPUT_VARIABLE XLLAMA_SDK_EXAMPLES
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE XLLAMA_SDK_EXAMPLES_RESULT)
+if(NOT XLLAMA_SDK_EXAMPLES_RESULT EQUAL 0)
+    message(FATAL_ERROR "scripts/sdk-doc-examples.py failed")
+endif()
+string(REPLACE "\n" ";" XLLAMA_SDK_EXAMPLES "${XLLAMA_SDK_EXAMPLES}")
+set(XLLAMA_SDK_FRAGMENTS "${CMAKE_CURRENT_SOURCE_DIR}/sdk_doc_examples_main.cpp")
+foreach(example IN LISTS XLLAMA_SDK_EXAMPLES)
+    get_filename_component(example_name "${example}" NAME_WE)
+    if(example_name MATCHES "^main_")
+        string(REPLACE "_" "-" target "sdk-doc-${example_name}")
+        add_executable(${target} "${example}")
+        target_link_libraries(${target} PRIVATE xllama)
+        target_compile_options(${target} PRIVATE ${XLLAMA_WARNING_FLAGS})
+    else()
+        list(APPEND XLLAMA_SDK_FRAGMENTS "${example}")
+    endif()
+endforeach()
+add_executable(sdk-doc-fragments ${XLLAMA_SDK_FRAGMENTS})
+target_link_libraries(sdk-doc-fragments PRIVATE xllama)
+# A fragment may end with values the reader's code goes on to use.
+target_compile_options(sdk-doc-fragments PRIVATE ${XLLAMA_WARNING_FLAGS}
+                       -Wno-unused-variable -Wno-unused-but-set-variable)
+
 include(FetchContent)
 
 FetchContent_Declare(
@@ -15,18 +51,24 @@ FetchContent_MakeAvailable(doctest)
 
 add_executable(xllama-tests
     test_main.cpp
+    test_tmpdir.cpp
     test_cli.cpp
     test_utf8.cpp
     test_path.cpp
     test_bench.cpp
+    test_audio_pcm.cpp
+    test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
+    test_atomic_file.cpp
     ../uwp/chat-history.cpp
     test_chat_history.cpp
     test_diffusion.cpp
     test_stability_attribution.cpp
     test_routing_policy.cpp
     test_cancel_policy.cpp
+    test_chat_turn_outcome.cpp
+    test_abort_reason.cpp
     test_sampling.cpp
     test_decode_loop.cpp
     test_inference_progress.cpp
@@ -34,6 +76,8 @@ add_executable(xllama-tests
     test_chat_prompt.cpp
     test_prompt_budget.cpp
     test_session_spec.cpp
+    test_session_ort.cpp
+    test_asr.cpp
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp
@@ -42,13 +86,11 @@ add_executable(xllama-tests
     test_tool_proposal.cpp
     test_tool_budget.cpp
     test_manifest_merge.cpp
-    test_membw.cpp
-    test_diskbw.cpp
-    test_gpubw.cpp
-    test_gpugemv.cpp
-    test_gpustep.cpp
     test_ggml_d3d12.cpp
-    test_ramceil.cpp
+    test_d3d12_shader_model.cpp
+    test_d3d12_submission.cpp
+    test_d3d12_fault_probe.cpp
+    test_d3d12_queue_probe.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -72,12 +114,15 @@ add_executable(xllama-tests
     test_api_activity.cpp
     test_api_discovery.cpp
     test_api_ollama.cpp
+    test_api_chat_wire.cpp
+    test_api_request_fields.cpp
     test_reasoning_control.cpp
     test_session_residency.cpp
     test_llama_patches.cpp
     test_thinking_split.cpp
     test_debug_dashboard.cpp
     test_compute_admission.cpp
+    test_session_preload.cpp
     test_api_connection.cpp
     test_api_failure.cpp
     test_api_pull.cpp
@@ -85,7 +130,23 @@ add_executable(xllama-tests
     test_autopilot.cpp
     test_speculative.cpp
     test_capture_probe.cpp
+    test_catalogue.cpp
 )
+
+if(XLLAMA_BUILD_PROBES)
+    target_sources(xllama-tests PRIVATE
+        test_membw.cpp
+        test_diskbw.cpp
+        test_gpubw.cpp
+        test_gpugemv.cpp
+        test_gpustep.cpp
+        test_ramceil.cpp
+    )
+endif()
+
+add_test(NAME test-cli-probes COMMAND "${CMAKE_COMMAND}"
+    "-DCLI=$<TARGET_FILE:xllama-cli>" "-DPROBES_ENABLED=${XLLAMA_BUILD_PROBES}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/test_cli_probes.cmake")
 
 target_link_libraries(xllama-tests PRIVATE xllama doctest::doctest)
 
@@ -98,8 +159,11 @@ target_compile_definitions(xllama-tests PRIVATE
     CLIP_TOKENIZER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../diffusion/clip_tokenizer"
     PARITY_GOLDEN_BIN="${CMAKE_CURRENT_SOURCE_DIR}/golden/logits-smol-short.bin"
     LLAMA_TEMPLATES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models/templates"
+    LLAMA_VOCAB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models"
     LLAMA_PATCHES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../patches"
-    MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json")
+    MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json"
+    SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json"
+    XLLAMA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 add_test(NAME xllama-tests COMMAND xllama-tests)
 
@@ -112,6 +176,21 @@ foreach(symbol llama_decode llama_sampler_sample llama_vocab_is_eog llama_token_
     target_link_options(test-decode-faults PRIVATE "LINKER:--wrap=${symbol}")
 endforeach()
 add_test(NAME test-decode-faults COMMAND test-decode-faults)
+
+# The queue is synthetic. The scheduler, CPU SCALE, weight callbacks and checked
+# xLlama entry points are the ones in this checkout, also in shallow CI clones.
+# The test includes src/bridge/ggml_d3d12_transfer.h, the file the backend
+# itself includes, so it follows the backend without a build step.
+add_executable(test-d3d12-weight-transfer test_d3d12_weight_transfer.cpp)
+target_compile_features(test-d3d12-weight-transfer PRIVATE cxx_std_17)
+target_compile_options(test-d3d12-weight-transfer PRIVATE -UNDEBUG)
+target_include_directories(test-d3d12-weight-transfer PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/bridge"
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/llama.cpp/include" "${PROJECT_SOURCE_DIR}/llama.cpp/ggml/src")
+target_link_libraries(test-d3d12-weight-transfer PRIVATE ggml ggml-cpu ggml-base)
+add_test(NAME test-d3d12-weight-transfer COMMAND test-d3d12-weight-transfer)
+set_tests_properties(test-d3d12-weight-transfer PROPERTIES TIMEOUT 30)
 
 # Isolate payload lifetime accounting from the main runner. The CI fixture is a tiny hybrid GGUF.
 add_executable(test-state-restore-memory test_state_restore_memory.cpp)
@@ -134,3 +213,14 @@ add_executable(test-context-admission test_context_admission.cpp)
 target_link_libraries(test-context-admission PRIVATE xllama)
 target_link_options(test-context-admission PRIVATE "LINKER:--wrap=llama_init_from_model"
                     "LINKER:--wrap=_ZN6xllama19app_memory_limit_mbEv")
+
+# CMakeLists.txt and uwp/xllama.vcxproj must compile the same src/bridge sources.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME check-bridge-sources
+             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-bridge-sources.py)
+    # Unit tests of check-coherence.py's heading-anchor and bench/results checks.
+    add_test(NAME check-doc-layout
+             COMMAND ${Python3_EXECUTABLE} -m unittest tests/test_doc_layout.py
+             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endif()

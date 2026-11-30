@@ -5,6 +5,7 @@
 
 #include <d3d12sdklayers.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -62,14 +63,7 @@ struct Copy : ProbeCommands {
         device = warp;
         expected = word;
         std::string error;
-        D3D12_COMMAND_QUEUE_DESC desc{};
-        desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        check(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
-        check(device->CreateCommandAllocator(desc.Type, IID_PPV_ARGS(&alloc)),
-              "CreateCommandAllocator");
-        check(device->CreateCommandList(0, desc.Type, alloc.Get(), nullptr, IID_PPV_ARGS(&cl)),
-              "CreateCommandList");
-        if (!init_fence(error))
+        if (!init_queue(&error) || !init_list(&error))
             require(false, error.c_str());
 
         upload = create_buffer(device.Get(), sizeof(word), D3D12_HEAP_TYPE_UPLOAD,
@@ -101,6 +95,100 @@ struct Copy : ProbeCommands {
         ++readbacks;
     }
 };
+
+// Match gpustep's ownership boundary: allocator, lists and upload are local
+// to a recording. Only the production slot can keep them alive on timeout.
+struct SplitCopy : ProbeCommands {
+    std::array<std::uint32_t, 2> expected{};
+    ComPtr<ID3D12Resource> result;
+    inline static int verified = 0;
+
+    void measure(ID3D12Device* warp, ID3D12Fence* gate) {
+        device = warp;
+        expected = gate ? std::array<std::uint32_t, 2>{0x12345678, 0xfedcba98}
+                        : std::array<std::uint32_t, 2>{0xcafef00d, 0xdeadbeef};
+        std::string error;
+        if (!init_queue(&error))
+            require(false, error.c_str());
+        ComPtr<ID3D12CommandAllocator> allocator;
+        check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                             IID_PPV_ARGS(&allocator)),
+              "split allocator");
+        auto source =
+            create_buffer(warp, sizeof(expected), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
+                          D3D12_RESOURCE_STATE_GENERIC_READ, "split upload", &error);
+        result = create_buffer(warp, sizeof(expected), D3D12_HEAP_TYPE_READBACK,
+                               D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
+                               "split readback", &error);
+        require(source && result, error.c_str());
+        const D3D12_RANGE none{0, 0}, written{0, sizeof(expected)};
+        void* mapped = nullptr;
+        check(source->Map(0, &none, &mapped), "map split upload");
+        std::memcpy(mapped, expected.data(), sizeof(expected));
+        source->Unmap(0, &written);
+
+        ProbeRecording batch(*this, allocator.Get(), {source.Get(), result.Get()});
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            ComPtr<ID3D12GraphicsCommandList> list;
+            check(warp->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(),
+                                          nullptr, IID_PPV_ARGS(&list)),
+                  "split list");
+            const auto offset = i * sizeof(expected[0]);
+            list->CopyBufferRegion(result.Get(), offset, source.Get(), offset, sizeof(expected[0]));
+            if (!batch.close_and_add(list.Get(), error))
+                require(false, error.c_str());
+        }
+        if (gate) {
+            check(queue->Wait(gate, 1), "gate split batch");
+            require(!batch.run_all(true, error) && pending() &&
+                        error == "probe fence completion pending",
+                    "gated split batch failed to time out pending");
+        } else {
+            // Exercise the sync mode as well as the all-list submission.
+            for (std::size_t i = 0; i < expected.size(); ++i)
+                if (!batch.run_one(i, true, error))
+                    require(false, error.c_str());
+        }
+    }
+
+    ~SplitCopy() override {
+        require(!pending(), "retired an outstanding split batch");
+        const D3D12_RANGE whole{0, sizeof(expected)}, none{0, 0};
+        void* mapped = nullptr;
+        check(result->Map(0, &whole, &mapped), "map retired splits");
+        require(std::memcmp(mapped, expected.data(), sizeof(expected)) == 0,
+                "split readback missing a list");
+        result->Unmap(0, &none);
+        ++verified;
+    }
+};
+
+void verify_split_copies(ID3D12Device* device) {
+    ComPtr<ID3D12Fence> gate;
+    check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate)), "create split gate");
+    auto& slot = probe_slot();
+    require(slot.try_run<SplitCopy>([&](auto& copy) { copy.measure(device, gate.Get()); }),
+            "initial splits refused");
+    require(!slot.try_run<SplitCopy>([](auto&) {
+        require(false, "reused pending split resources");
+    }) && SplitCopy::verified == 0,
+            "premature split readback");
+    check(gate->Signal(1), "release split gate");
+    const auto deadline = Clock::now() + 15s;
+    while (Clock::now() < deadline) {
+        if (slot.try_run<SplitCopy>([&](auto& copy) {
+                require(SplitCopy::verified == 1, "old split batch unavailable at recovery");
+                copy.measure(device, nullptr);
+            })) {
+            require(SplitCopy::verified == 2, "fresh split readback missing");
+            std::puts("PASS gated multi-list spin wait, isolated recording lifetime and both split "
+                      "readbacks");
+            return;
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+    require(false, "split recovery deadline exceeded");
+}
 
 } // namespace
 
@@ -164,6 +252,7 @@ int main() {
     }
     require(recovered && Copy::constructed == 2 && Copy::readbacks == 2,
             "failed to recover and validate both copies");
+    verify_split_copies(device.Get());
     check_debug_messages(info.Get());
     std::printf("PASS WARP debug layer: recovered campaigns=%d verified_readbacks=%d\n",
                 Copy::constructed, Copy::readbacks);

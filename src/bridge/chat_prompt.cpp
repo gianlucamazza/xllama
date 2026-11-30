@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "xllama/chat_prompt.h"
+#include "xllama/inference_params.h"
 
 #include "xllama/thinking_split.h"
 
@@ -79,6 +80,11 @@ bool model_is_gemma4(const std::string& model_id) {
            b.find("gemma_4") != std::string::npos;
 }
 
+bool model_is_gemma4_e2b_it(const std::string& model_id) {
+    const std::string b = to_lower(model_basename(model_id));
+    return b == "gemma4-e2b" || b == "gemma-4-e2b-it-q3_k_s.gguf";
+}
+
 bool model_is_llama(const std::string& model_id) {
     return to_lower(model_basename(model_id)).find("llama") != std::string::npos;
 }
@@ -103,7 +109,15 @@ bool model_is_smollm3(const std::string& model_id) {
            b.find("smol_lm3") != std::string::npos;
 }
 
+bool model_is_deepseek_r1(const std::string& model_id) {
+    const std::string b = to_lower(model_basename(model_id));
+    return b.find("deepseek-r1") != std::string::npos ||
+           b.find("deepseek_r1") != std::string::npos || b.find("deepseekr1") != std::string::npos;
+}
+
 bool model_is_thinking(const std::string& model_id) {
+    if (model_is_deepseek_r1(model_id))
+        return true;
     const std::string id = to_lower(model_basename(model_id));
     // Catalogue / file ids like lfm25-1.2b-thinking, LFM2.5-1.2B-Thinking-….
     if (id.find("thinking") != std::string::npos)
@@ -150,15 +164,31 @@ std::string strip_thinking_blocks(std::string text) {
     return split_thinking(text).content;
 }
 
-bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops) {
+StopMatch find_stop_sequence(std::string_view text, const std::vector<std::string>& stops,
+                             std::size_t new_from) {
+    StopMatch best;
     for (const std::string& stop : stops) {
-        if (!stop.empty() && output.size() >= stop.size() &&
-            output.compare(output.size() - stop.size(), stop.size(), stop) == 0) {
-            output.erase(output.size() - stop.size());
-            return true;
+        if (stop.empty() || stop.size() > text.size())
+            continue;
+        // A match must end after new_from: start no earlier than
+        // new_from - (stop.size() - 1).
+        const std::size_t from = new_from >= stop.size() ? new_from - stop.size() + 1 : 0;
+        const std::size_t pos = text.find(stop, from);
+        if (pos != std::string_view::npos && pos < best.pos) {
+            best.pos = pos;
+            best.length = stop.size();
         }
     }
-    return false;
+    return best;
+}
+
+bool apply_stop_sequences(std::string& output, const std::vector<std::string>& stops,
+                          std::size_t new_from) {
+    const StopMatch m = find_stop_sequence(output, stops, std::min(new_from, output.size()));
+    if (m.pos == std::string::npos)
+        return false;
+    output.erase(m.pos);
+    return true;
 }
 
 ChatFormat chat_format_for(const std::string& model_id) {
@@ -171,9 +201,33 @@ ChatFormat chat_format_for(const std::string& model_id, bool thinking) {
     // not collide with smollm2 / lfm2 / qwen ids. Granite file names often carry
     // a runtime tag ("-ollama", "-llamacpp"), so "llama"/"phi" yield to it. BOS is added by the
     // tokenizer (add_bos) for Gemma and Llama-3 GGUF — not emitted in the template string.
-    if (model_is_gemma4(model_id)) {
+    if (model_is_deepseek_r1(model_id)) {
+        // DeepSeek-R1 (and its Qwen / Llama distills), tokenizer_config.json
+        // chat_template: no role turns, only <｜User｜> / <｜Assistant｜> markers;
+        // an assistant turn ends with <｜end▁of▁sentence｜>, past turns keep only
+        // the text after </think>, and the generation prompt opens <think>. The
+        // model card asks for no system prompt ("all instructions should be
+        // contained within the user prompt"), so a system text is merged into
+        // the first user turn instead of the template's bare prefix. BOS comes
+        // from the tokenizer (add_bos_token=true in the GGUF). The model always
+        // reasons: |thinking| has no switch to flip here.
+        f.kind = ChatFormatKind::DeepSeekR1;
+        f.turn_open = "";
+        f.turn_close = "";
+        f.assistant_turn_close = "<｜end▁of▁sentence｜>";
+        f.role_sep = "";
+        f.user_tag = "<｜User｜>";
+        f.assistant_tag = "<｜Assistant｜>";
+        f.system_tag = "";
+        f.system_sep = "\n\n";
+        f.system_style = SystemStyle::MergeIntoFirstUser;
+        f.stop_sequences = {"<｜end▁of▁sentence｜>"};
+        f.gen_suffix = std::string(kThinkOpen) + "\n";
+        f.reasoning_opened = true;
+        f.strip_thinking_content = true;
+    } else if (model_is_gemma4(model_id)) {
         // Gemma 4 canonical template: new turn tokens and a dedicated system
-        // turn. Thinking stays off, so generation starts at the model header.
+        // turn. The E2B template signals thinking in the system turn.
         f.kind = ChatFormatKind::Gemma;
         f.turn_open = "<|turn>";
         f.turn_close = "<turn|>\n";
@@ -184,6 +238,10 @@ ChatFormat chat_format_for(const std::string& model_id, bool thinking) {
         f.system_sep = "";
         f.system_style = SystemStyle::DedicatedTurn;
         f.stop_sequences = {"<turn|>"};
+        if (model_is_gemma4_e2b_it(model_id)) {
+            f.thinking_markup = ThinkingMarkup::GemmaChannel;
+            f.strip_thinking_content = thinking;
+        }
         f.gen_suffix = {};
     } else if (model_is_gemma(model_id)) {
         f.kind = ChatFormatKind::Gemma;
@@ -324,6 +382,8 @@ std::string ChatFormat::render_system_prefix(const std::string& system) const {
                "\nReasoning Mode: " + (strip_thinking_content ? "/think" : "/no_think") +
                "\n\n## Custom Instructions\n\n" + instructions + "\n\n" + turn_close;
     }
+    if (thinking_markup == ThinkingMarkup::GemmaChannel && strip_thinking_content)
+        return bos + turn_open + system_tag + role_sep + "<|think|>\n" + system + turn_close;
     if (system_style == SystemStyle::DedicatedTurn)
         return bos + turn_open + system_tag + role_sep + system + turn_close;
     return bos;
@@ -395,11 +455,18 @@ ThinkingSplit ChatFormat::split_output(std::string text) const {
         // After an opened block the reply starts inside it, and one cut off
         // mid-thought has no closer either: split it as the model saw it.
         text.insert(0, reasoning_prefill());
-        out = split_thinking(text);
+        out = split_thinking(text, thinking_markup);
         text = std::move(out.content);
     }
     out.content = strip_empty_thinking_tags(std::move(text));
     return out;
+}
+
+void apply_chat_template(InferenceParams& params, const std::string& system_prompt) {
+    const ChatFormat fmt = chat_format_for(params.model_path);
+    params.prompt = fmt.render_prompt(system_prompt, /*history=*/{}, params.prompt);
+    params.stop_sequences = fmt.stop_sequences;
+    params.chat_template = true;
 }
 
 } // namespace xllama

@@ -45,13 +45,8 @@ InferenceResult run_inference_llama(const InferenceParams& params);
 #ifdef XLLAMA_USE_ORT
 
 // clang-format off
-    // windows.h must precede ort_genai_c.h in WINAPI_FAMILY_APP builds.
-    #include <windows.h>
-    #include <eh.h>
-    #include "ort_genai_c.h"
-
+#include "ort_common.h" // ORT GenAI C API, after windows.h on Windows
 #include "decode_loop_ort.h"
-#include "ort_common.h"
 #include "ort_sampling.h" // shared ORT search-param builder (#125); needs ort_genai_c.h
     #include "xllama/ort_raii.h"
 // clang-format on
@@ -111,14 +106,11 @@ InferenceResult run_inference_ort(const InferenceParams& params) {
 
         // Log memory state before the large ORT allocation for OOM diagnostics.
         {
-            MEMORYSTATUSEX ms{};
-            ms.dwLength = sizeof(ms);
-            GlobalMemoryStatusEx(&ms);
             char mem_buf[256];
             snprintf(mem_buf, sizeof(mem_buf),
                      "[xllama] pre-OgaCreateModel: avail_phys=%.1f GB current_ws=%zu MB model=%s\n",
-                     static_cast<double>(ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0),
-                     peak_working_set_mb(), model_dir.c_str());
+                     static_cast<double>(avail_phys_mb()) / 1024.0, peak_working_set_mb(),
+                     model_dir.c_str());
             log_output(mem_buf);
             // NB: do NOT query GPU memory here. gpu_mem_info() opens and caches an
             // IDXGIAdapter3 on adapter 0; on the Xbox shared-GPU sandbox that blocks
@@ -320,13 +312,16 @@ InferenceResult run_inference_ort(const InferenceParams& params) {
         // stateless path silently ignored them), timing, and metrics.
         run_decode_loop_ort(gen.get(), stream.get(), params, res, t0, n_prompt_tok,
                             params.n_predict, &wd);
+        res.abort_reason = wd.abort_reason(params.abort_reason);
         if (wd.stalled()) {
             res.success = false;
             res.stalled = true;
-            res.error_msg = wd.stall_error();
+            res.error_msg = format_abort_error(res.abort_reason, wd.stall_error());
             log_output(("[xllama] " + res.error_msg + "\n").c_str());
             return res;
         }
+        if (res.abort_reason != AbortReason::None)
+            log_output("[xllama] " + format_abort_error(res.abort_reason) + "\n");
 
         auto t_end = std::chrono::steady_clock::now();
         double elapsed_s = std::chrono::duration<double>(t_end - t0).count();
@@ -374,9 +369,11 @@ InferenceResult run_inference_ort(const InferenceParams& params) {
 #ifdef XLLAMA_USE_LLAMA
 
     #include "llama.h"
+    #include "llama_transfer.h"
 
     #include "decode_loop.h"
     #include "llama_gpu.h"
+    #include "prompt_tokenize.h"
     #include "sampler_chain.h" // shared sampler chain (#125); needs llama.h
     #include "xllama/llama_raii.h"
     #include "xllama/tensor_capture.h"
@@ -392,6 +389,7 @@ namespace {
 // #420: opt-in eval callback state. Active only during the prompt prefill so
 // the records describe exactly the graph whose last-token logits are dumped.
 struct TensorCaptureState {
+    GgmlTransferCheck transfers;
     std::unique_ptr<TensorCaptureWriter> writer;
     bool active = false;
     std::vector<float> f32;
@@ -403,15 +401,19 @@ struct TensorCaptureState {
     std::string last_input_file;
 };
 
-// Copies the whole of a contiguous f32/f16 tensor into st.f32.
-bool tensor_capture_read_all(TensorCaptureState& st, const ggml_tensor* t, uint64_t values) {
+// Copy a contiguous f32/f16 range only while the capture transaction is healthy.
+bool tensor_capture_read(TensorCaptureState& st, const ggml_tensor* t, uint64_t values,
+                         size_t offset) {
     st.f32.resize(static_cast<size_t>(values));
     if (t->type == GGML_TYPE_F32) {
-        ggml_backend_tensor_get(t, st.f32.data(), 0, static_cast<size_t>(values) * sizeof(float));
-        return true;
+        ggml_backend_tensor_get(t, st.f32.data(), offset,
+                                static_cast<size_t>(values) * sizeof(float));
+        return !st.transfers.failed();
     }
     st.raw.resize(static_cast<size_t>(values) * sizeof(ggml_fp16_t));
-    ggml_backend_tensor_get(t, st.raw.data(), 0, st.raw.size());
+    ggml_backend_tensor_get(t, st.raw.data(), offset, st.raw.size());
+    if (st.transfers.failed())
+        return false;
     ggml_fp16_to_fp32_row(reinterpret_cast<const ggml_fp16_t*>(st.raw.data()), st.f32.data(),
                           static_cast<int64_t>(values));
     return true;
@@ -447,20 +449,23 @@ void tensor_capture_matmul(TensorCaptureState& st, const ggml_tensor* t, int eva
         return;
     }
     if (!reuse) {
-        tensor_capture_read_all(st, in, in_values);
+        if (!tensor_capture_read(st, in, in_values, 0))
+            return;
         if (!w.write_input(st.f32.data(), in_values, st.last_input_file))
             return;
         st.last_input = in;
         st.last_input_eval = eval;
     }
-    tensor_capture_read_all(st, t, out_values);
-    w.write_matmul(weight, wtype, ne, st.f32.data(), out_values, st.last_input_file, ine);
+    if (tensor_capture_read(st, t, out_values, 0))
+        w.write_matmul(weight, wtype, ne, st.f32.data(), out_values, st.last_input_file, ine);
 }
 
 bool tensor_capture_eval(ggml_tensor* t, bool ask, void* user_data) {
     auto* st = static_cast<TensorCaptureState*>(user_data);
     if (!st || !st->active || !st->writer || st->writer->failed())
         return ask ? false : true;
+    if (st->transfers.failed())
+        return false;
     const TensorCaptureSpec& spec = st->writer->spec();
     const bool matched = tensor_capture_matches(spec, t->name);
     const bool matmul = st->writer->matmul_open() && tensor_capture_is_weight_matmul(t);
@@ -471,6 +476,8 @@ bool tensor_capture_eval(ggml_tensor* t, bool ask, void* user_data) {
         return true;
     if (matmul)
         tensor_capture_matmul(*st, t, st->writer->eval());
+    if (st->transfers.failed())
+        return false;
     st->writer->note_node(t->name);
     if (!matched)
         return true;
@@ -494,15 +501,8 @@ bool tensor_capture_eval(ggml_tensor* t, bool ask, void* user_data) {
     }
     const size_t esize = ggml_type_size(t->type);
     const size_t offset = static_cast<size_t>(total - values) * esize;
-    st->f32.resize(static_cast<size_t>(values));
-    if (t->type == GGML_TYPE_F32) {
-        ggml_backend_tensor_get(t, st->f32.data(), offset, static_cast<size_t>(values) * esize);
-    } else {
-        st->raw.resize(static_cast<size_t>(values) * esize);
-        ggml_backend_tensor_get(t, st->raw.data(), offset, st->raw.size());
-        ggml_fp16_to_fp32_row(reinterpret_cast<const ggml_fp16_t*>(st->raw.data()), st->f32.data(),
-                              static_cast<int64_t>(values));
-    }
+    if (!tensor_capture_read(*st, t, values, offset))
+        return false;
     st->writer->write(t->name, op, type, ne, st->f32.data(), values);
     return true;
 }
@@ -532,7 +532,7 @@ bool prefill_capture_ubatches(llama_context* ctx, const llama_token* tokens, int
             batch.logits[i] = (off + i == n_tokens - 1) ? 1 : 0;
         }
         writer.begin_eval();
-        decode_rc = llama_decode(ctx, batch);
+        decode_rc = gguf_decode_checked(ctx, batch);
         ok = decode_rc == 0;
         if (ok && wd)
             wd->note_prefill_chunk(off + chunk);
@@ -563,7 +563,7 @@ bool prefill_dump_positions(llama_context* ctx, const llama_token* tokens, int n
             batch.seq_id[i][0] = 0;
             batch.logits[i] = logit_dump_keeps(off + i, n_tokens, stride) ? 1 : 0;
         }
-        decode_rc = llama_decode(ctx, batch);
+        decode_rc = gguf_decode_checked(ctx, batch);
         ok = decode_rc == 0;
         for (int i = 0; ok && i < chunk; ++i)
             if (batch.logits[i])
@@ -605,7 +605,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     // Upstream t_load_ms is revised after the first evaluation and can include
     // prefill. Time the same boundary as the ORT path: model creation itself.
     const auto load_start = std::chrono::steady_clock::now();
-    llama_model* raw_model = llama_model_load_from_file(abs_model_path.c_str(), mparams);
+    llama_model* raw_model = gguf_load_checked(abs_model_path.c_str(), mparams);
     res.t_load_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - load_start)
             .count();
@@ -631,7 +631,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
 
     LlamaAdapterLoraPtr adapter;
     if (!params.lora_path.empty()) {
-        llama_adapter_lora* raw_ad = llama_adapter_lora_init(model.get(), params.lora_path.c_str());
+        llama_adapter_lora* raw_ad = gguf_adapter_checked(model.get(), params.lora_path.c_str());
         if (!raw_ad) {
             res.error_msg = "failed to load LoRA adapter: " + params.lora_path;
             log_output("[xllama] " + res.error_msg + "\n");
@@ -743,34 +743,12 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
 
     const llama_vocab* vocab = llama_model_get_vocab(model.get());
 
-    // parse_special only for --chat: there the prompt is a rendered template
-    // whose markers must map to the model's special ids (see session.cpp). A raw
-    // -p prompt keeps them as text so user input can't smuggle special tokens.
-    const bool parse_special = params.chat_template;
-    int32_t n_tokens =
-        llama_tokenize(vocab, params.prompt.c_str(), static_cast<int32_t>(params.prompt.size()),
-                       nullptr, 0, true, parse_special);
-    if (n_tokens == INT32_MIN) {
-        res.error_msg = "tokenization overflow";
-        log_output("[xllama] tokenization overflow\n");
+    std::vector<llama_token> tokens;
+    if (const char* tokenize_error = tokenize_run_prompt(vocab, params, tokens)) {
+        res.error_msg = tokenize_error;
+        log_output("[xllama] " + res.error_msg + "\n");
         return res;
     }
-    // Size query with a null buffer returns the NEGATED required token count
-    // (llama.h: "Returns a negative number on failure - the number of tokens
-    // that would have been returned"). Negative here is the expected answer,
-    // not an error.
-    n_tokens = -n_tokens;
-
-    std::vector<llama_token> tokens(static_cast<size_t>(n_tokens));
-    n_tokens =
-        llama_tokenize(vocab, params.prompt.c_str(), static_cast<int32_t>(params.prompt.size()),
-                       tokens.data(), n_tokens, true, parse_special);
-    if (n_tokens < 0) {
-        res.error_msg = "tokenization failed";
-        log_output("[xllama] tokenization failed\n");
-        return res;
-    }
-    tokens.resize(static_cast<size_t>(n_tokens));
 
     log_output(("[xllama] prompt tokens: " + std::to_string(tokens.size()) + "\n").c_str());
     const auto t_prompt0 = std::chrono::steady_clock::now();
@@ -839,7 +817,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
         }
     }
     if (!prefill_ok) {
-        fail_prefill(res, prefill_rc, wd);
+        fail_prefill(res, prefill_rc, wd, params.abort_reason);
         log_output(("[xllama] " + res.error_msg + "\n").c_str());
         return res;
     }
@@ -848,6 +826,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
             .count();
     wd.prefill_done(n_prompt_tokens, prompt_ms);
     if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
+        res.d3d12_prefill = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
         log_output(format_d3d12_phase("prefill", d3d12_phase));
         const std::string per = format_d3d12_dispatch_profile("prefill", d3d12_phase.dispatch);
         if (!per.empty())
@@ -909,6 +888,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     wd.enter_decode(params.n_predict);
     const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
     if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
+        res.d3d12_decode = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
         log_output(format_d3d12_phase("decode", d3d12_phase));
         const std::string per = format_d3d12_dispatch_profile("decode", d3d12_phase.dispatch);
         if (!per.empty())
@@ -928,11 +908,13 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     res.n_p_eval = n_prompt_tokens;
     res.n_prompt = res.n_p_eval;
     res.peak_ws_mb = peak_working_set_mb();
-    finish_decode(dlr, res, wd);
+    finish_decode(dlr, res, wd, params.abort_reason);
     if (!res.success) {
         log_output("[xllama] " + res.error_msg + "\n");
         return res;
     }
+    if (const std::string note = decode_abort_note(res); !note.empty())
+        log_output("[xllama] " + note + "\n");
 
     char log_buf[320];
     snprintf(log_buf, sizeof(log_buf),

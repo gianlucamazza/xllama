@@ -1,40 +1,43 @@
 name: build-uwp-patched
 
-# Manual lane: build the #2280-patched onnxruntime-genai.dll from source
+# Manual lane: build the patched onnxruntime-genai.dll from source
 # (scripts/vendor-genai-dml-patch.ps1 -Build: the nuspec-pinned rel-0.14.1 commit,
-# verified by scripts/prepare_genai_source.py, +
-# patches/onnxruntime-genai-2280-dml-fallback.patch) and package MSIX variants
-# with it, without a local Windows machine. Dispatch-only: the source build is
-# slow and this lane exists only to REFRESH the pin. The shipping lane in
+# verified by scripts/prepare_genai_source.py, + the reviewed patches it lists,
+# #2280 then #2300) and package the unified MSIX
+# with it, without a local Windows machine. The package equals the shipping one
+# except for the GenAI DLL under test: it carries the same pinned patched
+# onnxruntime.dll from vendor-dlls-v2 (-PatchedOrt), and a final step checks
+# both runtime DLLs inside the MSIX (#885). Reusable only: start it with
+#   gh workflow run build-uwp.yml -f genai_lane=true -f genai_source_url=<git url>
+# so the package takes build-uwp's run number as its revision (#938): unique,
+# monotonic with every CI package, and installable in place over a lower one
+# with no hand-picked revision. The source build is slow and this lane exists
+# only to REFRESH the pin. The shipping lane in
 # build-uwp.yml already installs the patched DLL (matrix entry `patched: true`,
-# downloaded from the vendor-dlls-v1 release and SHA256-verified) — it does not
+# downloaded from the vendor-dlls-v2 release and SHA256-verified) — it does not
 # ship a vanilla DLL. Drop conditions for the pin: see docs/vendor-lifecycle-plan.md
 # and issue #84.
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       source_url:
         description: "Git URL for the GenAI source (upstream or a mirror; the pinned commit and tree are verified)"
-        required: false
-        default: "https://github.com/microsoft/onnxruntime-genai.git"
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+        type: string
+        required: true
+      build_revision:
+        description: "MSIX revision: the calling build-uwp run's run_number"
+        type: string
+        required: true
 
 jobs:
   build:
     # Pin to windows-2022: has VS2022 (v143) + UWP workload pre-installed
     # (same rationale as build-uwp.yml).
     runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        # default: the shipping ORT package with the patched DLL (§2 A/B vs
-        #   the vanilla xllama-appx artifact).
-        # unified: both backends + patched DLL — one package covering the whole
-        #   pad session (§2 A/B + GGUF benches).
-        variant: [default, unified]
+    # One variant: the shipping package (unified, both backends, as
+    # build-uwp.yml's xllama-appx) with the rebuilt DLL. An ORT-only app no
+    # longer compiles: the bridge needs llama.cpp's headers (nlohmann/json,
+    # llama.h) whatever the backend.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,7 +45,6 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout llama.cpp submodule + apply AppContainer guards
-        if: matrix.variant == 'unified'
         shell: bash
         run: |
           git submodule update --init --depth 1 llama.cpp
@@ -54,7 +56,18 @@ jobs:
         working-directory: uwp
         run: nuget restore packages.config -PackagesDirectory packages -NonInteractive
 
-      - name: Build patched onnxruntime-genai.dll (#2280) from source
+      # The shipping ORT, so the lane package differs from shipping only in the
+      # GenAI DLL under test (#885).
+      - name: Download the pinned patched onnxruntime.dll (vendor-dlls-v2)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/download-vendor-pin.sh onnxruntime.dll
+          vendor/onnxruntime-patched/win-x64
+          vendor/onnxruntime-patched/SHA256SUMS
+
+      - name: Build patched onnxruntime-genai.dll (#2280, #2300) from source
         shell: pwsh
         env:
           GENAI_SOURCE_URL: ${{ inputs.source_url }}
@@ -77,17 +90,28 @@ jobs:
             exit 1
           }
 
-      - name: Build UWP package (-PatchedGenAI)
+      - name: Build UWP package (-PatchedGenAI -PatchedOrt)
         shell: pwsh
         run: >-
           ./scripts/build-uwp.ps1 -Configuration Release -Platform x64
-          -Backend $('${{ matrix.variant }}' -eq 'default' ? 'ort' : '${{ matrix.variant }}')
-          -PatchedGenAI -BuildRevision ${{ github.run_number }}
+          -Backend unified
+          -PatchedGenAI -PatchedOrt -BuildRevision ${{ inputs.build_revision }}
+
+      - name: Check the packaged runtime DLLs
+        shell: pwsh
+        # onnxruntime.dll must be the shipping pin and onnxruntime-genai.dll
+        # the DLL built above, read from the signed MSIX itself.
+        run: |
+          $packages = @(Get-ChildItem uwp/AppPackages -Filter *.msix -File -Recurse)
+          if ($packages.Count -ne 1) { throw "Expected exactly one signed unified MSIX." }
+          python scripts/check_msix_runtime_dlls.py $packages[0].FullName `
+            --genai vendor/onnxruntime-genai-patched/win-x64/onnxruntime-genai.dll
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v7
         if: success()
         with:
-          name: ${{ matrix.variant != 'default' && format('xllama-appx-patched-{0}', matrix.variant) || 'xllama-appx-patched' }}
+          name: xllama-appx-patched
           path: |
             uwp/AppPackages/**/*.msix
             uwp/AppPackages/**/*.appx
@@ -96,10 +120,10 @@ jobs:
 
       # The DLL itself, so a console-validated build can be dropped into
       # vendor/onnxruntime-genai-patched/win-x64/ (gitignored) or attached to a
-      # release for the default lane later.
+      # release after the console smoke.
       - name: Upload patched DLL
         uses: actions/upload-artifact@v7
-        if: success() && matrix.variant == 'default'
+        if: success()
         with:
           name: onnxruntime-genai-patched-dll
           path: vendor/onnxruntime-genai-patched/win-x64/onnxruntime-genai.dll

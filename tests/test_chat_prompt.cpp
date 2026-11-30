@@ -3,7 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include "../src/bridge/prompt_tokenize.h"
 #include "xllama/chat_prompt.h"
+#include "xllama/inference_params.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
 
 using namespace xllama;
 
@@ -104,7 +110,7 @@ TEST_CASE("strip_thinking_blocks handles a closer with no opener") {
     CHECK(strip_thinking_blocks("answer</think>trailing").find("</think>") == std::string::npos);
 }
 
-TEST_CASE("apply_stop_sequences: suffix match trims and reports") {
+TEST_CASE("apply_stop_sequences: a match trims and reports") {
     // Ends with the stop -> true, trailing match trimmed.
     std::string a = "Hello there<end_of_turn>";
     CHECK(apply_stop_sequences(a, {"<end_of_turn>"}));
@@ -120,13 +126,33 @@ TEST_CASE("apply_stop_sequences: suffix match trims and reports") {
     CHECK_FALSE(apply_stop_sequences(c, {"<end_of_turn>"}));
     CHECK(c == "still going");
 
-    // The divergence fix: a stop that appears MID-output (not at the end) must
-    // NOT trigger (substring find() would have wrongly truncated here).
+    // A stop inside the last piece ends the reply there; the rest of the piece
+    // is dropped (OpenAI `stop` semantics). Before, only a suffix matched, so
+    // " bl" never stopped a model that emits " blue" as one token.
     std::string d = "a<end_of_turn>b";
-    CHECK_FALSE(apply_stop_sequences(d, {"<end_of_turn>"}));
-    CHECK(d == "a<end_of_turn>b");
+    CHECK(apply_stop_sequences(d, {"<end_of_turn>"}));
+    CHECK(d == "a");
+    std::string word = "red, blue";
+    CHECK(apply_stop_sequences(word, {" bl"}, std::string("red,").size()));
+    CHECK(word == "red,");
 
-    // Empty stop ignored; multiple stops, first suffix match wins.
+    // Only text that ends at or after new_from is searched: a stop wholly in
+    // text an earlier call already checked is not re-reported.
+    std::string old = "x<end_of_turn>y";
+    CHECK_FALSE(apply_stop_sequences(old, {"<end_of_turn>"}, old.size() - 1));
+    CHECK(old == "x<end_of_turn>y");
+    // A stop that straddles new_from (split across pieces) still matches.
+    std::string split = "hi<end_of";
+    split += "_turn>";
+    CHECK(apply_stop_sequences(split, {"<end_of_turn>"}, std::string("hi<end_of").size()));
+    CHECK(split == "hi");
+
+    // The earliest stop wins, whatever the list order.
+    std::string order = "one<B>two<A>";
+    CHECK(apply_stop_sequences(order, {"<A>", "<B>"}));
+    CHECK(order == "one");
+
+    // Empty stop ignored; multiple stops, the one that matches wins.
     std::string e = "done<|im_end|>";
     CHECK(apply_stop_sequences(e, {"", "<end_of_turn>", "<|im_end|>"}));
     CHECK(e == "done");
@@ -665,4 +691,123 @@ TEST_CASE("olmoe detection and chat template") {
     CHECK(f.render_system_prefix("Be concise.") == "<|endoftext|><|system|>\nBe concise.\n");
     CHECK(f.render_delta("X", true) == "\n<|user|>\nX\n<|assistant|>\n");
     CHECK(f.render_delta("X", false) == "<|endoftext|>\n<|user|>\nX\n<|assistant|>\n");
+}
+
+// Golden strings follow the chat_template embedded in
+// unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF (deepseek-ai's tokenizer_config),
+// with add_generation_prompt. One deliberate difference: a system text is
+// merged into the first user turn, as the model card asks (#903).
+TEST_CASE("deepseek-r1 detection and chat template") {
+    for (const char* id :
+         {"deepseek-r1-distill-qwen-1.5b", "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+          "models/deepseek_r1-distill.gguf", "DeepSeekR1-Distill-Llama-8B.gguf"}) {
+        CHECK(model_is_deepseek_r1(id));
+        CHECK(model_is_thinking(id));
+        CHECK(chat_format_for(id).kind == ChatFormatKind::DeepSeekR1);
+    }
+    for (const char* id : {"deepseek-coder-1.3b", "DeepSeek-V2-Lite-Chat-Q4_K_M.gguf",
+                           "qwen25-coder-1.5b", "llama32-3b", "models/deepseek-r1/qwen3-1.7b"}) {
+        CHECK_FALSE(model_is_deepseek_r1(id));
+    }
+    // The distills' names say qwen/llama; the R1 template must still win.
+    CHECK(chat_format_for("DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf").kind ==
+          ChatFormatKind::DeepSeekR1);
+
+    const ChatFormat f = chat_format_for("DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf");
+    const std::string user = "<｜User｜>";
+    const std::string assistant = "<｜Assistant｜>";
+    const std::string eos = "<｜end▁of▁sentence｜>";
+    CHECK(f.render_prompt("", {}, "hi") == user + "hi" + assistant + "<think>\n");
+    CHECK(f.render_prompt("Be concise.", {}, "hi") ==
+          user + "Be concise.\n\nhi" + assistant + "<think>\n");
+    // Past assistant turns are stored without their reasoning, like the
+    // template's content.split('</think>')[-1].
+    CHECK(f.render_prompt("Be concise.", {{"hi", "hello"}}, "how are you?") ==
+          user + "Be concise.\n\nhi" + assistant + "hello" + eos + user + "how are you?" +
+              assistant + "<think>\n");
+    CHECK(f.stop_sequences == std::vector<std::string>{eos});
+    CHECK(f.bos.empty()); // the GGUF sets add_bos_token=true
+    CHECK(f.render_system_prefix("Be concise.").empty());
+    CHECK(f.render_delta("X", true) == user + "X" + assistant + "<think>\n");
+    CHECK(f.render_delta("X", false) == eos + user + "X" + assistant + "<think>\n");
+
+    // The reply starts inside the opened <think> block.
+    CHECK(f.reasoning_opened);
+    CHECK(f.strip_thinking_content);
+    CHECK(chat_format_for("deepseek-r1-distill-qwen-1.5b", /*thinking=*/false).gen_suffix ==
+          "<think>\n"); // no switch: the model always reasons
+    const ThinkingSplit split = f.split_output("Let me add.\n</think>\n\nThe answer is 4.");
+    CHECK(split.content == "The answer is 4.");
+    CHECK(split.reasoning.find("Let me add.") != std::string::npos);
+}
+
+// #862: the headless text bench rendered the template and left chat_template
+// false, so run_inference tokenised the markers as plain text. Both one-shot
+// callers (CLI --chat, bench.flag) now build the request here.
+TEST_CASE("apply_chat_template renders, sets the stops and marks the prompt as templated") {
+    InferenceParams params;
+    params.model_path = "qwen25-coder-1.5b";
+    params.prompt = "Say hi.";
+    const ChatFormat fmt = chat_format_for(params.model_path);
+
+    apply_chat_template(params, kDefaultSystemPrompt);
+
+    CHECK(params.prompt == fmt.render_prompt(kDefaultSystemPrompt, {}, "Say hi."));
+    CHECK(params.stop_sequences == fmt.stop_sequences);
+    CHECK(params.chat_template);
+}
+
+namespace {
+
+struct VocabOnlyModel {
+    llama_model* model = nullptr;
+    explicit VocabOnlyModel(const std::string& path) {
+        llama_model_params mp = llama_model_default_params();
+        mp.vocab_only = true;
+        // The loader prints the file's metadata; keep it out of the test log.
+        ggml_log_callback log = nullptr;
+        void* log_data = nullptr;
+        llama_log_get(&log, &log_data);
+        llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
+        model = llama_model_load_from_file(path.c_str(), mp);
+        llama_log_set(log, log_data);
+    }
+    ~VocabOnlyModel() {
+        if (model)
+            llama_model_free(model);
+    }
+    VocabOnlyModel(const VocabOnlyModel&) = delete;
+    VocabOnlyModel& operator=(const VocabOnlyModel&) = delete;
+};
+
+} // namespace
+
+// The real tokeniser, on llama.cpp's vocabulary-only Qwen2 file (ChatML, no
+// weights). This is the function run_inference_llama calls.
+TEST_CASE("a templated one-shot request tokenises its markers as special tokens") {
+    const VocabOnlyModel qwen(std::string(LLAMA_VOCAB_DIR) + "/ggml-vocab-qwen2.gguf");
+    REQUIRE(qwen.model);
+    const llama_vocab* vocab = llama_model_get_vocab(qwen.model);
+    const std::string marker = "<|im_start|>";
+    llama_token im_start = LLAMA_TOKEN_NULL;
+    REQUIRE(llama_tokenize(vocab, marker.c_str(), static_cast<int32_t>(marker.size()), &im_start, 1,
+                           /*add_special=*/false, /*parse_special=*/true) == 1);
+    const auto count_im_start = [&](const InferenceParams& params) {
+        std::vector<llama_token> tokens;
+        REQUIRE(tokenize_run_prompt(vocab, params, tokens) == nullptr);
+        return std::count(tokens.begin(), tokens.end(), im_start);
+    };
+
+    // What bench.flag and --chat build: system, user and assistant turns.
+    InferenceParams templated;
+    templated.model_path = "qwen25-coder-1.5b";
+    templated.prompt = "Say hi.";
+    apply_chat_template(templated, kDefaultSystemPrompt);
+    CHECK(count_im_start(templated) == 3);
+
+    // A raw -p prompt keeps the same text as text (a6069e38): user input cannot
+    // smuggle a special token.
+    InferenceParams raw;
+    raw.prompt = templated.prompt;
+    CHECK(count_im_start(raw) == 0);
 }

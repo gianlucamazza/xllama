@@ -10,10 +10,11 @@ history and `CHANGELOG.md`.
   canonicalisation and reads large external data in 16 MB chunks. A 1.86 GB
   external-data int4 model completed 6/6 console restarts.
 - **Large fp16 GPU inference rejected:** a native-DML 1B fp16 model loads but
-  inference OOMs inside the measured 3801 MB GPU budget. The external-data fix
+  inference OOMs inside the measured GPU budget
+  ([uwp-constraints.md](uwp-constraints.md) §7). The external-data fix
   enables large CPU/int4 models, not larger GPU text models.
 
-These patches ship through the hash-pinned `vendor-dlls-v1` artifact:
+These patches ship through the hash-pinned `vendor-dlls-v2` artifact:
 
 - `patches/onnxruntime-extdata-appcontainer.patch`
 - `vendor/onnxruntime-patched/SHA256SUMS`

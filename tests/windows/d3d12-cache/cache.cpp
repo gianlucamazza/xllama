@@ -2,31 +2,21 @@
 // SPDX-License-Identifier: MIT
 
 #include "d3d12_cache_selftest.h"
-#include "d3d12_compute.h"
+#include "ggml_d3d12_internal.h"
+#include "warp_device.h"
 #include "xllama/ggml_d3d12.h"
 
 #include <cstdio>
 #include <memory>
-
-namespace xllama::d3d12c {
-
-ComPtr<ID3D12Device> create_cache_test_warp_device(std::string* err) {
-    ComPtr<IDXGIFactory4> factory;
-    ComPtr<IDXGIAdapter1> warp;
-    ComPtr<ID3D12Device> device;
-    HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
-    if (SUCCEEDED(hr))
-        hr = factory->EnumWarpAdapter(IID_PPV_ARGS(&warp));
-    if (SUCCEEDED(hr))
-        hr = D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
-    if (FAILED(hr))
-        *err = hr_message("create WARP device", hr);
-    return device;
-}
-
-} // namespace xllama::d3d12c
+#include <string>
 
 int main() {
+    std::string error;
+    const auto device = xllama_test::create_warp_device(&error);
+    if (!device || !xllama::ggml_d3d12_set_device({device, nullptr})) {
+        std::fprintf(stderr, "WARP device: %s\n", error.c_str());
+        return 1;
+    }
     if (!xllama::ggml_d3d12_register())
         return 1;
     std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend(

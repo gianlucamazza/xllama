@@ -10,11 +10,10 @@ budget and the other fits. Pass `-1` for an unavailable baseline.
 ```cpp
 struct ToolBudgetError {
     std::string message;
-    const char* param; // "tools", "messages", or empty
-    const char* code;  // "context_length_exceeded"
+    const char* param = ""; // "tools", "messages", or empty
+    const char* code = kContextLengthExceeded; // "context_length_exceeded"
 };
 
-std::string tool_prompt_too_long_prefix(int n_tokens, int n_predict, int n_ctx);
 ToolBudgetError tool_prompt_too_long(int n_tokens, int n_tokens_without_tools, int n_predict,
                                      int n_ctx);
 ```
@@ -66,6 +65,7 @@ struct PersonalizeSpec {
     int n_ctx_train = 256;
     std::string eval_prompt;
     std::string eval_expect_contains;
+    double max_retention_loss_increase = kPersonalizeMaxRetentionLossIncrease; // 1.5
 };
 
 bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out,
@@ -74,6 +74,35 @@ std::vector<std::string> last_block_param_filter(int last_block);
 int guess_last_block_from_model_id(const std::string& model_id);
 int count_usable_preference_samples(const std::string& samples_path);
 ```
+
+What a run shows while it runs and when it ends, shared by the GUI and the LAN
+status so both say the same thing:
+
+```cpp
+double train_progress_fraction(const DeviceTrainProgress& p);   // [0, 1], never decreases
+std::string format_train_status(const DeviceTrainProgress& p);  // one status line
+
+enum class TrainOutcomeKind { Published, RetentionRejected, Cancelled, PublishFailed, Failed };
+
+struct TrainOutcome {
+    TrainOutcomeKind kind = TrainOutcomeKind::Failed;
+    double retention_base = 0.0;
+    double retention_trained = 0.0;
+    double retention_limit = 0.0;
+    std::string reason;
+};
+
+const char* train_outcome_name(TrainOutcomeKind kind);
+TrainOutcome make_train_outcome(const TrainingResult& result, bool published,
+                                const std::string& publish_error, double retention_limit);
+std::string format_train_outcome(const TrainOutcome& outcome);
+```
+
+The fraction gives prepare 5 %, retention base 10 %, train 70 %, retention check
+10 % and export 5 %. The status line shows time left only after the first epoch,
+from the pace of the train stage. `make_train_outcome` tells a cancellation from
+`TrainingResult::aborted` and a retention rejection from the two readings and
+the limit, never from the error text.
 
 ## Preference Capture
 

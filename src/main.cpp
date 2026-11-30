@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "gpubw: %s\n", r.error_msg.c_str());
         std::printf("%s%s", xllama::gpubw_csv_header(),
                     xllama::format_gpubw_row(r, "host").c_str());
-        return r.d3d12_ran && r.checksum_ok ? 0 : 0; // always 0: non-Windows is expected
+        return 0; // The Linux probe reports D3D12 availability in its CSV row.
     }
 
     // --gpugemv: Phase 15 H6.2 (#228). Host tiny-tile wave32 TDD (Linux: d3d12 unavailable).
@@ -301,6 +301,75 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    // --gpubw-verdict <csv> / --gpugemv-verdict <csv>: the gates have one home
+    // (gpubw.h, gpugemv.h); the console scripts call these instead of
+    // restating the thresholds.
+    if (!params.gpubw_verdict_csv.empty()) {
+        std::ifstream in(params.gpubw_verdict_csv);
+        if (!in) {
+            std::fprintf(stderr, "gpubw-verdict: cannot read %s\n",
+                         params.gpubw_verdict_csv.c_str());
+            return 2;
+        }
+        std::printf("kill gate: read_gbs >= %.0f, checksum_ok, d3d12_ran\n",
+                    xllama::kGpubwKillReadGbs);
+        std::string line;
+        int rows = 0, passed = 0;
+        while (std::getline(in, line)) {
+            xllama::GpubwResult r;
+            if (!xllama::parse_gpubw_row(line, &r))
+                continue;
+            const bool ok = xllama::gpubw_passes_kill_gate(r);
+            ++rows;
+            passed += ok ? 1 : 0;
+            std::printf("read_gbs=%.2f checksum_ok=%d d3d12_ran=%d => %s\n", r.read_gbs,
+                        r.checksum_ok ? 1 : 0, r.d3d12_ran ? 1 : 0, ok ? "PASS" : "FAIL");
+        }
+        std::printf("rows=%d passed=%d\n", rows, passed);
+        return rows > 0 && passed == rows ? 0 : 1;
+    }
+    if (!params.gpugemv_verdict_csv.empty()) {
+        std::ifstream in(params.gpugemv_verdict_csv);
+        if (!in) {
+            std::fprintf(stderr, "gpugemv-verdict: cannot read %s\n",
+                         params.gpugemv_verdict_csv.c_str());
+            return 2;
+        }
+        std::printf("G1: checksum_ok, d3d12_ran, max_abs_err <= %g; G2: packed_gbs >= %.0f; "
+                    "K1 below %.0f\n",
+                    static_cast<double>(xllama::kGpugemvMaxAbsErrTol),
+                    xllama::kGpugemvSoftPackedGbs, xllama::kGpugemvKillPackedGbs);
+        std::vector<xllama::GpugemvResult> rows;
+        std::string line;
+        while (std::getline(in, line)) {
+            xllama::GpugemvResult r;
+            if (!xllama::parse_gpugemv_row(line, &r))
+                continue;
+            if (r.run_index >= 1 && r.run_index <= 3)
+                std::printf("kernel=%s run_index=%d packed_gbs=%.2f max_abs_err=%g "
+                            "checksum_ok=%d d3d12_ran=%d gpu_timestamp=%d => G1=%s G2=%s\n",
+                            xllama::gpugemv_kernel_name(r.kernel), r.run_index, r.packed_gbs,
+                            static_cast<double>(r.max_abs_err), r.checksum_ok ? 1 : 0,
+                            r.d3d12_ran ? 1 : 0, r.gpu_timestamp ? 1 : 0,
+                            xllama::gpugemv_passes_g1(r) ? "PASS" : "FAIL",
+                            xllama::gpugemv_passes_g2(r) ? "PASS" : "FAIL");
+            rows.push_back(std::move(r));
+        }
+        const xllama::GpugemvCampaign campaign = xllama::gpugemv_evaluate(rows);
+        for (const auto& k : campaign.kernels)
+            std::printf("median kernel=%s packed_gbs=%.2f g1_all3=%d ladder=%s\n",
+                        xllama::gpugemv_kernel_name(k.kernel), k.median_packed_gbs,
+                        k.g1_all3 ? 1 : 0, xllama::gpugemv_ladder_name(k.ladder));
+        if (campaign.verdict == xllama::GpugemvLadder::NotAVerdict) {
+            std::printf("campaign_verdict=NotAVerdict\n");
+            return 1;
+        }
+        std::printf("campaign_verdict=%s kernel=%s\n",
+                    xllama::gpugemv_ladder_name(campaign.verdict),
+                    xllama::gpugemv_kernel_name(campaign.best));
+        return 0;
+    }
+
     // --gpustep-verdict <csv>: the D1 ladder has one home (gpustep.h); the
     // console script calls this instead of re-implementing it.
     if (!params.gpustep_verdict_csv.empty()) {
@@ -327,7 +396,7 @@ int main(int argc, char** argv) {
         std::printf("D1c heap=%s\n", v.d1c.c_str());
         std::printf("D1d inproc=%s\n", v.have_inproc ? (v.d1d ? "PASS" : "FAIL") : "missing");
         std::printf("ladder=%s\n", xllama::gpustep_ladder_name(v.ladder));
-        return 0;
+        return v.ladder == xllama::GpustepLadder::NotAVerdict ? 1 : 0;
     }
 
     // --ramceil: model-free heap-ceiling probe. Streams the CSV as it goes
@@ -353,15 +422,12 @@ int main(int argc, char** argv) {
     // its stop token. Without this the CLI feeds the prompt verbatim and
     // generates to n_predict.
     if (params.chat_template) {
-        const xllama::ChatFormat fmt = xllama::chat_format_for(params.model_path);
         // --system overrides it; the default matches the chat UI and the API
         // endpoint, because an empty system turn makes small instruct models
         // hallucinate the next role instead of answering (see api-server.cpp).
-        const std::string system = params.system_prompt.empty()
-                                       ? std::string(xllama::kDefaultSystemPrompt)
-                                       : params.system_prompt;
-        params.prompt = fmt.render_prompt(system, /*history=*/{}, params.prompt);
-        params.stop_sequences = fmt.stop_sequences;
+        xllama::apply_chat_template(params, params.system_prompt.empty()
+                                                ? std::string(xllama::kDefaultSystemPrompt)
+                                                : params.system_prompt);
     }
 
     auto res = xllama::run_inference(params);

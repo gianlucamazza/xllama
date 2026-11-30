@@ -36,7 +36,9 @@ CMake 3.22 or newer. Presets live in `CMakePresets.json`. Linux CI checks the
 floor with CMake 3.22.0: it lists every preset, configures `linux-test`
 (doctest through FetchContent), and configures and builds `linux-debug`.
 
-Formatter pins, same versions CI installs:
+Formatter pins, same versions CI installs. Their home is
+[`.github/tool-versions.conf`](.github/tool-versions.conf) (Python in
+`.python-version`); `check-coherence.py` fails if this file disagrees:
 
 ```bash
 pip3 install --user 'clang-format==22.1.5'
@@ -54,7 +56,8 @@ code): a local xwin splat of the MSVC CRT + Windows SDK lets
 header; accepting the Microsoft licence is the developer's call, and nothing
 from the splat is committed. It also needs the `llama.cpp` submodule checkout
 (`LLAMA_CPP_DIR` points a worktree at another checkout of the same pin). It is not a build: no linking, no `uwp/`, MSVC
-stays the reference. `cmake -DXLLAMA_TARGET=uwp`
+stays the reference. It also covers the harnesses under `tests/windows/`, and CI runs it on pull requests that touch
+those sources (`win-syntax.yml`, not a required check). `cmake -DXLLAMA_TARGET=uwp`
 is a deliberate fatal error that points at `scripts/build-uwp.ps1`; CI checks
 that message.
 
@@ -64,6 +67,23 @@ Console deploy reads `XBOX_IP`, `XBOX_USER`, and `XBOX_PASS` from
 ## Development workflow
 
 Day-to-day work is the Linux test preset. It is Debug, tests on, probes on.
+
+The xllama library and CLI build with `-Wall -Wextra`. The `linux-test` preset,
+which required Linux CI uses, also sets `XLLAMA_WARNINGS_AS_ERRORS=ON`.
+Upstream llama.cpp and ggml headers are system includes and do not count.
+
+The ORT GenAI backend also builds on Linux (CPU), as the unified package does:
+
+```bash
+python3 scripts/fetch-ort-genai.py build/ort-genai --model build/ort-model
+cmake --preset linux-ort
+cmake --build build/linux-ort -j"$(nproc)"
+XLLAMA_TEST_ORT_MODEL="$PWD/build/ort-model" ctest --preset linux-ort
+```
+
+A new `src/bridge/*.cpp` goes into both `CMakeLists.txt` and
+`uwp/xllama.vcxproj`. The `check-bridge-sources` CTest fails when one misses it;
+Linux-only exclusions are listed in `scripts/check-bridge-sources.py`.
 
 ```bash
 cmake --preset linux-test
@@ -83,6 +103,20 @@ Other presets: `linux-debug` (no tests), `linux-asan` (Debug + ASan + tests).
 `XLLAMA_ENABLE_UBSAN` is a separate cache option; the asan preset does not
 turn it on. `XLLAMA_NATIVE_OPT=ON` tunes ggml for the build machine;
 default is portable AVX2.
+
+A second checkout for a branch is a git worktree. `git worktree add` alone
+leaves `llama.cpp/` empty there, so use the script, which also patches the
+submodule, configures `linux-test` and wires in ccache when it is installed:
+
+```bash
+scripts/new-worktree.sh fix/my-change      # ~/.cache/xllama-wt/fix-my-change
+scripts/prune-worktrees.sh                 # which worktrees are already in main
+scripts/prune-worktrees.sh --apply         # remove those, and their branches
+```
+
+`prune-worktrees.sh` keeps anything locked, dirty, unmerged or with an open
+pull request. Check the worktree's distance from `origin/main` before reading
+code in it: a stale one looks like current code.
 
 Where to put a change:
 
@@ -116,6 +150,13 @@ One doctest case (wildcard, from the build directory's test binary):
 ./build/linux-test/tests/xllama-tests --test-case='*prompt_budget*'
 ```
 
+SDK usage examples: a block fenced ` ```cpp example ` under `docs/sdk/`
+compiles and links against `xllama` in the linux-test build
+(`scripts/sdk-doc-examples.py`), and an error names the Markdown line. Write
+it complete, as a reader would copy it: a whole program with `int main`, or
+statements that declare every variable they use. Plain ` ```cpp ` blocks
+are reference listings, which `check-coherence.py` compares with the headers.
+
 ASan + UBSan (xllama, llama-common, llama and ggml CPU): the commands are
 [`.github/workflows/sanitizers.yml`](.github/workflows/sanitizers.yml). Its fixture has F32 weights only, so quantized ggml kernels are not exercised.
 
@@ -137,22 +178,30 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_release_metadata.py tests/test_release_bundle.py \
   tests/test_make_shape_gguf.py tests/test_bench_run_status.py \
   tests/test_wdp_curl_auth.py tests/test_package_identity.py \
-  tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
+  tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
-  tests/test_measure_api_ttfb.py \
-  tests/test_catalog_licenses.py tests/test_package_notices.py \
+  tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
+  tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_msix_sbom.py tests/test_check_msix_runtime_dlls.py \
   tests/test_diffusion_export.py \
   tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
   tests/test_dependency_monitoring.py tests/test_host_training_env.py \
   tests/test_prepare_ort_source.py \
   tests/test_prepare_genai_source.py \
-  tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_ort_profile.py \
-  tests/test_replay_moe_cache.py \
-  tests/test_bench_kv_driver.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
+  tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
+  tests/test_d3d12_queues.py \
+  tests/test_ort_profile.py \
+  tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
+  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_bench_headline_remeasure.py \
+  tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
+  tests/test_bench_roofline.py tests/test_capability_matrix.py \
   tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py \
-  tests/test_ci_change_scope.py
+  tests/test_ci_change_scope.py tests/test_score_asr_probe.py \
+  tests/test_log_greps.py tests/test_sdk_reference.py
 ```
+
+`tests/test_doc_layout.py` (the heading-anchor and `bench/results/` layout
+checks) runs inside ctest, as `check-doc-layout`.
 
 The numerical comparator tests need numpy (and `pyyaml` for gguf-py in `test_make_moe_fixture.py`), which CI installs for them:
 
@@ -161,6 +210,12 @@ python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/t
   tests/test_control_parity.py tests/test_check_matmul_reference.py \
   tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py \
   tests/test_adr0010_maincoder_declaration.py
+```
+
+The ONNX packaging tool test needs onnx (pinned in `.github/tool-versions.conf`):
+
+```bash
+python3 -m unittest tests/test_merge_onnx_external_data.py
 ```
 
 `tests/test_diffusion_export.py` runs its export checks only when
@@ -183,10 +238,10 @@ part of the Linux CI job. Procedure:
 
 ```bash
 source ~/.config/xllama/xbox-env
-# gates: routing|settings|gguf|longchat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
-# (all excludes store, a separate SKU; cleanup removes the gates' temporary chats)
+# gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
+# (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
-# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|all
+# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|all
 ./scripts/validate-console-training.sh <mode>
 ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>
 ```
@@ -201,26 +256,21 @@ source ~/.config/xllama/xbox-env
 - `.clang-format`: LLVM, 4-space indent, column 100, pointers and references
   on the left, attached braces, sorted includes. Format with
   **clang-format 22.1.5** only — a newer clang-format will fail CI.
-
-```bash
-clang-format -i path/to/file.cpp
-# CI check (skips llama.cpp/ and build trees):
-find . -path ./llama.cpp -prune -o -path ./build -prune -o -path ./build-uwp-test -prune -o \
-  \( -name '*.cpp' -o -name '*.h' -o -name '*.c' \) -type f -print |
-  xargs clang-format --dry-run --Werror
-```
-
 - Markdown: **prettier 3.9.6**, `.prettierrc` (`proseWrap: preserve`). It
   formats every tracked `*.md` / `*.markdown` except paths in
   `.prettierignore` (`llama.cpp/`, `vendor/`, `paper/generated/`, build
   trees).
+- Shell: `shellcheck scripts/*.sh` at v0.11.0.
+
+`scripts/format.sh` applies all three with the pinned versions and refuses a
+clang-format or ShellCheck of another version, so a newer one on `PATH` cannot
+reformat the tree. CI runs the same script.
 
 ```bash
-npx prettier@3.9.6 --write path/to/file.md
-git ls-files '*.md' '*.markdown' | xargs prettier --check
+scripts/format.sh            # format what you changed against origin/main
+scripts/format.sh --check    # check it, change nothing
+scripts/format.sh --check --all   # what CI runs
 ```
-
-- Shell: `shellcheck scripts/*.sh` at v0.11.0.
 
 Regenerating `docs/benchmarks.md` is two steps: run
 `python3 scripts/generate-benchmark-summary.py`, then prettier. Do not
@@ -262,7 +312,9 @@ Load-bearing headers agents usually touch:
 | `context_shift.h`                    | #169 context-shift admission predicate                                                       |
 | `platform.h` / `path_utils.h`        | Threads, logging, LocalState and model path resolution                                       |
 | `compute_admission.h`                | Process-wide RAII permit for resource-heavy GUI and API jobs                                 |
+| `session_preload.h`                  | Session pre-load: skip log and retry when the permit frees                                   |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
+| `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
 | `session_residency.h`                | Who holds the resident session; what an Ollama `keep_alive` may do (the app keeps its model) |
@@ -270,6 +322,7 @@ Load-bearing headers agents usually touch:
 | `debug_dashboard.h`                  | Optional debug dashboard snapshot (real readings)                                            |
 | `inference_params.h` / `inference.h` | Params, result, `run_inference`                                                              |
 | `inference_progress.h`               | Prefill/decode progress logs and stall watchdog                                              |
+| `abort_reason.h`                     | Why a run was aborted and its log text; abort or failure                                     |
 | `routing_policy.h`                   | ORT CPU-vs-DML routing and prompt budget                                                     |
 | `model_file_plan.h`                  | Per-file catalogue fetch plan; `files[].role`; GPU marker heal                               |
 | `prompt_budget.h`                    | `fit_prompt` and `fit_tool_transcript`                                                       |
@@ -293,6 +346,7 @@ Load-bearing headers agents usually touch:
 | `diffusion/request.h`                | Image request contract: steps and seed on every surface                                      |
 | `stability_attribution.h`            | Image-dialog Stability §IV.a credit predicate                                                |
 | `catalog_trust.h`                    | UWP-only catalogue signature types                                                           |
+| `d3d12_queue_probe.h`                | `d3d12queues.flag`: queue sequence table, receipt, six-receipt classification (#941)         |
 
 Sampler chains are not headers under `include/`: `src/bridge/sampler_chain.h`
 (llama.cpp) and `src/bridge/ort_sampling.h` (ORT). Decode loops are
@@ -307,6 +361,13 @@ and runs ctest. It always runs in full. For a pull request that changes only
 documentation or recorded evidence (the allow-list in
 `scripts/ci-change-scope.py`), the UWP package build and the CodeQL analysis
 are skipped; pushes to `main` always run them.
+
+The same workflow has a second job, `build (linux-ort)`: the `linux-ort`
+preset with the fetched ORT GenAI SDK, and ctest with `XLLAMA_TEST_ORT_MODEL`
+set. It fails if a `session_ort` case runs without assertions, so the ORT cases
+cannot pass by skipping. It skips documentation-only pull requests (same
+allow-list) and is an additional check, not a required one: see
+[ADR 0002](docs/adr/0002-main-branch-governance.md) for why.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 
@@ -355,7 +416,14 @@ and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 semantic version. Bump it by hand on a release, together with `CHANGELOG.md`.
 CI stamps the fourth component (revision) to `github.run_number` via
 `build-uwp.ps1 -BuildRevision`, so each CI package is a unique in-place
-update. Local builds leave `.0`.
+update. Local builds leave `.0`. The GenAI rebuild lane runs inside a
+`build-uwp.yml` dispatch (`-f genai_lane=true`), so its package takes that
+run's number too and needs no revision of its own (#938).
+
+While a release is being validated, the merger lists the files frozen until
+the tag in the body of the release-prep pull request ("Frozen until the tag").
+Read that list before editing shared files such as `CHANGELOG.md`,
+`ROADMAP.md` or `docs/README.md`; it is lifted when the tag is announced.
 
 Current identity is `GianlucaMazza.xllama`. **1.5.0.0** changed the identity
 name from `VenereLabs.xllama`, so there is no in-place update across that
@@ -364,6 +432,10 @@ boundary (new app, fresh LocalState). `scripts/deploy.sh` keeps
 [docs/install-release.md](docs/install-release.md).
 
 ## Pull request guidelines
+
+Issues follow [CONTRIBUTING.md → Issue hygiene](CONTRIBUTING.md#issue-hygiene):
+type, milestone and acceptance criteria; ideas without a console slot go on
+their umbrella issue.
 
 Branch from `main` as `feat/…`, `fix/…`, `docs/…`, `chore/…`, or `ci/…`.
 Commit subjects use those conventional prefixes, or `perf`, `bench`, `test` or
@@ -394,7 +466,8 @@ If you change a contract, update the owning doc in the same PR
 | MoE milestone, sequence or gate                   | `docs/superpowers/plans/2026-11-24-moe-engineering-program.md` (plan of record)                    |
 | SSD MoE contribution stage or acceptance evidence | `docs/research/moe-upstream-readiness.md` (evidence), `ROADMAP.md` (summary), #479–#481 (tracking) |
 | Product intent / public positioning               | `docs/positioning.md` and `docs/reuse-in-a-game.md`                                                |
-| Module boundaries, routing, session ownership     | `docs/architecture.md`                                                                             |
+| Module boundaries, data flow, routing             | `docs/architecture.md`                                                                             |
+| Session ownership, runtime invariants             | `docs/architecture.md` and `docs/api-endpoint.md`                                                  |
 | Training lanes or Phase 11                        | `docs/training-architecture.md` and `training/README.md`                                           |
 | User-facing UI steps                              | `docs/using-the-app.md`                                                                            |
 | LAN routes                                        | `docs/api-endpoint.md`                                                                             |

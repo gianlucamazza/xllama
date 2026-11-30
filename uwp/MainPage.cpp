@@ -11,7 +11,8 @@ namespace xllama {
 // (XLLAMA_USE_LLAMA): default chat role is `lfm25-350m`. Fastest/lightest
 // floor is `lfm25-230m`. Numbers live in `docs/benchmarks.md`. ORT-only
 // builds keep the classic SmolLM2 CPU int4.
-// Matches bench/configs/settings-modern.json and docs/recommended-config.md.
+// bench/configs/settings-modern.json leaves the model unset, so it lands here
+// too (docs/recommended-config.md).
 std::wstring DefaultChatModelId() {
     #if defined(XLLAMA_USE_LLAMA)
     return L"lfm25-350m";
@@ -31,7 +32,9 @@ void MainPageController::BuildUI() {
 
     // ---- outer grid (3 rows: header / body / footer) ----
     Grid outerGrid;
-    outerGrid.Margin(ThicknessHelper::FromLengths(48, 27, 48, 27)); // Xbox TV safe area (5%)
+    // Xbox TV-safe area (5% of 960x540 epx). This is the only inset: App::OnLaunched
+    // sets UseCoreWindow so the shell does not add its own on top.
+    outerGrid.Margin(ThicknessHelper::FromLengths(48, 27, 48, 27));
 
     RowDefinition rowAuto1;
     rowAuto1.Height(GridLengthHelper::Auto());
@@ -66,6 +69,11 @@ void MainPageController::BuildUI() {
     m_statusText.FontSize(18);
     m_statusText.Opacity(0.85);
     m_statusText.Margin(ThicknessHelper::FromLengths(0, 4, 0, 0));
+    // Errors carry the next step ("shorten it, or lower Max new tokens in
+    // Settings", a load failure's reason); on one line they were cut at the
+    // column edge.
+    m_statusText.TextWrapping(TextWrapping::Wrap);
+    m_statusText.MaxLines(3);
     m_statusText.Text(L"Loading model...");
 
     m_loadingBar = ProgressBar();
@@ -160,7 +168,7 @@ void MainPageController::BuildUI() {
     // the captured video and over the image viewer in a Store screenshot.
     // Pressing A still opens it, because that is user interaction, not
     // programmatic focus.
-    no_keyboard_on_programmatic_focus(m_promptInput);
+    prepare_pad_text_box(m_promptInput);
     m_promptInput.IsFocusEngagementEnabled(true);
     {
         using namespace winrt::Windows::UI::Xaml::Input;
@@ -298,6 +306,13 @@ void MainPageController::Init() {
     auto self = weak_from_this();
     m_runButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
         if (auto s = self.lock()) {
+            if (s->m_model_setup_failed) {
+                // Retry the chat model's setup; the prompt stays in the box.
+                s->m_runButton.IsEnabled(false);
+                s->SetStatus(L"Setting up the model again...", StatusKind::Working);
+                s->EnsureModelAsync();
+                return;
+            }
             auto prompt = s->m_promptInput.Text();
             if (prompt.empty()) {
                 s->SetStatus(L"Enter a prompt first");

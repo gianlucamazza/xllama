@@ -71,7 +71,7 @@ bool MainPageController::ApParseScript(const std::string& json_utf8, std::vector
         a.has_enabled = obj.HasKey(L"enabled");
         a.has_text = obj.HasKey(L"text");
         a.enabled = obj.GetNamedBoolean(L"enabled", false);
-        a.port = (int)obj.GetNamedNumber(L"port", 11434);
+        a.port = (int)obj.GetNamedNumber(L"port", ::xllama::api::kDefaultApiPort);
         a.routing = (int)obj.GetNamedNumber(L"routing", -1);
         a.temperature = obj.GetNamedNumber(L"temperature", -1);
         a.top_p = obj.GetNamedNumber(L"top_p", -1);
@@ -370,7 +370,8 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             // without setting m_is_running. generate_image still fails busy if
             // it arrives during that window; this parks until the atomics stay
             // idle across three 250 ms polls. Do not try_acquire here: a probe
-            // can win the slot and make PreloadSessionAsync skip the load.
+            // can win the slot and make PreloadSessionAsync defer the load
+            // until the probe releases it (#850).
             // The busy guard on the next action is unchanged.
             auto t = a.timeout.count() > 0 ? a.timeout : std::chrono::seconds{120};
             const auto deadline = std::chrono::steady_clock::now() + t;
@@ -509,6 +510,10 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (::xllama::parse_train_result_done(done) != "ok")
                 throw std::runtime_error("action " + std::to_string(i) +
                                          " start_train: result.done=" + done);
+            // result.done is the training outcome; the model must also be published.
+            if (m_train_publish_failed.load())
+                throw std::runtime_error("action " + std::to_string(i) +
+                                         " start_train: trained, publish failed");
         } else if (a.op == "train_status") {
             const std::string done = ::xllama::read_local_text("training\\result.done");
             const std::string prog = ::xllama::read_local_text("training\\progress.json");

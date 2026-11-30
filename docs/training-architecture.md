@@ -120,12 +120,12 @@ needs **zero new dependencies**. Pin constraints in §10.
 Microsoft documents an [on-device training](https://onnxruntime.ai/docs/get-started/training-on-device.html)
 flow: offline artifact generation → on-device phase → export inference ONNX.
 
-| Factor                                         | Assessment for xllama Xbox |
-| ---------------------------------------------- | -------------------------- |
-| Product fit (privacy personalization)          | Conceptually aligned       |
-| In our tree / MSIX                             | **No**                     |
-| AppContainer + 3801 MB GPU + #91               | Unproven; high risk        |
-| Dual artefact format (ONNX train vs GGUF chat) | Ops cost                   |
+| Factor                                               | Assessment for xllama Xbox |
+| ---------------------------------------------------- | -------------------------- |
+| Product fit (privacy personalization)                | Conceptually aligned       |
+| In our tree / MSIX                                   | **No**                     |
+| AppContainer + GPU budget (uwp-constraints §7) + #91 | Unproven; high risk        |
+| Dual artefact format (ONNX train vs GGUF chat)       | Ops cost                   |
 
 **RE conclusion:** the ORT ODT path remains **research** only. It is distinct
 from the ggml-opt Lane B engine and would require a new package and artefact path.
@@ -137,7 +137,7 @@ from the ggml-opt Lane B engine and would require a new package and artefact pat
 | Trainable params (SmolLM2-360M, r=8, q/k/v/o) | ~1.64 M (0.45%)            | host PEFT log                    |
 | Adapter optimizer state                       | tens of MB (order of mag.) | scale from trainable count       |
 | Base fp16 GGUF                                | ~720 MB                    | `training/out/.../base-f16.gguf` |
-| Series S GPU budget                           | **3801 MB**                | `uwp-constraints.md` §5/§7       |
+| Series S GPU budget                           | see source                 | `uwp-constraints.md` §7          |
 | CPU effective BW                              | ~12–13 GB/s                | membw                            |
 | Full FT 360M Adam class                       | multi-GB                   | scale argument                   |
 
@@ -188,7 +188,8 @@ override into `LocalState` remains an explicit operator action.
 Job JSON (schema_version 1) — examples:
 `training/jobs/smollm2-360m-marker.json` (Lane A, `lora_peft`) and
 `training/jobs/smollm2-360m-marker-partialft.json` (Lane B, `partial_ft`:
-adds `param_filter`, `n_ctx_train`, `epochs`, `checkpoint_every`). C++:
+adds `param_filter`, `n_ctx_train`, `epochs`, `checkpoint_every`,
+`max_retention_loss_increase`). C++:
 `load_training_job_file` / `validate_training_job`.
 
 Runners: Lane A `training/host/run_job.sh` (or `xllama-cli --train-job`);
@@ -272,14 +273,85 @@ frozen at its original type.
 | evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                  |
 | publish        | Operator action (manifest override + move under `models\`), same doctrine as Lane A.                                                                                                                                                                                                                                                                                  |
 
+### Retention gate
+
+`max_retention_loss_increase` (nats per token, 0 = off) makes a `partial_ft` job
+fail when training moved the model too far from the base. Before the training
+model loads, the base model answers the fixed prompts in `kRetentionPrompts`
+(`device_train.h`) with a fixed seed. The engine reads the mean next-token loss
+on that text before the first epoch and after the last one. If the loss rose by
+more than the limit, the job fails with a `retention:` error, writes no
+`merged.gguf`, and records both readings in `result.json`
+(`retention_loss_base`, `retention_loss_trained`).
+
+The gate adds two stages, `retention_base` (the reference text and the first
+reading) and `retention_check` (the second reading and the decision). A job
+without the gate neither runs nor lists them. `on_progress` reports the start of
+every stage, with the time since the job started; a run stopped through the
+abort flag sets `aborted` in the result and in `result.json`, so a caller does
+not have to read the error text to tell a cancellation from a failure.
+
+The reference is the base model's own text, so the gate needs no bundled corpus
+and measures drift from the base, not quality on an external benchmark. The
+in-app flow (§11) sets the limit to `kPersonalizeMaxRetentionLossIncrease`
+(`personalize.h`), 1.5.
+
+The limit comes from four host runs on SmolLM2-360M f16 (in-app filter, 8
+epochs, `n_ctx_train` 256, one run each, 2026-11-30). The rule was fixed before
+the runs: above both recipe runs, below both runs at ten times the learning
+rate. Base retention loss was 1.680 in all four.
+
+| Dataset            | Learning rate | Trained loss | Rise  | Outcome                          |
+| ------------------ | ------------- | ------------ | ----- | -------------------------------- |
+| 12 `like` samples  | 2e-4 (recipe) | 1.878        | 0.198 | train loss falls every epoch     |
+| `toy_marker.jsonl` | 2e-4 (recipe) | 2.424        | 0.744 | marker reproduced                |
+| 12 `like` samples  | 2e-3          | 5.972        | 4.291 | train loss oscillates            |
+| `toy_marker.jsonl` | 2e-3          | 4.787        | 3.107 | train loss diverges, marker lost |
+
+1.5 is near the geometric middle of 0.744 and 3.107. It is a host result on one
+model and one seed.
+
+On Series S the headless marker job with the gate at 1.5 passes with the host
+readings: 1.680 before, 2.424 after, a rise of 0.744 (2026-11-30, MSIX
+1.12.0.2988, one run; `bench/results/phase10-console-devtrain-retention-result.json`).
+Wall time was 491 s and the peak working set 1202 MiB. The same job without the
+gate took 446 s on 2026-07-20, on another package, so the gate's cost there (one
+base-model session, six 128-token generations, two forward passes over the
+reference) is about 45 s, from one run on each side.
+
+The in-app flow passes its console gate (`validate-console-training.sh
+inapp-train`, 2026-11-30, MSIX 1.12.0.3073, one run, one `like` sample): 1.680
+before, 1.805 after, 228 s, peak working set 1250 MiB, and the `personalized`
+model published. On 1.12.0.2988 the same flow trained (1.680 to 1.832) and
+published nothing: the console disk was close to full, the engine still kept its
+744 MB working copy, and the log did not record the publication outcome.
+
+The 2026-07-20 console row of `bench/results/phase10-devtrain.csv` is superseded
+for throughput: its `train_tok_s` of 0.91 does not agree with its 54 s epoch over
+five 256-token windows. The 2026-11-30 row leaves `epoch_s` and `train_tok_s`
+empty, because that run recorded wall time only.
+
 ### Pin limitation — why the filter is last-block-only
 
-On llama.cpp **b10025** the KV-cache write is a `ggml_set_rows` node with **no
-backward implementation**: `ggml_build_backward_expand` asserts on any graph
-where a gradient-carrying tensor feeds a cache write. Verified empirically:
-upstream `llama-finetune` aborts identically on this pin (same
-`GGML_ASSERT`, ggml.c:7143, node `cache_k_l1 (view)` SET_ROWS). Consequence —
-trainable tensors must have **no downstream K/V write**:
+The KV-cache write is a `ggml_set_rows` node with **no backward
+implementation**, and attention reads K and V back from the cache tensor, not
+from the projections that produced them. No gradient crosses a cache write.
+
+What that does depends on the pin:
+
+- **b10025** (when Lane B was built): `ggml_build_backward_expand` asserted on
+  any graph where a gradient-carrying tensor fed a cache write. Upstream
+  `llama-finetune` aborted the same way.
+- **v0.6.0 (current pin) and v0.8.0**, measured 2026-11-30: no abort. Upstream
+  `llama-finetune` over every parameter of `stories260K` (f32, CPU, one run per
+  pin) completes and the loss falls, but the gradient stops at the cache. After
+  training, `attn_k` and `attn_v` of every block are bit-identical to the base
+  while the other block tensors changed. Earlier blocks therefore train on a
+  gradient that omits every K/V path. This was measured with the upstream
+  example on a toy model, not with the Lane B engine on SmolLM2.
+
+The validation table keeps the subset where the truncation changes nothing —
+tensors with **no downstream K/V write**:
 
 - **allowed:** last block's `attn_q`, `attn_output`, `ffn_*`, norms; plus
   `output_norm` / `output`;
@@ -288,10 +360,10 @@ trainable tensors must have **no downstream K/V write**:
   block's own cache write), plus `token_embd` / `rope_freqs` (not optimizer
   parameters in the pinned llama.cpp path).
 
-`device_train_unsupported_reason()` enforces this in prepare with a clear
-error instead of a ggml abort. When a submodule bump (or a carried patch)
-adds set_rows backward, widening the filter is a validation-table change, not
-an engine change (ROADMAP Phase 10).
+`device_train_unsupported_reason()` enforces this in prepare. Widening the
+filter would now run instead of aborting, but on a truncated gradient: it is a
+quality decision that needs its own measurement, not only a validation-table
+change. An exact gradient still needs set_rows backward upstream.
 
 ### Memory budget (SmolLM2-360M, last-block filter, n_ctx 256)
 
@@ -303,7 +375,9 @@ an engine change (ROADMAP Phase 10).
 | KV cache f32 + activations + compute buffers | few hundred MB (scales with `n_ctx_train`)           |
 | Peak working set (VmHWM, host, mid-run)      | **1 082 MiB** (`bench/results/phase10-devtrain.csv`) |
 
-The acceptance ceiling is 3 GB; `n_ctx_train` is the pressure knob. Host
+The acceptance ceiling is 3 GB; `n_ctx_train` is the pressure knob, in steps of
+256 (llama.cpp rounds the context up to a multiple of 256, so the validator
+accepts only those). Host
 throughput and epoch timings: `docs/benchmarks.md` §"On-device training
 (Lane B)". Console `peak_ws_mb` measured at the gate: **1195 MiB** (wall 446 s,
 epochs 8), well under the 3 GB ceiling.
@@ -342,8 +416,9 @@ the identity function, so the host path is unaffected.
 
 ## 11. Phase 11 — in-app personalization arc (#116)
 
-**Status: code complete** (host unit tests + UWP CI). Console end-to-end with a
-real `base-f16` + user samples remains recommended when hardware is available.
+**Status: code complete** (host unit tests + UWP CI), and the flow passes on
+Series S with a real `base-f16` and one sample the gate rates (§10 Retention
+gate, `inapp-train`). A run on a user's own accumulated samples is not measured.
 
 Phase 10 made Lane B available only through Device Portal (`train.flag` exits
 the XAML process). Phase 11 closes the headless↔UI gap without replacing that
@@ -357,7 +432,9 @@ harness path.
    base GGUF is resolved).
 3. Status bar shows stage/epoch/loss; Cancel requests cooperative abort between
    epochs (`DeviceTrainCallbacks::abort_flag`).
-4. On success, `merged.gguf` is copied to
+4. A run whose retention loss rose above the limit (§10 Retention gate) fails
+   and publishes nothing; the previous `personalized` model, if any, stays.
+5. On success, `merged.gguf` is copied to
    `LocalState\models\personalized\model.gguf`, a LocalState `manifest.json`
    override registers catalogue id **`personalized`**, and Settings selects it.
 
@@ -375,6 +452,7 @@ training and publication as distinct outcomes in the UI.
 | Headless still uses `train.flag`                    | `run_train()` → same runner → `result.done`                              |
 | UI + publish                                        | `MainPageController::StartPersonalizeTrain` / `PublishPersonalizedModel` |
 | Autopilot                                           | `start_train`, `train_status`                                            |
+| Console gate                                        | `scripts/validate-console-training.sh inapp-train`                       |
 | Host tests                                          | `tests/test_personalize.cpp`                                             |
 
 ### Base model preflight

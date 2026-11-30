@@ -18,15 +18,20 @@
 
 namespace xllama {
 
-// Progress snapshot delivered from the train loop (per optimizer batch and
-// per stage transition).
+// Progress snapshot delivered from the run: one when each stage starts
+// (prepare, retention_base, train, retention_check, export_adapter, evaluate;
+// the retention stages only with the gate on) and one per optimizer batch.
 struct DeviceTrainProgress {
     TrainStage stage = TrainStage::Prepare;
     int epoch = 0; // 1-based once training starts
     int epochs = 0;
-    int64_t ibatch = 0;
+    int64_t ibatch = 0; // batches done in this epoch
     int64_t ibatch_max = 0;
-    double loss = 0.0; // mean train loss of the current result window
+    double loss = 0.0;            // mean train loss of the current result window
+    double elapsed_s = 0.0;       // since the job started
+    double train_started_s = 0.0; // elapsed_s when the train stage started; 0 before it
+    double retention_base = 0.0;  // retention readings once known, else 0
+    double retention_trained = 0.0;
 };
 
 struct DeviceTrainCallbacks {
@@ -41,21 +46,45 @@ struct DeviceTrainCallbacks {
 // - job.base_model: path to a GGUF file (or a directory containing one).
 // - job.dataset_path: preference-samples JSONL ({"label","messages":[...]})
 //   or plain text; "dislike" samples are skipped.
-// - job.out_dir: receives train-base-f32.gguf, merged.gguf, optional
-//   checkpoint-epochN.gguf and result.json.
+// - job.out_dir: receives merged.gguf, optional checkpoint-epochN.gguf and
+//   result.json. The f32 working copy of the base (train-base-f32.gguf, as
+//   large as the model) is there only until the model is loaded.
+// - job.max_retention_loss_increase > 0: the job fails, and writes no
+//   merged.gguf, when training raised the retention loss by more than that.
 // Not concurrency-safe: one run per process at a time (static progress
 // trampoline — ggml_opt_epoch_callback has no userdata).
 TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCallbacks& cb = {});
+
+// Retention gate. Before training, the base model answers these fixed prompts
+// with a fixed seed; the mean next-token loss on that text is read before the
+// first epoch and after the last one. The text is the base model's own, so the
+// rise measures how far training moved the model away from what it was.
+inline constexpr const char* kRetentionPrompts[] = {
+    "Explain what a computer program is.",
+    "Describe a walk through a forest in autumn.",
+    "Give three tips for cooking pasta.",
+    "What causes the seasons on Earth?",
+    "Write a short note thanking a friend for a gift.",
+    "How does a bicycle stay upright?",
+};
+inline constexpr int kRetentionPredictTokens = 128;
+inline constexpr unsigned kRetentionSeed = 1234;
+
+// Empty when the trained loss is within max_increase of the base loss, else the
+// reason the job fails. A non-finite reading fails. Exposed for unit tests.
+std::string device_train_retention_failure(double loss_base, double loss_trained,
+                                           double max_increase);
 
 // Substring match of a tensor name against job.param_filter patterns.
 // Exposed for unit tests.
 bool device_train_tensor_matches(const std::string& tensor_name,
                                  const std::vector<std::string>& patterns);
 
-// Pin limitation (llama.cpp b10025): the KV-cache write is a ggml_set_rows
-// node without backward support, so gradients cannot flow through any cache
-// write. A tensor is trainable only if nothing downstream of it writes K/V:
-// tensors of the LAST transformer block (except attn_k/attn_v, which feed
+// Pin limitation: the KV-cache write is a ggml_set_rows node without backward
+// support, and attention reads K/V back from the cache, so no gradient crosses
+// a cache write (an abort on b10025; a silently truncated gradient on v0.6.0
+// and later). A tensor is trainable only if nothing downstream of it writes
+// K/V: tensors of the LAST transformer block (except attn_k/attn_v, which feed
 // that block's own cache write) plus post-block tensors (output_norm,
 // output). Embeddings and rope frequencies are not optimizer parameters.
 // Returns an empty string when the tensor is trainable-safe, else

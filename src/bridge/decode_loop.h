@@ -5,6 +5,7 @@
 #pragma once
 
 #include "llama.h"
+#include "llama_transfer.h"
 #include "xllama/chat_prompt.h" // apply_stop_sequences
 #include "xllama/inference_params.h"
 #include "xllama/inference_progress.h" // prefill/decode progress + stall watchdog
@@ -19,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace xllama {
@@ -99,7 +101,7 @@ inline bool prefill_chunked(llama_context* ctx, const llama_token* tokens, int n
             return false;
         const int chunk = std::min(n_batch, n_tokens - off);
         llama_batch batch = llama_batch_get_one(const_cast<llama_token*>(tokens) + off, chunk);
-        if (const int rc = llama_decode(ctx, batch)) {
+        if (const int rc = gguf_decode_checked(ctx, batch)) {
             if (decode_rc)
                 *decode_rc = rc;
             return false;
@@ -163,6 +165,14 @@ struct DecodeLoopResult {
     int decode_rc = 0;
     int n_drafted = 0;
     int n_accepted = 0;
+    // One instant per generated token (InferenceResult::token_times).
+    std::vector<std::chrono::steady_clock::time_point> token_times;
+
+    // Count one generated token and stamp it for the ITL columns.
+    void count_token() {
+        ++n_generated;
+        token_times.push_back(std::chrono::steady_clock::now());
+    }
 
     void fail_decode(int rc) {
         decode_rc = rc;
@@ -183,27 +193,63 @@ struct DecodeLoopResult {
     }
 };
 
+// What llama_decode's status stands for when a graph compute failed
+// (llama-context.cpp maps ggml_status to it). -2 and -3 have a second source
+// each, named here so the line does not claim more than the code knows.
+inline const char* decode_rc_cause(int rc) {
+    switch (rc) {
+    case 2:
+        return "ggml status ABORTED";
+    case -2:
+        return "ggml status ALLOC_FAILED, or llama.cpp could not prepare the batch";
+    case -3: // also GgmlTransferCheck::evaluation_status (ggml_transfer.h)
+        return "ggml status FAILED, or a tensor transfer failed";
+    default:
+        return nullptr;
+    }
+}
+
 // Both GGUF callers publish the same partial counts and failure. Only Session
 // retains a context and must invalidate it before another request can use it.
-inline void finish_decode(const DecodeLoopResult& loop, InferenceResult& res,
-                          const InferenceWatchdog& wd) {
+// |loop| is taken by value so a caller that is done with it can std::move it
+// and the per-token instants move into |res| instead of being copied.
+//
+// This is also where an abort is told from a failure (#826). llama.cpp logs an
+// abort it was asked for (GGML_STATUS_ABORTED, llama_decode 2) in the words of
+// a compute failure. The status alone does not say who asked, so the message
+// is "aborted (<reason>)" only when the watchdog or the caller's flag requested
+// one (|caller_reason| is the params' abort_reason); an abort status with no
+// request, and every other status, keeps a failure text with the status in it.
+inline void finish_decode(DecodeLoopResult loop, InferenceResult& res, const InferenceWatchdog& wd,
+                          AbortReason caller_reason) {
+    const AbortReason requested = wd.abort_reason(caller_reason);
     res.termination = loop.termination;
     res.decode_rc = loop.decode_rc;
     res.n_eval = loop.n_generated;
     res.n_drafted = loop.n_drafted;
     res.n_spec_accepted = loop.n_accepted;
+    res.token_times = std::move(loop.token_times);
     res.ended_with_stop = loop.termination == DecodeTermination::StopSequence;
-    if (wd.stalled()) {
+    if (requested == AbortReason::StallWatchdog) {
         res.termination = DecodeTermination::Stalled;
         res.stalled = true;
-        res.error_msg = wd.stall_error();
+        res.abort_reason = requested;
+        res.error_msg = format_abort_error(requested, wd.stall_error());
     } else {
         switch (loop.termination) {
+        case DecodeTermination::Cancelled:
+            // decode_loop saw the flag between two tokens: a partial reply,
+            // not an error. The loop's own flag is the request here.
+            res.abort_reason = resolve_abort_reason(false, true, caller_reason);
+            break;
         case DecodeTermination::NoKvSlot:
             res.error_msg = "no KV slot for batch";
             break;
         case DecodeTermination::BackendAbort:
-            res.error_msg = "backend aborted batch";
+            res.abort_reason = requested;
+            res.error_msg = requested != AbortReason::None
+                                ? format_abort_error(requested)
+                                : "backend aborted batch without an abort request";
             break;
         case DecodeTermination::InvalidBatch:
             res.error_msg = "invalid input batch";
@@ -219,23 +265,44 @@ inline void finish_decode(const DecodeLoopResult& loop, InferenceResult& res,
             break;
         }
     }
-    if (loop.decode_rc != 0)
-        res.error_msg += " (llama_decode rc=" + std::to_string(loop.decode_rc) + ")";
+    // A requested abort explains status 2 by itself. Every other status is
+    // named, including one that arrives next to a stall or a racing Stop.
+    const bool explained = loop.decode_rc == 2 && res.abort_reason != AbortReason::None;
+    if (loop.decode_rc != 0 && !explained) {
+        res.error_msg += " (llama_decode rc=" + std::to_string(loop.decode_rc);
+        if (const char* cause = decode_rc_cause(loop.decode_rc))
+            res.error_msg += std::string(": ") + cause;
+        res.error_msg += ")";
+    }
     res.success = res.error_msg.empty();
 }
 
-inline void fail_prefill(InferenceResult& res, int rc, const InferenceWatchdog& wd) {
+// The log line for a run that ended on a requested abort without an error: a
+// Stop or a disconnect between two decode steps keeps the partial reply and
+// success, so error_msg is empty and the caller logs this instead. Empty when
+// there is nothing to add (no abort, or error_msg already says it).
+inline std::string decode_abort_note(const InferenceResult& res) {
+    return res.success ? format_abort_error(res.abort_reason) : std::string();
+}
+
+inline void fail_prefill(InferenceResult& res, int rc, const InferenceWatchdog& wd,
+                         AbortReason caller_reason) {
     DecodeLoopResult loop;
+    const AbortReason requested = wd.abort_reason(caller_reason);
     if (rc) {
         loop.fail_decode(rc);
-        finish_decode(loop, res, wd);
-    } else if (wd.stalled()) {
+        finish_decode(std::move(loop), res, wd, caller_reason);
+    } else if (requested == AbortReason::StallWatchdog) {
         res.termination = DecodeTermination::Stalled;
         res.stalled = true;
-        res.error_msg = wd.stall_error();
-    } else if (wd.aborted()) {
+        res.abort_reason = requested;
+        res.error_msg = format_abort_error(requested, wd.stall_error());
+    } else if (requested != AbortReason::None) {
+        // Seen between two chunks, before llama_decode: the same request as an
+        // abort inside a batch, so the same text.
         res.termination = DecodeTermination::Cancelled;
-        res.error_msg = "aborted during prefill";
+        res.abort_reason = requested;
+        res.error_msg = format_abort_error(requested);
     } else {
         res.error_msg = "prompt decode failed";
     }
@@ -247,6 +314,7 @@ namespace detail {
 // ended generation (caller should still count the token).
 inline bool emit_token(const DecodeLoopParams& p, llama_token token, std::string& output_text) {
     char buf[256] = {};
+    const std::size_t new_from = output_text.size();
     const bool special = p.preserved_tokens && p.preserved_tokens->count(token) > 0;
     const int len = llama_token_to_piece(p.vocab, token, buf, sizeof(buf) - 1, 0, special);
     if (len > 0) {
@@ -259,7 +327,7 @@ inline bool emit_token(const DecodeLoopParams& p, llama_token token, std::string
             std::fflush(stdout);
         }
     }
-    return p.stop_sequences && apply_stop_sequences(output_text, *p.stop_sequences);
+    return p.stop_sequences && apply_stop_sequences(output_text, *p.stop_sequences, new_from);
 }
 
 // One token through the chain, checked against the grammar the way llama-server
@@ -311,7 +379,7 @@ inline bool stops_at_eog(const DecodeLoopParams& p, llama_token token) {
 // Decode one already-sampled token (classic path).
 inline int decode_one(llama_context* ctx, llama_token token) {
     llama_batch next = llama_batch_get_one(&token, 1);
-    return llama_decode(ctx, next);
+    return gguf_decode_checked(ctx, next);
 }
 
 // Multi-token verify batch: the lead is already committed. All draft positions request logits
@@ -332,7 +400,7 @@ inline int decode_verify_batch(llama_context* ctx, const std::vector<llama_token
         batch.logits[i] = 1; // need a logit row per position for verification
     }
     batch.n_tokens = static_cast<int32_t>(feed.size());
-    const int rc = llama_decode(ctx, batch);
+    const int rc = gguf_decode_checked(ctx, batch);
     llama_batch_free(batch);
     return rc;
 }
@@ -350,7 +418,9 @@ inline bool trim_verify_tail(llama_memory_t mem, llama_pos pos_before, int n_kee
 // Classic single-token step. Returns false to stop the outer loop.
 inline bool classic_step(const DecodeLoopParams& p, llama_token token, std::string& output_text,
                          DecodeLoopResult& out) {
-    ++out.n_generated; // exposed to the caller before the KV write
+    // Counted and stamped before emit_token: a slow on_token callback lands
+    // inside the next gap on every commit path, never inside this one.
+    out.count_token(); // exposed to the caller before the KV write
     const bool stopped = emit_token(p, token, output_text);
     if (const int rc = decode_one(p.ctx, token)) {
         out.fail_decode(rc);
@@ -492,10 +562,10 @@ inline DecodeLoopResult decode_loop(const DecodeLoopParams& p, std::string& outp
                            " tokens (spec)\n");
                 return false;
             }
+            out.count_token(); // stamped before emit_token, as in classic_step
             const bool stopped = detail::emit_token(p, tok, output_text);
             detail::accept_token(p, tok); // verified cells already contain this token
             ++n_keep;
-            ++out.n_generated;
             if (stopped) {
                 out.termination = DecodeTermination::StopSequence;
                 return false;

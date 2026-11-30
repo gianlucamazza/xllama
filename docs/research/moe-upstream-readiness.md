@@ -58,6 +58,8 @@ Total model parameters describe checkpoint scale. Routed parameters selected per
 
 The pinned [GGML CPU mapper](https://github.com/ggml-org/llama.cpp/blob/d81235049384534c167caea52b85a694f6103d14/ggml/src/ggml-backend.cpp#L2670) requires a 32-byte-aligned base for each mapped slice. `MoeExpertCache` queries the CPU buffer type for that alignment, reserves the leading padding and aligned slot strides in `required_bytes`, and keeps the original allocation alive through the last lease. The Linux regression holds two slots with a 33-byte capacity, wraps both payloads with `ggml_backend_cpu_buffer_from_ptr` and checks their lengths and addresses. At `e2abab1` one address was 16 bytes off alignment. Run `build/linux-test/tests/xllama-tests --test-case='moe_expert_cache:*'` and `build/linux-test/tests/test-admission-allocation` to check the mapping and allocation-refusal paths. The model loader and native `MUL_MAT_ID` still require provider dispatch and worker-drain verification under [#480](https://github.com/gianlucamazza/xllama/issues/480).
 
+The native operator fixture writes a small GGUF containing one routed tensor behind a preceding payload. It reparses the header on the same open file and compares 144 single-slot outputs against the resident `MUL_MAT_ID` graph, using F32, Q4_K and Q6_K, broadcast and per-slot activations, and one or two requested compute threads. Each selected value must equal the corresponding resident value. Changing the logical expert to its successor in a disposable build made all 144 comparisons fail. Reproduce with `build/linux-test/tests/xllama-tests --test-case='*MUL_MAT_ID*'`. The fixture supplies the IDs and remaps each acquired slice to slot zero. Model routing, native cache ownership on terminal paths, and full-checkpoint logits still require the integrated loader.
+
 ## Source-to-review map
 
 All contributor references below refer to `vetax-by/xllama` at `61bf63ad541510a03a36993e60ec204f98bc0b3e`, not a moving branch. Its preparation base is xLlama `4db51522c850e62d0bb24234dfeb48e55f4017d7`; the reviewed upstream base is `87d5a4635abca01a3b484e1488a2a9d043de9be2`. Both pin llama.cpp `d81235049384534c167caea52b85a694f6103d14`.
@@ -84,6 +86,10 @@ The published `ua50/PROVENANCE.json` explicitly excludes the author's private te
 - The first sanitizer execution failed because LeakSanitizer cannot operate under the runtime's tracing. The successful run used `ASAN_OPTIONS=detect_leaks=0`; no leak-free claim is made.
 
 The [review harness and reproduction recipe](../../bench/moe-streaming/README.md), [prepared campaign](../../bench/moe-streaming/parity-preparation.json) and [machine-readable receipt](evidence/2026-11-16-moe-preparation/receipt.json) keep these checks reproducible. This work does not add native provider code to xLlama or alter its shipping build.
+
+## Offline cache-policy replay (2026-11-29)
+
+`scripts/replay-moe-cache.py` first verifies both archived 24B arms with LRU, including every per-frame hit and miss record, and then replays their shared route through LFU/decay, ARC, W-TinyLFU, role-partitioned LRU and Belady on slot and byte budgets. This is an offline bound on one workload. The two arms share one prompt and route, so there is no held-out set, and no runtime policy or speed claim follows. At the recorded 512 slots, LRU hits 35.1 % of requests and the exact oracle 56.9 %. Above that size the leading deployable policy changes with the budget; none leads at every one. Rows, bounds and limits: [policy evidence](evidence/2026-11-29-moe-cache-policies/README.md). The v2 route schema it converts to is in the [review harness](../../bench/moe-streaming/README.md#route-trace-v2). The decision stays with [M3](../superpowers/plans/2026-11-24-moe-engineering-program.md#m3--adaptive-expert-cache-and-io-research-p2).
 
 ## CPU console inputs resolved from source
 

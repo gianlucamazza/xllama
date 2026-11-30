@@ -1,11 +1,27 @@
 {
   "schema_version": 1,
   "repeat_selection": "Each row's selector may resolve to a single measurement or to several recorded repeats. A repeat carries a non-zero run_index column (W1.1); the bench drivers append every recorded run rather than a pre-averaged median. When two or more repeats match a selector, the generated summary reports the median across them and a decode min-max spread; a newer repeated measurement supersedes any legacy rows for the same selector. A row with no run_index is a single measurement and is marked 'single run'. This is why 'select' still governs only which atomic legacy row is chosen.",
+  "headline_protocol": {
+    "description": "Release headline remeasure (bench/README.md). Rows carrying a 'protocol' block are the headline rows; scripts/bench-headline-remeasure.sh runs each with these shared settings and writes <out-dir>/<source file name>. Run 1 is warmup, so runs 4 records 3.",
+    "hardware": "xbox-series-s",
+    "threads": 6,
+    "runs": 4,
+    "max_length": 0,
+    "ignore_eog": true,
+    "settle_s": 10,
+    "idle_gate": {
+      "max_cpu_load": 10,
+      "max_gpu_engine_pct": 10,
+      "consecutive": 3,
+      "interval_s": 5,
+      "max_samples": 60
+    }
+  },
   "rows": [
     {
       "label": "LFM2.5-230M",
       "params": "230M",
-      "source": "2026-11-27-v1110-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv",
+      "source": "2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm25-230m",
         "n_threads": "6"
@@ -13,12 +29,24 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "protocol": {
+        "model": "lfm25-230m",
+        "ctx": 2048,
+        "n_predict": 512,
+        "gpu_layers": 0
+      },
+      "weights": {
+        "catalogue": "lfm25-230m",
+        "sha256": "e75f83268de11b2a1bcfab5f3b5c5c0c97569ddbbc0990aad88437e45b8ba292",
+        "pinned": "2026-09-29T21:04:01Z"
+      },
+      "catalogue": "lfm25-230m"
     },
     {
       "label": "LFM2.5-350M",
       "params": "350M",
-      "source": "2026-11-27-v1110-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv",
+      "source": "2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm25-350m",
         "n_threads": "6"
@@ -26,7 +54,19 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "protocol": {
+        "model": "lfm25-350m",
+        "ctx": 2048,
+        "n_predict": 512,
+        "gpu_layers": 0
+      },
+      "weights": {
+        "catalogue": "lfm25-350m",
+        "sha256": "3d10b6ab8fc91a919534b9558e266255aca0bbc7f6d015963599aa9e74e05b1d",
+        "pinned": "2026-09-29T21:04:01Z"
+      },
+      "catalogue": "lfm25-350m"
     },
     {
       "label": "Gemma-3-270M",
@@ -38,7 +78,13 @@
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows"
+      "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows",
+      "weights": {
+        "catalogue": "gemma3-270m",
+        "sha256": "b1baabd6b729e4041822220d3e648e00d99cac5df86b10dffb77bcccf0688e39",
+        "pinned": "2026-08-26T10:45:00Z"
+      },
+      "catalogue": "gemma3-270m"
     },
     {
       "label": "SmolLM2-360M",
@@ -50,7 +96,8 @@
       "backend_key": "ort",
       "backend_label": "ORT-GenAI CPU · t6",
       "quant_label": "int4",
-      "tag": "shipping control"
+      "tag": "shipping control",
+      "catalogue": "smollm2-360m-cpu-int4"
     },
     {
       "label": "SmolLM2-360M",
@@ -75,7 +122,8 @@
       "backend_label": "ORT DirectML · RMSNorm fixed",
       "quant_label": "fp16",
       "tag": "#91 fixed (rmsfix)",
-      "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows"
+      "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows",
+      "catalogue": "smollm2-360m-dml-fp16-v2"
     },
     {
       "label": "Qwen2.5-Coder-0.5B",
@@ -88,7 +136,8 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "Q4_K_M",
-      "tag": "coding · n_ctx 4096"
+      "tag": "coding · n_ctx 4096",
+      "catalogue": "qwen25-coder-0.5b"
     },
     {
       "label": "Qwen3.5-0.8B",
@@ -99,12 +148,18 @@
         "n_threads": "6"
       },
       "backend_key": "llama",
-      "backend_label": "llama.cpp CPU · t6"
+      "backend_label": "llama.cpp CPU · t6",
+      "weights": {
+        "catalogue": "qwen35-0.8b",
+        "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+        "pinned": "2026-08-26T10:45:00Z"
+      },
+      "catalogue": "qwen35-0.8b"
     },
     {
       "label": "LFM2.5-1.2B",
       "params": "1.2B",
-      "source": "2026-11-27-v1110-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv",
+      "source": "2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm25-1.2b-instruct",
         "n_threads": "6"
@@ -112,20 +167,44 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "protocol": {
+        "model": "lfm25-1.2b-instruct",
+        "ctx": 2048,
+        "n_predict": 256,
+        "gpu_layers": 0
+      },
+      "weights": {
+        "catalogue": "lfm25-1.2b-instruct",
+        "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+        "pinned": "2026-09-29T21:04:01Z"
+      },
+      "catalogue": "lfm25-1.2b-instruct"
     },
     {
       "label": "LFM2.5-1.2B",
       "params": "1.2B",
-      "source": "2026-11-27-v1110-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv",
+      "source": "2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv",
       "selector": {
         "model": "lfm25-1.2b-instruct",
         "backend": "d3d12"
       },
-      "backend_key": "llama",
+      "backend_key": "d3d12",
       "backend_label": "llama.cpp · d3d12 GPU (default, D3)",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "protocol": {
+        "model": "lfm25-1.2b-instruct",
+        "ctx": 2048,
+        "n_predict": 256,
+        "gpu_layers": 99
+      },
+      "weights": {
+        "catalogue": "lfm25-1.2b-instruct",
+        "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+        "pinned": "2026-09-29T21:04:01Z"
+      },
+      "catalogue": "lfm25-1.2b-instruct"
     },
     {
       "label": "LFM2.5-1.2B-Thinking",
@@ -138,12 +217,13 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "Q4_K_M",
-      "tag": "reasoning · think blocks stripped for display"
+      "tag": "reasoning · think blocks stripped for display",
+      "catalogue": "lfm25-1.2b-thinking"
     },
     {
       "label": "Qwen2.5-Coder-1.5B",
       "params": "1.5B",
-      "source": "2026-11-27-v1110-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv",
+      "source": "2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv",
       "selector": {
         "model": "qwen25-coder-1.5b",
         "n_threads": "6"
@@ -152,7 +232,19 @@
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "Q4_K_M",
       "tag": "coding · n_ctx 4096",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "protocol": {
+        "model": "qwen25-coder-1.5b",
+        "ctx": 4096,
+        "n_predict": 512,
+        "gpu_layers": 0
+      },
+      "weights": {
+        "catalogue": "qwen25-coder-1.5b",
+        "sha256": "5ecd6f45e137154099741291848db7415b5effa1ae69228f20dacea31dbf5ce4",
+        "pinned": "2026-08-26T10:45:00Z"
+      },
+      "catalogue": "qwen25-coder-1.5b"
     },
     {
       "label": "Qwen3-1.7B",
@@ -165,7 +257,8 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "Q4_K_M",
-      "tag": "chat upgrade"
+      "tag": "chat upgrade",
+      "catalogue": "qwen3-1.7b"
     },
     {
       "label": "SmolLM2-1.7B",
@@ -176,7 +269,8 @@
       },
       "backend_key": "ort",
       "backend_label": "ORT-GenAI CPU",
-      "quant_label": "int4"
+      "quant_label": "int4",
+      "catalogue": "smollm2-1.7b-cpu-int4"
     },
     {
       "label": "Gemma-4-E2B",
@@ -188,20 +282,39 @@
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "tag": "catalogue default",
-      "note": "remeasured on build 1.7.0.1538 with the Gemma 4 chat template, 3 runs (2026-11-15)"
+      "tag": "default quant of its catalogue entry",
+      "note": "remeasured on build 1.7.0.1538 with the Gemma 4 chat template, 3 runs (2026-11-15)",
+      "weights": {
+        "catalogue": "gemma4-e2b",
+        "sha256": "80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270",
+        "pinned": "2026-08-26T10:45:00Z"
+      },
+      "roofline_exclude": "~2B effective of ~5B raw parameters (the row's params label): the file size overstates the bytes a token reads too far to compare",
+      "catalogue": "gemma4-e2b"
     },
     {
       "label": "LFM2-2.6B",
       "params": "2.6B",
-      "source": "2026-11-27-v1110-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv",
+      "source": "2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm2-2.6b",
         "n_threads": "6"
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "note": "remeasured on the v1.11.0.2203 release package, 3 runs, fixed-length decode (2026-11-27)"
+      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "protocol": {
+        "model": "lfm2-2.6b",
+        "ctx": 2048,
+        "n_predict": 512,
+        "gpu_layers": 0
+      },
+      "weights": {
+        "catalogue": "lfm2-2.6b",
+        "sha256": "384bc877b6c37064982f96885bef69e4475919f5969218ed4e3b9399ae0340df",
+        "pinned": "2026-08-26T10:45:00Z"
+      },
+      "catalogue": "lfm2-2.6b"
     },
     {
       "label": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
@@ -227,7 +340,9 @@
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "tag": "H2 FAIL · experimental catalogue entry"
+      "tag": "H2 FAIL · experimental catalogue entry",
+      "roofline_exclude": "MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare",
+      "catalogue": "lfm25-8b-a1b"
     },
     {
       "label": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
@@ -238,7 +353,7 @@
         "backend": "d3d12",
         "n_prompt_tok": "292"
       },
-      "backend_key": "llama",
+      "backend_key": "d3d12",
       "backend_label": "llama.cpp · d3d12 GPU (D3)",
       "quant_label": "Q4_K_M",
       "tag": "benchmark; model under a non-commercial research licence"
@@ -253,7 +368,13 @@
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows. CSV model column is llama32-3b (was llama32-3b-q3ks)."
+      "note": "remeasured on build 1.6.0.1163, 3 runs (2026-10-11); new data points, not reproductions of the July rows. CSV model column is llama32-3b (was llama32-3b-q3ks).",
+      "weights": {
+        "catalogue": "llama32-3b",
+        "sha256": "81bd392ed38532d17f8be3942ec3237747ccc9d91365e6cc31e060be3f0edac8",
+        "pinned": "2026-08-26T10:45:00Z"
+      },
+      "catalogue": "llama32-3b"
     },
     {
       "label": "Phi-4-mini",
@@ -264,7 +385,13 @@
         "n_threads": "6"
       },
       "backend_key": "llama",
-      "backend_label": "llama.cpp CPU · t6"
+      "backend_label": "llama.cpp CPU · t6",
+      "weights": {
+        "catalogue": "phi4-mini",
+        "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+        "pinned": "2026-09-29T22:19:46Z"
+      },
+      "catalogue": "phi4-mini"
     },
     {
       "label": "Phi-3.5-mini",
@@ -275,8 +402,7 @@
         "n_threads": "6"
       },
       "backend_key": "llama",
-      "backend_label": "llama.cpp CPU · t6",
-      "tag": "not in catalogue"
+      "backend_label": "llama.cpp CPU · t6"
     },
     {
       "label": "Gemma-4-E2B",
@@ -318,11 +444,32 @@
       "phi4-mini": "Phi-4-mini"
     }
   },
-  "kv_reuse_sources": [
-    "phase35-kv.csv",
-    "phase6-gemma-kv.csv",
-    "phase7-lfm-kv.csv"
+  "kv_reuse": [
+    {
+      "label": "ORT-GenAI · SmolLM2-360M",
+      "source": "phase35-kv.csv",
+      "model": "smollm2-360m-cpu-int4"
+    },
+    {
+      "label": "llama.cpp · Gemma-3-270M",
+      "source": "phase6-gemma-kv.csv",
+      "model": "gemma3-270m"
+    },
+    {
+      "label": "llama.cpp · LFM2.5-1.2B",
+      "source": "phase7-lfm-kv.csv",
+      "model": "lfm25-1.2b-instruct"
+    },
+    {
+      "label": "llama.cpp · LFM2-2.6B",
+      "source": "phase7-lfm-kv.csv",
+      "model": "lfm2-2.6b"
+    }
   ],
+  "diffusion": {
+    "source": "phase5-diffuse.csv",
+    "model": "sd-turbo-fp16"
+  },
   "standard": {
     "note": "Informational (#597): host loglikelihood via llama-perplexity and fixed generative subsets over an OpenAI-compatible endpoint. Not a promotion gate; H9 (quality.source) stays the only gate.",
     "models": {
@@ -357,5 +504,20 @@
         "2026-11-26-standard/host-generative.jsonl"
       ]
     }
+  },
+  "spotlight": {
+    "description": "Cards under the chart. Each names a catalogue entry and the quant of a rows[] entry; the generator takes the measured figures, the run date and the download size from that row and the catalogue manifest.",
+    "cards": [
+      {
+        "catalogue": "gemma3-270m",
+        "quant": "Q4_K_M",
+        "note": "Fast, tiny chat model; Gemma template applied on-device."
+      },
+      {
+        "catalogue": "gemma4-e2b",
+        "quant": "Q3_K_S",
+        "note": "Advanced catalogue entry. A single GGUF over 2 GB loads; Q3_K_S avoids the early-EOG failure observed with the legacy IQ2_M quant."
+      }
+    ]
   }
 }

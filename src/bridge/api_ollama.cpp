@@ -227,8 +227,8 @@ bool ollama_model_id(std::string_view id) {
                                 "0123456789._-") == std::string_view::npos;
 }
 
-bool ollama_chat_model(std::string_view id, bool gguf, bool embedding) {
-    return gguf && !embedding && ollama_model_id(id);
+bool ollama_chat_model(std::string_view id, bool gguf, bool chat) {
+    return gguf && chat && ollama_model_id(id);
 }
 
 OllamaRequest parse_ollama_request(std::string_view body, OllamaRoute route) {

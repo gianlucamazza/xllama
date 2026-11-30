@@ -17,7 +17,8 @@ four-column prefill kernel (#414) is correct (output byte-identical) but
 failed its preregistered performance campaign: 1.5 times faster prefill on
 Coder-3B, 15 % slower on LFM2.5-1.2B
 ([campaign](research/evidence/2026-11-16-c4-performance/README.md)). It is
-not promoted: #414 is closed without merge and its branch is kept. The dated sections below record each step as it happened; a
+not promoted: #414 is closed without merge and its branch is kept. #778 rebuilds
+the Q4_0 four-column shader, opt-in and off, under a new preregistration. The dated sections below record each step as it happened; a
 "stay stopped" in an earlier section is superseded by the later ones.
 
 **Status (2026-10-25):** the shipping catalogue GPU default is LFM2.5-1.2B.
@@ -52,33 +53,115 @@ A **ggml backend `d3d12`**, owned by xllama (`src/bridge/`, not the
 `ggml_backend_register()` before the model loads. The API is public
 (`ggml-backend.h`); no dlopen ([uwp-constraints.md](uwp-constraints.md) §3).
 
-- **Shape:** the `ggml-blas` template — `supports_op` claims `MUL_MAT` plus the
-  view ops (`NONE/RESHAPE/VIEW/PERMUTE/TRANSPOSE`), and since D2-r2 `GET_ROWS`
-  on a weight it holds. Everything else stays on the CPU backend.
-- **Placement:** weights go to the backend's buffer type through
-  `n_gpu_layers` (already `SessionParams::n_gpu_layers`, default 0). The
-  scheduler runs an op where its weight lives; weights of a type the backend
-  does not support (Q8_0, …) stay on the CPU through
-  `weight_buft_supported`. `token_embd` / `GET_ROWS` are CPU, except a tied
-  Q6_K embedding since D2-r2 (one copy in `D3D12_Weights`, `GET_ROWS` on the
-  GPU).
-- **Kernels:** the H6.3 `rows` shape (4 rows per group, 64 or 128 threads by K; since D2-r2 the
-  activations are q8 and the dot is integer, `dot4add_i8packed`) per weight
-  type: Q4_K and Q4_0 (same density, 0.5625 B/weight), Q6_K (tied
-  `lm_head` of every target model, `attn_v`/`ffn_down` on Q4_K_M
-  `use_more_bits` layers), and Q5_K / IQ4_XS / IQ3_XXS when those weights
-  are loaded. Types without a pipeline stay on the CPU.
-- **Device:** the system D3D12 runtime via `d3d12_dyn`, never the Agility
-  factory ([uwp-constraints.md](uwp-constraints.md) §7). Shared plumbing:
-  `src/bridge/d3d12_compute.{h,cpp}` (probes and backend).
-- **Invariants kept:** logits come back to the CPU, so the sampler chain
-  (`sampler_chain.h`), `fit_prompt` and `SessionHub` (one resident model) do
-  not change. The CPU path stays the default; the backend is opt-in.
+The GGUF loader requests layers from the catalogue or the operator override.
+An eligible device is cache-coherent UMA and reports
+[shader model](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_shader_model)
+6.4 or higher: every kernel is `cs_6_4` and uses
+[`dot4add_i8packed`](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/hlsl-shader-model-6-4-features-for-direct3d-12).
+The query starts at 6.9 and steps down while the runtime returns
+`E_INVALIDARG` for a model it does not know
+([`d3d12_shader_model.h`](../include/xllama/d3d12_shader_model.h), #796). A device
+that fails either check is declined before any pipeline state is created, with
+the reason in the log. With an eligible device, llama.cpp selects a buffer type
+per weight and schedules each graph node on a backend that can execute it.
+If registration fails, the load starts on CPU. The probes and backend share
+the system D3D12 runtime through `d3d12_dyn`. The application reads the logits
+on CPU and uses its existing sampler and resident session.
+[Layer and context setup](../src/bridge/llama_gpu.h) · [Platform limits](uwp-constraints.md)
 
 Rejected: the ggml Vulkan backend (no Vulkan in the AppContainer); DirectML
 (no fused low-bit GEMM, [uwp-constraints.md](uwp-constraints.md) §12); a
 hand-written forward pass outside ggml (duplicates llama.cpp per-architecture
 code — LFM2 short-conv, Qwen biases — and splits the sampler chain).
+
+### GGML operator coverage
+
+These are the cases in `dev_supports_op` at [827c22a](https://github.com/gianlucamazza/xllama/commit/827c22af2d361a4b6e185e332a50ef9a3c335609).
+`D3D12_Weights` holds read-only weights. `D3D12_Host` lets both processors
+access activations. A requested layer count alone cannot establish which
+operators executed. The predicates, dispatch loop and HLSL are in the
+[backend](../src/bridge/ggml_d3d12.cpp) and [shaders](../shaders).
+
+| ggml node                                         | When it can run on D3D12                                                                                                                                                                                                                                                                                               | Work performed                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MUL_MAT`                                         | Contiguous 2-D weight in `D3D12_Weights`, contiguous F32 activations with matching inner dimension K, F32 output. K is positive and divisible by 256. Nonempty dispatches must fit the group limits. Q4_0, Q4_K and Q6_K pipelines are required. Q5_K, IQ4_XS and IQ3_XXS each need both thread widths for their type. | The CPU packs Q8_0 activations for Q4_0 weights and Q8_K for the other five types. One GPU group handles up to four output rows for one activation column. Zero output columns require no dispatch. Q8_0 **weights** and batched 3-D matmuls stay on CPU.                                  |
+| `GET_ROWS`                                        | Contiguous 2-D Q6_K weight in `D3D12_Weights`, a contiguous vector of I32 row IDs, F32 output, row width divisible by 256 and within dispatch limits. The loader places a tied Q6_K `token_embd` there when the GGUF has no separate output weight.                                                                    | The CPU stages and checks row IDs. The GPU dequantizes just the selected rows.                                                                                                                                                                                                             |
+| `ADD`                                             | The bias knob is on, its pipeline initialized and the operands match a 2-D F32 activation with contiguous elements within each row plus one contiguous, matching-width F32 bias vector in `D3D12_Weights`.                                                                                                             | The GPU adds the shared bias to each column. Residual adds stay on CPU. [Bias ADD contract](#bias-add-on-the-gpu-opt-in-experimental)                                                                                                                                                      |
+| `ROPE`                                            | Its own knob is on and the pipeline initialized. Contiguous F32 inputs/outputs with equal shape, one I32 position per token, NORMAL or NEOX mode and an even rotation width that fits the head. Host visibility, shape, scaling and dispatch limits are checked.                                                       | The CPU constructs the sin/cos table. The GPU rotates each head and copies the unrotated tail. [RoPE contract](#rope-on-d3d12-opt-in-step-1-of-the-cuts-below)                                                                                                                             |
+| `NONE`, `RESHAPE`, `VIEW`, `PERMUTE`, `TRANSPOSE` | The backend accepts these metadata nodes.                                                                                                                                                                                                                                                                              | No shader dispatch. A view can still give a later arithmetic node an unsupported layout.                                                                                                                                                                                                   |
+| Remaining graph operations                        | The scheduler uses another backend. In the product GGUF graph this is CPU.                                                                                                                                                                                                                                             | Includes `RMS_NORM`, elementwise `MUL`, SwiGLU, `SET_ROWS` KV writes, `FLASH_ATTN_EXT`, short convolution and `MUL_MAT_ID` expert projections. With GPU layers enabled, the context keeps the KV cache and attention on CPU and preserves CPU Flash Attention when requested through AUTO. |
+
+The [Linux tests](../tests/test_ggml_d3d12.cpp) exercise placement rules and
+CPU emulations. A device receipt comes from `d3d12be.flag` and records
+`d3d12_ran=1` for each executed shape. The [Series S v1.8.1 evidence](../bench/results/2026-11-24-v181-series-s-release/README.md)
+includes separate knob-off, bias and RoPE self-tests and matched RoPE on/off
+logits on three models. [#504](https://github.com/gianlucamazza/xllama/pull/504)
+records the earlier Series S paired bias ADD campaign on package `1.7.0.1702`.
+Series S paired performance for RoPE remains a [proposal](#series-s-rope-preregistration-proposal).
+
+### Submission contract
+
+After `ExecuteCommandLists` a caller has to know whether the GPU finished, the
+device was removed, or the work is still outstanding. `d3d12c::Submission`
+(`include/xllama/d3d12_submission.h`, portable and host-tested) is the one
+place that decides. The design record is
+[2026-11-30-d3d12-submission-protocol.md](superpowers/plans/2026-11-30-d3d12-submission-protocol.md).
+
+- Only a fence value the queue accepted a signal for establishes completion.
+- A fence value of `UINT64_MAX` is device removal. So is a rejected signal when
+  either the fence reads `UINT64_MAX` or `GetDeviceRemovedReason` fails; a
+  rejected signal on a live device leaves the submission pending.
+- A wait gives up after `kSubmissionWaitLimit` (5 s) and reports the submission
+  pending. It does not report failure of the work: the GPU may still run it.
+- While a submission is pending, its owner keeps everything the list
+  references and starts no other submission. A later poll settles it.
+
+The GPU probes wait through it with an event, or by spinning. The GGML
+backend uses the same type: a graph submission spins, a weight copy spins for
+200 µs and then sleeps in 1 ms steps. What a backend submission bound stays
+owned until the submission is settled, and any outcome other than completion
+disables the backend for the process
+([#714](https://github.com/gianlucamazza/xllama/issues/714)).
+
+#### Preregistered check of the shared submission path
+
+Moving the backend's submission code into `D3d12Transfer` and onto
+`Submission` must not change what a decode costs. Written before any console
+run:
+
+- **Arms.** Base: the commit on `main` before `D3d12Transfer`. Candidate: the
+  backend on `Submission`. One Series S under the Game designation, the same
+  model file.
+- **Packages.** Four MSVC CI packages with rising revisions, installed in
+  place in the order A1, B1, B2, A2 (A is the base, B the candidate). ABBA
+  cannot be done with two packages: the same version cannot be installed
+  again in place, and a lower one is a downgrade. A1 and A2 are two builds of
+  the base commit, B1 and B2 two builds of the candidate commit. The receipt
+  records each revision, commit and SHA-256.
+- **Correctness.** `scripts/bench-d3d12-selftest.sh --hardware xbox-series-s
+--capabilities` on each package: `GATE=PASS`.
+- **Speed.** `scripts/bench-xbox-ort.sh lfm25-1.2b-instruct --gpu-layers 99
+--hardware xbox-series-s` with `--ignore-eog` and greedy sampling, the
+  settings of the bias ADD control above. Decode, prefill and time to first
+  token of the candidate must lie within the #503 equivalence range,
+  0.98–1.02× of the base.
+- **Per-submission overhead.** From `scripts/parse_d3d12_layer_log.py
+--phase-summary`, `(record_ms + exec_wait_ms − gpu_ms) / submissions` for
+  the decode phase. The submission and dispatch counts of the two arms must be
+  identical. The candidate fails if its mean over its two runs exceeds the
+  base mean by more than 2 % **and** by more than the difference between the
+  two base runs.
+- **Outcome.** A pass allows both changes to merge. A fail on speed or
+  overhead: a third package with `D3d12Transfer` alone says which change is
+  responsible; that one is reworked and the check repeated. A selftest
+  failure stops the run.
+
+**Result (2026-11-30): PASS.** Selftest `GATE=PASS` on all four packages.
+The candidate's decode, prefill and time to first token are 1.006×, 1.005×
+and 0.995× of the base. Submission and dispatch counts are identical. The
+overhead per decode submission is 48.23 µs against 48.25 µs. Packages, raw
+rows and limits:
+[bench/results/2026-11-30-d3d12-shared-submission](../bench/results/2026-11-30-d3d12-shared-submission/README.md).
 
 ## Cost model
 
@@ -149,7 +232,7 @@ simulated as bytes-equivalent Q4_K rows.
 | D1c   | decision only: best CPU-visible heap ≥ 0.9× DEFAULT GEMV BW → host-visible buffers in D2, else DEFAULT + copies                 |
 | D1d   | in-XAML run: D1-G1 holds and no device-removed / HRESULT error                                                                  |
 
-Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`):
+Ladder (`gpustep_evaluate`, printed by `xllama-cli --gpustep-verdict`; the command exits 1 on `NotAVerdict`):
 
 | Verdict          | Condition                                                    | Next                                           |
 | ---------------- | ------------------------------------------------------------ | ---------------------------------------------- |
@@ -236,23 +319,19 @@ device registered with `ggml_backend_register()`:
   - The selftest compares MUL_MAT with the CPU backend (rel ≤ 1e-5) and
     GET_ROWS bit for bit.
 
-**D2a gate (console selftest `d3d12be.flag`, `scripts/bench-d3d12-selftest.sh`,
-predeclared):** every type × shape (`{n, k}` from Coder-3B and LFM2.5 tensors,
-ncols 1 / 7 / 512) within `rel_err ≤ 1e-2` of ggml's dequantizers, and every
-decode case (ncols = 1) at ≥ 100 GB/s packed (GPU timestamps), except the
-3×256 IQ3_XXS row (98-byte unaligned-row correctness case; launch overhead
-dominates packed GB/s) and IQ3_XXS decode rows, which use 55 GB/s packed.
-IQ4_XS decode uses the common 100 GB/s floor. IQ3_XXS is compute-bound (grid
-decode): its 55 GB/s floor is measured, not a target. It is derived from the
-committed Series S receipt
-`bench/results/d3d12-selftest-151804d-20261124.csv` (61.89 GB/s at 2048×2048
-on 151804d) with about 11% margin for run-to-run variance (two
-pre-optimisation runs differed by about 1–2%) and for thermal/clock noise. A
-kernel regression below 55 GB/s fails. That floor is a gate, not a product
-speed claim. Q4 / Q5 / Q6 / IQ4_XS decode rows stay at 100 GB/s. Q5_K /
-IQ4_XS / IQ3_XXS pipelines are optional: a failed PSO leaves that type on
-the CPU. Host tests emulate each kernel's lane mapping against the same
-dequantizers.
+The original D2a console gate used Q4_0, Q4_K and Q6_K weights, ggml's
+dequantizers as the reference (`rel_err ≤ 1e-2`) and a 100 GB/s packed
+decode floor from GPU timestamps. Since D2-r2 the reference uses ggml-cpu's
+activation quantizer and `vec_dot` (`rel_err ≤ 1e-5`). The current device profile
+exercises decode and seven-column prefill for all six weight types, plus
+512-column prefill for all except IQ3_XXS. The 3×256 IQ3_XXS case exercises
+98-byte rows and has only a correctness gate. The 2048×2048 IQ3_XXS decode
+floor is 55 GB/s, based on the [61.89 GB/s Series S receipt](../bench/results/d3d12-selftest-151804d-20261124.csv).
+Decode rows for the other five types retain the 100 GB/s floor.
+The floors assume the Game designation
+([release-readiness.md D1](release-readiness.md#d1--game-vs-app-designation)).
+The verifier reads it from the run's `app_memory_limit_mb` log line. Under App it
+checks correctness only and reports `GATE=CORRECTNESS-PASS`.
 
 For the current gate, replay an off-profile receipt with
 `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`. The default profile
@@ -279,7 +358,10 @@ on ggml-cpu and checks the producer decision on those tensors. The run log
 records the three projection readbacks and submission/dispatch counts per
 layout. The Windows Server 2025 WARP test runs the same native gate with the
 production weights upload, mapped heap, graph recorder, DXIL and fence.
-Its dedicated executable selects WARP at link time. The November 28 run
+Its dedicated executable creates a WARP device and hands it to the backend
+with `ggml_d3d12_set_device` (`src/bridge/ggml_d3d12_internal.h`, #897); until
+then it substituted WARP by renaming `create_device` at compile time. The
+November 28 run
 recorded 24 graph evaluations, 34 submissions and 48 dispatches across all
 twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cache-warp.json).
 
@@ -290,6 +372,258 @@ span before reusing or creating that copy. A padded write conservatively
 includes its stride gaps. This follows Christopher Bearman's overlap work
 ([fork commit](https://github.com/christopherbearman/xllama/commit/5d797e1))
 and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/issues/753).
+
+### Windows WARP full-model logit control
+
+The [model-logit workflow](../.github/workflows/d3d12-model-logits.yml) loads a
+2.1 MiB, one-layer GGUF through llama.cpp. The 256-wide model has Q4_0 weights
+for the FFN gate and output projection. All three arms read the same model
+bytes. The Windows CPU and WARP arms use the same executable, and Linux
+builds an independent CPU reference from the same pin. Each of eight prompts
+uses a 12-token prefill and five teacher-forced decode calls. Every WARP call
+must execute two D3D12 dispatches. Both CPU arms require zero GPU dispatches.
+
+The [frozen declaration](../tests/windows/d3d12-model/declaration.json) applies
+the [ADR 0010](adr/0010-logit-parity-reference-spread.md) distribution test to 136 complete
+19-logit rows per arm. CI retains the F32 rows, SHA-256 digests, per-position
+errors, phase counters and bootstrap verdict. The Windows CPU arm supplies
+the baseline and the Linux CPU arm supplies the measured reference spread.
+This synthetic software-adapter control provides host evidence. Console
+model qualification still uses its declared Xbox models, prompts and hardware.
+The [2026-11-28 hosted run](research/evidence/2026-11-28-warp-model-logits/README.md)
+failed the frozen KL-ratio bound. All 136 top tokens matched. The two CPU
+arms were byte-identical, so that bound was zero. The workflow now judges
+the [v3 declaration](../tests/windows/d3d12-model/declaration-v3.json),
+which adds the float32 KL floor of the
+[2026-11-29 amendment](adr/0010-logit-parity-reference-spread.md#amendment-2026-11-29)
+(2⁻⁴³ nats, two ulps below a logit magnitude of 4) for a zero spread. The
+v2 declaration stays unchanged and still reproduces the 2026-11-28 FAIL.
+
+### Console fault probe (`d3d12fault.flag`)
+
+The [WARP graph-ownership fixture](../tests/windows/d3d12-graph-ownership/README.md)
+shows on a software adapter that a stalled submission keeps the buffers it
+bound. The fault probe records the same sequence on the console, in the
+installed package ([#714](https://github.com/gianlucamazza/xllama/issues/714)).
+It is a headless diagnostic: it replaces the UI process, is absent from the
+Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
+opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
+`d3d12-prefill-columns.txt`, `d3d12-dispatch-timing.txt`) still apply if they
+are present, as for any process that registers the backend, so a receipt is
+comparable with another only when none of them, or the same ones, were set.
+The fixture stalls the opt-in bias ADD, and the probe stalls the operator that
+ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
+column in `D3D12_Host`. That is the layout of the selftest's `MUL_MAT` cases,
+with the selftest's weight generator and CPU reference.
+
+`run_d3d12_fault_probe` (`src/bridge/d3d12_fault_probe.cpp`) does this:
+
+1. Creates a device and a DIRECT queue and hands both to the backend with
+   `ggml_d3d12_set_device`, before the backend exists. The flag is the only
+   caller of that function in the package.
+2. Runs the graph once as a control and compares the output with the CPU
+   backend's q8 `vec_dot`, as the selftest does.
+3. Blocks its queue with `ID3D12CommandQueue::Wait` on a fence it owns and
+   runs the graph again. The backend's wait gives up after
+   `kSubmissionWaitLimit` and the call fails.
+4. Records the backend snapshot and the working set, frees the graph's
+   allocator with its buffer, both tensor buffers, the contexts and the
+   backend handle, and records both again.
+5. Signals its fence and polls `ggml_d3d12_register()`, which retires the
+   outstanding submission of a disabled backend, until nothing is pinned.
+6. Calls `run_inference` on the default chat model with GPU layers requested.
+   The disabled backend offers none, so the load and the decode run on the CPU.
+
+The process logs one `[xllama] d3d12fault:` line per step and writes
+`d3d12fault-result.json` with a `.done` marker. Receipt, schema 1:
+
+| Field                                    | Content                                                                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `host`, `app_memory_limit_mb`            | The operator's hardware declaration and the process memory limit                                                    |
+| `control`                                | `ok` (it ran and its output was read) and `rel_err`, max \|gpu − cpu\| / max \|cpu\|; `null` when not finite        |
+| `blocked`                                | `status` of the blocked call (`failed`, `success`, `alloc_failed`, `aborted`) and `elapsed_ms`                      |
+| `after_fault`, `after_teardown`, `final` | Snapshots: `disabled`, `pending`, `accepted`, `unresolved`, `target`, `completed`, `pinned`, `pinned_bytes`         |
+| `retire_ms`                              | From the signal until nothing was pinned, or until the poll gave up                                                 |
+| `device_removed_reason_hresult`          | `GetDeviceRemovedReason` when the poll ended                                                                        |
+| `working_set_mb`                         | `before_fault`, `after_fault`, `after_teardown`, `after_retirement`                                                 |
+| `cpu_request`                            | `model`, `success`, `tokens`, `gpu_layers_requested`, `gpu_layers` (layers actually placed on the backend), `error` |
+| `error`                                  | The step that ended the probe early, empty when it ran through                                                      |
+| `pass`, `why`                            | The device's own verdict and the first condition that failed                                                        |
+
+The pass rule is `d3d12_fault_probe_passes`
+([d3d12_fault_probe.h](../include/xllama/d3d12_fault_probe.h)):
+
+- the probe reported no error, and the control ran with `rel_err` within
+  `kD3d12SelftestRelTol`;
+- the blocked call returned `failed` after at least `kSubmissionWaitLimit`
+  and in less than `kD3d12FaultStallMaxMs`;
+- right after it the backend was disabled and the submission was pending,
+  accepted by the queue and unresolved, with exactly
+  `kD3d12FaultPinnedBuffers` (2) buffers pinned;
+- the pinned count was the same after every GGML object was freed;
+- after the signal nothing was pinned within `kD3d12FaultRetireLimitMs`, the
+  submission was no longer pending, the backend was still disabled, and the
+  device was not removed (a removed device also releases the buffers, which
+  would not show a late completion);
+- the fence was below the stalled marker after the fault and has reached
+  exactly that marker at the end, so the release is that list's completion;
+- the CPU request asked for GPU layers, succeeded, generated at least one
+  token and placed no layer on the backend.
+
+`scripts/bench-d3d12-fault.sh` drives a run and keeps the receipt and the
+run's log slice. `scripts/verify-d3d12-fault.py` reads the limits from the
+headers, applies the rule to the recorded fields and requires the same verdict
+and reason as the receipt's `pass` and `why`, so the two copies of the rule
+cannot drift unnoticed. With the log it also requires the probe's
+`pass=1` line and the load path's
+`gguf gpu layers: d3d12 backend unavailable, using the CPU` line.
+
+The pinned count is exact. The dispatch binds the weight's `D3D12_Weights`
+buffer and the output's `D3D12_Host` buffer, and the backend records each
+resource once. The activation is quantized on the CPU into the backend's own
+scratch buffer, which belongs to the backend state and is never pinned, so
+the activation's host buffer is not bound. Any other count means the retained
+set is not what the dispatch bound.
+
+The working-set fields are recordings. The rule sets no bound on them. No
+console run has been recorded yet.
+
+**First console run (2026-11-30): `GATE=PASS`.** Series S, Game, package
+`1.12.0.2983`. The blocked graph failed after 5000 ms with two buffers
+pinned; they stayed pinned across GGML teardown and were released 1 ms after
+the queue; the request that followed ran on the CPU. Receipt:
+[bench/results/2026-11-30-d3d12-fault](../bench/results/2026-11-30-d3d12-fault/README.md).
+
+### Console queue probe (`d3d12queues.flag`)
+
+The selftest's capability capture created a temporary COMPUTE queue and a
+temporary COPY queue on the backend's live device. On the Series S under the
+Game designation the COPY `CreateCommandQueue` returned `0x8007000E`
+(`E_OUTOFMEMORY`) and `GetDeviceRemovedReason` then returned `0x887A0006`
+(`DXGI_ERROR_DEVICE_HUNG`); under App all three queues were created
+([2026-11-29 queue receipts](../bench/results/2026-11-29-d3d12-queue-capabilities/README.md)).
+The capture no longer creates queues
+([#933](https://github.com/gianlucamazza/xllama/issues/933)). Those receipts do
+not say why the platform refuses the queue; the queue probe is the experiment
+that separates the explanations
+([#941](https://github.com/gianlucamazza/xllama/issues/941)).
+
+It is a headless diagnostic: it replaces the UI process, is absent from the
+Store SKU, and adds no switch or knob to the chat or LAN process. It creates
+its own device with `d3d12c::create_device`, the helper of the other probes,
+registers no GGML backend and loads no model, so no queue exists on the device
+but the ones a sequence creates. The queues receive no commands.
+
+**This section is a preregistration.** The hypotheses, their predictions and
+the decision rule below were written, and the classifier
+`classify_d3d12_queue_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) was written with
+its host tests, before any console run of the probe. The classifier is the
+test: a run is read by its output, and the rule is not adjusted to a result.
+
+One difference from the recorded failures is known in advance. There the
+DIRECT queue was the backend's: it had run the selftest's kernels, and the
+device held the backend's pipelines, heaps and buffers. The probe's device
+holds nothing but the queues of its sequence. If `default-order` creates the
+COPY queue here, the refusal depends on that state and not on the queues
+alone; the classification is then `copy_available`, and the conclusion is
+that this probe does not reproduce the failure, not that the platform always
+grants the queue.
+
+| Hypothesis                                                                          | Predicts                                                                                                                                              |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1 type: no COPY engine is exposed in this partition                                | COPY fails whatever the order, even as the only queue                                                                                                 |
+| H2 count: a third queue is refused whatever its type                                | a third DIRECT or a third COMPUTE fails too; COPY as the first or second queue succeeds                                                               |
+| H3 order / lifetime: the failure follows the release of the temporary COMPUTE queue | COPY created with the COMPUTE queue still alive, or before it, succeeds; in the capture's order (DIRECT, COMPUTE created and released, COPY) it fails |
+| H4 real memory: the create needs memory the partition does not have                 | none of the above patterns; correlates with the DXGI local budget and usage                                                                           |
+
+Device removal is sticky for the process, and a second `D3D12CreateDevice` in
+the same process returns the same device, so each sequence runs in its own
+launch. The flag names the sequence. The table has one home,
+`kD3d12QueueSequences` in the header; each step creates a queue of one type
+and keeps it, or releases the queue an earlier step created:
+
+| Sequence        | Steps                                       | What it varies                         |
+| --------------- | ------------------------------------------- | -------------------------------------- |
+| `copy-only`     | COPY                                        | COPY as the only queue                 |
+| `copy-first`    | COPY, DIRECT, COMPUTE                       | COPY before the other two              |
+| `default-order` | DIRECT, COMPUTE, release that COMPUTE, COPY | the capability capture's order         |
+| `compute-held`  | DIRECT, COMPUTE, COPY                       | COPY as the third queue, COMPUTE alive |
+| `third-direct`  | DIRECT, COMPUTE, DIRECT                     | a third queue that is not COPY         |
+| `third-compute` | DIRECT, COMPUTE, COMPUTE                    | a third queue that is not COPY         |
+
+`d3d12queues.flag` is two lines, at most 64 bytes: the hardware declaration
+(`xbox-series-s`, `xbox-series-x`, or empty), as in `d3d12fault.flag`, then the
+sequence name. A name the table does not hold, a missing second line, a third
+line or an oversized flag is the receipt's `error`; no sequence is a default.
+
+After each step the probe reads `GetDeviceRemovedReason` and the DXGI local
+segment's budget and current usage (`QueryVideoMemoryInfo`, through the helper
+the capability capture uses). A step after a refused create or a removed
+device is still attempted and recorded: `CreateCommandQueue` on a removed
+device returns an `HRESULT`, and that result is data. The process logs one
+`[xllama] d3d12queues:` line per step and writes `d3d12queues-result.json`
+with a `.done` marker. Receipt, schema 1:
+
+| Field                 | Content                                                                                                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`, `sequence`    | The operator's hardware declaration and the sequence name from the flag                                                                                                                             |
+| `app_memory_limit_mb` | The process memory limit, which records the designation of that launch, App or Game ([uwp-constraints.md](uwp-constraints.md) §5)                                                                   |
+| `before`              | The device state before the first step: `device_removed_reason_hresult`, `memory_queried`, `local_budget_bytes`, `local_usage_bytes`                                                                |
+| `steps`               | One object per step: `kind` (`create`, `release`), `queue_type` (`direct`, `compute`, `copy`), `queue_step` (the step that creates the queue), `create_hresult`, `created`, `released`, and `after` |
+| `steps[].after`       | The device state right after the step, with the fields of `before`                                                                                                                                  |
+| `error`               | Why no step ran (unknown sequence, no device); empty otherwise, and `steps` is empty when it is set                                                                                                 |
+
+**Decision rule.** One observation per sequence: `Y` when the queue was
+created, `N` when it was refused. For the four COPY sequences it is the COPY
+create; for `third-direct` and `third-compute` it is the third create.
+
+| COPY created in `copy-only`, `copy-first`, `default-order`, `compute-held` | Third queue created in `third-direct`, `third-compute` | Classification       |
+| -------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------- |
+| N N N N                                                                    | Y Y                                                    | `H1_type`            |
+| Y Y N N                                                                    | N N                                                    | `H2_count`           |
+| Y Y N Y                                                                    | Y Y                                                    | `H3_order`           |
+| Y Y Y Y                                                                    | any                                                    | `copy_available`     |
+| N N N N                                                                    | anything but Y Y                                       | `inconclusive`       |
+| Y Y N N                                                                    | anything but N N                                       | `inconclusive`       |
+| Y Y N Y                                                                    | anything but Y Y                                       | `inconclusive`       |
+| any other mix of Y and N                                                   | any                                                    | `H4_memory_or_other` |
+
+Every hypothesis has to explain the failure that was observed, so H1, H2 and
+H3 each predict `N` for `default-order`; H2 reads the released COMPUTE queue
+as still counted there. The three `inconclusive` rows are a COPY pattern one
+hypothesis predicts with third-queue results it does not, and the reason names
+the sequences that conflict. H4 has no rule of its own: it is a COPY pattern
+that neither H2 nor H3 predicts. Whether it follows the recorded budget and
+usage is read from the receipts by a person; the classifier does not decide it.
+
+The result is also `inconclusive`, before the table is read, when a sequence
+is missing, when the receipts declare different hosts or memory limits (the
+designation changed between launches), and when a receipt has an error, its
+device was already removed before the first step, its steps are not the
+sequence's, or a create other than the observed one was refused, which no
+hypothesis predicts.
+
+`scripts/bench-d3d12-queues.sh` runs the six sequences and keeps each receipt
+with that launch's log lines. `scripts/verify-d3d12-queues.py` reads the
+sequence table from the header, checks every receipt against it, recomputes
+the classification, writes it as `d3d12-queues-classification.json`, and on a
+later replay refuses a directory whose recorded classification differs. The
+rule exists twice, in C++ and in the verifier; `tests/test_d3d12_queues.py`
+runs the verifier over the truth-table cases of
+`tests/test_d3d12_queue_probe.cpp`, so the two cannot drift unnoticed.
+
+**First console run (2026-11-30, Series S, Game): `copy_available`.** Every
+queue of all six sequences was created, the COPY queue included, with the
+device intact
+([receipts](../bench/results/2026-11-30-d3d12-queue-probe/README.md)). This is
+the outcome named above as "does not reproduce the failure": on an empty
+device the console grants the queue in every order, so queue type, queue count
+and the released COMPUTE queue do not explain the recorded refusals by
+themselves. Those happened on the backend's device after the selftest's work,
+with 18 MiB of a 3801 MiB budget in use. The next experiment, tracked in
+[#941](https://github.com/gianlucamazza/xllama/issues/941), creates the COPY
+queue on a probe-owned device that first holds backend-like state.
 
 ### D2a result (2026-10-01/02, three console runs)
 
@@ -443,8 +777,8 @@ the D2-r2 run). Because of the fixed runtime cost, "peak ≤ CPU" cannot pass
 on any GPU path. The criterion it guarded is a product one: GPU mode must
 never push a model past the budget it fits on the CPU. Recorded as:
 
-- peak RAM with GPU layers ≤ **3584 MiB**, the product peak gate every
-  catalogue model meets;
+- peak RAM with GPU layers within the product peak gate every
+  catalogue model meets ([uwp-constraints.md](uwp-constraints.md) §14b);
 - **Δ ≤ 200 MiB** over the same package's CPU run;
 - GPU memory ≤ the GPU budget ([uwp-constraints.md](uwp-constraints.md) §7).
 
@@ -560,7 +894,7 @@ CI package, same scripts as D2-r2 / D3. Per GPU model:
 
 - decode standard-512 ≥ the D3 value − 2%;
 - prefill ≥ 0.9× the CPU;
-- peak RAM ≤ 3584 MiB and ≤ 200 MiB over the CPU;
+- peak RAM within the product peak gate (uwp-constraints §14b) and ≤ 200 MiB over the CPU;
 - H9 via the LAN API ≥ the CPU;
 - `validate-console.sh all` ALL PASS;
 - no `Flash Attention not supported` line in the log.
@@ -615,7 +949,7 @@ reserve. With FA, prefill gains 22–29% and peak RAM over the CPU halves.
 | 2026-10-01 | D2a implementation: two buffer types (`D3D12_Host` default, `D3D12_Weights` extra) so weights skip the host buft via `supports_op`; Q4_0 / Q4_K / Q6_K kernels; D2a selftest gate predeclared.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 2026-10-02 | **D2a = PASS** (run 3, CI `1.6.0.1125`): 12/12 correct, every decode shape ≥ 102 GB/s with the width picked by K (64 threads below K = 4096, 128 from it). Runs 1–2 failed on speed and stay recorded.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 2026-10-02 | **D2 = FAIL** (CI `1.6.0.1138`): decode 1.59× / 1.58×, prefill 1.32× / 1.74×, `validate-console.sh all` PASS on Coder-3B / LFM2.5-1.2B; peak RAM +539 / +265 MiB over the CPU and Coder-3B H9 5/8 vs 6/8. The backend stays opt-in (`gguf_gpu_layers.txt`), default off. Tied lm_head on the CPU measured and dropped (1.2B decode 1.37×). Follow-ups #309 #310 #312 #313; 350M (0.95×) is never a candidate (#311).                                                                                                                                                                                                                         |
-| 2026-10-02 | **RAM criterion for D2-r2/D3 changed by decision, before the run:** peak ≤ 3584 MiB, Δ ≤ 200 MiB over CPU, GPU ≤ budget. "Peak ≤ CPU" cannot pass any GPU path: the D3D12 runtime alone costs ~44 MB, and the GPU compute buffer is committed, not touched lazily. Gate A PASS (CI `1.6.0.1144`). Fix B so far: Coder-3B 2583 → 2203 MiB, 1.2B 1048 → 946 MiB.                                                                                                                                                                                                                                                                               |
+| 2026-10-02 | **RAM criterion for D2-r2/D3 changed by decision, before the run:** peak ≤ the product peak gate (uwp-constraints §14b), Δ ≤ 200 MiB over CPU, GPU ≤ budget. "Peak ≤ CPU" cannot pass any GPU path: the D3D12 runtime alone costs ~44 MB, and the GPU compute buffer is committed, not touched lazily. Gate A PASS (CI `1.6.0.1144`). Fix B so far: Coder-3B 2583 → 2203 MiB, 1.2B 1048 → 946 MiB.                                                                                                                                                                                                                                           |
 | 2026-10-02 | **D2-r2** (CI `1.6.0.1148`): LFM2.5-1.2B **PASS** (decode 1.62×, prefill 1.81×, peak +163/+156 MiB, H9 6/8 = 6/8, validate PASS) → D3 candidate. Coder-3B **FAIL** on RAM only (+220 MiB at P ≈ 1000; decode 1.55×, H9 6/8 = 6/8) → CPU default; the lever left is lazy commit of the GPU compute buffer (#309).                                                                                                                                                                                                                                                                                                                             |
 | 2026-10-02 | **Review fix before merge** (CI `1.6.0.1155`). `n_outputs_max = 1` made llama.cpp abort on any batch asking for more rows: prompt-lookup verify batches and embedding sessions with GPU layers. The cap is now 1 + draft with prompt lookup and llama.cpp's default for embeddings. On console, prompt lookup with GPU layers drafted 44 and accepted 31, and `/api/embed` with the knob passed 17 live requests. Prefill and decode keep 1, so the D2-r2 numbers stand (Coder-3B g99 rerun: 22.4 tok/s, 2203 MiB). The selftest now times a median of 5 runs, after a single sample swung 78–109 GB/s; it passes 14/14, GET_ROWS bit-exact. |
 | 2026-10-02 | **D2-r2 = PASS** (CI `1.6.0.1156`): Coder-3B decode 1.60×, prefill 1.27×, peak +159/+125 MiB; LFM2.5-1.2B 1.64× / 1.82×, +163/+156 MiB. H9 6/8 = 6/8 on both, validate ALL PASS with the knob and without. Coder-3B's +220 MiB on `1.6.0.1148` was zero-column ops refused by `supports_op`, which made the scheduler copy weights to the CPU; fixed. Next: D3.                                                                                                                                                                                                                                                                              |
@@ -918,6 +1252,12 @@ runs on the GPU by default, with the shipping single-column kernels
 
 This is the baseline for the four-column kernel on this model.
 
+**Rerun on 2026-11-30, after the shared submission path: PASS, byte-identical.**
+The same declaration, prompts and floor on package 1.12.0.2988. Both parts
+pass with the same figures, and all 48 per-position dumps have the SHA-256
+recorded on 2026-11-16
+([evidence](research/evidence/2026-11-30-adr0010-control-lfm25-1.2b-rerun/README.md)).
+
 ### 2026-11-16 control of the four-column kernel: PASS, identical output
 
 The four-column prefill kernel of #414 went through the amended control on
@@ -944,6 +1284,40 @@ model that runs on the GPU by default gets slower, and the kernel stays
 opt-in and off. The split follows the weight type (Q4_0 on LFM2.5-1.2B,
 Q4_K and Q6_K on Coder-3B); that reading was not tested, and a K-quant-only
 variant would need its own preregistration.
+
+### 2026-11-29 four-column Q4_0 rebuilt (#778, opt-in, off by default)
+
+The cause of the slow Q4_0 tile is in the source of the #414 shader. It loads
+each column's q8_0 block, converts its scale and sums it with `sum4` inside the
+row loop, so every activation block is read four times per chunk, once per
+weight row. The single-column kernel does that once per chunk. The K-quant
+four-column shaders have the same loop order and still win, because their
+weight decode, which the tile shares, costs more than their activation reads.
+
+#778 rebuilds the Q4_0 shader with the activation work hoisted out of the row
+loop. Each output still adds the same terms in the same order, so the result
+should stay byte-identical to the single-column kernel. In the compiled DXIL
+(dxc 1.9.2609, which reproduces the committed blobs byte for byte), the inner
+loop has 56 buffer loads and 80 packed dot products, against 104 and 128 in
+the #414 shader and 116 and 80 for four single-column dispatches. The Q4_K and
+Q6_K four-column blobs are the measured #414 ones, unchanged.
+
+The knob is `d3d12-prefill-columns.txt` = `4`, read once per process. It
+applies only to prefill (more than one column) with Q4_0, Q4_K and Q6_K
+weights; decode and the other types keep the single-column kernels. If a
+four-column pipeline fails to create, the backend logs it and keeps the
+single-column kernels. With the knob on, the selftest adds 36 row/column tail
+cases, and `bench-d3d12-selftest.sh --require-prefill-columns` requires them.
+
+**Status on the Series S.** The per-dispatch diagnostic passed on package
+1.11.1.2759: the fixed Q4_0 tile took 0.618 and 0.554 times the single-column
+time, against at most 0.65, and the default path ran 0 four-column dispatches
+([evidence](research/evidence/2026-11-29-c4-q4_0-diagnostic/README.md)). Gate A
+passed on package 1.11.1.2822: the selftest with the knob at `4` passed all 36
+tail cases against the CPU
+([evidence](research/evidence/2026-11-30-c4-tail-selftest/README.md)). The
+amended ADR 0010 control and the unchanged #313 campaign are NOT_RUN. The
+kernel stays off by default until they pass.
 
 ### Attributable request counters (#421)
 
@@ -1015,6 +1389,22 @@ lines, and a CPU arm of the working set, are in
 LFM2.5-350M loses more. The host working set rises when layers move to the
 GPU.
 
+Run the parser from the repository root to replay the Series S capture.
+
+```bash
+python3 scripts/parse_d3d12_layer_log.py --phase-summary \
+  docs/research/evidence/2026-11-18-d3d12-layer/log-excerpt.txt
+```
+
+Each JSON observation identifies its source line. Repeated runs stay in log order.
+`execute_through_fence_ms` already includes GPU execution. `fence_residual_ms`
+subtracts `submission_gpu_ms` from that host interval at the precision of the log.
+It requires complete submission timestamps and preserves the sign of the difference.
+The optional `dispatch_profile` reports GPU time only for its `timed` dispatches
+and counts the missing ones. An absent dispatch summary or unavailable timestamp
+appears as `null`. Use bench prefill and decode timings for the whole inference
+phases and a client clock for end-to-end request latency.
+
 Format example, not a measurement:
 
 ```
@@ -1060,9 +1450,26 @@ Output columns must occupy disjoint storage.
 The kernel (`shaders/ggml_d3d12_add_bias_f32.hlsl`) is one precise fp32 add per
 element, compiled with `-denorm preserve`. The D3D11.3 functional spec
 (§3.1.3.1) requires fp32 add to be correctly rounded, and preserved
-denormals remove the one flush-to-zero difference (§3.1.3.2), so the
-expected result is the CPU's bit for bit; a logit dump of each arm is the
-check. A UAV barrier separates an `ADD` from the dispatches before and after
+denormals would remove the one flush-to-zero difference (§3.1.3.2).
+
+**Contract (#757, amended 2026-11-29 by the owner).** For every float, the
+GPU result has the bits of ggml-cpu, or the bits of the DAZ+FTZ reference
+(`d3d12_add_f32_daz_ftz`): a subnormal input counts as zero of the same sign,
+and a subnormal sum becomes zero of the same sign. Any other difference
+fails, and so does any write to the padding around the view. The selftest
+row records which form held, `match=exact` or `match=ftz`. WARP is expected
+to give `match=exact`.
+
+The reason is a platform fact, not a looser tolerance. On the Series S the
+GPU does not honour `fp32-denorm-mode=preserve`, which the shipped blob
+carries, and flushes to zero. This was observed on integration package
+1.11.1.2759 and on main 1.11.1.2766: `x[3] + bias[3] = denorm_min + denorm_min`
+came back as `+0` instead of `0x00000002` (`rel_err` 6.84e-49 = 2 × denorm_min / 4095).
+See [uwp-constraints.md §7a](uwp-constraints.md#7a--fp32-denormals-are-flushed-on-the-d3d12-gpu-series-s).
+The reasoning is the one behind the [ADR 0010 float32 floor](adr/0010-logit-parity-reference-spread.md#amendment-2026-11-29):
+a difference that float32 semantics on this device fully explain is not a
+defect. The second reference is just as exact, so the check stays
+bit-for-bit. A logit dump of each arm remains the model-level check. A UAV barrier separates an `ADD` from the dispatches before and after
 it in a submission. Dispatch rows group by operation, weight type, kernel
 parameters and column class. For `op=add`, `weight_mib` sums the bias sizes
 across the timed dispatches in the row. Layer rows group by layer and
@@ -1258,3 +1665,16 @@ for every backend, but it changes llama.cpp's node order, so it would live in
 
 Evidence for the cut analysis (node dumps, emulator reproducing 7/5 and 6/5)
 is in #503.
+
+Two fork implementations exercise different parts of the proposed elementwise
+work. Chorss covers both Q8_0 and Q8_K activation packing and includes a
+self-test-only RMS norm cost probe. Christopher Bearman's small-op path packs
+Q8_K and dispatches RMS norm as a graph node. A comparison needs identical
+input bytes from ggml-cpu, the full packed blocks (including scales and sums),
+and a device graph that writes a reused activation before its next consumer.
+Also run a small-op-only submission with cold scratch. These cases distinguish
+arithmetic differences from buffer reuse or binding failures. Compare
+per-phase submissions and wall time after numerical parity passes.
+[Chorss quantizer](https://github.com/Chorss/xllama/blob/d67a8fa93758cd55ee0a4632d18b8ef943e34e95/shaders/ggml_d3d12_quantize_q8.hlsl)
+· [Bearman kernels](https://github.com/christopherbearman/xllama/blob/c9e7e6c7a9735de693a3452a0d4837a083b9eb29/shaders/ggml_d3d12_ew.hlsl)
+· [Branch inventory, licenses and integration decisions in #742](https://github.com/gianlucamazza/xllama/pull/742)

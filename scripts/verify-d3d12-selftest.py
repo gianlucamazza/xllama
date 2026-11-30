@@ -26,16 +26,30 @@ DECODE = {
     "iq3_xxs": [(2048, 2048), (3, 256)],
 }
 BIAS = ("add_f32", 129, 0, 2)
+# #757: every float equals ggml-cpu ("match=exact") or the DAZ+FTZ reference
+# ("match=ftz", the Series S GPU flushes subnormals). "-" is the note of
+# packages before the annotation, whose check was exact identity.
+BIAS_MATCH = re.compile(r"-|match=(?:exact|ftz)")
 CACHE = ("cache_add_q4_0", 1, 256, 1)
 CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
         for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
                                     ("_staged", 16, 7), ("", 4, 3))]
+# d3d12-prefill-columns.txt = 4 (#778): row and column tails of the four-column
+# prefill kernels, emitted after the MUL_MAT cases (run_d3d12_selftest).
+PREFILL_COLUMNS = {(quant, 5, k, cols) for quant in ("q4_0", "q4_k", "q6_k")
+                   for k in (256, 4096, 4352) for cols in (2, 3, 5, 9)}
+PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
+# The selftest producer logs the process memory limit; uwp-constraints.md §5
+# maps it to the App or Game designation. Throughput floors assume Game
+# (release-readiness.md D1), so under App only the correctness gates apply.
+DESIGNATION_LINE = re.compile(r"^\[xllama\] d3d12be: app_memory_limit_mb=(\d+)$", re.M)
+DESIGNATIONS = {1024: "App", 5120: "Game"}
 UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
                          r"t(?:64|128) pipeline unavailable: .+ — type stays on CPU$", re.M)
 
 
-def inventory(unavailable, bias, rope):
+def inventory(unavailable, bias, rope, prefill_columns=False):
     expected = {("get_rows_q6_k", 151936, 2048, 6), ("get_rows_q6_k", 65536, 1024, 6)}
     for quant, shapes in DECODE.items():
         if quant in unavailable:
@@ -47,15 +61,31 @@ def inventory(unavailable, bias, rope):
         expected.add(BIAS)
     if rope:
         expected.update(ROPE)
+    if prefill_columns:
+        expected.update(PREFILL_COLUMNS)
     return expected
 
 
-def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None):
+def designation(log):
+    """Return (name, limit_mb) from this run's log, or None if the line is absent."""
+    found = DESIGNATION_LINE.findall(log)
+    if not found:
+        return None
+    if len(found) != 1:
+        raise ValueError("more than one app_memory_limit_mb line in the run log")
+    limit = int(found[0])
+    if limit not in DESIGNATIONS:
+        raise ValueError(f"app_memory_limit_mb={limit} is neither App (1024) nor Game (5120)")
+    return DESIGNATIONS[limit], limit
+
+
+def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
+           prefill_columns=False, throughput=True):
     if hardware is not None and hardware not in HARDWARE:
         raise ValueError(f"invalid hardware declaration {hardware!r}")
     expected_host = hardware + "-declared" if hardware else None
     unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
-    expected = inventory(unavailable, bias, rope)
+    expected = inventory(unavailable, bias, rope, prefill_columns)
     if bias and CACHE_LOG in log.splitlines():
         expected.add(CACHE)
     reader = csv.DictReader(stream, strict=True)
@@ -92,7 +122,8 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
         err, ms, gbs = (float(row[k]) for k in ("rel_err", "gpu_ms", "packed_gbs"))
         if not all(math.isfinite(x) and x >= 0 for x in (err, ms, gbs)):
             raise ValueError(f"{key}: invalid metric")
-        # RoPE reports NMSE. ADD and GET_ROWS compare exactly.
+        # RoPE reports NMSE. GET_ROWS compares exactly; the bias ADD per float against
+        # ggml-cpu or its DAZ+FTZ reference, with the note naming which (#757).
         if key in ROPE:
             note = re.fullmatch(r"nmse=(\S+) max_abs=(\S+) bit_identical=[01]", row["error"])
             if not note:
@@ -101,24 +132,30 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
             if nmse != err or not math.isfinite(max_abs) or max_abs < 0:
                 raise ValueError(f"{key}: invalid RoPE comparison")
             tolerance = 1e-7
+        elif key == BIAS:
+            if not BIAS_MATCH.fullmatch(row["error"]):
+                raise ValueError(f"{key}: {row['error']}")
+            tolerance = 0
         else:
             if row["error"] != "-":
                 raise ValueError(f"{key}: {row['error']}")
             tolerance = 1e-5 if typ in DECODE else 0
         if err > tolerance:
             raise ValueError(f"{key}: rel_err {err} exceeds {tolerance}")
-        if typ in DECODE and key[3] == 1 and key != ("iq3_xxs", 3, 256, 1):
+        if throughput and typ in DECODE and key[3] == 1 and key != ("iq3_xxs", 3, 256, 1):
             floor = 55 if typ == "iq3_xxs" else 100
             if gbs < floor:
                 raise ValueError(f"{key}: packed_gbs {gbs} below {floor}")
     if expected - seen:
         raise ValueError(f"missing cases {sorted(expected - seen)}")
     if bias and (ordered[0] != BIAS or "[xllama] d3d12be: bias ADD cold_scratch=1" not in log.splitlines()
-                 or not re.search(r"^\[xllama\] d3d12be: add_f32 .* ok=1 err=-$", log, re.M)):
+                 or not re.search(r"^\[xllama\] d3d12be: add_f32 .* ok=1 err=(?:-|match=(?:exact|ftz))$", log, re.M)):
         raise ValueError("first cold bias ADD success missing")
     if rope and ([key for key in ordered if key in ROPE] != ROPE
                  or "[xllama] d3d12be: rope cold_scratch=1" not in log.splitlines()):
         raise ValueError("ordered RoPE cases or cold scratch proof missing")
+    if prefill_columns and PREFILL_COLUMNS_LOG not in log.splitlines():
+        raise ValueError("four-column prefill pipelines were not created in this run")
     return len(seen)
 
 
@@ -142,13 +179,26 @@ def verify_queue(name, queue, query_frequency):
         raise ValueError(f"inconsistent {name} queue timestamp query")
     if (frequency is not None) != (timestamp_hr is not None and timestamp_hr < (1 << 31)):
         raise ValueError(f"inconsistent {name} queue timestamp frequency")
+    if uint_field(queue, "device_removed_reason_hresult", 32) is None:
+        raise ValueError(f"missing {name} queue device-removed reason")
 
 
 def verify_capabilities(caps):
-    """Validate the v1 fields accompanying a successful console GPU selftest."""
+    """Validate the fields accompanying a successful console GPU selftest.
+
+    Schema 3 (#933): the capture creates nothing on the backend's device, so
+    it reports the backend's own DIRECT queue and must not report a COMPUTE or
+    COPY queue. Schema 2 is the recorded receipts: the capture created both
+    as temporary queues, and each queue carries GetDeviceRemovedReason read
+    right after it; removal, once seen, is sticky. In both, the DIRECT queue
+    must report an intact device.
+    """
     if (not isinstance(caps, dict) or type(caps.get("schema_version")) is not int
-            or caps["schema_version"] != 1):
+            or caps["schema_version"] not in (2, 3)):
         raise ValueError("unknown D3D12 capability schema")
+    probed = ("direct", "compute", "copy") if caps["schema_version"] == 2 else ("direct",)
+    if caps["schema_version"] == 3 and ("compute_queue" in caps or "copy_queue" in caps):
+        raise ValueError("a schema 3 receipt must not report a COMPUTE or COPY queue")
     if caps.get("device_created") is not True or caps.get("backend_ready") is not True:
         raise ValueError("selftest requires a created device and a ready backend")
     luid = caps.get("adapter_luid")
@@ -189,9 +239,14 @@ def verify_capabilities(caps):
         valid_root = root == "1.0" if root_hr == 0x80070057 else root is None
     if not valid_root:
         raise ValueError("inconsistent root signature result")
-    for name in ("direct", "compute", "copy"):
+    for name in probed:
         verify_queue(name, caps.get(name + "_queue"),
                      name != "copy" or caps["copy_queue_timestamp_queries_supported"] is True)
+    removed = [caps[name + "_queue"]["device_removed_reason_hresult"] != 0 for name in probed]
+    if removed[0]:
+        raise ValueError("device was removed before the capability probes")
+    if removed != sorted(removed):
+        raise ValueError("inconsistent device-removed reasons")
     if not caps["direct_queue"]["created"] or caps.get("backend_timestamp_resources_ready") is not True:
         raise ValueError("timed selftest requires the direct queue and backend timestamp resources")
 
@@ -214,27 +269,44 @@ def main():
     parser.add_argument("--require-activation-cache", action="store_true",
                         help="require the bias profile and its projection/write/projection graph")
     parser.add_argument("--require-rope", action="store_true")
+    parser.add_argument("--require-prefill-columns", action="store_true",
+                        help="d3d12-prefill-columns.txt = 4: require the four-column tail cases")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
     args = parser.parse_args()
     args.require_bias_add |= args.require_activation_cache
     try:
-        if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope) and not args.run_log:
+        if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
+                or args.require_prefill_columns or args.hardware) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
+        run = designation(log)
         if args.capabilities:
             verify_capabilities(json.loads(args.capabilities.read_text(), object_pairs_hook=unique_fields))
         if args.require_activation_cache and CACHE_LOG not in log.splitlines():
             raise ValueError("activation cache graph run missing")
         with args.csv.open(newline="") as stream:
             count = verify(stream, log, args.require_bias_add, args.require_rope,
-                           args.allow_unavailable_mmv, args.hardware)
+                           args.allow_unavailable_mmv, args.hardware, args.require_prefill_columns,
+                           throughput=run is None or run[0] == "Game")
+        # A SKU-bound run must state its designation; older receipts replay without it.
+        if args.hardware and run is None:
+            raise ValueError("run log has no app_memory_limit_mb line; designation unknown")
     except (ValueError, OSError, csv.Error) as exc:
         print(f"GATE=FAIL ({exc})", file=sys.stderr)
         return 1
     print(f"Hardware declaration matched: {args.hardware}" if args.hardware
           else "Hardware declaration was not requested")
-    print(f"Verified {count} distinct selftest cases\nGATE=PASS")
+    if run is None:
+        print("Designation was not recorded")
+    else:
+        print(f"Designation: {run[0]} (app_memory_limit_mb={run[1]})")
+    print(f"Verified {count} distinct selftest cases")
+    if run is not None and run[0] == "App":
+        # Not a release acceptance: published figures require Game (release-readiness.md D1).
+        print("Throughput gates not applicable under App\nGATE=CORRECTNESS-PASS")
+    else:
+        print("GATE=PASS")
     return 0
 
 

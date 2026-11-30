@@ -2,11 +2,11 @@
 
 ## Current product state
 
-The current Developer Mode release is **1.11.1.0**. Its package uses the
+The current Developer Mode release is **1.12.0.0**. Its package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
-See the [release notes](docs/releases/v1.11.1.md),
+See the [release notes](docs/releases/v1.12.0.md),
 [installation guide](docs/install-release.md), and [changelog](CHANGELOG.md)
 for released and unreleased changes.
 
@@ -17,25 +17,25 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Current follow-up priorities
 
-1. **Engineering consolidation and the next patch release.** Since 1.11.0,
-   main has the robustness fixes from the 2026-11-28 architecture review
-   ([report](docs/audit/excellence/architecture-2026-11-28/README.md)): chat
-   saves, personalized publication, LAN slot release, model update space, USB
-   import and PNG output (#726–#731, #762), and the hybrid context-shift
-   rebuild ([#723](https://github.com/gianlucamazza/xllama/issues/723)). They
-   are listed under Unreleased in the [changelog](CHANGELOG.md) and ship as a
-   1.11.x patch release after the usual Series S release validation. Keep the
-   reproducibility, runtime and client validation work in
+1. **Engineering consolidation and the next release.** 1.12.0 ships the
+   D3D12 backend lifetime and qualification fixes, Gemma 4 E2B reasoning
+   channels, the gamepad UI fixes found on Series S, durable saves and the
+   core parsing of the catalogue and of LAN chat requests; the
+   [release notes](docs/releases/v1.12.0.md) list them. The llama.cpp pin is
+   unchanged; qualifying the next one is
+   [#741](https://github.com/gianlucamazza/xllama/issues/741) for 1.13. Keep
+   the reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
-   chat fields that are ignored instead of refused
-   ([#665](https://github.com/gianlucamazza/xllama/issues/665)), Gemma 4
-   reasoning split ([#671](https://github.com/gianlucamazza/xllama/issues/671)),
-   a per-request reasoning token budget
+   closing the Gemma 4 reasoning split after its console
+   check ([#671](https://github.com/gianlucamazza/xllama/issues/671)), a per-request
+   reasoning token budget
    ([#680](https://github.com/gianlucamazza/xllama/issues/680)), repeated hybrid
    shifts in one conversation
-   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), chat history
-   after a failed delete or clear
-   ([#746](https://github.com/gianlucamazza/xllama/issues/746)), and the
+   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), memory when a
+   stalled D3D12 submission keeps a model-sized buffer next to a CPU reload
+   ([#882](https://github.com/gianlucamazza/xllama/issues/882)), the
+   four-column prefill campaign
+   ([#778](https://github.com/gianlucamazza/xllama/issues/778)), and the
    unreachable upstream runtime repositories
    ([#646](https://github.com/gianlucamazza/xllama/issues/646)).
 2. **Agent clients on the LAN API.** Done in 1.11: the tool path reasons only
@@ -64,9 +64,9 @@ a gamepad UI and an opt-in LAN integration surface. The
    See the [research package](paper/README.md) and
    [benchmark protocol](bench/README.md).
 4. **Catalogue and platform exploration.** Follow the
-   [catalogue milestone](https://github.com/gianlucamazza/xllama/milestone/4),
+   [model candidates tracker](https://github.com/gianlucamazza/xllama/issues/523),
    the [model matrix](docs/model-matrix.md), and the
-   [new model types milestone](https://github.com/gianlucamazza/xllama/milestone/7).
+   [new model types tracker](https://github.com/gianlucamazza/xllama/issues/562).
    Keep each candidate behind host smoke and console qualification. Keep the
    models in [#522](https://github.com/gianlucamazza/xllama/issues/522)
    blocked on the separately tracked llama.cpp pin work. The owner approved a
@@ -91,7 +91,7 @@ a gamepad UI and an opt-in LAN integration surface. The
 | Phase                     | Prerequisite / owner                                                                                                                                 | Deliverable and acceptance                                                                                                                                                                                                                                                                                 |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0. Discovery and baseline | Fixed source, model, package, OS, designation and device receipt. #395, #421, #422, #686.                                                            | Trace the timed intervals end to end. Reproduce archived baselines and classify evidence by host, operator/device, replay and hypothesis. Preserve null, refused and failed runs.                                                                                                                          |
-| 1. Runtime efficiency     | Attributable phase trace, CPU reference and fail-closed measurements. #421, #703, #714.                                                              | Separate model open and prefill. Account for timed and untimed GPU work. Evaluate one dispatch/barrier/residency change per paired campaign with numerical, cleanup and reset checks.                                                                                                                      |
+| 1. Runtime efficiency     | Attributable phase trace, CPU reference and fail-closed measurements. #421, #703, #882.                                                              | Separate model open and prefill. Account for timed and untimed GPU work. Evaluate one dispatch/barrier/residency change per paired campaign with numerical, cleanup and reset checks.                                                                                                                      |
 | 2. Memory and storage     | Session admission and current per-process budgets. #479 → #480 → #481; proposed research #536.                                                       | Test simultaneous requests, model swap, context growth, cancellation, allocation refusal and a subsequent successful session. Keep Reader/cache bounded; require native resident/streamed logits before target-device acceptance. Use A2/B512 fixed-trace controls, then separate CPU and GPU device runs. |
 | 3. Modern inference       | Exact pin/patch review, tokenizer and architecture support, sufficient admitted memory. #522–#526, #589, #590.                                       | Rank changes per workload. Compare source/reference logits, generation, draft acceptance, quality and resource cost. Include open chat and repetitive code in decoding decisions. Reject an optimization on a failed declared cell.                                                                        |
 | 4. Adaptive execution     | Measured profiles, deterministic defaults, manual precedence and a bounded search. [#704](https://github.com/gianlucamazza/xllama/issues/704), #422. | Compare threads, ubatch, layers and supported KV types on representative and hold-out prompts. Version results by device/driver/designation, package, model and budget. Exercise expired/unsupported profile and memory-pressure fallback.                                                                 |
@@ -100,21 +100,18 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Xbox GPU acceleration program
 
-Complete attributable profiling in
-[#421](https://github.com/gianlucamazza/xllama/issues/421) and the matched
-device matrix in [#422](https://github.com/gianlucamazza/xllama/issues/422).
-Both still have Series X evidence gates. Review upstream or fork candidates
-under [#589](https://github.com/gianlucamazza/xllama/issues/589) and
-[#590](https://github.com/gianlucamazza/xllama/issues/590) against the
-[GPU baseline](docs/research/gpu-acceleration-baseline.md) and
-[GGUF GPU decode gates](docs/gguf-gpu-decode.md) before proposing promotion.
-Operator qualification on the D3D12 backend is tracked per bounded
-configuration: a contiguous GGML segment across writes to cached activations
-([#753](https://github.com/gianlucamazza/xllama/issues/753)) and
-`FLASH_ATTN_EXT` with resident KV
-([#754](https://github.com/gianlucamazza/xllama/issues/754)). Resource lifetime
-when fence completion cannot be observed is
-[#714](https://github.com/gianlucamazza/xllama/issues/714).
+The GGUF D3D12 work is tracked by the issues named in each row. GPU M1–M6 below are qualification stages, not GitHub milestones: an issue sits in the release milestone it targets, or in `backlog`. [#694](https://github.com/gianlucamazza/xllama/issues/694) coordinates the program with #395. Ship decisions apply to an identified model, quantization, context, package, designation and device. The ONNX path continues to use ORT and DirectML.
+
+| Stage                                   | Technical owner and first dependency                                                                                                                                                                                                                                                                                                                                                                                           | Evidence needed for the decision                                                                                                                                                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1 · GPU runtime foundations (P0)       | Fence and resource ownership is done ([#714](https://github.com/gianlucamazza/xllama/issues/714), closed; [design record](docs/superpowers/plans/2026-11-30-d3d12-submission-protocol.md)). Open: [#421](https://github.com/gianlucamazza/xllama/issues/421) for capability and timing attribution, [#882](https://github.com/gianlucamazza/xllama/issues/882) and [#941](https://github.com/gianlucamazza/xllama/issues/941). | Distinguish accepted markers, live rejected signals and device removal. Exercise an exact Windows queue, then the package on each console. Keep every submitted resource live until completion or confirmed removal. Record actual adapter features, submission counts and timestamp coverage. |
+| M2 · GPU graph residency (P0)           | [#753](https://github.com/gianlucamazza/xllama/issues/753) owns the first measured contiguous segment. [#589](https://github.com/gianlucamazza/xllama/issues/589) and [#590](https://github.com/gianlucamazza/xllama/issues/590) own community provenance.                                                                                                                                                                     | Use the [operator coverage matrix](docs/gguf-gpu-decode.md#ggml-operator-coverage) to choose an observed boundary. Prove cache ownership across strided views and overlapping writes, CPU/GPU parity, and the change in submissions with the same token trajectory.                            |
+| M3 · RDNA 2 kernel optimization (P0/P1) | #421, with a qualifying M1 trace and reference kernel.                                                                                                                                                                                                                                                                                                                                                                         | Evaluate quantized GEMV and prefill GEMM separately. Record per-format/shape dispatch, scratch and bandwidth. The single-column control and the unsuccessful four-column LFM cells remain in the [paired campaign](docs/research/evidence/2026-11-16-c4-performance/README.md).                |
+| M4 · GPU attention and memory (P1)      | [#754](https://github.com/gianlucamazza/xllama/issues/754) uses M1/M2, #589 and memory admission.                                                                                                                                                                                                                                                                                                                              | Qualify one opt-in dense F16-KV shape before extending to Q8, GQA or sliding windows. Demonstrate actual placement, bounded scratch and context capacity, logits against CPU, and clean refusal/recovery.                                                                                      |
+| M5 · GPU out-of-core MoE                | [Out-of-core plan](https://github.com/gianlucamazza/xllama/issues/536) and #479 → #480 → [#481](https://github.com/gianlucamazza/xllama/issues/481).                                                                                                                                                                                                                                                                           | Portable leases, native CPU integration and streamed logits precede integrated Xbox CPU acceptance. GPU expert compute needs its own MUL_MAT_ID dispatch, residency, eviction, byte and timing evidence. The CPU track proceeds independently of GPU staging.                                  |
+| M6 · Xbox GPU production readiness      | [#422](https://github.com/gianlucamazza/xllama/issues/422) and [#704](https://github.com/gianlucamazza/xllama/issues/704) after numerical and memory gates.                                                                                                                                                                                                                                                                    | Bind the signed package and device receipt, test UI/LAN cancellation, model switch and recovery, then perform matched cold/warm S and X trials. Keep Windows and external Series X observations identifiable. Record the CPU, GPU or hybrid route qualified by each cell.                      |
+
+The [hardware matrix](docs/research/gpu-acceleration-baseline.md) distinguishes nominal silicon figures from UWP observations. The [benchmark protocol](bench/README.md) and [ADR 0010](docs/adr/0010-logit-parity-reference-spread.md) define the paired and teacher-forced gates. Freeze the comparison before collecting a candidate arm. Stop on incomplete captures, non-finite output, memory refusal, or a failed preregistered cell and retain the raw outcome.
 
 ## Optional SSD MoE contribution
 

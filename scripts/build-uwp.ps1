@@ -34,7 +34,7 @@ param(
     [switch]$PatchedGenAI   = $false,
     # Replace onnxruntime.dll with the AppContainer external-data build when
     # available (vendor/onnxruntime-patched/ or vendor-ort-extdata-patch.ps1 -Build).
-    # Shipping CI downloads the pinned DLL from the vendor-dlls-v1 release.
+    # Shipping CI downloads the pinned DLL from the vendor-dlls-v2 release.
     [switch]$PatchedOrt     = $false,
     # MSIX version Revision (the 4th component). Each CI build passes a unique,
     # monotonic value (the workflow run number) so every package gets a distinct,
@@ -45,7 +45,12 @@ param(
     # Store SKU: XLLAMA_STORE_SKU — no LAN API, no USB models, no headless flags;
     # AppxManifest.store.xml (internetClient only). Dev Mode remains the default.
     # See docs/release-readiness.md. Still test-signed.
-    [switch]$StoreSku       = $false
+    [switch]$StoreSku       = $false,
+    # Directory holding ccache.exe copied as cl.exe (CI only). Passed to all
+    # three MSBuild calls as XllamaCompilerCache; uwp/Directory.Build.props and
+    # .targets turn it into CLToolPath, UseMultiToolTask, a per-file
+    # ObjectFileName and /Z7. Empty (the default) leaves the build unchanged.
+    [string]$CompilerCache  = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -177,7 +182,7 @@ if ($PatchedOrt -and $Backend -ne "llamacpp") {
     $VendorOrt = Join-Path $RepoRoot "vendor/onnxruntime-patched/win-x64/onnxruntime.dll"
     $NuGetOrt = Join-Path $RepoRoot "uwp/packages/Microsoft.ML.OnnxRuntime.DirectML.$OrtVer/runtimes/win-x64/native/onnxruntime.dll"
     if (-not (Test-Path $VendorOrt)) {
-        Write-Error "PatchedOrt requested but vendor DLL missing: $VendorOrt (download vendor-dlls-v1 or run -Build)."
+        Write-Error "PatchedOrt requested but vendor DLL missing: $VendorOrt (download vendor-dlls-v2 or run -Build)."
         exit 1
     }
     if ((Get-FileHash $VendorOrt).Hash -ne (Get-FileHash $NuGetOrt).Hash) {
@@ -216,6 +221,19 @@ if ($StoreSku) {
 # ---------------------------------------------------------------------------
 # Build + sign
 # ---------------------------------------------------------------------------
+# Every MSBuild call below gets $CacheArgs: the two static libs are built in
+# their own calls, so a property passed only to the solution build would not
+# reach them (#775).
+$CacheArgs = @()
+if ($CompilerCache) {
+    if (-not (Test-Path (Join-Path $CompilerCache "cl.exe"))) {
+        Write-Error "CompilerCache: no cl.exe in $CompilerCache"
+        exit 1
+    }
+    Write-Host "Compiler cache: $CompilerCache"
+    $CacheArgs = @("/p:XllamaCompilerCache=$CompilerCache")
+}
+
 $MsBuildArgs = @(
     $SlnPath,
     "/p:Configuration=$Configuration",
@@ -226,7 +244,7 @@ $MsBuildArgs = @(
     "/p:PackageCertificateThumbprint=$($cert.Thumbprint)",
     "/m",
     "/nologo"
-)
+) + $CacheArgs
 if ($StoreSku) {
     $MsBuildArgs += "/p:XllamaStoreSku=true"
 }
@@ -239,7 +257,7 @@ if ($Backend -ne "ort") {
     # ProjectReference path but does not build the lib itself (LNK1181).
     $GgmlProj = Join-Path $RepoRoot "uwp/ggml-uwp.vcxproj"
     Write-Host "Pre-building ggml-uwp.vcxproj ($Configuration|$Platform) ..."
-    & $MsBuild $GgmlProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo"
+    & $MsBuild $GgmlProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo" @CacheArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Error "ggml-uwp build failed ($LASTEXITCODE)"
         exit $LASTEXITCODE
@@ -248,7 +266,7 @@ if ($Backend -ne "ort") {
     # proposals, ADR 0004): ActiveCfg-only in the solution, so build it here.
     $CommonProj = Join-Path $RepoRoot "uwp/llama-common-uwp.vcxproj"
     Write-Host "Pre-building llama-common-uwp.vcxproj ($Configuration|$Platform) ..."
-    & $MsBuild $CommonProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo"
+    & $MsBuild $CommonProj "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/m" "/nologo" @CacheArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Error "llama-common-uwp build failed ($LASTEXITCODE)"
         exit $LASTEXITCODE

@@ -99,8 +99,8 @@ printf 'hardware: %s (operator-declared)\ngpu_layers: %s\n' "$HARDWARE" "$GPU_LA
 : "${XBOX_PASS:?XBOX_PASS not set}"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
+BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
-BASE_URL="https://${XBOX_IP}:11443"
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |
@@ -110,6 +110,9 @@ CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null
 # deploy.sh pfn picks the highest registered version and warns on stderr when an
 # upgrade left more than one live; keep stdout clean here.
 PFN=$("${DEPLOY}" pfn 2>/dev/null)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${DEPLOY}" "$PFN"
 [[ -z "$PFN" ]] && {
 	echo "Error: xllama not installed on the console" >&2
 	exit 1
@@ -139,10 +142,14 @@ remove() {
 }
 
 # These declarations belong to this invocation, not later manual runs.
-trap 'remove "bench_hardware.txt"
-remove "bench_gpu_layers.txt"
-rm -rf "$TMPDIR_LOCAL"
-wdp_curl_auth_cleanup' EXIT
+# shellcheck disable=SC2329 # invoked from the EXIT trap
+cleanup() {
+	remove "bench_hardware.txt"
+	remove "bench_gpu_layers.txt"
+	rm -rf "$TMPDIR_LOCAL"
+	wdp_curl_auth_cleanup
+}
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 restart_app() {
 	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \

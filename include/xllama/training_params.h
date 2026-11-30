@@ -28,7 +28,9 @@ enum class TrainDevice {
 // Ordered pipeline stages shared by host runner + docs.
 enum class TrainStage {
     Prepare,
+    RetentionBase, // retention gate: reference text and the loss before training
     Train,
+    RetentionCheck, // retention gate: the loss after training, against the limit
     ExportAdapter,
     Merge,
     Evaluate,
@@ -94,6 +96,10 @@ struct TrainingJob {
     std::string eval_prompt;
     std::string eval_expect_contains;
 
+    // Retention gate (device lane): largest accepted rise, in nats per token, of
+    // the loss on text the base model generated before training. 0 = no gate.
+    double max_retention_loss_increase = 0.0;
+
     bool do_merge = true;
     bool do_quantize = false;
 
@@ -103,7 +109,7 @@ struct TrainingJob {
     // K/V projections; see device_train_unsupported_reason(). Non-f32 matches
     // are upcast to f32 (llama_opt trains f32 params only).
     std::vector<std::string> param_filter;
-    int n_ctx_train = 256;    // train context (= n_batch; activations scale with it)
+    int n_ctx_train = 256;    // train context (= n_batch), a multiple of 256
     int epochs = 1;           // full passes over the dataset
     int checkpoint_every = 0; // save a checkpoint GGUF every N epochs (0 = off)
 };
@@ -114,11 +120,15 @@ struct TrainingResult {
     std::string adapter_path;
     std::string merged_gguf_path;
     std::string error_msg;
+    bool aborted = false; // the caller's abort flag stopped the run; not a failure of the job
     // Optional metrics (the host runner and the Lane B engine fill these;
     // pure validation leaves them empty)
     double last_loss = 0.0;
     double wall_seconds = 0.0;
     std::size_t peak_ws_mb = 0;
+    // Retention gate readings (nats per token); both 0 when the gate is off.
+    double retention_loss_base = 0.0;
+    double retention_loss_trained = 0.0;
 };
 
 } // namespace xllama

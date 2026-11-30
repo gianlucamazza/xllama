@@ -5,7 +5,8 @@
 #
 # Not a build: no linking, no uwp/ (C++/WinRT + XAML need the full UWP
 # toolchain), and MSVC remains the reference compiler. Default file set: every
-# src/bridge/*.cpp that has a `_WIN32` branch.
+# src/bridge/*.cpp that has a `_WIN32` branch, and the Windows-only test
+# harnesses under tests/windows/. CI runs it in .github/workflows/win-syntax.yml.
 #
 # One-time splat (Microsoft licence acceptance is yours; nothing is committed):
 #   xwin --accept-license --arch x86_64 \
@@ -36,7 +37,10 @@ command -v "$CLANG_CL" >/dev/null || {
 }
 
 if [[ $# -eq 0 ]]; then
-	mapfile -t files < <(cd "$ROOT" && grep -l '_WIN32' src/bridge/*.cpp)
+	mapfile -t files < <(cd "$ROOT" && {
+		grep -l '_WIN32' src/bridge/*.cpp
+		ls tests/windows/*/*.cpp
+	})
 else
 	files=("$@")
 fi
@@ -50,6 +54,7 @@ for f in "${files[@]}"; do
 		/imsvc "$XWIN/sdk/include/winrt" \
 		/DXLLAMA_BUILD_PROBES /DXLLAMA_USE_LLAMA=1 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS \
 		/I "$ROOT/include" /I "$ROOT/src/bridge" /I "$ROOT/shaders/generated" \
+		/I "$ROOT/tests/windows/common" \
 		/I "$LLAMA/include" /I "$LLAMA/ggml/include" /I "$LLAMA/ggml/src" \
 		/I "$LLAMA/common" /I "$LLAMA/vendor" \
 		"$ROOT/$f"; then

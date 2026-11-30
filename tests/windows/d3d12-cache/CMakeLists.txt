@@ -11,7 +11,7 @@ set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "")
 add_subdirectory("${ggml_root}" ggml)
 
 set(bridge "${root}/src/bridge")
-add_executable(cache-graph-test cache.cpp
+add_executable(cache-graph-test cache.cpp ../common/warp_device.cpp
     "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
 if(EXISTS "${bridge}/d3d12_capabilities.cpp")
@@ -20,12 +20,11 @@ endif()
 target_compile_features(cache-graph-test PRIVATE cxx_std_17)
 target_compile_definitions(cache-graph-test PRIVATE XLLAMA_USE_LLAMA=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_include_directories(cache-graph-test PRIVATE "${root}/include" "${bridge}" "${root}/shaders/generated"
+    "${CMAKE_CURRENT_LIST_DIR}/../common"
     "${ggml_root}/src" "${root}/llama.cpp/vendor")
 target_link_libraries(cache-graph-test PRIVATE ggml ggml-cpu d3d12 dxgi)
-# Supply WARP where the production backend requests its device. All buffer,
-# shader, graph, quantization and fence code still comes from the normal sources.
-set_source_files_properties("${bridge}/ggml_d3d12.cpp" PROPERTIES
-    COMPILE_DEFINITIONS "create_device=create_cache_test_warp_device")
+# cache.cpp hands the backend a WARP device (ggml_d3d12_set_device). All buffer,
+# shader, graph, quantization and fence code comes from the normal sources.
 
 enable_testing()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")

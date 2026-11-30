@@ -50,13 +50,16 @@ done
 
 : "${XBOX_IP:?source ~/.config/xllama/xbox-env}"
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
 	exit 1
 }
 
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'console_app_state_finish "$?" rm -rf "$TMP"' EXIT
 : >"$TMP/gpugemv.flag"
 
 upload_flag() {
@@ -99,61 +102,21 @@ mkdir -p "$(dirname "$OUT")"
 cp "$TMP/gpugemv-result.csv" "$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
-python3 - "$OUT" <<'PY'
-import csv, statistics, sys
-from collections import defaultdict
-from pathlib import Path
 
-p = Path(sys.argv[1])
-rows = list(csv.DictReader(p.open()))
-print("--- G1 (correctness) / G2=40 / K1=8 (G1 required) ---")
-by_kernel = defaultdict(list)
-for row in rows:
-    kernel = row.get("kernel") or "naive"
-    try:
-        run_index = int(row.get("run_index") or 0)
-    except ValueError:
-        run_index = 0
-    if run_index < 1 or run_index > 3:
-        continue
-    gbs = float(row.get("packed_gbs") or 0)
-    err = float(row.get("max_abs_err") or 1e9)
-    ok = row.get("checksum_ok") == "1" and row.get("d3d12_ran") == "1" and err <= 1e-2
-    g1 = "PASS" if ok else "FAIL"
-    g2 = "PASS" if ok and gbs >= 40.0 else "FAIL"
-    print(
-        f"kernel={kernel} run_index={run_index} packed_gbs={gbs} "
-        f"max_abs_err={err} checksum_ok={row.get('checksum_ok')} "
-        f"d3d12_ran={row.get('d3d12_ran')} gpu_timestamp={row.get('gpu_timestamp')} "
-        f"=> G1={g1} G2={g2}"
-    )
-    by_kernel[kernel].append((gbs, ok))
-
-
-def ladder(median, g1_all3):
-    if not g1_all3:
-        return "NotAVerdict"
-    if median < 8.0:
-        return "K1"
-    if median < 40.0:
-        return "K2"
-    return "K3"
-
-
-denser_best = None
-for kernel, runs in by_kernel.items():
-    gbs = [g for g, _ in runs]
-    g1_all3 = len(runs) >= 3 and all(ok for _, ok in runs)
-    med = statistics.median(gbs) if gbs else 0.0
-    lad = ladder(med, g1_all3)
-    print(f"median kernel={kernel} packed_gbs={med} g1_all3={int(g1_all3)} ladder={lad}")
-    if kernel == "naive":
-        continue
-    if g1_all3 and (denser_best is None or med > denser_best[0]):
-        denser_best = (med, lad, kernel)
-
-if denser_best is None:
-    print("campaign_verdict=NotAVerdict")
-else:
-    print(f"campaign_verdict={denser_best[1]} kernel={denser_best[2]} median={denser_best[0]}")
-PY
+# The gates have one home (include/xllama/gpugemv.h): ask the host CLI.
+echo "--- H6 verdict ---"
+CLI="${XLLAMA_CLI:-}"
+if [[ -z "$CLI" ]]; then
+	for c in "${REPO_ROOT}/build/linux-release/bin/xllama-cli" "${REPO_ROOT}/build/linux-test/bin/xllama-cli"; do
+		if [[ -x "$c" ]]; then
+			CLI="$c"
+			break
+		fi
+	done
+fi
+if [[ -n "$CLI" ]]; then
+	"$CLI" --gpugemv-verdict "$OUT"
+else
+	echo "no host xllama-cli found (build linux-release or set XLLAMA_CLI); run:" >&2
+	echo "  xllama-cli --gpugemv-verdict $OUT" >&2
+fi

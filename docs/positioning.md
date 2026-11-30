@@ -10,7 +10,7 @@ Release status in [release-readiness.md](release-readiness.md); LAN protocol in
 
 xllama is a local inference stack that runs on Xbox Series X|S consoles in
 Developer Mode. Supported on Series S and Series X. The project measures on
-Series S; the Series X runs come from an independent tester. It has four
+Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. It has four
 parts, described in [architecture.md](architecture.md): the C++ core library,
 the LAN server, the Developer Mode app, and the research report.
 
@@ -48,7 +48,7 @@ exercised without a game runtime. It is not the product thesis.
 ## Series X
 
 Series X is supported from 2026-11-15, by the owner's decision, on this
-evidence: an independent tester ran package 1.7.0.1495 on a Series X in
+evidence: Joshua Henne (Eidon Labs Inc.), xllama contributor, ran package 1.7.0.1495 on a Series X in
 Developer Mode and generated text with `lfm25-350m` and `lfm25-1.2b-instruct`
 through the LAN API
 ([field report](https://github.com/gianlucamazza/xllama/discussions/434),
@@ -57,7 +57,7 @@ raw runs in `bench/results/series-x-2026-11-13.csv` and
 
 What that covers and what it does not:
 
-- **Covered (independent tester, package 1.7.0.1495):** sideload, model
+- **Covered (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, package 1.7.0.1495):** sideload, model
   download, CPU text generation and the LAN API, for those two models. 143
   timed runs and a one-hour run with no failed generation.
 - **Later report from the same tester (package 1.7.0.1626, discussion
@@ -69,14 +69,14 @@ What that covers and what it does not:
   labelled `xbox-series-x-declared`) and there is no device receipt from the
   project. The project owns no Series X. The project's own published figures
   are Series S figures. The Series X figures in the README were measured by
-  an independent tester (Joshua Henne / Eidon Labs Inc., discussion #434)
+  Joshua Henne (Eidon Labs Inc.), xllama contributor (discussion #434)
   and are labelled as theirs.
 - **Game designation (their observation).** The tester reported that, after
   the app was set as a Game, LFM2.5-350M averaged about 95.7 tok/s over the
   LAN API end to end (ten 1024-token generations). Before that change, their
   batches averaged about 35.4 to 38.8 tok/s. Those are different measures from
   the project's Series S benches; they are not compared here.
-- **App designation (independent tester, Series X).** They reported that with
+- **App designation (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor).** They reported that with
   the App designation the app runs at full speed for about ten seconds after
   launch and then at about 40 % of the Game speed (their figure): the system
   caps an App's CPU. The remedy is the Game designation, which the sideload

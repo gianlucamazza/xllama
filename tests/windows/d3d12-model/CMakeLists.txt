@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.22)
+project(xllama_model_logit_test LANGUAGES C CXX)
+
+set(root "${CMAKE_CURRENT_LIST_DIR}/../../..")
+set(bridge "${root}/src/bridge")
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "")
+set(GGML_NATIVE OFF CACHE BOOL "")
+set(GGML_OPENMP OFF CACHE BOOL "")
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "")
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "")
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "")
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "")
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "")
+set(LLAMA_BUILD_APP OFF CACHE BOOL "")
+add_subdirectory("${root}/llama.cpp" llama-build)
+add_executable(model-logits capture.cpp)
+target_compile_features(model-logits PRIVATE cxx_std_17)
+target_compile_definitions(model-logits PRIVATE XLLAMA_USE_LLAMA=1)
+target_include_directories(model-logits PRIVATE "${root}/include" "${bridge}" "${root}/llama.cpp/vendor")
+target_link_libraries(model-logits PRIVATE llama ggml-cpu)
+
+if(WIN32)
+    target_sources(model-logits PRIVATE ../common/warp_device.cpp
+        "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
+        "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
+    if(EXISTS "${bridge}/d3d12_capabilities.cpp")
+        target_sources(model-logits PRIVATE "${bridge}/d3d12_capabilities.cpp")
+    endif()
+    target_compile_definitions(model-logits PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_include_directories(model-logits PRIVATE "${root}/shaders/generated" "${root}/llama.cpp/ggml/src"
+        "${CMAKE_CURRENT_LIST_DIR}/../common")
+    target_link_libraries(model-logits PRIVATE d3d12 dxgi)
+endif()
+set_target_properties(model-logits PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/capture"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/capture")

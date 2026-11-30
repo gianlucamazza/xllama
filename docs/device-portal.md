@@ -2,13 +2,20 @@
 
 ## Enabling Developer Mode
 
-1. On the console: **Settings → System → Developer Settings → Activate Developer Mode**.
-2. If you already have an active Xbox dev subscription, activation is free and instant.
-3. The console reboots into Dev Home (green header). Switch back to Retail Mode from the same menu.
+Developer Mode is activated with Microsoft's **Xbox Dev Mode** app from the
+Microsoft Store and your own Partner Center app developer account. Steps:
+[Xbox Developer Mode activation](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation)
+and [install-release.md](./install-release.md#1-enable-developer-mode).
+**Xbox Dev Mode** is the Store app; **Developer Mode** is the console mode;
+**Dev Home** is the home screen that opens after you switch. To return to
+Retail Mode, use Dev Home → **Leave Dev Mode**, not a Settings path on this
+page.
 
 ## Enabling Device Portal
 
-In Developer Mode, open **Dev Home** on the console and enable **Device Portal**.
+In Developer Mode, open **Dev Home**. On the **Home** tab, under **Remote
+Access**, select **Remote Access Settings**, and check **Enable Xbox Device
+Portal**.
 
 The portal is then accessible at:
 
@@ -18,6 +25,9 @@ https://<console-ip>:11443
 
 Accept the self-signed TLS certificate on first visit (use `-k` with curl).
 
+The repository scripts build this URL in one place, `wdp_base_url` in
+`scripts/wdp-curl-auth.sh`; set `WDP_PORT` to reach a forwarded or proxied portal.
+
 ### Finding the console IP
 
 **Settings → Network → Advanced settings → IP address**
@@ -26,7 +36,9 @@ Or from Dev Home: the IP is displayed on the main screen.
 
 ### Setting credentials
 
-From Dev Home: **Settings → Device Portal credentials**. Set username and password. These are required for all REST API calls.
+In Dev Home, open the **Home** tab → **Remote Access** → **Remote Access
+Settings**. Under **Authentication**, set a username and password. These
+are required for the browser session and for all REST API calls.
 
 ## REST API: Deploying a package
 
@@ -250,6 +262,6 @@ each invalidated at least one bench run or upload in this project:
 
 ## References
 
-- [Device Portal for Xbox One](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/device-portal-xbox)
+- [Device Portal for Xbox](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/device-portal-xbox)
 - [Windows Device Portal overview](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/device-portal)
-- [Package Manager REST API](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/reference/packagemanager-api)
+- [Windows Device Portal core REST API reference](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/device-portal-api-core)

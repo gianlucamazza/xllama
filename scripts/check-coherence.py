@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +21,8 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import bench_roofline  # noqa: E402
 
 
 def mainpage_sources() -> str:
@@ -29,6 +32,826 @@ def mainpage_sources() -> str:
     uwp = ROOT / "uwp"
     files = [uwp / "MainPage.cpp", *sorted(uwp.glob("mainpage-*.cpp"))]
     return "\n".join(p.read_text(encoding="utf-8") for p in files)
+
+
+WITHDRAWN_REPLAY_MARKER = "withdrawn-model-replay:"
+
+
+def check_withdrawn_ids_not_live(withdrawn: set[str], err, good) -> None:
+    """A withdrawn catalogue id may appear in code only to replay recorded
+    evidence. Such a file carries the withdrawn-model-replay: marker with the
+    receipt it replays; any other script or source naming the id fails.
+    tests/ (which prove the withdrawal), bench/ and docs/ are records."""
+    if not withdrawn:
+        return
+    pattern = re.compile(
+        r"(?<![\w.-])(" + "|".join(re.escape(w) for w in sorted(withdrawn)) + r")(?![\w.])"
+    )
+    owner = ROOT / "include/xllama/withdrawn_models.h"
+    exts = {".sh", ".py", ".cpp", ".h", ".c", ".ps1", ".json", ".xaml"}
+    replay: list[str] = []
+    bad = 0
+    for top in ("scripts", "src", "include", "uwp"):
+        for path in sorted((ROOT / top).rglob("*")):
+            if not path.is_file() or path.suffix not in exts or path == owner:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if not pattern.search(text):
+                continue
+            rel = str(path.relative_to(ROOT))
+            if WITHDRAWN_REPLAY_MARKER in text:
+                replay.append(rel)
+                continue
+            line = text.count("\n", 0, pattern.search(text).start()) + 1
+            err(
+                f"{rel}:{line} names a withdrawn model id; drop it or mark the "
+                f"file '{WITHDRAWN_REPLAY_MARKER} <receipt it replays>'"
+            )
+            bad += 1
+    if not bad:
+        good(f"withdrawn ids only in marked replay files: {', '.join(replay) or 'none'}")
+
+
+def check_manifest_comments_carry_no_figures(cat: dict, err, good) -> None:
+    """Measured figures ship from bench/results through docs/benchmarks.md; a
+    catalogue _comment that copies a tok/s number goes stale silently."""
+    figure = re.compile(
+        r"\d+(?:\.\d+)?\s*(?:tok/s|MB peak)|\d+\.\d+\s*(?:prefill|decode)\b", re.I
+    )
+    stale = [n for n, e in cat.items() if figure.search(e.get("_comment", ""))]
+    if stale:
+        err(
+            "manifest _comment carries a measured figure (link docs/benchmarks.md "
+            "instead): " + ", ".join(sorted(stale))
+        )
+    else:
+        good("manifest _comment fields carry no tok/s or peak figures")
+
+
+def check_wdp_base_url(err, good) -> None:
+    """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
+    scripts/wdp-curl-auth.sh. A console script that builds the URL itself
+    ignores WDP_PORT, so no other script may carry the portal port."""
+    helper = ROOT / "scripts/wdp-curl-auth.sh"
+    m = re.search(
+        r'^WDP_PORT="\$\{WDP_PORT:-(\d+)\}"$',
+        helper.read_text(encoding="utf-8"),
+        re.M,
+    )
+    if not m:
+        err("scripts/wdp-curl-auth.sh no longer defaults WDP_PORT")
+        return
+    port = m.group(1)
+    literal = re.compile(rf"(?::|port\s*=\s*['\"]?){port}\b")
+    bad = 0
+    files = sorted(
+        [*(ROOT / "scripts").glob("*.sh"), *(ROOT / "scripts").glob("*.py")]
+    )
+    for path in files:
+        if path == helper:
+            continue
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{path.relative_to(ROOT)}:{i} builds the Device Portal URL "
+                    "itself; use wdp_base_url / WDP_PORT from wdp-curl-auth.sh"
+                )
+                bad += 1
+    if not bad:
+        good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
+
+
+def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
+    """A host test writes only inside a TestTmpDir (tests/test_tmpdir.h, #814).
+    Several worktrees run ctest on one machine, so a name a test builds itself
+    under the system temporary directory is shared between runs."""
+    own_path = re.compile(r'temp_directory_path|"/tmp\b|\b(?:tmpnam|mkdtemp|mkstemp)\b')
+    bad = 0
+    tests = root / "tests"
+    for path in sorted([*tests.glob("*.cpp"), *tests.glob("*.h")]):
+        if path.stem == "test_tmpdir":
+            continue
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if own_path.search(line):
+                err(
+                    f"{path.relative_to(root)}:{i} builds its own temporary "
+                    "path; use TestTmpDir from tests/test_tmpdir.h"
+                )
+                bad += 1
+    if not bad:
+        good("host tests: temporary paths only through tests/test_tmpdir.h")
+
+
+def check_tool_pins(err, good) -> None:
+    """Tool and dependency pins have one home: .github/tool-versions.conf, with
+    the interpreter in .python-version. Workflows must read them instead of
+    carrying a literal, and every version AGENTS.md, CONTRIBUTING.md or docs/
+    state must equal the pin."""
+    env_path = ROOT / ".github/tool-versions.conf"
+    pins: dict[str, str] = {}
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"([A-Z_]+)=(\S+)$", line)
+        if m:
+            pins[m.group(1)] = m.group(2)
+    required = (
+        "CLANG_FORMAT_VERSION",
+        "PRETTIER_VERSION",
+        "SHELLCHECK_VERSION",
+        "NUMPY_VERSION",
+        "PYYAML_VERSION",
+        "OPENAI_PYTHON_VERSION",
+        "OPENAI_NODE_VERSION",
+    )
+    missing = [k for k in required if k not in pins]
+    if missing:
+        err(f".github/tool-versions.conf missing {missing}")
+        return
+    python_pin = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    bad = 0
+
+    # Workflows: no literal pin, Python from .python-version.
+    literal = re.compile(
+        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d"
+        r"|openai[=@]=?\d|python-version:\s*['\"]?\d"
+    )
+    loads_env = 0
+    for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for i, line in enumerate(text.splitlines(), 1):
+            if literal.search(line):
+                err(
+                    f"{wf.relative_to(ROOT)}:{i} pins a version inline; read "
+                    ".github/tool-versions.conf or .python-version"
+                )
+                bad += 1
+        if "tool-versions.conf" in text:
+            loads_env += 1
+    linux = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
+    for key in ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"):
+        if f"${key}" not in linux:
+            err(f"build-linux.yml does not install from ${key}")
+            bad += 1
+
+    # Prose: every stated version must equal the pin.
+    stated = {
+        "CLANG_FORMAT_VERSION": re.compile(r"clang-format(?:==|@|\s+\**)(\d+\.\d+\.\d+)"),
+        "PRETTIER_VERSION": re.compile(r"prettier(?:@|\s+\**)(\d+\.\d+\.\d+)"),
+        "SHELLCHECK_VERSION": re.compile(
+            r"(?i)shellcheck[^\n]*?\b(v\d+\.\d+\.\d+)"
+        ),
+        "OPENAI_PYTHON_VERSION": re.compile(r"\bopenai==(\d+\.\d+\.\d+)"),
+        "OPENAI_NODE_VERSION": re.compile(r"\bopenai@(\d+\.\d+\.\d+)"),
+    }
+    must_state = {
+        "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
+        "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
+        "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+    }
+    docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
+        str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")
+    )
+    for rel in docs:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for key, rx in stated.items():
+            found = rx.findall(text)
+            for v in found:
+                if v != pins[key]:
+                    err(f"{rel} states {key} {v}; .github/tool-versions.conf pins {pins[key]}")
+                    bad += 1
+            if key in must_state.get(rel, ()) and not found:
+                err(f"{rel} no longer states {key} ({pins[key]})")
+                bad += 1
+    if "python-version-file: .python-version" not in linux:
+        err("build-linux.yml must read Python from .python-version")
+        bad += 1
+    if not re.fullmatch(r"\d+\.\d+", python_pin):
+        err(f".python-version is not MAJOR.MINOR: {python_pin!r}")
+        bad += 1
+    if not bad:
+        good(
+            f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
+            f"{python_pin}; {loads_env} workflows read them, docs agree"
+        )
+
+
+LOG_GREP = re.compile(
+    r"""grep\s+(?P<flags>-[A-Za-z]+)\s+(?:--\s+)?'(?P<pattern>[^']+)'\s+"\$\{?\w*[Ll][Oo][Gg]\w*\}?\"""")
+LOG_GREP_RUNTIME = "log-grep: runtime"
+
+
+def log_grep_literals(flags: str, pattern: str) -> list[str]:
+    """The literal runs of a grep pattern that the C++ sources must contain.
+
+    A basic pattern alternates with \\| and an extended one with |; every
+    alternative has to exist, because a gate that fails when a line is present
+    passes for ever once that line is reworded. Inside an alternative the text
+    between regex operators is literal; runs shorter than eight characters say
+    too little to be worth checking."""
+    extended = "E" in flags or "P" in flags
+    alternatives = re.split(r"(?<!\\)\|" if extended else r"\\\|", pattern)
+    literals: list[str] = []
+    for alternative in alternatives:
+        if extended:
+            # \\s, \\d, \\K and the like are operators, not escaped literals.
+            alternative = re.sub(r"\\[sSdDwWbBK]", "(", alternative)
+            parts = re.split(r"(?<!\\)(?:\.[*+?]?|\[[^\]]*\][*+?]?|[()^$*+?{}])", alternative)
+        else:
+            parts = re.split(r"(?<!\\)(?:\.\*|\[[^\]]*\]\*?|[\^$*])", alternative)
+        for part in parts:
+            literal = re.sub(r"\\(.)", r"\1", part)
+            if len(literal.strip()) >= 8:
+                literals.append(literal)
+    return literals
+
+
+def check_log_greps(err, good, root: Path = ROOT) -> None:
+    """A script that greps the console log for a line restates text that C++
+    writes. Each literal it looks for must still be in the sources. A pattern
+    whose text is assembled at run time carries `# log-grep: runtime` on the
+    line."""
+    sources = "".join(
+        path.read_text(encoding="utf-8", errors="replace")
+        for directory in ("src", "uwp", "include")
+        for path in sorted((root / directory).rglob("*"))
+        if path.suffix in (".cpp", ".h")
+    )
+    checked = bad = 0
+    for script in sorted((root / "scripts").glob("*.sh")) + sorted((root / "scripts").glob("*.py")):
+        if script.name == "check-coherence.py":
+            continue
+        for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+            if LOG_GREP_RUNTIME in line:
+                continue
+            for match in LOG_GREP.finditer(line):
+                for literal in log_grep_literals(match["flags"], match["pattern"]):
+                    checked += 1
+                    if literal not in sources:
+                        bad += 1
+                        err(f"scripts/{script.name}:{number} greps the log for {literal!r}, "
+                            "which no source under src/, uwp/ or include/ writes")
+    if not bad:
+        good(f"log greps in scripts/ match text the sources write ({checked} literals)")
+
+
+SDK_DECL = re.compile(r"\b(?:struct|class)\s+(\w+)\s*(?::[^{;]*)?\{")
+SDK_MEMBER = re.compile(
+    r"^(?:(?:virtual|static|inline|constexpr|const|mutable)\s+)*[\w:<>,*&\s]+?[\s*&](\w+)\s*(\(|=|\{|;|\[)")
+SDK_FREE_FUNCTION = re.compile(r"^(?:(?:inline|static|constexpr|const)\s+)*[\w:<>,*&]+[\s*&]+(\w+)\s*\(")
+
+
+def _sdk_body(text: str, start: int) -> str:
+    """The text between the brace at |start| - 1 and its match."""
+    depth, i = 1, start
+    while depth and i < len(text):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        i += 1
+    return text[start:i - 1]
+
+
+def _sdk_members(body: str) -> tuple[set[str], set[str]]:
+    """Public data members and virtual functions declared at the top level of a
+    struct or class body. Nested types, function bodies and anything after a
+    private: or protected: label are skipped."""
+    fields: set[str] = set()
+    virtuals: set[str] = set()
+    depth, public, pending = 0, True, ""
+    for raw in body.splitlines():
+        line = (pending + " " + re.sub(r"//.*", "", raw).strip()).strip()
+        if line.count("(") > line.count(")"):
+            pending = line  # a declaration continued on the next line
+            continue
+        pending = ""
+        if depth == 0 and re.match(r"^(public|private|protected)\s*:", line):
+            public = line.startswith("public")
+        elif depth == 0 and public and line and not line.startswith(
+                ("return", "using", "friend", "enum", "struct", "class", "template",
+                 "typedef", "static_assert", "}", "#")):
+            match = SDK_MEMBER.match(line)
+            if match and not line.startswith(("explicit", "~")) and "operator" not in line:
+                name, follow = match.groups()
+                if follow == "(":
+                    if line.startswith("virtual"):
+                        virtuals.add(name)
+                else:
+                    fields.add(name)
+        depth += line.count("{") - line.count("}")
+    return fields, virtuals
+
+
+def check_sdk_reference(err, good, root: Path = ROOT) -> None:
+    """docs/sdk/ restates public structs and functions by hand. A struct shown
+    there must list the same public data members and virtual functions as its
+    header, and a function it declares must exist under include/xllama/."""
+    headers = {}
+    header_text = ""
+    for path in sorted((root / "include/xllama").rglob("*.h")):
+        text = path.read_text(encoding="utf-8")
+        header_text += text
+        for match in SDK_DECL.finditer(text):
+            headers.setdefault(match[1], (path, _sdk_body(text, match.end())))
+    checked = bad = 0
+    for doc in sorted((root / "docs/sdk").glob("*.md")):
+        rel = doc.relative_to(root)
+        for block in re.findall(r"```cpp\n(.*?)```", doc.read_text(encoding="utf-8"), re.S):
+            for match in SDK_DECL.finditer(block):
+                name = match[1]
+                if name not in headers:
+                    bad += 1
+                    err(f"{rel}: struct {name} is in no header under include/xllama/")
+                    continue
+                checked += 1
+                path, body = headers[name]
+                doc_fields, doc_virtuals = _sdk_members(_sdk_body(block, match.end()))
+                fields, virtuals = _sdk_members(body)
+                for kind, have, want in (("member", doc_fields, fields),
+                                         ("virtual function", doc_virtuals, virtuals)):
+                    missing, extra = sorted(want - have), sorted(have - want)
+                    if missing or extra:
+                        bad += 1
+                        err(f"{rel}: {name} {kind}s differ from {path.relative_to(root)}"
+                            f" (missing {missing}, not in the header {extra})")
+            depth = 0
+            for line in block.splitlines():
+                stripped = re.sub(r"//.*", "", line).strip()
+                if depth == 0:
+                    match = SDK_FREE_FUNCTION.match(stripped)
+                    if match and match[1] != "main" and not stripped.startswith(
+                            ("return", "auto", "if", "for")):
+                        checked += 1
+                        if not re.search(rf"\b{re.escape(match[1])}\s*\(", header_text):
+                            bad += 1
+                            err(f"{rel}: {match[1]}() is declared in no header under include/xllama/")
+                depth += stripped.count("{") - stripped.count("}")
+    if not bad:
+        good(f"docs/sdk/ matches include/xllama/ ({checked} structs and functions)")
+
+
+def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
+    """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
+    try:
+        peaks = bench_roofline.load_peaks(root / "bench/hardware-peaks.json", root)
+    except (OSError, ValueError) as exc:
+        err(f"bench/hardware-peaks.json: {exc}")
+        return
+    doc = (root / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    have = bench_roofline.extract_block(
+        doc, bench_roofline.PEAKS_BEGIN, bench_roofline.PEAKS_END
+    )
+    want = bench_roofline.peaks_markdown(peaks)
+    if have is None:
+        err("uwp-constraints.md §14d has no hardware peaks block")
+    elif have != want:
+        err(
+            "uwp-constraints.md §14d hardware peaks table differs from "
+            "bench/hardware-peaks.json; expected:\n" + want
+        )
+    else:
+        good("uwp-constraints §14d hardware peaks match bench/hardware-peaks.json")
+
+
+CAPABILITY_BEGIN = "<!-- BEGIN CAPABILITY MATRIX -->"
+CAPABILITY_END = "<!-- END CAPABILITY MATRIX -->"
+CAPABILITY_COLUMNS = [
+    "Area",
+    "Capability",
+    "Nominal spec",
+    "Exposed by API",
+    "App / Game",
+    "Measured",
+]
+CAPABILITY_SKUS = ("Xbox Series S", "Xbox Series X")
+# SKUs with no project receipt yet: every cell outside "Nominal spec" must be
+# NOT_MEASURED or NOT_APPLICABLE. External operators' runs are not inputs to the
+# matrix; a project receipt that fills a cell must also remove the SKU from here.
+CAPABILITY_UNMEASURED_SKUS = frozenset({"Xbox Series X"})
+CAPABILITY_AREAS = ("CPU", "GPU", "Memory", "Peaks", "Storage")
+CAPABILITY_PEAKS_ANCHOR = "#14d--hardware-peaks-roofline-denominators"
+# Peak rates live in bench/hardware-peaks.json (§14d); only Storage rows state a rate.
+CAPABILITY_RAW_RATE = re.compile(
+    r"\d\s*(?:[kmgtp]i?b(?:/s|ps)\b|[kmgtp]i?bit/s|[kmgtp]?flop(?:s\b|/s)|[gtp]ops\b)",
+    re.IGNORECASE,
+)
+# Receipts: an App / Game value must link one; an unmeasured SKU must link none.
+CAPABILITY_RECEIPT_DIRS = ("bench/results/", "docs/research/evidence/")
+# Where a Nominal cell of an unmeasured SKU may point: the docs that cite the
+# retail specifications, and the §14d peaks table that names their JSON paths.
+CAPABILITY_NOMINAL_SOURCES = (
+    ("docs/research/gpu-acceleration-baseline.md", "platform-evidence-boundary"),
+    ("docs/technical-report.md", None),
+    ("docs/uwp-constraints.md", CAPABILITY_PEAKS_ANCHOR.lstrip("#")),
+)
+# Text an unmeasured SKU's NOT_MEASURED / NOT_APPLICABLE cell may carry besides
+# prose: section labels (§14d, H8), the API name D3D12, and `commands` that are not log tokens.
+CAPABILITY_SECTION_LABEL = re.compile(r"§[\w.]+|\bH\d+\b|\bD3D12\b")
+CAPABILITY_LOG_TOKEN = re.compile(r"=\s*-?\d|^\s*-?\d[\d.,]*\s*\w{0,4}\s*$")
+MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def _capability_link(target: str, doc: Path, root: Path, slug_cache: dict):
+    """Resolve one matrix link: (repo-relative path, fragment, problem or None)."""
+    if "://" in target or target.startswith("mailto:"):
+        return None, "", f"links outside the repo ({target})"
+    path_part, _, frag = target.partition("#")
+    dest = (doc.parent / path_part).resolve() if path_part else doc.resolve()
+    try:
+        rel = dest.relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None, frag, f"links outside the repo ({target})"
+    if not dest.exists():
+        return None, frag, f"links a missing file ({target})"
+    if frag and dest.suffix == ".md":
+        if dest not in slug_cache:
+            slug_cache[dest] = bench_roofline.heading_anchors(dest.read_text(encoding="utf-8"))
+        if frag not in slug_cache[dest]:
+            return rel, frag, f"links a missing heading ({target})"
+    return rel, frag, None
+
+
+def _capability_links(text: str, doc: Path, root: Path, slug_cache: dict):
+    """All links in ``text`` as (repo-relative path, fragment); problems listed separately."""
+    links, problems = [], []
+    for target in MD_LINK.findall(text):
+        rel, frag, problem = _capability_link(target, doc, root, slug_cache)
+        if problem:
+            problems.append(problem)
+        if rel is not None:
+            links.append((rel, frag))
+    return links, problems
+
+
+def _is_receipt(rel: str) -> bool:
+    return rel.startswith(CAPABILITY_RECEIPT_DIRS)
+
+
+def _capability_part_errors(
+    part: str, area: str, sku: str, column: str, links: list
+) -> tuple[str, list[str]]:
+    """Classify one cell (or App/Game half) and return its grammar problems.
+    ``links`` are the part's resolved (repo-relative path, fragment) pairs."""
+    problems = []
+    unmeasured = sku in CAPABILITY_UNMEASURED_SKUS
+    if part.startswith("NOT_APPLICABLE"):
+        kind = "na"
+        rest = part[len("NOT_APPLICABLE") :]
+        if rest and not rest.startswith(" — "):
+            problems.append("NOT_APPLICABLE must stand alone or be followed by ' — reason'")
+    elif part.startswith("NOT_MEASURED"):
+        kind = "nm"
+        rest = part[len("NOT_MEASURED") :]
+        if not rest.startswith(" — ") or ("`" not in rest and not MD_LINK.search(rest)):
+            problems.append(
+                "NOT_MEASURED must be followed by ' — ' and the `command` or link that would fill it"
+            )
+    else:
+        kind = "value"
+        rest = ""
+        if not MD_LINK.search(part):
+            problems.append("a value must link where the repo establishes it")
+        if area == "Peaks" and CAPABILITY_PEAKS_ANCHOR not in part:
+            problems.append("a Peaks value must link §14d")
+        if column == "App / Game" and not any(_is_receipt(rel) for rel, _ in links):
+            problems.append(
+                "an App / Game value must link its receipt under bench/results/ "
+                "or docs/research/evidence/"
+            )
+        if unmeasured and column != "Nominal spec":
+            problems.append(
+                f"{sku} has no project receipt; only Nominal spec may hold a value "
+                "(CAPABILITY_UNMEASURED_SKUS)"
+            )
+    if unmeasured:
+        if any(_is_receipt(rel) for rel, _ in links):
+            problems.append(f"{sku} has no project receipt; it must not link run evidence")
+        if column == "Nominal spec":
+            for rel, frag in links:
+                if not any(
+                    rel == path and (want is None or frag == want)
+                    for path, want in CAPABILITY_NOMINAL_SOURCES
+                ):
+                    problems.append(
+                        f"{sku} Nominal spec may cite only the retail-spec sources "
+                        f"(CAPABILITY_NOMINAL_SOURCES), not {rel}#{frag}"
+                    )
+        if kind != "value":
+            spans = re.findall(r"`([^`]*)`", rest)
+            prose = re.sub(r"`[^`]*`", "", rest)
+            prose = re.sub(r"\]\([^)]*\)", "]", prose)
+            prose = CAPABILITY_SECTION_LABEL.sub("", prose)
+            if re.search(r"\d", prose) or any(CAPABILITY_LOG_TOKEN.search(s) for s in spans):
+                problems.append(
+                    f"{sku} has no project receipt; a NOT_MEASURED or NOT_APPLICABLE cell "
+                    "names the probe, not a figure or log value"
+                )
+    return kind, problems
+
+
+def check_capability_matrix(err, good, root: Path = ROOT) -> None:
+    """uwp-constraints §15: every cell is a linked value, NOT_MEASURED with its
+    probe, or NOT_APPLICABLE; peak rates are referenced through §14d only."""
+    doc = root / "docs/uwp-constraints.md"
+    block = bench_roofline.extract_block(
+        doc.read_text(encoding="utf-8"), CAPABILITY_BEGIN, CAPABILITY_END
+    )
+    if block is None:
+        err("uwp-constraints.md §15 has no capability matrix block")
+        return
+    tables: dict[str, list[list[str]]] = {}
+    sku = None
+    for line in block.splitlines():
+        if line.startswith("#"):
+            sku = next((s for s in CAPABILITY_SKUS if s in line), None)
+            if sku is None:
+                err(f"capability matrix heading names no known SKU: {line!r}")
+            elif sku in tables:
+                err(f"capability matrix has two {sku} tables")
+            else:
+                tables[sku] = []
+        elif line.startswith("|") and sku is not None:
+            tables[sku].append([c.strip() for c in line.strip().strip("|").split("|")])
+    missing = [s for s in CAPABILITY_SKUS if s not in tables]
+    if missing:
+        err(f"capability matrix has no table for {', '.join(missing)}")
+        return
+    slug_cache: dict = {}
+    bad = 0
+    counts: dict[str, dict[str, int]] = {}
+    rows_by_sku: dict[str, list[tuple[str, str]]] = {}
+    for sku, rows in tables.items():
+        if len(rows) < 3 or rows[0] != CAPABILITY_COLUMNS:
+            err(f"capability matrix {sku}: header must be {' | '.join(CAPABILITY_COLUMNS)}")
+            bad += 1
+            continue
+        tally = {"value": 0, "nm": 0, "na": 0}
+        keys = []
+        for cells in rows[2:]:
+            if len(cells) != len(CAPABILITY_COLUMNS):
+                err(f"capability matrix {sku}: row has {len(cells)} cells: {cells[:2]}")
+                bad += 1
+                continue
+            area, cap = cells[0], cells[1]
+            keys.append((area, cap))
+            where = f"capability matrix {sku} / {cap}"
+            if area not in CAPABILITY_AREAS:
+                err(f"{where}: area {area!r} is not one of {', '.join(CAPABILITY_AREAS)}")
+                bad += 1
+            for column, cell in zip(CAPABILITY_COLUMNS[2:], cells[2:]):
+                if area != "Storage" and CAPABILITY_RAW_RATE.search(cell):
+                    err(
+                        f"{where} / {column}: states a GB/s, TFLOPS or TOPS figure; "
+                        "peak rates live in bench/hardware-peaks.json (§14d)"
+                    )
+                    bad += 1
+                for problem in _capability_links(cell, doc, root, slug_cache)[1]:
+                    err(f"{where} / {column}: {problem}")
+                    bad += 1
+                if column == "App / Game":
+                    halves = cell.split(" · ")
+                    if len(halves) != 2 or not (
+                        halves[0].startswith("App: ") and halves[1].startswith("Game: ")
+                    ):
+                        err(f"{where} / {column}: must read 'App: … · Game: …'")
+                        bad += 1
+                        continue
+                    parts = [halves[0][len("App: ") :], halves[1][len("Game: ") :]]
+                else:
+                    parts = [cell]
+                for part in parts:
+                    links = _capability_links(part, doc, root, slug_cache)[0]
+                    kind, problems = _capability_part_errors(part, area, sku, column, links)
+                    tally[kind] += 1
+                    for problem in problems:
+                        err(f"{where} / {column}: {problem}")
+                        bad += 1
+        counts[sku] = tally
+        rows_by_sku[sku] = keys
+    first, *others = CAPABILITY_SKUS
+    for other in others:
+        if first in rows_by_sku and other in rows_by_sku and rows_by_sku[first] != rows_by_sku[other]:
+            err(f"capability matrix: {other} rows differ from {first} rows")
+            bad += 1
+    if not bad:
+        summary = "; ".join(
+            f"{s} {c['value']} linked values, {c['nm']} NOT_MEASURED, {c['na']} NOT_APPLICABLE"
+            for s, c in counts.items()
+        )
+        good(f"uwp-constraints §15 capability matrix: {summary}")
+
+
+def tracked_files(root: Path, *patterns: str) -> list[str]:
+    """Repo-relative paths git tracks under `root`, optionally by pathspec."""
+    r = subprocess.run(
+        ["git", "ls-files", *patterns], cwd=root, capture_output=True, text=True, check=False
+    )
+    return [rel for rel in r.stdout.splitlines() if rel]
+
+
+_MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
+_EXPLICIT_ANCHOR = re.compile(r"""<[a-z0-9]+\b[^>]*?\b(?:id|name)=["']([^"']+)["']""", re.I)
+
+
+def _doc_anchors(text: str) -> set[str]:
+    return bench_roofline.heading_anchors(text) | set(_EXPLICIT_ANCHOR.findall(text))
+
+
+def check_doc_anchors(err, good, root: Path = ROOT, md_files=None) -> None:
+    """A `file.md#section` or `#section` link names a heading that exists.
+
+    The relative-link check stops at the file. A renamed heading left every
+    link to it pointing at the top of the page, and nothing said so.
+    """
+    if md_files is None:
+        md_files = [
+            rel for rel in tracked_files(root, "*.md", "*.markdown")
+            if not rel.startswith("vendor/")
+        ]
+    anchors: dict[Path, set[str]] = {}
+    broken, checked = [], 0
+    for rel in sorted(md_files):
+        doc = root / rel
+        text = doc.read_text(encoding="utf-8")
+        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        text = re.sub(r"`[^`\n]*`", "", text)
+        for link in _MD_LINK.findall(text):
+            if link.startswith(("http", "mailto:")) or "#" not in link:
+                continue
+            target, frag = link.split("#", 1)
+            dest = (doc.parent / target).resolve() if target else doc
+            if dest.suffix not in (".md", ".markdown") or not dest.is_file() or not frag:
+                continue
+            if dest not in anchors:
+                anchors[dest] = _doc_anchors(dest.read_text(encoding="utf-8"))
+            checked += 1
+            if frag not in anchors[dest]:
+                broken.append(f"{rel}: {link}")
+    for item in broken:
+        err(f"link to a heading that does not exist: {item}")
+    if not broken:
+        good(f"heading anchors resolve across {checked} Markdown links")
+
+
+_BRACES = re.compile(r"([\w./-]*)\{([\w.,-]+)\}([\w./-]*)")
+
+
+def _expand_braces(text: str) -> str:
+    # `2026-10-02-d2-h9-{cpu,gpu}.jsonl` names two files.
+    return _BRACES.sub(
+        lambda m: " ".join(m.group(1) + part + m.group(3) for part in m.group(2).split(",")), text
+    )
+
+
+_REFERRER_SUFFIXES = (
+    ".md", ".json", ".py", ".sh", ".ps1", ".yml", ".yaml", ".html", ".txt", ".tex", ".cff",
+    ".cpp", ".h",
+)
+
+
+def check_evidence_layout(err, good, root: Path = ROOT, files=None) -> None:
+    """bench/results/ stays findable: campaigns explain themselves, and every
+    entry is named by something outside it.
+
+    docs/ has a reachability check; the evidence it cites had none, so a
+    result nobody links is kept forever and found by nobody.
+    """
+    if files is None:
+        files = tracked_files(root)
+    prefix = "bench/results/"
+    entries: dict[str, list[str]] = defaultdict(list)
+    for rel in files:
+        # A .gitkeep holds a download target open (results/profiles/); it is
+        # not evidence.
+        if rel.startswith(prefix) and not rel.endswith("/.gitkeep"):
+            entries[rel[len(prefix):].split("/")[0]].append(rel)
+
+    campaigns = {name for name, inside in entries.items() if inside != [prefix + name]}
+    no_readme = {name for name in campaigns if f"{prefix}{name}/README.md" not in entries[name]}
+
+    haystack: dict[str, str] = {}
+    for rel in files:
+        if rel.endswith(_REFERRER_SUFFIXES) and not rel.startswith(("llama.cpp/", "vendor/")):
+            try:
+                haystack[rel] = _expand_braces((root / rel).read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                continue
+    unreferenced = set()
+    for name, inside in entries.items():
+        stem = name if name in campaigns else name.rsplit(".", 1)[0]
+        cite = re.compile(rf"(?<![\w.-]){re.escape(stem)}(?![\w-])")
+        own = set(inside)
+        if not any(cite.search(text) for rel, text in haystack.items() if rel not in own):
+            unreferenced.add(name)
+
+    problems = [
+        f"bench/results/{name} has no README.md; say what was measured and how"
+        for name in sorted(no_readme)
+    ] + [
+        f"bench/results/{name} is named by no doc, script or policy; "
+        "link it from the doc that uses it"
+        for name in sorted(unreferenced)
+    ]
+    for problem in problems:
+        err(problem)
+    if not problems:
+        good(f"bench/results layout: {len(entries)} entries, {len(campaigns)} campaigns")
+
+
+def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
+    """Each summary `weights.pinned` is the UTC time of the commit that put its sha256
+    into uwp/models/manifest.json (the generator rejects runs before it).
+
+    Without full git history the check cannot run: that is an error under CI
+    (`CI` or `GITHUB_ACTIONS` set; build-linux.yml unshallows first) and a
+    warning only in a local shallow clone."""
+    env = os.environ if env is None else env
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    bindings = [r["weights"] for r in policy["rows"] if r.get("weights")]
+    shallow = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if shallow != "false":
+        msg = f"weights.pinned not checked: git history unavailable ({shallow or 'no git'})"
+        if env.get("CI") or env.get("GITHUB_ACTIONS"):
+            err(msg + "; CI must fetch full history (git fetch --unshallow)")
+        else:
+            warn(msg)
+        return
+    bad = []
+    cache: dict[str, str] = {}
+    for binding in bindings:
+        sha = binding["sha256"]
+        if sha not in cache:
+            log = subprocess.run(
+                ["git", "-C", str(root), "log", "--reverse", "--format=%cI", "-S", sha,
+                 "--", "uwp/models/manifest.json"],
+                capture_output=True, text=True,
+            ).stdout.split()
+            first = bench_roofline.parse_utc(log[0]) if log else None
+            cache[sha] = first.strftime("%Y-%m-%dT%H:%M:%SZ") if first else ""
+        if binding.get("pinned") != cache[sha]:
+            bad.append(f"{binding['catalogue']} pinned {binding.get('pinned')} != {cache[sha] or 'no commit'}")
+    for msg in bad:
+        err(f"benchmark-summary.json weights binding: {msg}")
+    if not bad:
+        good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
+
+
+
+def upstream_pr_rows(text: str) -> list[str]:
+    """Pull-request rows of the first table in text that has any, cells stripped.
+
+    A row is a pull request when one of its cells links a GitHub `/pull/` URL,
+    whatever the project. The scan stops at the first non-table line after
+    that table, so the "Reported" issues table below it is left out.
+    """
+    rows: list[str] = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.lstrip().startswith("|") and "/pull/" in line:
+            rows.append(" | ".join(cells))
+        elif rows and not line.lstrip().startswith("|"):
+            break
+    return rows
+
+
+def check_upstream_table(err, good, root: Path = ROOT) -> None:
+    """The README keeps a copy of docs/upstream.md's pull-request table.
+
+    docs/upstream.md owns the statuses; the README repeats the table so a
+    first-time visitor sees it. The two copies must not drift apart.
+    """
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    owner = (root / "docs/upstream.md").read_text(encoding="utf-8")
+    marker = "## Upstream contributions"
+    if marker not in readme:
+        err("README has no '## Upstream contributions' section")
+        return
+    readme_rows = upstream_pr_rows(readme[readme.index(marker):])
+    owner_rows = upstream_pr_rows(owner)
+    if not owner_rows:
+        err("docs/upstream.md has no upstream pull-request table")
+    elif readme_rows != owner_rows:
+        err(
+            "README upstream pull-request table differs from docs/upstream.md "
+            "(docs/upstream.md owns it; copy its rows)"
+        )
+    else:
+        good(f"README upstream table matches docs/upstream.md ({len(owner_rows)} PRs)")
+
+
+def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
+    """README links the release notes of the version the manifest ships."""
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    # Markdown link targets only: a path in inline code or prose is not a link.
+    linked = sorted(set(re.findall(r"\]\((?:\./)?docs/releases/v(\d+\.\d+\.\d+)\.md\)", readme)))
+    if linked != [ver]:
+        err(
+            f"README links release notes {['v' + v for v in linked] or 'none'}, "
+            f"the manifest ships {ver}: link docs/releases/v{ver}.md"
+        )
+    elif not (root / f"docs/releases/v{ver}.md").exists():
+        err(f"README links docs/releases/v{ver}.md, which does not exist")
+    else:
+        good(f"README links the v{ver} release notes")
 
 
 def main() -> int:
@@ -78,6 +901,8 @@ def main() -> int:
         good(
             "catalogue omits withdrawn models: " + ", ".join(sorted(bench_only_models))
         )
+    check_withdrawn_ids_not_live(bench_only_models, err, good)
+    check_manifest_comments_carry_no_figures(cat, err, good)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
@@ -100,6 +925,7 @@ def main() -> int:
         "smollm2-1.7b-cpu-int4",
         "qwen35-0.8b",
         "sd-turbo-fp16",
+        "whisper-base-cpu-fp32",
     }
     if set(hosted) != expect_hosted:
         err(f"models-v1 catalogue set {sorted(hosted)} != {sorted(expect_hosted)}")
@@ -248,6 +1074,33 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
+    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    #
+    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
+    # Identity bumped in one file only ships two versions of one release.
+    def appx_identity(rel: str) -> tuple[str, str] | None:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        block = re.search(r"<Identity\b([^>]*)/?>", text)
+        if not block:
+            return None
+        name = re.search(r'\bName="([^"]+)"', block.group(1))
+        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
+        if not name or not version:
+            return None
+        return name.group(1), version.group(1)
+
+    dev_id = appx_identity("uwp/AppxManifest.xml")
+    store_id = appx_identity("uwp/AppxManifest.store.xml")
+    if dev_id is None or store_id is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
+    elif dev_id != store_id:
+        err(
+            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
+            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+        )
+    else:
+        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+
     # --- version ---
     ver = re.search(
         r'Version="(\d+\.\d+\.\d+)\.(\d+)"',
@@ -264,6 +1117,7 @@ def main() -> int:
             warn(f"Appx semantic {ver.group(1)} not in the ROADMAP head (bump it)")
         else:
             good(f"ROADMAP states the shipping version {ver.group(1)}.0")
+        check_readme_release_notes(ver.group(1), err, good)
 
         # --- the published demo is what the capture actually produced ---
         #
@@ -400,6 +1254,45 @@ def main() -> int:
         if mode not in vas:
             err(f"validate-api.sh missing mode {mode}")
     good("validate-api modes")
+
+    # --- LAN API defaults: the headers own them, harnesses and docs follow ---
+    #
+    # kDefaultApiPort (api_port.h) and kClientGoneRecoveryLimit (sse.h) reach
+    # the scripts through scripts/lan_api_defaults.py. A harness that builds the
+    # console URL with the literal port ignores API_PORT, and a doc that states
+    # another port or recovery limit describes a build that does not exist.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import lan_api_defaults  # noqa: E402
+
+    port = lan_api_defaults.DEFAULT_API_PORT
+    limit_s = lan_api_defaults.RECOVERY_LIMIT_S
+    literal_url = re.compile(r"XBOX_IP\W{0,4}:" + str(port) + r"\b")
+    hardcoded = sorted(
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "scripts").iterdir()
+        if p.suffix in (".sh", ".py") and literal_url.search(p.read_text(encoding="utf-8"))
+    )
+    if hardcoded:
+        err(
+            f"LAN harnesses build the console URL with the literal port {port} "
+            f"(use API_PORT via scripts/lan-api-defaults.sh or lan_api_defaults.py): "
+            + ", ".join(hardcoded)
+        )
+    else:
+        good("LAN harnesses read the API port from API_PORT / api_port.h")
+    stated_port = re.search(r"api-port\.txt` if present, else \*\*(\d+)\*\*", api_doc)
+    if not stated_port or int(stated_port.group(1)) != port:
+        err(f"api-endpoint.md: the default port must be stated as kDefaultApiPort ({port})")
+    stated_limits = [int(n) for n in re.findall(r"`kClientGoneRecoveryLimit`\D{0,40}?(\d+) s\b", api_doc)]
+    if not stated_limits or any(n != limit_s for n in stated_limits):
+        err(
+            f"api-endpoint.md: kClientGoneRecoveryLimit is {limit_s} s; the doc states "
+            f"{stated_limits or 'nothing'}"
+        )
+    if stated_port and int(stated_port.group(1)) == port and stated_limits and all(
+        n == limit_s for n in stated_limits
+    ):
+        good(f"api-endpoint.md states port {port} and recovery limit {limit_s} s")
 
     # --- personalize ---
     ph = (ROOT / "include/xllama/personalize.h").read_text(encoding="utf-8")
@@ -655,6 +1548,45 @@ def main() -> int:
     if not missing_dirs and not stale_tree_exempt:
         good(f"AGENTS.md maps every tracked top-level directory ({len(top_dirs)})")
 
+    # --- uwp-constraints §14: memory limits equal their raw CSVs ---
+    # Platform limits have one home (uwp-constraints.md); the numbers there must
+    # still be the ones the probes recorded.
+    uc = (ROOT / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    rc_lines = (
+        (ROOT / "bench/results/phase15-ramceil.csv")
+        .read_text(encoding="utf-8")
+        .strip()
+        .splitlines()
+    )
+    rc_head = rc_lines[0].split(",")
+    rc_rows = [dict(zip(rc_head, r.split(","))) for r in rc_lines[1:]]
+    ceil = max(int(r["committed_mb"]) for r in rc_rows)
+    ag_lines = (
+        (ROOT / "bench/results/store-app-vs-game-2026-08-21.csv")
+        .read_text(encoding="utf-8")
+        .strip()
+        .splitlines()
+    )
+    ag_head = ag_lines[0].split(",")
+    ag = {}
+    for r in ag_lines[1:]:
+        c = dict(zip(ag_head, r.split(",")))
+        ag[c["designation"]] = (c["gpu_budget_mb"], c["ramceil_avail_phys_mb"])
+    sec14 = uc[uc.find("### §14c") :]
+    rows14 = {}
+    for line in sec14.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(cells) == 3 and cells[0] in ag:
+            rows14[cells[0]] = tuple(c.removesuffix(" MB") for c in cells[1:])
+    miss14 = [] if f"**{ceil} MB of heap committed" in uc else [f"{ceil} MB heap ceiling"]
+    miss14 += [
+        f"{d} {gpu}/{av} MB" for d, (gpu, av) in ag.items() if rows14.get(d) != (gpu, av)
+    ]
+    for w in miss14:
+        err(f"uwp-constraints §14 does not state {w!r} from its CSV")
+    if not miss14:
+        good("uwp-constraints §14 memory limits match their CSVs")
+
     # --- benchmark summary ---
     r = subprocess.run(
         [
@@ -679,28 +1611,195 @@ def main() -> int:
         err("missing GENERATED MODEL SUMMARY in benchmarks.md")
     else:
         block = block_m.group(1)
-        # 2026-07-25 baseline: LFM decode 94.2 -> 93.0 (post-repack multi-run
-        # median, phase13-repack-after.csv) and ORT CPU 68.0 -> 74.8 (shipped
-        # t6 asset, t6-shipped-confirm.csv).
-        # 2026-08-26: LFM 94.9 -> 89.7 (latest Series S capture,
-        # phase17-console-2026-08-26.csv).
-        # 2026-09-30: LFM 89.7 -> 101.6 and 1.2B 37.9 -> 40.0 (QAD Q4_0 ripin,
-        # 2026-09-30-catalogue-gates.csv, #270).
-        # 2026-10-11: LFM2-2.6B 18.4 -> 17.9 and DML fp16 44.4 / 236.7 ->
-        # 41.2 / 231.3 (build 1.6.0.1163 remeasure, 3 recorded runs).
-        # 2026-11-15: SmolLM2-1.7B 20.6 -> 21.0 and Qwen3.5-0.8B 35.1 -> 34.3
-        # (build 1.7.0.1533 remeasure, 3 recorded runs).
-        # 2026-11-15: LFM 101.6 -> 97.9 (build 1.7.0.1563 remeasure with a
-        # fixed 512-token decode, 3 recorded runs).
-        # 2026-11-27: LFM 97.9 -> 97.3, 1.2B 40.0 -> 39.7 and LFM2-2.6B 17.9 ->
-        # 18.1 (v1.11.0.2203 release-package remeasure, fixed-length decode,
-        # 3 recorded runs; 2026-11-27-v1110-remeasure).
-        for num in ("97.3", "39.7", "18.1", "74.8", "41.2", "21.0", "34.3", "231.3"):
-            if num not in block:
-                err(f"generated table missing {num}")
-            if num not in rec and num not in ("231.3",):
-                err(f"recommended-config missing headline {num}")
-        good("decode headlines code-doc aligned")
+
+        # Perf figures outside the generated block. benchmarks.md owns the
+        # numbers; a few docs keep a headline copy next to a catalogue id. Any
+        # "N tok/s" (and the "N MiB" peak beside it) on a line that names a
+        # catalogue id in backticks must equal a figure in the generated row for
+        # that id: decode or prefill to one decimal, peak RAM exactly. A table
+        # row or paragraph that carries a YYYY-MM-DD date is dated history and
+        # is skipped; LAN end-to-end figures are a different measure. The rows
+        # come from the same resolver the generator uses, so a remeasure that
+        # moves a row makes every stale copy fail here instead of a hand-kept
+        # list of headline numbers.
+        import importlib.util
+
+        gen_spec = importlib.util.spec_from_file_location(
+            "generate_benchmark_summary",
+            ROOT / "scripts/generate-benchmark-summary.py",
+        )
+        gen_mod = importlib.util.module_from_spec(gen_spec)
+        gen_spec.loader.exec_module(gen_mod)
+        policy = json.loads(
+            (ROOT / "bench/benchmark-summary.json").read_text(encoding="utf-8")
+        )
+        figs: dict[str, tuple[set[float], set[int]]] = {}
+        labels: dict[str, set[str]] = defaultdict(set)
+        for row in gen_mod.resolve_rows(policy):
+            model_id = row["selector"]["model"]
+            tok, mib = figs.setdefault(model_id, (set(), set()))
+            tok.add(round(row["decode"], 1))
+            if row["prefill"] is not None:
+                tok.add(round(row["prefill"], 1))
+            mib.add(int(row["ram"]))
+            labels[model_id].add(row["label"].split(" (")[0])
+        # Every Markdown file except the owner and the records of a date:
+        # campaign and phase documents, evidence, audits, plans, release notes,
+        # the frozen report and the paper. A hand-kept list of six files left
+        # every other current document free to keep a stale copy.
+        perf_records = (
+            "vendor/",
+            "bench/results/",
+            "docs/research/evidence/",
+            "docs/audit/",
+            "docs/superpowers/",
+            "docs/releases/",
+            "docs/phase",
+            "docs/technical-report.md",
+            "docs/benchmarks.md",
+            "paper/",
+            "CHANGELOG.md",
+        )
+        perf_docs = tuple(
+            rel
+            for rel in tracked_files(ROOT, "*.md", "*.markdown")
+            if not rel.startswith(perf_records)
+        )
+        stale = 0
+        checked = 0
+
+        def text_units(text: str) -> list[tuple[int, str]]:
+            """Table rows one by one; prose as whole paragraphs or list items, so
+            a figure and the model it belongs to may sit on different lines."""
+            units: list[tuple[int, str]] = []
+            cur: list[str] = []
+            start = 0
+            for no, raw in enumerate(text.splitlines(), 1):
+                s = raw.strip()
+                new_item = (
+                    not s
+                    or s.startswith(("|", "#", "- ", "* "))
+                    or re.match(r"\d+\. ", s)
+                )
+                if new_item and cur:
+                    units.append((start, " ".join(cur)))
+                    cur = []
+                if s.startswith("|"):
+                    units.append((no, s))
+                elif s:
+                    if not cur:
+                        start = no
+                    cur.append(s)
+            if cur:
+                units.append((start, " ".join(cur)))
+            return units
+
+        for rel in perf_docs:
+            for no, line in text_units((ROOT / rel).read_text(encoding="utf-8")):
+                # LAN end-to-end figures are a different measure; the Series X
+                # check below ties them to their CSV.
+                if "end to end" in line or "end-to-end" in line:
+                    continue
+                # A unit that carries its own date is history ("then 97.9 on
+                # 2026-11-15"), not a claim about the current row.
+                if re.search(r"\b20\d\d-\d\d-\d\d\b", line):
+                    continue
+                # So is one tied to a past release ("v0.3.1: 71.7 tok/s").
+                if re.search(r"(?<![\w.])v\d+\.\d+\.\d+\b", line):
+                    continue
+                ids = [
+                    n
+                    for n in figs
+                    if n in cat
+                    and (
+                        f"`{n}`" in line
+                        or any(
+                            re.search(rf"(?<![\w.-]){re.escape(lab)}(?![\w.-])", line)
+                            for lab in labels[n]
+                        )
+                    )
+                ]
+                toks = {
+                    round(float(x), 1)
+                    for x in re.findall(r"(\d+(?:\.\d+)?)\*{0,2}\s*tok/s", line)
+                }
+                if not ids or not toks:
+                    continue
+                # Deltas ("+1437 MiB") are differences, not peaks.
+                mibs = {
+                    int(x) for x in re.findall(r"(?<![+−\-\d])(\d+)\s*MiB", line)
+                }
+                want_tok = set().union(*(figs[n][0] for n in ids))
+                want_mib = set().union(*(figs[n][1] for n in ids))
+                checked += 1
+                bad_tok = sorted(toks - want_tok)
+                bad_mib = sorted(mibs - want_mib)
+                if bad_tok or bad_mib:
+                    stale += 1
+                    err(
+                        f"{rel}:{no}: {', '.join(ids)} figure(s) "
+                        f"{bad_tok + bad_mib} not in the generated benchmarks.md row"
+                    )
+        if not stale:
+            good(f"perf figures next to catalogue ids match the summary ({checked} lines)")
+
+        # The Series X LAN end-to-end figures (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor) are not in the
+        # generated summary; README and positioning quote them, so derive them
+        # from the raw CSV they come from and require each doc to say exactly that.
+        sx_path = ROOT / "bench/results/series-x-end-to-end-2026-11-13.csv"
+        sx: dict[tuple[str, str], list[float]] = defaultdict(list)
+        sx_lines = sx_path.read_text(encoding="utf-8").strip().splitlines()
+        sx_head = sx_lines[0].split(",")
+        for line in sx_lines[1:]:
+            c = dict(zip(sx_head, line.split(",")))
+            sx[(c["designation"], c["batch"])].append(float(c["end_to_end_tok_s"]))
+
+        def sx_mean(key: tuple[str, str]) -> str:
+            return f"{sum(sx[key]) / len(sx[key]):.1f}"
+
+        pre = [sum(v) / len(v) for k, v in sx.items() if k[0] == "pre-game"]
+        sx_want = {
+            "README.md": (
+                f"**{sx_mean(('post-game', 'heavy-2'))} tok/s**",
+                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
+                f"**{sx_mean(('post-game', 'atlas-1.2b-cpu'))} tok/s**",
+                "series-x-end-to-end-2026-11-13.csv",
+            ),
+            "docs/positioning.md": (
+                f"{sx_mean(('post-game', 'heavy-2'))} tok/s",
+                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
+                "series-x-end-to-end-2026-11-13.csv",
+            ),
+        }
+        sx_bad = 0
+        for rel, wants in sx_want.items():
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            for want in wants:
+                if want not in text:
+                    sx_bad += 1
+                    err(f"{rel}: Series X LAN figure {want!r} (from {sx_path.name}) missing")
+        if not sx_bad:
+            good(f"Series X LAN figures match {sx_path.name}")
+
+        # benchmarks.md prose outside the generated blocks is history: it may
+        # quote a number with its date and package, but it may not call a number
+        # "current" — the generated table is the only current figure.
+        prose = re.sub(
+            r"<!-- BEGIN GENERATED (.*?)-->.*?<!-- END GENERATED \1-->",
+            "",
+            md,
+            flags=re.S,
+        )
+        current = [
+            line.strip()
+            for line in prose.splitlines()
+            if re.search(r"\bcurrent(ly)?\b", line, re.I)
+            and re.search(r"\d+\.\d+", line)
+        ]
+        for line in current:
+            err(f"benchmarks.md prose calls a number current: {line[:90]}")
+        if not current:
+            good("benchmarks.md prose quotes numbers as dated history only")
 
         # The README "Models and performance" table restates headline rows from
         # the generated summary. Each README row must equal the generated row for
@@ -732,66 +1831,22 @@ def main() -> int:
             if not bad:
                 good("README model table matches the generated summary")
 
-    # --- model-matrix numbers vs the CSV they claim to come from ---
+    # --- model-matrix keeps status, not a second perf table ---
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
-    # SSOT, but the phase14 inventory table restates prefill/decode/peak. A second
-    # copy of a number is only debt when nothing checks the two agree — the same
-    # class of drift that left "console pending" in manifest comments after the
-    # console runs had landed. So: check it.
+    # SSOT. The inventory tables used to restate prefill/decode/peak and drifted
+    # from the generated rows; they now carry no perf columns, and a column that
+    # comes back fails here.
     mm_path = ROOT / "docs/model-matrix.md"
-    csv_path = ROOT / "bench/results/phase14-console.csv"
-    if mm_path.exists() and csv_path.exists():
-        rows: dict[str, list[dict[str, str]]] = {}
-        lines = csv_path.read_text(encoding="utf-8").strip().splitlines()
-        head = lines[0].split(",")
-        for line in lines[1:]:
-            cells = dict(zip(head, line.split(",")))
-            rows.setdefault(cells["model"], []).append(cells)
-
-        def median(vals: list[float]) -> float:
-            vals = sorted(vals)
-            mid = len(vals) // 2
-            return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
-
-        # A metrics row carries at least three numbers; the role/status tables in
-        # the same file carry none and are not this check's business.
-        covered: set[str] = set()
-        for line in mm_path.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"\|[^|]+\|\s*`([a-z0-9.-]+)`\s*\|", line)
-            if not m or m.group(1) not in rows:
-                continue
-            model = m.group(1)
-            cells = [c.strip().strip("*") for c in line.strip("|").split("|")]
-            nums = [float(c) for c in cells if re.fullmatch(r"[0-9]+(\.[0-9]+)?", c)]
-            if len(nums) < 3:
-                continue  # not a metrics row
-            runs = rows[model]
-            want_prefill = median([float(r["prompt_tok_s"]) for r in runs])
-            want_decode = median([float(r["decode_tok_s"]) for r in runs])
-            want_peak = float(max(int(r["peak_ws_mb"]) for r in runs))
-            missing = [
-                f"{label} {want:.1f}"
-                for label, want in (
-                    ("prefill", want_prefill),
-                    ("decode", want_decode),
-                    ("peak", want_peak),
-                )
-                if not any(abs(c - want) <= 0.15 for c in nums)
-            ]
-            if missing:
-                err(
-                    f"model-matrix {model}: row does not match phase14-console.csv "
-                    f"({', '.join(missing)} absent from {nums})"
-                )
-            else:
-                covered.add(model)
-        absent = sorted(set(rows) - covered)
-        if absent:
-            err(f"model-matrix: no verified metrics row for {', '.join(absent)}")
-        else:
-            good(
-                f"model-matrix numbers match phase14-console.csv ({len(covered)} models)"
-            )
+    perf_cols = {"Prefill", "Decode", "Decode spread", "Peak MiB"}
+    perf_headers = []
+    for line in mm_path.read_text(encoding="utf-8").splitlines():
+        cells = {c.strip() for c in line.strip().strip("|").split("|")}
+        if line.startswith("|") and "Catalogue" in cells and cells & perf_cols:
+            perf_headers.append(", ".join(sorted(cells & perf_cols)))
+    for cols in perf_headers:
+        err(f"model-matrix inventory table has perf column(s) {cols}; link benchmarks.md")
+    if not perf_headers:
+        good("model-matrix inventory tables carry no perf columns")
 
     # --- every catalogue model is documented, and no doc invents one ---
     # model-matrix.md is the status SSOT, and it grew one table per campaign (A1
@@ -1052,6 +2107,81 @@ def main() -> int:
     if not link_errors:
         good(f"relative links OK across {len(md_files)} Markdown files")
 
+    # --- every doc is reachable from docs/README.md ---
+    # docs/README.md is the index. A doc no link chain reaches from it is a fact
+    # nobody finds (two plans and two evidence bundles were orphaned this way).
+    # A link to a directory reaches its README.md, or, without one, every
+    # Markdown file in it and each subdirectory's README.md.
+    reach_exempt: tuple[str, ...] = ()  # generated/vendored trees only; none today
+    docs_md = {
+        p for p in md_files if p.is_relative_to(ROOT / "docs")
+    }
+
+    def doc_targets(md: Path) -> list[Path]:
+        text = md.read_text(encoding="utf-8")
+        text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+        out: list[Path] = []
+        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+            if link.startswith(("http", "#", "mailto:")):
+                continue
+            tgt = (md.parent / link.split("#")[0]).resolve()
+            if tgt.is_dir():
+                readme = tgt / "README.md"
+                if readme.exists():
+                    out.append(readme)
+                else:
+                    out += sorted(tgt.glob("*.md"))
+                    out += sorted(tgt.glob("*/README.md"))
+            elif tgt.suffix in (".md", ".markdown"):
+                out.append(tgt)
+        return out
+
+    reached: set[Path] = set()
+    todo = [ROOT / "docs/README.md"]
+    while todo:
+        cur = todo.pop()
+        if cur in reached or not cur.exists():
+            continue
+        reached.add(cur)
+        todo += doc_targets(cur)
+    orphans = sorted(
+        str(p.relative_to(ROOT))
+        for p in docs_md - reached
+        if not str(p.relative_to(ROOT)).startswith(reach_exempt)
+    )
+    for o in orphans:
+        err(f"{o} is not reachable from docs/README.md; add it to the index")
+    if not orphans:
+        good(f"every docs/ Markdown file is reachable from docs/README.md ({len(docs_md)})")
+
+    # --- docs/README.md is an index: no perf figures, no release versions ---
+    idx = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    idx_text = re.sub(r"\]\([^)]*\)", "]", idx)  # link targets name release files
+    idx_text = re.sub(r"releases/v[\d.]+\.md", "", idx_text)
+    idx_bad = re.findall(r"\d+(?:\.\d+)?\s*tok/s", idx_text)
+    idx_bad += re.findall(
+        r"\b\d+\.\d+\.\d+\.\d+\b|(?<![\w/.-])v\d+\.\d+(?:\.\d+)?\b", idx_text
+    )
+    for hit in idx_bad:
+        err(f"docs/README.md carries {hit!r}; link the owning doc instead")
+    if not idx_bad:
+        good("docs/README.md holds no tok/s figure or release version")
+
+    # --- api-endpoint /health example lists exactly the applied llama patches ---
+    # tests/test_llama_patches.cpp ties kLlamaPatches to patches/0*.patch; the
+    # documented example follows the same truth.
+    want_patches = sorted(p.stem for p in (ROOT / "patches").glob("0*.patch"))
+    api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
+    health = re.search(r'"patches":\s*\[(.*?)\]', api_doc, re.S)
+    doc_patches = re.findall(r'"([^"]+)"', health.group(1)) if health else []
+    if doc_patches != want_patches:
+        err(
+            f"api-endpoint.md /health patches {doc_patches} != patches/0*.patch "
+            f"{want_patches}"
+        )
+    else:
+        good(f"api-endpoint /health example lists the {len(want_patches)} llama patches")
+
     # --- CI gates ---
     wf = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
     if "clang-format" not in wf:
@@ -1060,6 +2190,18 @@ def main() -> int:
         err("build-linux.yml must run generate-benchmark-summary.py --check")
     else:
         good("CI enforces benchmark summary")
+
+    check_wdp_base_url(err, good)
+    check_tool_pins(err, good)
+    check_test_temp_paths(err, good)
+    check_hardware_peaks(err, good)
+    check_log_greps(err, good)
+    check_sdk_reference(err, good)
+    check_capability_matrix(err, good)
+    check_upstream_table(err, good)
+    check_doc_anchors(err, good)
+    check_evidence_layout(err, good)
+    check_weight_pins(err, warn, good)
 
     # --- report ---
     print("=" * 60)

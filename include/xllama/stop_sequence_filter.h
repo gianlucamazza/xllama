@@ -15,10 +15,11 @@ namespace xllama {
 // still become a stop and returns only text that is safe to send; when a stop
 // completes, the stop is discarded and later pieces are dropped.
 //
-// Matching mirrors apply_stop_sequences exactly: only a suffix of the
-// accumulated text matches, stops are tested in order and the first match wins,
-// and empty stops are ignored. finish() releases a held suffix when generation
-// ends without a match (EOG, token cap), because that text is not a stop.
+// Matching mirrors apply_stop_sequences exactly: a stop matches anywhere in the
+// text, the earliest start wins (the first listed stop on a tie), everything
+// from the stop on is dropped, and empty stops are ignored. finish() releases
+// a held suffix when generation ends without a match (EOG, token cap), because
+// that text is not a stop.
 class StopSequenceFilter {
   public:
     explicit StopSequenceFilter(std::vector<std::string> stops);

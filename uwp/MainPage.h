@@ -28,6 +28,9 @@
 
 namespace xllama {
 
+// First-launch / empty-settings chat model (defined in MainPage.cpp).
+std::wstring DefaultChatModelId();
+
 enum class StatusKind { Info, Working, Success, Error };
 
 // Plain C++ class that owns the UI tree.
@@ -68,6 +71,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     void LoadModelName();
     bool SelectModel(const std::wstring& name);
     winrt::fire_and_forget EnsureModelAsync();
+    // Report a failed chat-model setup and arm Run to retry it.
+    void OnModelSetupFailed(std::wstring const& reason);
     // Provision one catalogue/USB/bundled model dir. When |set_app_ready| is true
     // (chat model), enables Run on success and may queue gpu_model download.
     winrt::fire_and_forget EnsureModelNamedAsync(std::wstring model_name,
@@ -78,7 +83,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Call on the UI thread right after the model becomes Ready; the load
     // claims hub.preloading and the process-wide compute permit. A concurrent
     // first send waits (bounded, same window as the LAN API) instead of
-    // failing busy, then takes the permit when preload releases it.
+    // failing busy, then takes the permit when preload releases it. When the
+    // permit is busy instead (a LAN request, an image), the pre-load logs the
+    // skip and runs again when the permit is released (session_preload.h).
     void PreloadSessionAsync();
     bool StartInference(std::wstring const& prompt);
     void OnRunClick(winrt::Windows::Foundation::IInspectable const&,
@@ -100,6 +107,10 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // stays for history load and feedback-driven edits.
     void FinalizeStreamedTurn(const std::string& output_text);
     void AddUserParagraph(std::wstring const& text);
+    // A turn that ended with nothing to show (refused, failed before the first
+    // token, or never started): drop its user message and give the text back
+    // to the prompt box (chat_turn_outcome.h).
+    void WithdrawUnansweredTurn(std::wstring const& text);
     void AppendFeedbackControls(winrt::Windows::UI::Xaml::Documents::Paragraph const& paragraph,
                                 size_t assistant_index);
     bool SubmitFeedback(size_t assistant_index, const std::string& label,
@@ -311,9 +322,16 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     std::atomic<bool> m_pane_open{false};
     winrt::Windows::UI::Xaml::Controls::ContentDialog m_ap_dialog{nullptr};
     std::atomic<bool> m_train_abort{false};
+    // The last in-app train finished but its model was not published. Set
+    // before m_train_running drops, so an autopilot waiter reads a settled value.
+    std::atomic<bool> m_train_publish_failed{false};
     // Set once EnsureModelAsync lands a usable chat model (any source); the
     // autopilot driver gates its first action on this.
     std::atomic<bool> m_model_ready{false};
+    // UI thread: setting up the chat model failed (download, USB copy, not on
+    // the console). Run is left enabled and retries the setup instead of
+    // starting a turn that can only fail to load.
+    bool m_model_setup_failed = false;
     winrt::Windows::UI::Xaml::DispatcherTimer m_diffuse_timer{nullptr};
     winrt::event_token m_diffuse_tick_token{};
     std::wstring m_model_filename;

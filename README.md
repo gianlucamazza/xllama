@@ -12,10 +12,10 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22118437.svg)](https://doi.org/10.5281/zenodo.22118437)
 <!-- XLLAMA_DOI_END -->
 
-Supported on Series S and Series X. The project's own figures are measured on a Series S; the Series X figures below were measured by an independent tester (Joshua Henne / Eidon Labs Inc.) and are labelled as such ([details](docs/positioning.md#series-x)).
-On a Series S, the default model LFM2.5-350M generates text at **97.3 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
+Supported on Series S and Series X. The project's own figures are measured on a Series S; the Series X figures below were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, and are labelled as such ([details](docs/positioning.md#series-x)).
+On a Series S, the default model LFM2.5-350M generates text at **98.3 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
 
-On a Series X, measured by an independent tester (Joshua Henne / Eidon Labs Inc., xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434)), not by the project:
+On a Series X, measured by Joshua Henne (Eidon Labs Inc.), xllama contributor (xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434); raw runs in [`series-x-end-to-end-2026-11-13.csv`](bench/results/series-x-end-to-end-2026-11-13.csv)), not by the project:
 
 - LFM2.5-350M, about **95.7 tok/s** over the local-network API end to end, averaged over ten 1024-token generations, after the app was set as a Game. Before that change, batches averaged about 35.4 to 38.8 tok/s.
 - LFM2.5-1.2B-Instruct (QAD Q4_0, CPU forced), about **37.1 tok/s** over the local-network API end to end, the average of three runs.
@@ -34,29 +34,29 @@ xllama is MIT-licensed, so a studio could reuse its inference code in its own ga
 
 ## Quick start
 
-You only need a terminal for the checksum step ([full guide](docs/install-release.md)):
+You only need a terminal for the checksum step ([full guide](docs/install-release.md)). Read [before you sideload](docs/before-you-sideload.md) first.
 
-1. Put the console in **Developer Mode** ([Microsoft's steps](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation)).
-2. In Dev Home → Remote Access Settings, enable **Device Portal** with a username and password, then open the URL it shows in a browser.
-3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `xllama_*_x64.msix`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx`, `SHA256SUMS` and `release-validation.json`.
-4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`.
-5. In Device Portal → My games & apps, sideload the MSIX with `Microsoft.VCLibs.x64.14.00.appx` as its dependency.
-6. Launch xllama from Dev Home. On first launch it downloads the default chat model LFM2.5-350M (~219 MB). The app bundles no model.
+1. Activate **Developer Mode** with Microsoft's [Xbox Dev Mode](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/devkit-activation) app from the Microsoft Store and your own Partner Center app developer account. **Xbox Dev Mode** is the Store app; **Developer Mode** is the console mode you switch into. After the switch, the console opens **Dev Home**.
+2. In Dev Home, open the **Home** tab → **Remote Access** → **Remote Access Settings**, enable **Xbox Device Portal**, set a username and password under **Authentication**, then open the URL listed under **Remote Access** in a browser (it has the form `https://<console-ip>:11443`). Accept the console's self-signed TLS certificate on first visit.
+3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.12.0.0 that is `xllama_1.12.0.2849_x64.msix`, `xllama_1.12.0.2849_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
+4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
+5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
+6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details); the published speed figures assume **Game**. When you finish, return to Dev Home.
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
-**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`
+**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `git submodule update --init --recursive && ./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`, then `./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"` (`--help` lists the options)
 
 ## Demo
 
 https://github.com/user-attachments/assets/9494a6a2-f14e-4229-afa4-ff5faf51ba67
 
-Series S, Developer Mode; not a speed claim. Provenance: [`xllama-demo-v1.5.6.mp4`](docs/screenshots/xllama-demo-v1.5.6.mp4) and [capture notes](docs/screenshots/README.md).
+Series S, Developer Mode; not a speed claim. Recorded on v1.5.6: the current release's app and model list differ, see [using the app](docs/using-the-app.md). Provenance: [`xllama-demo-v1.5.6.mp4`](docs/screenshots/xllama-demo-v1.5.6.mp4) and [capture notes](docs/screenshots/README.md).
 
 ## What you can do
 
-- **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other catalogue models you download.
-- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, a downloadable-model list (`/api/catalog`) and per-request reasoning control; **off by default and has no authentication**. See [docs/api-endpoint.md](docs/api-endpoint.md).
+- **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)).
+- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). A `tools` schema gets tool-call proposals back; xllama does not run them. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
 - **Benchmarks** — headless tok/s and platform probes on the console. See [bench/README.md](bench/README.md).
 - **Experimental fine-tuning** — on-device last-block fine-tune, host PEFT on a workstation, and serving a merged GGUF. The in-app _Train on my feedback_ flow is not yet walked end to end on a console.
@@ -67,17 +67,19 @@ Headline decode figures from [docs/benchmarks.md](docs/benchmarks.md). Hugging F
 
 | Model              | Decode tok/s | Backend         | Peak RAM (MiB) |
 | ------------------ | ------------ | --------------- | -------------- |
-| LFM2.5-230M        | 126.9        | llama.cpp CPU   | 237            |
-| LFM2.5-350M        | 97.3         | llama.cpp CPU   | 311            |
-| LFM2.5-1.2B        | 74.0         | llama.cpp d3d12 | 861            |
+| LFM2.5-230M        | 127.0        | llama.cpp CPU   | 234            |
+| LFM2.5-350M        | 98.3         | llama.cpp CPU   | 311            |
+| LFM2.5-1.2B        | 74.4         | llama.cpp d3d12 | 861            |
 | Qwen2.5-Coder-1.5B | 26.1         | llama.cpp CPU   | 1176           |
 | LFM2-2.6B          | 18.1         | llama.cpp CPU   | 1629           |
 
-Series S, Developer Mode, median of 3 runs on the v1.11.0 release package. LFM2.5-1.2B is the default GPU model on llama.cpp d3d12. None of these run READMEs state a Game designation.
+Series S, Developer Mode, median of 3 runs on the v1.12.0 release package ([run notes](bench/results/2026-11-30-v1120-remeasure/README.md)). LFM2.5-1.2B is the default GPU model on llama.cpp d3d12. The run notes do not state whether the app was designated as a Game.
 
 ## LAN API
 
 **Off by default and has no authentication.** Turn it on only on a network you trust. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
+
+Turn it on in **Settings → LAN API** (default port 11434); the panel on the main screen shows the base URL. The endpoint answers only while xllama is in the foreground on the console ([why](docs/api-endpoint.md#enabling-and-controlling-it)).
 
 ```bash
 curl -s http://<console-ip>:11434/v1/chat/completions \
@@ -85,42 +87,12 @@ curl -s http://<console-ip>:11434/v1/chat/completions \
   -d '{"model":"lfm25-350m","messages":[{"role":"user","content":"hi"}]}'
 ```
 
-Each chat model carries its own sampling defaults, so a request sets only what it wants to change. Read a model's values from `/v1/models`:
-
-```bash
-curl -s http://<console-ip>:11434/v1/models |
-  python3 -c 'import json,sys; m={x["id"]:x for x in json.load(sys.stdin)["data"]}; print(json.dumps(m["lfm25-1.2b-instruct"]["sampling"], indent=2))'
-```
-
-```json
-{
-  "temperature": 0.1,
-  "top_p": 0.9,
-  "top_k": 50,
-  "repetition_penalty": 1.05,
-  "source": {
-    "temperature": "model",
-    "top_p": "default",
-    "top_k": "model",
-    "repetition_penalty": "model"
-  }
-}
-```
-
-`model` values come from the model's card in the catalogue ([measured](bench/results/2026-11-27-lfm25-card-sampling/)); `default` is the global default. This request changes only the temperature, and keeps the model's other three values:
-
-```bash
-curl -s http://<console-ip>:11434/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"lfm25-1.2b-instruct","temperature":0.7,"messages":[{"role":"user","content":"hi"}]}'
-```
-
-A field the request sets applies to that request only. The order of the layers is in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
+Each chat model carries its own sampling defaults (listed per model in `/v1/models`), so a request sets only what it wants to change, for that request only. The layers and an example are in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
 
 ## How it works
 
 Shared C++17 core, WinRT-free and host-testable, with two front ends (Linux CLI and the UWP app).
-Two backends, dispatched per model at runtime: GGUF through llama.cpp, everything else through ONNX Runtime GenAI and DirectML.
+Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); ONNX models through ONNX Runtime GenAI, on DirectML or the CPU.
 One resident session in the process — two models do not fit the console budget.
 UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary paths); measured ceilings live in the constraints doc.
 
@@ -128,19 +100,24 @@ UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary pat
 
 ## Documentation
 
-| Group    | Topic               | Docs                                                               |
-| -------- | ------------------- | ------------------------------------------------------------------ |
-| Use      | Sideload a release  | [install-release.md](docs/install-release.md)                      |
-| Use      | Before you sideload | [before-you-sideload.md](docs/before-you-sideload.md)              |
-| Use      | Using the app       | [using-the-app.md](docs/using-the-app.md)                          |
-| Use      | LAN API             | [api-endpoint.md](docs/api-endpoint.md)                            |
-| Build    | Architecture        | [architecture.md](docs/architecture.md)                            |
-| Build    | Build from source   | [crossbuild-console.md](docs/crossbuild-console.md)                |
-| Build    | Platform limits     | [uwp-constraints.md](docs/uwp-constraints.md)                      |
-| Research | Benchmarks          | [benchmarks.md](docs/benchmarks.md)                                |
-| Research | Positioning         | [positioning.md](docs/positioning.md)                              |
-| Research | Reuse in a game     | [reuse-in-a-game.md](docs/reuse-in-a-game.md)                      |
-| Research | Research package    | [paper/](paper/) · [technical-report.md](docs/technical-report.md) |
+| Group    | Topic                | Docs                                                                  |
+| -------- | -------------------- | --------------------------------------------------------------------- |
+| Use      | Sideload a release   | [install-release.md](docs/install-release.md)                         |
+| Use      | Before you sideload  | [before-you-sideload.md](docs/before-you-sideload.md)                 |
+| Use      | Using the app        | [using-the-app.md](docs/using-the-app.md)                             |
+| Use      | LAN API              | [api-endpoint.md](docs/api-endpoint.md)                               |
+| Use      | Choose a model       | [model tiers](docs/using-the-app.md#model-tiers-chat-coding-thinking) |
+| Use      | Model catalogue      | [model-matrix.md](docs/model-matrix.md)                               |
+| Use      | Privacy and security | [privacy.md](docs/privacy.md) · [SECURITY.md](SECURITY.md)            |
+| Use      | Release notes        | [v1.12.0](docs/releases/v1.12.0.md) · [CHANGELOG.md](CHANGELOG.md)    |
+| Build    | Architecture         | [architecture.md](docs/architecture.md)                               |
+| Build    | Build from source    | [crossbuild-console.md](docs/crossbuild-console.md)                   |
+| Build    | Platform limits      | [uwp-constraints.md](docs/uwp-constraints.md)                         |
+| Research | Benchmarks           | [benchmarks.md](docs/benchmarks.md)                                   |
+| Research | Positioning          | [positioning.md](docs/positioning.md)                                 |
+| Research | Roadmap              | [ROADMAP.md](ROADMAP.md)                                              |
+| Research | Reuse in a game      | [reuse-in-a-game.md](docs/reuse-in-a-game.md)                         |
+| Research | Research package     | [paper/](paper/) · [technical-report.md](docs/technical-report.md)    |
 
 Index: [docs/README.md](docs/README.md)
 
@@ -148,7 +125,10 @@ Index: [docs/README.md](docs/README.md)
 
 Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
 open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them, with their status as shown on GitHub:
+opened against them. Both repositories have returned 404 since about
+17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
+so the links below do not open and each status is the one GitHub showed
+before that date:
 
 | Project           | Pull request                                                      | What it does                                                                                      | Status              |
 | ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |

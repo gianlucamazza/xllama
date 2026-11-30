@@ -16,9 +16,21 @@ struct Session {
     virtual bool save_state(const std::string& path, std::string* err = nullptr,
                             std::size_t max_bytes = 0);
     virtual bool load_state(const std::string& path, std::string* err = nullptr);
+    virtual const void* resident_llama_model() const;
+    virtual bool usable() const;
     virtual ~Session() = default;
 };
 ```
+
+`resident_llama_model()` returns the non-owning `llama_model*` (type-erased)
+that renders the GGUF chat template, or `nullptr` on another backend. Callers do
+not free it.
+
+`usable()` turns false once the backend the session loaded onto can no longer
+run it, for example a d3d12 backend that disabled itself after a failed GPU
+submission. The session then refuses every request; its owner loads again
+instead of reusing it. `SessionHub` does this through `reusable_load`
+(`session_spec.h`, [ADR 0007](../adr/0007-session-spec.md)).
 
 `backend_for()` resolves the backend that `create()` would use without loading
 the model.
@@ -43,24 +55,48 @@ The single process-wide owner of the resident model. Both the GUI and the LAN AP
 ```cpp
 struct SessionHub {
     std::mutex mtx;
-    Session* ensure_locked(const std::string& model_id, const SessionParams& sp, std::string* err = nullptr);
+    std::unique_ptr<Session> session; // guarded by mtx
+    std::string model;                // id loaded into `session`
+    SessionParams params;             // what `session` was loaded with
+    uint64_t generation = 0;          // bumps on every resident-session change
+    std::atomic<bool> preloading{false};
+    SessionResidency residency;       // owner and lease (session_residency.h)
+
+    Session* ensure_locked(const std::string& model_id, const SessionParams& sp,
+                           std::string* err = nullptr, SessionOwner owner = SessionOwner::Gui);
+    Session* reusable_locked(const std::string& model_id, const SessionParams& sp) const;
+    void use_locked(SessionOwner owner);
+    void invalidate_locked(const std::string& model_id);
     void reset_locked();
 };
 ```
 
+`ensure_locked` reuses the resident session only when the model id matches,
+the load is the same (`same_load`) and the session is still `usable()`
+(`reusable_load`, [ADR 0007](../adr/0007-session-spec.md)). Otherwise it
+releases the old session before loading the new one, so two models are never
+resident at once. `invalidate_locked` drops a resident session whose files
+changed (pull, import, promotion) even when the parameters are the same.
+
 **SDK usage** — create your own instance:
 
-```cpp
+```cpp example
 xllama::SessionHub hub;
+xllama::SessionParams params;
+params.model_path = "models/my-model.gguf";
+std::string err;
 std::lock_guard<std::mutex> lock(hub.mtx);
-auto* session = hub.ensure_locked("my-model", params, &err);
+xllama::Session* session = hub.ensure_locked("my-model", params, &err);
 // Keep the lock while using session; a reset/model swap invalidates the pointer.
+if (!session)
+    std::fprintf(stderr, "load failed: %s\n", err.c_str());
 ```
 
 **Global instance** (backward compatible):
 
-```cpp
-auto& hub = xllama::session_hub();
+```cpp example
+xllama::SessionHub& hub = xllama::session_hub();
+std::lock_guard<std::mutex> lock(hub.mtx);
 ```
 
 ## Embedding contracts
@@ -142,6 +178,7 @@ Parameters for a single generation turn.
 | `on_token`           | —          | Callback per generated token                |
 | `on_status`          | —          | Callback for status changes                 |
 | `abort_flag`         | —          | Atomic flag for early termination           |
+| `abort_reason`       | Requested  | What setting `abort_flag` means (log text)  |
 
 ### KV-Cache Reuse Modes
 

@@ -1,0 +1,133 @@
+// Copyright (c) 2024 Gianluca Mazza
+// SPDX-License-Identifier: MIT
+#include "xllama/llama_raii.h"
+#include "xllama/logit_dump.h"
+#ifdef _WIN32
+    #include "ggml_d3d12_internal.h"
+    #include "llama_gpu.h"
+    #include "warp_device.h"
+#endif
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using nlohmann::json;
+namespace fs = std::filesystem;
+
+static void capture(const std::string& model_path, const json& declaration, const std::string& arm,
+                    const fs::path& output) {
+    const bool warp = arm == "windows-warp";
+    llama_model_params mp = llama_model_default_params();
+    static ggml_backend_dev_t cpu_only[] = {nullptr};
+    mp.devices = cpu_only;
+    mp.n_gpu_layers = 0;
+    llama_context_params cp = llama_context_default_params();
+    cp.n_ctx = 128;
+    cp.n_batch = cp.n_ubatch = 32;
+    cp.n_threads = cp.n_threads_batch = 1;
+    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+    cp.offload_kqv = false;
+#ifdef _WIN32
+    if (arm != "windows-cpu" && !warp)
+        throw std::runtime_error("expected windows-cpu or windows-warp arm");
+    if (warp) {
+        std::string error;
+        const auto device = xllama_test::create_warp_device(&error);
+        if (!device || !xllama::ggml_d3d12_set_device({device, nullptr}))
+            throw std::runtime_error("WARP device: " + error);
+        const int layers = xllama::apply_gguf_gpu_layers(2, mp, model_path);
+        if (layers != 2)
+            throw std::runtime_error("D3D12 registration or model placement failed");
+        xllama::apply_gguf_gpu_context(layers, cp, cp.n_ubatch);
+    }
+#else
+    if (arm != "linux-cpu")
+        throw std::runtime_error("expected linux-cpu reference arm");
+#endif
+    xllama::LlamaModelPtr model(llama_model_load_from_file(model_path.c_str(), mp));
+    if (!model)
+        throw std::runtime_error("cannot load fixture");
+    const auto* vocab = llama_model_get_vocab(model.get());
+    const int width = llama_vocab_n_tokens(vocab);
+    const int prefill = declaration.at("prefill_tokens"), decode = declaration.at("decode_tokens");
+    const int expected_dispatches = declaration.at("q4_0_dispatches_per_call");
+    if (width != declaration.at("vocab_size").get<int>() || prefill <= 1 || decode <= 1)
+        throw std::runtime_error("invalid fixture width or phase lengths");
+
+    fs::create_directories(output);
+    std::ofstream phases(output / "phases.csv");
+    phases.exceptions(std::ios::failbit | std::ios::badbit);
+    phases << "prompt,phase,position,tokens,calls,submissions,dispatches\n";
+    for (const auto& entry : declaration.at("prompts")) {
+        const std::string id = entry.at("id"), text = entry.at("text");
+        std::vector<llama_token> tokens(prefill + decode);
+        const int count =
+            llama_tokenize(vocab, text.c_str(), static_cast<int>(text.size()), tokens.data(),
+                           static_cast<int>(tokens.size()), true, false);
+        if (count != static_cast<int>(tokens.size()))
+            throw std::runtime_error("unexpected prompt token count for " + id);
+        xllama::LlamaContextPtr ctx(llama_init_from_model(model.get(), cp));
+        if (!ctx)
+            throw std::runtime_error("context initialization failed");
+        xllama::LogitPositionsWriter writer((output / (id + ".bin")).string(), width);
+        std::vector<int8_t> logits(prefill, 1);
+        for (int start = 0; start < count;) {
+            const auto n = start == 0 ? prefill : 1;
+            auto batch = llama_batch_get_one(tokens.data() + start, n);
+            batch.logits = logits.data(); // request every vocabulary row, including prefill
+#ifdef _WIN32
+            xllama::ggml_d3d12_take_stats(nullptr);
+#endif
+            if (llama_decode(ctx.get(), batch) != 0)
+                throw std::runtime_error("llama_decode failed for " + id);
+            llama_synchronize(ctx.get());
+            if (llama_memory_seq_pos_max(llama_get_memory(ctx.get()), 0) != start + n - 1)
+                throw std::runtime_error("teacher-forced KV position mismatch");
+            std::uint64_t calls = 0, submissions = 0, dispatches = 0;
+#ifdef _WIN32
+            xllama::D3d12PhaseStats stats;
+            const bool available = xllama::ggml_d3d12_take_stats(&stats);
+            if (warp && !available)
+                throw std::runtime_error("D3D12 counters unavailable");
+            calls = stats.calls;
+            submissions = stats.submissions;
+            dispatches = stats.dispatches;
+#endif
+            const char* phase = start == 0 ? "prefill" : "decode";
+            phases << id << ',' << phase << ',' << start << ',' << n << ',' << calls << ','
+                   << submissions << ',' << dispatches << std::endl;
+            if (warp ? (dispatches != static_cast<unsigned>(expected_dispatches) || !calls ||
+                        !submissions)
+                     : (calls || submissions || dispatches))
+                throw std::runtime_error(arm + " " + id + " " + phase + " position " +
+                                         std::to_string(start) +
+                                         " dispatches=" + std::to_string(dispatches));
+            for (int i = 0; i < n; ++i)
+                if (!writer.append(start + i, llama_get_logits_ith(ctx.get(), i)))
+                    throw std::runtime_error("failed to write full vocabulary row");
+            start += n;
+        }
+        if (!writer.finish(declaration.at("model"), text, arm, 1, count))
+            throw std::runtime_error("failed to finish logit dump");
+    }
+}
+
+int main(int argc, char** argv) {
+    if (argc != 5)
+        return 2;
+    try {
+        llama_backend_init();
+        capture(argv[1], json::parse(std::ifstream(argv[2])), argv[3], argv[4]);
+        llama_backend_free();
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

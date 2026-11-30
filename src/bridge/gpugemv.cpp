@@ -7,9 +7,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -333,6 +335,23 @@ const char* gpugemv_csv_header() {
            "error\n";
 }
 
+namespace {
+
+// One CSV row into trimmed cells. The writers replace commas inside a field.
+std::vector<std::string> csv_cells(const std::string& line) {
+    std::vector<std::string> cells;
+    std::stringstream ss(line);
+    std::string cell;
+    while (std::getline(ss, cell, ',')) {
+        while (!cell.empty() && (cell.back() == '\r' || cell.back() == '\n'))
+            cell.pop_back();
+        cells.push_back(std::move(cell));
+    }
+    return cells;
+}
+
+} // namespace
+
 std::string format_gpugemv_row(const GpugemvResult& r, const char* host_label) {
     char date_buf[32];
     std::time_t now = std::time(nullptr);
@@ -356,6 +375,84 @@ std::string format_gpugemv_row(const GpugemvResult& r, const char* host_label) {
         r.d3d12_ran ? 1 : 0, r.gpu_timestamp ? 1 : 0, r.wave_ops ? 1 : 0, r.y_checksum,
         r.expected_y_checksum, host_label ? host_label : "unknown", date_buf, err.c_str());
     return std::string(buf);
+}
+
+bool parse_gpugemv_row(const std::string& line, GpugemvResult* out) {
+    if (!out || line.rfind("kernel,", 0) == 0)
+        return false;
+    const std::vector<std::string> f = csv_cells(line);
+    if (f.size() != 19)
+        return false;
+    GpugemvResult r;
+    bool known = false;
+    for (const auto kernel :
+         {GpugemvKernel::Naive, GpugemvKernel::Wave32, GpugemvKernel::Rows, GpugemvKernel::Dot4}) {
+        if (f[0] == gpugemv_kernel_name(kernel)) {
+            r.kernel = kernel;
+            known = true;
+        }
+    }
+    if (!known)
+        return false;
+    r.n = static_cast<int>(std::strtol(f[1].c_str(), nullptr, 10));
+    r.k = static_cast<int>(std::strtol(f[2].c_str(), nullptr, 10));
+    r.iterations = static_cast<int>(std::strtol(f[3].c_str(), nullptr, 10));
+    r.run_index = static_cast<int>(std::strtol(f[4].c_str(), nullptr, 10));
+    r.packed_bytes = static_cast<std::size_t>(std::strtod(f[5].c_str(), nullptr) * 1024.0 * 1024.0);
+    r.packed_gbs = std::strtod(f[6].c_str(), nullptr);
+    r.packed_gbs_cpu = std::strtod(f[7].c_str(), nullptr);
+    r.packed_gbs_h61 = std::strtod(f[8].c_str(), nullptr);
+    r.max_abs_err = std::strtof(f[9].c_str(), nullptr);
+    r.checksum_ok = f[10] == "1";
+    r.d3d12_ran = f[11] == "1";
+    r.gpu_timestamp = f[12] == "1";
+    r.wave_ops = f[13] == "1";
+    r.y_checksum = static_cast<std::uint32_t>(std::strtoul(f[14].c_str(), nullptr, 10));
+    r.expected_y_checksum = static_cast<std::uint32_t>(std::strtoul(f[15].c_str(), nullptr, 10));
+    r.error_msg = f[18] == "-" ? std::string() : f[18];
+    *out = std::move(r);
+    return true;
+}
+
+GpugemvCampaign gpugemv_evaluate(const std::vector<GpugemvResult>& rows) {
+    struct Runs {
+        GpugemvKernel kernel;
+        std::vector<double> gbs;
+        bool all_g1 = true;
+    };
+    std::vector<Runs> by_kernel;
+    for (const auto& row : rows) {
+        if (row.run_index < 1 || row.run_index > 3)
+            continue;
+        auto it = std::find_if(by_kernel.begin(), by_kernel.end(),
+                               [&](const Runs& runs) { return runs.kernel == row.kernel; });
+        if (it == by_kernel.end())
+            it = by_kernel.insert(by_kernel.end(), Runs{row.kernel, {}, true});
+        it->gbs.push_back(row.packed_gbs);
+        it->all_g1 = it->all_g1 && gpugemv_passes_g1(row);
+    }
+    GpugemvCampaign campaign;
+    for (auto& runs : by_kernel) {
+        std::sort(runs.gbs.begin(), runs.gbs.end());
+        const std::size_t n = runs.gbs.size();
+        GpugemvKernelSummary summary;
+        summary.kernel = runs.kernel;
+        summary.median_packed_gbs =
+            n % 2 ? runs.gbs[n / 2] : (runs.gbs[n / 2 - 1] + runs.gbs[n / 2]) / 2.0;
+        summary.g1_all3 = n >= 3 && runs.all_g1;
+        summary.ladder = gpugemv_ladder(summary.median_packed_gbs, summary.g1_all3);
+        campaign.kernels.push_back(summary);
+    }
+    campaign.verdict = gpugemv_campaign_verdict(campaign.kernels.data(), campaign.kernels.size());
+    double best = -1.0;
+    for (const auto& summary : campaign.kernels) {
+        if (summary.kernel != GpugemvKernel::Naive && summary.g1_all3 &&
+            summary.median_packed_gbs > best) {
+            best = summary.median_packed_gbs;
+            campaign.best = summary.kernel;
+        }
+    }
+    return campaign;
 }
 
 GpugemvResult gpugemv_median_summary(const std::vector<GpugemvResult>& rows) {
@@ -548,39 +645,17 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
     seed.wave_ops = false; // PR 1 ships LDS-red only.
 
     if (gpugemv_kernel_needs_sm64(kernel)) {
-        D3D12_FEATURE_DATA_SHADER_MODEL sm = {D3D_SHADER_MODEL_6_4};
-        if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm))) ||
-            sm.HighestShaderModel < D3D_SHADER_MODEL_6_4) {
-            char b[96];
-            std::snprintf(b, sizeof(b), "sm6.4 unsupported (highest=0x%x)",
-                          static_cast<unsigned>(sm.HighestShaderModel));
+        std::string reason =
+            d3d12_shader_model_decline_reason(d3d12c::query_shader_model(device.Get()));
+        if (!reason.empty()) {
             seed.run_index = 1;
-            seed.error_msg = b;
+            seed.error_msg = std::move(reason);
             out->push_back(std::move(seed));
             return;
         }
     }
 
-    D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    hr = device->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandQueue", seed);
-        out->push_back(std::move(seed));
-        return;
-    }
-
-    hr = device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandAllocator", seed);
-        out->push_back(std::move(seed));
-        return;
-    }
-
-    hr = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr,
-                                   IID_PPV_ARGS(&cl));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateCommandList", seed);
+    if (!init_queue(&seed.error_msg) || !init_list(&seed.error_msg)) {
         out->push_back(std::move(seed));
         return;
     }
@@ -781,10 +856,6 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
     uav.Buffer.StructureByteStride = sizeof(float);
     device->CreateUnorderedAccessView(y_default.Get(), nullptr, &uav, cpu_y);
 
-    if (!init_fence(seed.error_msg)) {
-        out->push_back(std::move(seed));
-        return;
-    }
     {
         cl->CopyResource(w_default.Get(), w_upload.Get());
         cl->CopyResource(x_default.Get(), x_upload.Get());
