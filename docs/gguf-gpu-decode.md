@@ -116,9 +116,52 @@ place that decides. The design record is
 - While a submission is pending, its owner keeps everything the list
   references and starts no other submission. A later poll settles it.
 
-The GPU probes wait through it with an event, or by spinning.
-[#714](https://github.com/gianlucamazza/xllama/issues/714) tracks moving the
-GGML backend onto the same type.
+The GPU probes wait through it with an event, or by spinning. The GGML
+backend uses the same type: a graph submission spins, a weight copy spins for
+200 µs and then sleeps in 1 ms steps. What a backend submission bound stays
+owned until the submission is settled, and any outcome other than completion
+disables the backend for the process
+([#714](https://github.com/gianlucamazza/xllama/issues/714)).
+
+#### Preregistered check of the shared submission path
+
+Moving the backend's submission code into `D3d12Transfer` and onto
+`Submission` must not change what a decode costs. Written before any console
+run:
+
+- **Arms.** Base: the commit on `main` before `D3d12Transfer`. Candidate: the
+  backend on `Submission`. One Series S under the Game designation, the same
+  model file.
+- **Packages.** Four MSVC CI packages with rising revisions, installed in
+  place in the order A1, B1, B2, A2 (A is the base, B the candidate). ABBA
+  cannot be done with two packages: the same version cannot be installed
+  again in place, and a lower one is a downgrade. A1 and A2 are two builds of
+  the base commit, B1 and B2 two builds of the candidate commit. The receipt
+  records each revision, commit and SHA-256.
+- **Correctness.** `scripts/bench-d3d12-selftest.sh --hardware xbox-series-s
+--capabilities` on each package: `GATE=PASS`.
+- **Speed.** `scripts/bench-xbox-ort.sh lfm25-1.2b-instruct --gpu-layers 99
+--hardware xbox-series-s` with `--ignore-eog` and greedy sampling, the
+  settings of the bias ADD control above. Decode, prefill and time to first
+  token of the candidate must lie within the #503 equivalence range,
+  0.98–1.02× of the base.
+- **Per-submission overhead.** From `scripts/parse_d3d12_layer_log.py
+--phase-summary`, `(record_ms + exec_wait_ms − gpu_ms) / submissions` for
+  the decode phase. The submission and dispatch counts of the two arms must be
+  identical. The candidate fails if its mean over its two runs exceeds the
+  base mean by more than 2 % **and** by more than the difference between the
+  two base runs.
+- **Outcome.** A pass allows both changes to merge. A fail on speed or
+  overhead: a third package with `D3d12Transfer` alone says which change is
+  responsible; that one is reworked and the check repeated. A selftest
+  failure stops the run.
+
+**Result (2026-11-30): PASS.** Selftest `GATE=PASS` on all four packages.
+The candidate's decode, prefill and time to first token are 1.006×, 1.005×
+and 0.995× of the base. Submission and dispatch counts are identical. The
+overhead per decode submission is 48.23 µs against 48.25 µs. Packages, raw
+rows and limits:
+[bench/results/2026-11-30-d3d12-shared-submission](../bench/results/2026-11-30-d3d12-shared-submission/README.md).
 
 ## Cost model
 

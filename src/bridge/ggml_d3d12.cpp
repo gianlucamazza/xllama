@@ -960,15 +960,12 @@ struct BoundResource {
     std::size_t bytes = 0;
 };
 
-// Process-wide D3D12 state behind the ggml device. One queue, serialised.
-struct Gpu {
-    ComPtr<ID3D12Device> device;
+// Process-wide D3D12 state behind the ggml device. One queue, serialised. The
+// device, queue, allocator, list and fence are the CommandContext.
+struct Gpu : d3d12c::CommandContext {
     std::optional<D3D12_FEATURE_DATA_ARCHITECTURE1> architecture;
     D3d12ShaderModelResult shader_model; // the one SHADER_MODEL query (#796)
-    ComPtr<ID3D12CommandQueue> queue;
     std::optional<HRESULT> direct_queue_create_hr;
-    ComPtr<ID3D12CommandAllocator> alloc;
-    ComPtr<ID3D12GraphicsCommandList> cl;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pso[kPsoCount][2]; // [type][0 = 64 threads, 1 = 128]
     unsigned optional_mmv = 0;                     // kD3d12OptionalMmv* bits that created
@@ -1003,11 +1000,10 @@ struct Gpu {
     // One list at a time. The singleton owns the command objects, pipelines,
     // scratch and timestamp buffers. Pin the additional tensor allocations
     // named by root GPU addresses and weight copies before executing the list.
-    ComPtr<ID3D12Fence> submission_fence;
+    // `submission` says whether the last list is complete, removed or still
+    // outstanding; bound_resources is released only when it is settled.
+    d3d12c::Submission submission;
     std::vector<BoundResource> bound_resources;
-    bool submitted = false;
-    UINT64 submission_target = 0;
-    bool marker_accepted = false;
     std::atomic<bool> disabled{false};
     UINT64 ts_freq = 0;
     LUID luid = {};
@@ -1040,6 +1036,8 @@ struct BufCtx {
 };
 
 Gpu& gpu();
+// Set once gpu() has run. A caller that must not create the device asks this.
+std::atomic<Gpu*> ready_gpu{nullptr};
 
 // The native description D3d12Transfer is instantiated with.
 struct NativeBackend {
@@ -1058,8 +1056,11 @@ struct NativeBackend {
     static Gpu& gpu() {
         return xllama::gpu();
     }
-    static void yield() {
-        YieldProcessor();
+    static Gpu* gpu_if_ready() {
+        return ready_gpu.load(std::memory_order_acquire);
+    }
+    static d3d12c::QueueFence::Native native(Gpu& g) {
+        return g.native();
     }
     static void log(const char* message) {
         log_output(message);
@@ -1133,30 +1134,16 @@ bool init_gpu(Gpu& g) {
     err = d3d12_shader_model_decline_reason(g.shader_model);
     if (!err.empty())
         return false;
-    D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    HRESULT hr = g.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g.queue));
-    g.direct_queue_create_hr = hr;
-    if (FAILED(hr)) {
-        err = d3d12c::hr_message("CreateCommandQueue", hr);
+    const bool creates_queue = !g.queue;
+    HRESULT queue_hr = S_OK;
+    const bool queue_ready = g.init_queue(&err, &queue_hr);
+    if (creates_queue)
+        g.direct_queue_create_hr = queue_hr;
+    if (!queue_ready || !g.init_list(&err))
         return false;
-    }
-    hr = g.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&g.alloc));
-    if (SUCCEEDED(hr))
-        hr = g.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g.alloc.Get(), nullptr,
-                                         IID_PPV_ARGS(&g.cl));
-    if (FAILED(hr)) {
-        err = d3d12c::hr_message("CreateCommandList", hr);
-        return false;
-    }
-    hr = g.cl->Close();
+    HRESULT hr = g.cl->Close();
     if (FAILED(hr)) {
         err = d3d12c::hr_message("Close(initial command list)", hr);
-        return false;
-    }
-    hr = g.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g.submission_fence));
-    if (FAILED(hr)) {
-        err = d3d12c::hr_message("CreateFence(submissions)", hr);
         return false;
     }
     g.rope = d3d12_flag_enabled(read_local_text("d3d12-rope.txt"));
@@ -1331,14 +1318,20 @@ Gpu& gpu() {
         alignas(Gpu) unsigned char storage[sizeof(Gpu)];
         Gpu* state = new (storage) Gpu;
         ~Owner() {
-            if (!state->submitted)
+            if (!state->submission.pending()) {
+                // Later static destructors must not reach a destroyed state.
+                ready_gpu.store(nullptr, std::memory_order_release);
                 state->~Gpu();
+            }
         }
     };
     static Owner owner;
     Gpu& g = *owner.state;
     static std::once_flag once;
-    std::call_once(once, [&g] { g.ok = init_gpu(g); });
+    std::call_once(once, [&g] {
+        g.ok = init_gpu(g);
+        ready_gpu.store(&g, std::memory_order_release);
+    });
     return g;
 }
 

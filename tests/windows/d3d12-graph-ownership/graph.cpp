@@ -135,7 +135,7 @@ void run_graph() {
     auto* host_resource = static_cast<xllama::BufCtx*>(hb->context)->res.Get();
     const auto weight_tag = observe(weight_resource), host_tag = observe(host_resource);
     const size_t output_offset = xllama::Transfer::tensor_offset(y);
-    const UINT64 target = gpu.submission_target + 1;
+    const UINT64 target = gpu.submission.target() + 1;
     const auto submits = gpu.phase.submissions;
     Gate gate;
     check(gpu.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence)),
@@ -148,12 +148,12 @@ void run_graph() {
         std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - started);
     require(elapsed >= std::chrono::seconds(5) && elapsed < std::chrono::seconds(20),
             "timeout bound");
-    require(gpu.disabled && gpu.submitted && gpu.marker_accepted &&
-                gpu.submission_target == target &&
-                gpu.submission_fence->GetCompletedValue() < target,
+    require(gpu.disabled && gpu.submission.pending() && gpu.submission.accepted() &&
+                gpu.submission.unresolved() && gpu.submission.target() == target &&
+                gpu.native().completed() < target,
             "original marker not pending");
     require(ggml_backend_graph_compute(backend.get(), gf) == GGML_STATUS_FAILED &&
-                gpu.phase.submissions == submits + 1 && gpu.submission_target == target,
+                gpu.phase.submissions == submits + 1 && gpu.submission.target() == target,
             "replayed graph");
     values.assign(width, 55.0f);
     xllama::GgmlTransferCheck read;
@@ -183,13 +183,14 @@ void run_graph() {
 
     check(gate.fence->Signal(1), "release private queue");
     const auto deadline = clock::now() + std::chrono::seconds(10);
-    while (gpu.submitted && clock::now() < deadline) {
+    while (gpu.submission.pending() && clock::now() < deadline) {
         require(!xllama::ggml_d3d12_register(), "faulted backend reopened");
-        if (gpu.submitted)
+        if (gpu.submission.pending())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    require(!gpu.submitted && gpu.bound_resources.empty() && gpu.submission_target == target &&
-                gpu.submission_fence->GetCompletedValue() == target && gpu.disabled,
+    require(!gpu.submission.pending() && !gpu.submission.unresolved() &&
+                gpu.bound_resources.empty() && gpu.submission.target() == target &&
+                gpu.native().completed() == target && gpu.disabled,
             "original marker failed to retire owners");
     check(gpu.device->GetDeviceRemovedReason(), "device removed");
     const D3D12_RANGE range{output_offset, output_offset + bytes}, none{0, 0};

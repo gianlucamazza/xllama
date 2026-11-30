@@ -163,15 +163,15 @@ struct Device {
 };
 using xllama::D3d12PhaseStats;
 struct Gpu {
+    // `issued` is the fence value of the last submission before this state existed.
+    explicit Gpu(UINT64 issued = 0) : submission(issued) {}
     ID3D12CommandQueue queue_state;
     Device device_state{queue_state};
     Handle<Device> device{&device_state};
     Fence copy_fence;
     Handle<Fence> submission_fence{&copy_fence};
     std::vector<BoundResource> bound_resources;
-    bool submitted = false;
-    UINT64 submission_target = 0;
-    bool marker_accepted = false;
+    xllama::d3d12c::Submission submission;
     bool disabled = false, ok = true;
     std::atomic<bool> removed_reason_logged{false};
     D3d12PhaseStats phase;
@@ -216,7 +216,38 @@ struct QueueDoubleBackend {
     static Gpu& gpu() {
         return *current;
     }
-    static void yield() {}
+    static Gpu* gpu_if_ready() {
+        return current;
+    }
+    // The synthetic queue behind a d3d12c::Submission, on the real clock.
+    struct Native {
+        Gpu& g;
+        bool signal(UINT64 target) {
+            return g.queue->Signal(g.submission_fence.Get(), target) >= 0;
+        }
+        UINT64 completed() {
+            return g.submission_fence->GetCompletedValue();
+        }
+        bool device_removed() {
+            return g.device->GetDeviceRemovedReason() < 0;
+        }
+        bool arm(UINT64) {
+            return false;
+        }
+        bool wait_event(std::chrono::milliseconds) {
+            return false;
+        }
+        void yield() {}
+        void sleep() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::chrono::steady_clock::time_point now() {
+            return std::chrono::steady_clock::now();
+        }
+    };
+    static Native native(Gpu& g) {
+        return {g};
+    }
     static void log(const char*) {}
 };
 using Transfer = xllama::D3d12Transfer<QueueDoubleBackend>;
