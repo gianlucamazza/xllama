@@ -62,6 +62,14 @@ class SubmissionMarker {
     bool exhausted() const {
         return target_ == (std::numeric_limits<std::uint64_t>::max)() - 1;
     }
+    // The queue took the signal for the pending marker.
+    bool accepted() const {
+        return state_ == State::marked;
+    }
+    // The fence value of the last submission.
+    std::uint64_t target() const {
+        return target_;
+    }
 
     template <typename Execute> bool submit(Execute execute) {
         if (pending() || exhausted())
@@ -130,6 +138,12 @@ class Submission {
     }
     bool exhausted() const {
         return marker_.exhausted();
+    }
+    bool accepted() const {
+        return marker_.accepted();
+    }
+    std::uint64_t target() const {
+        return marker_.target();
     }
     // A wait gave up, or the queue rejected the signal, and the marker is
     // still pending. Readable without the owner's lock.
