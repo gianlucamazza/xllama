@@ -24,7 +24,7 @@ BIAS_LOG = "[xllama] d3d12be: bias ADD cold_scratch=1\n[xllama] d3d12be: add_f32
 ROPE_LOG = "[xllama] d3d12be: rope cold_scratch=1\n"
 GAME_LOG = "[xllama] d3d12be: app_memory_limit_mb=5120\n"
 APP_LOG = "[xllama] d3d12be: app_memory_limit_mb=1024\n"
-CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
+CAPS = {"schema_version": 2, "device_created": True, "backend_ready": True,
         "adapter_luid": "00000001:00000002", "software_adapter": False,
         "feature_level_through_12_1": "11.0", "shader_model_through_6_4": "6.4",
         "uma": True, "cache_coherent_uma": True, "wave_ops": False,
@@ -34,11 +34,11 @@ CAPS = {"schema_version": 1, "device_created": True, "backend_ready": True,
         "root_signature_through_1_1": "1.1", "copy_queue_timestamp_queries_supported": False,
         "backend_timestamp_resources_ready": True,
         "direct_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": 0,
-                         "timestamp_frequency_hz": 10000000},
+                         "timestamp_frequency_hz": 10000000, "device_removed_reason_hresult": 0},
         "compute_queue": {"created": False, "create_hresult": 0x8007000E, "timestamp_frequency_hresult": None,
-                          "timestamp_frequency_hz": None},
+                          "timestamp_frequency_hz": None, "device_removed_reason_hresult": 0},
         "copy_queue": {"created": True, "create_hresult": 0, "timestamp_frequency_hresult": None,
-                       "timestamp_frequency_hz": None}}
+                       "timestamp_frequency_hz": None, "device_removed_reason_hresult": 0}}
 
 
 def receipt(profile):
@@ -64,6 +64,25 @@ class SelftestGate(unittest.TestCase):
             for i, row in enumerate(rows):
                 with self.subTest(profile=profile, deleted=row), self.assertRaisesRegex(ValueError, "missing cases"):
                     verify(rows[:i] + rows[i+1:], **args)
+
+    def test_bias_add_match_note(self):
+        # #757: the row says which reference held; "-" is the pre-annotation exact check.
+        rows = receipt("bias")
+        index = next(i for i, r in enumerate(rows) if r["type"] == "add_f32")
+        for note in ("-", "match=exact", "match=ftz"):
+            candidate = [dict(r) for r in rows]
+            candidate[index]["error"] = note
+            log = BIAS_LOG.replace("err=-", "err=" + note)
+            with self.subTest(note=note):
+                self.assertEqual(verify(candidate, bias=True, log=log), len(rows))
+        for note, rel_err in (("match=other", "0"), ("match=ftz match=exact", "0"), ("", "0"),
+                              ("match=ftz", "6.84e-49")):
+            candidate = [dict(r) for r in rows]
+            candidate[index].update(error=note, rel_err=rel_err)
+            with self.subTest(note=note, rel_err=rel_err), self.assertRaises(ValueError):
+                verify(candidate, bias=True, log=BIAS_LOG)
+        with self.assertRaisesRegex(ValueError, "first cold bias ADD success missing"):
+            verify(rows, bias=True, log=BIAS_LOG.replace("err=-", "err=match=other"))
 
     def test_activation_cache_profile(self):
         rows = receipt("bias")
@@ -288,6 +307,25 @@ esac
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 gate.verify_capabilities(dict(CAPS, **changes))
 
+    def test_device_removed_reason_per_queue(self):
+        removed = 0x887A0006  # DXGI_ERROR_DEVICE_HUNG
+        lost_copy = dict(CAPS["copy_queue"], created=False, create_hresult=0x8007000E,
+                         device_removed_reason_hresult=removed)
+        # The Series S receipt of #824: COPY creation failed, then the device was gone.
+        gate.verify_capabilities(dict(CAPS, copy_queue=lost_copy))
+        gate.verify_capabilities(dict(CAPS, compute_queue=dict(CAPS["compute_queue"],
+                                                                device_removed_reason_hresult=removed),
+                                      copy_queue=lost_copy))
+        for changes in ({"direct_queue": dict(CAPS["direct_queue"], device_removed_reason_hresult=removed)},
+                        {"compute_queue": dict(CAPS["compute_queue"], device_removed_reason_hresult=removed)},
+                        {"copy_queue": dict(CAPS["copy_queue"], device_removed_reason_hresult=None)},
+                        {"copy_queue": dict(CAPS["copy_queue"], device_removed_reason_hresult=-1)},
+                        {"copy_queue": {k: v for k, v in CAPS["copy_queue"].items()
+                                        if k != "device_removed_reason_hresult"}},
+                        {"schema_version": 1}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS, **changes))
+
     def test_truncated_receipts(self):
         rows = receipt("off")
         with self.assertRaisesRegex(ValueError, "missing cases"):
@@ -312,6 +350,27 @@ esac
                            (rope[::-1], dict(rope=True, log=ROPE_LOG))]:
             with self.subTest(args=args, first=rows[0]), self.assertRaises(ValueError):
                 verify(rows, **args)
+
+    def test_prefill_columns_profile(self):
+        # Synthesize the 36 tail rows from a real decode row of each quant.
+        rows = receipt("off")
+        tails = []
+        for quant, n, k, cols in sorted(gate.PREFILL_COLUMNS):
+            row = dict(next(r for r in rows if r["type"] == quant))
+            row.update(n=str(n), k=str(k), ncols=str(cols))
+            tails.append(row)
+        log = gate.PREFILL_COLUMNS_LOG + "\n"
+        self.assertEqual(verify(rows + tails, log=log, prefill_columns=True), len(rows) + 36)
+        for candidate, args in [(rows + tails, {}),                                  # knob on, profile off
+                                (rows, dict(log=log, prefill_columns=True)),          # tails missing
+                                (rows + tails[1:], dict(log=log, prefill_columns=True)),
+                                (rows + tails, dict(prefill_columns=True))]:          # pipelines not proven
+            with self.subTest(n=len(candidate), args=args), self.assertRaises(ValueError):
+                verify(candidate, **args)
+        bad = [dict(r) for r in tails]
+        bad[0]["rel_err"] = "2e-05"
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            verify(rows + bad, log=log, prefill_columns=True)
 
     def test_optional_pipeline_diagnostic(self):
         rows = receipt("off")

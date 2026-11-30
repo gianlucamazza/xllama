@@ -32,10 +32,17 @@ sell models or apps.
 
 ## Chat
 
-Type with the on-screen keyboard (or a USB keyboard) and send. The toolbar:
+Type with the on-screen keyboard (or a USB keyboard) and send. When the pad
+moves focus into a text field (the prompt or a dialog field), the caret starts
+at the end of its text, so what you type is appended. The toolbar:
 
-- **History** — saved conversations: reopen, delete, or start a
-  **New conversation**. History persists in `LocalState`.
+- **History** — saved conversations, newest first; focus starts on the first
+  row. With the pad: **A** on a row opens it, **X** on a row deletes it
+  (after a **Delete** / **Cancel** confirmation), **B** closes the dialog. The
+  dialog buttons are **Open** (the selected row), **Clear all** (every
+  conversation, after a confirmation) and **Cancel**. Each row's **✕** deletes
+  it with a pointer or touch. Start a **New conversation** from the toolbar.
+  History persists in `LocalState`.
 - **Settings** — see below.
 - **Image** — image generation, see below.
 
@@ -48,7 +55,8 @@ the LAN API is on, a panel on the right shows what the endpoint is doing:
   (green listening, amber starting, red bind error);
 - the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
-- the last failed request in red for 10 minutes.
+- the last failed request in red, until a later request succeeds or for at
+  most 10 minutes.
 
 LAN requests may load another model than the chat model; the panel shows the
 model each request used. If you press **Run** while a LAN request holds the
@@ -59,11 +67,14 @@ turn starts when it is done.
 Gamepad: **B** cancels a running reply and otherwise does nothing — it does
 **not** leave the app. Use the **Xbox (Guide)** button to quit. **View** clears
 the output, **Y** jumps to the prompt box, and inside a dialog **B** closes it.
+To read a long reply, scroll the output with the **left stick** or the
+**triggers** (LT up, RT down); the whole reply is reachable, back to its first
+line. The D-pad moves focus between controls and does not scroll the text.
 
 Every completed assistant response has **Like**, **Dislike**, and **Correct**
 actions. A correction requires the preferred answer. Each response can be rated
 once; the choice is stored with the conversation and appended to
-`LocalState\training\samples.jsonl`. A cancelled or failed turn keeps any visible answer in history as `[incomplete]`. Feedback is available only for completed replies.
+`LocalState\training\samples.jsonl`. A cancelled or failed turn keeps any visible answer in history as `[incomplete]`. A turn that fails before any answer (the model cannot load, another job holds it, the message is too long) is not kept: the status line says what to do and your message goes back into the prompt box. Feedback is available only for completed replies.
 
 ## Model tiers: chat, coding, thinking
 
@@ -113,9 +124,13 @@ What happens then is deliberate, and only one half of it is visible:
 - **The reply keeps its room.** The prompt is budgeted so that the answer you
   asked for still fits alongside it, rather than being cut short in silence once
   the context is nearly full.
-- **A single message longer than the whole context is refused**, not truncated:
-  `prompt too long: N tokens exceed n_ctx=M — shorten the message or start a new
-chat`. On a coding session that ceiling is 4096 tokens, roughly 13 KB of dense
+- **A single message longer than the whole context is refused**, not truncated.
+  The status line says **Message too long for this model — shorten it, or lower
+  Max new tokens in Settings**, the line under the reply shows the numbers
+  (`prompt too long: the final user message needs N tokens plus M for the reply,
+but n_ctx is C`), and the message goes back into the prompt box so you can
+  shorten it. A new chat does not help: older turns are already dropped first.
+  On a coding session that ceiling is 4096 tokens, roughly 13 KB of dense
   source.
 
 ## Settings (`[S]`)
@@ -183,7 +198,10 @@ chat`. On a coding session that ceiling is 4096 tokens, roughly 13 KB of dense
     crossover exists — see [docs/uwp-constraints.md §5d](./uwp-constraints.md).
 - **LAN API** — enables or stops the OpenAI-compatible and native Ollama
   endpoint (`/api/chat`, `/api/generate`, `/api/ps`) immediately,
-  without restarting the app. The port must be 1025–49151 except 11443. The
+  without restarting the app. The port must be 1025–49151 except 11443; with
+  another value **Save** keeps the dialog open, puts the focus on the port and
+  says why in red under it. The message goes away as soon as the port is
+  valid or the LAN API is turned off. The
   status line reports the active listener, with the full base URL, or the bind
   error; the main screen's LAN API panel (above) shows live activity. Besides chat, the
   endpoint can pull trusted catalogue models, return embedding vectors, record
@@ -237,8 +255,10 @@ also shows that line as plain text at the bottom of its settings, above
 image model, `sd-turbo-fp16`).
 
 The dialog shows the last generated image and seed (if any), a prompt box, a
-**Steps** slider (1–4; SD-Turbo needs 1), a **Seed** field (`0` = random), and an
-optional **TAESD fast VAE** toggle
+**Steps** slider (1–4; SD-Turbo needs 1), a **Seed** field (`0` = random; on
+**Generate**, a value that is not a whole number from 0 to 4294967295 keeps the
+dialog open with the focus on the seed and the same red message under it as
+the Settings port, cleared as soon as the value is valid), and an optional **TAESD fast VAE** toggle
 (~5 MB download, targets ~4.5 s total vs ~5–7 s with the full VAE). Pressing
 **Generate**:
 

@@ -129,7 +129,7 @@ winrt::fire_and_forget MainPageController::ShowCorrectionDialog(size_t assistant
         co_return;
 
     TextBox correction;
-    no_keyboard_on_programmatic_focus(correction);
+    prepare_pad_text_box(correction);
     correction.Header(winrt::box_value(L"Preferred answer"));
     correction.AcceptsReturn(true);
     correction.TextWrapping(TextWrapping::Wrap);
@@ -169,6 +169,24 @@ bool MainPageController::SaveCurrentConversation(bool partial) {
         return true;
     SetStatus(L"Could not save chat history", StatusKind::Error);
     return false;
+}
+
+void MainPageController::WithdrawUnansweredTurn(std::wstring const& text) {
+    // StartInference records the user message before the worker runs; a turn
+    // refused before it reaches the worker never recorded it. Drop it only if
+    // it is still the unanswered last message.
+    const std::string text_utf8 = ::xllama::wstring_to_utf8(text);
+    if (!m_current.messages.empty() &&
+        m_current.messages.back().role == xllama::ui::MessageRole::User &&
+        m_current.messages.back().content == text_utf8)
+        m_current.messages.pop_back();
+    // Nothing to save: the message was never written to the history file.
+    if (m_current.messages.empty())
+        m_current.title.clear(); // derived from the withdrawn message
+    RenderConversation();        // removes the "You:" paragraph AddUserParagraph showed
+    // Run cleared the box; do not overwrite something typed since.
+    if (m_promptInput.Text().empty())
+        m_promptInput.Text(winrt::hstring(text));
 }
 
 void MainPageController::NewChat() {
@@ -326,8 +344,20 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
     }
 
     // Build a ListView — each row: [title TextBlock | ✕ Delete button]
+    //
+    // Gamepad (Microsoft "Designing for Xbox and TV", gamepad-and-remote-interactions:
+    // A activates the focused element, in the fewest steps; every function is
+    // reachable with the pad). A ListView moves pad focus between whole items, so
+    // a Button inside an item never takes D-pad focus: on the Series S (1.11.1.2785)
+    // the per-row ✕ was unreachable and A only selected the row. So:
+    // - A on a row opens it (item click), the same action as the Open button;
+    // - the X button on the focused row deletes it, through the same confirmation
+    //   as ✕ (the accelerator pattern of Microsoft's "collection commanding" guidance:
+    //   inline buttons stay for pointer and touch; the pad and keyboard get a key);
+    // - B is the dialog's Close button (Cancel).
     winrt::Windows::UI::Xaml::Controls::ListView lv;
     lv.SelectionMode(winrt::Windows::UI::Xaml::Controls::ListViewSelectionMode::Single);
+    lv.IsItemClickEnabled(true);
     lv.Height(400);
     // A ContentDialog caps its content near 548 effective px: the old 580 px list
     // with wrapping titles pushed the delete button past the dialog edge (seen
@@ -337,6 +367,11 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
 
     // Shared state: when a Delete button fires it sets this and hides the dialog
     auto delete_pending = std::make_shared<std::string>();
+    // Set by A on a row (ItemClick); the dialog hides and the row opens.
+    auto open_pending = std::make_shared<std::string>();
+    auto row_ids = std::make_shared<std::vector<std::string>>();
+    for (const auto& meta : index)
+        row_ids->push_back(meta.id);
 
     for (const auto& meta : index) {
         winrt::Windows::UI::Xaml::Controls::Grid row;
@@ -388,7 +423,71 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
         lv.Items().Append(row);
     }
 
-    dlg.Content(lv);
+    // Both handlers use the sender (the ListView) and a weak dialog: a strong
+    // capture of either would close the same refcount cycle as #219.
+    auto weak_dlg = winrt::make_weak(dlg);
+    lv.ItemClick([open_pending, row_ids,
+                  weak_dlg](IInspectable const& sender,
+                            winrt::Windows::UI::Xaml::Controls::ItemClickEventArgs const& args) {
+        uint32_t i = 0;
+        if (!sender.as<winrt::Windows::UI::Xaml::Controls::ListView>().Items().IndexOf(
+                args.ClickedItem(), i) ||
+            i >= row_ids->size())
+            return;
+        *open_pending = (*row_ids)[i];
+        if (auto d = weak_dlg.get())
+            d.Hide();
+    });
+    // handledEventsToo: the ListViewItem may mark the key handled before it bubbles.
+    lv.AddHandler(
+        winrt::Windows::UI::Xaml::UIElement::KeyDownEvent(),
+        winrt::box_value(winrt::Windows::UI::Xaml::Input::KeyEventHandler(
+            [delete_pending, row_ids,
+             weak_dlg](IInspectable const& sender,
+                       winrt::Windows::UI::Xaml::Input::KeyRoutedEventArgs const& e) {
+                using winrt::Windows::System::VirtualKey;
+                if (e.Key() != VirtualKey::GamepadX && e.Key() != VirtualKey::Delete)
+                    return;
+                auto list = sender.as<winrt::Windows::UI::Xaml::Controls::ListView>();
+                // Walk up from what has focus to its ListViewItem container.
+                auto node = e.OriginalSource().try_as<winrt::Windows::UI::Xaml::DependencyObject>();
+                while (node && !node.try_as<winrt::Windows::UI::Xaml::Controls::ListViewItem>())
+                    node = winrt::Windows::UI::Xaml::Media::VisualTreeHelper::GetParent(node);
+                if (!node)
+                    return;
+                const int i = list.IndexFromContainer(node);
+                if (i < 0 || i >= static_cast<int>(row_ids->size()))
+                    return;
+                e.Handled(true);
+                *delete_pending = (*row_ids)[static_cast<size_t>(i)];
+                if (auto d = weak_dlg.get())
+                    d.Hide();
+            })),
+        true);
+    // Focus starts on the first row (the most recent chat), with the pad focus
+    // visual, not on a dialog button.
+    dlg.Opened([weak_lv = winrt::make_weak(lv)](
+                   winrt::Windows::UI::Xaml::Controls::ContentDialog const&,
+                   winrt::Windows::UI::Xaml::Controls::ContentDialogOpenedEventArgs const&) {
+        auto list = weak_lv.get();
+        if (!list)
+            return;
+        if (auto first =
+                list.ContainerFromIndex(0).try_as<winrt::Windows::UI::Xaml::Controls::Control>())
+            first.Focus(winrt::Windows::UI::Xaml::FocusState::Keyboard);
+        else
+            list.Focus(winrt::Windows::UI::Xaml::FocusState::Keyboard);
+    });
+
+    winrt::Windows::UI::Xaml::Controls::TextBlock pad_hint;
+    pad_hint.Text(L"(A) open  \u2022  (X) delete  \u2022  (B) cancel");
+    pad_hint.FontSize(14);
+    pad_hint.Opacity(0.85);
+    pad_hint.Margin(winrt::Windows::UI::Xaml::ThicknessHelper::FromLengths(0, 8, 0, 0));
+    winrt::Windows::UI::Xaml::Controls::StackPanel content;
+    content.Children().Append(lv);
+    content.Children().Append(pad_hint);
+    dlg.Content(content);
     dlg.PrimaryButtonText(L"Open");
     dlg.SecondaryButtonText(L"Clear all");
     dlg.CloseButtonText(L"Cancel");
@@ -411,7 +510,11 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
         auto cr = co_await confirm.ShowAsync();
         if (cr == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary) {
             bool was_current = (id_to_delete == self->m_current.id);
-            self->m_history.Delete(id_to_delete);
+            const auto deletion = self->m_history.Delete(id_to_delete);
+            if (!deletion.all_removed) {
+                self->SetStatus(L"Could not delete conversation", StatusKind::Error);
+                co_return;
+            }
             kv_store().erase(id_to_delete); // #170b: no orphan snapshot
             if (was_current) {
                 // Drop the in-memory copy FIRST: NewChat starts by saving the
@@ -421,7 +524,9 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
                 self->m_current = xllama::ui::Conversation{};
                 self->NewChat();
             }
-            self->SetStatus(L"Conversation deleted");
+            self->SetStatus(deletion.index_pending
+                                ? L"Conversation deleted. History update pending."
+                                : L"Conversation deleted");
         }
         co_return;
     }
@@ -440,16 +545,25 @@ winrt::fire_and_forget MainPageController::ShowHistory() {
         ApTrackDialog(confirm);
         auto cr = co_await confirm.ShowAsync();
         if (cr == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary) {
-            self->m_history.Clear();
-            // #170b: snapshots are per-conversation caches — clearing the
-            // history must not leave their bytes on disk.
-            kv_store().prune(/*max_files=*/0, /*max_bytes=*/0);
-            // Same trap as the single delete: NewChat would save the current
-            // conversation back into the history we just cleared.
-            self->m_current = xllama::ui::Conversation{};
-            self->NewChat();
-            self->SetStatus(L"All conversations cleared");
+            const auto deletion = self->m_history.Clear();
+            if (deletion.ApplyClear(self->m_current, kv_store()))
+                self->NewChat();
+            if (!deletion.all_removed)
+                self->SetStatus(deletion.index_pending
+                                    ? L"Could not delete all conversations. History update pending."
+                                    : L"Could not delete all conversations",
+                                StatusKind::Error);
+            else
+                self->SetStatus(deletion.index_pending
+                                    ? L"Saved history cleared. History update pending."
+                                    : L"Saved conversation history cleared");
         }
+        co_return;
+    }
+
+    // A on a row: the dialog was hidden by ItemClick, so result is None.
+    if (!open_pending->empty()) {
+        self->LoadConversation(*open_pending);
         co_return;
     }
 

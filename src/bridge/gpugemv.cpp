@@ -548,14 +548,11 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
     seed.wave_ops = false; // PR 1 ships LDS-red only.
 
     if (gpugemv_kernel_needs_sm64(kernel)) {
-        D3D12_FEATURE_DATA_SHADER_MODEL sm = {D3D_SHADER_MODEL_6_4};
-        if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm))) ||
-            sm.HighestShaderModel < D3D_SHADER_MODEL_6_4) {
-            char b[96];
-            std::snprintf(b, sizeof(b), "sm6.4 unsupported (highest=0x%x)",
-                          static_cast<unsigned>(sm.HighestShaderModel));
+        std::string reason =
+            d3d12_shader_model_decline_reason(d3d12c::query_shader_model(device.Get()));
+        if (!reason.empty()) {
             seed.run_index = 1;
-            seed.error_msg = b;
+            seed.error_msg = std::move(reason);
             out->push_back(std::move(seed));
             return;
         }

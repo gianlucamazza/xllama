@@ -14,11 +14,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace xllama;
@@ -209,6 +211,37 @@ TEST_CASE("ggml_d3d12: dispatch planner") {
     d = d3d12_mm_dispatch(2048, 0);
     CHECK(d.ok);
     CHECK(d.groups_y == 0); // nothing to dispatch
+    // #778 four-column tiles, partial final tile included.
+    for (const auto cols : {2, 3, 4, 5, 9}) {
+        d = d3d12_mm_dispatch(5, cols, 4);
+        REQUIRE(d.ok);
+        CHECK(d.groups_x == 2);
+        CHECK(d.groups_y == static_cast<unsigned>((cols + 3) / 4));
+    }
+    CHECK(d3d12_mm_dispatch(5, 4 * 65535, 4).ok);
+    CHECK_FALSE(d3d12_mm_dispatch(5, 4 * 65535 + 1, 4).ok);
+    CHECK_FALSE(d3d12_mm_dispatch(5, 3, 2).ok); // only 1 and 4 have kernels
+    CHECK_FALSE(d3d12_mm_dispatch(std::numeric_limits<std::int64_t>::max(), 1, 4).ok);
+    CHECK_FALSE(d3d12_mm_dispatch(5, std::numeric_limits<std::int64_t>::max(), 4).ok);
+}
+
+TEST_CASE("ggml_d3d12: four-column prefill needs an explicit knob, a batch and a c4 kernel") {
+    CHECK(d3d12_prefill_columns("4") == 4);
+    CHECK(d3d12_prefill_columns(" \t4\r\n") == 4);
+    for (const auto* config :
+         {"", "1", "0", "2", "-4", "44", "4garbage", "4\n1", "99999999999999999999999999"})
+        CHECK(d3d12_prefill_columns(config) == 1);
+    CHECK(d3d12_prefill_columns(std::string_view("4\0", 2)) == 1);
+
+    for (const auto t : {GGML_TYPE_Q4_0, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K}) {
+        CHECK(d3d12_mm_columns_per_group(t, 2, 4) == 4);
+        CHECK(d3d12_mm_columns_per_group(t, 512, 4) == 4);
+        CHECK(d3d12_mm_columns_per_group(t, 1, 4) == 1);   // decode keeps its kernel
+        CHECK(d3d12_mm_columns_per_group(t, 0, 4) == 1);   // empty ubatch
+        CHECK(d3d12_mm_columns_per_group(t, 512, 1) == 1); // knob off
+    }
+    for (const auto t : {GGML_TYPE_Q5_K, GGML_TYPE_IQ4_XS, GGML_TYPE_IQ3_XXS})
+        CHECK(d3d12_mm_columns_per_group(t, 512, 4) == 1); // no four-column kernel
 }
 
 TEST_CASE("ggml_d3d12: kernel width follows K (D2a runs 1 and 2)") {
@@ -275,11 +308,93 @@ TEST_CASE("ggml_d3d12: selftest CSV and non-Windows behaviour") {
 #endif
 }
 
+namespace {
+std::uint32_t f32_bits(float v) {
+    std::uint32_t b = 0;
+    std::memcpy(&b, &v, sizeof(b));
+    return b;
+}
+} // namespace
+
+TEST_CASE("ggml_d3d12: DAZ+FTZ F32 add reference") {
+    const float dm = std::numeric_limits<float>::denorm_min();
+    const float fmin = std::numeric_limits<float>::min(); // smallest normal, 0x00800000
+    // Both inputs subnormal: zeros of the same sign.
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(dm, dm)) == 0x00000000u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(-dm, -dm)) == 0x80000000u);
+    CHECK(f32_bits(dm + dm) == 0x00000002u); // the exact sum it replaces
+    // Normal near FLT_MIN plus a subnormal: DAZ drops the subnormal.
+    CHECK(f32_bits(fmin + dm) == 0x00800001u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(fmin, dm)) == 0x00800000u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(-fmin, -dm)) == 0x80800000u);
+    // Two normals with a subnormal sum: FTZ keeps the sign.
+    CHECK(std::fpclassify(1.5f * fmin - fmin) == FP_SUBNORMAL);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(1.5f * fmin, -fmin)) == 0x00000000u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(-1.5f * fmin, fmin)) == 0x80000000u);
+    // No subnormal anywhere: the exact IEEE sum, signed zeros and ties included.
+    for (const auto [x, y] : {std::pair<float, float>{1.0f, 0x1p-24f},
+                              {std::nextafter(1.0f, 2.0f), 0x1p-24f},
+                              {-0.0f, -0.0f},
+                              {-0.0f, 0.0f},
+                              {fmin, fmin},
+                              {-4.5f, 1.25f}})
+        CHECK(f32_bits(d3d12_add_f32_daz_ftz(x, y)) == f32_bits(x + y));
+}
+
+TEST_CASE("ggml_d3d12: F32 view matches ggml-cpu or DAZ+FTZ per element, padding exact") {
+    // The bias ADD case layout: two columns, stride 133, view offset 1, width 129.
+    constexpr std::size_t stride = 133, offset = 1, width = 129, count = 2 * stride;
+    const float dm = std::numeric_limits<float>::denorm_min();
+    std::vector<float> exact(count, -4095.0f), ftz, actual;
+    exact[4] = dm + dm; // column 0, x[3] + bias[3]
+    exact[5] = 2.5f;
+    ftz = exact;
+    ftz[4] = 0.0f;
+    const auto match = [&] {
+        return d3d12_match_f32_exact_or_ftz(actual.data(), exact.data(), ftz.data(), count, stride,
+                                            offset, width);
+    };
+    actual = exact; // WARP: exact everywhere
+    auto m = match();
+    CHECK(m.ok);
+    CHECK_FALSE(m.ftz);
+    CHECK(m.first_mismatch.empty());
+    actual[4] = 0.0f; // the Series S flush
+    m = match();
+    CHECK(m.ok);
+    CHECK(m.ftz);
+    // A value equal to neither reference fails, inside the view.
+    actual[5] = 2.75f;
+    m = match();
+    CHECK_FALSE(m.ok);
+    CHECK_FALSE(m.ftz);
+    CHECK(m.first_mismatch == "i=5 col=0 elem=4 expected=0x40200000 ftz=0x40200000 got=0x40300000");
+    // -0.0 against +0.0 is a difference.
+    actual = exact;
+    actual[stride + offset] = -0.0f;
+    exact[stride + offset] = ftz[stride + offset] = 0.0f;
+    CHECK(match().first_mismatch == "i=134 col=1 elem=0 expected=0x00000000 ftz=0x00000000 "
+                                    "got=0x80000000");
+    // A write into the padding fails, after the view and before it.
+    actual = exact;
+    actual[offset + width] = 1.0f;
+    m = match();
+    CHECK_FALSE(m.ok);
+    CHECK(m.first_mismatch == "i=130 col=0 pad=130 expected=0xc57ff000 ftz=0xc57ff000 "
+                              "got=0x3f800000");
+    actual = exact;
+    actual[stride] = 0.0f;
+    m = match();
+    CHECK_FALSE(m.ok);
+    CHECK(m.first_mismatch.rfind("i=133 col=1 pad=0 ", 0) == 0);
+    CHECK(m.first_mismatch.find(',') == std::string::npos);
+}
+
 TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero") {
     using nlohmann::json;
     D3d12DeviceCapabilities caps;
     const auto empty = json::parse(format_d3d12_capabilities_json(caps));
-    CHECK(empty.at("schema_version") == 1);
+    CHECK(empty.at("schema_version") == 2);
     CHECK(empty.at("backend_ready") == false);
     for (const char* field :
          {"device_created", "adapter_luid", "software_adapter", "feature_level_through_12_1",
@@ -290,8 +405,8 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
           "copy_queue_timestamp_queries_supported", "backend_timestamp_resources_ready"})
         CHECK(empty.at(field).is_null());
     for (const char* queue : {"direct_queue", "compute_queue", "copy_queue"})
-        for (const char* field :
-             {"created", "create_hresult", "timestamp_frequency_hresult", "timestamp_frequency_hz"})
+        for (const char* field : {"created", "create_hresult", "timestamp_frequency_hresult",
+                                  "timestamp_frequency_hz", "device_removed_reason_hresult"})
             CHECK(empty.at(queue).at(field).is_null());
 #if !defined(_WIN32)
     CHECK(json::parse(format_d3d12_capabilities_json(ggml_d3d12_device_capabilities())) == empty);
@@ -332,9 +447,10 @@ TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signatu
     caps.root_signature_through_1_1 = "1.0";
     caps.copy_queue_timestamp_queries_supported = false;
     caps.backend_timestamp_resources_ready = true;
-    caps.direct_queue = {true, 0, 0, 10000000};
-    caps.compute_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt};
-    caps.copy_queue = {true, 0, std::nullopt, std::nullopt};
+    caps.direct_queue = {true, 0, 0, 10000000, 0};
+    caps.compute_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt, 0};
+    // The #824 Series S receipt: COPY creation failed and the device was then removed.
+    caps.copy_queue = {false, 0x8007000Eu, std::nullopt, std::nullopt, 0x887A0006u};
     const auto report = nlohmann::json::parse(format_d3d12_capabilities_json(caps));
     CHECK(report.at("resource_binding_tier") == 2);
     CHECK(report.at("resource_heap_tier") == 1);
@@ -345,9 +461,12 @@ TEST_CASE("ggml_d3d12: capability JSON preserves queue attempts and root signatu
     CHECK(report.at("direct_queue").at("timestamp_frequency_hz") == 10000000);
     CHECK(report.at("compute_queue").at("created") == false);
     CHECK(report.at("compute_queue").at("create_hresult") == 0x8007000Eu);
-    CHECK(report.at("copy_queue").at("created") == true);
+    CHECK(report.at("copy_queue").at("created") == false);
     CHECK(report.at("copy_queue").at("timestamp_frequency_hresult").is_null());
     CHECK(report.at("copy_queue").at("timestamp_frequency_hz").is_null());
+    CHECK(report.at("direct_queue").at("device_removed_reason_hresult") == 0);
+    CHECK(report.at("compute_queue").at("device_removed_reason_hresult") == 0);
+    CHECK(report.at("copy_queue").at("device_removed_reason_hresult") == 0x887A0006u);
 }
 
 // The one place llama params get the GPU-layer request (src/bridge/llama_gpu.h).
