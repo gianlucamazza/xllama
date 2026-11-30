@@ -895,6 +895,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include "ggml-backend.h"
         #include "ggml_d3d12_add_bias_f32_dxil.h"
         #include "ggml_d3d12_get_rows_q6_k_dxil.h"
+        #include "ggml_d3d12_internal.h"
         #include "ggml_d3d12_mmv_iq3_xxs_t128_dxil.h"
         #include "ggml_d3d12_mmv_iq3_xxs_t64_dxil.h"
         #include "ggml_d3d12_mmv_iq4_xs_t128_dxil.h"
@@ -914,6 +915,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include "ggml_d3d12_mmv_q6_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t64_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
+        #include "ggml_d3d12_transfer.h"
         #include "xllama/d3d12_dyn.h"
         #include "xllama/local_knob.h"
         #include "xllama/platform.h"
@@ -959,15 +961,12 @@ struct BoundResource {
     std::size_t bytes = 0;
 };
 
-// Process-wide D3D12 state behind the ggml device. One queue, serialised.
-struct Gpu {
-    ComPtr<ID3D12Device> device;
+// Process-wide D3D12 state behind the ggml device. One queue, serialised. The
+// device, queue, allocator, list and fence are the CommandContext.
+struct Gpu : d3d12c::CommandContext {
     std::optional<D3D12_FEATURE_DATA_ARCHITECTURE1> architecture;
     D3d12ShaderModelResult shader_model; // the one SHADER_MODEL query (#796)
-    ComPtr<ID3D12CommandQueue> queue;
     std::optional<HRESULT> direct_queue_create_hr;
-    ComPtr<ID3D12CommandAllocator> alloc;
-    ComPtr<ID3D12GraphicsCommandList> cl;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pso[kPsoCount][2]; // [type][0 = 64 threads, 1 = 128]
     unsigned optional_mmv = 0;                     // kD3d12OptionalMmv* bits that created
@@ -1002,11 +1001,10 @@ struct Gpu {
     // One list at a time. The singleton owns the command objects, pipelines,
     // scratch and timestamp buffers. Pin the additional tensor allocations
     // named by root GPU addresses and weight copies before executing the list.
-    ComPtr<ID3D12Fence> submission_fence;
+    // `submission` says whether the last list is complete, removed or still
+    // outstanding; bound_resources is released only when it is settled.
+    d3d12c::Submission submission;
     std::vector<BoundResource> bound_resources;
-    bool submitted = false;
-    UINT64 submission_target = 0;
-    bool marker_accepted = false;
     std::atomic<bool> disabled{false};
     UINT64 ts_freq = 0;
     LUID luid = {};
@@ -1030,6 +1028,51 @@ struct Gpu {
 // smoke at 640 MB peak vs 311 MB on the CPU (D2b); 8 MiB costs a few more
 // round trips at load only.
 constexpr UINT64 kStagingBytes = 8ull << 20;
+
+struct BufCtx {
+    ComPtr<ID3D12Resource> res;
+    D3D12_GPU_VIRTUAL_ADDRESS va = 0;
+    std::uint8_t* host = nullptr; // mapped pointer (D3D12_Host only)
+    bool is_host = false;
+};
+
+Gpu& gpu();
+// Set once gpu() has run. A caller that must not create the device asks this.
+std::atomic<Gpu*> ready_gpu{nullptr};
+// A device, and optionally a queue, supplied through ggml_d3d12_set_device
+// before the first use. Read once, by init_gpu.
+std::mutex supplied_device_mu;
+D3d12BackendDevice supplied_device;
+
+// The native description D3d12Transfer is instantiated with.
+struct NativeBackend {
+    using Gpu = xllama::Gpu;
+    using BufCtx = xllama::BufCtx;
+    using CommandList = ID3D12GraphicsCommandList;
+    using SubmittedList = ID3D12CommandList;
+    using Resource = ID3D12Resource;
+    using GpuAddress = D3D12_GPU_VIRTUAL_ADDRESS;
+    using Result = HRESULT;
+    static constexpr Result kOk = S_OK;
+    static constexpr UINT64 kStagingBytes = xllama::kStagingBytes;
+    static bool failed(Result hr) {
+        return FAILED(hr);
+    }
+    static Gpu& gpu() {
+        return xllama::gpu();
+    }
+    static Gpu* gpu_if_ready() {
+        return ready_gpu.load(std::memory_order_acquire);
+    }
+    static d3d12c::QueueFence::Native native(Gpu& g) {
+        return g.native();
+    }
+    static void log(const char* message) {
+        log_output(message);
+    }
+};
+using Transfer = D3d12Transfer<NativeBackend>;
+using Op = Transfer::Op;
 
 // `with_rope` adds u2 (the ROPE cos/sin table). Without the knob the signature
 // is the four-parameter one every other kernel was built against.
@@ -1072,26 +1115,18 @@ ComPtr<ID3D12RootSignature> make_root_sig(ID3D12Device* device, bool with_rope, 
     return root;
 }
 
-// DXGI_ERROR_DEVICE_REMOVED says the device is gone, not why, and every later
-// call fails the same way. GetDeviceRemovedReason is what tells a GPU hang
-// (DEVICE_HUNG, e.g. a dispatch past the timeout) from a driver reset or a
-// system removal, so it is logged once, at the first failure that sees it.
-void log_device_removed_once(Gpu& g) {
-    if (!g.device)
-        return;
-    const HRESULT reason = g.device->GetDeviceRemovedReason();
-    if (reason == S_OK || g.removed_reason_logged.exchange(true))
-        return;
-    char msg[128];
-    std::snprintf(msg, sizeof(msg),
-                  "[xllama] d3d12: device removed, GetDeviceRemovedReason hr=0x%08lx\n",
-                  static_cast<unsigned long>(reason));
-    log_output(msg);
-}
-
 bool init_gpu(Gpu& g) {
     std::string& err = g.error;
-    g.device = d3d12c::create_device(&err);
+    {
+        std::lock_guard<std::mutex> lock(supplied_device_mu);
+        g.device = supplied_device.device;
+        g.queue = supplied_device.queue;
+        supplied_device = {};
+    }
+    if (!g.device) {
+        g.queue.Reset(); // a queue belongs to the device it came with
+        g.device = d3d12c::create_device(&err);
+    }
     if (!g.device)
         return false;
     g.luid = g.device->GetAdapterLuid();
@@ -1113,30 +1148,16 @@ bool init_gpu(Gpu& g) {
     err = d3d12_shader_model_decline_reason(g.shader_model);
     if (!err.empty())
         return false;
-    D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    HRESULT hr = g.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g.queue));
-    g.direct_queue_create_hr = hr;
-    if (FAILED(hr)) {
-        err = d3d12c::hr_message("CreateCommandQueue", hr);
+    const bool creates_queue = !g.queue;
+    HRESULT queue_hr = S_OK;
+    const bool queue_ready = g.init_queue(&err, &queue_hr);
+    if (creates_queue)
+        g.direct_queue_create_hr = queue_hr;
+    if (!queue_ready || !g.init_list(&err))
         return false;
-    }
-    hr = g.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&g.alloc));
-    if (SUCCEEDED(hr))
-        hr = g.device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g.alloc.Get(), nullptr,
-                                         IID_PPV_ARGS(&g.cl));
-    if (FAILED(hr)) {
-        err = d3d12c::hr_message("CreateCommandList", hr);
-        return false;
-    }
-    hr = g.cl->Close();
+    HRESULT hr = g.cl->Close();
     if (FAILED(hr)) {
         err = d3d12c::hr_message("Close(initial command list)", hr);
-        return false;
-    }
-    hr = g.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g.submission_fence));
-    if (FAILED(hr)) {
-        err = d3d12c::hr_message("CreateFence(submissions)", hr);
         return false;
     }
     g.rope = d3d12_flag_enabled(read_local_text("d3d12-rope.txt"));
@@ -1291,7 +1312,7 @@ bool init_gpu(Gpu& g) {
                                        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
                                        "readback", &err);
     if (!g.staging || !g.readback) {
-        log_device_removed_once(g);
+        Transfer::log_device_removed_once(g);
         return false;
     }
     void* p = nullptr;
@@ -1311,323 +1332,53 @@ Gpu& gpu() {
         alignas(Gpu) unsigned char storage[sizeof(Gpu)];
         Gpu* state = new (storage) Gpu;
         ~Owner() {
-            if (!state->submitted)
+            if (!state->submission.pending()) {
+                // Later static destructors must not reach a destroyed state.
+                ready_gpu.store(nullptr, std::memory_order_release);
                 state->~Gpu();
+            }
         }
     };
     static Owner owner;
     Gpu& g = *owner.state;
     static std::once_flag once;
-    std::call_once(once, [&g] { g.ok = init_gpu(g); });
+    std::call_once(once, [&g] {
+        g.ok = init_gpu(g);
+        ready_gpu.store(&g, std::memory_order_release);
+    });
     return g;
-}
-
-std::atomic<bool> unresolved_submission{false};
-
-// During recording an allocation can be bound by several tensors or views.
-void retain_resource(Gpu& g, ID3D12Resource* resource, const std::uint8_t* host = nullptr,
-                     std::size_t bytes = 0) {
-    for (const auto& retained : g.bound_resources)
-        if (retained.resource.Get() == resource)
-            return;
-    auto& entry = g.bound_resources.emplace_back();
-    entry.resource = resource;
-    entry.host = host;
-    entry.bytes = bytes;
-}
-
-void retire_submission(Gpu& g) {
-    g.bound_resources.clear();
-    g.submitted = false;
-}
-
-// Called with g.mu held. An unaccepted marker never proves completion.
-enum class SubmissionCompletion { complete, removed, pending, rejected };
-
-SubmissionCompletion poll_submission(Gpu& g) {
-    if (!g.marker_accepted) {
-        if (FAILED(g.queue->Signal(g.submission_fence.Get(), g.submission_target))) {
-            if (SUCCEEDED(g.device->GetDeviceRemovedReason()))
-                return SubmissionCompletion::rejected;
-            log_device_removed_once(g);
-            retire_submission(g);
-            return SubmissionCompletion::removed;
-        }
-        g.marker_accepted = true;
-    }
-    const auto done = g.submission_fence->GetCompletedValue();
-    if (done < g.submission_target)
-        return SubmissionCompletion::pending;
-    if (done == UINT64_MAX)
-        log_device_removed_once(g);
-    retire_submission(g);
-    return done == UINT64_MAX ? SubmissionCompletion::removed : SubmissionCompletion::complete;
-}
-
-constexpr auto kSubmissionWaitLimit = std::chrono::seconds(5);
-
-SubmissionCompletion wait_submission(Gpu& g, bool spin) {
-    using clock = std::chrono::steady_clock;
-    const auto start = clock::now();
-    const auto deadline = start + kSubmissionWaitLimit;
-    for (;;) {
-        const auto result = poll_submission(g);
-        if (result != SubmissionCompletion::pending)
-            return result;
-        const auto now = clock::now();
-        if (now >= deadline)
-            return SubmissionCompletion::pending;
-        if (spin || now - start < std::chrono::microseconds(200))
-            YieldProcessor();
-        else
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-}
-
-// Record into the shared list and run it to completion. Caller holds g.mu.
-// `stats` (graph submissions only) receives the record and execute+wait times.
-template <typename F>
-bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
-             ID3D12Resource* weight = nullptr) {
-    using clock = std::chrono::steady_clock;
-    if (g.disabled)
-        return false;
-    if (g.submission_target == UINT64_MAX - 1) {
-        g.disabled = true;
-        return false; // UINT64_MAX is the device-removal sentinel.
-    }
-    const auto t0 = clock::now();
-    if (FAILED(g.alloc->Reset()) || FAILED(g.cl->Reset(g.alloc.Get(), nullptr))) {
-        log_output("[xllama] d3d12: command reset failed before submission; backend disabled\n");
-        g.disabled = true;
-        return false;
-    }
-    bool recorded = false;
-    try {
-        if (weight)
-            retain_resource(g, weight);
-        recorded = record(g.cl.Get());
-    } catch (const std::bad_alloc&) {
-        log_output("[xllama] d3d12: insufficient memory to retain submission resources\n");
-    }
-    if (FAILED(g.cl->Close())) {
-        log_output("[xllama] d3d12: command close failed before submission; backend disabled\n");
-        g.disabled = true;
-        recorded = false;
-    }
-    if (!recorded) {
-        g.bound_resources.clear();
-        return false;
-    }
-    ++g.submission_target;
-    g.marker_accepted = false;
-    g.submitted = true;
-    const auto t1 = clock::now();
-    ID3D12CommandList* lists[] = {g.cl.Get()};
-    g.queue->ExecuteCommandLists(1, lists);
-    // Graphs keep their low-latency spin policy, now subject to the same
-    // deadline as weight copies. Completion retires all the recorded bindings.
-    const auto result = wait_submission(g, /*spin=*/weight == nullptr);
-    const bool ok = result == SubmissionCompletion::complete;
-    if (!ok) {
-        log_device_removed_once(g);
-        g.disabled = true;
-        unresolved_submission = g.submitted;
-        if (g.submitted) {
-            UINT64 bytes = 0;
-            for (const auto& entry : g.bound_resources)
-                bytes += entry.resource->GetDesc().Width;
-            char msg[192];
-            std::snprintf(msg, sizeof(msg),
-                          "[xllama] d3d12: submission unresolved; retained tensor buffers=%zu "
-                          "bytes=%llu plus queue, pipelines and scratch\n",
-                          g.bound_resources.size(), static_cast<unsigned long long>(bytes));
-            log_output(msg);
-        } else {
-            log_device_removed_once(g);
-            log_output("[xllama] d3d12: device removed during submission\n");
-        }
-    }
-    if (stats) {
-        stats->record_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
-        stats->exec_wait_ms += std::chrono::duration<double, std::milli>(clock::now() - t1).count();
-        ++stats->submissions;
-    }
-    return ok;
 }
 
 // --- Buffers ---
 
-struct BufCtx {
-    ComPtr<ID3D12Resource> res;
-    D3D12_GPU_VIRTUAL_ADDRESS va = 0;
-    std::uint8_t* host = nullptr; // mapped pointer (D3D12_Host only)
-    bool is_host = false;
-};
-
-void* buf_base(ggml_backend_buffer_t b) {
-    auto* c = static_cast<BufCtx*>(b->context);
-    return c->is_host ? static_cast<void*>(c->host)
-                      : reinterpret_cast<void*>(static_cast<std::uintptr_t>(c->va));
-}
-
-void buf_free(ggml_backend_buffer_t b) {
-    delete static_cast<BufCtx*>(b->context);
-}
-
-std::size_t tensor_offset(const ggml_tensor* t) {
-    return static_cast<std::size_t>(static_cast<const std::uint8_t*>(t->data) -
-                                    static_cast<const std::uint8_t*>(buf_base(t->buffer)));
-}
-
-D3D12_GPU_VIRTUAL_ADDRESS bind_tensor(Gpu& g, const ggml_tensor* t) {
-    auto* buffer = static_cast<BufCtx*>(t->buffer->context);
-    retain_resource(g, buffer->res.Get(), buffer->host, t->buffer->size);
-    return buffer->va + tensor_offset(t);
-}
-
-// Only a reported, unresolved submission takes the slow path. An exposed CPU
-// pointer can also reach these callbacks as an untyped source or destination.
-bool pending_host_access(const void* first, std::size_t size, const void* second = nullptr) {
-    if (!unresolved_submission || size == 0)
-        return false;
-    Gpu& g = gpu();
-    std::lock_guard<std::mutex> lock(g.mu);
-    for (const auto& retained : g.bound_resources) {
-        if (!retained.host)
-            continue;
-        const auto base = reinterpret_cast<std::uintptr_t>(retained.host);
-        const auto overlaps = [&](const void* data) {
-            if (!data)
-                return false;
-            const auto ptr = reinterpret_cast<std::uintptr_t>(data);
-            return ptr >= base ? ptr - base < retained.bytes : base - ptr < size;
-        };
-        if (overlaps(first) || overlaps(second)) {
-            ++ggml_transfer_failures;
-            return true;
-        }
-    }
-    return false;
-}
-
-void host_memset(ggml_backend_buffer_t, ggml_tensor* t, uint8_t v, size_t off, size_t size) {
-    auto* dst = static_cast<std::uint8_t*>(t->data) + off;
-    if (!pending_host_access(dst, size))
-        std::memset(dst, v, size);
-}
-void host_set(ggml_backend_buffer_t, ggml_tensor* t, const void* data, size_t off, size_t size) {
-    auto* dst = static_cast<std::uint8_t*>(t->data) + off;
-    if (!pending_host_access(dst, size, data))
-        std::memcpy(dst, data, size);
-}
-void host_get(ggml_backend_buffer_t, const ggml_tensor* t, void* data, size_t off, size_t size) {
-    const auto* src = static_cast<const std::uint8_t*>(t->data) + off;
-    if (!pending_host_access(src, size, data))
-        std::memcpy(data, src, size);
-}
-bool host_cpy(ggml_backend_buffer_t, const ggml_tensor* src, ggml_tensor* dst) {
-    if (!ggml_backend_buffer_is_host(src->buffer))
-        return false;
-    const auto size = ggml_nbytes(src);
-    if (pending_host_access(src->data, size, dst->data))
-        return false;
-    std::memcpy(dst->data, src->data, size);
-    return true;
-}
-void host_clear(ggml_backend_buffer_t b, uint8_t v) {
-    auto* dst = static_cast<BufCtx*>(b->context)->host;
-    if (!pending_host_access(dst, b->size))
-        std::memset(dst, v, b->size);
-}
-
 const ggml_backend_buffer_i kHostBufIface = {
-    /* .free_buffer   = */ buf_free,
-    /* .get_base      = */ buf_base,
+    /* .free_buffer   = */ Transfer::buf_free,
+    /* .get_base      = */ Transfer::buf_base,
     /* .init_tensor   = */ nullptr,
-    /* .memset_tensor = */ host_memset,
-    /* .set_tensor    = */ host_set,
-    /* .get_tensor    = */ host_get,
+    /* .memset_tensor = */ Transfer::host_memset,
+    /* .set_tensor    = */ Transfer::host_set,
+    /* .get_tensor    = */ Transfer::host_get,
     /* .set_tensor_2d = */ nullptr,
     /* .get_tensor_2d = */ nullptr,
-    /* .cpy_tensor    = */ host_cpy,
-    /* .clear         = */ host_clear,
+    /* .cpy_tensor    = */ Transfer::host_cpy,
+    /* .clear         = */ Transfer::host_clear,
     /* .reset         = */ nullptr,
 };
 
-// D3D12_Weights: DEFAULT heap, filled through the staging ring. The buffer
-// stays in COMMON; buffers promote implicitly to COPY_DEST / shader read and
-// decay back at the end of each submission.
-void weights_write(ggml_backend_buffer_t b, std::size_t dst_off, const void* data, std::size_t size,
-                   int fill) {
-    Gpu& g = gpu();
-    std::lock_guard<std::mutex> lock(g.mu);
-    if (g.disabled) {
-        ++ggml_transfer_failures;
-        return;
-    }
-    auto* c = static_cast<BufCtx*>(b->context);
-    for (std::size_t done = 0; done < size;) {
-        const std::size_t chunk = std::min<std::size_t>(size - done, kStagingBytes);
-        if (data)
-            std::memcpy(g.staging_ptr, static_cast<const std::uint8_t*>(data) + done, chunk);
-        else
-            std::memset(g.staging_ptr, fill, chunk);
-        const bool copied = run_now(
-            g,
-            [&](ID3D12GraphicsCommandList* cl) {
-                cl->CopyBufferRegion(c->res.Get(), dst_off + done, g.staging.Get(), 0, chunk);
-                return true;
-            },
-            nullptr, c->res.Get());
-        if (!copied) {
-            ++ggml_transfer_failures;
-            return;
-        }
-        done += chunk;
-    }
-}
 void weights_memset(ggml_backend_buffer_t b, ggml_tensor* t, uint8_t v, size_t off, size_t size) {
-    weights_write(b, tensor_offset(t) + off, nullptr, size, v);
-}
-void weights_set(ggml_backend_buffer_t b, ggml_tensor* t, const void* data, size_t off,
-                 size_t size) {
-    weights_write(b, tensor_offset(t) + off, data, size, 0);
-}
-void weights_get(ggml_backend_buffer_t b, const ggml_tensor* t, void* data, size_t off,
-                 size_t size) {
-    Gpu& g = gpu();
-    std::lock_guard<std::mutex> lock(g.mu);
-    auto* c = static_cast<BufCtx*>(b->context);
-    const std::size_t src_off = tensor_offset(t) + off;
-    for (std::size_t done = 0; done < size;) {
-        const std::size_t chunk = std::min<std::size_t>(size - done, kStagingBytes);
-        const bool copied = run_now(
-            g,
-            [&](ID3D12GraphicsCommandList* cl) {
-                cl->CopyBufferRegion(g.readback.Get(), 0, c->res.Get(), src_off + done, chunk);
-                return true;
-            },
-            nullptr, c->res.Get());
-        if (!copied) {
-            ++ggml_transfer_failures;
-            return;
-        }
-        std::memcpy(static_cast<std::uint8_t*>(data) + done, g.readback_ptr, chunk);
-        done += chunk;
-    }
+    Transfer::weights_write(b, Transfer::tensor_offset(t) + off, nullptr, size, v);
 }
 void weights_clear(ggml_backend_buffer_t b, uint8_t v) {
-    weights_write(b, 0, nullptr, b->size, v);
+    Transfer::weights_write(b, 0, nullptr, b->size, v);
 }
 
 const ggml_backend_buffer_i kWeightsBufIface = {
-    /* .free_buffer   = */ buf_free,
-    /* .get_base      = */ buf_base,
+    /* .free_buffer   = */ Transfer::buf_free,
+    /* .get_base      = */ Transfer::buf_base,
     /* .init_tensor   = */ nullptr,
     /* .memset_tensor = */ weights_memset,
-    /* .set_tensor    = */ weights_set,
-    /* .get_tensor    = */ weights_get,
+    /* .set_tensor    = */ Transfer::weights_set,
+    /* .get_tensor    = */ Transfer::weights_get,
     /* .set_tensor_2d = */ nullptr,
     /* .get_tensor_2d = */ nullptr,
     /* .cpy_tensor    = */ nullptr,
@@ -1686,7 +1437,7 @@ ggml_backend_buffer_t alloc_buf(ggml_backend_buffer_type_t buft, size_t size, bo
         std::snprintf(msg, sizeof(msg), "[xllama] d3d12: allocation of %zu bytes failed: %s\n",
                       size, err.c_str());
         log_output(msg);
-        log_device_removed_once(g);
+        Transfer::log_device_removed_once(g);
         delete c;
         return nullptr;
     }
@@ -1784,7 +1535,7 @@ bool ensure_xq(Gpu& g, std::size_t bytes) {
     void* p = nullptr;
     if (!g.xq || FAILED(g.xq->Map(0, nullptr, &p))) {
         log_output("[xllama] d3d12: q8 activation scratch allocation failed: " + err + "\n");
-        log_device_removed_once(g);
+        Transfer::log_device_removed_once(g);
         g.xq.Reset();
         return false;
     }
@@ -1792,19 +1543,6 @@ bool ensure_xq(Gpu& g, std::size_t bytes) {
     g.xq_bytes = want;
     return true;
 }
-
-// One dispatch: a MUL_MAT (u1 = its quantized input) or a GET_ROWS (u1 = its
-// row ids), both staged in g.xq, or a bias ADD (u1 = its f32 input, read in
-// place from D3D12_Host, or staged in g.xq when it lives elsewhere).
-struct Op {
-    const ggml_tensor* node;
-    std::size_t xq_off;      // staged input in g.xq
-    std::uint32_t xq_row;    // bytes per quantized column (MUL_MAT)
-    bool staged = true;      // ADD/ROPE: false = u1 is src[0] itself
-    std::size_t tab_off = 0; // ROPE: cos/sin table in g.xq
-    int n_dims = 0;          // ROPE
-    int mode = 0;            // ROPE
-};
 
 // Room for `count` per-dispatch timestamps. Caller holds g.mu, nothing in flight.
 bool ensure_dts(Gpu& g, UINT count) {
@@ -1832,26 +1570,6 @@ bool ensure_dts(Gpu& g, UINT count) {
     return true;
 }
 
-// The weight a dispatch reads: src[0] for MUL_MAT / GET_ROWS, the bias for ADD.
-const ggml_tensor* dispatch_weight(const ggml_tensor* node) {
-    return node->op == GGML_OP_ADD ? node->src[1] : node->src[0];
-}
-
-// Root descriptors hold GPU addresses. Retain each tensor's underlying COM
-// allocation at the point it is bound, including direct mapped inputs and views.
-// The singleton already owns the scratch used for staged inputs and ROPE tables.
-void bind_dispatch(Gpu& g, ID3D12GraphicsCommandList* cl, const Op& op,
-                   D3D12_GPU_VIRTUAL_ADDRESS xq) {
-    const ggml_tensor* node = op.node;
-    if (node->op != GGML_OP_ROPE)
-        cl->SetComputeRootShaderResourceView(1, bind_tensor(g, dispatch_weight(node)));
-    cl->SetComputeRootUnorderedAccessView(2, bind_tensor(g, node));
-    cl->SetComputeRootUnorderedAccessView(3, op.staged ? xq + op.xq_off
-                                                       : bind_tensor(g, node->src[0]));
-    if (node->op == GGML_OP_ROPE)
-        cl->SetComputeRootUnorderedAccessView(4, xq + op.tab_off);
-}
-
 const char* dispatch_op_name(const ggml_tensor* node) {
     switch (node->op) {
     case GGML_OP_GET_ROWS:
@@ -1873,7 +1591,7 @@ std::int64_t dispatch_columns(const ggml_tensor* node) {
 
 // What a dispatch is, for the per-dispatch profile.
 D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
-    const ggml_tensor* w = dispatch_weight(node);
+    const ggml_tensor* w = Transfer::dispatch_weight(node);
     D3d12DispatchKind k;
     k.type = ggml_type_name(w->type);
     k.cols = d3d12_cols_class(dispatch_columns(node));
@@ -1897,7 +1615,7 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
 D3d12LayerKey dispatch_layer_key(const ggml_tensor* node) {
     D3d12LayerKey k;
     k.op = dispatch_op_name(node);
-    const ggml_tensor* w = dispatch_weight(node);
+    const ggml_tensor* w = Transfer::dispatch_weight(node);
     const char* weight = w ? w->name : "";
     k.layer = d3d12_layer_from_names(weight, node->name);
     return k;
@@ -1915,7 +1633,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     const double exec_before = g.phase.exec_wait_ms;
     // Charged with n_dispatches, only once the list has run.
     std::uint64_t c4_dispatches = 0;
-    const bool ran = run_now(
+    const bool ran = Transfer::run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
             cl->SetComputeRootSignature(g.root.Get());
@@ -1946,7 +1664,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                     cl->ResourceBarrier(1, &uav);
                 prev = true;
                 prev_add = fenced;
-                bind_dispatch(g, cl, op, xq_va);
+                Transfer::bind_dispatch(g, cl, op, xq_va);
                 if (is_rope) {
                     const ggml_tensor* x = node->src[0];
                     const std::uint32_t nd = static_cast<std::uint32_t>(op.n_dims);
@@ -2087,7 +1805,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 g.phase.dispatch.note_missing();
                 return;
             }
-            const ggml_tensor* w = dispatch_weight(node);
+            const ggml_tensor* w = Transfer::dispatch_weight(node);
             const double bytes = node->op == GGML_OP_ADD || node->op == GGML_OP_ROPE
                                      ? static_cast<double>(ggml_nbytes(w))
                                  : node->op == GGML_OP_GET_ROWS
@@ -2327,13 +2045,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
 } // namespace
 
 bool ggml_d3d12_take_stats(D3d12PhaseStats* out) {
-    Gpu& g = gpu();
-    std::lock_guard<std::mutex> lock(g.mu);
-    const bool available = g.ok && !g.disabled;
-    if (out)
-        *out = available ? g.phase : D3d12PhaseStats{};
-    g.phase = D3d12PhaseStats{};
-    return available;
+    return Transfer::take_phase_stats(out);
 }
 
 namespace {
@@ -2587,14 +2299,48 @@ ggml_backend_dev_t device_ptr() {
 
 } // namespace
 
-void poll_ggml_submission_retirement() {
-    if (!unresolved_submission)
-        return;
+bool ggml_d3d12_set_device(D3d12BackendDevice device) {
+    std::lock_guard<std::mutex> lock(supplied_device_mu);
+    if (ready_gpu.load(std::memory_order_acquire))
+        return false;
+    supplied_device = std::move(device);
+    return true;
+}
+
+D3d12BackendSnapshot ggml_d3d12_snapshot() {
     Gpu& g = gpu();
     std::lock_guard<std::mutex> lock(g.mu);
-    if (g.submitted)
-        poll_submission(g);
-    unresolved_submission = g.submitted;
+    D3d12BackendSnapshot s;
+    s.disabled = g.disabled;
+    s.pending = g.submission.pending();
+    s.accepted = g.submission.accepted();
+    s.unresolved = g.submission.unresolved();
+    s.bias_add = g.bias_add;
+    s.dispatch_timing = g.dispatch_timing;
+    s.target = g.submission.target();
+    s.completed = g.ok ? g.native().completed() : 0;
+    s.submissions = g.phase.submissions;
+    s.pinned = g.bound_resources.size();
+    for (const auto& entry : g.bound_resources)
+        s.pinned_bytes += entry.resource->GetDesc().Width;
+    return s;
+}
+
+std::vector<ComPtr<ID3D12Resource>> ggml_d3d12_pinned() {
+    Gpu& g = gpu();
+    std::lock_guard<std::mutex> lock(g.mu);
+    std::vector<ComPtr<ID3D12Resource>> pinned;
+    for (const auto& entry : g.bound_resources)
+        pinned.push_back(entry.resource);
+    return pinned;
+}
+
+ID3D12Resource* ggml_d3d12_buffer_resource(ggml_backend_buffer_t buffer) {
+    return static_cast<BufCtx*>(buffer->context)->res.Get();
+}
+
+void poll_ggml_submission_retirement() {
+    Transfer::poll_submission_retirement();
 }
 
 bool ggml_d3d12_register() {
@@ -2637,7 +2383,7 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     const D3d12DeviceCapabilities caps = d3d12c::collect_device_capabilities(g.device.Get(), state);
     // The probe creates temporary COMPUTE/COPY queues on this device (after the
     // selftest cases, #841). Report a removal it left behind.
-    log_device_removed_once(gpu());
+    Transfer::log_device_removed_once(gpu());
     return caps;
 }
 

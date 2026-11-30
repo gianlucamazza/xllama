@@ -44,45 +44,10 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        download_pin() {
-          local name="$1" dest_dir="$2" sums="$3"
-          mkdir -p "$dest_dir"
-          local out="$dest_dir/$name"
-          # The anonymous release redirect repeatedly returned HTTP 504.
-          # Use the authenticated release-asset API; hashes below remain mandatory.
-          local downloaded=0
-          for attempt in 1 2 3; do
-            if gh release download vendor-dlls-v1 --repo gianlucamazza/xllama \
-              --pattern "$name" --dir "$dest_dir" --clobber; then
-              downloaded=1
-              break
-            fi
-            echo "Asset download attempt $attempt failed for $name"
-          done
-          if [ "$downloaded" != 1 ]; then
-            echo "Could not download pinned $name"
-            exit 1
-          fi
-          local expected actual
-          expected=$(awk -v n="$name" '/^[[:xdigit:]]{64}[[:space:]]+/ && $2==n {print $1; exit}' "$sums")
-          if [ -z "$expected" ]; then
-            echo "No hash line for $name in $sums"
-            exit 1
-          fi
-          actual=$(sha256sum "$out" | awk '{print $1}')
-          if [ "$expected" != "$actual" ]; then
-            echo "SHA256 mismatch for $name"
-            echo "  expected: $expected"
-            echo "  actual:   $actual"
-            exit 1
-          fi
-          echo "Pinned $name OK ($actual)"
-          ls -la "$out"
-        }
-        download_pin onnxruntime.dll \
+        bash scripts/download-vendor-pin.sh onnxruntime.dll \
           vendor/onnxruntime-patched/win-x64 \
           vendor/onnxruntime-patched/SHA256SUMS
-        download_pin onnxruntime-genai.dll \
+        bash scripts/download-vendor-pin.sh onnxruntime-genai.dll \
           vendor/onnxruntime-genai-patched/win-x64 \
           vendor/onnxruntime-genai-patched/SHA256SUMS
 

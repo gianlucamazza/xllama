@@ -15,9 +15,10 @@ set(GGML_BUILD_TESTS OFF CACHE BOOL "")
 set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "")
 add_subdirectory("${ggml_root}" ggml)
 
-# The fixture includes ggml_d3d12.cpp so it can gate the private queue and
-# inspect its retained owners after freeing the public GGML objects.
-add_executable(graph-ownership-test graph.cpp "${bridge}/d3d12_compute.cpp"
+# graph.cpp hands the backend a WARP device and a queue it can block, then reads
+# what the backend still holds through ggml_d3d12_internal.h.
+add_executable(graph-ownership-test graph.cpp ../common/warp_device.cpp
+    "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
 if(EXISTS "${bridge}/d3d12_capabilities.cpp")
     target_sources(graph-ownership-test PRIVATE "${bridge}/d3d12_capabilities.cpp")
@@ -25,9 +26,9 @@ endif()
 target_compile_features(graph-ownership-test PRIVATE cxx_std_17)
 target_compile_definitions(graph-ownership-test PRIVATE XLLAMA_USE_LLAMA=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_include_directories(graph-ownership-test PRIVATE "${root}/include" "${bridge}"
+    "${CMAKE_CURRENT_LIST_DIR}/../common"
     "${root}/shaders/generated" "${ggml_root}/src" "${root}/llama.cpp/vendor")
 target_link_libraries(graph-ownership-test PRIVATE ggml ggml-cpu d3d12 dxgi)
-set_source_files_properties(graph.cpp PROPERTIES COMPILE_DEFINITIONS "create_device=create_graph_test_warp_device")
 
 enable_testing()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")

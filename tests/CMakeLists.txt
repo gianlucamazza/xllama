@@ -141,22 +141,13 @@ add_test(NAME test-decode-faults COMMAND test-decode-faults)
 
 # The queue is synthetic. The scheduler, CPU SCALE, weight callbacks and checked
 # xLlama entry points are the ones in this checkout, also in shallow CI clones.
-# d3d12_weight_transfer_source.py takes the transfer definitions from the
-# backend source at build time, so the test follows ggml_d3d12.cpp.
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(weight_backend "${PROJECT_SOURCE_DIR}/src/bridge/ggml_d3d12.cpp")
-set(weight_extractor "${CMAKE_CURRENT_SOURCE_DIR}/d3d12_weight_transfer_source.py")
-set(weight_include "${CMAKE_CURRENT_BINARY_DIR}/production.inc")
-add_custom_command(OUTPUT "${weight_include}"
-    COMMAND "${Python3_EXECUTABLE}" "${weight_extractor}" "${weight_backend}" "${weight_include}"
-    DEPENDS "${weight_extractor}" "${weight_backend}"
-    VERBATIM)
-add_executable(test-d3d12-weight-transfer test_d3d12_weight_transfer.cpp "${weight_include}")
+# The test includes src/bridge/ggml_d3d12_transfer.h, the file the backend
+# itself includes, so it follows the backend without a build step.
+add_executable(test-d3d12-weight-transfer test_d3d12_weight_transfer.cpp)
 target_compile_features(test-d3d12-weight-transfer PRIVATE cxx_std_17)
-target_compile_definitions(test-d3d12-weight-transfer PRIVATE XLLAMA_CHECKED_WEIGHTS)
 target_compile_options(test-d3d12-weight-transfer PRIVATE -UNDEBUG)
 target_include_directories(test-d3d12-weight-transfer PRIVATE
-    "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/bridge"
+    "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/bridge"
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/llama.cpp/include" "${PROJECT_SOURCE_DIR}/llama.cpp/ggml/src")
 target_link_libraries(test-d3d12-weight-transfer PRIVATE ggml ggml-cpu ggml-base)
