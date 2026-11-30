@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "stages": ["prepare", "train", "export_adapter", "merge", "evaluate"],
+  "merged_gguf": "<console-app-data>/training/out/device-marker/merged.gguf",
+  "last_loss": 0.46798,
+  "wall_seconds": 491.359,
+  "peak_ws_mb": 1202,
+  "retention_loss_base": 1.68022,
+  "retention_loss_trained": 2.42434,
+  "error": ""
+}
