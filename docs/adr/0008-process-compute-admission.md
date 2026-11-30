@@ -39,6 +39,13 @@ responsible for resident-session identity and access. The lock order is always
 compute permit, then SessionHub mutex; never acquire a permit while holding the
 SessionHub mutex.
 
+A background session pre-load that finds the permit occupied neither waits nor
+gives up: it logs the skip and registers one callback with
+`ComputeJobAdmission::on_next_release` (`include/xllama/session_preload.h`,
+#850). The permit runs that callback on the releasing thread after the slot is
+free; it must only schedule work elsewhere, and it receives no permit, so the
+retried pre-load competes for admission like any other job.
+
 Model downloads and preference writes are not compute jobs and keep their
 existing writer and file-append policies. API pull acquires compute admission
 only for the post-download Session invalidation and model load.

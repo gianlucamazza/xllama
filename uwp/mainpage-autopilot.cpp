@@ -370,7 +370,8 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             // without setting m_is_running. generate_image still fails busy if
             // it arrives during that window; this parks until the atomics stay
             // idle across three 250 ms polls. Do not try_acquire here: a probe
-            // can win the slot and make PreloadSessionAsync skip the load.
+            // can win the slot and make PreloadSessionAsync defer the load
+            // until the probe releases it (#850).
             // The busy guard on the next action is unchanged.
             auto t = a.timeout.count() > 0 ? a.timeout : std::chrono::seconds{120};
             const auto deadline = std::chrono::steady_clock::now() + t;
