@@ -414,7 +414,9 @@ and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 semantic version. Bump it by hand on a release, together with `CHANGELOG.md`.
 CI stamps the fourth component (revision) to `github.run_number` via
 `build-uwp.ps1 -BuildRevision`, so each CI package is a unique in-place
-update. Local builds leave `.0`.
+update. Local builds leave `.0`. The GenAI rebuild lane runs inside a
+`build-uwp.yml` dispatch (`-f genai_lane=true`), so its package takes that
+run's number too and needs no revision of its own (#938).
 
 While a release is being validated, the merger lists the files frozen until
 the tag in the body of the release-prep pull request ("Frozen until the tag").
