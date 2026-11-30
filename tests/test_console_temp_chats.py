@@ -488,7 +488,8 @@ class TrainingInappTests(unittest.TestCase):
                  'inapp_train_cleanup', 'validate_inapp_train')
 
     def run_inapp(self, personalized=False, user_samples=True, base_on_console=False,
-                  trained_loss=2.0, list_fail=False, stop_fail_after=False):
+                  trained_loss=2.0, list_fail=False, stop_fail_after=False,
+                  outcome='published'):
         """Run the actual in-app train gate against a local LocalState tree."""
         text = (ROOT / 'scripts/validate-console-training.sh').read_text()
         functions = []
@@ -513,7 +514,7 @@ class TrainingInappTests(unittest.TestCase):
             (work / 'out/base-f16.gguf').write_text('host base')
             env = dict(os.environ, TMPDIR_LOCAL=tmp, REMOTE=str(remote),
                        TRAINED=str(trained_loss), LIST_FAIL=str(int(list_fail)),
-                       STOP_FAIL_AFTER=str(int(stop_fail_after)))
+                       STOP_FAIL_AFTER=str(int(stop_fail_after)), OUTCOME=outcome)
             setup = r"""
 set -euo pipefail
 OUT="$TMPDIR_LOCAL/out"
@@ -550,6 +551,7 @@ run_autopilot() {
     printf 'merged' >"$REMOTE/training/out/personalized/merged.gguf"
     printf 'f32 copy' >"$REMOTE/training/out/personalized/train-base-f32.gguf"
     printf 'ok\n' >"$REMOTE/training/result.done"
+    printf '{"outcome":"%s","message":"m"}' "$OUTCOME" >"$REMOTE/training/outcome.json"
     printf 'new model' >"$REMOTE/models/personalized/model.gguf"
     : >"$REMOTE/models/personalized/.complete"
     printf '{"models": ["user-model", "personalized"]}' >"$REMOTE/manifest.json"
@@ -577,7 +579,8 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         for gone in ('models/personalized/model.gguf', 'models/personalized/.complete',
                      'training/base-f16.gguf', 'training/out/personalized/merged.gguf',
                      'training/out/personalized/train-base-f32.gguf',
-                     'training/out/personalized/result.json', 'training/result.done'):
+                     'training/out/personalized/result.json', 'training/result.done',
+                     'training/outcome.json'):
             self.assertNotIn(gone, files)
 
     def test_no_user_samples_leaves_none_behind(self):
@@ -612,6 +615,12 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertIn('In-app train: FAIL', result.stdout)
         self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
         self.assertNotIn('models/personalized/model.gguf', files)
+
+    def test_an_outcome_other_than_published_fails(self):
+        result, _, _ = self.run_inapp(outcome='publish_failed')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('does not say published', result.stdout)
+        self.assertIn('In-app train: FAIL', result.stdout)
 
     def test_failed_cleanup_rejects_an_otherwise_valid_run(self):
         result, files, _ = self.run_inapp(stop_fail_after=True)

@@ -13,6 +13,7 @@
     #include "xllama/autopilot.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
+    #include "xllama/personalize.h"
     #include "xllama/session.h"
     #include "xllama/session_hub.h"
 
@@ -154,6 +155,15 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Phase 11 (#116): in-app personalization — train on samples.jsonl, publish
     // merged.gguf as catalogue entry "personalized".
     void StartPersonalizeTrain();
+    // UI thread. A progress snapshot from the engine, the 1 s clock between
+    // snapshots, and the one place a run ends.
+    void ShowTrainProgress(const ::xllama::DeviceTrainProgress& p);
+    void TickTrainClock();
+    void FinishTrain(const ::xllama::TrainOutcome& outcome);
+    // Prompt box and feedback buttons are off while a run is in progress.
+    void SetTrainInputLocked(bool locked);
+    static constexpr const wchar_t* kPromptPlaceholder =
+        L"Type your prompt here (gamepad A → opens keyboard)...";
     bool PublishPersonalizedModel(const std::string& merged_gguf_path, std::string* err = nullptr);
     std::string ResolvePersonalizeBase() const; // LocalState-relative path or empty
     // Image generation UX: shows the last diffuse-out.png and runs SD-Turbo
@@ -334,6 +344,13 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     bool m_model_setup_failed = false;
     winrt::Windows::UI::Xaml::DispatcherTimer m_diffuse_timer{nullptr};
     winrt::event_token m_diffuse_tick_token{};
+    // In-app training: the last snapshot and when it arrived, so the clock in
+    // the status line moves between optimizer batches.
+    winrt::Windows::UI::Xaml::DispatcherTimer m_train_timer{nullptr};
+    winrt::event_token m_train_tick_token{};
+    ::xllama::DeviceTrainProgress m_train_snapshot;
+    std::chrono::steady_clock::time_point m_train_snapshot_at;
+    bool m_train_stopping = false; // Cancel was pressed; the epoch is finishing
     std::wstring m_model_filename;
 };
 

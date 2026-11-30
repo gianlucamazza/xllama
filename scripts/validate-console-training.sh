@@ -716,6 +716,7 @@ inapp_train_cleanup() {
 	delete_file "train-base-f32.gguf" "training\\out\\personalized"
 	delete_file "result.json" "training\\out\\personalized"
 	delete_file "result.done" "training"
+	delete_file "outcome.json" "training"
 	[[ "$uploaded_base" == "1" ]] && delete_file "base-f16.gguf" "training"
 	if [[ -s "$saved_manifest" ]]; then
 		upload_file "$saved_manifest" "" "manifest.json" || {
@@ -779,6 +780,7 @@ validate_inapp_train() {
 		}
 	fi
 	delete_file "result.json" "training\\out\\personalized" # F04: no stale evidence
+	delete_file "outcome.json" "training"
 	delete_file "autopilot-train-status.txt"
 
 	local run_id prompt marker ap_rc=0
@@ -824,6 +826,16 @@ JSON
 		echo "  ok: train_status state=ok"
 	else
 		echo "  FAIL: train_status did not report state=ok"
+		verdict=1
+	fi
+	# What the run ended as, in the id the GUI and the LAN status share.
+	local outcome_f="${TMPDIR_LOCAL}/train-outcome.json"
+	: >"$outcome_f"
+	fetch_file "outcome.json" "$outcome_f" "training"
+	if grep -q '"outcome":"published"' "$outcome_f" 2>/dev/null; then
+		echo "  ok: outcome published"
+	else
+		echo "  FAIL: training/outcome.json does not say published: $(head -c 200 "$outcome_f")"
 		verdict=1
 	fi
 	: >"$result_f"

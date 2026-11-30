@@ -152,14 +152,28 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   are in `LocalState\training\samples.jsonl` (Like/Correct count; Dislike is
   stored but not used for training) and which base GGUF will be used. The
   secondary dialog button **Train on my feedback** runs an in-process last-block
-  partial fine-tune (Lane B), shows epoch/loss on the status bar, then switches
-  the model picker to `personalized` when done. A run that moved the model too
-  far from the base fails with a `retention:` status and publishes nothing.
-  Requires a base GGUF:
+  partial fine-tune (Lane B), then switches the model picker to `personalized`
+  when done. Requires a base GGUF:
   `LocalState\training\base-f16.gguf` (operator upload, same as the device-train
-  harness) or a provisioned SmolLM2 GGUF in the catalogue. Cancel requests a
-  cooperative abort between epochs. Details:
+  harness) or a provisioned SmolLM2 GGUF in the catalogue. Details:
   [training-architecture.md §11](./training-architecture.md).
+
+  While it runs, the progress bar fills and the status bar names the phase:
+  _Preparing your feedback_, _Measuring the model before training_, _Training_
+  (with epoch, batch, loss, time elapsed and, after the first epoch, time left),
+  _Checking what the model remembers_, _Saving the personalized model_. The
+  prompt box and the Like / Dislike / Correct buttons are off until it ends.
+  **Cancel** shows _Stopping after this epoch_: the run stops when the current
+  epoch ends, then says _Training cancelled. Nothing was changed._
+
+  The run ends in one of these:
+  - _Personalized model ready_, with how far the model moved from the base
+    (`retention +0.15 (limit 1.5)`).
+  - _Not published: the model drifted too far from what it knew_. The run
+    changed the model more than the limit allows, so it was discarded and the
+    model you were using is unchanged. This is not an error.
+  - _Train OK but publish failed_ or _Training failed_, with the reason.
+
 - **Sampling** — Temperature, Top-p, Top-k, Repetition penalty, Max new tokens.
   Each of the first four shows the value a reply uses and where it comes from:
   _default_, _model's value_ (the selected model's catalogue entry), or _your
