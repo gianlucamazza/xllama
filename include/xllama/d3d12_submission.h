@@ -49,13 +49,6 @@ FenceResult wait_accepted_fence_until(std::uint64_t target, bool spin, Read read
     }
 }
 
-template <typename Read, typename Arm, typename Wait, typename Poll>
-bool wait_accepted_fence(std::uint64_t target, bool spin, Read read, Arm arm, Wait wait,
-                         Poll poll) {
-    return wait_accepted_fence_until(target, spin, read, arm, wait, poll, [] { return false; }) ==
-           FenceResult::complete;
-}
-
 // One queue and one private fence. A rejected Signal may be retried on the
 // same queue. Only an accepted marker may establish normal completion.
 class SubmissionMarker {
