@@ -190,7 +190,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
-  tests/test_bench_kv_driver.py tests/test_bench_headline_remeasure.py \
+  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_bench_headline_remeasure.py \
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
   tests/test_bench_roofline.py tests/test_capability_matrix.py \
@@ -240,7 +240,7 @@ source ~/.config/xllama/xbox-env
 # gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
 # (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
-# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|all
+# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|all
 ./scripts/validate-console-training.sh <mode>
 ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>
 ```

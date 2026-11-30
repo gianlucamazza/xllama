@@ -317,10 +317,14 @@ readings: 1.680 before, 2.424 after, a rise of 0.744 (2026-11-30, MSIX
 Wall time was 491 s and the peak working set 1202 MiB. The same job without the
 gate took 446 s on 2026-07-20, on another package, so the gate's cost there (one
 base-model session, six 128-token generations, two forward passes over the
-reference) is about 45 s, from one run on each side. The in-app flow trained
-through the gate in one console run (one `like` sample: 1.680 to 1.832, 228 s,
-1254 MiB), but that run did not publish its model, so the in-app console gate
-has not passed yet.
+reference) is about 45 s, from one run on each side.
+
+The in-app flow passes its console gate (`validate-console-training.sh
+inapp-train`, 2026-11-30, MSIX 1.12.0.3073, one run, one `like` sample): 1.680
+before, 1.805 after, 228 s, peak working set 1250 MiB, and the `personalized`
+model published. On 1.12.0.2988 the same flow trained (1.680 to 1.832) and
+published nothing: the console disk was close to full, the engine still kept its
+744 MB working copy, and the log did not record the publication outcome.
 
 The 2026-07-20 console row of `bench/results/phase10-devtrain.csv` is superseded
 for throughput: its `train_tok_s` of 0.91 does not agree with its 54 s epoch over
@@ -412,8 +416,9 @@ the identity function, so the host path is unaffected.
 
 ## 11. Phase 11 — in-app personalization arc (#116)
 
-**Status: code complete** (host unit tests + UWP CI). Console end-to-end with a
-real `base-f16` + user samples remains recommended when hardware is available.
+**Status: code complete** (host unit tests + UWP CI), and the flow passes on
+Series S with a real `base-f16` and one sample the gate rates (§10 Retention
+gate, `inapp-train`). A run on a user's own accumulated samples is not measured.
 
 Phase 10 made Lane B available only through Device Portal (`train.flag` exits
 the XAML process). Phase 11 closes the headless↔UI gap without replacing that
@@ -447,6 +452,7 @@ training and publication as distinct outcomes in the UI.
 | Headless still uses `train.flag`                    | `run_train()` → same runner → `result.done`                              |
 | UI + publish                                        | `MainPageController::StartPersonalizeTrain` / `PublishPersonalizedModel` |
 | Autopilot                                           | `start_train`, `train_status`                                            |
+| Console gate                                        | `scripts/validate-console-training.sh inapp-train`                       |
 | Host tests                                          | `tests/test_personalize.cpp`                                             |
 
 ### Base model preflight
