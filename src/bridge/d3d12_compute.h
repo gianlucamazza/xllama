@@ -122,20 +122,32 @@ class QueueFence {
     FenceEvent event_;
 };
 
-// Probe-specific buffers and query heaps live on the derived campaign owner.
-// Keep CPU reference arrays local to the measurement: the GPU never sees them.
-struct ProbeCommands {
-    virtual ~ProbeCommands() = default;
+// A device, one DIRECT queue with its fence, and optionally one allocator and
+// list. Set `device` first.
+struct CommandContext {
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<ID3D12CommandAllocator> alloc;
     ComPtr<ID3D12GraphicsCommandList> cl;
+    QueueFence fence;
+
+    // Creates the queue unless the caller already set one, then the fence.
+    // *queue_hr receives the CreateCommandQueue result when it is called.
+    bool init_queue(std::string* err, HRESULT* queue_hr = nullptr);
+    // One allocator and one list on it, open as CreateCommandList returns it.
+    bool init_list(std::string* err);
+    QueueFence::Native native() {
+        return fence.native(queue.Get());
+    }
+};
+
+// Probe-specific buffers and query heaps live on the derived campaign owner.
+// Keep CPU reference arrays local to the measurement: the GPU never sees them.
+struct ProbeCommands : CommandContext {
+    virtual ~ProbeCommands() = default;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pso;
     ComPtr<ID3D12DescriptorHeap> heap;
-    bool init_fence(std::string& error) {
-        return fence_.init(device.Get(), &error);
-    }
     bool reset_list(ID3D12PipelineState* pipeline, std::string& error);
     bool close_list(std::string& error);
     bool execute(std::string& error);
@@ -148,7 +160,6 @@ struct ProbeCommands {
     friend class ProbeRecording;
     bool execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin, std::string& error);
     Submission submission_;
-    QueueFence fence_;
     std::vector<ComPtr<ID3D12DeviceChild>> retained_;
 };
 

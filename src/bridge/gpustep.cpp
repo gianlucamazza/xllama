@@ -408,17 +408,10 @@ bool init_ctx(Ctx& c, std::string* err) {
         c.uma = arch.UMA != FALSE;
         c.cc_uma = arch.CacheCoherentUMA != FALSE;
     }
-    D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    HRESULT hr = c.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&c.queue));
-    if (FAILED(hr)) {
-        *err = d3d12c::hr_message("CreateCommandQueue", hr);
+    if (!c.init_queue(err))
         return false;
-    }
     if (FAILED(c.queue->GetTimestampFrequency(&c.ts_freq)))
         c.ts_freq = 0;
-    if (!c.init_fence(*err))
-        return false;
     c.root = d3d12c::create_gemv_root_sig(c.device.Get(), err);
     if (!c.root)
         return false;
@@ -426,7 +419,7 @@ bool init_ctx(Ctx& c, std::string* err) {
     pd.pRootSignature = c.root.Get();
     pd.CS.pShaderBytecode = kGpugemvQ4kRowsDxil;
     pd.CS.BytecodeLength = kGpugemvQ4kRowsDxilSize;
-    hr = c.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&c.pso));
+    const HRESULT hr = c.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&c.pso));
     if (FAILED(hr)) {
         *err = d3d12c::hr_message("CreateComputePipelineState", hr);
         return false;

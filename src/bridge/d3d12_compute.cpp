@@ -163,6 +163,37 @@ bool QueueFence::init(ID3D12Device* device, std::string* err) {
     return true;
 }
 
+bool CommandContext::init_queue(std::string* err, HRESULT* queue_hr) {
+    if (!queue) {
+        D3D12_COMMAND_QUEUE_DESC desc = {};
+        desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        const HRESULT hr = device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue));
+        if (queue_hr)
+            *queue_hr = hr;
+        if (FAILED(hr)) {
+            if (err)
+                *err = hr_message("CreateCommandQueue", hr);
+            return false;
+        }
+    }
+    return fence.init(device.Get(), err);
+}
+
+bool CommandContext::init_list(std::string* err) {
+    HRESULT hr =
+        device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
+    if (FAILED(hr)) {
+        if (err)
+            *err = hr_message("CreateCommandAllocator", hr);
+        return false;
+    }
+    hr = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr,
+                                   IID_PPV_ARGS(&cl));
+    if (FAILED(hr) && err)
+        *err = hr_message("CreateCommandList", hr);
+    return SUCCEEDED(hr);
+}
+
 bool ProbeCommands::reset_list(ID3D12PipelineState* pipeline, std::string& error) {
     if (pending()) {
         error = "probe allocator is still in use";
@@ -194,8 +225,8 @@ bool ProbeCommands::execute(std::string& error) {
 bool ProbeCommands::execute_lists(UINT count, ID3D12CommandList* const* lists, bool spin,
                                   std::string& error) {
     if (submission_.submit([&] { queue->ExecuteCommandLists(count, lists); })) {
-        auto native = fence_.native(queue.Get());
-        switch (submission_.wait(native, spin ? WaitPolicy::spin : WaitPolicy::event)) {
+        auto fence_native = native();
+        switch (submission_.wait(fence_native, spin ? WaitPolicy::spin : WaitPolicy::event)) {
         case FenceResult::complete:
             return true;
         case FenceResult::removed:
@@ -214,8 +245,8 @@ bool ProbeCommands::execute_lists(UINT count, ID3D12CommandList* const* lists, b
 
 bool ProbeCommands::try_retire() {
     if (pending()) {
-        auto native = fence_.native(queue.Get());
-        submission_.poll(native);
+        auto fence_native = native();
+        submission_.poll(fence_native);
     }
     return !pending();
 }
