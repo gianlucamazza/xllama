@@ -55,6 +55,19 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(out["corpus_wer"], 0.0)
         self.assertEqual(out["peak_ws_mb"], 700)
 
+    def test_convert_time_counts_and_clip_fields_pass_through(self):
+        clip = _clip("a", [(9, 9), (100, 300), (100, 300)])
+        for run in clip["runs"]:
+            run["convert_ms"] = 100.0
+        clip.update(source_seconds=2.0, active_seconds=1.5, has_speech=True)
+        out = sap.score(_result([clip]), [2.0], None)
+        # (100 convert + 100 process + 300 generate) ms on 2 s of audio.
+        self.assertAlmostEqual(out["median_rtf"], 0.25)
+        row = out["clips"][0]
+        self.assertEqual(row["has_speech"], True)
+        self.assertEqual(row["active_seconds"], 1.5)
+        self.assertAlmostEqual(row["median_convert_ms"], 100.0)
+
     def test_single_run_is_used_when_no_measured_runs(self):
         res = _result([_clip("a", [(1000, 1000)])])
         self.assertAlmostEqual(sap.score(res, [4.0], None)["median_rtf"], 0.5)
