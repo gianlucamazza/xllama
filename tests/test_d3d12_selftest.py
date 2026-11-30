@@ -114,6 +114,7 @@ class SelftestGate(unittest.TestCase):
             shutil.copy(ROOT / "scripts" / driver.name, driver)
             shutil.copy(SPEC.origin, work)
             shutil.copy(ROOT / "scripts/console_run_log.py", work)
+            shutil.copy(ROOT / "scripts/console-app-state.sh", work)
             deploy = work / "deploy.sh"
             deploy.write_text("""#!/usr/bin/env bash
 set -eu
