@@ -2,7 +2,9 @@
 
 **Status.** Design for stage 1 of the D3D12 architecture program. Not a plan of record. The design owner for the backend stays [gguf-gpu-decode.md](../../gguf-gpu-decode.md); each PR below moves the part it settles into that document.
 
-**Baseline.** `origin/main` at `12770124` (30 November 2026). Line numbers below are from that revision.
+**Baseline.** `origin/main` at `12770124` (30 November 2026). Line numbers below are from that revision, and "today" under Intent describes that revision.
+
+**Progress (30 November 2026).** Merged: S1-1 [#877](https://github.com/gianlucamazza/xllama/pull/877), S1-2 [#887](https://github.com/gianlucamazza/xllama/pull/887), S1-3 [#888](https://github.com/gianlucamazza/xllama/pull/888), S1-4 [#889](https://github.com/gianlucamazza/xllama/pull/889), S1-5 [#891](https://github.com/gianlucamazza/xllama/pull/891), S1-6 [#897](https://github.com/gianlucamazza/xllama/pull/897) and S1-8 [#900](https://github.com/gianlucamazza/xllama/pull/900). Open: S1-7 (failure-path host test, `d3d12fault.flag`, `scripts/bench-d3d12-fault.sh`); #714 stays open until its console receipt. The slicer, the `#include "ggml_d3d12.cpp"` in `graph.cpp` and the `create_device=` definitions described under Intent are gone.
 
 ## Intent
 

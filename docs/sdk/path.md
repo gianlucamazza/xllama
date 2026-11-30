@@ -12,7 +12,11 @@ std::string resolve_local_path(const std::string& filename);
 // Check if a model uses the llama.cpp backend.
 bool model_uses_llama_backend(const std::string& model_id);
 
-// Pick a base weights file from a directory.
+// Pick the base weights file from a directory: model.gguf if present, else a
+// whole file or the first
+// shard of a split model (<prefix>-NNNNN-of-MMMMM.gguf) first, then a later
+// shard, then an adapter-looking name; ties broken by name. exclude_filename
+// (a runtime LoRA such as adapter.gguf) is never returned.
 std::string first_gguf_in_dir(const std::string& path,
                               const std::string& exclude_filename = {});
 ```
