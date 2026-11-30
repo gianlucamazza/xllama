@@ -46,21 +46,24 @@ python3 scripts/check-coherence.py
 Project docs follow a **single source of truth** map — see
 [`docs/README.md`](docs/README.md) (principles + ownership table).
 
-| If you change…                         | Update…                                                |
-| -------------------------------------- | ------------------------------------------------------ |
-| Module boundaries / data flow          | `docs/architecture.md`                                 |
-| Training contracts / lanes / Phase 11  | `docs/training-architecture.md` + `training/README.md` |
-| User-facing UI steps                   | `docs/using-the-app.md`                                |
-| LAN routes                             | `docs/api-endpoint.md`                                 |
-| Benchmarks / CSV schema                | `bench/README.md` + regen summary if needed            |
-| Release behaviour                      | `CHANGELOG.md` (and `ROADMAP.md` if a phase closes)    |
-| Session ownership / runtime invariants | `docs/architecture.md` + `docs/api-endpoint.md`        |
-| Package identity / install path        | `docs/install-release.md` + `AGENTS.md` (Versioning)   |
-| Repo layout for agents                 | `AGENTS.md`                                            |
+Which document to update for which change is one table, in
+[AGENTS.md → Pull request guidelines](AGENTS.md#pull-request-guidelines).
 
 Do **not** hand-edit generated tables in `docs/benchmarks.md` (run
 `generate-benchmark-summary.py`). Prefer linking to the SSOT over copying
 numbers into a second file.
+
+Adding or moving a document:
+
+- Give the fact one owner: a new concern gets a row in the ownership table of
+  `docs/README.md`, and other pages link it. A new file under `docs/` must be
+  reachable from that index.
+- A dated document (audit, plan, evidence bundle, release note) is a record of
+  that date. Correct a current fact in its owning doc, not in the record.
+- Link a section by its heading (`file.md#heading`). Renaming a heading means
+  updating the links to it; `check-coherence.py` fails on one that is left.
+- New evidence under `bench/results/` follows
+  [bench/README.md → Results layout](bench/README.md#results-layout).
 
 Public C++ headers under `include/xllama/` should state what they own in a short
 file comment (English). Prefer pure helpers testable on Linux over UWP-only

@@ -2406,14 +2406,16 @@ struct SelftestCase {
     int n, k, ncols;
 };
 
+} // namespace
+
 // Random weights in [-1, 1) quantized into `q` (sized ggml_nbytes for n rows
 // of k), generated a block of rows at a time. Materializing all n*k floats
 // first costs 1187 MiB for the 151936x2048 get_rows case, more than an App
 // designation's 1024 MB limit (uwp-constraints.md). The rng stream is consumed
 // in the same order as one n*k fill and every ggml quantizer works row by row,
 // so the bytes are those of the one-shot form.
-void fill_quantized_uniform(ggml_type type, int n, int k, std::mt19937& rng,
-                            std::vector<std::uint8_t>& q) {
+void d3d12_fill_quantized_uniform(ggml_type type, int n, int k, std::mt19937& rng,
+                                  std::vector<std::uint8_t>& q) {
     constexpr int kBlockRows = 4096;
     std::uniform_real_distribution<float> uni(-1.f, 1.f);
     const std::size_t row_bytes = ggml_row_size(type, k);
@@ -2430,9 +2432,9 @@ void fill_quantized_uniform(ggml_type type, int n, int k, std::mt19937& rng,
 
 // Max |gpu - cpu| / max |cpu| against the CPU backend's own path: the
 // vec_dot type's from_float, then ggml's vec_dot (#312, gate A).
-double reference_rel_err(ggml_type t, const std::vector<std::uint8_t>& q, std::size_t row_bytes,
-                         const std::vector<float>& x, const std::vector<float>& y, int n, int k,
-                         int ncols) {
+double d3d12_reference_rel_err(ggml_type t, const std::vector<std::uint8_t>& q,
+                               std::size_t row_bytes, const std::vector<float>& x,
+                               const std::vector<float>& y, int n, int k, int ncols) {
     ggml_cpu_init();
     const auto* wt = ggml_get_type_traits_cpu(t);
     std::vector<std::uint8_t> xq(ggml_row_size(wt->vec_dot_type, k));
@@ -2454,6 +2456,8 @@ double reference_rel_err(ggml_type t, const std::vector<std::uint8_t>& q, std::s
     }
     return max_ref > 0.0 ? max_diff / max_ref : max_diff;
 }
+
+namespace {
 
 D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc) {
     D3d12SelftestRow row;
@@ -2494,7 +2498,7 @@ D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc) {
     std::mt19937 rng(1234u + static_cast<unsigned>(sc.n + sc.k + sc.ncols));
     std::uniform_real_distribution<float> uni(-1.f, 1.f);
     std::vector<std::uint8_t> q(ggml_nbytes(w));
-    fill_quantized_uniform(sc.type, sc.n, sc.k, rng, q);
+    d3d12_fill_quantized_uniform(sc.type, sc.n, sc.k, rng, q);
     ggml_backend_tensor_set(w, q.data(), 0, q.size());
     std::vector<float> xf(static_cast<std::size_t>(sc.k) * sc.ncols);
     for (float& v : xf)
@@ -2530,7 +2534,7 @@ D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc) {
     row.packed_gbs = row.gpu_ms > 0.0 ? static_cast<double>(q.size()) / 1e6 / row.gpu_ms : 0.0;
     std::vector<float> yf(static_cast<std::size_t>(sc.n) * sc.ncols);
     ggml_backend_tensor_get(y, yf.data(), 0, yf.size() * sizeof(float));
-    row.rel_err = reference_rel_err(sc.type, q, w->nb[1], xf, yf, sc.n, sc.k, sc.ncols);
+    row.rel_err = d3d12_reference_rel_err(sc.type, q, w->nb[1], xf, yf, sc.n, sc.k, sc.ncols);
     row.ok = row.rel_err <= kD3d12SelftestRelTol;
     if (!row.ok)
         row.error = "mismatch vs the CPU backend (q8 vec_dot)";
@@ -2578,7 +2582,7 @@ D3d12SelftestRow run_get_rows_case(ggml_backend_t backend, int n, int k) {
     }
     std::mt19937 rng(99u);
     std::vector<std::uint8_t> q(ggml_nbytes(w));
-    fill_quantized_uniform(GGML_TYPE_Q6_K, n, k, rng, q);
+    d3d12_fill_quantized_uniform(GGML_TYPE_Q6_K, n, k, rng, q);
     ggml_backend_tensor_set(w, q.data(), 0, q.size());
     ggml_backend_tensor_set(ids, ids_v, 0, sizeof(ids_v));
 

@@ -608,7 +608,8 @@ curl -s http://<ip-xbox>:11434/api/pull \
 
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
 directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
-`adapter.gguf`) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
+`adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
+opens shard 1, #883) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
 predicate `model_dir_files_ready` in `include/xllama/model_provision.h`
 (host-tested). Any listed `id` is valid as the request `model`: the hub swaps
 the process-wide resident Session when the requested model differs from the
@@ -747,12 +748,12 @@ one `get_weather` schema, named and `auto` choice; raw rows in
 before the grammar in
 [api-tools-matrix-1210.json](audit/excellence/evidence/api-tools-matrix-1210.json)):
 
-| Model                                                                                                             | Result                                                                                                                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lfm25-230m`, `lfm25-350m`, `lfm25-1.2b-instruct`, `lfm2-2.6b`, `llama32-3b`, `minicpm5-1b`                       | `tool_calls` `get_weather({"city":"Paris"})` for both choices                                                                                                                            |
-| `qwen25-coder-0.5b`; `qwen25-coder-3b` (benchmark; model under a non-commercial research licence; not catalogued) | Bare JSON instead of `<tool_call>` tags. The template's forced grammar allows text before the call, and the model never reaches the tag (still none at 512 tokens), so the reply is text |
-| `lfm25-1.2b-thinking`                                                                                             | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
-| `gemma3-270m`, `gemma3-1b`, `phi4-mini`                                                                           | `400` `model chat template does not render tools`                                                                                                                                        |
+| Model                                                                                                                                                                                  | Result                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lfm25-230m`, `lfm25-350m`, `lfm25-1.2b-instruct`, `lfm2-2.6b`, `llama32-3b`, `minicpm5-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)) | `tool_calls` `get_weather({"city":"Paris"})` for both choices                                                                                                                            |
+| `qwen25-coder-0.5b`; `qwen25-coder-3b` (benchmark; model under a non-commercial research licence; not catalogued)                                                                      | Bare JSON instead of `<tool_call>` tags. The template's forced grammar allows text before the call, and the model never reaches the tag (still none at 512 tokens), so the reply is text |
+| `lfm25-1.2b-thinking`                                                                                                                                                                  | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
+| `gemma3-270m`, `gemma3-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)), `phi4-mini`                                                     | `400` `model chat template does not render tools`                                                                                                                                        |
 
 Generation follows the template's own grammar ([ADR 0005](adr/0005-tool-proposal-grammar.md)):
 lazy for `auto` (free text until the template's call marker, then only the call
@@ -1037,17 +1038,17 @@ applies when the user opens Image; the API does not download the model for you).
 `/health` reports `capabilities.transcriptions: true`; until then the route is
 404 like any unknown path.
 
-It is the OpenAI subset below; the model is `whisper-base` on the console CPU.
+It is the OpenAI subset below; the model is `whisper-base-cpu-fp32` (catalogue id) on the console CPU.
 
-| Field             | Rule                                                                                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file`            | Required. WAV: PCM 8/16/24/32-bit or 32-bit float, 1–8 channels, 8–192 kHz. Converted to 16 kHz mono on the console. Send 16 kHz mono PCM16 (30 s ≈ 0.96 MB) to save upload and work. |
-| `model`           | Required. A `/v1/models` id with `role: "transcription"`.                                                                                                                             |
-| `language`        | Optional ISO 639-1 code (`it`, `en`, …). It overrides the console setting. There is no auto-detection.                                                                                |
-| `prompt`          | Optional vocabulary hint, passed as Whisper's previous-text prompt.                                                                                                                   |
-| `response_format` | `json` (default, `{"text":"…"}`) or `text` (`text/plain`). `verbose_json`, `srt` and `vtt` are 400 `unsupported_response_format`.                                                     |
-| `temperature`     | Accepted and ignored: decoding is greedy.                                                                                                                                             |
-| `stream`          | Not supported in this version (400 when true). A later version uses OpenAI's `transcript.text.delta` / `transcript.text.done` events.                                                 |
+| Field             | Rule                                                                                                                                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`            | Required. WAV: PCM 8/16/24/32-bit or 32-bit float, 1–8 channels, 8–192 kHz. Converted to 16 kHz mono on the console. Send 16 kHz mono PCM16 (30 s ≈ 0.96 MB) to save upload and work.                 |
+| `model`           | Required. A `/v1/models` id with `role: "transcription"`.                                                                                                                                             |
+| `language`        | Required. One of the 99 language codes of the multilingual Whisper tokenizer (`asr::whisper_languages()`): ISO 639-1 codes plus Whisper's `haw` and `jw` (Javanese). There is no auto-detection.      |
+| `prompt`          | Optional vocabulary hint, passed as Whisper's previous-text prompt. No special tokens (`<\|…\|>`). Only its last 223 tokens are used (Whisper's previous-text window), as Whisper's own decoder does. |
+| `response_format` | `json` (default, `{"text":"…"}`) or `text` (`text/plain`). `verbose_json`, `srt` and `vtt` are 400 `unsupported_response_format`.                                                                     |
+| `temperature`     | Accepted and ignored: decoding is greedy.                                                                                                                                                             |
+| `stream`          | Not supported in this version (400 when true). A later version uses OpenAI's `transcript.text.delta` / `transcript.text.done` events.                                                                 |
 
 The request is `multipart/form-data`. Errors use the envelope every
 OpenAI-compatible route uses, `{"error":{"message":…,"type":"xllama_error"}}`,
@@ -1055,20 +1056,30 @@ with `code` and `param` where the table lists them. Two codes are new on this
 route (`audio_too_long`, `unsupported_audio_format`); the others are the ones
 chat already sends.
 
-| Status | Body                                                          | When                                                                                  |
-| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                   |
-| 400    | `code: invalid_value`, `param`: the field                     | Missing `file` or `model`, a `language` that is not an ISO 639-1 code, `stream: true` |
-| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                          |
-| 404    | message only, as for chat                                     | The model is not downloaded, or is not a transcription model                          |
-| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                      |
-| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                    |
-| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                              |
+| Status | Body                                                          | When                                                                                                                                        |
+| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                                                                         |
+| 400    | `code: invalid_value`, `param`: the field                     | Missing `file`, `model` or `language`; a `language` that is not a Whisper language code; a `prompt` holding a special token; `stream: true` |
+| 400    | message naming the route, as for chat                         | The model is downloaded but its catalogue role is not `transcription`                                                                       |
+| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                                                                                |
+| 404    | message only, as for chat                                     | The model is not downloaded                                                                                                                 |
+| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                                                                            |
+| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                                                                          |
+| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                                                                                    |
 
 The body cap is the server's existing 8 MiB. It fits 30 s of PCM16 up to
 48 kHz stereo (5.76 MB); 30 s of 16 kHz mono PCM16 is 0.96 MB. Deeper or
 wider formats reach 413 within 30 s: 48 kHz stereo is 8.64 MB at 24-bit and
 11.5 MB as 32-bit float.
+
+The `text` of a reply has no leading or trailing whitespace (Whisper's first
+token carries a space, which the server removes).
+
+A model with another role is 400, not 404, because chat answers that case the
+same way: the model exists, the route is wrong. `language` is required because
+there is no auto-detection and no console speech-language setting yet; when
+console dictation adds that setting, omitting `language` may fall back to it
+(an additive change, announced by this section).
 
 **Silence is empty text, not an error.** Audio with no speech-level energy is
 not given to the model, because Whisper invents text on silence. The reply is
@@ -1082,7 +1093,7 @@ HTTP, so the trusted-LAN rule above applies.
 
 ```bash
 curl -s http://<ip-xbox>:11434/v1/audio/transcriptions \
-  -F model=whisper-base -F language=it -F file=@clip-16k.wav
+  -F model=whisper-base-cpu-fp32 -F language=it -F file=@clip-16k.wav
 # → {"text":"…"}
 ```
 
