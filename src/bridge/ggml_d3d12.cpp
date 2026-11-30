@@ -32,21 +32,39 @@ bool d3d12_weight_type_supported(ggml_type t) {
            t == GGML_TYPE_Q5_K || t == GGML_TYPE_IQ4_XS || t == GGML_TYPE_IQ3_XXS;
 }
 
-D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols) {
+D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_per_group) {
     D3d12Dispatch d;
-    if (n <= 0 || ncols < 0)
+    if (n <= 0 || ncols < 0 || (columns_per_group != 1 && columns_per_group != 4))
         return d;
     if (ncols == 0) { // no output rows in this ubatch: a no-op, still ours
         d.ok = true;
         return d;
     }
-    const std::int64_t gx = (n + kD3d12MmvRows - 1) / kD3d12MmvRows;
-    d.ok = gx <= kD3d12MaxGroups && ncols <= kD3d12MaxGroups;
+    // Division first: n + kD3d12MmvRows - 1 would overflow near INT64_MAX.
+    const std::int64_t gx = n / kD3d12MmvRows + (n % kD3d12MmvRows != 0);
+    const std::int64_t gy = ncols / columns_per_group + (ncols % columns_per_group != 0);
+    d.ok = gx <= kD3d12MaxGroups && gy <= kD3d12MaxGroups;
     if (d.ok) {
         d.groups_x = static_cast<std::uint32_t>(gx);
-        d.groups_y = static_cast<std::uint32_t>(ncols);
+        d.groups_y = static_cast<std::uint32_t>(gy);
     }
     return d;
+}
+
+int d3d12_prefill_columns(std::string_view config) {
+    if (config.size() >= 16)
+        return 1;
+    const auto first = config.find_first_not_of(" \t\r\n");
+    return first != std::string_view::npos && config[first] == '4' &&
+                   config.find_first_not_of(" \t\r\n", first + 1) == std::string_view::npos
+               ? 4
+               : 1;
+}
+
+int d3d12_mm_columns_per_group(ggml_type weight, std::int64_t ncols, int prefill_columns) {
+    const bool has_c4 =
+        weight == GGML_TYPE_Q4_0 || weight == GGML_TYPE_Q4_K || weight == GGML_TYPE_Q6_K;
+    return prefill_columns == 4 && ncols > 1 && has_c4 ? 4 : 1;
 }
 
 int d3d12_mm_threads(std::int64_t k) {
@@ -765,24 +783,44 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
     return buf;
 }
 
-std::string d3d12_first_f32_mismatch(const float* actual, const float* expected, std::size_t count,
-                                     std::size_t stride, std::size_t offset, std::size_t width) {
+float d3d12_add_f32_daz_ftz(float x, float y) {
+    const auto flush = [](float v) {
+        return std::fpclassify(v) == FP_SUBNORMAL ? std::copysign(0.0f, v) : v;
+    };
+    return flush(flush(x) + flush(y));
+}
+
+D3d12F32Match d3d12_match_f32_exact_or_ftz(const float* actual, const float* exact,
+                                           const float* ftz, std::size_t count, std::size_t stride,
+                                           std::size_t offset, std::size_t width) {
+    const auto bits = [](const float* p, std::size_t i) {
+        std::uint32_t b = 0;
+        std::memcpy(&b, p + i, sizeof(b));
+        return b;
+    };
+    D3d12F32Match m;
     for (std::size_t i = 0; i < count; ++i) {
-        std::uint32_t a = 0, e = 0;
-        std::memcpy(&a, actual + i, sizeof(a));
-        std::memcpy(&e, expected + i, sizeof(e));
+        const std::uint32_t a = bits(actual, i), e = bits(exact, i), f = bits(ftz, i);
         if (a == e)
             continue;
+        if (a == f) {
+            m.ftz = true;
+            continue;
+        }
         const std::size_t col = stride ? i / stride : 0;
         const std::size_t pos = stride ? i % stride : i;
         const bool in_view = pos >= offset && pos - offset < width;
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), "i=%zu col=%zu %s=%zu expected=0x%08x got=0x%08x", i, col,
+        char buf[160];
+        std::snprintf(buf, sizeof(buf),
+                      "i=%zu col=%zu %s=%zu expected=0x%08x ftz=0x%08x got=0x%08x", i, col,
                       in_view ? "elem" : "pad", in_view ? pos - offset : pos,
-                      static_cast<unsigned>(e), static_cast<unsigned>(a));
-        return buf;
+                      static_cast<unsigned>(e), static_cast<unsigned>(f), static_cast<unsigned>(a));
+        m.first_mismatch = buf;
+        m.ftz = false;
+        return m;
     }
-    return {};
+    m.ok = true;
+    return m;
 }
 
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label) {
@@ -837,6 +875,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
 
     #else // _WIN32 — the backend itself
 
+        #include <atomic>
         #include <chrono>
         #include <cstdint>
         #include <memory>
@@ -860,12 +899,18 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include "ggml_d3d12_mmv_iq3_xxs_t64_dxil.h"
         #include "ggml_d3d12_mmv_iq4_xs_t128_dxil.h"
         #include "ggml_d3d12_mmv_iq4_xs_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q4_0_c4_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q4_0_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_t128_dxil.h"
         #include "ggml_d3d12_mmv_q4_0_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q4_k_c4_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q4_k_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q4_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q4_k_t64_dxil.h"
         #include "ggml_d3d12_mmv_q5_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q5_k_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q6_k_c4_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q6_k_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t64_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
@@ -926,9 +971,13 @@ struct Gpu {
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pso[kPsoCount][2]; // [type][0 = 64 threads, 1 = 128]
     unsigned optional_mmv = 0;                     // kD3d12OptionalMmv* bits that created
-    ComPtr<ID3D12PipelineState> pso_get_rows;      // Q6_K
-    ComPtr<ID3D12PipelineState> pso_add_bias;      // F32 bias ADD
-    ComPtr<ID3D12PipelineState> pso_rope;          // F32 ROPE
+    // #778 opt-in four-column prefill (d3d12-prefill-columns.txt = 4): Q4_0 /
+    // Q4_K / Q6_K only, indexed like pso. Not created unless the knob is set.
+    ComPtr<ID3D12PipelineState> pso_c4[kPsoRequiredCount][2];
+    int prefill_columns = 1;
+    ComPtr<ID3D12PipelineState> pso_get_rows; // Q6_K
+    ComPtr<ID3D12PipelineState> pso_add_bias; // F32 bias ADD
+    ComPtr<ID3D12PipelineState> pso_rope;     // F32 ROPE
     // d3d12-bias-add.txt = 1: supports_op accepts the bias ADD, so llama.cpp
     // places biases in D3D12_Weights and keeps them in the projection's split.
     bool bias_add = false;
@@ -965,12 +1014,14 @@ struct Gpu {
     // Per-backend-lifetime counters, logged when the backend is freed.
     std::uint64_t n_calls = 0;
     std::uint64_t n_dispatches = 0; // MUL_MAT + GET_ROWS + ADD
+    std::uint64_t n_c4_dispatches = 0;
     double wall_ms = 0.0;
     double gpu_ms = 0.0;
     // #421: activity since the last ggml_d3d12_take_stats(), guarded by mu.
     D3d12PhaseStats phase;
     std::mutex mu;
     bool ok = false;
+    std::atomic<bool> removed_reason_logged{false}; // see log_device_removed_once
     std::string error;
 };
 
@@ -1019,6 +1070,23 @@ ComPtr<ID3D12RootSignature> make_root_sig(ID3D12Device* device, bool with_rope, 
         return {};
     }
     return root;
+}
+
+// DXGI_ERROR_DEVICE_REMOVED says the device is gone, not why, and every later
+// call fails the same way. GetDeviceRemovedReason is what tells a GPU hang
+// (DEVICE_HUNG, e.g. a dispatch past the timeout) from a driver reset or a
+// system removal, so it is logged once, at the first failure that sees it.
+void log_device_removed_once(Gpu& g) {
+    if (!g.device)
+        return;
+    const HRESULT reason = g.device->GetDeviceRemovedReason();
+    if (reason == S_OK || g.removed_reason_logged.exchange(true))
+        return;
+    char msg[128];
+    std::snprintf(msg, sizeof(msg),
+                  "[xllama] d3d12: device removed, GetDeviceRemovedReason hr=0x%08lx\n",
+                  static_cast<unsigned long>(reason));
+    log_output(msg);
 }
 
 bool init_gpu(Gpu& g) {
@@ -1139,6 +1207,39 @@ bool init_gpu(Gpu& g) {
             return false;
         }
     }
+    g.prefill_columns = d3d12_prefill_columns(read_local_text("d3d12-prefill-columns.txt"));
+    if (g.prefill_columns == 4) {
+        const void* c4_blobs[kPsoRequiredCount][2] = {
+            {kGgmlD3d12MmvQ40C4T64Dxil, kGgmlD3d12MmvQ40C4T128Dxil},
+            {kGgmlD3d12MmvQ4KC4T64Dxil, kGgmlD3d12MmvQ4KC4T128Dxil},
+            {kGgmlD3d12MmvQ6KC4T64Dxil, kGgmlD3d12MmvQ6KC4T128Dxil}};
+        const size_t c4_sizes[kPsoRequiredCount][2] = {
+            {kGgmlD3d12MmvQ40C4T64DxilSize, kGgmlD3d12MmvQ40C4T128DxilSize},
+            {kGgmlD3d12MmvQ4KC4T64DxilSize, kGgmlD3d12MmvQ4KC4T128DxilSize},
+            {kGgmlD3d12MmvQ6KC4T64DxilSize, kGgmlD3d12MmvQ6KC4T128DxilSize}};
+        for (int i = 0; i < kPsoRequiredCount && g.prefill_columns == 4; ++i) {
+            for (int wd = 0; wd < 2; ++wd) {
+                D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+                pd.pRootSignature = g.root.Get();
+                pd.CS.pShaderBytecode = c4_blobs[i][wd];
+                pd.CS.BytecodeLength = c4_sizes[i][wd];
+                hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pso_c4[i][wd]));
+                if (FAILED(hr)) {
+                    // The experiment must not take the backend down: keep the
+                    // single-column kernels for every column count.
+                    log_output("[xllama] d3d12: four-column prefill unavailable: " +
+                               d3d12c::hr_message("CreateComputePipelineState(c4)", hr) + "\n");
+                    g.prefill_columns = 1;
+                    break;
+                }
+            }
+        }
+        if (g.prefill_columns != 4)
+            for (auto& row : g.pso_c4)
+                for (auto& p : row)
+                    p.Reset();
+    }
+    log_output("[xllama] d3d12: prefill_columns=" + std::to_string(g.prefill_columns) + "\n");
     g.bias_add = d3d12_flag_enabled(read_local_text("d3d12-bias-add.txt"));
     if (g.bias_add) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
@@ -1189,8 +1290,10 @@ bool init_gpu(Gpu& g) {
     g.readback = d3d12c::create_buffer(g.device.Get(), kStagingBytes, D3D12_HEAP_TYPE_READBACK,
                                        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
                                        "readback", &err);
-    if (!g.staging || !g.readback)
+    if (!g.staging || !g.readback) {
+        log_device_removed_once(g);
         return false;
+    }
     void* p = nullptr;
     if (FAILED(g.staging->Map(0, nullptr, &p)))
         return false;
@@ -1246,6 +1349,7 @@ SubmissionCompletion poll_submission(Gpu& g) {
         if (FAILED(g.queue->Signal(g.submission_fence.Get(), g.submission_target))) {
             if (SUCCEEDED(g.device->GetDeviceRemovedReason()))
                 return SubmissionCompletion::rejected;
+            log_device_removed_once(g);
             retire_submission(g);
             return SubmissionCompletion::removed;
         }
@@ -1254,6 +1358,8 @@ SubmissionCompletion poll_submission(Gpu& g) {
     const auto done = g.submission_fence->GetCompletedValue();
     if (done < g.submission_target)
         return SubmissionCompletion::pending;
+    if (done == UINT64_MAX)
+        log_device_removed_once(g);
     retire_submission(g);
     return done == UINT64_MAX ? SubmissionCompletion::removed : SubmissionCompletion::complete;
 }
@@ -1324,6 +1430,7 @@ bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
     const auto result = wait_submission(g, /*spin=*/weight == nullptr);
     const bool ok = result == SubmissionCompletion::complete;
     if (!ok) {
+        log_device_removed_once(g);
         g.disabled = true;
         unresolved_submission = g.submitted;
         if (g.submitted) {
@@ -1337,6 +1444,7 @@ bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
                           g.bound_resources.size(), static_cast<unsigned long long>(bytes));
             log_output(msg);
         } else {
+            log_device_removed_once(g);
             log_output("[xllama] d3d12: device removed during submission\n");
         }
     }
@@ -1578,6 +1686,7 @@ ggml_backend_buffer_t alloc_buf(ggml_backend_buffer_type_t buft, size_t size, bo
         std::snprintf(msg, sizeof(msg), "[xllama] d3d12: allocation of %zu bytes failed: %s\n",
                       size, err.c_str());
         log_output(msg);
+        log_device_removed_once(g);
         delete c;
         return nullptr;
     }
@@ -1645,11 +1754,12 @@ void backend_free(ggml_backend_t b) {
         char msg[256];
         std::snprintf(msg, sizeof(msg),
                       "[xllama] d3d12: %llu graph_compute calls, %llu dispatches, %.1f ms wall "
-                      "(%.1f ms GPU)\n",
+                      "(%.1f ms GPU), %llu c4 dispatches\n",
                       static_cast<unsigned long long>(g.n_calls),
-                      static_cast<unsigned long long>(g.n_dispatches), g.wall_ms, g.gpu_ms);
+                      static_cast<unsigned long long>(g.n_dispatches), g.wall_ms, g.gpu_ms,
+                      static_cast<unsigned long long>(g.n_c4_dispatches));
         log_output(msg);
-        g.n_calls = g.n_dispatches = 0;
+        g.n_calls = g.n_dispatches = g.n_c4_dispatches = 0;
         g.wall_ms = g.gpu_ms = 0.0;
     }
     delete b;
@@ -1674,6 +1784,7 @@ bool ensure_xq(Gpu& g, std::size_t bytes) {
     void* p = nullptr;
     if (!g.xq || FAILED(g.xq->Map(0, nullptr, &p))) {
         log_output("[xllama] d3d12: q8 activation scratch allocation failed: " + err + "\n");
+        log_device_removed_once(g);
         g.xq.Reset();
         return false;
     }
@@ -1777,6 +1888,8 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
     } else {
         k.op = "mul_mat";
         k.threads = d3d12_mm_threads(w->ne[0]);
+        k.columns_per_group =
+            d3d12_mm_columns_per_group(w->type, node->ne[1], gpu().prefill_columns);
     }
     return k;
 }
@@ -1800,6 +1913,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     uav.UAV.pResource = nullptr;
     const double exec_before = g.phase.exec_wait_ms;
+    // Charged with n_dispatches, only once the list has run.
+    std::uint64_t c4_dispatches = 0;
     const bool ran = run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -1892,20 +2007,28 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                     after_dispatch();
                     continue;
                 }
-                const D3d12Dispatch d = d3d12_mm_dispatch(node->ne[0], node->ne[1]);
+                const int cpg = d3d12_mm_columns_per_group(w->type, node->ne[1], g.prefill_columns);
+                const D3d12Dispatch d = d3d12_mm_dispatch(node->ne[0], node->ne[1], cpg);
+                // Slot 6 bounds the four-column kernel's last tile; the
+                // single-column kernels leave it as padding.
                 const std::uint32_t c[8] = {static_cast<std::uint32_t>(w->ne[1]),
                                             static_cast<std::uint32_t>(w->ne[0]),
                                             static_cast<std::uint32_t>(w->ne[0] / kD3d12Chunk),
                                             static_cast<std::uint32_t>(w->nb[1]),
                                             op.xq_row,
                                             static_cast<std::uint32_t>(node->nb[1] / sizeof(float)),
-                                            0,
+                                            cpg == 4 ? static_cast<std::uint32_t>(node->ne[1]) : 0u,
                                             0};
                 const int wide = d3d12_mm_threads(w->ne[0]) == kD3d12MmvThreadsLong ? 1 : 0;
                 const int pi = pso_for(w->type);
-                if (pi < 0 || !g.pso[pi][wide])
+                ID3D12PipelineState* pso = nullptr;
+                if (pi >= 0)
+                    pso = cpg == 4 ? g.pso_c4[pi][wide].Get() : g.pso[pi][wide].Get();
+                if (!pso)
                     return false;
-                cl->SetPipelineState(g.pso[pi][wide].Get());
+                if (cpg == 4)
+                    ++c4_dispatches;
+                cl->SetPipelineState(pso);
                 cl->SetComputeRoot32BitConstants(0, 8, c, 0);
                 cl->Dispatch(d.groups_x, d.groups_y, 1);
                 after_dispatch();
@@ -1977,6 +2100,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
         g.dts_rb->Unmap(0, &none);
     }
     g.n_dispatches += ops.size();
+    g.n_c4_dispatches += c4_dispatches;
     g.phase.dispatches += ops.size();
     return true;
 }
@@ -2510,7 +2634,11 @@ D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     state.direct_queue = g.queue.Get();
     state.direct_queue_create_hr = g.direct_queue_create_hr;
     state.timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
-    return d3d12c::collect_device_capabilities(g.device.Get(), state);
+    const D3d12DeviceCapabilities caps = d3d12c::collect_device_capabilities(g.device.Get(), state);
+    // The probe creates temporary COMPUTE/COPY queues on this device (after the
+    // selftest cases, #841). Report a removal it left behind.
+    log_device_removed_once(gpu());
+    return caps;
 }
 
 namespace {
@@ -2522,6 +2650,28 @@ struct SelftestCase {
     const char* name;
     int n, k, ncols;
 };
+
+// Random weights in [-1, 1) quantized into `q` (sized ggml_nbytes for n rows
+// of k), generated a block of rows at a time. Materializing all n*k floats
+// first costs 1187 MiB for the 151936x2048 get_rows case, more than an App
+// designation's 1024 MB limit (uwp-constraints.md). The rng stream is consumed
+// in the same order as one n*k fill and every ggml quantizer works row by row,
+// so the bytes are those of the one-shot form.
+void fill_quantized_uniform(ggml_type type, int n, int k, std::mt19937& rng,
+                            std::vector<std::uint8_t>& q) {
+    constexpr int kBlockRows = 4096;
+    std::uniform_real_distribution<float> uni(-1.f, 1.f);
+    const std::size_t row_bytes = ggml_row_size(type, k);
+    std::vector<float> block(static_cast<std::size_t>(std::min(kBlockRows, n)) * k);
+    for (int r0 = 0; r0 < n; r0 += kBlockRows) {
+        const int rows = std::min(kBlockRows, n - r0);
+        const std::size_t count = static_cast<std::size_t>(rows) * k;
+        for (std::size_t i = 0; i < count; ++i)
+            block[i] = uni(rng);
+        ggml_quantize_chunk(type, block.data(), q.data() + static_cast<std::size_t>(r0) * row_bytes,
+                            0, rows, k, nullptr);
+    }
+}
 
 // Max |gpu - cpu| / max |cpu| against the CPU backend's own path: the
 // vec_dot type's from_float, then ggml's vec_dot (#312, gate A).
@@ -2588,11 +2738,8 @@ D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc) {
 
     std::mt19937 rng(1234u + static_cast<unsigned>(sc.n + sc.k + sc.ncols));
     std::uniform_real_distribution<float> uni(-1.f, 1.f);
-    std::vector<float> wf(static_cast<std::size_t>(sc.n) * sc.k);
-    for (float& v : wf)
-        v = uni(rng);
     std::vector<std::uint8_t> q(ggml_nbytes(w));
-    ggml_quantize_chunk(sc.type, wf.data(), q.data(), 0, sc.n, sc.k, nullptr);
+    fill_quantized_uniform(sc.type, sc.n, sc.k, rng, q);
     ggml_backend_tensor_set(w, q.data(), 0, q.size());
     std::vector<float> xf(static_cast<std::size_t>(sc.k) * sc.ncols);
     for (float& v : xf)
@@ -2675,12 +2822,8 @@ D3d12SelftestRow run_get_rows_case(ggml_backend_t backend, int n, int k) {
         return row;
     }
     std::mt19937 rng(99u);
-    std::uniform_real_distribution<float> uni(-1.f, 1.f);
-    std::vector<float> wf(static_cast<std::size_t>(n) * k);
-    for (float& v : wf)
-        v = uni(rng);
     std::vector<std::uint8_t> q(ggml_nbytes(w));
-    ggml_quantize_chunk(GGML_TYPE_Q6_K, wf.data(), q.data(), 0, n, k, nullptr);
+    fill_quantized_uniform(GGML_TYPE_Q6_K, n, k, rng, q);
     ggml_backend_tensor_set(w, q.data(), 0, q.size());
     ggml_backend_tensor_set(ids, ids_v, 0, sizeof(ids_v));
 
@@ -2832,8 +2975,23 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
     row.gpu_ms = gpu().last_gpu_ms;
     float actual[stride * columns];
     ggml_backend_tensor_get(storage, actual, 0, sizeof(actual));
-    row.ok = std::memcmp(actual, expected, sizeof(expected)) == 0;
-    if (!row.ok) {
+    // #757 contract: each float equals ggml-cpu, or the DAZ+FTZ reference
+    // (the Series S GPU flushes subnormals despite fp32-denorm-mode=preserve).
+    // The padding has to keep its exact fill. The note records which held.
+    float ftz_expected[stride * columns];
+    std::copy_n(expected, stride * columns, ftz_expected);
+    for (int c = 0; c < columns; ++c) {
+        const float* x = static_cast<const float*>(ref_input->data) + c * width;
+        for (int i = 0; i < width; ++i)
+            ftz_expected[c * stride + input_offset + i] =
+                d3d12_add_f32_daz_ftz(x[i], bias_values[i]);
+    }
+    const D3d12F32Match match = d3d12_match_f32_exact_or_ftz(
+        actual, expected, ftz_expected, stride * columns, stride, input_offset, width);
+    row.ok = match.ok;
+    if (row.ok) {
+        row.error = match.ftz ? "match=ftz" : "match=exact";
+    } else {
         double max_diff = 0.0;
         double max_ref = 0.0;
         for (int i = 0; i < stride * columns; ++i) {
@@ -2845,11 +3003,9 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
             max_ref = std::max(max_ref, std::fabs(static_cast<double>(expected[i])));
         }
         row.rel_err = max_ref > 0.0 ? max_diff / max_ref : max_diff;
-        // Name the first differing float: a view element (elem=) or the
-        // padding around the view (pad=), with both bit patterns.
-        row.error = "bias ADD differs from ggml-cpu or overwrote view padding: first " +
-                    d3d12_first_f32_mismatch(actual, expected, stride * columns, stride,
-                                             input_offset, width);
+        row.error = "bias ADD differs from ggml-cpu and its DAZ+FTZ reference or overwrote view "
+                    "padding: first " +
+                    match.first_mismatch;
     }
     return row;
 }
@@ -3074,6 +3230,20 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         if (!d3d12_optional_mmv_ready(sc.type, gpu().optional_mmv))
             continue;
         out->push_back(run_case(backend, sc));
+    }
+    if (gpu().prefill_columns == 4) {
+        // #778: row and column tails of the four-column kernels, each
+        // quantizer, both thread widths (K 4096 and 4352 take 128 threads).
+        // Same case names as the table above (lower-case "q4_k", not
+        // ggml_type_name's "q4_K"): the verifier keys every row by that name.
+        const std::pair<ggml_type, const char*> tail_types[] = {
+            {GGML_TYPE_Q4_0, "q4_0"}, {GGML_TYPE_Q4_K, "q4_k"}, {GGML_TYPE_Q6_K, "q6_k"}};
+        for (const auto& [type, name] : tail_types)
+            for (const int k : {256, 4096, 4352})
+                for (const int cols : {2, 3, 5, 9}) {
+                    const SelftestCase tail{type, name, 5, k, cols};
+                    out->push_back(run_case(backend, tail));
+                }
     }
     out->push_back(run_get_rows_case(backend, 151936, 2048)); // Coder-3B tied token_embd
     out->push_back(run_get_rows_case(backend, 65536, 1024));  // LFM2.5-350M

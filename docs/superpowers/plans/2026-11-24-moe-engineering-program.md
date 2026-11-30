@@ -199,6 +199,8 @@ Maintain #479–#481's existing PR sequence. M2.4 is a separate evidence target:
 | M3.5 | Predictive prefetch pilot                                                     | Only if trace replay shows headroom; train/calibrate on separate data; no route substitution; compare against nonpredictive control                              |
 | M3.6 | CPU/GPU placement and staging experiments                                     | After M1/M2; measure actual transfer, synchronization and memory pressure; deterministic fallback; no per-token migration without proven state/lifetime contract |
 
+**Status (2026-11-29), one workload only.** M3.1: the v2 route schema and a v1 converter are defined in [bench/moe-streaming](../../../bench/moe-streaming/README.md#route-trace-v2); a native v2 writer waits for #480. M3.2/M3.3: the [offline replay](../../research/evidence/2026-11-29-moe-cache-policies/README.md) of the single complete 24B route finds no policy that beats LRU at every budget. At the recorded 512 slots LRU reaches 35.1 % of requests and the exact oracle 56.9 %. Below one token of slots, only W-TinyLFU keeps a useful share (11.0 % at 128 slots). The route is not held out, so these rows bound headroom on it and select nothing. Runtime LRU is unchanged.
+
 ### M4 — Architecture expansion (P2, selective P1 for existing candidates)
 
 | Candidate                                         | Track          | Decision / prerequisite                                                                                                                                     |
@@ -358,7 +360,7 @@ Execute after baseline preflight. This is a dependency-driven queue, not a calen
 - [ ] **E5** — Implement host fixtures and first minimal GPU candidate only after E3 **and** after #522 has landed or been explicitly deferred; keep Q3_K and routed operator changes separately attributable.
 - [ ] **E6** — Execute model-level parity and matched Series S trials after correctness; use existing daily console cap.
 - [ ] **E7** — After #479 merge, advance #480 then #481 using existing parity references and native lifecycle gates.
-- [ ] **E8** — [#696](https://github.com/gianlucamazza/xllama/pull/696) reproduces the fixed-slot baseline on one archived routing workload. Comparing policies requires additional complete, held-out traces and a later M3 decision.
+- [ ] **E8** — [#696](https://github.com/gianlucamazza/xllama/pull/696) reproduces the fixed-slot baseline on one archived routing workload. The [offline policy replay](../../research/evidence/2026-11-29-moe-cache-policies/README.md) adds LFU/decay, ARC, W-TinyLFU, role-partitioned LRU and Belady on that one route: an offline bound on one workload, with no held-out set. LRU stays. Comparing policies still requires additional complete, held-out traces and a later M3 decision.
 - [ ] **E9** — Review model expansion and publication readiness after respective gates.
 
 ### Definition of program completion

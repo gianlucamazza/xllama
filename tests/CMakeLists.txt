@@ -19,6 +19,7 @@ add_executable(xllama-tests
     test_utf8.cpp
     test_path.cpp
     test_bench.cpp
+    test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
     test_atomic_file.cpp
@@ -28,6 +29,7 @@ add_executable(xllama-tests
     test_stability_attribution.cpp
     test_routing_policy.cpp
     test_cancel_policy.cpp
+    test_chat_turn_outcome.cpp
     test_sampling.cpp
     test_decode_loop.cpp
     test_inference_progress.cpp

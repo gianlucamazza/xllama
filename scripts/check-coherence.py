@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +21,8 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import bench_roofline  # noqa: E402
 
 
 def mainpage_sources() -> str:
@@ -208,6 +211,298 @@ def check_tool_pins(err, good) -> None:
             f"tool pins: {len(pins)} in .github/tool-versions.conf, Python "
             f"{python_pin}; {loads_env} workflows read them, docs agree"
         )
+
+
+def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
+    """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
+    try:
+        peaks = bench_roofline.load_peaks(root / "bench/hardware-peaks.json", root)
+    except (OSError, ValueError) as exc:
+        err(f"bench/hardware-peaks.json: {exc}")
+        return
+    doc = (root / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    have = bench_roofline.extract_block(
+        doc, bench_roofline.PEAKS_BEGIN, bench_roofline.PEAKS_END
+    )
+    want = bench_roofline.peaks_markdown(peaks)
+    if have is None:
+        err("uwp-constraints.md §14d has no hardware peaks block")
+    elif have != want:
+        err(
+            "uwp-constraints.md §14d hardware peaks table differs from "
+            "bench/hardware-peaks.json; expected:\n" + want
+        )
+    else:
+        good("uwp-constraints §14d hardware peaks match bench/hardware-peaks.json")
+
+
+CAPABILITY_BEGIN = "<!-- BEGIN CAPABILITY MATRIX -->"
+CAPABILITY_END = "<!-- END CAPABILITY MATRIX -->"
+CAPABILITY_COLUMNS = [
+    "Area",
+    "Capability",
+    "Nominal spec",
+    "Exposed by API",
+    "App / Game",
+    "Measured",
+]
+CAPABILITY_SKUS = ("Xbox Series S", "Xbox Series X")
+# SKUs with no project receipt yet: every cell outside "Nominal spec" must be
+# NOT_MEASURED or NOT_APPLICABLE. External operators' runs are not inputs to the
+# matrix; a project receipt that fills a cell must also remove the SKU from here.
+CAPABILITY_UNMEASURED_SKUS = frozenset({"Xbox Series X"})
+CAPABILITY_AREAS = ("CPU", "GPU", "Memory", "Peaks", "Storage")
+CAPABILITY_PEAKS_ANCHOR = "#14d--hardware-peaks-roofline-denominators"
+# Peak rates live in bench/hardware-peaks.json (§14d); only Storage rows state a rate.
+CAPABILITY_RAW_RATE = re.compile(
+    r"\d\s*(?:[kmgtp]i?b(?:/s|ps)\b|[kmgtp]i?bit/s|[kmgtp]?flop(?:s\b|/s)|[gtp]ops\b)",
+    re.IGNORECASE,
+)
+# Receipts: an App / Game value must link one; an unmeasured SKU must link none.
+CAPABILITY_RECEIPT_DIRS = ("bench/results/", "docs/research/evidence/")
+# Where a Nominal cell of an unmeasured SKU may point: the docs that cite the
+# retail specifications, and the §14d peaks table that names their JSON paths.
+CAPABILITY_NOMINAL_SOURCES = (
+    ("docs/research/gpu-acceleration-baseline.md", "platform-evidence-boundary"),
+    ("docs/technical-report.md", None),
+    ("docs/uwp-constraints.md", CAPABILITY_PEAKS_ANCHOR.lstrip("#")),
+)
+# Text an unmeasured SKU's NOT_MEASURED / NOT_APPLICABLE cell may carry besides
+# prose: section labels (§14d, H8), the API name D3D12, and `commands` that are not log tokens.
+CAPABILITY_SECTION_LABEL = re.compile(r"§[\w.]+|\bH\d+\b|\bD3D12\b")
+CAPABILITY_LOG_TOKEN = re.compile(r"=\s*-?\d|^\s*-?\d[\d.,]*\s*\w{0,4}\s*$")
+MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def _capability_link(target: str, doc: Path, root: Path, slug_cache: dict):
+    """Resolve one matrix link: (repo-relative path, fragment, problem or None)."""
+    if "://" in target or target.startswith("mailto:"):
+        return None, "", f"links outside the repo ({target})"
+    path_part, _, frag = target.partition("#")
+    dest = (doc.parent / path_part).resolve() if path_part else doc.resolve()
+    try:
+        rel = dest.relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None, frag, f"links outside the repo ({target})"
+    if not dest.exists():
+        return None, frag, f"links a missing file ({target})"
+    if frag and dest.suffix == ".md":
+        if dest not in slug_cache:
+            slug_cache[dest] = bench_roofline.heading_anchors(dest.read_text(encoding="utf-8"))
+        if frag not in slug_cache[dest]:
+            return rel, frag, f"links a missing heading ({target})"
+    return rel, frag, None
+
+
+def _capability_links(text: str, doc: Path, root: Path, slug_cache: dict):
+    """All links in ``text`` as (repo-relative path, fragment); problems listed separately."""
+    links, problems = [], []
+    for target in MD_LINK.findall(text):
+        rel, frag, problem = _capability_link(target, doc, root, slug_cache)
+        if problem:
+            problems.append(problem)
+        if rel is not None:
+            links.append((rel, frag))
+    return links, problems
+
+
+def _is_receipt(rel: str) -> bool:
+    return rel.startswith(CAPABILITY_RECEIPT_DIRS)
+
+
+def _capability_part_errors(
+    part: str, area: str, sku: str, column: str, links: list
+) -> tuple[str, list[str]]:
+    """Classify one cell (or App/Game half) and return its grammar problems.
+    ``links`` are the part's resolved (repo-relative path, fragment) pairs."""
+    problems = []
+    unmeasured = sku in CAPABILITY_UNMEASURED_SKUS
+    if part.startswith("NOT_APPLICABLE"):
+        kind = "na"
+        rest = part[len("NOT_APPLICABLE") :]
+        if rest and not rest.startswith(" — "):
+            problems.append("NOT_APPLICABLE must stand alone or be followed by ' — reason'")
+    elif part.startswith("NOT_MEASURED"):
+        kind = "nm"
+        rest = part[len("NOT_MEASURED") :]
+        if not rest.startswith(" — ") or ("`" not in rest and not MD_LINK.search(rest)):
+            problems.append(
+                "NOT_MEASURED must be followed by ' — ' and the `command` or link that would fill it"
+            )
+    else:
+        kind = "value"
+        rest = ""
+        if not MD_LINK.search(part):
+            problems.append("a value must link where the repo establishes it")
+        if area == "Peaks" and CAPABILITY_PEAKS_ANCHOR not in part:
+            problems.append("a Peaks value must link §14d")
+        if column == "App / Game" and not any(_is_receipt(rel) for rel, _ in links):
+            problems.append(
+                "an App / Game value must link its receipt under bench/results/ "
+                "or docs/research/evidence/"
+            )
+        if unmeasured and column != "Nominal spec":
+            problems.append(
+                f"{sku} has no project receipt; only Nominal spec may hold a value "
+                "(CAPABILITY_UNMEASURED_SKUS)"
+            )
+    if unmeasured:
+        if any(_is_receipt(rel) for rel, _ in links):
+            problems.append(f"{sku} has no project receipt; it must not link run evidence")
+        if column == "Nominal spec":
+            for rel, frag in links:
+                if not any(
+                    rel == path and (want is None or frag == want)
+                    for path, want in CAPABILITY_NOMINAL_SOURCES
+                ):
+                    problems.append(
+                        f"{sku} Nominal spec may cite only the retail-spec sources "
+                        f"(CAPABILITY_NOMINAL_SOURCES), not {rel}#{frag}"
+                    )
+        if kind != "value":
+            spans = re.findall(r"`([^`]*)`", rest)
+            prose = re.sub(r"`[^`]*`", "", rest)
+            prose = re.sub(r"\]\([^)]*\)", "]", prose)
+            prose = CAPABILITY_SECTION_LABEL.sub("", prose)
+            if re.search(r"\d", prose) or any(CAPABILITY_LOG_TOKEN.search(s) for s in spans):
+                problems.append(
+                    f"{sku} has no project receipt; a NOT_MEASURED or NOT_APPLICABLE cell "
+                    "names the probe, not a figure or log value"
+                )
+    return kind, problems
+
+
+def check_capability_matrix(err, good, root: Path = ROOT) -> None:
+    """uwp-constraints §15: every cell is a linked value, NOT_MEASURED with its
+    probe, or NOT_APPLICABLE; peak rates are referenced through §14d only."""
+    doc = root / "docs/uwp-constraints.md"
+    block = bench_roofline.extract_block(
+        doc.read_text(encoding="utf-8"), CAPABILITY_BEGIN, CAPABILITY_END
+    )
+    if block is None:
+        err("uwp-constraints.md §15 has no capability matrix block")
+        return
+    tables: dict[str, list[list[str]]] = {}
+    sku = None
+    for line in block.splitlines():
+        if line.startswith("#"):
+            sku = next((s for s in CAPABILITY_SKUS if s in line), None)
+            if sku is None:
+                err(f"capability matrix heading names no known SKU: {line!r}")
+            elif sku in tables:
+                err(f"capability matrix has two {sku} tables")
+            else:
+                tables[sku] = []
+        elif line.startswith("|") and sku is not None:
+            tables[sku].append([c.strip() for c in line.strip().strip("|").split("|")])
+    missing = [s for s in CAPABILITY_SKUS if s not in tables]
+    if missing:
+        err(f"capability matrix has no table for {', '.join(missing)}")
+        return
+    slug_cache: dict = {}
+    bad = 0
+    counts: dict[str, dict[str, int]] = {}
+    rows_by_sku: dict[str, list[tuple[str, str]]] = {}
+    for sku, rows in tables.items():
+        if len(rows) < 3 or rows[0] != CAPABILITY_COLUMNS:
+            err(f"capability matrix {sku}: header must be {' | '.join(CAPABILITY_COLUMNS)}")
+            bad += 1
+            continue
+        tally = {"value": 0, "nm": 0, "na": 0}
+        keys = []
+        for cells in rows[2:]:
+            if len(cells) != len(CAPABILITY_COLUMNS):
+                err(f"capability matrix {sku}: row has {len(cells)} cells: {cells[:2]}")
+                bad += 1
+                continue
+            area, cap = cells[0], cells[1]
+            keys.append((area, cap))
+            where = f"capability matrix {sku} / {cap}"
+            if area not in CAPABILITY_AREAS:
+                err(f"{where}: area {area!r} is not one of {', '.join(CAPABILITY_AREAS)}")
+                bad += 1
+            for column, cell in zip(CAPABILITY_COLUMNS[2:], cells[2:]):
+                if area != "Storage" and CAPABILITY_RAW_RATE.search(cell):
+                    err(
+                        f"{where} / {column}: states a GB/s, TFLOPS or TOPS figure; "
+                        "peak rates live in bench/hardware-peaks.json (§14d)"
+                    )
+                    bad += 1
+                for problem in _capability_links(cell, doc, root, slug_cache)[1]:
+                    err(f"{where} / {column}: {problem}")
+                    bad += 1
+                if column == "App / Game":
+                    halves = cell.split(" · ")
+                    if len(halves) != 2 or not (
+                        halves[0].startswith("App: ") and halves[1].startswith("Game: ")
+                    ):
+                        err(f"{where} / {column}: must read 'App: … · Game: …'")
+                        bad += 1
+                        continue
+                    parts = [halves[0][len("App: ") :], halves[1][len("Game: ") :]]
+                else:
+                    parts = [cell]
+                for part in parts:
+                    links = _capability_links(part, doc, root, slug_cache)[0]
+                    kind, problems = _capability_part_errors(part, area, sku, column, links)
+                    tally[kind] += 1
+                    for problem in problems:
+                        err(f"{where} / {column}: {problem}")
+                        bad += 1
+        counts[sku] = tally
+        rows_by_sku[sku] = keys
+    first, *others = CAPABILITY_SKUS
+    for other in others:
+        if first in rows_by_sku and other in rows_by_sku and rows_by_sku[first] != rows_by_sku[other]:
+            err(f"capability matrix: {other} rows differ from {first} rows")
+            bad += 1
+    if not bad:
+        summary = "; ".join(
+            f"{s} {c['value']} linked values, {c['nm']} NOT_MEASURED, {c['na']} NOT_APPLICABLE"
+            for s, c in counts.items()
+        )
+        good(f"uwp-constraints §15 capability matrix: {summary}")
+
+
+def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
+    """Each summary `weights.pinned` is the UTC time of the commit that put its sha256
+    into uwp/models/manifest.json (the generator rejects runs before it).
+
+    Without full git history the check cannot run: that is an error under CI
+    (`CI` or `GITHUB_ACTIONS` set; build-linux.yml unshallows first) and a
+    warning only in a local shallow clone."""
+    env = os.environ if env is None else env
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    bindings = [r["weights"] for r in policy["rows"] if r.get("weights")]
+    shallow = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if shallow != "false":
+        msg = f"weights.pinned not checked: git history unavailable ({shallow or 'no git'})"
+        if env.get("CI") or env.get("GITHUB_ACTIONS"):
+            err(msg + "; CI must fetch full history (git fetch --unshallow)")
+        else:
+            warn(msg)
+        return
+    bad = []
+    cache: dict[str, str] = {}
+    for binding in bindings:
+        sha = binding["sha256"]
+        if sha not in cache:
+            log = subprocess.run(
+                ["git", "-C", str(root), "log", "--reverse", "--format=%cI", "-S", sha,
+                 "--", "uwp/models/manifest.json"],
+                capture_output=True, text=True,
+            ).stdout.split()
+            first = bench_roofline.parse_utc(log[0]) if log else None
+            cache[sha] = first.strftime("%Y-%m-%dT%H:%M:%SZ") if first else ""
+        if binding.get("pinned") != cache[sha]:
+            bad.append(f"{binding['catalogue']} pinned {binding.get('pinned')} != {cache[sha] or 'no commit'}")
+    for msg in bad:
+        err(f"benchmark-summary.json weights binding: {msg}")
+    if not bad:
+        good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
 
 
 def main() -> int:
@@ -1528,6 +1823,9 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_hardware_peaks(err, good)
+    check_capability_matrix(err, good)
+    check_weight_pins(err, warn, good)
 
     # --- report ---
     print("=" * 60)
