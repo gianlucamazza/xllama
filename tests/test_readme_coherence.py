@@ -64,6 +64,14 @@ class UpstreamTableTest(unittest.TestCase):
             self.assertEqual(len(errors), 1)
             self.assertIn("differs", errors[0])
 
+    def test_row_of_another_project_is_compared(self):
+        extra = "| llama.cpp | [#9](https://github.com/ggml-org/llama.cpp/pull/9) | Fix | Open |"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write(root, ROWS, ROWS + [extra])
+            errors, _ = run(COHERENCE.check_upstream_table, root)
+            self.assertEqual(len(errors), 1)
+
     def test_missing_row_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -98,6 +106,13 @@ class ReleaseNotesLinkTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.write(root, "no link\n")
+            errors, _ = run(COHERENCE.check_readme_release_notes, root, "1.12.0")
+            self.assertEqual(len(errors), 1)
+
+    def test_path_in_inline_code_is_not_a_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write(root, "See `docs/releases/v1.12.0.md`.\n")
             errors, _ = run(COHERENCE.check_readme_release_notes, root, "1.12.0")
             self.assertEqual(len(errors), 1)
 

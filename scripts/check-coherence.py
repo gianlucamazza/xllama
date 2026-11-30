@@ -585,16 +585,18 @@ def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
         good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
 
 
-UPSTREAM_TABLE_PROJECTS = ("onnxruntime-genai", "onnxruntime")
-
 
 def upstream_pr_rows(text: str) -> list[str]:
-    """Rows of the first upstream pull-request table in text, cells stripped."""
+    """Pull-request rows of the first table in text that has any, cells stripped.
+
+    A row is a pull request when one of its cells links a GitHub `/pull/` URL,
+    whatever the project. The scan stops at the first non-table line after
+    that table, so the "Reported" issues table below it is left out.
+    """
     rows: list[str] = []
     for line in text.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        is_row = line.lstrip().startswith("|") and cells[0] in UPSTREAM_TABLE_PROJECTS
-        if is_row and "/pull/" in line:
+        if line.lstrip().startswith("|") and "/pull/" in line:
             rows.append(" | ".join(cells))
         elif rows and not line.lstrip().startswith("|"):
             break
@@ -629,7 +631,8 @@ def check_upstream_table(err, good, root: Path = ROOT) -> None:
 def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
     """README links the release notes of the version the manifest ships."""
     readme = (root / "README.md").read_text(encoding="utf-8")
-    linked = sorted(set(re.findall(r"docs/releases/v(\d+\.\d+\.\d+)\.md", readme)))
+    # Markdown link targets only: a path in inline code or prose is not a link.
+    linked = sorted(set(re.findall(r"\]\((?:\./)?docs/releases/v(\d+\.\d+\.\d+)\.md\)", readme)))
     if linked != [ver]:
         err(
             f"README links release notes {['v' + v for v in linked] or 'none'}, "
