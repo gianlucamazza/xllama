@@ -106,10 +106,16 @@ TEST_CASE("validate_training_job rejects partial_ft n_ctx_train out of range") {
     auto j = make_valid_job();
     j.method = TrainMethod::PartialFt;
     j.param_filter = {"attn_q.weight"};
-    j.n_ctx_train = 16;
     std::string err;
-    CHECK_FALSE(validate_training_job(j, &err));
-    CHECK(err.find("n_ctx_train") != std::string::npos);
+    for (int bad : {16, 64, 255, 300, 4097, 8192}) {
+        j.n_ctx_train = bad;
+        CHECK_FALSE(validate_training_job(j, &err));
+        CHECK(err.find("multiple of 256") != std::string::npos);
+    }
+    for (int good : {256, 512, 4096}) {
+        j.n_ctx_train = good;
+        CHECK(validate_training_job(j, &err));
+    }
 }
 #endif
 
