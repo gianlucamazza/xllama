@@ -43,10 +43,10 @@ struct OllamaRequest {
 bool ollama_model_id(std::string_view id);
 
 // The per-model `capabilities.ollama_chat` of /v1/models and the check
-// /api/chat and /api/generate make: a servable GGUF text model (not an
-// embedding model) whose id the native routes accept. ONNX models stay on
-// /v1/chat/completions.
-bool ollama_chat_model(std::string_view id, bool gguf, bool embedding);
+// /api/chat and /api/generate make: a servable GGUF chat model
+// (routing_policy.h role_is_chat) whose id the native routes accept. ONNX
+// models stay on /v1/chat/completions.
+bool ollama_chat_model(std::string_view id, bool gguf, bool chat);
 
 // `think` is a boolean or "low" / "medium" / "high"; anything else is 400
 // with this message. A boolean becomes chat_template_kwargs.enable_thinking

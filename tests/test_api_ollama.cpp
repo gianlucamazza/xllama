@@ -252,10 +252,10 @@ TEST_CASE("Ollama: a tool replay without tools still renders through the templat
 }
 
 TEST_CASE("Ollama: the native routes serve GGUF text models with a plain id") {
-    CHECK(ollama_chat_model("lfm25-350m", true, false));
-    CHECK_FALSE(ollama_chat_model("smollm2-360m-cpu-int4", false, false)); // ONNX
-    CHECK_FALSE(ollama_chat_model("bge-m3", true, true));                  // embedding
-    CHECK_FALSE(ollama_chat_model("C:\\models\\x.gguf", true, false));     // a raw path
+    CHECK(ollama_chat_model("lfm25-350m", true, true));
+    CHECK_FALSE(ollama_chat_model("smollm2-360m-cpu-int4", false, true)); // ONNX
+    CHECK_FALSE(ollama_chat_model("bge-m3", true, false));                // not a chat model
+    CHECK_FALSE(ollama_chat_model("C:\\models\\x.gguf", true, true));     // a raw path
     CHECK(ollama_model_id("qwen3-4b.Q4_K_M"));
     CHECK_FALSE(ollama_model_id(""));
     CHECK_FALSE(ollama_model_id(".."));

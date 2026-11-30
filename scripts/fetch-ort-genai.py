@@ -51,7 +51,10 @@ PINNED = {
         "4b978d5065b85e7004b6c6f60ca494bd978fbe6836cbf0a0b52d82b61ab99638",
 }
 
+# Catalogue models the linux-ort tests run on: a chat model for session_ort
+# (XLLAMA_TEST_ORT_MODEL) and a Whisper export for asr (XLLAMA_TEST_ASR_MODEL).
 TEST_MODEL = "smollm2-360m-cpu-int4"
+ASR_TEST_MODEL = "whisper-base-cpu-fp32"
 
 
 def package_versions():
@@ -109,17 +112,17 @@ def fetch_sdk(prefix):
     print(f"ORT GenAI SDK in {prefix}: {wanted}")
 
 
-def model_entry():
+def model_entry(name):
     manifest = json.loads((ROOT / "uwp" / "models" / "manifest.json").read_text())
     entries = manifest if isinstance(manifest, list) else manifest.get("models", [])
-    entry = next((e for e in entries if e.get("name") == TEST_MODEL), None)
+    entry = next((e for e in entries if e.get("name") == name), None)
     if not entry or not entry.get("hf_base_url"):
-        raise SystemExit(f"{TEST_MODEL} has no downloadable entry in the manifest")
+        raise SystemExit(f"{name} has no downloadable entry in the manifest")
     return entry
 
 
-def fetch_model(dest):
-    entry = model_entry()
+def fetch_model(dest, name):
+    entry = model_entry(name)
     dest.mkdir(parents=True, exist_ok=True)
     for f in entry["files"]:
         if f.get("role") in ("licence", "notice"):
@@ -129,25 +132,30 @@ def fetch_model(dest):
             continue
         url = entry["hf_base_url"].rstrip("/") + "/" + f.get("remote", f["filename"])
         download(url, target, f["sha256"])
-    print(f"{TEST_MODEL} in {dest}")
+    print(f"{name} in {dest}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("prefix", type=Path, nargs="?")
-    parser.add_argument("--model", type=Path, help="also fetch the ORT test model here")
+    parser.add_argument("--model", type=Path, help=f"also fetch {TEST_MODEL} here")
+    parser.add_argument("--asr-model", type=Path, help=f"also fetch {ASR_TEST_MODEL} here")
     parser.add_argument("--model-entry-sha256", action="store_true",
-                        help="print the SHA-256 of the test model's manifest entry and exit")
+                        help="print the SHA-256 of the test models' manifest entries and exit")
     args = parser.parse_args()
     if args.model_entry_sha256:
-        canonical = json.dumps(model_entry(), sort_keys=True, separators=(",", ":"))
+        # One cache key for both models: any change to either entry refreshes it.
+        entries = [model_entry(TEST_MODEL), model_entry(ASR_TEST_MODEL)]
+        canonical = json.dumps(entries, sort_keys=True, separators=(",", ":"))
         print(hashlib.sha256(canonical.encode()).hexdigest())
         return 0
     if args.prefix is None:
         parser.error("the prefix is required")
     fetch_sdk(args.prefix.resolve())
     if args.model:
-        fetch_model(args.model.resolve())
+        fetch_model(args.model.resolve(), TEST_MODEL)
+    if args.asr_model:
+        fetch_model(args.asr_model.resolve(), ASR_TEST_MODEL)
     return 0
 
 

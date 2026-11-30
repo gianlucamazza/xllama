@@ -9,6 +9,7 @@
     #include <nlohmann/json.hpp>
 #endif
 
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -70,15 +71,43 @@ TEST_CASE("asr: generated tokens start after the forced prompt") {
 }
 
 #ifdef XLLAMA_USE_ORT
-// A GenAI Whisper export (XLLAMA_TEST_ASR_MODEL) and an English speech WAV
-// (XLLAMA_TEST_ASR_WAV). Skipped when either is unset.
+namespace {
+
+// Lower-case words without punctuation; "mr" spelled out as LibriSpeech does.
+std::vector<std::string> words(const std::string& text) {
+    std::vector<std::string> out;
+    std::string w;
+    auto flush = [&] {
+        if (w == "mr")
+            w = "mister";
+        if (!w.empty())
+            out.push_back(w);
+        w.clear();
+    };
+    for (char c : text) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '\'')
+            w += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        else
+            flush();
+    }
+    flush();
+    return out;
+}
+
+} // namespace
+
+// The catalogue Whisper export (XLLAMA_TEST_ASR_MODEL; the linux-ort CI job
+// fetches whisper-base-cpu-fp32) on the LibriSpeech fixture in
+// tests/fixtures/asr (CC BY 4.0, see its README). Skipped when the model is
+// not provided; CI fails if it did not run.
 TEST_CASE("asr: Transcriber on a real Whisper export") {
     const char* model = std::getenv("XLLAMA_TEST_ASR_MODEL");
-    const char* wav_path = std::getenv("XLLAMA_TEST_ASR_WAV");
-    if (!model || !*model || !wav_path || !*wav_path) {
-        MESSAGE("XLLAMA_TEST_ASR_MODEL / XLLAMA_TEST_ASR_WAV not set: skipped");
+    if (!model || !*model) {
+        MESSAGE("XLLAMA_TEST_ASR_MODEL not set: skipped");
         return;
     }
+    const std::string wav_path =
+        std::string(XLLAMA_TEST_FIXTURE_DIR) + "/asr/librispeech-1272-128104-0000.wav";
     std::ifstream f(wav_path, std::ios::binary);
     const std::string bytes((std::istreambuf_iterator<char>(f)), {});
     std::string error;
@@ -91,7 +120,10 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
     const Transcript plain = t.transcribe(input, *whisper_prompt("en"));
     MESSAGE(plain.text);
     CHECK(plain.ran_model);
-    CHECK_FALSE(plain.text.empty());
+    const std::vector<std::string> expected =
+        words("MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME HIS "
+              "GOSPEL");
+    CHECK(words(plain.text) == expected);
     CHECK(plain.timings.tokens > 0);
     CHECK(plain.timings.generate_ms > 0.0);
 
@@ -100,6 +132,7 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
     const Transcript hinted = t.transcribe(input, *whisper_prompt("en", hint));
     MESSAGE(hinted.text);
     CHECK(hinted.text.find(hint) == std::string::npos);
+    CHECK(words(hinted.text) == expected);
 
     // Silence never reaches the model.
     xllama::audio::Pcm silent;

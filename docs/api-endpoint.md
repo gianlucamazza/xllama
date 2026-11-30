@@ -291,7 +291,7 @@ and adds non-standard fields that clients may ignore:
 | `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                          |
 | `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                          |
 | `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                         |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (planned, ADR 0016)                                                                                                        |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                               |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
 | `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below) |
 | `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                      |
@@ -385,7 +385,7 @@ no suggestions and say the server is too old for them.
 | `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                        |
 | `display`      | Catalogue display name                                                                                                                           |
 | `kind`         | `gguf` or `ort-genai`                                                                                                                            |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (planned, ADR 0016)                                                              |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                     |
 | `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                      |
 | `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                        |
 | `installed`    | `true` when `/v1/models` lists the id                                                                                                            |

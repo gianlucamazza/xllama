@@ -344,6 +344,18 @@ Model SHA-256 pins: BGE-M3 `950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3
 
 ---
 
+## G2. Speech-to-text catalogue (Series S probe)
+
+Transcription models are not chat models: catalogue role `transcription`
+keeps them out of the chat picker and the chat routes. They are loaded per
+request under the compute permit ([ADR 0016](adr/0016-speech-to-text.md)).
+The figures come from the `asr.flag` probe on Series S package 1.11.1.2822,
+five English LibriSpeech clips ([#555](https://github.com/gianlucamazza/xllama/issues/555)).
+
+| Model        | Catalogue               | Arch            | Precision |   Files | License    | Series S peak | Status                                                                                                                                            |
+| ------------ | ----------------------- | --------------- | --------- | ------: | ---------- | ------------: | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whisper base | `whisper-base-cpu-fp32` | encoder-decoder | fp32 CPU  | 379 MiB | Apache-2.0 |       551 MiB | **Series S probe PASS** · transcription role · RTF 0.111, English WER 6.6 % · Italian, the peak next to chat models and DirectML not yet measured |
+
 ## H. Gaps still open
 
 1. ~~Console campaign phase14~~ — **done**.
