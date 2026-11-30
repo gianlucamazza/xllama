@@ -60,26 +60,15 @@ class DocAnchorTests(Tree):
 
 
 class EvidenceLayoutTests(Tree):
-    def setUp(self):
-        super().setUp()
-        self.saved = (COHERENCE.EVIDENCE_WITHOUT_README, COHERENCE.EVIDENCE_UNREFERENCED)
-        COHERENCE.EVIDENCE_WITHOUT_README = frozenset({"old-campaign"})
-        COHERENCE.EVIDENCE_UNREFERENCED = frozenset({"old-orphan.csv"})
-
-    def tearDown(self):
-        COHERENCE.EVIDENCE_WITHOUT_README, COHERENCE.EVIDENCE_UNREFERENCED = self.saved
-        super().tearDown()
-
     BASE = {
         "bench/results/2026-12-01-run.csv": "model\n",
         "bench/results/2026-12-02-campaign/README.md": "# Campaign\n",
         "bench/results/2026-12-02-campaign/runs.csv": "model\n",
         "bench/results/2026-12-03-h9-cpu.jsonl": "{}\n",
         "bench/results/2026-12-03-h9-gpu.jsonl": "{}\n",
-        "bench/results/old-campaign/runs.csv": "model\n",
-        "bench/results/old-orphan.csv": "model\n",
+        "bench/results/profiles/.gitkeep": "",
         "docs/benchmarks.md": "`2026-12-01-run`, [campaign](../bench/results/2026-12-02-campaign/README.md),\n"
-                              "`results/2026-12-03-h9-{cpu,gpu}.jsonl`, `old-campaign/runs`\n",
+                              "`results/2026-12-03-h9-{cpu,gpu}.jsonl`\n",
     }
 
     def run_check(self, files):
@@ -90,7 +79,7 @@ class EvidenceLayoutTests(Tree):
     def test_documented_layout_passes(self):
         errors, oks = self.run_check(self.BASE)
         self.assertEqual(errors, [])
-        self.assertIn("6 entries, 2 campaigns", oks[0])
+        self.assertIn("4 entries, 1 campaigns", oks[0])
 
     def test_new_campaign_needs_a_readme(self):
         errors, _ = self.run_check({**self.BASE, "bench/results/2026-12-04-new/runs.csv": "m\n",
@@ -109,16 +98,8 @@ class EvidenceLayoutTests(Tree):
         self.assertIn("2026-12-01-run-extra.csv is named by no doc", errors[0])
         self.assertIn("2026-12-05-solo is named by no doc", errors[1])
 
-    def test_exemptions_only_shrink(self):
-        files = {**self.BASE, "bench/results/old-campaign/README.md": "# Old\n",
-                 "docs/y.md": "`old-orphan`\n"}
-        errors, _ = self.run_check(files)
-        self.assertEqual(len(errors), 2)
-        self.assertTrue(all("no longer needs its legacy exemption" in e for e in errors))
-
-    def test_committed_exemptions_name_real_entries(self):
-        for name in COHERENCE.EVIDENCE_WITHOUT_README | COHERENCE.EVIDENCE_UNREFERENCED:
-            self.assertFalse(name.startswith("2026-12"), name)
+    def test_committed_tree_has_no_exemption_list(self):
+        self.assertFalse(hasattr(COHERENCE, "EVIDENCE_UNREFERENCED"))
 
 
 if __name__ == "__main__":

@@ -596,30 +596,6 @@ def check_doc_anchors(err, good, root: Path = ROOT, md_files=None) -> None:
         good(f"heading anchors resolve across {checked} Markdown links")
 
 
-# bench/results/ entries that predate the layout rules in bench/README.md
-# ("Results layout"). Both lists may only shrink: an entry that now meets the
-# rule, or is gone, must be removed here, and a new entry never goes in.
-EVIDENCE_WITHOUT_README = frozenset(
-    {
-        "2026-11-16-c4-paired",
-        "2026-11-16-dispatch-timing",
-        "2026-11-27-host-load-timing",
-        "2026-11-29-c4-dispatch-timing",
-        "profiles",
-    }
-)
-EVIDENCE_UNREFERENCED = frozenset(
-    {
-        "2026-09-28-pr-trial-criteria.json",
-        "2026-09-28-pr261-baseline.json",
-        "2026-11-30-bench-protocol-2-paired",
-        "2026-11-30-d3d12-probes-shared-submission",
-        "phase15-spec-pregate-batched.txt",
-        "phase15-spec-w2-host-0.5b.csv",
-        "phase35-imgspike.csv",
-        "prompt-lookup-host-allocations",
-    }
-)
 _BRACES = re.compile(r"([\w./-]*)\{([\w.,-]+)\}([\w./-]*)")
 
 
@@ -648,7 +624,9 @@ def check_evidence_layout(err, good, root: Path = ROOT, files=None) -> None:
     prefix = "bench/results/"
     entries: dict[str, list[str]] = defaultdict(list)
     for rel in files:
-        if rel.startswith(prefix) and rel != prefix + ".gitkeep":
+        # A .gitkeep holds a download target open (results/profiles/); it is
+        # not evidence.
+        if rel.startswith(prefix) and not rel.endswith("/.gitkeep"):
             entries[rel[len(prefix):].split("/")[0]].append(rel)
 
     campaigns = {name for name, inside in entries.items() if inside != [prefix + name]}
@@ -656,9 +634,6 @@ def check_evidence_layout(err, good, root: Path = ROOT, files=None) -> None:
 
     haystack: dict[str, str] = {}
     for rel in files:
-        # The exemption list below names entries; it must not count as their reference.
-        if rel == "scripts/check-coherence.py":
-            continue
         if rel.endswith(_REFERRER_SUFFIXES) and not rel.startswith(("llama.cpp/", "vendor/")):
             try:
                 haystack[rel] = _expand_braces((root / rel).read_text(encoding="utf-8"))
@@ -672,26 +647,18 @@ def check_evidence_layout(err, good, root: Path = ROOT, files=None) -> None:
         if not any(cite.search(text) for rel, text in haystack.items() if rel not in own):
             unreferenced.add(name)
 
-    problems = []
-    for label, found, legacy, rule in (
-        ("has no README.md", no_readme, EVIDENCE_WITHOUT_README, "say what was measured and how"),
-        ("is named by no doc, script or policy", unreferenced, EVIDENCE_UNREFERENCED,
-         "link it from the doc that uses it"),
-    ):
-        for name in sorted(found - legacy):
-            problems.append(f"bench/results/{name} {label}; {rule}")
-        for name in sorted(legacy - found):
-            problems.append(
-                f"bench/results/{name} no longer needs its legacy exemption; "
-                "remove it from scripts/check-coherence.py"
-            )
+    problems = [
+        f"bench/results/{name} has no README.md; say what was measured and how"
+        for name in sorted(no_readme)
+    ] + [
+        f"bench/results/{name} is named by no doc, script or policy; "
+        "link it from the doc that uses it"
+        for name in sorted(unreferenced)
+    ]
     for problem in problems:
         err(problem)
     if not problems:
-        good(
-            f"bench/results layout: {len(entries)} entries, {len(campaigns)} campaigns "
-            f"({len(no_readme)} legacy without README, {len(unreferenced)} legacy unreferenced)"
-        )
+        good(f"bench/results layout: {len(entries)} entries, {len(campaigns)} campaigns")
 
 
 def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
