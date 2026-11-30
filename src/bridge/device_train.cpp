@@ -186,6 +186,9 @@ struct ProgressState {
     const DeviceTrainCallbacks* cb = nullptr;
     int epoch = 0;
     int epochs = 0;
+    std::chrono::steady_clock::time_point t_start;
+    double train_started_s = 0.0;
+    double retention_base = 0.0;
 };
 
 ProgressState g_progress; // NOLINT: single active run by contract
@@ -201,6 +204,11 @@ void epoch_progress_cb(bool train, ggml_opt_context_t /*opt_ctx*/, ggml_opt_data
     p.epochs = g_progress.epochs;
     p.ibatch = ibatch;
     p.ibatch_max = ibatch_max;
+    p.elapsed_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - g_progress.t_start)
+            .count();
+    p.train_started_s = g_progress.train_started_s;
+    p.retention_base = g_progress.retention_base;
     double unc = 0.0;
     ggml_opt_result_loss(result, &p.loss, &unc);
     g_progress.cb->on_progress(p);
@@ -355,7 +363,8 @@ void write_result_json(const std::string& out_dir, const TrainingResult& r) {
     for (size_t i = 0; i < r.stages_completed.size(); ++i) {
         out << (i ? ", " : "") << "\"" << training_stage_name(r.stages_completed[i]) << "\"";
     }
-    out << "],\n  \"merged_gguf\": \"" << json_escape(r.merged_gguf_path) << "\",\n";
+    out << "],\n  \"aborted\": " << (r.aborted ? "true" : "false") << ",\n";
+    out << "  \"merged_gguf\": \"" << json_escape(r.merged_gguf_path) << "\",\n";
     out << "  \"last_loss\": " << r.last_loss << ",\n";
     out << "  \"wall_seconds\": " << r.wall_seconds << ",\n";
     out << "  \"peak_ws_mb\": " << r.peak_ws_mb << ",\n";
@@ -587,6 +596,27 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         return result;
     };
 
+    // One snapshot when a stage starts; the train stage adds one per batch.
+    double train_started_s = 0.0;
+    const auto enter = [&](TrainStage stage) {
+        if (!cb.on_progress)
+            return;
+        DeviceTrainProgress p;
+        p.stage = stage;
+        p.epochs = job.epochs;
+        p.elapsed_s =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
+        p.train_started_s = train_started_s;
+        p.retention_base = result.retention_loss_base;
+        p.retention_trained = result.retention_loss_trained;
+        if (stage != TrainStage::Prepare && stage != TrainStage::RetentionBase &&
+            stage != TrainStage::Train) {
+            p.epoch = job.epochs; // training is over: every epoch is done
+            p.loss = result.last_loss;
+        }
+        cb.on_progress(p);
+    };
+
     std::string err;
     if (!validate_training_job(job, &err))
         return finish(false, err);
@@ -602,6 +632,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         return finish(false, "cannot clear stale result.json: " + ec.message());
 
     // ---- prepare ----
+    enter(TrainStage::Prepare);
     const std::string base_gguf = resolve_base_gguf(job.base_model, &err);
     if (base_gguf.empty())
         return finish(false, err);
@@ -631,6 +662,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     const bool retention_gate = job.max_retention_loss_increase > 0.0;
     std::vector<std::string> retention_docs;
     if (retention_gate) {
+        enter(TrainStage::RetentionBase);
         status(cb, "retention: generating reference text with the base model");
         retention_docs = generate_retention_reference(base_gguf, job.base_model, &err);
         if (retention_docs.empty())
@@ -722,9 +754,14 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         std::ostringstream os;
         os << "retention: base loss=" << result.retention_loss_base;
         status(cb, os.str());
+        result.stages_completed.push_back(TrainStage::RetentionBase);
     }
 
-    g_progress = ProgressState{&cb, 0, job.epochs};
+    train_started_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
+    enter(TrainStage::Train);
+    g_progress =
+        ProgressState{&cb, 0, job.epochs, t_start, train_started_s, result.retention_loss_base};
     ggml_opt_result_t result_train = ggml_opt_result_init();
     bool aborted = false;
     std::string train_error;
@@ -767,8 +804,10 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     }
     ggml_opt_result_free(result_train);
     g_progress = ProgressState{};
-    if (aborted)
+    if (aborted) {
+        result.aborted = true;
         return finish(false, "train: aborted by caller");
+    }
     if (!train_error.empty())
         return finish(false, train_error);
     result.stages_completed.push_back(TrainStage::Train);
@@ -778,6 +817,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     std::filesystem::remove(merged, save_ec);
     save_ec.clear();
     if (retention_gate) {
+        enter(TrainStage::RetentionCheck);
         result.retention_loss_trained = dataset_loss(lctx.get(), retention_dataset.get());
         std::ostringstream os;
         os << "retention: trained loss=" << result.retention_loss_trained;
@@ -787,9 +827,11 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
                                                                    job.max_retention_loss_increase);
         if (!failure.empty())
             return finish(false, failure);
+        result.stages_completed.push_back(TrainStage::RetentionCheck);
     }
 
     // ---- export (merged GGUF: trained f32 subset + frozen original tensors) ----
+    enter(TrainStage::ExportAdapter);
     llama_model_save_to_file(model.get(), merged.c_str());
     if (!std::filesystem::is_regular_file(merged, save_ec) ||
         std::filesystem::file_size(merged, save_ec) == 0)
@@ -803,6 +845,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
 
     // ---- evaluate (optional marker A/B, same in-process Session as chat) ----
     if (!job.eval_prompt.empty()) {
+        enter(TrainStage::Evaluate);
         SessionParams sp;
         sp.model_path = merged;
         sp.backend = Backend::LlamaCpp;

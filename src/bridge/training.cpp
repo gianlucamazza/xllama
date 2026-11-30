@@ -303,8 +303,12 @@ const char* training_stage_name(TrainStage stage) {
     switch (stage) {
     case TrainStage::Prepare:
         return "prepare";
+    case TrainStage::RetentionBase:
+        return "retention_base";
     case TrainStage::Train:
         return "train";
+    case TrainStage::RetentionCheck:
+        return "retention_check";
     case TrainStage::ExportAdapter:
         return "export_adapter";
     case TrainStage::Merge:

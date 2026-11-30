@@ -47,6 +47,7 @@ struct TrainingResult {
     std::string adapter_path;
     std::string merged_gguf_path;
     std::string error_msg;
+    bool aborted = false;
     double last_loss = 0.0;
     double wall_seconds = 0.0;
     std::size_t peak_ws_mb = 0;
@@ -54,6 +55,9 @@ struct TrainingResult {
     double retention_loss_trained = 0.0;
 };
 ```
+
+`aborted` is true when the caller's abort flag stopped the run; `success` is
+false then, and the run is a cancellation, not a failure of the job.
 
 ## `xllama::DeviceTrainProgress`
 
@@ -67,8 +71,17 @@ struct DeviceTrainProgress {
     int64_t ibatch = 0;
     int64_t ibatch_max = 0;
     double loss = 0.0;
+    double elapsed_s = 0.0;
+    double train_started_s = 0.0;
+    double retention_base = 0.0;
+    double retention_trained = 0.0;
 };
 ```
+
+One snapshot arrives when each stage starts and one per optimizer batch in the
+train stage. `elapsed_s` counts from the start of the job; `train_started_s` is
+its value when the train stage began, so a caller can pace the train stage on
+its own. The retention readings are 0 until they are known.
 
 ## Training Functions
 
@@ -116,4 +129,7 @@ const TrainingCapabilityInfo* training_capability_info(TrainingCapability c);
 
 ## Pipeline Stages
 
-`Prepare` → `Train` → `ExportAdapter` → `Merge` → `Evaluate` → `Publish`
+`Prepare` → `RetentionBase` → `Train` → `RetentionCheck` → `ExportAdapter` → `Merge` → `Evaluate` → `Publish`
+
+`RetentionBase` and `RetentionCheck` run, and are listed in
+`TrainingResult::stages_completed`, only when the job sets the retention gate.

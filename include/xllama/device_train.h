@@ -18,15 +18,20 @@
 
 namespace xllama {
 
-// Progress snapshot delivered from the train loop (per optimizer batch and
-// per stage transition).
+// Progress snapshot delivered from the run: one when each stage starts
+// (prepare, retention_base, train, retention_check, export_adapter, evaluate;
+// the retention stages only with the gate on) and one per optimizer batch.
 struct DeviceTrainProgress {
     TrainStage stage = TrainStage::Prepare;
     int epoch = 0; // 1-based once training starts
     int epochs = 0;
-    int64_t ibatch = 0;
+    int64_t ibatch = 0; // batches done in this epoch
     int64_t ibatch_max = 0;
-    double loss = 0.0; // mean train loss of the current result window
+    double loss = 0.0;            // mean train loss of the current result window
+    double elapsed_s = 0.0;       // since the job started
+    double train_started_s = 0.0; // elapsed_s when the train stage started; 0 before it
+    double retention_base = 0.0;  // retention readings once known, else 0
+    double retention_trained = 0.0;
 };
 
 struct DeviceTrainCallbacks {
