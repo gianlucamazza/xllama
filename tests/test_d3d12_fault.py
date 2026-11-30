@@ -254,7 +254,8 @@ class FaultGate(unittest.TestCase):
             # The verifier reads the headers relative to its own location.
             work = Path(temp) / "scripts"
             work.mkdir()
-            for name in ("bench-d3d12-fault.sh", "verify-d3d12-fault.py", "console_run_log.py"):
+            for name in ("bench-d3d12-fault.sh", "verify-d3d12-fault.py", "console_run_log.py",
+                         "console-app-state.sh"):
                 shutil.copy(ROOT / "scripts" / name, work)
             for header in (gate.PROBE_HEADER, gate.SUBMISSION_HEADER, gate.BACKEND_HEADER):
                 target = Path(temp) / header.relative_to(ROOT)

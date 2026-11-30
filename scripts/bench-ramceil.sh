@@ -57,13 +57,20 @@ CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null
 [[ -z "$CSRF_TOKEN" ]] && echo "Warning: no CSRF token — POST/DELETE may fail silently" >&2
 
 PFN=$("${DEPLOY}" pfn 2>/dev/null)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${DEPLOY}" "$PFN"
 [[ -z "$PFN" ]] && {
 	echo "Error: xllama not installed on the console" >&2
 	exit 1
 }
 
 TMPDIR_LOCAL=$(mktemp -d)
-trap 'rm -rf "$TMPDIR_LOCAL"; wdp_curl_auth_cleanup' EXIT
+cleanup() {
+	rm -rf "$TMPDIR_LOCAL"
+	wdp_curl_auth_cleanup
+}
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 upload() {
 	local local_path="$1" remote_name="${2:-}"

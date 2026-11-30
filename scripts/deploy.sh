@@ -16,6 +16,7 @@
 #   deploy.sh list-dumps                                 List user-mode crash dumps
 #   deploy.sh start-app [pfn]                            Launch xllama through WDP
 #   deploy.sh stop-app [pfn]                             Stop xllama through WDP
+#   deploy.sh is-running [pfn]                           Exit 0 if an xllama process is running, 1 if not
 #   deploy.sh diagnose-startup [pfn]                     Start app and print startup diagnostics
 #
 # Required env vars: XBOX_IP, XBOX_USER, XBOX_PASS
@@ -236,6 +237,28 @@ else:
 '
 }
 
+# 0 when the device lists an xllama process, 1 when it lists none, 2 when the
+# process list could not be read.
+app_is_running() {
+	curl "${CURL_AUTH[@]}" "${BASE_URL}/api/resourcemanager/processes" |
+		python3 -c '
+import json
+import sys
+
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit(2)
+running = any(
+    "xllama" in p.get("ImageName", "").lower()
+    or "GianlucaMazza.xllama" in p.get("PackageFullName", "")
+    or "VenereLabs.xllama" in p.get("PackageFullName", "")
+    for p in data.get("Processes", [])
+)
+sys.exit(0 if running else 1)
+'
+}
+
 start_app() {
 	local pfn
 	pfn="$(require_pfn "${1:-}")"
@@ -365,6 +388,17 @@ fi
 if [[ "${1:-}" == "stop-app" ]]; then
 	stop_app "${2:-}"
 	exit 0
+fi
+
+if [[ "${1:-}" == "is-running" ]]; then
+	if app_is_running; then
+		echo "running"
+		exit 0
+	else
+		rc=$?
+		[[ "$rc" == 1 ]] && echo "not running"
+		exit "$rc"
+	fi
 fi
 
 if [[ "${1:-}" == "diagnose-startup" ]]; then

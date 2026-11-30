@@ -31,6 +31,13 @@ intentional deployment.
 
 ## Run-scoped log evidence
 
+The drivers that run a headless flag share `scripts/console-app-state.sh`. Such a
+run replaces the app's UI process with one that exits. The helper records
+whether the app was running, and whether `api.flag` was present, before the
+driver stops anything; on any exit it starts the app again and, with the API
+on, waits for `/health`. A console that was serving a LAN client is serving it
+again when the driver returns; one that was idle stays idle.
+
 The UI and training harnesses share `scripts/console-run-log.sh`. Each attempt
 invalidates the preceding run's snapshot, including attempts that fail to stop
 the app. Stops use the checked, package-encoding helper in `deploy.sh`. Before

@@ -257,6 +257,9 @@ CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null
 # Package full name
 # ---------------------------------------------------------------------------
 PFN=$("${DEPLOY}" pfn 2>/dev/null)
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+[[ -z "$PFN" ]] || console_app_state_capture "${DEPLOY}" "$PFN"
 
 verify_expected_package() {
 	[[ -z "${XLLAMA_EXPECTED_PFN:-}" ]] && return 0
@@ -312,7 +315,7 @@ cleanup() {
 	rm -rf "$TMPDIR_LOCAL"
 	wdp_curl_auth_cleanup
 }
-trap cleanup EXIT
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 _curl_post_file() {
 	local local_path="$1" path_param="$2" filename="${3:-}"
