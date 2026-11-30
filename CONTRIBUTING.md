@@ -125,4 +125,7 @@ bugs, the `xllama.log` from Device Portal → LocalState.
 - An issue closes only through a merged PR whose acceptance was checked, an
   exact duplicate, or a verified supersession. The closing comment states the
   evidence. A PR uses a closing keyword only when it meets the whole
-  acceptance.
+  acceptance. Otherwise it writes `Refs #N`. GitHub ignores negation, so
+  "does not close #N" still closes the issue: keep `close`, `fix` and
+  `resolve` (any form) away from an issue number in PR bodies and commit
+  messages unless the PR closes it.
