@@ -627,6 +627,14 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 winrt::make<HeadlessView>(&::xllama::bridge::run_logits, "logits"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
+        std::wstring asr_flag = flag_path_if_present(L"asr.flag");
+        if (!asr_flag.empty()) {
+            _wremove(asr_flag.c_str());
+            ::xllama::log_output("[xllama] asr.flag detected -> headless Whisper ASR probe\n");
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
+                winrt::make<HeadlessView>(&::xllama::bridge::run_asr_probe, "asr"));
+            return 0; // not reached: CoreApplication::Exit terminates the process
+        }
         std::wstring oprepro_flag = flag_path_if_present(L"oprepro.flag");
         if (!oprepro_flag.empty()) {
             _wremove(oprepro_flag.c_str());

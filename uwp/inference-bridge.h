@@ -97,6 +97,12 @@ std::size_t run_diffuse();
 // llama.cpp golden via scripts/compare-logits.py.
 void run_logits();
 
+// Whisper ASR probe (#555, card H16.6a): loads the GenAI-format Whisper export
+// named in LocalState\asr_model.txt, transcribes asr-clip<N>.wav from memory
+// and writes asr-result.json (+ .done). Triggered by LocalFolder\asr.flag;
+// driven by scripts/probe-asr.sh. Measurement only, not a product surface.
+void run_asr_probe();
+
 // Single-op CPU-vs-DML repro (#111): loads LocalState\repro.onnx with a plain
 // ORT CPU session and a DML session, feeds repro-input.bin and writes
 // repro-out-cpu.bin / repro-out-dml.bin (+ repro.done marker). Triggered by

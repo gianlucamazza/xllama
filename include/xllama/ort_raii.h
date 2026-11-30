@@ -63,6 +63,28 @@ using OgaSequencesPtr = std::unique_ptr<OgaSequences, OgaSequencesDeleter>;
 using OgaResultPtr = std::unique_ptr<OgaResult, OgaResultDeleter>;
 using OgaTensorPtr = std::unique_ptr<OgaTensor, OgaTensorDeleter>;
 
+// Audio (Whisper) handles: multimodal processor, decoded audios, and the
+// processor's named input tensors.
+struct OgaMultiModalProcessorDeleter {
+    void operator()(OgaMultiModalProcessor* p) const noexcept {
+        OgaDestroyMultiModalProcessor(p);
+    }
+};
+struct OgaAudiosDeleter {
+    void operator()(OgaAudios* p) const noexcept {
+        OgaDestroyAudios(p);
+    }
+};
+struct OgaNamedTensorsDeleter {
+    void operator()(OgaNamedTensors* p) const noexcept {
+        OgaDestroyNamedTensors(p);
+    }
+};
+using OgaMultiModalProcessorPtr =
+    std::unique_ptr<OgaMultiModalProcessor, OgaMultiModalProcessorDeleter>;
+using OgaAudiosPtr = std::unique_ptr<OgaAudios, OgaAudiosDeleter>;
+using OgaNamedTensorsPtr = std::unique_ptr<OgaNamedTensors, OgaNamedTensorsDeleter>;
+
 // Throw std::runtime_error with OgaResult error message if err != nullptr.
 inline void oga_check(OgaResult* err, const char* context) {
     if (!err)
