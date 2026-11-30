@@ -6,8 +6,8 @@
 # LocalState\models\<id>, uploads WAV clips as asr-clip<N>.wav, runs the
 # headless probe, fetches asr-result.json and scores it on the host
 # (scripts/score-asr-probe.py: RTF from the local WAV durations, WER against
-# optional references). Then removes the clips and knobs, and the model unless
-# --keep-model.
+# optional references). Then removes the clips, knobs and result files, and the
+# model unless --keep-model.
 #
 # Prerequisites: CI MSVC package installed on Series S, console slot reserved.
 # Usage:
@@ -186,6 +186,8 @@ for i in "${!CLIPS[@]}"; do
 done
 delete_local asr_model.txt
 delete_local asr_runs.txt
+delete_local asr-result.json
+delete_local asr-result.json.done
 if ((KEEP_MODEL == 0 && SKIP_UPLOAD == 0)); then
 	for f in "$MODEL_DIR"/*; do
 		[[ -f "$f" ]] && "$DEPLOY" delete-file "$PFN" "$(basename "$f")" "models\\$MODEL_ID" \

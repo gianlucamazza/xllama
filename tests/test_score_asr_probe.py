@@ -76,6 +76,33 @@ class ScoreTest(unittest.TestCase):
             res.write_text(json.dumps(_result([_clip("a", [(1, 1)])], status="error:x")))
             self.assertEqual(sap.main([str(res), "--clips", str(wav)]), 1)
 
+    def test_partial_error_result_is_reported_not_scored(self):
+        # The probe failed on the first clip: one clip entry, no runs, five
+        # WAV files uploaded. The scorer reports the error instead of raising.
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            wavs = []
+            for i in range(2):
+                wav = d / f"c{i}.wav"
+                with wave.open(str(wav), "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(16000)
+                    w.writeframes(b"\0\0" * 16000)
+                wavs.append(str(wav))
+            partial = _result([_clip("", [])], status="error:OgaCreateGenerator: x")
+            partial["after_load"] = {"peak_ws_mb": 348, "gpu_current_mb": 202}
+            del partial["final"]
+            res = d / "r.json"
+            res.write_text(json.dumps(partial))
+            out = d / "s.json"
+            self.assertEqual(sap.main([str(res), "--clips", *wavs, "--out", str(out)]), 1)
+            scored = json.loads(out.read_text())
+            self.assertEqual(scored["status"], "error:OgaCreateGenerator: x")
+            self.assertEqual(scored["peak_ws_mb"], 348)
+            self.assertEqual(scored["gpu_current_mb"], 202)
+            self.assertNotIn("median_rtf", scored)
+
 
 if __name__ == "__main__":
     unittest.main()

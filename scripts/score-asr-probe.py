@@ -12,6 +12,9 @@ warm-up) of (process_ms + generate_ms) / audio duration. WER uses a plain
 normaliser (case, punctuation, a few English honorifics), not Whisper's
 EnglishTextNormalizer, so it is an upper bound on the reference WER.
 
+A result whose status is not "ok" is not scored: the output is the error, the
+load time and the last memory snapshot, and the exit code is 1.
+
 Usage:
   score-asr-probe.py RESULT.json --clips a.wav b.wav ... [--refs refs.json] [--out scored.json]
 """
@@ -50,6 +53,20 @@ def word_errors(ref: list[str], hyp: list[str]) -> int:
 def wav_seconds(path: Path) -> float:
     with wave.open(str(path)) as w:
         return w.getnframes() / float(w.getframerate())
+
+
+def failure(result: dict) -> dict:
+    """Summary of a probe that stopped with an error: no timings to score, but
+    load time and the last memory snapshot still say how far it got."""
+    mem = result.get("final") or result.get("after_load") or result.get("before_load") or {}
+    return {
+        "model": result.get("model"),
+        "status": result.get("status"),
+        "load_ms": result.get("load_ms"),
+        "peak_ws_mb": mem.get("peak_ws_mb"),
+        "gpu_current_mb": mem.get("gpu_current_mb"),
+        "clips_reached": len(result.get("clips", [])),
+    }
 
 
 def score(result: dict, durations: list[float], refs: list[str] | None) -> dict:
@@ -106,15 +123,19 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     result = json.loads(a.result.read_text(encoding="utf-8"))
-    refs = None
-    if a.refs:
-        refs = [r["text"] for r in json.loads(a.refs.read_text(encoding="utf-8"))]
-    scored = score(result, [wav_seconds(p) for p in a.clips], refs)
+    ok = result.get("status") == "ok"
+    if ok:
+        refs = None
+        if a.refs:
+            refs = [r["text"] for r in json.loads(a.refs.read_text(encoding="utf-8"))]
+        scored = score(result, [wav_seconds(p) for p in a.clips], refs)
+    else:
+        scored = failure(result)
     text = json.dumps(scored, indent=1) + "\n"
     if a.out:
         a.out.write_text(text, encoding="utf-8")
     sys.stdout.write(text)
-    return 0 if result.get("status") == "ok" else 1
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
