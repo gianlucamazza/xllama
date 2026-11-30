@@ -456,8 +456,10 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
             set_err(err, "partial_ft param_filter must contain a non-empty pattern");
             return false;
         }
-        if (job.n_ctx_train < 64 || job.n_ctx_train > 4096) {
-            set_err(err, "n_ctx_train out of range [64, 4096]");
+        // llama.cpp rounds the context up to a multiple of 256, and the epoch
+        // loop then reads the dataset in windows of that size.
+        if (job.n_ctx_train < 256 || job.n_ctx_train > 4096 || job.n_ctx_train % 256 != 0) {
+            set_err(err, "n_ctx_train must be a multiple of 256 in [256, 4096]");
             return false;
         }
         if (job.epochs < 1) {
