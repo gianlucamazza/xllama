@@ -237,13 +237,20 @@ class LlamaSession final : public Session {
         return m_model.get();
     }
 
+    // Weights placed on the d3d12 backend are unreachable once it has switched
+    // itself off; a CPU-only session is unaffected.
+    bool usable() const override {
+        return !(m_gpu_layers > 0 && ggml_d3d12_disabled());
+    }
+
     // Lazy context creation, shared by generate() and the state-file entry
     // points (#170b needs a context before the first turn). Returns false and
     // sets *err on failure; m_ctx stays null.
     bool ensure_ctx(std::string* err, bool for_embedding = false) {
         if (m_gpu_layers > 0 && !ggml_d3d12_register()) {
             if (err)
-                *err = "D3D12 session disabled after a failed submission; reload the model on CPU";
+                *err = "D3D12 backend disabled after a failed submission; load the model "
+                       "again to run it on the CPU (the session hub does on the next request)";
             return false;
         }
         if (m_ctx)

@@ -622,9 +622,9 @@ bool MainPageController::EnsureSession(const std::string& model, std::string* er
     // this is where the console app takes the session over from a LAN client:
     // an Ollama keep_alive lease on it ends (session_residency.h).
     auto& hub = ::xllama::session_hub();
-    if (hub.session && hub.model == model && ::xllama::same_load(hub.params, sp)) {
+    if (::xllama::Session* resident = hub.reusable_locked(model, sp)) {
         hub.use_locked(::xllama::SessionOwner::Gui);
-        m_turn_session = hub.session.get();
+        m_turn_session = resident;
         return true;
     }
     m_turn_session = nullptr;
