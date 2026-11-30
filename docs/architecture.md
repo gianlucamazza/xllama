@@ -1114,7 +1114,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_cli.cpp`                     | `cli.h`                                                                                                                                               |
 | `test_decode_loop.cpp`             | `decode_loop.h` via `run_inference` (opt-in model)                                                                                                    |
 | `test_decode_faults.cpp`           | GGUF decode outcomes, speculative KV alignment, and model-backed Session recovery under injected backend faults                                       |
-| `test_d3d12_weight_transfer.cpp`   | D3D12 transfer, fence and graph-binding code from `ggml_d3d12.cpp` on a queue double, real GGML scheduler                                             |
+| `test_d3d12_weight_transfer.cpp`   | `src/bridge/ggml_d3d12_transfer.h` (the backend's transfer, fence and graph-binding code) on a queue double, real GGML scheduler                      |
 | `test_inference_progress.cpp`      | `inference_progress.h` cadence, stall policy, watchdog                                                                                                |
 | `test_asr.cpp`                     | `asr.h` languages, prompt and hint, token cut; real run with `XLLAMA_TEST_ASR_MODEL`                                                                  |
 | `test_audio_pcm.cpp`               | `audio_pcm.h` WAV formats and malformed input, resample pass/stop band, energy check, trim, WAV round trip                                            |

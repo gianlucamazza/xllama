@@ -17,7 +17,7 @@ They already disagree. When `Signal` is rejected, the backend calls `GetDeviceRe
 
 The backend also has no way to be given a device or a queue. Tests therefore reach it through its text:
 
-- [d3d12_weight_transfer_source.py](../../../tests/d3d12_weight_transfer_source.py) cuts function bodies out of `ggml_d3d12.cpp` by signature string and by the comment `// Record into the shared list`, and the Linux test compiles the result against a queue double.
+- `tests/d3d12_weight_transfer_source.py` (removed in S1-4; a copy is kept with [the evidence it served](../../research/evidence/2026-11-28-d3d12-rejected-signal/d3d12_weight_transfer_source.py)) cut function bodies out of `ggml_d3d12.cpp` by signature string and by the comment `// Record into the shared list`, and the Linux test compiles the result against a queue double.
 - [graph.cpp](../../../tests/windows/d3d12-graph-ownership/graph.cpp) does `#include "ggml_d3d12.cpp"` to gate the backend's queue and read `Gpu` fields.
 - Three harnesses rename `create_device` with a compile definition to substitute a WARP device.
 

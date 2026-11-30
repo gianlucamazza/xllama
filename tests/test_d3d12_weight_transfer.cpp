@@ -7,9 +7,8 @@
 
 #include <memory>
 
-#ifdef XLLAMA_CHECKED_WEIGHTS
-    #include "llama_transfer.h"
-    #include <functional>
+#include "llama_transfer.h"
+#include <functional>
 
 // These four front-door stubs call the real GGML transfer/scheduler selected by
 // the fixture. Only the model/adapter containers and the outer llama entry points
@@ -43,28 +42,8 @@ int32_t llama_decode(llama_context*, llama_batch) {
 int32_t llama_encode(llama_context*, llama_batch) {
     return evaluation();
 }
-#endif
 
 namespace {
-
-// Model the last COM owner with a shared_ptr so a weak observer can detect its
-// destruction without touching the allocation. The queue only runs copies in
-// the accepted control. No command runs after the buffer is freed.
-struct BufCtx {
-    std::shared_ptr<Resource> owner = std::make_shared<Resource>();
-    Handle<Resource> res{owner.get()};
-    std::uintptr_t va = reinterpret_cast<std::uintptr_t>(owner->bytes.data());
-    std::uint8_t* host = nullptr;
-    bool is_host = false;
-};
-constexpr UINT64 kStagingBytes = 4;
-
-#ifdef XLLAMA_CHECKED_WEIGHTS
-using xllama::ggml_transfer_failures;
-#endif
-// Exact fence, recording, buffer and transfer definitions that
-// d3d12_weight_transfer_source.py takes from src/bridge/ggml_d3d12.cpp at build time.
-#include "production.inc"
 
 void run_case(bool reject) {
     Gpu g;
@@ -105,13 +84,14 @@ void run_case(bool reject) {
     auto* resource = new BufCtx;
     std::weak_ptr<Resource> observer = resource->owner;
     ggml_backend_buffer_i iface{};
-    iface.get_base = buf_base;
-    iface.set_tensor = weights_set;
-    iface.get_tensor = weights_get;
-    iface.free_buffer = buf_free;
+    iface.get_base = Transfer::buf_base;
+    iface.set_tensor = Transfer::weights_set;
+    iface.get_tensor = Transfer::weights_get;
+    iface.free_buffer = Transfer::buf_free;
     auto* buffer = ggml_backend_buffer_init(&weights_type, iface, resource, sizeof(float));
     ggml_backend_buffer_set_usage(buffer, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
-    assert(ggml_backend_tensor_alloc(buffer, input, buf_base(buffer)) == GGML_STATUS_SUCCESS);
+    assert(ggml_backend_tensor_alloc(buffer, input, Transfer::buf_base(buffer)) ==
+           GGML_STATUS_SUCCESS);
 
     // Upload a known value through the same public API used by the model loader.
     g.queue_state.reject = false;
@@ -135,7 +115,6 @@ void run_case(bool reject) {
     // Direct consumers of a void getter can still run with their old destination.
     constexpr float old_host = 11.0f;
     ggml_backend_tensor_set(output->src[0], &old_host, 0, sizeof(old_host));
-#ifdef XLLAMA_CHECKED_WEIGHTS
     ggml_status status = GGML_STATUS_FAILED;
     evaluation = [&]() {
         status = ggml_backend_sched_graph_compute(sched, graph);
@@ -143,15 +122,11 @@ void run_case(bool reject) {
     };
     const int app_status = xllama::gguf_decode_checked(nullptr, {});
     assert(app_status == (reject ? -3 : 0));
-#else
-    const auto status = ggml_backend_sched_graph_compute(sched, graph);
-#endif
     assert(status == GGML_STATUS_SUCCESS &&
            ggml_backend_sched_get_tensor_backend(sched, output) == cpu);
     float value = 0.0f;
     ggml_backend_tensor_get(output, &value, 0, sizeof(value));
     assert(g.queue_state.executes == 2 && g.queue_state.signals == 2);
-#ifdef XLLAMA_CHECKED_WEIGHTS
     assert(value == 2.0f * (reject ? old_host : expected_input));
     assert(g.disabled == reject && g.submitted == reject);
     if (reject) {
@@ -174,21 +149,19 @@ void run_case(bool reject) {
         assert(xllama::gguf_encode_checked(nullptr, {}) == -3);
         assert(g.queue_state.executes == 2 && g.queue_state.signals == 2);
     }
-#else
-    assert(value == 2.0f * (reject ? old_readback : expected_input));
-#endif
     assert(g.queue_state.outstanding == (reject ? 1u : 0u));
 
     ggml_backend_sched_free(sched);
     assert(!observer.expired());
     ggml_backend_buffer_free(buffer);
-#ifdef XLLAMA_CHECKED_WEIGHTS
     assert(observer.expired() == !reject);
     if (reject) {
         // Try another rejected marker, then accept one behind the same work.
-        assert(poll_submission(g) == SubmissionCompletion::rejected && !observer.expired());
+        assert(Transfer::poll_submission(g) == Transfer::SubmissionCompletion::rejected &&
+               !observer.expired());
         g.queue_state.reject = false;
-        assert(poll_submission(g) == SubmissionCompletion::complete && observer.expired());
+        assert(Transfer::poll_submission(g) == Transfer::SubmissionCompletion::complete &&
+               observer.expired());
         assert(g.queue_state.outstanding == 0 && g.queue_state.executes == 2 && g.disabled);
     }
     std::cout << "checked-scheduler/" << (reject ? "rejected" : "accepted")
@@ -196,16 +169,9 @@ void run_case(bool reject) {
               << " retained_until_marker=" << reject << '\n';
     evaluation = {};
     load_weights = {};
-#else
-    assert(observer.expired());
-    std::cout << "ggml-scheduler/" << (reject ? "rejected" : "accepted")
-              << " status=success cpu_scale=" << value << " expected=6"
-              << " outstanding_at_owner_release=" << g.queue_state.outstanding << '\n';
-#endif
     ggml_free(ctx);
     ggml_backend_free(cpu);
 }
-#ifdef XLLAMA_CHECKED_WEIGHTS
 void recording_and_retirement() {
     for (int fault = 0; fault < 3; ++fault) {
         Gpu g;
@@ -214,7 +180,7 @@ void recording_and_retirement() {
         g.list.fail_reset = fault == 1;
         g.list.fail_close = fault == 2;
         unsigned recordings = 0;
-        assert(!run_now(
+        assert(!Transfer::run_now(
             g,
             [&](auto*) {
                 ++recordings;
@@ -230,8 +196,8 @@ void recording_and_retirement() {
         Gpu failed;
         auto resource = std::make_shared<Resource>();
         const std::weak_ptr<Resource> observer = resource;
-        assert(!run_now(failed, [&](auto*) {
-            retain_resource(failed, resource.get());
+        assert(!Transfer::run_now(failed, [&](auto*) {
+            Transfer::retain_resource(failed, resource.get());
             if (allocation_failed)
                 throw std::bad_alloc();
             return false; // e.g. missing PSO after an earlier dispatch was recorded
@@ -241,7 +207,7 @@ void recording_and_retirement() {
     }
     Gpu exhausted;
     exhausted.submission_target = UINT64_MAX - 1;
-    assert(!run_now(exhausted, [](auto*) { return true; }));
+    assert(!Transfer::run_now(exhausted, [](auto*) { return true; }));
     assert(exhausted.disabled && !exhausted.submitted && exhausted.queue_state.executes == 0);
     Gpu g;
     auto weight = std::make_shared<Resource>();
@@ -249,15 +215,19 @@ void recording_and_retirement() {
     g.queue_state.reject = false;
     g.queue_state.stall = true;
     const auto begin = std::chrono::steady_clock::now();
-    assert(!run_now(g, [](auto*) { return true; }, nullptr, weight.get()));
-    assert(std::chrono::steady_clock::now() - begin >= kSubmissionWaitLimit);
+    assert(!Transfer::run_now(g, [](auto*) { return true; }, nullptr, weight.get()));
+    assert(std::chrono::steady_clock::now() - begin >= Transfer::kSubmissionWaitLimit);
     weight.reset();
     assert(g.disabled && !observer.expired());
-    assert(poll_submission(g) == SubmissionCompletion::pending && g.queue_state.signals == 1);
+    assert(Transfer::poll_submission(g) == Transfer::SubmissionCompletion::pending &&
+           g.queue_state.signals == 1);
     g.queue_state.complete(g.submission_fence.Get(), g.submission_target);
-    assert(poll_submission(g) == SubmissionCompletion::complete && observer.expired());
+    assert(Transfer::poll_submission(g) == Transfer::SubmissionCompletion::complete &&
+           observer.expired());
     std::cout << "checked-retirement/accepted_stall timeout_ms="
-              << std::chrono::duration_cast<std::chrono::milliseconds>(kSubmissionWaitLimit).count()
+              << std::chrono::duration_cast<std::chrono::milliseconds>(
+                     Transfer::kSubmissionWaitLimit)
+                     .count()
               << " execute=1 signals=1 released_after_original_marker=1\n";
 
     for (bool initially_rejected : {false, true}) {
@@ -265,7 +235,7 @@ void recording_and_retirement() {
         auto next = std::make_shared<Resource>();
         removed.queue_state.removed = true;
         removed.queue_state.reject = initially_rejected;
-        assert(!run_now(removed, [](auto*) { return true; }, nullptr, next.get()));
+        assert(!Transfer::run_now(removed, [](auto*) { return true; }, nullptr, next.get()));
         assert(removed.disabled && !removed.submitted);
     }
     std::cout << "checked-retirement/device_removed accepted_or_rejected released=1\n";
@@ -280,16 +250,16 @@ void chunk_boundaries() {
             assert(ctx);
             auto* tensor = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 2);
             ggml_backend_buffer_i iface{};
-            iface.get_base = buf_base;
-            iface.set_tensor = weights_set;
-            iface.get_tensor = weights_get;
-            iface.free_buffer = buf_free;
+            iface.get_base = Transfer::buf_base;
+            iface.set_tensor = Transfer::weights_set;
+            iface.get_tensor = Transfer::weights_get;
+            iface.free_buffer = Transfer::buf_free;
             ggml_backend_buffer_type buft{};
             buft.iface.get_name = [](ggml_backend_buffer_type_t) { return "ReplayWeights"; };
             buft.iface.get_alignment = [](ggml_backend_buffer_type_t) -> size_t { return 4; };
             auto* buf = new BufCtx;
             auto* buffer = ggml_backend_buffer_init(&buft, iface, buf, 8);
-            assert(ggml_backend_tensor_alloc(buffer, tensor, buf_base(buffer)) ==
+            assert(ggml_backend_tensor_alloc(buffer, tensor, Transfer::buf_base(buffer)) ==
                    GGML_STATUS_SUCCESS);
             std::weak_ptr<Resource> observer = buf->owner;
             const std::array<unsigned char, 8> data = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -306,7 +276,9 @@ void chunk_boundaries() {
             assert(transfer.failed() && g.disabled && g.queue_state.executes == reject_number);
             const auto& observed = upload ? buf->owner->bytes : destination;
             for (size_t i = 0; i < observed.size(); ++i)
-                assert(observed[i] == (i < (reject_number - 1) * kStagingBytes ? data[i] : 0x55));
+                assert(
+                    observed[i] ==
+                    (i < (reject_number - 1) * QueueDoubleBackend::kStagingBytes ? data[i] : 0x55));
             const auto staging = g.staging_store.bytes;
             std::array<unsigned char, 8> next{};
             ggml_backend_tensor_set(tensor, next.data(), 0, next.size());
@@ -314,9 +286,10 @@ void chunk_boundaries() {
             ggml_backend_buffer_free(buffer);
             assert(!observer.expired() && g.queue_state.outstanding == 1);
             // The next model-load poll uses the same queue behind the old list.
-            assert(unresolved_submission);
-            poll_ggml_submission_retirement();
-            assert(!unresolved_submission && observer.expired() && !g.queue_state.outstanding);
+            assert(Transfer::unresolved_submission);
+            Transfer::poll_submission_retirement();
+            assert(!Transfer::unresolved_submission && observer.expired() &&
+                   !g.queue_state.outstanding);
             ggml_free(ctx);
         }
     }
@@ -340,14 +313,14 @@ void graph_recording(GraphFault fault) {
     auto host_type = type;
     host_type.iface.is_host = [](ggml_backend_buffer_type_t) { return true; };
     ggml_backend_buffer_i iface{};
-    iface.get_base = buf_base;
-    iface.free_buffer = buf_free;
+    iface.get_base = Transfer::buf_base;
+    iface.free_buffer = Transfer::buf_free;
     auto host_iface = iface;
-    host_iface.clear = host_clear;
-    host_iface.memset_tensor = host_memset;
-    host_iface.get_tensor = host_get;
-    host_iface.set_tensor = host_set;
-    host_iface.cpy_tensor = host_cpy;
+    host_iface.clear = Transfer::host_clear;
+    host_iface.memset_tensor = Transfer::host_memset;
+    host_iface.get_tensor = Transfer::host_get;
+    host_iface.set_tensor = Transfer::host_set;
+    host_iface.cpy_tensor = Transfer::host_cpy;
     auto* ctx = ggml_init({128 * 1024, nullptr, true});
     assert(ctx);
     std::array<ggml_backend_buffer_t, 4> buffers{};
@@ -361,7 +334,7 @@ void graph_recording(GraphFault fault) {
         buffers[i] =
             ggml_backend_buffer_init(i ? &host_type : &type, i ? host_iface : iface, owner, 8);
         auto* base = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 2);
-        assert(ggml_backend_tensor_alloc(buffers[i], base, buf_base(buffers[i])) ==
+        assert(ggml_backend_tensor_alloc(buffers[i], base, Transfer::buf_base(buffers[i])) ==
                GGML_STATUS_SUCCESS);
         view[i] = ggml_view_1d(ctx, base, 1, sizeof(float));
         assert(ggml_backend_view_init(view[i]) == GGML_STATUS_SUCCESS);
@@ -380,7 +353,7 @@ void graph_recording(GraphFault fault) {
     backend.iface.graph_compute = [](ggml_backend_t b, ggml_cgraph* graph) {
         Gpu& gpu = *static_cast<Gpu*>(b->context);
         auto* out = ggml_graph_node(graph, ggml_graph_n_nodes(graph) - 1);
-        bool ok = run_now(
+        bool ok = Transfer::run_now(
             gpu,
             [&](auto* list) {
                 // Exercise each production binding layout. Every root address must
@@ -390,13 +363,13 @@ void graph_recording(GraphFault fault) {
                 };
                 constexpr std::uintptr_t scratch = 0x1000;
                 ggml_tensor variant = *out;
-                Op op{&variant, 256, 0, true, 512};
+                Transfer::Op op{&variant, 256, 0, true, 512};
                 for (auto kind : {GGML_OP_MUL_MAT, GGML_OP_GET_ROWS, GGML_OP_ADD, GGML_OP_ROPE}) {
                     variant.op = kind;
                     variant.src[0] =
                         kind == GGML_OP_ADD || kind == GGML_OP_ROPE ? out->src[0] : out->src[1];
                     list->roots = {};
-                    bind_dispatch(gpu, list, op, scratch);
+                    Transfer::bind_dispatch(gpu, list, op, scratch);
                     assert(list->roots[1] == (kind == GGML_OP_ROPE ? 0 : addr(out->src[1])));
                     assert(list->roots[2] == addr(out) && list->roots[3] == scratch + op.xq_off);
                     assert(list->roots[4] == (kind == GGML_OP_ROPE ? scratch + op.tab_off : 0));
@@ -406,7 +379,7 @@ void graph_recording(GraphFault fault) {
                 for (auto kind : {GGML_OP_ROPE, GGML_OP_ADD}) {
                     variant.op = kind;
                     op.staged = false;
-                    bind_dispatch(gpu, list, op, scratch);
+                    Transfer::bind_dispatch(gpu, list, op, scratch);
                     assert(list->roots[2] == addr(out) && list->roots[3] == addr(out->src[0]));
                 }
                 assert(gpu.bound_resources.size() == 3);
@@ -427,7 +400,8 @@ void graph_recording(GraphFault fault) {
     assert(raw == (success ? GGML_STATUS_SUCCESS : GGML_STATUS_FAILED));
     assert(g.submitted == pending && g.disabled == !success);
     if (fault == GraphFault::stalled)
-        assert(elapsed >= kSubmissionWaitLimit && elapsed < kSubmissionWaitLimit * 3);
+        assert(elapsed >= Transfer::kSubmissionWaitLimit &&
+               elapsed < Transfer::kSubmissionWaitLimit * 3);
     if (success) {
         float value = 0;
         std::memcpy(&value, node->data, sizeof(value));
@@ -437,7 +411,8 @@ void graph_recording(GraphFault fault) {
     }
 
     D3d12PhaseStats phase;
-    assert(ggml_d3d12_take_stats(&phase) == success && phase.submissions == (success ? 1u : 0u));
+    assert(Transfer::take_phase_stats(&phase) == success &&
+           phase.submissions == (success ? 1u : 0u));
     float expected = input;
     if (pending) {
         constexpr float other = 55.0f;
@@ -456,10 +431,10 @@ void graph_recording(GraphFault fault) {
         rejected([&] { assert(!ggml_backend_buffer_copy_tensor(view[3], node)); });
         rejected([&] { ggml_backend_tensor_set(view[3], view[1]->data, 0, sizeof(float)); });
         rejected([&] { ggml_backend_tensor_get(view[3], view[1]->data, 0, sizeof(float)); });
-        const auto first = reinterpret_cast<std::uintptr_t>(buf_base(buffers[1]));
-        assert(pending_host_access(reinterpret_cast<void*>(first - 2), 3));
-        assert(!pending_host_access(reinterpret_cast<void*>(first - 2), 2));
-        assert(!pending_host_access(view[1]->data, 0));
+        const auto first = reinterpret_cast<std::uintptr_t>(Transfer::buf_base(buffers[1]));
+        assert(Transfer::pending_host_access(reinterpret_cast<void*>(first - 2), 3));
+        assert(!Transfer::pending_host_access(reinterpret_cast<void*>(first - 2), 2));
+        assert(!Transfer::pending_host_access(view[1]->data, 0));
         xllama::GgmlTransferCheck unrelated;
         ggml_backend_tensor_set(view[3], &other, 0, sizeof(other));
         ggml_backend_tensor_get(view[3], &out, 0, sizeof(out));
@@ -488,7 +463,7 @@ void graph_recording(GraphFault fault) {
         assert(observers[i].expired() == (!pending || i == 3));
 
     if (pending) {
-        poll_ggml_submission_retirement();
+        Transfer::poll_submission_retirement();
         for (size_t i = 0; i < 3; ++i)
             assert(!observers[i].expired());
         const auto signals = g.queue_state.signals;
@@ -498,13 +473,13 @@ void graph_recording(GraphFault fault) {
             g.queue_state.reject = false;
         // Independent observer verifies the eventual write after GGML teardown.
         auto observed_output = observers[2].lock();
-        poll_ggml_submission_retirement();
+        Transfer::poll_submission_retirement();
         float value = 0;
         std::memcpy(&value, observed_output->bytes.data() + sizeof(float), sizeof(value));
         assert(value == expected);
         observed_output.reset();
         assert(g.queue_state.signals == signals + (fault == GraphFault::rejected ? 1u : 0u));
-        assert(g.disabled && !g.submitted && !unresolved_submission);
+        assert(g.disabled && !g.submitted && !Transfer::unresolved_submission);
         for (const auto& observer : observers)
             assert(observer.expired());
     }
@@ -537,18 +512,15 @@ void independent_cpu_request() {
     ggml_free(ctx);
     std::cout << "checked-scheduler/fresh_cpu xllama_status=0 cpu_scale=6\n";
 }
-#endif
 } // namespace
 
 int main() {
     run_case(false);
     run_case(true);
-#ifdef XLLAMA_CHECKED_WEIGHTS
     recording_and_retirement();
     chunk_boundaries();
     for (auto fault :
          {GraphFault::none, GraphFault::rejected, GraphFault::stalled, GraphFault::removed})
         graph_recording(fault);
     independent_cpu_request();
-#endif
 }

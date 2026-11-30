@@ -1,8 +1,9 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
-// Linux stand-ins for synchronous submission and transfer receipts.
+// A synthetic queue, fence, device and buffers for D3d12Transfer on Linux, and
+// the backend description that binds them (QueueDoubleBackend).
 #pragma once
-#include "d3d12_compute.h"
+#include "ggml_d3d12_transfer.h"
 
 #include <algorithm>
 #include <array>
@@ -19,28 +20,13 @@
 #include <vector>
 
 #ifdef NDEBUG
-    #error "Build the evidence replay with assertions enabled."
+    #error "The queue double checks its own state with assert."
 #endif
 
 namespace {
-using xllama::d3d12c::wait_accepted_fence;
 using UINT64 = std::uint64_t;
-using DWORD = unsigned;
 using HRESULT = int;
 constexpr HRESULT S_OK = 0;
-constexpr DWORD WAIT_OBJECT_0 = 0, WAIT_TIMEOUT = 258;
-bool SUCCEEDED(int result) {
-    return result >= 0;
-}
-bool FAILED(int result) {
-    return result < 0;
-}
-void YieldProcessor() {}
-#ifndef XLLAMA_CHECKED_WEIGHTS
-DWORD WaitForSingleObject(void*, int) {
-    return WAIT_TIMEOUT;
-}
-#endif
 
 template <class T> struct Handle {
     T* ptr;
@@ -56,14 +42,12 @@ template <class T> struct Handle {
 };
 struct Resource : std::enable_shared_from_this<Resource> {
     std::array<unsigned char, 8> bytes{};
-#ifdef XLLAMA_CHECKED_WEIGHTS
     struct Desc {
         UINT64 Width;
     };
     Desc GetDesc() const {
         return {bytes.size()};
     }
-#endif
 };
 struct Fence {
     UINT64 completed = 0;
@@ -96,7 +80,6 @@ struct Copy {
 };
 struct ID3D12GraphicsCommandList {
     Copy copy;
-#ifdef XLLAMA_CHECKED_WEIGHTS
     std::array<std::uintptr_t, 5> roots{};
     void SetComputeRootShaderResourceView(unsigned index, std::uintptr_t address) {
         roots.at(index) = address;
@@ -104,13 +87,10 @@ struct ID3D12GraphicsCommandList {
     void SetComputeRootUnorderedAccessView(unsigned index, std::uintptr_t address) {
         roots.at(index) = address;
     }
-#endif
     bool fail_reset = false, fail_close = false;
     int Reset(Allocator*, void*) {
         copy = {};
-#ifdef XLLAMA_CHECKED_WEIGHTS
         roots = {};
-#endif
         return fail_reset ? -1 : 0;
     }
     int Close() {
@@ -156,7 +136,6 @@ struct ID3D12CommandQueue {
         outstanding = 0;
     }
 };
-#ifdef XLLAMA_CHECKED_WEIGHTS
 using ID3D12Resource = Resource;
 using D3D12_GPU_VIRTUAL_ADDRESS = std::uintptr_t;
 struct ResourceRef {
@@ -182,31 +161,9 @@ struct Device {
         return queue.removed ? -1 : 0;
     }
 };
-void log_output(const char*) noexcept {}
-#endif
-
-struct QueueFence {
-    Handle<Fence> fence_;
-    struct {
-        void* h = nullptr;
-    } event_{};
-    UINT64 value_ = 0;
-#ifdef XLLAMA_CHECKED_WEIGHTS
-    bool signal_and_wait(ID3D12CommandQueue*, bool) {
-        assert(false && "this regression exercises weight transfers only");
-        return false;
-    }
-#else
-    bool signal_and_wait(ID3D12CommandQueue*, bool);
-#endif
-};
-struct D3d12PhaseStats {
-    double record_ms = 0, exec_wait_ms = 0;
-    unsigned submissions = 0;
-};
+using xllama::D3d12PhaseStats;
 struct Gpu {
     ID3D12CommandQueue queue_state;
-#ifdef XLLAMA_CHECKED_WEIGHTS
     Device device_state{queue_state};
     Handle<Device> device{&device_state};
     Fence copy_fence;
@@ -218,14 +175,11 @@ struct Gpu {
     bool disabled = false, ok = true;
     std::atomic<bool> removed_reason_logged{false};
     D3d12PhaseStats phase;
-#endif
-    Fence fence_state;
     Allocator allocator{queue_state.outstanding};
     ID3D12CommandList list;
     Handle<ID3D12CommandQueue> queue{&queue_state};
     Handle<Allocator> alloc{&allocator};
     Handle<ID3D12GraphicsCommandList> cl{&list};
-    QueueFence fence{{&fence_state}};
     Resource readback_store, staging_store;
     Handle<Resource> readback{&readback_store}, staging{&staging_store};
     unsigned char* readback_ptr = readback_store.bytes.data();
@@ -233,7 +187,37 @@ struct Gpu {
     std::mutex mu;
 };
 Gpu* current;
-Gpu& gpu() {
-    return *current;
-}
+
+// Model the last COM owner with a shared_ptr so a weak observer can detect its
+// destruction without touching the allocation. The queue only runs copies in
+// the accepted control. No command runs after the buffer is freed.
+struct BufCtx {
+    std::shared_ptr<Resource> owner = std::make_shared<Resource>();
+    Handle<Resource> res{owner.get()};
+    std::uintptr_t va = reinterpret_cast<std::uintptr_t>(owner->bytes.data());
+    std::uint8_t* host = nullptr;
+    bool is_host = false;
+};
+
+// What D3d12Transfer needs to know about this double.
+struct QueueDoubleBackend {
+    using Gpu = ::Gpu;
+    using BufCtx = ::BufCtx;
+    using CommandList = ID3D12GraphicsCommandList;
+    using SubmittedList = ID3D12CommandList;
+    using Resource = ::Resource;
+    using GpuAddress = std::uintptr_t;
+    using Result = HRESULT;
+    static constexpr Result kOk = S_OK;
+    static constexpr UINT64 kStagingBytes = 4;
+    static bool failed(Result result) {
+        return result < 0;
+    }
+    static Gpu& gpu() {
+        return *current;
+    }
+    static void yield() {}
+    static void log(const char*) {}
+};
+using Transfer = xllama::D3d12Transfer<QueueDoubleBackend>;
 } // namespace
