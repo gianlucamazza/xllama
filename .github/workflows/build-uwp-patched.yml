@@ -17,6 +17,15 @@ on:
         description: "Git URL for the GenAI source (upstream or a mirror; the pinned commit and tree are verified)"
         required: false
         default: "https://github.com/microsoft/onnxruntime-genai.git"
+      build_revision:
+        description: >-
+          Package revision (1-65535). Empty: this workflow's run number. To install
+          the candidate in place over a build-uwp.yml package, give build-uwp.yml's
+          current run number, one whose artifact was never installed: it is above
+          any installed CI or release package, and every later build-uwp package is
+          above it. The package is test-only, never a release asset.
+        required: false
+        default: ""
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -72,12 +81,23 @@ jobs:
             exit 1
           }
 
+      # The revision is this workflow's own run number unless build_revision is
+      # given. That counter is far below build-uwp.yml's, so without the input
+      # the package can only be installed fresh, never over a CI or release
+      # install (an MSIX update cannot lower the version). Install a lane package
+      # only over a lower build-uwp revision, never over another lane package.
       - name: Build UWP package (-PatchedGenAI)
         shell: pwsh
-        run: >-
-          ./scripts/build-uwp.ps1 -Configuration Release -Platform x64
-          -Backend unified
-          -PatchedGenAI -BuildRevision ${{ github.run_number }}
+        env:
+          BUILD_REVISION: ${{ inputs.build_revision }}
+        run: |
+          $revision = if ($env:BUILD_REVISION) { $env:BUILD_REVISION } else { "${{ github.run_number }}" }
+          if ($revision -notmatch '^[0-9]+$' -or [int]$revision -lt 1 -or [int]$revision -gt 65535) {
+            Write-Error "build_revision must be an integer in 1..65535, got '$revision'"
+            exit 1
+          }
+          ./scripts/build-uwp.ps1 -Configuration Release -Platform x64 -Backend unified `
+            -PatchedGenAI -BuildRevision $revision
 
       - uses: actions/upload-artifact@v7
         if: success()
