@@ -1683,7 +1683,7 @@ def main() -> int:
         if not stale:
             good(f"perf figures next to catalogue ids match the summary ({checked} lines)")
 
-        # The Series X LAN end-to-end figures (independent tester) are not in the
+        # The Series X LAN end-to-end figures (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor) are not in the
         # generated summary; README and positioning quote them, so derive them
         # from the raw CSV they come from and require each doc to say exactly that.
         sx_path = ROOT / "bench/results/series-x-end-to-end-2026-11-13.csv"
