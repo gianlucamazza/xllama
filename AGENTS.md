@@ -292,6 +292,7 @@ Load-bearing headers agents usually touch:
 | `debug_dashboard.h`                  | Optional debug dashboard snapshot (real readings)                                            |
 | `inference_params.h` / `inference.h` | Params, result, `run_inference`                                                              |
 | `inference_progress.h`               | Prefill/decode progress logs and stall watchdog                                              |
+| `abort_reason.h`                     | Why a run was aborted and its log text; abort or failure                                     |
 | `routing_policy.h`                   | ORT CPU-vs-DML routing and prompt budget                                                     |
 | `model_file_plan.h`                  | Per-file catalogue fetch plan; `files[].role`; GPU marker heal                               |
 | `prompt_budget.h`                    | `fit_prompt` and `fit_tool_transcript`                                                       |

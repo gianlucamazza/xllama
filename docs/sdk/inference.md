@@ -33,6 +33,7 @@ Configuration for a single inference call. Used by the CLI, benchmarks, and `run
 | `on_token`            | —          | Callback per generated token                                      |
 | `echo_stdout`         | false      | Stream to stdout (interactive CLI)                                |
 | `abort_flag`          | —          | Atomic flag for early termination                                 |
+| `abort_reason`        | Requested  | What setting `abort_flag` means; named in the log and `error_msg` |
 | `decode_log_every_n`  | 64         | Log decode progress every N tokens (0 disables)                   |
 | `decode_log_every_ms` | 15000      | Log decode progress every T ms (0 disables)                       |
 | `stall_timeout_s`     | 180        | Abort if prefill/decode makes no progress for S seconds (0=off)   |
@@ -63,6 +64,7 @@ Result of an inference call.
 | `output_text`      | std::string | Generated text                              |
 | `error_msg`        | std::string | Error description on failure                |
 | `stalled`          | bool        | Stall watchdog ended the run                |
+| `abort_reason`     | AbortReason | Requested abort that ended the run, or None |
 
 ## `xllama::run_inference()`
 
@@ -89,5 +91,19 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
 ## GGUF decode outcomes
 
 At llama.cpp pin `d8123504`, `llama_decode` returns 1 when there is no KV slot, 2 on backend abort, -1 on an invalid batch, and less than -1 on a fatal backend error. Abort and fatal errors can leave processed ubatches resident. Both `Session::generate` and `run_inference` report a nonzero return as `success == false`, preserve the raw value in `decode_rc`, and set `termination` and `error_msg`. A failed speculative verification is terminal. A resident session drops its sampler, KV cells, token bookkeeping and prefix snapshots and advances its KV epoch. Retry with the full prompt.
+
+Return 2 is `GGML_STATUS_ABORTED`: llama.cpp's abort callback returned true inside a prefill batch. llama.cpp logs it as `failed to compute graph, compute status: 1` and `failed to decode, ret = 2`, the same words as a compute failure, so the xllama line that follows is what tells the two apart (`include/xllama/abort_reason.h`, decided in `finish_decode` for both entry points):
+
+| Outcome                                           | `error_msg`, logged after `[xllama] session generate: ` (`[xllama] ` from `run_inference`)                 | `abort_reason`     |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------ |
+| The LAN client left the stream                    | `aborted (client disconnected)`                                                                            | `ClientDisconnect` |
+| Stop in the app                                   | `aborted (user stop)`                                                                                      | `UserStop`         |
+| `abort_flag` set by a caller that names no reason | `aborted (stop requested)`                                                                                 | `Requested`        |
+| The stall watchdog fired                          | `aborted (stall watchdog): inference stalled: phase=…`                                                     | `StallWatchdog`    |
+| Return 2 with no abort requested                  | `backend aborted batch without an abort request (llama_decode rc=2: ggml status ABORTED)`                  | `None`             |
+| Return -3                                         | `backend failure (llama_decode rc=-3: ggml status FAILED, or a tensor transfer failed)`                    | `None`             |
+| Return -2                                         | `backend failure (llama_decode rc=-2: ggml status ALLOC_FAILED, or llama.cpp could not prepare the batch)` | `None`             |
+
+The request is read from the watchdog and the caller's flag, never from the status alone, and a compute failure keeps its failure line while a Stop is pending. The caller that owns `abort_flag` says what setting it means in `abort_reason`. An abort seen between two prefill chunks has the same message with `decode_rc == 0`. A stop between two decode steps is not an error: the result is a success with the partial reply, `error_msg` is empty, and the log carries the `aborted (…)` line before the usual summary. The ONNX Runtime session logs the same lines for a stop between tokens and for a stall.
 
 On generation, `n_eval` counts sampled output tokens, including an emitted piece whose subsequent KV write failed. History advances only after a successful write. A textual stop retains its final token in the KV for continuation and strips the marker from the returned text. EOG consumes no output token. The effective token limit, EOG, textual stop and a caller cancellation observed between steps are distinct outcomes. A caller receiving a cancelled generation can display the partial reply and must send the full prompt to resume. A stall fails the run. A partial result on error retains text already generated.

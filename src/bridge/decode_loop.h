@@ -193,12 +193,36 @@ struct DecodeLoopResult {
     }
 };
 
+// What llama_decode's status stands for when a graph compute failed
+// (llama-context.cpp maps ggml_status to it). -2 and -3 have a second source
+// each, named here so the line does not claim more than the code knows.
+inline const char* decode_rc_cause(int rc) {
+    switch (rc) {
+    case 2:
+        return "ggml status ABORTED";
+    case -2:
+        return "ggml status ALLOC_FAILED, or llama.cpp could not prepare the batch";
+    case -3: // also GgmlTransferCheck::evaluation_status (ggml_transfer.h)
+        return "ggml status FAILED, or a tensor transfer failed";
+    default:
+        return nullptr;
+    }
+}
+
 // Both GGUF callers publish the same partial counts and failure. Only Session
 // retains a context and must invalidate it before another request can use it.
 // |loop| is taken by value so a caller that is done with it can std::move it
 // and the per-token instants move into |res| instead of being copied.
-inline void finish_decode(DecodeLoopResult loop, InferenceResult& res,
-                          const InferenceWatchdog& wd) {
+//
+// This is also where an abort is told from a failure (#826). llama.cpp logs an
+// abort it was asked for (GGML_STATUS_ABORTED, llama_decode 2) in the words of
+// a compute failure. The status alone does not say who asked, so the message
+// is "aborted (<reason>)" only when the watchdog or the caller's flag requested
+// one (|caller_reason| is the params' abort_reason); an abort status with no
+// request, and every other status, keeps a failure text with the status in it.
+inline void finish_decode(DecodeLoopResult loop, InferenceResult& res, const InferenceWatchdog& wd,
+                          AbortReason caller_reason) {
+    const AbortReason requested = wd.abort_reason(caller_reason);
     res.termination = loop.termination;
     res.decode_rc = loop.decode_rc;
     res.n_eval = loop.n_generated;
@@ -206,17 +230,26 @@ inline void finish_decode(DecodeLoopResult loop, InferenceResult& res,
     res.n_spec_accepted = loop.n_accepted;
     res.token_times = std::move(loop.token_times);
     res.ended_with_stop = loop.termination == DecodeTermination::StopSequence;
-    if (wd.stalled()) {
+    if (requested == AbortReason::StallWatchdog) {
         res.termination = DecodeTermination::Stalled;
         res.stalled = true;
-        res.error_msg = wd.stall_error();
+        res.abort_reason = requested;
+        res.error_msg = format_abort_error(requested, wd.stall_error());
     } else {
         switch (loop.termination) {
+        case DecodeTermination::Cancelled:
+            // decode_loop saw the flag between two tokens: a partial reply,
+            // not an error. The loop's own flag is the request here.
+            res.abort_reason = resolve_abort_reason(false, true, caller_reason);
+            break;
         case DecodeTermination::NoKvSlot:
             res.error_msg = "no KV slot for batch";
             break;
         case DecodeTermination::BackendAbort:
-            res.error_msg = "backend aborted batch";
+            res.abort_reason = requested;
+            res.error_msg = requested != AbortReason::None
+                                ? format_abort_error(requested)
+                                : "backend aborted batch without an abort request";
             break;
         case DecodeTermination::InvalidBatch:
             res.error_msg = "invalid input batch";
@@ -232,23 +265,44 @@ inline void finish_decode(DecodeLoopResult loop, InferenceResult& res,
             break;
         }
     }
-    if (loop.decode_rc != 0)
-        res.error_msg += " (llama_decode rc=" + std::to_string(loop.decode_rc) + ")";
+    // A requested abort explains status 2 by itself. Every other status is
+    // named, including one that arrives next to a stall or a racing Stop.
+    const bool explained = loop.decode_rc == 2 && res.abort_reason != AbortReason::None;
+    if (loop.decode_rc != 0 && !explained) {
+        res.error_msg += " (llama_decode rc=" + std::to_string(loop.decode_rc);
+        if (const char* cause = decode_rc_cause(loop.decode_rc))
+            res.error_msg += std::string(": ") + cause;
+        res.error_msg += ")";
+    }
     res.success = res.error_msg.empty();
 }
 
-inline void fail_prefill(InferenceResult& res, int rc, const InferenceWatchdog& wd) {
+// The log line for a run that ended on a requested abort without an error: a
+// Stop or a disconnect between two decode steps keeps the partial reply and
+// success, so error_msg is empty and the caller logs this instead. Empty when
+// there is nothing to add (no abort, or error_msg already says it).
+inline std::string decode_abort_note(const InferenceResult& res) {
+    return res.success ? format_abort_error(res.abort_reason) : std::string();
+}
+
+inline void fail_prefill(InferenceResult& res, int rc, const InferenceWatchdog& wd,
+                         AbortReason caller_reason) {
     DecodeLoopResult loop;
+    const AbortReason requested = wd.abort_reason(caller_reason);
     if (rc) {
         loop.fail_decode(rc);
-        finish_decode(std::move(loop), res, wd);
-    } else if (wd.stalled()) {
+        finish_decode(std::move(loop), res, wd, caller_reason);
+    } else if (requested == AbortReason::StallWatchdog) {
         res.termination = DecodeTermination::Stalled;
         res.stalled = true;
-        res.error_msg = wd.stall_error();
-    } else if (wd.aborted()) {
+        res.abort_reason = requested;
+        res.error_msg = format_abort_error(requested, wd.stall_error());
+    } else if (requested != AbortReason::None) {
+        // Seen between two chunks, before llama_decode: the same request as an
+        // abort inside a batch, so the same text.
         res.termination = DecodeTermination::Cancelled;
-        res.error_msg = "aborted during prefill";
+        res.abort_reason = requested;
+        res.error_msg = format_abort_error(requested);
     } else {
         res.error_msg = "prompt decode failed";
     }

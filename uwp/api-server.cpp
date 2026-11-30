@@ -1133,6 +1133,7 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
         if (!sse)
             return failed_body;
         gp.abort_flag = &abort;
+        gp.abort_reason = ::xllama::AbortReason::ClientDisconnect;
         try {
             write_tool_proposal(std::move(gp), request, fit.messages, session, model, thinking,
                                 ticket, status, started, sse.get(), abort, response);
@@ -1387,6 +1388,7 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
         if (!sse)
             return failed_body;
         gp.abort_flag = &abort;
+        gp.abort_reason = ::xllama::AbortReason::ClientDisconnect;
         // The decode loop reports a piece before it checks the stop list, so the
         // stream withholds any suffix that could still become a stop.
         ::xllama::StopSequenceFilter stop_filter(gp.stop_sequences);

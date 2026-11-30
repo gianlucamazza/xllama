@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- **The log says why a generation was aborted (#826).** A request the LAN API ended because its client left showed llama.cpp's `failed to compute graph, compute status: 1` and `failed to decode, ret = 2`, followed by `backend aborted batch`, which read as a backend failure. The xllama line is now `session generate: aborted (client disconnected)`, `aborted (user stop)` for Stop in the app, or `aborted (stall watchdog): …`, and `error_msg` carries the same text. An abort status that nobody requested, and a compute failure, keep a failure line with the status (`backend failure (llama_decode rc=-3: ggml status FAILED, …)`). `validate-api.sh disconnect` requires the disconnect line.
+
 ## [1.12.0]
 
 User-facing notes: [docs/releases/v1.12.0.md](docs/releases/v1.12.0.md).

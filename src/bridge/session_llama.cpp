@@ -664,7 +664,7 @@ class LlamaSession final : public Session {
 
         int prefill_rc = 0;
         auto prefill_failure = [&]() {
-            fail_prefill(res, prefill_rc, wd);
+            fail_prefill(res, prefill_rc, wd, gp.abort_reason);
             log_output("[xllama] session generate: " + res.error_msg + "\n");
             invalidate_cache();
             return res;
@@ -808,15 +808,18 @@ class LlamaSession final : public Session {
                 .count();
         res.t_first_token_ms =
             dlr.first_token_ms > 0.0 ? res.t_p_eval_ms + dlr.first_token_ms : 0.0;
-        finish_decode(std::move(dlr), res, wd); // read res, not dlr, from here on
+        // read res, not dlr, from here on
+        finish_decode(std::move(dlr), res, wd, gp.abort_reason);
         // A cancelled verify batch may have advanced the sampler farther
         // than the retained prefix. A partial reply can still be displayed.
         if (!res.success || res.termination == DecodeTermination::Cancelled)
             invalidate_cache();
         if (!res.success) {
-            log_output("[xllama] " + res.error_msg + "\n");
+            log_output("[xllama] session generate: " + res.error_msg + "\n");
             return res;
         }
+        if (const std::string note = decode_abort_note(res); !note.empty())
+            log_output("[xllama] session generate: " + note + "\n");
 
         char log_buf[320];
         snprintf(log_buf, sizeof(log_buf),
