@@ -20,6 +20,10 @@
 
 namespace xllama::diffusion {
 
+// The catalogue id of the image model every surface generates with; the
+// diffuse-model.txt knob may name another one (diffusion_model_id, uwp).
+inline constexpr char kDiffusionModel[] = "sd-turbo-fp16";
+
 inline constexpr int kStepsMin = 1;
 // SD-Turbo is a 1-4 step model; the interactive surfaces clamp to this.
 inline constexpr int kStepsInteractiveMax = 4;
