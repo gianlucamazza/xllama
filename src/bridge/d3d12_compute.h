@@ -26,6 +26,7 @@
     #include "xllama/d3d12_shader_model.h"
 
     #include <chrono>
+    #include <cstdint>
     #include <initializer_list>
     #include <string>
     #include <thread>
@@ -42,6 +43,16 @@ std::string hr_message(const char* what, HRESULT hr);
 // First hardware adapter that creates an FL 11_0 device, else the default
 // adapter. On failure returns null and sets *err.
 ComPtr<ID3D12Device> create_device(std::string* err);
+
+// The DXGI adapter `device` was created on. Null when the factory or the
+// lookup by LUID fails.
+ComPtr<IDXGIAdapter1> device_adapter(ID3D12Device* device);
+
+// Budget and current usage of the adapter's local memory segment
+// (QueryVideoMemoryInfo, node 0). False, with the outputs untouched, when
+// `adapter` is null or the query fails.
+bool query_local_video_memory(IDXGIAdapter1* adapter, std::uint64_t* budget_bytes,
+                              std::uint64_t* usage_bytes);
 
 // D3D12_FEATURE_SHADER_MODEL through d3d12_query_shader_model (6.9 down on
 // E_INVALIDARG). Callers decide with d3d12_shader_model_meets_6_4.

@@ -528,6 +528,19 @@ For a release package, also record:
   `python3 scripts/verify-d3d12-fault.py RECEIPT.json --hardware xbox-series-s --run-log RECEIPT.log`.
   Receipt and pass rule:
   [gguf-gpu-decode.md](gguf-gpu-decode.md#console-fault-probe-d3d12faultflag).
+- To record why the platform refuses a COPY command queue
+  ([#941](https://github.com/gianlucamazza/xllama/issues/941)), run the queue probe with
+  `./scripts/bench-d3d12-queues.sh --hardware xbox-series-s --out <record>/d3d12-queues-game`
+  on a Developer Mode package. It launches the app six times, once per queue
+  sequence, needs no knob and no model, and writes only the flag. Each receipt
+  records `app_memory_limit_mb`; run it once under Game and once under App, into
+  two directories. `XLLAMA_EXPECTED_PFN` binds the package as for the selftest.
+  The result is a classification, not a pass: replay with
+  `python3 scripts/verify-d3d12-queues.py <record>/d3d12-queues-game --hardware xbox-series-s`,
+  which fails only when the receipts are not a trustworthy record or the
+  recorded classification differs from the recomputed one. Sequences, receipt
+  and decision rule:
+  [gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag).
   See the available profiles in
   [gguf-gpu-decode.md](gguf-gpu-decode.md#d2--implementation-decided-against-the-pinned-llamacpp).
 - The package's build provenance: `gh attestation verify` on the exact MSIX, as

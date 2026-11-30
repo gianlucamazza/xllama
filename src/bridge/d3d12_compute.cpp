@@ -53,6 +53,27 @@ ComPtr<ID3D12Device> create_device(std::string* err) {
     return device;
 }
 
+ComPtr<IDXGIAdapter1> device_adapter(ID3D12Device* device) {
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    if (!device || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
+        FAILED(factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))))
+        return {};
+    return adapter;
+}
+
+bool query_local_video_memory(IDXGIAdapter1* adapter, std::uint64_t* budget_bytes,
+                              std::uint64_t* usage_bytes) {
+    ComPtr<IDXGIAdapter3> memory_adapter;
+    DXGI_QUERY_VIDEO_MEMORY_INFO mem = {};
+    if (!adapter || FAILED(adapter->QueryInterface(IID_PPV_ARGS(&memory_adapter))) ||
+        FAILED(memory_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mem)))
+        return false;
+    *budget_bytes = mem.Budget;
+    *usage_bytes = mem.CurrentUsage;
+    return true;
+}
+
 ComPtr<ID3D12Resource> create_buffer_props(ID3D12Device* device, UINT64 bytes,
                                            const D3D12_HEAP_PROPERTIES& props,
                                            D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,
