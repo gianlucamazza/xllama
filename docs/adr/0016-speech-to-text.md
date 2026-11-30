@@ -57,11 +57,13 @@ not a reliable gate.
    energy check; input without speech returns empty text without running
    the model. It decodes only the generated tokens, so a hint is never
    copied into the text, and it trims the text's outer whitespace. A hint
-   holds no special tokens and at most 223 tokens, Whisper's previous-text
-   limit; a longer one is refused, never truncated. The
+   holds no special tokens; only its last 223 tokens are used, because
+   Whisper sees at most that much previous text (`n_text_ctx / 2 - 1`) and
+   its reference decoder keeps the most recent words. A client that passes
+   the previous transcript as context therefore keeps working. The
    console dictation, the LAN route and the `asr.flag` probe all call
    these; none has its own copy. Today the prepared-input type, the 30 s
-   limit and the hint limit are still rules each caller follows; #911 moves
+   limit and the hint window are still rules each caller follows; #911 moves
    them into the core before the route ships.
 3. **Transient job, not a second resident session.** A transcription
    acquires the compute permit, so it never overlaps chat, images, training
