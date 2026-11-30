@@ -1104,6 +1104,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_autopilot.cpp`               | `autopilot.h`                                                                                                                                         |
 | `test_bench.cpp`                   | bench CSV (`inference.h`), `platform.h`, `benchmark_identity.h`                                                                                       |
 | `test_cancel_policy.cpp`           | `cancel_policy.h`                                                                                                                                     |
+| `test_abort_reason.cpp`            | `abort_reason.h` — abort reason to log text, and when a set flag counts as a request                                                                  |
 | `test_chat_turn_outcome.cpp`       | `chat_turn_outcome.h` — pad status line and message withdrawal when a chat turn ends                                                                  |
 | `test_capture_probe.cpp`           | `capture_probe.h`                                                                                                                                     |
 | `test_chat_history.cpp`            | `uwp/chat-history.h`                                                                                                                                  |

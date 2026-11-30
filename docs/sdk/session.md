@@ -142,6 +142,7 @@ Parameters for a single generation turn.
 | `on_token`           | —          | Callback per generated token                |
 | `on_status`          | —          | Callback for status changes                 |
 | `abort_flag`         | —          | Atomic flag for early termination           |
+| `abort_reason`       | Requested  | What setting `abort_flag` means (log text)  |
 
 ### KV-Cache Reuse Modes
 

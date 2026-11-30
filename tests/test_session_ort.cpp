@@ -161,9 +161,16 @@ TEST_CASE("session_ort: a raised abort flag stops generation") {
     std::atomic<bool> abort{false};
     xllama::GenerateParams gp = greedy(kPrompt, 64);
     gp.abort_flag = &abort;
+    gp.abort_reason = xllama::AbortReason::UserStop;
+    // The flag's owner names a reason; it is reported only once the flag is set.
+    xllama::GenerateParams unstopped = gp;
+    unstopped.n_predict = 2;
+    CHECK(session->generate(unstopped).abort_reason == xllama::AbortReason::None);
     gp.on_token = [&abort](std::string_view) { abort.store(true); };
     const xllama::InferenceResult r = session->generate(gp);
     CHECK(r.n_eval <= 2);
+    CHECK(r.success);
+    CHECK(r.abort_reason == xllama::AbortReason::UserStop);
 }
 
 #endif // XLLAMA_USE_ORT
