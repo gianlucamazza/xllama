@@ -844,6 +844,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
             .count();
     wd.prefill_done(n_prompt_tokens, prompt_ms);
     if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
+        res.d3d12_prefill = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
         log_output(format_d3d12_phase("prefill", d3d12_phase));
         const std::string per = format_d3d12_dispatch_profile("prefill", d3d12_phase.dispatch);
         if (!per.empty())
@@ -905,6 +906,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     wd.enter_decode(params.n_predict);
     const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
     if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
+        res.d3d12_decode = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
         log_output(format_d3d12_phase("decode", d3d12_phase));
         const std::string per = format_d3d12_dispatch_profile("decode", d3d12_phase.dispatch);
         if (!per.empty())

@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 - **Whisper base is in the catalogue as a speech-to-text model (#555, ADR 0016).** `whisper-base-cpu-fp32` (Apache-2.0, 379 MiB) is published on `models-v1` with its LICENSE and NOTICE. Its role `transcription` keeps it out of the chat picker, the chat routes (400 on `/v1/chat/completions`) and the chat fields of `/v1/models` and `/api/catalog`: `role_is_chat()` in `routing_policy.h` is now the one check for all of them. The `build (linux-ort)` CI job downloads it and checks the transcription of a LibriSpeech clip (`tests/fixtures/asr`, CC BY 4.0) word for word. `merge_onnx_external_data.py` merges every graph of an export (Whisper has an encoder and a decoder), `package-catalogue-ort-model.sh` stages any GenAI export, and onnx is pinned for their test. The `/v1/audio/transcriptions` route is still planned.
+- **The bench CSV records D3D12 dispatches and submissions per phase ([#833](https://github.com/gianlucamazza/xllama/issues/833)).** Four columns are appended: `d3d12_prefill_dispatches`, `d3d12_prefill_submissions`, `d3d12_decode_dispatches` and `d3d12_decode_submissions`. They carry the counters that were only logged as `d3d12-phase` lines, so a submission count can be paired with the tok/s of the same row. The cells are empty, never 0, when D3D12 did not run. `validate-benchmark.py` accepts the new schema (v4) and the three older ones. `bench-xbox-ort.sh` refuses a 22-field row from an older package.
 
 ## [1.12.0]
 
