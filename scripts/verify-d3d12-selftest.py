@@ -26,6 +26,10 @@ DECODE = {
     "iq3_xxs": [(2048, 2048), (3, 256)],
 }
 BIAS = ("add_f32", 129, 0, 2)
+# #757: every float equals ggml-cpu ("match=exact") or the DAZ+FTZ reference
+# ("match=ftz", the Series S GPU flushes subnormals). "-" is the note of
+# packages before the annotation, whose check was exact identity.
+BIAS_MATCH = re.compile(r"-|match=(?:exact|ftz)")
 CACHE = ("cache_add_q4_0", 1, 256, 1)
 CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
 ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
@@ -111,7 +115,8 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
         err, ms, gbs = (float(row[k]) for k in ("rel_err", "gpu_ms", "packed_gbs"))
         if not all(math.isfinite(x) and x >= 0 for x in (err, ms, gbs)):
             raise ValueError(f"{key}: invalid metric")
-        # RoPE reports NMSE. ADD and GET_ROWS compare exactly.
+        # RoPE reports NMSE. GET_ROWS compares exactly; the bias ADD per float against
+        # ggml-cpu or its DAZ+FTZ reference, with the note naming which (#757).
         if key in ROPE:
             note = re.fullmatch(r"nmse=(\S+) max_abs=(\S+) bit_identical=[01]", row["error"])
             if not note:
@@ -120,6 +125,10 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
             if nmse != err or not math.isfinite(max_abs) or max_abs < 0:
                 raise ValueError(f"{key}: invalid RoPE comparison")
             tolerance = 1e-7
+        elif key == BIAS:
+            if not BIAS_MATCH.fullmatch(row["error"]):
+                raise ValueError(f"{key}: {row['error']}")
+            tolerance = 0
         else:
             if row["error"] != "-":
                 raise ValueError(f"{key}: {row['error']}")
@@ -133,7 +142,7 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     if expected - seen:
         raise ValueError(f"missing cases {sorted(expected - seen)}")
     if bias and (ordered[0] != BIAS or "[xllama] d3d12be: bias ADD cold_scratch=1" not in log.splitlines()
-                 or not re.search(r"^\[xllama\] d3d12be: add_f32 .* ok=1 err=-$", log, re.M)):
+                 or not re.search(r"^\[xllama\] d3d12be: add_f32 .* ok=1 err=(?:-|match=(?:exact|ftz))$", log, re.M)):
         raise ValueError("first cold bias ADD success missing")
     if rope and ([key for key in ordered if key in ROPE] != ROPE
                  or "[xllama] d3d12be: rope cold_scratch=1" not in log.splitlines()):

@@ -1116,9 +1116,26 @@ Output columns must occupy disjoint storage.
 The kernel (`shaders/ggml_d3d12_add_bias_f32.hlsl`) is one precise fp32 add per
 element, compiled with `-denorm preserve`. The D3D11.3 functional spec
 (§3.1.3.1) requires fp32 add to be correctly rounded, and preserved
-denormals remove the one flush-to-zero difference (§3.1.3.2), so the
-expected result is the CPU's bit for bit; a logit dump of each arm is the
-check. A UAV barrier separates an `ADD` from the dispatches before and after
+denormals would remove the one flush-to-zero difference (§3.1.3.2).
+
+**Contract (#757, amended 2026-11-29 by the owner).** For every float, the
+GPU result has the bits of ggml-cpu, or the bits of the DAZ+FTZ reference
+(`d3d12_add_f32_daz_ftz`): a subnormal input counts as zero of the same sign,
+and a subnormal sum becomes zero of the same sign. Any other difference
+fails, and so does any write to the padding around the view. The selftest
+row records which form held, `match=exact` or `match=ftz`. WARP is expected
+to give `match=exact`.
+
+The reason is a platform fact, not a looser tolerance. On the Series S the
+GPU does not honour `fp32-denorm-mode=preserve`, which the shipped blob
+carries, and flushes to zero. This was observed on integration package
+1.11.1.2759 and on main 1.11.1.2766: `x[3] + bias[3] = denorm_min + denorm_min`
+came back as `+0` instead of `0x00000002` (`rel_err` 6.84e-49 = 2 × denorm_min / 4095).
+See [uwp-constraints.md §7a](uwp-constraints.md#7a--fp32-denormals-are-flushed-on-the-d3d12-gpu-series-s).
+The reasoning is the one behind the [ADR 0010 float32 floor](adr/0010-logit-parity-reference-spread.md#amendment-2026-11-29):
+a difference that float32 semantics on this device fully explain is not a
+defect. The second reference is just as exact, so the check stays
+bit-for-bit. A logit dump of each arm remains the model-level check. A UAV barrier separates an `ADD` from the dispatches before and after
 it in a submission. Dispatch rows group by operation, weight type, kernel
 parameters and column class. For `op=add`, `weight_mib` sums the bias sizes
 across the timed dispatches in the row. Layer rows group by layer and
