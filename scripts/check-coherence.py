@@ -1172,16 +1172,42 @@ def main() -> int:
             good(f"{label} has {needle}")
 
     # --- API routes ---
-    # The route table is api_route.h; api-server.cpp switches on its result,
-    # and every path in the table is documented.
+    # The route table is api_route.h; api-server.cpp switches on its result.
+    # The table and the routes table of api-endpoint.md hold the same method
+    # and path pairs, in both directions, and every ApiRoute value that names a
+    # handler has an entry (a value without one would be unreachable).
     route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
     api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
-    route_paths = re.findall(r'\{"(?:GET|POST)", "([^"]+)", ApiRoute::\w+\}', route_h)
-    if not route_paths:
+    route_rows = re.findall(
+        r'\{"(GET|POST)", "([^"]+)", ApiRoute::(\w+)\}', route_h
+    )
+    if not route_rows:
         err("api_route.h: no kApiRoutes entry found")
-    for path in route_paths:
-        if path != "/" and f"`{path}`" not in api_doc:
-            err(f"api-endpoint.md missing {path}")
+    table_pairs = {(method, path) for method, path, _ in route_rows}
+    doc_pairs: set[tuple[str, str]] = set()
+    for method, cell in re.findall(
+        r"^\| `(GET|POST)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
+    ):
+        for path in re.findall(r"`(/[^`]*)`", cell):
+            doc_pairs.add((method, path))
+    for method, path in sorted(table_pairs - doc_pairs):
+        err(f"api-endpoint.md routes table missing {method} {path} (api_route.h has it)")
+    for method, path in sorted(doc_pairs - table_pairs):
+        err(f"api_route.h missing {method} {path} (api-endpoint.md documents it as served)")
+    enum_body = re.search(r"enum class ApiRoute \{(.*?)\};", route_h, flags=re.DOTALL)
+    enum_values = (
+        re.findall(r"^\s*(\w+),", enum_body.group(1), flags=re.MULTILINE)
+        if enum_body
+        else []
+    )
+    if not enum_values:
+        err("api_route.h: enum class ApiRoute not found")
+    routed = {route for _, _, route in route_rows}
+    for value in enum_values:
+        if value not in ("NotFound", "Preflight") and value not in routed:
+            err(f"ApiRoute::{value} has no kApiRoutes entry: its handler is unreachable")
+    # A tripwire, not a proof: it sees the spelling the dispatcher used before
+    # the table (req.path ==), not every way to compare a path.
     api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
     if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
         err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
