@@ -20,7 +20,6 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
-#include <unistd.h>
 
 TEST_CASE("SessionHub: failed create leaves the hub empty and bumps generation") {
     auto& hub = xllama::session_hub();
@@ -119,10 +118,8 @@ TEST_CASE("first_gguf_in_dir prefers model.gguf over adapter.gguf") {
 TEST_CASE("first_gguf_in_dir opens a split GGUF by its first shard, whatever the directory order") {
     using xllama::first_gguf_in_dir;
     namespace fs = std::filesystem;
-    const fs::path root =
-        fs::temp_directory_path() / ("xllama-gguf-split-" + std::to_string(::getpid()));
-    std::error_code ec;
-    fs::remove_all(root, ec);
+    const TestTmpDir tmp;
+    const fs::path root = tmp.path;
     // llama.cpp refuses any shard but the first ("model must be loaded with
     // the first split"). A directory listing comes back in an order the file
     // system chooses (newest first on tmpfs, hashed on ext4), so each set is
@@ -161,7 +158,6 @@ TEST_CASE("first_gguf_in_dir opens a split GGUF by its first shard, whatever the
     fs::create_directories(plain);
     std::ofstream(plain / "model-2-of-3.gguf") << "x";
     CHECK(fs::path(first_gguf_in_dir(plain.string())).filename() == "model-2-of-3.gguf");
-    fs::remove_all(root, ec);
 }
 
 TEST_CASE("Session::create fails when LoRA path is invalid (llama)") {
