@@ -107,7 +107,7 @@ struct TrainingJob {
     // K/V projections; see device_train_unsupported_reason(). Non-f32 matches
     // are upcast to f32 (llama_opt trains f32 params only).
     std::vector<std::string> param_filter;
-    int n_ctx_train = 256;    // train context (= n_batch; activations scale with it)
+    int n_ctx_train = 256;    // train context (= n_batch), a multiple of 256
     int epochs = 1;           // full passes over the dataset
     int checkpoint_every = 0; // save a checkpoint GGUF every N epochs (0 = off)
 };
