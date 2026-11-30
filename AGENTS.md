@@ -103,6 +103,20 @@ Other presets: `linux-debug` (no tests), `linux-asan` (Debug + ASan + tests).
 turn it on. `XLLAMA_NATIVE_OPT=ON` tunes ggml for the build machine;
 default is portable AVX2.
 
+A second checkout for a branch is a git worktree. `git worktree add` alone
+leaves `llama.cpp/` empty there, so use the script, which also patches the
+submodule, configures `linux-test` and wires in ccache when it is installed:
+
+```bash
+scripts/new-worktree.sh fix/my-change      # ~/.cache/xllama-wt/fix-my-change
+scripts/prune-worktrees.sh                 # which worktrees are already in main
+scripts/prune-worktrees.sh --apply         # remove those, and their branches
+```
+
+`prune-worktrees.sh` keeps anything locked, dirty, unmerged or with an open
+pull request. Check the worktree's distance from `origin/main` before reading
+code in it: a stale one looks like current code.
+
 Where to put a change:
 
 - Behaviour both the CLI and the UWP app need: a WinRT-free header in
@@ -223,26 +237,21 @@ source ~/.config/xllama/xbox-env
 - `.clang-format`: LLVM, 4-space indent, column 100, pointers and references
   on the left, attached braces, sorted includes. Format with
   **clang-format 22.1.5** only — a newer clang-format will fail CI.
-
-```bash
-clang-format -i path/to/file.cpp
-# CI check (skips llama.cpp/ and build trees):
-find . -path ./llama.cpp -prune -o -path ./build -prune -o -path ./build-uwp-test -prune -o \
-  \( -name '*.cpp' -o -name '*.h' -o -name '*.c' \) -type f -print |
-  xargs clang-format --dry-run --Werror
-```
-
 - Markdown: **prettier 3.9.6**, `.prettierrc` (`proseWrap: preserve`). It
   formats every tracked `*.md` / `*.markdown` except paths in
   `.prettierignore` (`llama.cpp/`, `vendor/`, `paper/generated/`, build
   trees).
+- Shell: `shellcheck scripts/*.sh` at v0.11.0.
+
+`scripts/format.sh` applies all three with the pinned versions and refuses a
+clang-format or ShellCheck of another version, so a newer one on `PATH` cannot
+reformat the tree. CI runs the same script.
 
 ```bash
-npx prettier@3.9.6 --write path/to/file.md
-git ls-files '*.md' '*.markdown' | xargs prettier --check
+scripts/format.sh            # format what you changed against origin/main
+scripts/format.sh --check    # check it, change nothing
+scripts/format.sh --check --all   # what CI runs
 ```
-
-- Shell: `shellcheck scripts/*.sh` at v0.11.0.
 
 Regenerating `docs/benchmarks.md` is two steps: run
 `python3 scripts/generate-benchmark-summary.py`, then prettier. Do not
