@@ -397,6 +397,11 @@ CI stamps the fourth component (revision) to `github.run_number` via
 `build-uwp.ps1 -BuildRevision`, so each CI package is a unique in-place
 update. Local builds leave `.0`.
 
+While a release is being validated, the merger lists the files frozen until
+the tag in the body of the release-prep pull request ("Frozen until the tag").
+Read that list before editing shared files such as `CHANGELOG.md`,
+`ROADMAP.md` or `docs/README.md`; it is lifted when the tag is announced.
+
 Current identity is `GianlucaMazza.xllama`. **1.5.0.0** changed the identity
 name from `VenereLabs.xllama`, so there is no in-place update across that
 boundary (new app, fresh LocalState). `scripts/deploy.sh` keeps
