@@ -147,6 +147,8 @@ struct InferenceParams {
 
     /// Evaluate this gpustep CSV against the D1 gates and exit (empty = off).
     std::string gpustep_verdict_csv;
+    std::string gpubw_verdict_csv;   // --gpubw-verdict <csv>
+    std::string gpugemv_verdict_csv; // --gpugemv-verdict <csv>
 
     /// Probe heap ceiling and exit (no model load).
     bool run_ramceil = false;
