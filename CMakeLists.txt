@@ -142,6 +142,7 @@ add_library(xllama STATIC
     src/bridge/d3d12_capabilities.cpp
     src/bridge/d3d12_compute.cpp
     src/bridge/d3d12_fault_probe.cpp
+    src/bridge/d3d12_queue_probe.cpp
     src/bridge/ggml_d3d12.cpp
 )
 
