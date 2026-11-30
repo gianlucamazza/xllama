@@ -58,18 +58,29 @@ not a reliable gate.
 2. **One core, two surfaces.** `include/xllama/audio_pcm.h` turns a capture
    or an uploaded WAV into 16 kHz mono, measures energy and trims.
    `asr::Transcriber` (`include/xllama/asr.h`, from the #852 probe) takes
-   only that prepared input, so no caller can skip the conversion or the
-   energy check; input without speech returns empty text without running
-   the model. It decodes only the generated tokens, so a hint is never
-   copied into the text, and it trims the text's outer whitespace. A hint
-   holds no special tokens; only its last 223 tokens are used, because
-   Whisper sees at most that much previous text (`n_text_ctx / 2 - 1`) and
-   its reference decoder keeps the most recent words. A client that passes
-   the previous transcript as context therefore keeps working. The
-   console dictation, the LAN route and the `asr.flag` probe all call
-   these; none has its own copy. Today the prepared-input type, the 30 s
-   limit and the hint window are still rules each caller follows; #911 moves
-   them into the core before the route ships.
+   only that prepared input, and the rules live in the core, not in its
+   callers (#911):
+   - `audio::AsrInput` has a private constructor: only
+     `prepare_asr_input` makes one, and it refuses audio over
+     `kAsrMaxSeconds` (30 s, one Whisper window), so no caller can skip the
+     conversion, the energy check or the length limit.
+   - `Transcriber::transcribe(input, language, hint)` builds the forced
+     prompt itself. `asr::check_request` refuses an unknown language or a
+     hint with a special token as a typed `RequestError`, which a caller may
+     also check before loading a model. Input without speech returns empty
+     text without running the model.
+   - Only the hint's last `kWhisperHintTokens` (223) tokens are used,
+     because Whisper sees at most that much previous text
+     (`n_text_ctx / 2 - 1`) and its reference decoder keeps the most recent
+     words. A client that passes the previous transcript as context
+     therefore keeps working, and a long hint cannot take the transcript's
+     room in `max_length`.
+   - It decodes only the generated tokens, so a hint is never copied into
+     the text, and it trims the text's outer whitespace.
+
+   The console dictation, the LAN route and the `asr.flag` probe all call
+   these; none has its own copy.
+
 3. **Transient job, not a second resident session.** A transcription
    acquires the compute permit, so it never overlaps chat, images, training
    or another request. It loads Whisper, transcribes and frees it.

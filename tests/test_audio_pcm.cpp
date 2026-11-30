@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace xllama::audio;
@@ -329,9 +330,32 @@ TEST_CASE("audio_pcm: WAV round trip and prepare_asr_input") {
             cap.samples.push_back(v);
             cap.samples.push_back(v);
         }
-    const AsrInput in = prepare_asr_input(cap);
-    CHECK(in.source_seconds == doctest::Approx(3.0));
-    CHECK(in.energy.has_speech);
-    CHECK(static_cast<double>(in.mono16k.size()) / kAsrSampleRate ==
+    const auto in = prepare_asr_input(cap);
+    REQUIRE(in);
+    CHECK(in->source_seconds() == doctest::Approx(3.0));
+    CHECK(in->energy().has_speech);
+    CHECK(static_cast<double>(in->mono16k().size()) / kAsrSampleRate ==
           doctest::Approx(1.4).epsilon(0.05));
+}
+
+// #911: the core owns its input rules, so no caller can skip them.
+static_assert(!std::is_default_constructible_v<AsrInput>,
+              "only prepare_asr_input makes an AsrInput");
+static_assert(!std::is_constructible_v<AsrInput, std::vector<float>>,
+              "only prepare_asr_input makes an AsrInput");
+
+TEST_CASE("audio_pcm: prepare_asr_input refuses more than one Whisper window") {
+    const auto clip = [](double seconds) {
+        Pcm pcm;
+        pcm.sample_rate = 48000;
+        pcm.channels = 2;
+        pcm.samples.assign(static_cast<std::size_t>(seconds * 48000) * 2, 0.0f);
+        return pcm;
+    };
+    CHECK(kAsrMaxSeconds == 30.0);
+    const auto at_limit = prepare_asr_input(clip(30.0));
+    REQUIRE(at_limit);
+    CHECK(at_limit->source_seconds() == doctest::Approx(30.0));
+    CHECK_FALSE(prepare_asr_input(clip(31.0)));
+    CHECK_FALSE(prepare_asr_input(clip(30.001)));
 }

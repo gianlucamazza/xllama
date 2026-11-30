@@ -107,16 +107,39 @@ std::vector<float> trim_to_speech(const std::vector<float>& mono, int sample_rat
 // A 16-bit PCM mono WAV file (clipped to [-1, 1]).
 std::string encode_wav_pcm16(const std::vector<float>& mono, int sample_rate);
 
-// Everything a transcription request needs from its audio, done once.
-struct AsrInput {
-    std::vector<float> mono16k;  // trimmed to speech (with padding)
-    double source_seconds = 0.0; // duration of the audio as received
-    SpeechEnergy energy;         // measured before trimming, at 16 kHz
-};
+// One Whisper window: the longest audio a request may carry. Longer audio is
+// refused, not cut (the contract's audio_too_long), because the feature
+// extractor would silently drop everything after the window.
+inline constexpr double kAsrMaxSeconds = 30.0;
 
-// Downmix, resample to kAsrSampleRate, measure and trim. The caller checks
-// source_seconds against its duration cap and energy.has_speech before
-// running the model.
-AsrInput prepare_asr_input(const Pcm& pcm, const SpeechEnergyOptions& options = {});
+class AsrInput;
+
+// Downmix, resample to kAsrSampleRate, measure and trim. nullopt when the
+// audio is longer than kAsrMaxSeconds.
+std::optional<AsrInput> prepare_asr_input(const Pcm& pcm, const SpeechEnergyOptions& options = {});
+
+// Everything a transcription request needs from its audio, done once. Only
+// prepare_asr_input makes one, so the rate, the length limit, the energy
+// check and the trim hold by type for every caller.
+class AsrInput {
+  public:
+    const std::vector<float>& mono16k() const {
+        return mono16k_;
+    } // trimmed, padded
+    double source_seconds() const {
+        return source_seconds_;
+    } // as received
+    const SpeechEnergy& energy() const {
+        return energy_;
+    } // before trimming
+
+  private:
+    AsrInput() = default;
+    friend std::optional<AsrInput> prepare_asr_input(const Pcm&, const SpeechEnergyOptions&);
+
+    std::vector<float> mono16k_;
+    double source_seconds_ = 0.0;
+    SpeechEnergy energy_;
+};
 
 } // namespace xllama::audio

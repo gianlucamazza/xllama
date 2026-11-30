@@ -336,12 +336,14 @@ std::string encode_wav_pcm16(const std::vector<float>& mono, int sample_rate) {
     return out;
 }
 
-AsrInput prepare_asr_input(const Pcm& pcm, const SpeechEnergyOptions& options) {
+std::optional<AsrInput> prepare_asr_input(const Pcm& pcm, const SpeechEnergyOptions& options) {
+    if (pcm.seconds() > kAsrMaxSeconds)
+        return std::nullopt;
     AsrInput in;
-    in.source_seconds = pcm.seconds();
+    in.source_seconds_ = pcm.seconds();
     std::vector<float> mono = resample(downmix_mono(pcm), pcm.sample_rate, kAsrSampleRate);
-    in.energy = measure_speech(mono, kAsrSampleRate, options);
-    in.mono16k = trim_to_speech(mono, kAsrSampleRate, in.energy, options);
+    in.energy_ = measure_speech(mono, kAsrSampleRate, options);
+    in.mono16k_ = trim_to_speech(mono, kAsrSampleRate, in.energy_, options);
     return in;
 }
 
