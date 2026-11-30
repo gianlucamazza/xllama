@@ -3,11 +3,19 @@
 #
 # Uploads a GenAI-format Whisper export (built on the host with
 # `python -m onnxruntime_genai.models.builder -m openai/whisper-base ...`) to
-# LocalState\models\<id>, uploads WAV clips as asr-clip<N>.wav, runs the
+# LocalState\models\asr-probe, uploads WAV clips as asr-clip<N>.wav, runs the
 # headless probe, fetches asr-result.json and scores it on the host
 # (scripts/score-asr-probe.py: RTF from the local WAV durations, WER against
 # optional references). Then removes the clips, knobs and result files, and the
-# model unless --keep-model.
+# model files unless --keep-model.
+#
+# Every upload goes to the one folder models\asr-probe: Device Portal cannot
+# delete a folder (DELETE on /api/filesystem/apps/folder answers 400
+# "Missing fileName"), so a folder per model id would pile up empty
+# directories. Files left there by an aborted run are deleted before the next
+# upload. --model-id labels the result ("model" in the JSON, the default output
+# name). With --skip-model-upload it names an existing folder under models\
+# instead, such as a catalogue download.
 #
 # Prerequisites: CI MSVC package installed on Series S, console slot reserved.
 # Usage:
@@ -108,6 +116,9 @@ MODEL_ID="${MODEL_ID:-$(basename "${MODEL_DIR%/}")}"
 	echo "--clips needs 1..${MAX_CLIPS} WAV files" >&2
 	exit 2
 }
+PROBE_DIR=asr-probe
+REMOTE_DIR="$MODEL_ID"
+((SKIP_UPLOAD == 0)) && REMOTE_DIR="$PROBE_DIR"
 if ((SKIP_UPLOAD == 0)); then
 	[[ -f "$MODEL_DIR/genai_config.json" && -f "$MODEL_DIR/audio_processor_config.json" ]] || {
 		echo "not a GenAI Whisper export: $MODEL_DIR" >&2
@@ -138,7 +149,7 @@ sleep 1
 
 # WDP cannot upload into an empty LocalState after a fresh install; seed it by
 # launching once (same dance as probe-mic.sh).
-printf '%s' "$MODEL_ID" >"$TMP/asr_model.txt"
+printf '%s' "$REMOTE_DIR" >"$TMP/asr_model.txt"
 if ! upload_local "$TMP/asr_model.txt" asr_model.txt 2>/dev/null; then
 	echo "  (upload failed — seeding LocalState via one UI launch...)"
 	"$DEPLOY" start-app || true
@@ -159,8 +170,21 @@ if [[ -n "$HINT" ]]; then
 fi
 
 if ((SKIP_UPLOAD == 0)); then
-	echo "Uploading $MODEL_DIR -> LocalState\\models\\$MODEL_ID ..."
-	"$DEPLOY" upload-dir "$MODEL_DIR" "$PFN" "models\\$MODEL_ID"
+	# An aborted run can leave another export's files here (e.g. a stale
+	# decoder.onnx.data next to a merged decoder.onnx).
+	while read -r stale; do
+		[[ -n "$stale" ]] && "$DEPLOY" delete-file "$PFN" "$stale" "models\\$PROBE_DIR" >/dev/null 2>&1 || true
+	done < <("$DEPLOY" list-localstate "$PFN" "models\\$PROBE_DIR" 2>/dev/null |
+		python3 -c 'import json, sys
+try:
+    items = json.load(sys.stdin).get("Items", [])
+except ValueError:
+    items = []
+for item in items:
+    if item.get("Type") == 32:
+        print(item["Name"])')
+	echo "Uploading $MODEL_DIR -> LocalState\\models\\$PROBE_DIR ($MODEL_ID) ..."
+	"$DEPLOY" upload-dir "$MODEL_DIR" "$PFN" "models\\$PROBE_DIR"
 fi
 
 # Stale clips from an earlier run would be picked up after ours.
@@ -194,7 +218,11 @@ if [[ ! -f "$TMP/done" ]]; then
 fi
 "$DEPLOY" fetch-file "$PFN" "asr-result.json" "$TMP/asr-result.json"
 mkdir -p "$(dirname "$OUT")"
-cp "$TMP/asr-result.json" "$OUT"
+# The app reports the folder it loaded; label the result with the model id.
+python3 -c 'import json, sys
+result = json.load(open(sys.argv[1]))
+result["model"] = sys.argv[2]
+json.dump(result, open(sys.argv[3], "w"), indent=1)' "$TMP/asr-result.json" "$MODEL_ID" "$OUT"
 echo "Wrote $OUT ($(cat "$TMP/done"))"
 
 "$DEPLOY" stop-app >/dev/null 2>&1 || true
@@ -210,10 +238,10 @@ delete_local asr-result.json
 delete_local asr-result.json.done
 if ((KEEP_MODEL == 0 && SKIP_UPLOAD == 0)); then
 	for f in "$MODEL_DIR"/*; do
-		[[ -f "$f" ]] && "$DEPLOY" delete-file "$PFN" "$(basename "$f")" "models\\$MODEL_ID" \
+		[[ -f "$f" ]] && "$DEPLOY" delete-file "$PFN" "$(basename "$f")" "models\\$PROBE_DIR" \
 			>/dev/null 2>&1 || true
 	done
-	echo "Removed LocalState\\models\\$MODEL_ID files (the empty directory stays)"
+	echo "Removed LocalState\\models\\$PROBE_DIR files (the folder stays for the next run)"
 fi
 
 score_args=("$OUT" --clips "${CLIPS[@]}" --out "${OUT%.json}.scored.json")
