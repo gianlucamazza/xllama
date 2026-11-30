@@ -693,6 +693,54 @@ TEST_CASE("olmoe detection and chat template") {
     CHECK(f.render_delta("X", false) == "<|endoftext|>\n<|user|>\nX\n<|assistant|>\n");
 }
 
+// Golden strings follow the chat_template embedded in
+// unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF (deepseek-ai's tokenizer_config),
+// with add_generation_prompt. One deliberate difference: a system text is
+// merged into the first user turn, as the model card asks (#903).
+TEST_CASE("deepseek-r1 detection and chat template") {
+    for (const char* id :
+         {"deepseek-r1-distill-qwen-1.5b", "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+          "models/deepseek_r1-distill.gguf", "DeepSeekR1-Distill-Llama-8B.gguf"}) {
+        CHECK(model_is_deepseek_r1(id));
+        CHECK(model_is_thinking(id));
+        CHECK(chat_format_for(id).kind == ChatFormatKind::DeepSeekR1);
+    }
+    for (const char* id : {"deepseek-coder-1.3b", "DeepSeek-V2-Lite-Chat-Q4_K_M.gguf",
+                           "qwen25-coder-1.5b", "llama32-3b", "models/deepseek-r1/qwen3-1.7b"}) {
+        CHECK_FALSE(model_is_deepseek_r1(id));
+    }
+    // The distills' names say qwen/llama; the R1 template must still win.
+    CHECK(chat_format_for("DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf").kind ==
+          ChatFormatKind::DeepSeekR1);
+
+    const ChatFormat f = chat_format_for("DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf");
+    const std::string user = "<｜User｜>";
+    const std::string assistant = "<｜Assistant｜>";
+    const std::string eos = "<｜end▁of▁sentence｜>";
+    CHECK(f.render_prompt("", {}, "hi") == user + "hi" + assistant + "<think>\n");
+    CHECK(f.render_prompt("Be concise.", {}, "hi") ==
+          user + "Be concise.\n\nhi" + assistant + "<think>\n");
+    // Past assistant turns are stored without their reasoning, like the
+    // template's content.split('</think>')[-1].
+    CHECK(f.render_prompt("Be concise.", {{"hi", "hello"}}, "how are you?") ==
+          user + "Be concise.\n\nhi" + assistant + "hello" + eos + user + "how are you?" +
+              assistant + "<think>\n");
+    CHECK(f.stop_sequences == std::vector<std::string>{eos});
+    CHECK(f.bos.empty()); // the GGUF sets add_bos_token=true
+    CHECK(f.render_system_prefix("Be concise.").empty());
+    CHECK(f.render_delta("X", true) == user + "X" + assistant + "<think>\n");
+    CHECK(f.render_delta("X", false) == eos + user + "X" + assistant + "<think>\n");
+
+    // The reply starts inside the opened <think> block.
+    CHECK(f.reasoning_opened);
+    CHECK(f.strip_thinking_content);
+    CHECK(chat_format_for("deepseek-r1-distill-qwen-1.5b", /*thinking=*/false).gen_suffix ==
+          "<think>\n"); // no switch: the model always reasons
+    const ThinkingSplit split = f.split_output("Let me add.\n</think>\n\nThe answer is 4.");
+    CHECK(split.content == "The answer is 4.");
+    CHECK(split.reasoning.find("Let me add.") != std::string::npos);
+}
+
 // #862: the headless text bench rendered the template and left chat_template
 // false, so run_inference tokenised the markers as plain text. Both one-shot
 // callers (CLI --chat, bench.flag) now build the request here.

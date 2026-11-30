@@ -66,8 +66,16 @@ bool model_is_olmoe(const std::string& model_id);
 // case-insensitive, basename only).
 bool model_is_smollm3(const std::string& model_id);
 
+// True for DeepSeek-R1 ids or filenames ("deepseek-r1", "deepseek_r1" or
+// "deepseekr1", case-insensitive, basename only), e.g.
+// DeepSeek-R1-Distill-Qwen-1.5B. Checked before every other family: the
+// distills' names also say "qwen" or "llama", but their template is
+// DeepSeek's own (#903).
+bool model_is_deepseek_r1(const std::string& model_id);
+
 // True for models that emit chain-of-thought inside <think>…</think> before the
-// user-visible answer (basename contains "thinking", e.g. lfm25-1.2b-thinking).
+// user-visible answer (basename contains "thinking", e.g. lfm25-1.2b-thinking,
+// LFM2.5-8B-A1B, and the DeepSeek-R1 family, which reasons on every turn).
 // These keep plain ChatML with no Qwen3 no-think prefill; postprocess strips
 // think blocks for display/persist.
 //
@@ -135,7 +143,7 @@ bool apply_stop_sequences(std::string& output, const std::vector<std::string>& s
 // a per-model generation suffix. Built via chat_format_for().
 // ---------------------------------------------------------------------------
 
-enum class ChatFormatKind { ChatML, Gemma, Llama3, Phi3, Granite, Olmoe, SmolLM3 };
+enum class ChatFormatKind { ChatML, Gemma, Llama3, Phi3, Granite, Olmoe, SmolLM3, DeepSeekR1 };
 
 // How the system prompt is emitted.
 // - DedicatedTurn: its own turn (ChatML / Llama-3 / Gemma 4 system role).
