@@ -41,19 +41,14 @@ jobs:
       - name: Apply llama.cpp patches
         run: bash scripts/apply-llama-patches.sh
 
-      - name: Find clang-cl
+      # The MSVC STL in the splat refuses a Clang older than its minimum
+      # (STL1000), and the runner image's default is older.
+      - name: Install clang-cl
         run: |
-          clang_cl="$(command -v clang-cl || true)"
-          if [ -z "$clang_cl" ]; then
-            clang_cl="$(ls /usr/bin/clang-cl-* 2>/dev/null | sort -V | tail -n 1)"
-          fi
-          if [ -z "$clang_cl" ]; then
-            sudo apt-get update
-            sudo apt-get install -y clang
-            clang_cl="$(command -v clang-cl || ls /usr/bin/clang-cl-* | sort -V | tail -n 1)"
-          fi
-          "$clang_cl" --version | head -n 1
-          echo "CLANG_CL=$clang_cl" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y "clang-$CLANG_CL_MAJOR"
+          "clang-cl-$CLANG_CL_MAJOR" --version | head -n 1
+          echo "CLANG_CL=clang-cl-$CLANG_CL_MAJOR" >> "$GITHUB_ENV"
 
       # The splat is the MSVC CRT and Windows SDK headers, downloaded from
       # Microsoft under its licence terms. Nothing from it is uploaded.
