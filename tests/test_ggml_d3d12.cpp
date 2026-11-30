@@ -14,11 +14,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace xllama;
@@ -306,35 +308,86 @@ TEST_CASE("ggml_d3d12: selftest CSV and non-Windows behaviour") {
 #endif
 }
 
-TEST_CASE("ggml_d3d12: first F32 mismatch names the element or padding and both bit patterns") {
+namespace {
+std::uint32_t f32_bits(float v) {
+    std::uint32_t b = 0;
+    std::memcpy(&b, &v, sizeof(b));
+    return b;
+}
+} // namespace
+
+TEST_CASE("ggml_d3d12: DAZ+FTZ F32 add reference") {
+    const float dm = std::numeric_limits<float>::denorm_min();
+    const float fmin = std::numeric_limits<float>::min(); // smallest normal, 0x00800000
+    // Both inputs subnormal: zeros of the same sign.
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(dm, dm)) == 0x00000000u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(-dm, -dm)) == 0x80000000u);
+    CHECK(f32_bits(dm + dm) == 0x00000002u); // the exact sum it replaces
+    // Normal near FLT_MIN plus a subnormal: DAZ drops the subnormal.
+    CHECK(f32_bits(fmin + dm) == 0x00800001u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(fmin, dm)) == 0x00800000u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(-fmin, -dm)) == 0x80800000u);
+    // Two normals with a subnormal sum: FTZ keeps the sign.
+    CHECK(std::fpclassify(1.5f * fmin - fmin) == FP_SUBNORMAL);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(1.5f * fmin, -fmin)) == 0x00000000u);
+    CHECK(f32_bits(d3d12_add_f32_daz_ftz(-1.5f * fmin, fmin)) == 0x80000000u);
+    // No subnormal anywhere: the exact IEEE sum, signed zeros and ties included.
+    for (const auto [x, y] : {std::pair<float, float>{1.0f, 0x1p-24f},
+                              {std::nextafter(1.0f, 2.0f), 0x1p-24f},
+                              {-0.0f, -0.0f},
+                              {-0.0f, 0.0f},
+                              {fmin, fmin},
+                              {-4.5f, 1.25f}})
+        CHECK(f32_bits(d3d12_add_f32_daz_ftz(x, y)) == f32_bits(x + y));
+}
+
+TEST_CASE("ggml_d3d12: F32 view matches ggml-cpu or DAZ+FTZ per element, padding exact") {
     // The bias ADD case layout: two columns, stride 133, view offset 1, width 129.
     constexpr std::size_t stride = 133, offset = 1, width = 129, count = 2 * stride;
-    std::vector<float> expected(count, -4095.0f), actual;
-    expected[4] = 2 * std::numeric_limits<float>::denorm_min(); // column 0, x[3]
-    actual = expected;
-    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width)
-              .empty());
-    // A flushed denormal (the Series S #757 failure) is a view element.
-    actual[4] = 0.0f;
-    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width) ==
-          "i=4 col=0 elem=3 expected=0x00000002 got=0x00000000");
-    // -0.0 against +0.0 differs in bits only.
-    actual = expected;
+    const float dm = std::numeric_limits<float>::denorm_min();
+    std::vector<float> exact(count, -4095.0f), ftz, actual;
+    exact[4] = dm + dm; // column 0, x[3] + bias[3]
+    exact[5] = 2.5f;
+    ftz = exact;
+    ftz[4] = 0.0f;
+    const auto match = [&] {
+        return d3d12_match_f32_exact_or_ftz(actual.data(), exact.data(), ftz.data(), count, stride,
+                                            offset, width);
+    };
+    actual = exact; // WARP: exact everywhere
+    auto m = match();
+    CHECK(m.ok);
+    CHECK_FALSE(m.ftz);
+    CHECK(m.first_mismatch.empty());
+    actual[4] = 0.0f; // the Series S flush
+    m = match();
+    CHECK(m.ok);
+    CHECK(m.ftz);
+    // A value equal to neither reference fails, inside the view.
+    actual[5] = 2.75f;
+    m = match();
+    CHECK_FALSE(m.ok);
+    CHECK_FALSE(m.ftz);
+    CHECK(m.first_mismatch == "i=5 col=0 elem=4 expected=0x40200000 ftz=0x40200000 got=0x40300000");
+    // -0.0 against +0.0 is a difference.
+    actual = exact;
     actual[stride + offset] = -0.0f;
-    expected[stride + offset] = 0.0f;
-    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width) ==
-          "i=134 col=1 elem=0 expected=0x00000000 got=0x80000000");
-    // A write past the view lands in padding: after the last element, and before the first.
-    actual = expected;
+    exact[stride + offset] = ftz[stride + offset] = 0.0f;
+    CHECK(match().first_mismatch == "i=134 col=1 elem=0 expected=0x00000000 ftz=0x00000000 "
+                                    "got=0x80000000");
+    // A write into the padding fails, after the view and before it.
+    actual = exact;
     actual[offset + width] = 1.0f;
-    CHECK(d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width) ==
-          "i=130 col=0 pad=130 expected=0xc57ff000 got=0x3f800000");
-    actual = expected;
-    actual[stride] = 1.0f;
-    const std::string pad =
-        d3d12_first_f32_mismatch(actual.data(), expected.data(), count, stride, offset, width);
-    CHECK(pad == "i=133 col=1 pad=0 expected=0xc57ff000 got=0x3f800000");
-    CHECK(pad.find(',') == std::string::npos);
+    m = match();
+    CHECK_FALSE(m.ok);
+    CHECK(m.first_mismatch == "i=130 col=0 pad=130 expected=0xc57ff000 ftz=0xc57ff000 "
+                              "got=0x3f800000");
+    actual = exact;
+    actual[stride] = 0.0f;
+    m = match();
+    CHECK_FALSE(m.ok);
+    CHECK(m.first_mismatch.rfind("i=133 col=1 pad=0 ", 0) == 0);
+    CHECK(m.first_mismatch.find(',') == std::string::npos);
 }
 
 TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero") {

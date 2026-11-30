@@ -65,6 +65,25 @@ class SelftestGate(unittest.TestCase):
                 with self.subTest(profile=profile, deleted=row), self.assertRaisesRegex(ValueError, "missing cases"):
                     verify(rows[:i] + rows[i+1:], **args)
 
+    def test_bias_add_match_note(self):
+        # #757: the row says which reference held; "-" is the pre-annotation exact check.
+        rows = receipt("bias")
+        index = next(i for i, r in enumerate(rows) if r["type"] == "add_f32")
+        for note in ("-", "match=exact", "match=ftz"):
+            candidate = [dict(r) for r in rows]
+            candidate[index]["error"] = note
+            log = BIAS_LOG.replace("err=-", "err=" + note)
+            with self.subTest(note=note):
+                self.assertEqual(verify(candidate, bias=True, log=log), len(rows))
+        for note, rel_err in (("match=other", "0"), ("match=ftz match=exact", "0"), ("", "0"),
+                              ("match=ftz", "6.84e-49")):
+            candidate = [dict(r) for r in rows]
+            candidate[index].update(error=note, rel_err=rel_err)
+            with self.subTest(note=note, rel_err=rel_err), self.assertRaises(ValueError):
+                verify(candidate, bias=True, log=BIAS_LOG)
+        with self.assertRaisesRegex(ValueError, "first cold bias ADD success missing"):
+            verify(rows, bias=True, log=BIAS_LOG.replace("err=-", "err=match=other"))
+
     def test_activation_cache_profile(self):
         rows = receipt("bias")
         row = dict(rows[0], type="cache_add_q4_0", n="1", k="256", ncols="1",
