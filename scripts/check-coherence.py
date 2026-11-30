@@ -121,6 +121,27 @@ def check_wdp_base_url(err, good) -> None:
         good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
 
 
+def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
+    """A host test writes only inside a TestTmpDir (tests/test_tmpdir.h, #814).
+    Several worktrees run ctest on one machine, so a name a test builds itself
+    under the system temporary directory is shared between runs."""
+    own_path = re.compile(r'temp_directory_path|"/tmp\b|\b(?:tmpnam|mkdtemp|mkstemp)\b')
+    bad = 0
+    tests = root / "tests"
+    for path in sorted([*tests.glob("*.cpp"), *tests.glob("*.h")]):
+        if path.stem == "test_tmpdir":
+            continue
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if own_path.search(line):
+                err(
+                    f"{path.relative_to(root)}:{i} builds its own temporary "
+                    "path; use TestTmpDir from tests/test_tmpdir.h"
+                )
+                bad += 1
+    if not bad:
+        good("host tests: temporary paths only through tests/test_tmpdir.h")
+
+
 def check_tool_pins(err, good) -> None:
     """Tool and dependency pins have one home: .github/tool-versions.conf, with
     the interpreter in .python-version. Workflows must read them instead of
@@ -1883,6 +1904,7 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_test_temp_paths(err, good)
     check_hardware_peaks(err, good)
     check_log_greps(err, good)
     check_capability_matrix(err, good)
