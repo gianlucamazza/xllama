@@ -53,6 +53,12 @@ void run_gpustep(bool inproc);
 // Writes d3d12be-result.csv (+ .done). llama builds only.
 void run_d3d12_selftest(const std::string& hardware = {});
 
+// d3d12 backend fault probe (docs/gguf-gpu-decode.md, #714). Triggered by
+// LocalFolder\d3d12fault.flag, with optional operator-declared hardware name.
+// Stalls one submission on a queue the probe owns, then makes one CPU request
+// on `model`. Writes d3d12fault-result.json (+ .done). llama builds only.
+void run_d3d12_fault(const std::string& hardware, const std::string& model);
+
 // Operator override for GGUF GPU layers in interactive sessions (GUI and LAN
 // API): the value in LocalState\gguf_gpu_layers.txt, or
 // kGgufGpuLayersKnobAbsent when there is no file. Callers combine it with the

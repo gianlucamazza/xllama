@@ -72,9 +72,6 @@ using namespace winrt::Windows::UI::Text;
 
 namespace xllama {
 
-// First-launch / empty-settings chat model (defined in MainPage.cpp).
-std::wstring DefaultChatModelId();
-
 // Wide LocalFolder path helper.
 inline std::wstring local_wpath(const wchar_t* filename_w) {
     auto folder = ApplicationData::Current().LocalFolder();
