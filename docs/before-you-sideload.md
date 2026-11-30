@@ -9,14 +9,16 @@ and links here.
   you need your own Partner Center developer account, and you must accept
   Microsoft's
   [Xbox Developer Mode Activation terms](https://learn.microsoft.com/en-us/legal/windows/agreements/xbox-one-developer-mode-activation)
-  yourself. xllama is a developer and research project, not a consumer
-  product.
+  yourself. You activate Developer Mode with Microsoft's **Xbox Dev Mode**
+  app from the Microsoft Store. **Xbox Dev Mode** is the Store app;
+  **Developer Mode** is the console mode. xllama is a developer and research
+  project, not a consumer product.
 - **Retail games and apps don't run in Developer Mode.** You need to switch
   back to Retail Mode to play. Microsoft notes that required updates may cause
   "diminished or lost functionality" on a Developer Mode console, and a
   console reset deletes local saves that aren't synced to the cloud.
 - **Unofficial.** Independent project, not affiliated with or endorsed by
-  Microsoft. xllama is not reviewed, certified or supported by Microsoft and
+  Microsoft. xllama is not reviewed or supported by Microsoft and
   is not distributed through the Microsoft Store. Sideload it only on a
   console you own, at your own risk. This project makes no statement about
   warranty coverage or about how Microsoft may treat Developer Mode use; read
