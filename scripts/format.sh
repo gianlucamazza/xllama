@@ -12,7 +12,8 @@
 #   scripts/format.sh [--check] --all every tracked file CI checks
 #
 # C/C++ goes through clang-format, Markdown through prettier, and
-# scripts/*.sh through shellcheck (a check in both modes).
+# scripts/*.sh through shellcheck (a check in both modes; a changed script
+# checks them all, because scripts source each other).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,7 +40,7 @@ for arg in "$@"; do
 	--check) check=1 ;;
 	--all) all=1 ;;
 	-h | --help)
-		sed -n '5,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+		sed -n '5,16s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 		exit 0
 		;;
 	-*)
@@ -119,7 +120,9 @@ if ((${#shell[@]})); then
 		echo "format.sh: no ShellCheck ${SHELLCHECK_VERSION#v} found (set SHELLCHECK)." >&2
 		exit 2
 	}
-	"$shellcheck_bin" "${shell[@]}" || status=1
+	# Always the whole set, as CI runs it: a script that sources another is
+	# only followed when both are on the command line (SC1091 otherwise).
+	"$shellcheck_bin" scripts/*.sh || status=1
 fi
 
 echo "format.sh: ${#cxx[@]} C/C++, ${#markdown[@]} Markdown, ${#shell[@]} shell file(s)" \
