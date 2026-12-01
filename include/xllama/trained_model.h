@@ -74,7 +74,8 @@ std::optional<TrainedModel> parse_trained_provenance(std::string_view json,
 
 // Every complete trained model under <local>\trained\: a directory named by a
 // valid id that holds model.gguf, .complete and a provenance.json whose id is
-// the directory name. Anything else is skipped with the reason in |skipped|.
+// the directory name. An empty directory is ignored; anything else is skipped
+// with the reason in |skipped|.
 // Sorted by id.
 std::vector<TrainedModel> list_trained_models(const std::filesystem::path& local,
                                               std::vector<std::string>* skipped = nullptr);

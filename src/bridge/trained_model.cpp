@@ -191,6 +191,10 @@ std::vector<TrainedModel> list_trained_models(const fs::path& local,
             if (skipped)
                 skipped->push_back(std::string(kTrainedRootDir) + "/" + name + ": " + why);
         };
+        // An empty directory is what removing a model's files leaves (WDP
+        // deletes files, not directories): nothing to list, nothing to report.
+        if (fs::is_empty(dir.path(), ec))
+            continue;
         if (!trained_model_id_valid(name)) {
             skip("not a trained model id");
             continue;
