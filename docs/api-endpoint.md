@@ -290,6 +290,8 @@ and adds non-standard fields that clients may ignore:
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                          |
 | `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                          |
+| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                                               |
+| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                                          |
 | `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                         |
 | `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                               |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
@@ -384,6 +386,8 @@ no suggestions and say the server is too old for them.
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                        |
 | `display`      | Catalogue display name                                                                                                                           |
+| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                     |
+| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                |
 | `kind`         | `gguf` or `ort-genai`                                                                                                                            |
 | `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                     |
 | `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                      |

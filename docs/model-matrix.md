@@ -359,6 +359,30 @@ package 1.12.0.2913); the same export with external data peaked at 551 MiB
 | ------------ | ----------------------- | --------------- | --------- | ------: | ---------- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Whisper base | `whisper-base-cpu-fp32` | encoder-decoder | fp32 CPU  | 379 MiB | Apache-2.0 |       666 MiB | **Series S probe PASS** · transcription role · RTF 0.111, English WER 6.6 % · Italian WER 26.8 % (fails the 15 % bar: whisper-small next) · DirectML fp16 correct but slower (RTF 0.152, #884), measured with a GenAI DLL the shipped one is not (#855) · peak next to chat models not yet measured |
 
+## G3. Model names and makers reported by discovery
+
+`/v1/models` and `/api/catalog` report `model_name` and `maker` beside
+`display` ([api-endpoint.md](api-endpoint.md#discovery-health-and-v1models)).
+They are catalogue fields, taken from the model card of the upstream
+repository named here. `model_name` is the card's name of the model without
+the packaging details `display` carries; a quantized or converted build keeps
+the name and the maker of the model it was made from.
+
+| Catalogue entries                             | `maker`         | Model card                                                                                        |
+| --------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------- |
+| `smollm2-*`                                   | Hugging Face    | [HuggingFaceTB/SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) |
+| `qwen35-0.8b`, `qwen3-1.7b`, `qwen25-coder-*` | Alibaba Cloud   | [Qwen](https://huggingface.co/Qwen)                                                               |
+| `gemma3-270m`, `gemma4-e2b`                   | Google DeepMind | [google/gemma-3-270m-it](https://huggingface.co/google/gemma-3-270m-it)                           |
+| `lfm25-*`, `lfm2-2.6b`                        | Liquid AI       | [LiquidAI](https://huggingface.co/LiquidAI)                                                       |
+| `llama32-3b`                                  | Meta            | [meta-llama/Llama-3.2-3B-Instruct](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct)       |
+| `phi4-mini`                                   | Microsoft       | [microsoft/Phi-4-mini-instruct](https://huggingface.co/microsoft/Phi-4-mini-instruct)             |
+| `embed-bge-m3`                                | BAAI            | [BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3)                                                 |
+| `embed-nomic-v2-moe`                          | Nomic AI        | [nomic-ai/nomic-embed-text-v2-moe](https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe)       |
+| `sd-turbo-fp16`                               | Stability AI    | [stabilityai/sd-turbo](https://huggingface.co/stabilityai/sd-turbo)                               |
+| `whisper-base-cpu-fp32`                       | OpenAI          | [openai/whisper-base](https://huggingface.co/openai/whisper-base)                                 |
+
+A new catalogue entry states both fields or neither, and adds its row here.
+
 ## H. Gaps still open
 
 1. ~~Console campaign phase14~~ — **done**.

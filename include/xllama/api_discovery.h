@@ -63,6 +63,8 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
 struct ModelInfo {
     std::string id;
     std::string display;            // catalogue display name; empty when not catalogued
+    std::string model_name;         // the model as its card names it; empty when unknown
+    std::string maker;              // who trained it; empty when unknown
     std::string kind;               // "gguf", "ort-genai" or "diffusion"; empty when unknown
     std::string role;               // catalogue role ("", "coding", "embedding", "transcription")
     int n_ctx = 0;                  // context the session uses (resident one, else catalogue)
@@ -79,7 +81,10 @@ struct ModelInfo {
 };
 
 // OpenAI {"object":"list","data":[…]}: id/object/created/owned_by first,
-// then xllama's non-standard fields (clients ignore unknown keys). A chat
+// then xllama's non-standard fields (clients ignore unknown keys). "display" is
+// the catalogue label with its packaging details; "model_name" and "maker" are
+// the bare name and the trainer from the model card, present only when the
+// catalogue states them. A chat
 // model's "sampling" is {"temperature":…,"top_p":…,"top_k":…,
 // "repetition_penalty":…,"source":{<field>:"default"|"model"}}.
 std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t created);
@@ -94,6 +99,8 @@ bool catalog_lists_entry(const std::string& id, const std::string& kind);
 struct CatalogEntryInfo {
     std::string id;
     std::string display;
+    std::string model_name; // as in ModelInfo; empty when unknown
+    std::string maker;
     std::string kind;             // "gguf" or "ort-genai"
     std::string role;             // catalogue role ("", "coding", "embedding", "transcription")
     int n_ctx = 0;                // what a session of this entry opens with (catalogue_n_ctx)

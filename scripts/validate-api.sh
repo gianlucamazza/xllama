@@ -224,7 +224,7 @@ validate_discovery() {
 	catalog=$(curl -fsS -m 10 "${API_URL}/api/catalog" || true)
 	echo "  GET /health -> ${health}"
 	if python3 -c '
-import json, sys
+import json, os, sys
 h = json.loads(sys.argv[1])
 assert h["status"] == "ok" and h["service"] == "xllama", h
 assert isinstance(h["version"], str) and h["version"].count(".") == 3, h["version"]
@@ -234,6 +234,17 @@ caps = h["capabilities"]
 for key in ("tools", "tools_stream", "embeddings", "images", "pull", "preferences",
             "training_status", "reasoning_content", "reasoning_tokens", "cached_tokens"):
     assert isinstance(caps[key], bool), (key, caps)
+# The roles that role_is_chat excludes on the server, read from
+# routing_policy.h by scripts/lan-api-defaults.sh and not restated here.
+non_chat = os.environ["XLLAMA_NON_CHAT_ROLES"].split()
+assert non_chat, "XLLAMA_NON_CHAT_ROLES is empty"
+def named(entry):
+    # Optional (#961): the bare model name and its maker beside "display".
+    for key in ("model_name", "maker"):
+        assert key not in entry or (isinstance(entry[key], str) and entry[key]), (key, entry)
+    if "model_name" in entry:
+        assert "(" not in entry["model_name"], entry
+        assert entry["display"].startswith(entry["model_name"]), entry
 m = json.loads(sys.argv[2])
 assert m["object"] == "list" and m["data"], m
 for entry in m["data"]:
@@ -241,9 +252,12 @@ for entry in m["data"]:
         assert key in entry, (key, entry)
     for key in ("tools", "reasoning", "embedding"):
         assert isinstance(entry["capabilities"][key], bool), entry
+    named(entry)
     if caps.get("reasoning_control"):
         assert isinstance(entry["capabilities"]["reasoning_control"], bool), entry
-    chat = entry["role"] != "embedding" and entry.get("kind") != "diffusion"
+    # A chat model carries sampling; a role role_is_chat excludes and a
+    # diffusion asset do not.
+    chat = entry["role"] not in non_chat and entry.get("kind") != "diffusion"
     if caps.get("model_sampling") and chat:
         s = entry["sampling"]
         for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
@@ -269,9 +283,10 @@ if caps.get("catalog"):
             assert isinstance(entry[key], bool), (key, entry)
         for key in ("reasoning", "embedding"):
             assert isinstance(entry["capabilities"][key], bool), entry
+        named(entry)
         if entry["installed"]:
             assert entry["id"] in served, ("installed but not in /v1/models", entry)
-        if entry["role"] != "embedding":
+        if entry["role"] not in non_chat:
             s = entry["sampling"]
             for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
                 assert isinstance(s[key], (int, float)), (key, entry)

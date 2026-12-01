@@ -127,6 +127,10 @@ std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t 
             out += ",\"active\":true";
         if (!m.display.empty())
             out += ",\"display\":" + quoted(m.display);
+        if (!m.model_name.empty())
+            out += ",\"model_name\":" + quoted(m.model_name);
+        if (!m.maker.empty())
+            out += ",\"maker\":" + quoted(m.maker);
         if (!m.kind.empty())
             out += ",\"kind\":" + quoted(m.kind);
         out += ",\"role\":" + quoted(m.role);
@@ -155,8 +159,12 @@ std::string catalog_json(const std::vector<CatalogEntryInfo>& entries) {
         const CatalogEntryInfo& e = entries[i];
         if (i)
             out += ',';
-        out += "{\"id\":" + quoted(e.id) + ",\"display\":" + quoted(e.display) +
-               ",\"kind\":" + quoted(e.kind) + ",\"role\":" + quoted(e.role) +
+        out += "{\"id\":" + quoted(e.id) + ",\"display\":" + quoted(e.display);
+        if (!e.model_name.empty())
+            out += ",\"model_name\":" + quoted(e.model_name);
+        if (!e.maker.empty())
+            out += ",\"maker\":" + quoted(e.maker);
+        out += ",\"kind\":" + quoted(e.kind) + ",\"role\":" + quoted(e.role) +
                ",\"n_ctx\":" + std::to_string(e.n_ctx) +
                ",\"size_bytes\":" + std::to_string(e.size_bytes) +
                ",\"installed\":" + boolean(e.installed) + ",\"pullable\":" + boolean(e.pullable);
