@@ -30,6 +30,10 @@ struct HttpHead {
     std::string path; // query string removed
     size_t content_length = 0;
     size_t body_start = 0; // offset of the body in the bytes parsed
+    // The Origin header a browser adds to a cross-origin request (#968), as
+    // sent; repeats must agree. Absent for curl, SDK and daemon clients.
+    bool has_origin = false;
+    std::string origin;
 };
 
 // Offset just past "\r\n\r\n", or npos while the head is incomplete.
