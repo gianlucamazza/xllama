@@ -10,10 +10,10 @@
 // table at classify_d3d12_queue_receipts. Device removal is sticky for the
 // process, so a sequence never shares a launch with another.
 //
-// The probe loads no model. Only the init and capture campaigns touch the GGML
-// backend.
+// The probe loads no model. Only the init, capture and isolate campaigns touch
+// the GGML backend.
 //
-// Four campaigns share the probe, each with its own sequence table and its
+// Five campaigns share the probe, each with its own sequence table and its
 // own classifier: the queue campaign (kD3d12QueueSequences, the first
 // experiment) varies only the queues; the state campaign
 // (kD3d12QueueStateSequences, the second) gives a probe-owned device
@@ -23,7 +23,10 @@
 // then creates the COPY queue on that device; the capture campaign
 // (kD3d12QueueCaptureSequences, the fourth) runs that init, then the old
 // capability capture's order on the backend's device: a COMPUTE queue created
-// and released, then the COPY create.
+// and released, then the COPY create; the isolate campaign
+// (kD3d12QueueIsolateSequences, the fifth) runs the whole selftest, then
+// COMPUTE and DIRECT queues created, kept or released, each sequence several
+// times, and is read by which sequences ever hang the device.
 //
 // This header is D3D12-free: the sequence table, the receipt and the
 // classification are host-tested.
@@ -198,6 +201,34 @@ inline constexpr D3d12QueueSequence kD3d12QueueCaptureSequences[] = {
 inline constexpr std::size_t kD3d12QueueCaptureSequenceCount =
     sizeof(kD3d12QueueCaptureSequences) / sizeof(kD3d12QueueCaptureSequences[0]);
 
+// The isolate campaign (docs/gguf-gpu-decode.md, "Fifth experiment"): after
+// the whole selftest, on the backend's device. The fourth run's device hung
+// (DXGI_ERROR_DEVICE_HUNG) right after a COMPUTE release twice in four
+// launches, once with an extra DIRECT queue and once without, so the hang is
+// intermittent. Each row is run kD3d12QueueIsolateRepeats times, round-robin,
+// one launch each. As in the capture campaign the init step is step 0.
+//   isolate-compute-release         COMPUTE created, released, then COPY: the
+//                                   control without a DIRECT (capture-selftest)
+//   isolate-compute-held            COMPUTE created and kept, then COPY
+//   isolate-direct-compute-release  DIRECT, COMPUTE, the COMPUTE released, then
+//                                   COPY (capture-selftest-direct)
+//   isolate-direct-compute-held     DIRECT and COMPUTE kept, then COPY
+//   isolate-direct                  DIRECT, then COPY
+//   isolate-direct-release          DIRECT created, released, then COPY
+inline constexpr D3d12QueueSequence kD3d12QueueIsolateSequences[] = {
+    {"isolate-compute-release", "@selftest +compute -1 +copy"},
+    {"isolate-compute-held", "@selftest +compute +copy"},
+    {"isolate-direct-compute-release", "@selftest +direct +compute -2 +copy"},
+    {"isolate-direct-compute-held", "@selftest +direct +compute +copy"},
+    {"isolate-direct", "@selftest +direct +copy"},
+    {"isolate-direct-release", "@selftest +direct -1 +copy"},
+};
+inline constexpr std::size_t kD3d12QueueIsolateSequenceCount =
+    sizeof(kD3d12QueueIsolateSequences) / sizeof(kD3d12QueueIsolateSequences[0]);
+// Launches per isolate sequence; scripts/bench-d3d12-queues.sh --repeat and
+// scripts/verify-d3d12-queues.py --repeat default to it.
+inline constexpr std::size_t kD3d12QueueIsolateRepeats = 3;
+
 // What the device reports between steps.
 struct D3d12QueueDeviceState {
     std::uint32_t device_removed_reason_hresult = 0; // GetDeviceRemovedReason
@@ -249,7 +280,7 @@ struct D3d12QueueProbeResult {
     std::string error; // why no step ran: unknown sequence, no device
 };
 
-// The steps of a named sequence, from any of the four tables, with their result fields
+// The steps of a named sequence, from any of the five tables, with their result fields
 // unset; nullopt for a name neither table holds.
 std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std::string& name);
 
@@ -460,10 +491,85 @@ std::string d3d12_queue_capture_verdict_text(const D3d12QueueCaptureVerdict& ver
 D3d12QueueCaptureVerdict
 classify_d3d12_queue_capture_receipts(const std::vector<D3d12QueueProbeResult>& receipts);
 
+enum class D3d12QueueIsolateClassification {
+    no_hang,
+    compute_release,
+    compute_queue,
+    any_queue,
+    unclassified,
+    inconclusive,
+};
+// "no_hang", "compute_release", "compute_queue", "any_queue", "unclassified",
+// "inconclusive".
+const char* d3d12_queue_isolate_classification_text(D3d12QueueIsolateClassification c);
+
+// What one isolate launch shows: where the device first reported a removal,
+// and what the COPY create returned.
+struct D3d12QueueIsolateObservation {
+    std::string sequence;
+    // The first step after which GetDeviceRemovedReason was not S_OK, and that
+    // reason; -1 and 0 when the device was never removed in the launch.
+    int removed_after_step = -1;
+    std::uint32_t removed_reason_hresult = 0;
+    std::uint32_t copy_create_hresult = 0; // 0 when the COPY queue was created
+};
+
+struct D3d12QueueIsolateVerdict {
+    D3d12QueueIsolateClassification classification = D3d12QueueIsolateClassification::inconclusive;
+    // Per sequence in table order: Y when any of its launches removed the
+    // device, N otherwise; and how many did. Empty when inconclusive.
+    std::string pattern;
+    std::vector<int> hangs;
+    // One per receipt, in the order the receipts came; empty when inconclusive.
+    std::vector<D3d12QueueIsolateObservation> observations;
+    // One line: the reading, then every sequence's hangs/repeats with the
+    // step, the step's action and the reason of each removal, then any COPY
+    // refused on a device that was still there.
+    std::string reason;
+};
+
+// The decision rule over the receipts of the isolate campaign: `repeats`
+// launches of each sequence, one console, one designation. Preregistered in
+// docs/gguf-gpu-decode.md ("Fifth experiment") before any console run.
+//
+// One observation per sequence: Y when any of its launches removed the device
+// (GetDeviceRemovedReason not S_OK after any step, the COPY create included),
+// N when none did. The sequences fall in three groups:
+//   R  release a COMPUTE queue: isolate-compute-release,
+//      isolate-direct-compute-release
+//   H  keep a COMPUTE queue: isolate-compute-held, isolate-direct-compute-held
+//   D  DIRECT only: isolate-direct, isolate-direct-release
+//
+//   R          H          D          classification
+//   all N      all N      all N      no_hang
+//   any Y      all N      all N      compute_release, when every removal in
+//                                    them first appeared right after the
+//                                    release step; unclassified otherwise
+//   any        any Y      all N      compute_queue
+//   any Y in R or H       any Y      any_queue
+//   all N      all N      any Y      unclassified
+//
+// The 64 patterns: 1 no_hang, 3 compute_release (or unclassified by the step
+// condition), 12 compute_queue, 45 any_queue, 3 unclassified. An unclassified
+// reason starts with "hang pattern <pattern>". A COPY refused on a device
+// that was still there is recorded in the reason, not counted as a hang.
+//
+// Also inconclusive, before the table is read: a receipt for a name this
+// table does not hold, a sequence without exactly `repeats` receipts,
+// receipts that declare different hosts or memory limits, and a receipt that
+// has an error, whose device was removed before its first step, or whose
+// steps differ from the table. And for this campaign, since the queue steps
+// then did not run as listed on a live device: an init that did not reach its
+// stage, a device removed by the init, and, before the first removal, a DIRECT
+// or COMPUTE create that was refused or a release that found no queue.
+D3d12QueueIsolateVerdict
+classify_d3d12_queue_isolate_receipts(const std::vector<D3d12QueueProbeResult>& receipts,
+                                      std::size_t repeats = kD3d12QueueIsolateRepeats);
+
 // d3d12queues.flag, at most 64 bytes:
 //   line 1  the hardware declaration, as in d3d12fault.flag and d3d12be.flag:
 //           xbox-series-s, xbox-series-x, or empty
-//   line 2  the sequence name, from any of the four tables
+//   line 2  the sequence name, from any of the five tables
 // Line endings may be LF or CRLF and the last one is optional. An oversized
 // flag or a third line gives two empty strings, so the receipt records an
 // unknown sequence instead of running a default.

@@ -9,6 +9,7 @@
     #include <functional>
     #include <nlohmann/json.hpp>
     #include <sstream>
+    #include <tuple>
     #include <utility>
 
 namespace xllama {
@@ -71,6 +72,20 @@ const D3d12QueueSequence* find(const D3d12QueueSequence (&table)[N], const std::
 // the campaign's own per-receipt reading and returns why it cannot be read, or
 // an empty string. On success `created` holds each sequence's observation in
 // table order and the result is empty; otherwise it is the inconclusive reason.
+// Why one receipt cannot be read by any campaign's rule: an error, a device
+// removed before the first step, or steps that are not its sequence's.
+std::string receipt_problem(const std::string& name, const D3d12QueueProbeResult& r) {
+    if (!r.error.empty())
+        return name + ": probe error: " + r.error;
+    if (r.before.device_removed_reason_hresult != 0)
+        return name + ": device already removed before the first step (" +
+               hex(r.before.device_removed_reason_hresult) + ")";
+    const auto plan = d3d12_queue_sequence_steps(name);
+    if (!plan || plan->empty() || !same_plan(r.steps, *plan))
+        return name + ": steps differ from the sequence table";
+    return {};
+}
+
 using ReceiptCheck = std::function<std::string(
     const std::string& name, const D3d12QueueProbeResult& receipt, std::size_t observed)>;
 template <std::size_t N>
@@ -113,14 +128,9 @@ std::string read_campaign(const std::vector<D3d12QueueProbeResult>& receipts,
     for (std::size_t i = 0; i < N; ++i) {
         const auto& r = *by_sequence[i];
         const std::string name = table[i].name;
-        if (!r.error.empty())
-            return name + ": probe error: " + r.error;
-        if (r.before.device_removed_reason_hresult != 0)
-            return name + ": device already removed before the first step (" +
-                   hex(r.before.device_removed_reason_hresult) + ")";
-        const auto plan = d3d12_queue_sequence_steps(name);
-        if (!plan || plan->empty() || !same_plan(r.steps, *plan))
-            return name + ": steps differ from the sequence table";
+        const std::string basic = receipt_problem(name, r);
+        if (!basic.empty())
+            return basic;
         const std::size_t observed = observed_step(r.steps);
         const std::string problem = check(name, r, observed);
         if (!problem.empty())
@@ -148,6 +158,8 @@ std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std:
         sequence = find(kD3d12QueueInitSequences, name);
     if (!sequence)
         sequence = find(kD3d12QueueCaptureSequences, name);
+    if (!sequence)
+        sequence = find(kD3d12QueueIsolateSequences, name);
     if (sequence) {
         std::vector<D3d12QueueStep> steps;
         std::istringstream words(sequence->steps);
@@ -525,6 +537,218 @@ classify_d3d12_queue_capture_receipts(const std::vector<D3d12QueueProbeResult>& 
                                            : join(refused) + " and created in " + join(kept);
     return {C::reproduced, refused,
             "COPY was refused after the COMPUTE queue was created and released in " + where};
+}
+
+const char* d3d12_queue_isolate_classification_text(D3d12QueueIsolateClassification c) {
+    switch (c) {
+    case D3d12QueueIsolateClassification::no_hang:
+        return "no_hang";
+    case D3d12QueueIsolateClassification::compute_release:
+        return "compute_release";
+    case D3d12QueueIsolateClassification::compute_queue:
+        return "compute_queue";
+    case D3d12QueueIsolateClassification::any_queue:
+        return "any_queue";
+    case D3d12QueueIsolateClassification::unclassified:
+        return "unclassified";
+    case D3d12QueueIsolateClassification::inconclusive:
+        break;
+    }
+    return "inconclusive";
+}
+
+namespace {
+
+std::string describe_step(const D3d12QueueStep& step) {
+    return step.kind + " " + (step.queue_type.empty() ? step.state : step.queue_type);
+}
+
+// One isolate receipt whose basic checks passed: its observation, or why it
+// cannot be read. The first removal ends the reading: a step after it ran on
+// a removed device.
+std::string observe_isolate(const std::string& name, const D3d12QueueProbeResult& r,
+                            D3d12QueueIsolateObservation& o) {
+    const D3d12QueueStep& init = r.steps.front();
+    if (!init.created)
+        return init_stopped(name, init);
+    if (init.after.device_removed_reason_hresult != 0)
+        return name + ": device removed after step 0 (" + describe_step(init) + ", " +
+               hex(init.after.device_removed_reason_hresult) + "), before the queue steps";
+    const std::size_t copy = observed_step(r.steps);
+    o.sequence = name;
+    o.copy_create_hresult = r.steps[copy].create_hresult;
+    for (std::size_t s = 1; s < r.steps.size(); ++s) {
+        const D3d12QueueStep& step = r.steps[s];
+        if (step.after.device_removed_reason_hresult != 0) {
+            o.removed_after_step = static_cast<int>(s);
+            o.removed_reason_hresult = step.after.device_removed_reason_hresult;
+            return {};
+        }
+        const std::string at =
+            name + ": step " + std::to_string(s) + " (" + describe_step(step) + ")";
+        if (step.kind == "create" && !step.created && s != copy)
+            return at + " was refused (" + hex(step.create_hresult) + ") with the device present";
+        if (step.kind == "release" && !step.released)
+            return at + " found no queue to release, with the device present";
+    }
+    return {};
+}
+
+} // namespace
+
+// The truth table is in the header. scripts/verify-d3d12-queues.py applies the
+// same rule (--campaign isolate); tests/test_d3d12_queues.py holds the two to
+// the same answers.
+D3d12QueueIsolateVerdict
+classify_d3d12_queue_isolate_receipts(const std::vector<D3d12QueueProbeResult>& receipts,
+                                      std::size_t repeats) {
+    using C = D3d12QueueIsolateClassification;
+    constexpr std::size_t N = kD3d12QueueIsolateSequenceCount;
+    const auto inconclusive = [](std::string reason) {
+        D3d12QueueIsolateVerdict v;
+        v.reason = std::move(reason);
+        return v;
+    };
+    std::vector<const D3d12QueueProbeResult*> by_sequence[N];
+    std::vector<std::size_t> index_of; // the table row of each receipt, in input order
+    for (const auto& r : receipts) {
+        std::size_t i = 0;
+        while (i < N && r.sequence != kD3d12QueueIsolateSequences[i].name)
+            ++i;
+        if (i == N)
+            return inconclusive("receipt for unknown sequence '" + r.sequence + "'");
+        by_sequence[i].push_back(&r);
+        index_of.push_back(i);
+    }
+    std::vector<std::string> counts, hosts, limits;
+    const auto add_once = [](std::vector<std::string>& seen, std::string value) {
+        if (std::find(seen.begin(), seen.end(), value) == seen.end())
+            seen.push_back(std::move(value));
+    };
+    for (std::size_t i = 0; i < N; ++i) {
+        if (by_sequence[i].size() != repeats)
+            counts.push_back(std::string(kD3d12QueueIsolateSequences[i].name) + " " +
+                             std::to_string(by_sequence[i].size()));
+        for (const auto* r : by_sequence[i]) {
+            add_once(hosts, r->host);
+            add_once(limits, std::to_string(r->app_memory_limit_mb));
+        }
+    }
+    if (!counts.empty())
+        return inconclusive("receipt counts differ from " + std::to_string(repeats) +
+                            " per sequence: " + join(counts));
+    if (hosts.size() > 1)
+        return inconclusive("receipts declare different hosts: " + join(hosts));
+    if (limits.size() > 1)
+        return inconclusive("receipts record different app_memory_limit_mb: " + join(limits));
+    for (std::size_t i = 0; i < N; ++i) {
+        for (const auto* r : by_sequence[i]) {
+            const std::string name = kD3d12QueueIsolateSequences[i].name;
+            std::string problem = receipt_problem(name, *r);
+            D3d12QueueIsolateObservation unused;
+            if (problem.empty())
+                problem = observe_isolate(name, *r, unused);
+            if (!problem.empty())
+                return inconclusive(problem);
+        }
+    }
+
+    D3d12QueueIsolateVerdict v;
+    v.hangs.assign(N, 0);
+    // Per sequence, each distinct removal (step, its action, reason) with its count.
+    std::vector<std::pair<std::tuple<int, std::string, std::uint32_t>, int>> removals[N];
+    std::vector<std::pair<std::pair<std::size_t, std::uint32_t>, int>> copy_refused;
+    bool release_only = true; // every removal first seen right after a release step
+    for (std::size_t n = 0; n < receipts.size(); ++n) {
+        const std::size_t i = index_of[n];
+        const auto& r = receipts[n];
+        D3d12QueueIsolateObservation o;
+        observe_isolate(r.sequence, r, o);
+        v.observations.push_back(o);
+        if (o.removed_after_step >= 0) {
+            ++v.hangs[i];
+            const auto& step = r.steps[static_cast<std::size_t>(o.removed_after_step)];
+            release_only = release_only && step.kind == "release";
+            const auto key = std::make_tuple(o.removed_after_step, describe_step(step),
+                                             o.removed_reason_hresult);
+            auto found = std::find_if(removals[i].begin(), removals[i].end(),
+                                      [&](const auto& e) { return e.first == key; });
+            if (found == removals[i].end())
+                removals[i].push_back({key, 1});
+            else
+                ++found->second;
+        } else if (o.copy_create_hresult != 0) {
+            const auto key = std::make_pair(i, o.copy_create_hresult);
+            auto found = std::find_if(copy_refused.begin(), copy_refused.end(),
+                                      [&](const auto& e) { return e.first == key; });
+            if (found == copy_refused.end())
+                copy_refused.push_back({key, 1});
+            else
+                ++found->second;
+        }
+    }
+    const auto times = [](int count) {
+        return count > 1 ? " x" + std::to_string(count) : std::string();
+    };
+    std::vector<std::string> summary;
+    for (std::size_t i = 0; i < N; ++i) {
+        v.pattern += v.hangs[i] > 0 ? 'Y' : 'N';
+        std::string line = std::string(kD3d12QueueIsolateSequences[i].name) + " " +
+                           std::to_string(v.hangs[i]) + "/" + std::to_string(repeats);
+        std::sort(removals[i].begin(), removals[i].end());
+        std::vector<std::string> where;
+        for (const auto& [key, count] : removals[i])
+            where.push_back("step " + std::to_string(std::get<0>(key)) + " (" + std::get<1>(key) +
+                            ", " + hex(std::get<2>(key)) + ")" + times(count));
+        if (!where.empty())
+            line += " removed after " + join(where);
+        summary.push_back(line);
+    }
+    std::string details = "; " + join(summary, "; ");
+    if (!copy_refused.empty()) {
+        std::sort(copy_refused.begin(), copy_refused.end());
+        std::vector<std::string> refused;
+        for (const auto& [key, count] : copy_refused)
+            refused.push_back(std::string(kD3d12QueueIsolateSequences[key.first].name) + " (" +
+                              hex(key.second) + ")" + times(count));
+        details += "; COPY refused with the device present: " + join(refused);
+    }
+
+    // R release a COMPUTE queue, H keep one, D DIRECT only (rows 0 2, 1 3, 4 5).
+    const std::string& p = v.pattern;
+    const bool r_hung = p[0] == 'Y' || p[2] == 'Y', h_hung = p[1] == 'Y' || p[3] == 'Y',
+               d_hung = p[4] == 'Y' || p[5] == 'Y';
+    std::string reading;
+    if (!r_hung && !h_hung && !d_hung) {
+        v.classification = C::no_hang;
+        reading = "no launch of " + std::to_string(N * repeats) +
+                  " removed the device, so the fourth run's hang did not reappear";
+    } else if (d_hung) {
+        if (r_hung || h_hung) {
+            v.classification = C::any_queue;
+            reading = "a DIRECT-only sequence hung as well as a COMPUTE sequence, so the hang does "
+                      "not need a COMPUTE queue";
+        } else {
+            v.classification = C::unclassified;
+            reading = "hang pattern " + p +
+                      " matches no reading: only DIRECT-only sequences hung, and no sequence "
+                      "with a COMPUTE queue did";
+        }
+    } else if (h_hung) {
+        v.classification = C::compute_queue;
+        reading = "a sequence that keeps its COMPUTE queue hung, and no DIRECT-only sequence did";
+    } else if (release_only) {
+        v.classification = C::compute_release;
+        reading = "only sequences that release a COMPUTE queue hung, each removal right after "
+                  "that release";
+    } else {
+        v.classification = C::unclassified;
+        reading = "hang pattern " + p +
+                  " matches no reading: only sequences that release a COMPUTE queue hung, but a "
+                  "removal first appeared at another step than the release";
+    }
+    v.reason = reading + details;
+    return v;
 }
 
 D3d12QueueProbeResult run_d3d12_queue_probe(const std::string& host, const std::string& sequence) {

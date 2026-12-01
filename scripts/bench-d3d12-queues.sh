@@ -23,20 +23,26 @@
 #           capture's order on the backend's device (a COMPUTE queue created
 #           and released, then a COPY create)
 #           (reproduced:<sequences>, not_reproducible, inconclusive)
+#   isolate the fifth: the whole selftest, then COMPUTE and DIRECT queues
+#           created, kept or released before a COPY create, each sequence
+#           --repeat times, round-robin (every sequence once, then again), read
+#           by which sequences ever hang the device (no_hang, compute_release,
+#           compute_queue, any_queue, unclassified, inconclusive)
 #
 # The flag is two lines: the hardware declaration (as in d3d12fault.flag, empty
 # without --hardware), then the sequence name.
 #
 # The probe needs no knob and no model, and this script writes nothing to
-# LocalState but the flag. The init and capture campaigns run the backend's
-# init, which reads the d3d12 knob files: the verifier refuses a launch whose
-# log shows one set, so remove them before those campaigns. The receipts record
+# LocalState but the flag. The init, capture and isolate campaigns run the
+# backend's init, which reads the d3d12 knob files: the verifier refuses a
+# launch whose log shows one set, so remove them before those campaigns. The receipts record
 # app_memory_limit_mb, so the designation (App or Game) of a run is on record;
 # switch it on the console and use another --out directory for the other one.
 #
 # Artifacts in the --out directory, never replaced without --force:
 #   d3d12-queues-<sequence>.json, d3d12-queues-<sequence>.log,
-#   d3d12-queues-classification.json
+#   d3d12-queues-classification.json; for isolate, launch k of a sequence is
+#   d3d12-queues-<sequence>-r<k>.json and .log
 #
 # XLLAMA_BENCH_HARDWARE stands in for --hardware. XLLAMA_EXPECTED_PFN binds
 # live collection to the verified installed package.
@@ -44,15 +50,19 @@
 # on the console.
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-d3d12-queues.sh [--campaign queues|state|init|capture]
+#   ./scripts/bench-d3d12-queues.sh [--campaign queues|state|init|capture|isolate]
 #       [--hardware xbox-series-s|xbox-series-x] [--out DIR] [--force]
-#       [--timeout SECONDS]
+#       [--timeout SECONDS] [--repeat R]
 # --out defaults to bench/results/d3d12-queues (queues),
 # bench/results/d3d12-queue-state (state), bench/results/d3d12-queue-init
-# (init) or bench/results/d3d12-queue-capture (capture).
+# (init), bench/results/d3d12-queue-capture (capture) or
+# bench/results/d3d12-queue-isolate (isolate).
 # --timeout bounds the wait for one sequence's completion marker (default 180;
-# 600 for init and capture, which run the whole selftest, as
+# 600 for init, capture and isolate, which run the whole selftest, as
 # bench-d3d12-selftest.sh allows it).
+# --repeat, isolate only, launches each sequence R times (default
+# kD3d12QueueIsolateRepeats, 3), round-robin so that drift and the after-effects
+# of a hang spread across the sequences.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -61,11 +71,12 @@ OUT=""
 CAMPAIGN=queues
 hardware_arg=""
 TIMEOUT_S=""
+REPEAT=""
 FORCE=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--campaign)
-		CAMPAIGN="${2:?--campaign requires queues, state, init or capture}"
+		CAMPAIGN="${2:?--campaign requires queues, state, init, capture or isolate}"
 		shift 2
 		;;
 	--hardware)
@@ -84,6 +95,10 @@ while [[ $# -gt 0 ]]; do
 		TIMEOUT_S="${2:?--timeout requires seconds}"
 		shift 2
 		;;
+	--repeat)
+		REPEAT="${2:?--repeat requires a count}"
+		shift 2
+		;;
 	-h | --help)
 		sed -n '2,/^set -/ { /^set -/!p; }' "$0"
 		exit 0
@@ -99,15 +114,27 @@ queues) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queues}" ;;
 state) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-state}" ;;
 init) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-init}" ;;
 capture) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-capture}" ;;
+isolate) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-isolate}" ;;
 *)
-	echo "--campaign takes queues, state, init or capture" >&2
+	echo "--campaign takes queues, state, init, capture or isolate" >&2
 	exit 2
 	;;
 esac
-if [[ -z "$TIMEOUT_S" && ("$CAMPAIGN" == init || "$CAMPAIGN" == capture) ]]; then
+if [[ -z "$TIMEOUT_S" && ("$CAMPAIGN" == init || "$CAMPAIGN" == capture || "$CAMPAIGN" == isolate) ]]; then
 	TIMEOUT_S=600
 fi
 TIMEOUT_S="${TIMEOUT_S:-180}"
+if [[ "$CAMPAIGN" == isolate ]]; then
+	REPEAT="${REPEAT:-$(sed -n 's/^inline constexpr std::size_t kD3d12QueueIsolateRepeats = \([0-9]*\);$/\1/p' \
+		"${REPO_ROOT}/include/xllama/d3d12_queue_probe.h")}"
+	[[ "$REPEAT" =~ ^[1-9][0-9]*$ ]] || {
+		echo "--repeat takes a positive count" >&2
+		exit 2
+	}
+elif [[ -n "$REPEAT" ]]; then
+	echo "--repeat is for --campaign isolate only" >&2
+	exit 2
+fi
 [[ "$TIMEOUT_S" =~ ^[1-9][0-9]*$ ]] || {
 	echo "--timeout takes a positive number of seconds" >&2
 	exit 2
@@ -129,9 +156,21 @@ mapfile -t sequences < <(python3 "${SCRIPT_DIR}/verify-d3d12-queues.py" --list-s
 	exit 1
 }
 run_files=(d3d12queues.flag d3d12queues-result.json d3d12queues-result.json.done)
+# Launch suffixes: one launch per sequence, or for isolate -r1 .. -rR, each a
+# round over every sequence.
+suffixes=("")
+if [[ "$CAMPAIGN" == isolate ]]; then
+	suffixes=()
+	for ((k = 1; k <= REPEAT; k++)); do
+		suffixes+=("-r$k")
+	done
+fi
 recorded=("$OUT/d3d12-queues-classification.json")
-for sequence in "${sequences[@]}"; do
-	recorded+=("$OUT/d3d12-queues-${sequence}.json" "$OUT/d3d12-queues-${sequence}.log")
+for suffix in "${suffixes[@]}"; do
+	for sequence in "${sequences[@]}"; do
+		recorded+=("$OUT/d3d12-queues-${sequence}${suffix}.json"
+			"$OUT/d3d12-queues-${sequence}${suffix}.log")
+	done
 done
 for out in "${recorded[@]}"; do
 	if [[ -e "$out" && "$FORCE" != 1 ]]; then
@@ -171,14 +210,14 @@ cleanup() {
 trap 'console_app_state_finish "$?" cleanup' EXIT
 mkdir -p "$OUT"
 
-# One launch: $1 is the sequence name.
+# One launch: $1 is the sequence name, $2 the launch suffix (-r<k> or empty).
 run_sequence() {
-	local sequence="$1" current_pfn
-	local work="$TMP/$sequence"
-	local receipt_out="$OUT/d3d12-queues-${sequence}.json"
-	local log_out="$OUT/d3d12-queues-${sequence}.log"
+	local sequence="$1" suffix="$2" current_pfn
+	local work="$TMP/${sequence}${suffix}"
+	local receipt_out="$OUT/d3d12-queues-${sequence}${suffix}.json"
+	local log_out="$OUT/d3d12-queues-${sequence}${suffix}.log"
 	mkdir "$work"
-	echo "== ${sequence} =="
+	echo "== ${sequence}${suffix} =="
 
 	# The producer can write its completion marker even if writing the receipt
 	# failed, and the previous sequence left all three files. Require a
@@ -214,11 +253,16 @@ run_sequence() {
 	echo "Wrote $log_out"
 }
 
-for sequence in "${sequences[@]}"; do
-	run_sequence "$sequence"
+for suffix in "${suffixes[@]}"; do
+	for sequence in "${sequences[@]}"; do
+		run_sequence "$sequence" "$suffix"
+	done
 done
 
 verify_args=(--write-classification --campaign "$CAMPAIGN")
+if [[ "$CAMPAIGN" == isolate ]]; then
+	verify_args+=(--repeat "$REPEAT")
+fi
 if [[ "$FORCE" == 1 ]]; then
 	verify_args+=(--force)
 fi
