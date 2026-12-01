@@ -14,6 +14,7 @@
         #include "ggml-cpu.h"
         #include "ggml_d3d12_gpu.h"
         #include "ggml_d3d12_internal.h"
+        #include "xllama/d3d12_q8_quant.h"
 
         #include <algorithm>
         #include <cmath>
@@ -309,6 +310,106 @@ D3d12SelftestRow run_get_rows_case(ggml_backend_t backend, int n, int k) {
     row.ok = max_diff == 0.0; // bit-exact, like the host emulation
     if (!row.ok)
         row.error = "mismatch vs ggml dequantize_row_q6_K";
+    cleanup();
+    return row;
+}
+
+// GPU q8 activation quantize (d3d12-gpu-quant.txt, ADR 0017): a real MUL_MAT
+// through the production path, then the q8 copy the GPU wrote into the staging
+// buffer against the host twin, byte for byte. The row only passes if a
+// quantize dispatch ran: with the CPU quantize the copy would match trivially.
+// `staged` puts the activation in a CPU buffer, so it is copied into xq first.
+// Inputs have no subnormals, so the Series S flush cannot change a byte.
+D3d12SelftestRow run_quant_case(ggml_backend_t backend, ggml_type weight, bool staged) {
+    constexpr int n = 256, k = 4096, ncols = 3;
+    const ggml_type at = d3d12_activation_type(weight);
+    D3d12SelftestRow row;
+    row.type =
+        std::string(at == GGML_TYPE_Q8_K ? "quant_q8_K" : "quant_q8_0") + (staged ? "_staged" : "");
+    row.n = n;
+    row.k = k;
+    row.ncols = ncols;
+    ggml_init_params ip = {};
+    ip.mem_size = 8 * ggml_tensor_overhead() + ggml_graph_overhead();
+    ip.no_alloc = true;
+    ggml_context* ctx_w = ggml_init(ip);
+    ggml_context* ctx_x = ggml_init(ip);
+    ggml_context* ctx_g = ggml_init(ip);
+    ggml_tensor* w = ggml_new_tensor_2d(ctx_w, weight, k, n);
+    ggml_tensor* x = ggml_new_tensor_2d(ctx_x, GGML_TYPE_F32, k, ncols);
+    ggml_backend_buffer_t wbuf = ggml_backend_alloc_ctx_tensors_from_buft(ctx_w, &kWeightsBuft);
+    ggml_backend_buffer_t xbuf = ggml_backend_alloc_ctx_tensors_from_buft(
+        ctx_x, staged ? ggml_backend_cpu_buffer_type() : &kHostBuft);
+    ggml_gallocr_t galloc = nullptr;
+    auto cleanup = [&] {
+        if (galloc)
+            ggml_gallocr_free(galloc);
+        if (wbuf)
+            ggml_backend_buffer_free(wbuf);
+        if (xbuf)
+            ggml_backend_buffer_free(xbuf);
+        ggml_free(ctx_g);
+        ggml_free(ctx_x);
+        ggml_free(ctx_w);
+    };
+    if (!wbuf || !xbuf) {
+        row.error = "buffer allocation failed";
+        cleanup();
+        return row;
+    }
+    std::mt19937 rng(4242u + static_cast<unsigned>(at));
+    std::uniform_real_distribution<float> uni(-1.f, 1.f);
+    std::vector<std::uint8_t> q(ggml_nbytes(w));
+    d3d12_fill_quantized_uniform(weight, n, k, rng, q);
+    ggml_backend_tensor_set(w, q.data(), 0, q.size());
+    std::vector<float> xf(static_cast<std::size_t>(k) * ncols);
+    for (std::size_t i = 0; i < xf.size(); ++i)
+        // Ties every 97th value: a block maximum of exactly 1 and halves.
+        xf[i] = i % 97 == 0 ? (i % 2 ? 1.0f : -0.5f) : uni(rng);
+    ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * sizeof(float));
+    ggml_tensor* y = ggml_mul_mat(ctx_g, w, x);
+    ggml_cgraph* gf = ggml_new_graph(ctx_g);
+    ggml_build_forward_expand(gf, y);
+    galloc = ggml_gallocr_new(&kHostBuft);
+    if (!ggml_gallocr_alloc_graph(galloc, gf)) {
+        row.error = "graph allocation failed";
+        cleanup();
+        return row;
+    }
+    const std::uint64_t before = gpu().n_quant_dispatches;
+    const bool computed = ggml_backend_graph_compute(backend, gf) == GGML_STATUS_SUCCESS;
+    const bool quantized = gpu().n_quant_dispatches > before;
+    row.d3d12_ran = computed && quantized;
+    row.gpu_ms = gpu().last_gpu_ms;
+    if (!row.d3d12_ran) {
+        row.error = !computed ? "graph_compute failed" : "no GPU quantize dispatch ran";
+        cleanup();
+        return row;
+    }
+    const std::size_t row_bytes = ggml_row_size(at, k);
+    std::vector<std::uint8_t> want(row_bytes * ncols);
+    for (int c = 0; c < ncols; ++c) {
+        const float* xc = xf.data() + static_cast<std::size_t>(c) * k;
+        if (at == GGML_TYPE_Q8_K)
+            d3d12_quantize_q8_K_emulate(xc, k, want.data() + row_bytes * c);
+        else
+            d3d12_quantize_q8_0_emulate(xc, k, want.data() + row_bytes * c);
+    }
+    // The single matmul's q8 copy is the first thing staged: offset 0.
+    std::size_t mismatches = 0, first = want.size();
+    {
+        Gpu& g = gpu();
+        std::lock_guard<std::mutex> lock(g.mu);
+        for (std::size_t i = 0; i < want.size(); ++i)
+            if (g.xq_ptr[i] != want[i]) {
+                ++mismatches;
+                first = std::min(first, i);
+            }
+    }
+    row.rel_err = static_cast<double>(mismatches) / static_cast<double>(want.size());
+    row.ok = mismatches == 0;
+    if (!row.ok)
+        row.error = "q8 byte " + std::to_string(first) + " differs from the host twin";
     cleanup();
     return row;
 }
@@ -661,6 +762,11 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
                     const SelftestCase tail{type, name, 5, k, cols};
                     out->push_back(run_case(backend, tail));
                 }
+    }
+    if (gpu().gpu_quant) {
+        out->push_back(run_quant_case(backend, GGML_TYPE_Q4_0, false));
+        out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, false));
+        out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, true));
     }
     out->push_back(run_get_rows_case(backend, 151936, 2048)); // Coder-3B tied token_embd
     out->push_back(run_get_rows_case(backend, 65536, 1024));  // LFM2.5-350M

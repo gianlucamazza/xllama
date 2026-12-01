@@ -1,0 +1,63 @@
+[xllama] d3d12be.flag detected -> headless d3d12 backend selftest
+[xllama] headless d3d12be: starting
+[xllama] d3d12be: host=xbox-series-s-declared
+[xllama] d3d12be: app_memory_limit_mb=5120
+[xllama] d3d12be: backend selftest (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS vs q8 vec_dot)
+[xllama] d3d12: prefill_columns=1
+[xllama] d3d12: bias_add=0
+[xllama] d3d12: rope=0
+[xllama] d3d12: gpu_quant=1
+[xllama] d3d12: dispatch_timing=0
+[xllama] d3d12: D3D12_Weights buffer 9.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 9.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 12.1 MiB
+[xllama] d3d12: D3D12_Weights buffer 12.1 MiB
+[xllama] d3d12: D3D12_Weights buffer 17.6 MiB
+[xllama] d3d12: D3D12_Weights buffer 52.5 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 14.8 MiB
+[xllama] d3d12: D3D12_Weights buffer 14.8 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 2.1 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 1.5 MiB
+[xllama] d3d12: D3D12_Weights buffer 243.4 MiB
+[xllama] d3d12: D3D12_Weights buffer 52.5 MiB
+[xllama] d3d12: 137 graph_compute calls, 272 dispatches, 68.7 ms wall (59.7 ms GPU), 0 c4 dispatches
+[xllama] d3d12: 135 gpu quantize dispatches
+[xllama] d3d12be: q4_0 n=8192 k=2048 ncols=1 rel_err=2.38e-07 gpu_ms=0.1154 gbs=81.74 ok=1 err=-
+[xllama] d3d12be: q4_0 n=2048 k=8192 ncols=1 rel_err=2.57e-07 gpu_ms=0.1372 gbs=68.77 ok=1 err=-
+[xllama] d3d12be: q4_k n=11008 k=2048 ncols=1 rel_err=2.05e-07 gpu_ms=0.0891 gbs=142.39 ok=1 err=-
+[xllama] d3d12be: q4_k n=2048 k=11008 ncols=1 rel_err=2.85e-07 gpu_ms=0.0970 gbs=130.68 ok=1 err=-
+[xllama] d3d12be: q6_k n=2048 k=11008 ncols=1 rel_err=2.84e-07 gpu_ms=0.1599 gbs=115.67 ok=1 err=-
+[xllama] d3d12be: q6_k n=65536 k=1024 ncols=1 rel_err=1.79e-07 gpu_ms=0.4355 gbs=126.41 ok=1 err=-
+[xllama] d3d12be: q4_0 n=1024 k=1024 ncols=7 rel_err=1.36e-07 gpu_ms=0.0632 gbs=9.33 ok=1 err=-
+[xllama] d3d12be: q4_k n=1024 k=1024 ncols=7 rel_err=2.15e-07 gpu_ms=0.0366 gbs=16.11 ok=1 err=-
+[xllama] d3d12be: q6_k n=1024 k=1024 ncols=7 rel_err=1.75e-07 gpu_ms=0.0466 gbs=18.44 ok=1 err=-
+[xllama] d3d12be: q4_0 n=1024 k=1024 ncols=512 rel_err=1.87e-07 gpu_ms=1.1259 gbs=0.52 ok=1 err=-
+[xllama] d3d12be: q4_k n=1024 k=1024 ncols=512 rel_err=2.23e-07 gpu_ms=1.6168 gbs=0.36 ok=1 err=-
+[xllama] d3d12be: q6_k n=1024 k=1024 ncols=512 rel_err=1.87e-07 gpu_ms=1.9682 gbs=0.44 ok=1 err=-
+[xllama] d3d12be: q5_k n=11008 k=2048 ncols=1 rel_err=2e-07 gpu_ms=0.1041 gbs=148.83 ok=1 err=-
+[xllama] d3d12be: q5_k n=2048 k=11008 ncols=1 rel_err=2.95e-07 gpu_ms=0.1179 gbs=131.47 ok=1 err=-
+[xllama] d3d12be: q5_k n=1024 k=1024 ncols=7 rel_err=1.97e-07 gpu_ms=0.0404 gbs=17.83 ok=1 err=-
+[xllama] d3d12be: q5_k n=1024 k=1024 ncols=512 rel_err=2.23e-07 gpu_ms=1.8559 gbs=0.39 ok=1 err=-
+[xllama] d3d12be: iq4_xs n=2048 k=2048 ncols=1 rel_err=1.46e-07 gpu_ms=0.0319 gbs=69.89 ok=1 err=-
+[xllama] d3d12be: iq4_xs n=1024 k=1024 ncols=7 rel_err=8.83e-08 gpu_ms=0.0391 gbs=14.26 ok=1 err=-
+[xllama] d3d12be: iq4_xs n=1024 k=1024 ncols=512 rel_err=1.49e-07 gpu_ms=1.7304 gbs=0.32 ok=1 err=-
+[xllama] d3d12be: iq3_xxs n=2048 k=2048 ncols=1 rel_err=1.47e-07 gpu_ms=0.0375 gbs=42.78 ok=1 err=-
+[xllama] d3d12be: iq3_xxs n=1024 k=1024 ncols=7 rel_err=1.78e-07 gpu_ms=0.0483 gbs=8.31 ok=1 err=-
+[xllama] d3d12be: iq3_xxs n=3 k=256 ncols=1 rel_err=5.81e-08 gpu_ms=0.0213 gbs=0.01 ok=1 err=-
+[xllama] d3d12be: quant_q8_0 n=256 k=4096 ncols=3 rel_err=0 gpu_ms=0.0557 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: quant_q8_K n=256 k=4096 ncols=3 rel_err=0 gpu_ms=0.0255 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: quant_q8_K_staged n=256 k=4096 ncols=3 rel_err=0 gpu_ms=0.0256 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: get_rows_q6_k n=151936 k=2048 ncols=6 rel_err=0 gpu_ms=0.0033 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: get_rows_q6_k n=65536 k=1024 ncols=6 rel_err=0 gpu_ms=0.0034 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: 27/27 cases ok
+[xllama] headless d3d12be: done, exiting

@@ -41,7 +41,11 @@ void backend_free(ggml_backend_t b) {
                       static_cast<unsigned long long>(g.n_dispatches), g.wall_ms, g.gpu_ms,
                       static_cast<unsigned long long>(g.n_c4_dispatches));
         log_output(msg);
-        g.n_calls = g.n_dispatches = g.n_c4_dispatches = 0;
+        // Its own line: the totals line above is parsed by the receipt tools.
+        if (g.gpu_quant)
+            log_output("[xllama] d3d12: " + std::to_string(g.n_quant_dispatches) +
+                       " gpu quantize dispatches\n");
+        g.n_calls = g.n_dispatches = g.n_c4_dispatches = g.n_quant_dispatches = 0;
         g.wall_ms = g.gpu_ms = 0.0;
     }
     delete b;
@@ -164,6 +168,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     const double exec_before = g.phase.exec_wait_ms;
     // Charged with n_dispatches, only once the list has run.
     std::uint64_t c4_dispatches = 0;
+    std::uint64_t quant_dispatches = 0;
     const bool ran = Transfer::run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -184,10 +189,48 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
             // ADD reads its projection's output and may hand its input's memory
             // to a later dispatch (gallocr reuse), so it is fenced by a UAV
             // barrier on both sides (dt already puts one after each dispatch).
-            bool prev = false, prev_add = false;
+            // A GPU quantize writes the q8 copy that later matmuls of this list
+            // read, so one UAV barrier separates a run of quantizes from them.
+            bool prev = false, prev_add = false, quant_pending = false;
             for (const Op& op : ops) {
                 const ggml_tensor* node = op.node;
                 const ggml_tensor* w = node->src[0];
+                if (op.quant) {
+                    const ggml_tensor* x = node->src[1];
+                    const D3d12QuantDispatch qd = d3d12_quant_dispatch(
+                        op.quant == 2 ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0, x->ne[0], x->ne[1]);
+                    const std::uint32_t c[8] = {
+                        qd.units,
+                        static_cast<std::uint32_t>(op.staged ? x->ne[0] : x->nb[1] / sizeof(float)),
+                        op.xq_row,
+                        qd.nblocks,
+                        0,
+                        0,
+                        0,
+                        0};
+                    if (prev && !dt && prev_add)
+                        cl->ResourceBarrier(1, &uav);
+                    prev = true;
+                    prev_add = false;
+                    cl->SetPipelineState(g.pso_quant[op.quant - 1].Get());
+                    cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                    // t0 is not read; bound to the matmul's weight so it is a valid SRV.
+                    cl->SetComputeRootShaderResourceView(1, Transfer::bind_tensor(g, w));
+                    cl->SetComputeRootUnorderedAccessView(2, xq_va + op.xq_off);
+                    cl->SetComputeRootUnorderedAccessView(
+                        3, op.staged ? xq_va + op.x_off : Transfer::bind_tensor(g, x));
+                    cl->Dispatch(qd.groups_x, qd.groups_y, 1);
+                    ++quant_dispatches;
+                    quant_pending = true;
+                    after_dispatch();
+                    continue;
+                }
+                if (quant_pending) {
+                    if (!dt)
+                        cl->ResourceBarrier(1, &uav);
+                    quant_pending = false;
+                    prev_add = false;
+                }
                 const bool is_rope = node->op == GGML_OP_ROPE;
                 const bool is_add = node->op == GGML_OP_ADD;
                 const bool fenced = is_add || is_rope;
@@ -331,6 +374,23 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
         },
         [&](std::size_t i, const std::optional<double>& ms) {
             const ggml_tensor* node = ops[i].node;
+            if (ops[i].quant) {
+                const ggml_tensor* x = node->src[1];
+                D3d12LayerKey lk = dispatch_layer_key(node);
+                lk.op = "quantize";
+                g.phase.layer.add(lk, ms, wait_share);
+                if (!ms) {
+                    g.phase.dispatch.note_missing();
+                    return;
+                }
+                D3d12DispatchKind k;
+                k.op = "quantize";
+                k.type = ops[i].quant == 2 ? "q8_K" : "q8_0";
+                k.threads = ops[i].quant == 2 ? kD3d12QuantQ8KThreads : kD3d12QuantQ80Threads;
+                k.cols = d3d12_cols_class(x->ne[1]);
+                g.phase.dispatch.add(k, *ms, static_cast<double>(ggml_nbytes(x)), x->ne[1]);
+                return;
+            }
             g.phase.layer.add(dispatch_layer_key(node), ms, wait_share);
             if (!ms) {
                 g.phase.dispatch.note_missing();
@@ -350,6 +410,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     }
     g.n_dispatches += ops.size();
     g.n_c4_dispatches += c4_dispatches;
+    g.n_quant_dispatches += quant_dispatches;
     g.phase.dispatches += ops.size();
     return true;
 }
@@ -543,6 +604,34 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
         const D3d12QuantKey qk{d3d12_tensor_owner(x), x->data, x->nb[1], at, row};
         std::optional<D3d12QuantHit> q = done.find(qk, ncols);
+        // GPU quantize (d3d12-gpu-quant.txt): a dispatch writes the q8 copy
+        // instead of the CPU. The input was not written in this batch (the
+        // needs_flush check above), so the dispatch reads finished data; an
+        // input outside the backend's host buffer is copied dense into xq.
+        const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
+        if (!q && g.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols)) {
+            const bool direct = x->buffer->buft == &kHostBuft;
+            const std::size_t qbytes =
+                (static_cast<std::size_t>(row) * ncols + 255) & ~std::size_t(255);
+            const std::size_t xrow = static_cast<std::size_t>(k) * sizeof(float);
+            const std::size_t fbytes =
+                direct ? 0 : (xrow * static_cast<std::size_t>(ncols) + 255) & ~std::size_t(255);
+            if (used + qbytes + fbytes > g.xq_bytes && !flush())
+                return GGML_STATUS_FAILED;
+            if (!ensure_xq(g, used + qbytes + fbytes))
+                return GGML_STATUS_FAILED;
+            Op qo{node, used, row, !direct};
+            qo.quant = at == GGML_TYPE_Q8_K ? 2 : 1;
+            if (!direct) {
+                qo.x_off = used + qbytes;
+                for (int c = 0; c < ncols; ++c)
+                    std::memcpy(g.xq_ptr + qo.x_off + c * xrow,
+                                static_cast<const std::uint8_t*>(x->data) + c * x->nb[1], xrow);
+            }
+            ops.push_back(qo);
+            q = done.insert(qk, used, ncols);
+            used += qbytes + fbytes;
+        }
         if (!q) {
             const std::size_t bytes = static_cast<std::size_t>(row) * ncols;
             if (used + bytes > g.xq_bytes && !flush())

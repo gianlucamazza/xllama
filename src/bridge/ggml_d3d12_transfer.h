@@ -337,6 +337,8 @@ template <class B> struct D3d12Transfer {
         std::size_t tab_off = 0; // ROPE: cos/sin table in g.xq
         int n_dims = 0;          // ROPE
         int mode = 0;            // ROPE
+        int quant = 0;           // GPU quantize of node's input: 1 q8_0, 2 q8_K (ADR 0017)
+        std::size_t x_off = 0;   // quantize: the staged F32 input in g.xq when `staged`
     };
 
     // The weight a dispatch reads: src[0] for MUL_MAT / GET_ROWS, the bias for ADD.

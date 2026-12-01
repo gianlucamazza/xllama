@@ -18,6 +18,8 @@
 # sibling .capabilities.json file. Older packages support the CSV alone.
 # --require-prefill-columns requires the 36 four-column tail rows (#778,
 # d3d12-prefill-columns.txt = 4) and the log line "prefill_columns=4".
+# --require-gpu-quant requires the three byte-exact GPU quantize rows (ADR 0017,
+# d3d12-gpu-quant.txt = 1) and the log line "gpu_quant=1".
 # The run's own log slice is kept as a sibling .log file and passed to the
 # verifier: its app_memory_limit_mb line decides App or Game. Under App only the
 # correctness gates apply (GATE=CORRECTNESS-PASS); the throughput floors assume
@@ -33,7 +35,7 @@
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/bench-d3d12-selftest.sh [--hardware xbox-series-s|xbox-series-x]
 #       [--out PATH] [--force] [--capabilities] [--require-bias-add] [--require-activation-cache]
-#       [--require-rope] [--require-prefill-columns] [--allow-unavailable-mmv]
+#       [--require-rope] [--require-prefill-columns] [--require-gpu-quant] [--allow-unavailable-mmv]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -62,7 +64,7 @@ while [[ $# -gt 0 ]]; do
 		CAPABILITIES=1
 		shift
 		;;
-	--require-bias-add | --require-activation-cache | --require-rope | --require-prefill-columns | --allow-unavailable-mmv)
+	--require-bias-add | --require-activation-cache | --require-rope | --require-prefill-columns | --require-gpu-quant | --allow-unavailable-mmv)
 		verify_args+=("$1")
 		shift
 		;;

@@ -26,6 +26,26 @@ bool d3d12_weight_type_supported(ggml_type t) {
            t == GGML_TYPE_Q5_K || t == GGML_TYPE_IQ4_XS || t == GGML_TYPE_IQ3_XXS;
 }
 
+D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, std::int64_t ncols) {
+    D3d12QuantDispatch d;
+    const bool q8k = activation == GGML_TYPE_Q8_K;
+    if ((activation != GGML_TYPE_Q8_0 && !q8k) || k <= 0 || ncols < 0 ||
+        k % (q8k ? 256 : 2 * 32) != 0)
+        return d;
+    const std::int64_t nblocks = k / (q8k ? 256 : 32);
+    const std::int64_t units = q8k ? nblocks : nblocks / 2;
+    const std::int64_t gx =
+        q8k ? units : units / kD3d12QuantQ80Threads + (units % kD3d12QuantQ80Threads != 0);
+    if (gx > kD3d12MaxGroups || ncols > kD3d12MaxGroups || nblocks > 0xffffffffLL)
+        return d;
+    d.nblocks = static_cast<std::uint32_t>(nblocks);
+    d.units = static_cast<std::uint32_t>(units);
+    d.groups_x = static_cast<std::uint32_t>(gx);
+    d.groups_y = static_cast<std::uint32_t>(ncols);
+    d.ok = true;
+    return d;
+}
+
 D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_per_group) {
     D3d12Dispatch d;
     if (n <= 0 || ncols < 0 || (columns_per_group != 1 && columns_per_group != 4))
