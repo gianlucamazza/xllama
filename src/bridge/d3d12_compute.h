@@ -88,8 +88,12 @@ ComPtr<ID3D12Resource> create_buffer_props(ID3D12Device* device, UINT64 bytes,
                                            D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,
                                            const char* name, std::string* err);
 
-// Root signature of the GEMV shaders: one table with b0 CBV, t0 + t1 SRV, u0 UAV.
-ComPtr<ID3D12RootSignature> create_gemv_root_sig(ID3D12Device* device, std::string* err);
+// Root signature of the probe shaders: one table with b0 CBV, t0..t(srv_count-1)
+// SRVs and u0 UAV, at table offsets 0..srv_count+1. gpubw takes one SRV, the
+// GEMV shaders (gpugemv, gpustep) two. srv_count is 1..kMaxTableSrvs.
+constexpr UINT kMaxTableSrvs = 2;
+ComPtr<ID3D12RootSignature> create_table_root_sig(ID3D12Device* device, UINT srv_count,
+                                                  std::string* err);
 
 // Root signature of the d3d12 backend's kernels (ggml_d3d12_init.cpp), root
 // descriptors only: b0 eight 32-bit constants, t0 weights SRV, u0 output and
