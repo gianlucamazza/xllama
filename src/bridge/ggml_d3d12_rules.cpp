@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The d3d12 backend's placement rules: which ops, types and shapes it takes.
-// Pure and host-tested; the Windows backend is ggml_d3d12.cpp.
+// Pure and host-tested; the Windows backend is ggml_d3d12_{init,buffers,graph,device,selftest}.cpp.
 
 // Built only with the llama.cpp backend (it links ggml); the ORT-only UWP
 // variant compiles this file to nothing.

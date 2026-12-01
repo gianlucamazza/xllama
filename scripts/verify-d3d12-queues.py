@@ -106,7 +106,7 @@ CLASSIFICATION_FILE = "d3d12-queues-classification.json"
 # What the probe process logs (src/bridge/d3d12_queue_probe.cpp, uwp/inference-bridge.cpp).
 STEP_LINE = re.compile(r"^\[xllama\] d3d12queues: step (\d+) ", re.M)
 DONE_LINE = re.compile(r"^\[xllama\] d3d12queues: done sequence=(\S*) steps=(\d+) error=(.*)$", re.M)
-# What init_gpu logs for each knob it reads (src/bridge/ggml_d3d12.cpp), and the
+# What init_gpu logs for each knob it reads (src/bridge/ggml_d3d12_init.cpp), and the
 # value it logs when the knob file is absent.
 KNOB_LINE = re.compile(r"^\[xllama\] d3d12: (prefill_columns|bias_add|rope|dispatch_timing)=(\S+)$",
                        re.M)

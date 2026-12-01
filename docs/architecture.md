@@ -107,6 +107,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `gpustep.h`                        | GGUF GPU decode probe D1: model shapes, cost model, D1 gates and ladder ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                                                                                                                                                                                                                                                                                                                                                                    |
 | `ggml_d3d12.h`                     | ggml backend `d3d12`: registration, `supports_op` rules, q8 activations, kernel emulation, selftest, opt-in dispatch/layer timing ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                                                                                                                                                                                                                                                                                                          |
 | `d3d12_quant_cache.h`              | Identity-keyed cache of CPU-quantized activations shared by matmuls in one d3d12 graph submission                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `d3d12_q8_quant.h`                 | Host twin of GPU q8 activation quantization (ADR 0017 E1): integer `div_rn` / `f16_rn`, q8_0 AVX2 amax tree, q8_K 32-lane max tree. Host only; no kernel, knob or backend path ([#753](https://github.com/gianlucamazza/xllama/issues/753))                                                                                                                                                                                                                                                           |
 | `d3d12_submission.h`               | D3D12 submission protocol without D3D12 types: `Submission` (the one place that decides complete, removed or pending after `ExecuteCommandLists`), `WaitPolicy`, `kSubmissionWaitLimit` (5 s), the marker a queue must accept, and the probe campaign slot                                                                                                                                                                                                                                            |
 | `d3d12_fault_probe.h`              | Console fault probe (`d3d12fault.flag`, #714): the flag reader (optional weight size, #882), receipt of one stalled d3d12 `MUL_MAT` submission with memory at each stage, its JSON, and the pass rule `d3d12_fault_probe_passes` ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-fault-probe-d3d12faultflag))                                                                                                                                                                                        |
 | `d3d12_queue_probe.h`              | Console queue probe (`d3d12queues.flag`, #941): the five campaigns' sequence tables (queues; backend-like state before COPY; the backend's init through one stage, `kD3d12InitStages`; that init, then the capture's COMPUTE create and release; the selftest, then COMPUTE and DIRECT queues kept or released, repeated), one receipt, its JSON, the flag, and each campaign's classifier ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag))                             |
@@ -165,11 +166,17 @@ applied to the stateless path),
 helpers for the GPU probes and the d3d12 backend; `CommandContext` creates the
 queue, allocator, list and fence that the probes and the backend's `Gpu` both
 derive from; Windows-only, empty on Linux),
-`ggml_d3d12.cpp` (ggml backend `d3d12`: Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS
-MUL_MAT with q8 activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops
-behind LocalState knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE
-(`d3d12-rope.txt`, CPU-computed cos/sin table); llama builds only,
-Windows-only, empty on Linux),
+the ggml backend `d3d12` (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS MUL_MAT with q8
+activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops behind LocalState
+knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE (`d3d12-rope.txt`,
+CPU-computed cos/sin table; llama builds only, Windows-only, empty on Linux) in
+`ggml_d3d12_init.cpp` (`init_gpu` and its stages, the `Gpu` singleton, the
+supplied device), `ggml_d3d12_buffers.cpp` (`D3D12_Host` and `D3D12_Weights`
+buffers and buffer types), `ggml_d3d12_graph.cpp` (backend interface and graph
+compute), `ggml_d3d12_device.cpp` (device, registry, public entry points) and
+`ggml_d3d12_selftest.cpp` (selftest cases and runners, device capabilities),
+which share `ggml_d3d12_gpu.h` (`struct Gpu`, the PSO table and the helpers more
+than one of them uses, in `xllama::d3d12_detail`),
 `ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
 and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and
 GET_ROWS shaders), `ggml_d3d12_report.cpp` (selftest CSV, dispatch, layer and
@@ -203,7 +210,10 @@ Two text backends, selected by build variant **and** per model at runtime:
     (`ggml_d3d12.h/.cpp`) can run the weight matmuls (Q4_0 / Q4_K / Q6_K /
     Q5_K / IQ4_XS / IQ3_XXS) and a tied Q6_K embedding lookup on the GPU.
   - Activations are quantized to q8 on the CPU exactly as the CPU backend does,
-    so numerics match.
+    so numerics match. `d3d12_q8_quant.h` is the host twin of that arithmetic
+    for the E1 step of ADR 0017 (byte identity with AVX2 `quantize_row_q8_0`
+    and `quantize_row_q8_K_ref`). It is host-only: no kernel, knob, default or
+    backend path.
   - KV, attention (Flash Attention, as on the CPU-only path) and every other op
     stay on the CPU.
   - One place turns the layer request into llama.cpp params:
@@ -1154,6 +1164,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_d3d12_shader_model.cpp`      | `d3d12_shader_model.h` E_INVALIDARG step-down and the SM 6.4 device requirement (#796)                                                                |
 | `test_d3d12_submission.cpp`        | `d3d12_submission.h` rejected and accepted markers, removal sentinel, wait expiry, campaign retention and admission                                   |
 | `test_d3d12_fault_probe.cpp`       | `d3d12_fault_probe.h` flag reader and weight shape, receipt JSON, the pass rule with one case per failed condition, the non-Windows stub              |
+| `test_d3d12_q8_quant.cpp`          | `d3d12_q8_quant.h` host twin: integer div/fp16, q8_0/q8_K byte identity with ggml-cpu, real RMSNorm rows, NaN/inf, preconditions                      |
 | `test_d3d12_queue_probe.cpp`       | `d3d12_queue_probe.h` sequence and init-stage tables, flags, receipt JSON, each campaign's truth table, unreadable receipt sets, the stub             |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                             |
