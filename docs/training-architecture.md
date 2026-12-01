@@ -446,7 +446,7 @@ harness path.
    sentence, not on a bare "Ready".
 
 Console screenshots of the phases, a cancelled run and the LAN status
-(2026-11-30, MSIX 1.12.0.3100):
+(2026-11-30, MSIX 1.12.0.3100 and 1.12.0.3111):
 [evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, `merged.gguf` is copied to
 `LocalState\models\personalized\model.gguf`, a LocalState `manifest.json`
 override registers catalogue id **`personalized`**, and Settings selects it.
