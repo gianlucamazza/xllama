@@ -128,67 +128,11 @@ std::string resolve_model_path(const std::string& filename) {
     if (!primary_w_for_check.empty() && dir_is_valid_model(primary_w_for_check))
         return primary; // model found in LocalFolder (ORT or GGUF)
 
-    try {
-        using winrt::Windows::ApplicationModel::Package;
-        std::wstring installed_dir(Package::Current().InstalledPath().c_str());
-        installed_dir += L"\\models\\";
-        int fnSz = MultiByteToWideChar(CP_UTF8, 0, filename.c_str(), -1, nullptr, 0);
-        if (fnSz <= 0)
-            return primary;
-
-        std::wstring wfn(static_cast<size_t>(fnSz), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, filename.c_str(), -1, wfn.data(), fnSz);
-        if (!wfn.empty() && wfn.back() == L'\0')
-            wfn.pop_back();
-        installed_dir += wfn; // InstalledPath\models\<name>
-
-        // Verify bundle exists — only for legacy ORT GenAI bundles (genai_config.json).
-        // GGUF catalogue entries are never bundled this way; they come via download.
-        DWORD a = GetFileAttributesW((installed_dir + L"\\genai_config.json").c_str());
-        if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY))
-            return primary; // no bundled (ORT) model to copy
-
-        // Convert primary (LocalState\models\<name>) to wide for Win32 calls.
-        int psz = MultiByteToWideChar(CP_UTF8, 0, primary.c_str(), -1, nullptr, 0);
-        if (psz <= 0)
-            return primary;
-        std::wstring primary_w(static_cast<size_t>(psz), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, primary.c_str(), -1, primary_w.data(), psz);
-        if (!primary_w.empty() && primary_w.back() == L'\0')
-            primary_w.pop_back();
-
-        // Create LocalState\models\ then LocalState\models\<name>\.
-        auto sep = primary_w.rfind(L'\\');
-        if (sep != std::wstring::npos)
-            CreateDirectoryW(primary_w.substr(0, sep).c_str(), nullptr);
-        CreateDirectoryW(primary_w.c_str(), nullptr);
-
-        // Copy each file from InstalledPath\models\<name>\ to LocalState\models\<name>\.
-        log_output("[xllama] first launch: copying bundled model to LocalState...\n");
-        WIN32_FIND_DATAW fd{};
-        HANDLE hf = FindFirstFileW((installed_dir + L"\\*").c_str(), &fd);
-        if (hf != INVALID_HANDLE_VALUE) {
-            do {
-                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-                    continue;
-                std::wstring src = installed_dir + L"\\" + fd.cFileName;
-                std::wstring dst = primary_w + L"\\" + fd.cFileName;
-                if (!CopyFileW(src.c_str(), dst.c_str(), /*bFailIfExists=*/FALSE)) {
-                    char buf[128];
-                    snprintf(buf, sizeof(buf), "[xllama] CopyFile failed: %lu\n", GetLastError());
-                    log_output(buf);
-                }
-            } while (FindNextFileW(hf, &fd));
-            FindClose(hf);
-        }
-        log_output("[xllama] model copy complete, loading from LocalState\n");
-        return primary;
-    } catch (...) {
-        log_output("[xllama] InstalledPath copy failed\n");
-    }
+    // No model ships in the package (check-coherence.py, msix_sbom.py), so
+    // InstalledPath has no model directory to fall back to.
 
     #ifndef XLLAMA_STORE_SKU
-    // Fallback 3: USB root cached by EnsureModelAsync (async KnownFolders probe).
+    // Fallback: USB root cached by EnsureModelAsync (async KnownFolders probe).
     // EnsureModelAsync writes LocalState\usb_model_root.txt with the drive root
     // after finding the model via KnownFolders.RemovableDevices; read it here
     // for the synchronous inference path. Omitted from Store SKU (no

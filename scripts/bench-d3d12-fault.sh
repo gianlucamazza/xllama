@@ -5,7 +5,7 @@
 # queue it handed to the backend, one small Q4_0 MUL_MAT fails after the backend's
 # five-second wait, the buffers that submission bound survive the teardown of
 # every GGML object and are released once the queue runs again, the backend
-# stays disabled, and a CPU request on the default chat model then returns
+# stays disabled, and a CPU request on the chosen chat model then returns
 # tokens with no GPU layer. The rule is d3d12_fault_probe_passes
 # (include/xllama/d3d12_fault_probe.h); verify-d3d12-fault.py applies it again.
 #
@@ -25,7 +25,9 @@
 # XLLAMA_BENCH_HARDWARE. The receipt must echo the declaration.
 # XLLAMA_EXPECTED_PFN binds live collection to the verified installed package.
 # Prerequisites: CI MSVC Developer Mode package (unified or llamacpp) installed
-# on the console, default chat model provisioned in LocalState\models.
+# on the console, a chat model chosen in the app and provisioned in
+# LocalState\models: no model is a default, so the probe refuses to run
+# without one.
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/bench-d3d12-fault.sh [--hardware xbox-series-s|xbox-series-x]
