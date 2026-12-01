@@ -138,6 +138,7 @@ plans; only the MoE program above is a plan of record) ·
 [2026-11-19-tool-budget-architecture.md](superpowers/plans/2026-11-19-tool-budget-architecture.md) ·
 [2026-11-28-architecture-review.md](superpowers/plans/2026-11-28-architecture-review.md) ·
 [2026-11-30-d3d12-submission-protocol.md](superpowers/plans/2026-11-30-d3d12-submission-protocol.md) ·
+[2026-12-01-model-expansion-validation.md](superpowers/plans/2026-12-01-model-expansion-validation.md) (proposal: campaign verdicts, receipts, extended quality) ·
 [research/evidence/](research/evidence/) (dated console and host evidence bundles).
 
 **Research:** [Distributed computing and multi-Xbox inference](research/distributed/README.md) · [`../paper/`](../paper/) (current citable report, provenance and release runbook) ·
