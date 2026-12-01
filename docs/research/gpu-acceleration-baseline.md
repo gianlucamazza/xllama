@@ -47,7 +47,7 @@ Existing fork analysis is in [community-forks](../community-forks.md) and the
 
 Source authorities: `src/bridge/session.cpp`, `inference.cpp`, `llama_gpu.h`,
 `decode_loop.h`, `decode_loop_ort.h`, `sampler_chain.h`, `ort_sampling.h`,
-`ggml_d3d12.cpp`, `include/xllama/routing_policy.h` and the shipping catalogue.
+`ggml_d3d12_*.cpp`, `include/xllama/routing_policy.h` and the shipping catalogue.
 The complete model-by-model status remains in [model-matrix](../model-matrix.md).
 
 | Family / path                                                     | Load and placement                                                                                          | Prefill / decode                                                                                           | KV, attention and sampling                                                                                                 |
