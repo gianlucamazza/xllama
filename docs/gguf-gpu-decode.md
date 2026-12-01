@@ -416,51 +416,87 @@ ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
 column in `D3D12_Host`. That is the layout of the selftest's `MUL_MAT` cases,
 with the selftest's weight generator and CPU reference.
 
+The flag can name a weight size
+([#882](https://github.com/gianlucamazza/xllama/issues/882)).
+`d3d12fault.flag` is at most 64 bytes: the hardware declaration
+(`xbox-series-s`, `xbox-series-x`, or empty), then optionally a second line
+with a size in MiB, 1 to `kD3d12FaultWeightMibMax` (1024). Without a second
+line the probe is the one above, byte for byte. With one, the weight is
+`kD3d12FaultLargeK` (16384) columns and as many rows as reach the size
+(`d3d12_fault_weight_shape`; 512 MiB is 58255 rows, 536878080 bytes), so the
+stalled submission pins a model-sized `D3D12_Weights` buffer. A second line
+that is not such a size, a third line or an oversized flag is the receipt's
+`error`; no size is a default. The probe generates and uploads a large weight
+8 MiB of floats at a time and keeps a host copy of only its first
+`kD3d12FaultCheckedRows` (256) rows. The control compares those rows with the
+CPU reference: the probe then holds no second copy of the weight in its own
+working set, which is what it measures, and the reference costs one
+256×16384 matrix on the console's CPU instead of the whole one. The small
+weight has 256 rows, so its control still compares every row.
+
 `run_d3d12_fault_probe` (`src/bridge/d3d12_fault_probe.cpp`) does this:
 
-1. Creates a device and a DIRECT queue and hands both to the backend with
-   `ggml_d3d12_set_device`, before the backend exists. The flag is the only
-   caller of that function in the package.
+1. Records memory (`before_init`), then creates a device and a DIRECT queue
+   and hands both to the backend with `ggml_d3d12_set_device`, before the
+   backend exists. The flag is the only caller of that function in the
+   package. It records memory again once the backend is registered
+   (`after_init`) and once the weight is uploaded (`after_weights`).
 2. Runs the graph once as a control and compares the output with the CPU
-   backend's q8 `vec_dot`, as the selftest does.
+   backend's q8 `vec_dot`, as the selftest does, and records memory
+   (`before_fault`).
 3. Blocks its queue with `ID3D12CommandQueue::Wait` on a fence it owns and
    runs the graph again. The backend's wait gives up after
    `kSubmissionWaitLimit` and the call fails.
-4. Records the backend snapshot and the working set, frees the graph's
+4. Records the backend snapshot and memory (`after_fault`), frees the graph's
    allocator with its buffer, both tensor buffers, the contexts and the
-   backend handle, and records both again.
+   backend handle, and records both again (`after_teardown`).
 5. Signals its fence and polls `ggml_d3d12_register()`, which retires the
-   outstanding submission of a disabled backend, until nothing is pinned.
+   outstanding submission of a disabled backend, until nothing is pinned, and
+   records memory (`after_retirement`).
 6. Calls `run_inference` on the default chat model with GPU layers requested.
    The disabled backend offers none, so the load and the decode run on the CPU.
+   It records memory once more (`after_cpu_request`).
+
+Each memory record is `working_set_mb()`, the figure `admit_memory` charges a
+load against, and the DXGI local usage and budget of `gpu_mem_info()`
+(`IDXGIAdapter3::QueryVideoMemoryInfo`), read first so that the adapter it
+keeps for the process is already inside `before_init`. `after_init` minus
+`before_init` is what the backend state keeps resident for the whole process,
+also once it is disabled: the device and DIRECT queue, the pipelines, and the
+two 8 MiB mapped upload and readback rings. Its activation scratch (`xq`,
+never shrunk) first exists after the control, inside `before_fault`.
 
 The process logs one `[xllama] d3d12fault:` line per step and writes
-`d3d12fault-result.json` with a `.done` marker. Receipt, schema 2; schema 1, the first run's, has no
-`state` or `failed_call` and is still read:
+`d3d12fault-result.json` with a `.done` marker. Receipt, schema 2 (schema 1,
+the first run's, had no `weight`, no `control.rows_checked`, and four working
+set values in `working_set_mb` instead of `memory`):
 
-| Field                                    | Content                                                                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `host`, `app_memory_limit_mb`            | The operator's hardware declaration and the process memory limit                                                    |
-| `control`                                | `ok` (it ran and its output was read) and `rel_err`, max \|gpu − cpu\| / max \|cpu\|; `null` when not finite        |
-| `blocked`                                | `status` of the blocked call (`failed`, `success`, `alloc_failed`, `aborted`) and `elapsed_ms`                      |
-| `after_fault`, `after_teardown`, `final` | Snapshots: `disabled`, `pending`, `accepted`, `unresolved`, `target`, `completed`, `pinned`, `pinned_bytes`         |
-| `retire_ms`                              | From the signal until nothing was pinned, or until the poll gave up                                                 |
-| `device_removed_reason_hresult`          | `GetDeviceRemovedReason` when the poll ended                                                                        |
-| `working_set_mb`                         | `before_fault`, `after_fault`, `after_teardown`, `after_retirement`                                                 |
-| `cpu_request`                            | `model`, `success`, `tokens`, `gpu_layers_requested`, `gpu_layers` (layers actually placed on the backend), `error` |
-| `error`                                  | The step that ended the probe early, empty when it ran through                                                      |
-| `pass`, `why`                            | The device's own verdict and the first condition that failed                                                        |
+| Field                                    | Content                                                                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`, `app_memory_limit_mb`            | The operator's hardware declaration and the process memory limit                                                                      |
+| `weight`                                 | `mib_requested` (0: the small weight), and the weight built: `rows`, `k`, `bytes`                                                     |
+| `control`                                | `ok` (it ran and its output was read), `rel_err`, max \|gpu − cpu\| / max \|cpu\| (`null` when not finite), and `rows_checked`        |
+| `blocked`                                | `status` of the blocked call (`failed`, `success`, `alloc_failed`, `aborted`) and `elapsed_ms`                                        |
+| `after_fault`, `after_teardown`, `final` | Snapshots: `disabled`, `pending`, `accepted`, `unresolved`, `target`, `completed`, `pinned`, `pinned_bytes`                           |
+| `retire_ms`                              | From the signal until nothing was pinned, or until the poll gave up                                                                   |
+| `device_removed_reason_hresult`          | `GetDeviceRemovedReason` when the poll ended                                                                                          |
+| `memory`                                 | Per stage, `before_init` to `after_cpu_request`: `working_set_mb`, `gpu_local_available`, `gpu_local_usage_mb`, `gpu_local_budget_mb` |
+| `cpu_request`                            | `model`, `success`, `tokens`, `gpu_layers_requested`, `gpu_layers` (layers actually placed on the backend), `error`                   |
+| `error`                                  | The step that ended the probe early, empty when it ran through                                                                        |
+| `pass`, `why`                            | The device's own verdict and the first condition that failed                                                                          |
 
 The pass rule is `d3d12_fault_probe_passes`
 ([d3d12_fault_probe.h](../include/xllama/d3d12_fault_probe.h)):
 
-- the probe reported no error, and the control ran with `rel_err` within
-  `kD3d12SelftestRelTol`;
+- the probe reported no error; with a size, the weight is at least that size;
+- the control ran with `rel_err` within `kD3d12SelftestRelTol` over the
+  first `kD3d12FaultCheckedRows` rows, or every row of a smaller weight;
 - the blocked call returned `failed` after at least `kSubmissionWaitLimit`
   and in less than `kD3d12FaultStallMaxMs`;
 - right after it the backend was disabled and the submission was pending,
   accepted by the queue and unresolved, with exactly
-  `kD3d12FaultPinnedBuffers` (2) buffers pinned;
+  `kD3d12FaultPinnedBuffers` (2) buffers pinned holding at least the weight's
+  bytes;
 - the pinned count was the same after every GGML object was freed;
 - after the signal nothing was pinned within `kD3d12FaultRetireLimitMs`, the
   submission was no longer pending, the backend was still disabled, and the
@@ -469,13 +505,15 @@ The pass rule is `d3d12_fault_probe_passes`
 - the fence was below the stalled marker after the fault and has reached
   exactly that marker at the end, so the release is that list's completion;
 - the CPU request asked for GPU layers, succeeded, generated at least one
-  token and placed no layer on the backend.
+  token and placed no layer on the backend;
+- with a size, every memory record has a DXGI local reading.
 
 `scripts/bench-d3d12-fault.sh` drives a run and keeps the receipt and the
-run's log slice. `scripts/verify-d3d12-fault.py` reads the limits from the
+run's log slice; `--weight-mib N` writes the size on the flag's second line. `scripts/verify-d3d12-fault.py` reads the limits from the
 headers, applies the rule to the recorded fields and requires the same verdict
 and reason as the receipt's `pass` and `why`, so the two copies of the rule
-cannot drift unnoticed. With the log it also requires the probe's
+cannot drift unnoticed. It requires the receipt's `weight.mib_requested` to be
+the size the driver asked for, 0 without one. With the log it also requires the probe's
 `pass=1` line and the load path's
 `gguf gpu layers: d3d12 backend unavailable, using the CPU` line.
 
@@ -486,14 +524,70 @@ scratch buffer, which belongs to the backend state and is never pinned, so
 the activation's host buffer is not bound. Any other count means the retained
 set is not what the dispatch bound.
 
-The working-set fields are recordings. The rule sets no bound on them. No
-console run has been recorded yet.
+The memory fields are recordings. The rule sets no bound on them: whether
+the pinned weight is in the working set is what a large run measures, not a
+condition of it. The verifier prints every record and the differences below.
 
 **First console run (2026-11-30): `GATE=PASS`.** Series S, Game, package
 `1.12.0.2983`. The blocked graph failed after 5000 ms with two buffers
 pinned; they stayed pinned across GGML teardown and were released 1 ms after
 the queue; the request that followed ran on the CPU. Receipt:
 [bench/results/2026-11-30-d3d12-fault](../bench/results/2026-11-30-d3d12-fault/README.md).
+
+#### Large-weight runs: preregistration (#882)
+
+**This subsection is a preregistration.** It was written with the large-weight
+mode and its host tests, before any console run with a size. A run is read by
+the rule below; the rule is not adjusted to a result.
+
+The question: after a submission times out, the backend keeps the buffers that
+submission bound until the fence settles, and with the hub reload
+([ADR 0007 amendment](adr/0007-session-spec.md#amendment-2026-11-30-a-disabled-backend-ends-reuse))
+the next request loads the model again on the CPU next to them.
+`admit_memory` (`src/bridge/session_llama.cpp`) charges that load against
+`working_set_mb()`. Are the pinned `D3D12_Weights` bytes in that working set on
+the Series S?
+
+What is run, on the Series S under the Game designation, with the CI MSVC
+package of the commit that adds this mode, no backend knob file present, and
+the default chat model provisioned. Each run is its own launch:
+
+```bash
+./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --weight-mib 512 \
+    --out bench/results/<date>-d3d12-fault-large/d3d12-fault-512mib.json
+./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --weight-mib 128 \
+    --out bench/results/<date>-d3d12-fault-large/d3d12-fault-128mib.json
+```
+
+512 MiB is the order of a catalogue model's weights; 128 MiB checks that what
+512 MiB shows scales with the size and is not a fixed cost. A run is read only
+if its verifier prints `GATE=PASS`; a failed run is reported with its reason
+and is not evidence for either outcome.
+
+Let P be the receipt's `after_fault.pinned_bytes` in MiB, and, in working set
+MB:
+
+- the pin's charge on load, W = `after_weights` − `after_init`;
+- the pin's release, R = `after_teardown` − `after_retirement` (GGML has freed
+  every object at `after_teardown`, so only the pin holds the buffers until
+  the release).
+
+| Outcome                    | Both runs show                          | What #882 then does                                                                                                                                              |
+| -------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **In the working set**     | W ≥ 0.9 P and R ≥ 0.9 P                 | The ADR 0007 amendment states it and cites the receipts. Admission already refuses a reload that would not fit; no code change.                                  |
+| **Not in the working set** | W ≤ 0.1 P and R ≤ 0.1 P                 | Admission for a load made while a submission is outstanding charges the pinned bytes explicitly, in `memory_admission.h`, with a host test.                      |
+| **Inconclusive**           | anything else, or the two runs disagree | Neither change is made. The receipts are recorded with what they show, and the next step is decided from them, in a new preregistration if it needs another run. |
+
+The DXGI local usage is recorded at the same stages and read next to the
+working set, but it does not decide the outcome: admission charges a CPU
+reload against the working set. The backend's own footprint,
+`after_init` − `before_init` in working set and in DXGI local usage, is
+reported from both runs as recorded; it outlives a disable for the whole
+process, so it adds to the pinned bytes during the reload whichever outcome
+holds. In these runs the request after the fault starts after the release,
+as in the first run; the receipts measure the pinned bytes, not a reload
+overlapping them. Whichever outcome holds, `docs/gguf-gpu-decode.md` then
+states what a request gets while the queue is still stalled.
 
 ### Console queue probe (`d3d12queues.flag`)
 

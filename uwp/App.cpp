@@ -20,6 +20,7 @@
 #ifndef XLLAMA_STORE_SKU
 #include "api-server.h"
 #include "xllama/benchmark_identity.h"
+#include "xllama/d3d12_fault_probe.h"
 #include "xllama/d3d12_queue_probe.h"
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <filesystem>
@@ -600,7 +601,7 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         std::wstring d3d12fault_flag = flag_path_if_present(L"d3d12fault.flag");
         if (!d3d12fault_flag.empty()) {
             std::ifstream flag(std::filesystem::path(d3d12fault_flag), std::ios::binary);
-            const std::string hardware = ::xllama::read_benchmark_hardware_flag(flag);
+            const ::xllama::D3d12FaultFlag request = ::xllama::read_d3d12_fault_flag(flag);
             flag.close();
             if (_wremove(d3d12fault_flag.c_str()) != 0) {
                 ::xllama::log_output("[xllama] d3d12fault: could not consume d3d12fault.flag\n");
@@ -610,7 +611,9 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                  "probe\n");
             const std::string model = winrt::to_string(::xllama::DefaultChatModelId());
             winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
-                [hardware, model] { ::xllama::bridge::run_d3d12_fault(hardware, model); },
+                [request, model] {
+                    ::xllama::bridge::run_d3d12_fault(request.hardware, model, request.weight_mib);
+                },
                 "d3d12fault"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
