@@ -921,6 +921,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         #include "ggml_d3d12_rope_f32_dxil.h"
         #include "ggml_d3d12_transfer.h"
         #include "xllama/d3d12_dyn.h"
+        #include "xllama/d3d12_queue_probe.h"
         #include "xllama/local_knob.h"
         #include "xllama/platform.h"
 
@@ -1025,6 +1026,10 @@ struct Gpu : d3d12c::CommandContext {
     bool ok = false;
     std::atomic<bool> removed_reason_logged{false}; // see log_device_removed_once
     std::string error;
+    // init_gpu's stages completed, and how many it may run: all of them unless
+    // the init queue probe asked for fewer (ggml_d3d12_init_through).
+    std::size_t init_stages = 0;
+    std::size_t init_stage_limit = kD3d12InitGpuStageCount;
 };
 
 // Weight upload / readback ring. Mapped for the process lifetime and counted in
@@ -1047,6 +1052,10 @@ std::atomic<Gpu*> ready_gpu{nullptr};
 // before the first use. Read once, by init_gpu.
 std::mutex supplied_device_mu;
 D3d12BackendDevice supplied_device;
+// How many of init_gpu's stages to run (kD3d12InitStages order): all of them
+// unless ggml_d3d12_init_through asks for fewer. Guarded by
+// supplied_device_mu and read once by init_gpu, like supplied_device.
+std::size_t init_stage_limit = kD3d12InitGpuStageCount;
 
 // The native description D3d12Transfer is instantiated with.
 struct NativeBackend {
@@ -1078,45 +1087,16 @@ struct NativeBackend {
 using Transfer = D3d12Transfer<NativeBackend>;
 using Op = Transfer::Op;
 
-// `with_rope` adds u2 (the ROPE cos/sin table). Without the knob the signature
-// is the four-parameter one every other kernel was built against.
-ComPtr<ID3D12RootSignature> make_root_sig(ID3D12Device* device, bool with_rope, std::string* err) {
-    D3D12_ROOT_PARAMETER p[5] = {};
-    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    p[0].Constants.ShaderRegister = 0;
-    p[0].Constants.Num32BitValues = 8;
-    p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; // t0 weights
-    p[1].Descriptor.ShaderRegister = 0;
-    p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u0 output
-    p[2].Descriptor.ShaderRegister = 0;
-    p[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u1 activations
-    p[3].Descriptor.ShaderRegister = 1;
-    p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u2 ROPE cos/sin table
-    p[4].Descriptor.ShaderRegister = 2;
-    for (auto& q : p)
-        q.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    D3D12_ROOT_SIGNATURE_DESC desc = {};
-    desc.NumParameters = with_rope ? 5 : 4;
-    desc.pParameters = p;
-    auto serialize = d3d12_dyn::SerializeRootSignature();
-    if (!serialize) {
-        *err = "D3D12SerializeRootSignature not available";
-        return {};
-    }
-    ComPtr<ID3DBlob> sig, blob_err;
-    HRESULT hr = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &blob_err);
-    if (FAILED(hr)) {
-        *err = d3d12c::hr_message("D3D12SerializeRootSignature", hr);
-        return {};
-    }
-    ComPtr<ID3D12RootSignature> root;
-    hr = device->CreateRootSignature(0, sig->GetBufferPointer(), sig->GetBufferSize(),
-                                     IID_PPV_ARGS(&root));
-    if (FAILED(hr)) {
-        *err = d3d12c::hr_message("CreateRootSignature", hr);
-        return {};
-    }
-    return root;
+// Records that init_gpu completed `stage` and says whether it stops there:
+// only when ggml_d3d12_init_through lowered the limit, never on the normal
+// path, and never after the last stage, which completes the init.
+bool stop_after(Gpu& g, D3d12InitStage stage) {
+    g.init_stages = static_cast<std::size_t>(stage) + 1;
+    if (g.init_stages < g.init_stage_limit || g.init_stages == kD3d12InitGpuStageCount)
+        return false;
+    g.error = std::string("init stopped after ") + kD3d12InitStages[g.init_stages - 1] +
+              " (init queue probe)";
+    return true;
 }
 
 bool init_gpu(Gpu& g) {
@@ -1126,6 +1106,7 @@ bool init_gpu(Gpu& g) {
         g.device = supplied_device.device;
         g.queue = supplied_device.queue;
         supplied_device = {};
+        g.init_stage_limit = init_stage_limit;
     }
     if (!g.device) {
         g.queue.Reset(); // a queue belongs to the device it came with
@@ -1152,29 +1133,39 @@ bool init_gpu(Gpu& g) {
     err = d3d12_shader_model_decline_reason(g.shader_model);
     if (!err.empty())
         return false;
+    if (stop_after(g, D3d12InitStage::device))
+        return false;
     const bool creates_queue = !g.queue;
     HRESULT queue_hr = S_OK;
     const bool queue_ready = g.init_queue(&err, &queue_hr);
     if (creates_queue)
         g.direct_queue_create_hr = queue_hr;
-    if (!queue_ready || !g.init_list(&err))
+    if (!queue_ready)
+        return false;
+    if (stop_after(g, D3d12InitStage::queue))
+        return false;
+    if (!g.init_list(&err))
         return false;
     HRESULT hr = g.cl->Close();
     if (FAILED(hr)) {
         err = d3d12c::hr_message("Close(initial command list)", hr);
         return false;
     }
+    if (stop_after(g, D3d12InitStage::list))
+        return false;
     g.rope = d3d12_flag_enabled(read_local_text("d3d12-rope.txt"));
-    g.root = make_root_sig(g.device.Get(), g.rope, &err);
+    g.root = d3d12c::create_backend_root_sig(g.device.Get(), g.rope, &err);
     if (!g.root && g.rope) {
         // The opt-in must not take the backend down: fall back to the
         // four-parameter signature every other kernel was built against.
         log_output("[xllama] d3d12: ROPE unavailable: " + err + "\n");
         g.rope = false;
         err.clear();
-        g.root = make_root_sig(g.device.Get(), false, &err);
+        g.root = d3d12c::create_backend_root_sig(g.device.Get(), false, &err);
     }
     if (!g.root)
+        return false;
+    if (stop_after(g, D3d12InitStage::root))
         return false;
     const void* blobs[kPsoCount][2] = {{kGgmlD3d12MmvQ40T64Dxil, kGgmlD3d12MmvQ40T128Dxil},
                                        {kGgmlD3d12MmvQ4KT64Dxil, kGgmlD3d12MmvQ4KT128Dxil},
@@ -1221,6 +1212,8 @@ bool init_gpu(Gpu& g) {
             }
         }
     }
+    if (stop_after(g, D3d12InitStage::pipelines_mmv))
+        return false;
     {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
         pd.pRootSignature = g.root.Get();
@@ -1292,6 +1285,8 @@ bool init_gpu(Gpu& g) {
         }
     }
     log_output(std::string("[xllama] d3d12: rope=") + (g.rope ? "1" : "0") + "\n");
+    if (stop_after(g, D3d12InitStage::pipelines_other))
+        return false;
     if (SUCCEEDED(g.queue->GetTimestampFrequency(&g.ts_freq)) && g.ts_freq > 0) {
         D3D12_QUERY_HEAP_DESC qhd = {};
         qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
@@ -1306,6 +1301,8 @@ bool init_gpu(Gpu& g) {
             err.clear();
         }
     }
+    if (stop_after(g, D3d12InitStage::timestamps))
+        return false;
     g.dispatch_timing = d3d12_flag_enabled(read_local_text("d3d12-dispatch-timing.txt"));
     log_output(std::string("[xllama] d3d12: dispatch_timing=") + (g.dispatch_timing ? "1" : "0") +
                "\n");
@@ -1326,6 +1323,8 @@ bool init_gpu(Gpu& g) {
     if (FAILED(g.readback->Map(0, nullptr, &p)))
         return false;
     g.readback_ptr = static_cast<std::uint8_t*>(p);
+    if (stop_after(g, D3d12InitStage::staging))
+        return false;
     return true;
 }
 
@@ -2411,6 +2410,36 @@ struct SelftestCase {
     int n, k, ncols;
 };
 
+// The selftest's matmul cases, in the order it runs them. Shapes of the D2 target
+// models; q6_k 2048x11008 has 2-byte-aligned rows. The first is also the init
+// queue probe's first_dispatch stage.
+constexpr SelftestCase kSelftestCases[] = {
+    {GGML_TYPE_Q4_0, "q4_0", 8192, 2048, 1},
+    {GGML_TYPE_Q4_0, "q4_0", 2048, 8192, 1},
+    {GGML_TYPE_Q4_K, "q4_k", 11008, 2048, 1},
+    {GGML_TYPE_Q4_K, "q4_k", 2048, 11008, 1},
+    {GGML_TYPE_Q6_K, "q6_k", 2048, 11008, 1},
+    {GGML_TYPE_Q6_K, "q6_k", 65536, 1024, 1},
+    {GGML_TYPE_Q4_0, "q4_0", 1024, 1024, 7},
+    {GGML_TYPE_Q4_K, "q4_k", 1024, 1024, 7},
+    {GGML_TYPE_Q6_K, "q6_k", 1024, 1024, 7},
+    {GGML_TYPE_Q4_0, "q4_0", 1024, 1024, 512},
+    {GGML_TYPE_Q4_K, "q4_k", 1024, 1024, 512},
+    {GGML_TYPE_Q6_K, "q6_k", 1024, 1024, 512},
+    {GGML_TYPE_Q5_K, "q5_k", 11008, 2048, 1},
+    {GGML_TYPE_Q5_K, "q5_k", 2048, 11008, 1},
+    {GGML_TYPE_Q5_K, "q5_k", 1024, 1024, 7},
+    {GGML_TYPE_Q5_K, "q5_k", 1024, 1024, 512},
+    {GGML_TYPE_IQ4_XS, "iq4_xs", 2048, 2048, 1},
+    {GGML_TYPE_IQ4_XS, "iq4_xs", 1024, 1024, 7},
+    {GGML_TYPE_IQ4_XS, "iq4_xs", 1024, 1024, 512},
+    {GGML_TYPE_IQ3_XXS, "iq3_xxs", 2048, 2048, 1},
+    {GGML_TYPE_IQ3_XXS, "iq3_xxs", 1024, 1024, 7},
+    // 98-byte rows, 2-byte aligned. Correctness only: packed GB/s is not
+    // a throughput signal (d3d12_selftest_speed_gated).
+    {GGML_TYPE_IQ3_XXS, "iq3_xxs", 3, 256, 1},
+};
+
 } // namespace
 
 // Random weights in [-1, 1) quantized into `q` (sized ggml_nbytes for n rows
@@ -2963,34 +2992,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         log_cold_scratch("rope");
         out->push_back(run_rope_case(backend, kD3d12RopeModeNeox, false, 128, 16, 1, 128));
     }
-    // Shapes of the D2 target models; q6_k 2048x11008 has 2-byte-aligned rows.
-    const SelftestCase cases[] = {
-        {GGML_TYPE_Q4_0, "q4_0", 8192, 2048, 1},
-        {GGML_TYPE_Q4_0, "q4_0", 2048, 8192, 1},
-        {GGML_TYPE_Q4_K, "q4_k", 11008, 2048, 1},
-        {GGML_TYPE_Q4_K, "q4_k", 2048, 11008, 1},
-        {GGML_TYPE_Q6_K, "q6_k", 2048, 11008, 1},
-        {GGML_TYPE_Q6_K, "q6_k", 65536, 1024, 1},
-        {GGML_TYPE_Q4_0, "q4_0", 1024, 1024, 7},
-        {GGML_TYPE_Q4_K, "q4_k", 1024, 1024, 7},
-        {GGML_TYPE_Q6_K, "q6_k", 1024, 1024, 7},
-        {GGML_TYPE_Q4_0, "q4_0", 1024, 1024, 512},
-        {GGML_TYPE_Q4_K, "q4_k", 1024, 1024, 512},
-        {GGML_TYPE_Q6_K, "q6_k", 1024, 1024, 512},
-        {GGML_TYPE_Q5_K, "q5_k", 11008, 2048, 1},
-        {GGML_TYPE_Q5_K, "q5_k", 2048, 11008, 1},
-        {GGML_TYPE_Q5_K, "q5_k", 1024, 1024, 7},
-        {GGML_TYPE_Q5_K, "q5_k", 1024, 1024, 512},
-        {GGML_TYPE_IQ4_XS, "iq4_xs", 2048, 2048, 1},
-        {GGML_TYPE_IQ4_XS, "iq4_xs", 1024, 1024, 7},
-        {GGML_TYPE_IQ4_XS, "iq4_xs", 1024, 1024, 512},
-        {GGML_TYPE_IQ3_XXS, "iq3_xxs", 2048, 2048, 1},
-        {GGML_TYPE_IQ3_XXS, "iq3_xxs", 1024, 1024, 7},
-        // 98-byte rows, 2-byte aligned. Correctness only: packed GB/s is not
-        // a throughput signal (d3d12_selftest_speed_gated).
-        {GGML_TYPE_IQ3_XXS, "iq3_xxs", 3, 256, 1},
-    };
-    for (const auto& sc : cases) {
+    for (const auto& sc : kSelftestCases) {
         if (!d3d12_optional_mmv_ready(sc.type, gpu().optional_mmv))
             continue;
         out->push_back(run_case(backend, sc));
@@ -3028,6 +3030,60 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         out->push_back(run_d3d12_cache_graphs(backend));
     }
     ggml_backend_free(backend);
+}
+
+D3d12InitThrough ggml_d3d12_init_through(D3d12InitStage last) {
+    D3d12InitThrough r;
+    const std::size_t want = static_cast<std::size_t>(last) + 1;
+    const std::size_t init_want = std::min(want, kD3d12InitGpuStageCount);
+    {
+        std::lock_guard<std::mutex> lock(supplied_device_mu);
+        if (ready_gpu.load(std::memory_order_acquire)) {
+            r.error = "the backend was already initialised in this process";
+            return r;
+        }
+        init_stage_limit = init_want;
+    }
+    Gpu& g = gpu();
+    r.device = g.device;
+    r.stages = g.init_stages;
+    if (r.stages < init_want) {
+        r.error = g.error.empty() ? "init_gpu stopped without an error" : g.error;
+        return r;
+    }
+    if (want == init_want)
+        return r;
+    // After init_gpu, the selftest's calls in its order: a registered backend
+    // handle, then its matmul cases. Each handle is freed as the selftest frees
+    // its own; a handle holds no D3D12 object.
+    ggml_backend_t backend = ggml_d3d12_register() ? dev_init_backend(&kDevice, nullptr) : nullptr;
+    if (!backend) {
+        r.error =
+            "ggml_d3d12_register: " + (g.error.empty() ? std::string("backend disabled") : g.error);
+        return r;
+    }
+    r.stages = static_cast<std::size_t>(D3d12InitStage::backend) + 1;
+    std::vector<D3d12SelftestRow> rows;
+    if (last == D3d12InitStage::first_dispatch)
+        rows.push_back(run_case(backend, kSelftestCases[0]));
+    ggml_backend_free(backend);
+    if (last == D3d12InitStage::selftest)
+        run_d3d12_selftest(&rows);
+    if (last == D3d12InitStage::backend)
+        return r;
+    // The stage is the work done, not its numerical verdict: it is reached when
+    // every case ran its kernels.
+    if (rows.empty()) {
+        r.error = "no selftest case ran";
+        return r;
+    }
+    for (const auto& row : rows)
+        if (!row.d3d12_ran) {
+            r.error = row.type + ": " + (row.error.empty() ? "did not run" : row.error);
+            return r;
+        }
+    r.stages = want;
+    return r;
 }
 
 } // namespace xllama

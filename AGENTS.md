@@ -198,7 +198,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
   tests/test_bench_roofline.py tests/test_capability_matrix.py \
-  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py \
+  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py tests/test_cmake_presets.py \
   tests/test_ci_change_scope.py tests/test_score_asr_probe.py \
   tests/test_log_greps.py tests/test_sdk_reference.py
 ```

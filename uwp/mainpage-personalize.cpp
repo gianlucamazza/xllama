@@ -69,8 +69,14 @@ void MainPageController::StartPersonalizeTrain() {
     return;
     #else
     const std::string samples = ::xllama::wstring_to_utf8(local_wpath(L"training\\samples.jsonl"));
-    if (::xllama::count_usable_preference_samples(samples) < 1) {
-        SetStatus(L"No usable preference samples (Like/Correct first)", StatusKind::Error);
+    const ::xllama::PreferenceSampleCounts counts = ::xllama::count_preference_samples(samples);
+    if (counts.usable(m_train_lan_samples) < 1) {
+        // Say what is there, so samples left out are not mistaken for none.
+        SetStatus(L"Nothing to train on: " +
+                      ::xllama::utf8_to_wstring(
+                          ::xllama::format_sample_counts(counts, m_train_lan_samples)) +
+                      L". Like or Correct a reply first.",
+                  StatusKind::Error);
         return;
     }
     const std::string base = ResolvePersonalizeBase();
@@ -83,6 +89,7 @@ void MainPageController::StartPersonalizeTrain() {
     spec.base_model = base;
     spec.dataset_path = ::xllama::kPersonalizeDefaultDataset;
     spec.out_dir = ::xllama::kPersonalizeDefaultOutDir;
+    spec.include_lan_samples = m_train_lan_samples;
     ::xllama::TrainingJob job;
     std::string err;
     if (!::xllama::build_personalize_job(spec, job, &err)) {

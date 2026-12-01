@@ -51,12 +51,19 @@ bool model_is_llama(const std::string& model_id);
 // case-insensitive). Selects the Phi-3 instruct template (<|user|>…<|end|>).
 bool model_is_phi(const std::string& model_id);
 
-// True for Granite 4.x (and 3.x instruct) catalogue ids or filenames
-// (substring "granite", case-insensitive). Selects
-// <|start_of_role|>…<|end_of_role|>…<|end_of_text|>. Shared by #525
-// (Granite-4.0-H-Tiny) and #521 (Granite 4.2-3B). Basename only — a cache
-// dir named "granite" must not select this template.
+// True for Granite catalogue ids or filenames (substring "granite",
+// case-insensitive). Granite 4.0 (and 3.x instruct) selects
+// <|start_of_role|>…<|end_of_role|>…<|end_of_text|>; Granite 4.2 is
+// model_is_granite42 and has its own format. Basename only — a cache dir
+// named "granite" must not select this template.
 bool model_is_granite(const std::string& model_id);
+
+// True for Granite 4.2 ids or filenames ("granite-4.2", "granite_4.2" or
+// "granite42", case-insensitive, basename only). Its template (#521) is ChatML
+// with a thinking switch: the generation prompt opens "<think>\n" with thinking
+// on and closes an empty "<think></think>" with it off, and every completed
+// assistant turn in the history starts with "<think></think>".
+bool model_is_granite42(const std::string& model_id);
 
 // True for OLMoE ids or filenames containing "olmoe", "olmo-e", or
 // "olmo_e", case-insensitive and basename only.
@@ -143,7 +150,17 @@ bool apply_stop_sequences(std::string& output, const std::vector<std::string>& s
 // a per-model generation suffix. Built via chat_format_for().
 // ---------------------------------------------------------------------------
 
-enum class ChatFormatKind { ChatML, Gemma, Llama3, Phi3, Granite, Olmoe, SmolLM3, DeepSeekR1 };
+enum class ChatFormatKind {
+    ChatML,
+    Gemma,
+    Llama3,
+    Phi3,
+    Granite,
+    Granite42,
+    Olmoe,
+    SmolLM3,
+    DeepSeekR1
+};
 
 // How the system prompt is emitted.
 // - DedicatedTurn: its own turn (ChatML / Llama-3 / Gemma 4 system role).
@@ -200,13 +217,20 @@ struct ChatFormat {
     // ReasoningTokenCounter read the reply after reasoning_prefill().
     bool reasoning_opened = false;
     ThinkingMarkup thinking_markup = ThinkingMarkup::ThinkTags;
+    // Text every completed assistant turn starts with when the template
+    // re-renders the history, after the prefill gen_suffix_in_history adds.
+    // Granite 4.2 puts an empty "<think></think>" there in both modes: past
+    // reasoning is not replayed. Last field: positional initialisation of
+    // the fields above stays valid (test_sdk_consumer.cpp).
+    std::string history_assistant_prefix;
     std::string_view reasoning_prefill() const {
         return reasoning_opened ? kThinkOpenTag : std::string_view{};
     }
 
     // Full multi-turn prompt ending with the assistant generation header +
     // gen_suffix. History assistant headers also carry it when
-    // gen_suffix_in_history is true. History turns are complete
+    // gen_suffix_in_history is true, then history_assistant_prefix. History
+    // turns are complete
     // (user + assistant) exchanges.
     std::string render_prompt(const std::string& system, const std::vector<ChatTurn>& history,
                               const std::string& final_user) const;

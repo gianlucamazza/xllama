@@ -416,50 +416,87 @@ ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
 column in `D3D12_Host`. That is the layout of the selftest's `MUL_MAT` cases,
 with the selftest's weight generator and CPU reference.
 
+The flag can name a weight size
+([#882](https://github.com/gianlucamazza/xllama/issues/882)).
+`d3d12fault.flag` is at most 64 bytes: the hardware declaration
+(`xbox-series-s`, `xbox-series-x`, or empty), then optionally a second line
+with a size in MiB, 1 to `kD3d12FaultWeightMibMax` (1024). Without a second
+line the probe is the one above, byte for byte. With one, the weight is
+`kD3d12FaultLargeK` (16384) columns and as many rows as reach the size
+(`d3d12_fault_weight_shape`; 512 MiB is 58255 rows, 536878080 bytes), so the
+stalled submission pins a model-sized `D3D12_Weights` buffer. A second line
+that is not such a size, a third line or an oversized flag is the receipt's
+`error`; no size is a default. The probe generates and uploads a large weight
+8 MiB of floats at a time and keeps a host copy of only its first
+`kD3d12FaultCheckedRows` (256) rows. The control compares those rows with the
+CPU reference: the probe then holds no second copy of the weight in its own
+working set, which is what it measures, and the reference costs one
+256×16384 matrix on the console's CPU instead of the whole one. The small
+weight has 256 rows, so its control still compares every row.
+
 `run_d3d12_fault_probe` (`src/bridge/d3d12_fault_probe.cpp`) does this:
 
-1. Creates a device and a DIRECT queue and hands both to the backend with
-   `ggml_d3d12_set_device`, before the backend exists. The flag is the only
-   caller of that function in the package.
+1. Records memory (`before_init`), then creates a device and a DIRECT queue
+   and hands both to the backend with `ggml_d3d12_set_device`, before the
+   backend exists. The flag is the only caller of that function in the
+   package. It records memory again once the backend is registered
+   (`after_init`) and once the weight is uploaded (`after_weights`).
 2. Runs the graph once as a control and compares the output with the CPU
-   backend's q8 `vec_dot`, as the selftest does.
+   backend's q8 `vec_dot`, as the selftest does, and records memory
+   (`before_fault`).
 3. Blocks its queue with `ID3D12CommandQueue::Wait` on a fence it owns and
    runs the graph again. The backend's wait gives up after
    `kSubmissionWaitLimit` and the call fails.
-4. Records the backend snapshot and the working set, frees the graph's
+4. Records the backend snapshot and memory (`after_fault`), frees the graph's
    allocator with its buffer, both tensor buffers, the contexts and the
-   backend handle, and records both again.
+   backend handle, and records both again (`after_teardown`).
 5. Signals its fence and polls `ggml_d3d12_register()`, which retires the
-   outstanding submission of a disabled backend, until nothing is pinned.
+   outstanding submission of a disabled backend, until nothing is pinned, and
+   records memory (`after_retirement`).
 6. Calls `run_inference` on the default chat model with GPU layers requested.
    The disabled backend offers none, so the load and the decode run on the CPU.
+   It records memory once more (`after_cpu_request`).
+
+Each memory record is `working_set_mb()`, the figure `admit_memory` charges a
+load against, and the DXGI local usage and budget of `gpu_mem_info()`
+(`IDXGIAdapter3::QueryVideoMemoryInfo`), read first so that the adapter it
+keeps for the process is already inside `before_init`. `after_init` minus
+`before_init` is what the backend state keeps resident for the whole process,
+also once it is disabled: the device and DIRECT queue, the pipelines, and the
+two 8 MiB mapped upload and readback rings. Its activation scratch (`xq`,
+never shrunk) first exists after the control, inside `before_fault`.
 
 The process logs one `[xllama] d3d12fault:` line per step and writes
-`d3d12fault-result.json` with a `.done` marker. Receipt, schema 1:
+`d3d12fault-result.json` with a `.done` marker. Receipt, schema 2 (schema 1,
+the first run's, had no `weight`, no `control.rows_checked`, and four working
+set values in `working_set_mb` instead of `memory`):
 
-| Field                                    | Content                                                                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `host`, `app_memory_limit_mb`            | The operator's hardware declaration and the process memory limit                                                    |
-| `control`                                | `ok` (it ran and its output was read) and `rel_err`, max \|gpu − cpu\| / max \|cpu\|; `null` when not finite        |
-| `blocked`                                | `status` of the blocked call (`failed`, `success`, `alloc_failed`, `aborted`) and `elapsed_ms`                      |
-| `after_fault`, `after_teardown`, `final` | Snapshots: `disabled`, `pending`, `accepted`, `unresolved`, `target`, `completed`, `pinned`, `pinned_bytes`         |
-| `retire_ms`                              | From the signal until nothing was pinned, or until the poll gave up                                                 |
-| `device_removed_reason_hresult`          | `GetDeviceRemovedReason` when the poll ended                                                                        |
-| `working_set_mb`                         | `before_fault`, `after_fault`, `after_teardown`, `after_retirement`                                                 |
-| `cpu_request`                            | `model`, `success`, `tokens`, `gpu_layers_requested`, `gpu_layers` (layers actually placed on the backend), `error` |
-| `error`                                  | The step that ended the probe early, empty when it ran through                                                      |
-| `pass`, `why`                            | The device's own verdict and the first condition that failed                                                        |
+| Field                                    | Content                                                                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`, `app_memory_limit_mb`            | The operator's hardware declaration and the process memory limit                                                                      |
+| `weight`                                 | `mib_requested` (0: the small weight), and the weight built: `rows`, `k`, `bytes`                                                     |
+| `control`                                | `ok` (it ran and its output was read), `rel_err`, max \|gpu − cpu\| / max \|cpu\| (`null` when not finite), and `rows_checked`        |
+| `blocked`                                | `status` of the blocked call (`failed`, `success`, `alloc_failed`, `aborted`) and `elapsed_ms`                                        |
+| `after_fault`, `after_teardown`, `final` | Snapshots: `disabled`, `pending`, `accepted`, `unresolved`, `target`, `completed`, `pinned`, `pinned_bytes`                           |
+| `retire_ms`                              | From the signal until nothing was pinned, or until the poll gave up                                                                   |
+| `device_removed_reason_hresult`          | `GetDeviceRemovedReason` when the poll ended                                                                                          |
+| `memory`                                 | Per stage, `before_init` to `after_cpu_request`: `working_set_mb`, `gpu_local_available`, `gpu_local_usage_mb`, `gpu_local_budget_mb` |
+| `cpu_request`                            | `model`, `success`, `tokens`, `gpu_layers_requested`, `gpu_layers` (layers actually placed on the backend), `error`                   |
+| `error`                                  | The step that ended the probe early, empty when it ran through                                                                        |
+| `pass`, `why`                            | The device's own verdict and the first condition that failed                                                                          |
 
 The pass rule is `d3d12_fault_probe_passes`
 ([d3d12_fault_probe.h](../include/xllama/d3d12_fault_probe.h)):
 
-- the probe reported no error, and the control ran with `rel_err` within
-  `kD3d12SelftestRelTol`;
+- the probe reported no error; with a size, the weight is at least that size;
+- the control ran with `rel_err` within `kD3d12SelftestRelTol` over the
+  first `kD3d12FaultCheckedRows` rows, or every row of a smaller weight;
 - the blocked call returned `failed` after at least `kSubmissionWaitLimit`
   and in less than `kD3d12FaultStallMaxMs`;
 - right after it the backend was disabled and the submission was pending,
   accepted by the queue and unresolved, with exactly
-  `kD3d12FaultPinnedBuffers` (2) buffers pinned;
+  `kD3d12FaultPinnedBuffers` (2) buffers pinned holding at least the weight's
+  bytes;
 - the pinned count was the same after every GGML object was freed;
 - after the signal nothing was pinned within `kD3d12FaultRetireLimitMs`, the
   submission was no longer pending, the backend was still disabled, and the
@@ -468,13 +505,15 @@ The pass rule is `d3d12_fault_probe_passes`
 - the fence was below the stalled marker after the fault and has reached
   exactly that marker at the end, so the release is that list's completion;
 - the CPU request asked for GPU layers, succeeded, generated at least one
-  token and placed no layer on the backend.
+  token and placed no layer on the backend;
+- with a size, every memory record has a DXGI local reading.
 
 `scripts/bench-d3d12-fault.sh` drives a run and keeps the receipt and the
-run's log slice. `scripts/verify-d3d12-fault.py` reads the limits from the
+run's log slice; `--weight-mib N` writes the size on the flag's second line. `scripts/verify-d3d12-fault.py` reads the limits from the
 headers, applies the rule to the recorded fields and requires the same verdict
 and reason as the receipt's `pass` and `why`, so the two copies of the rule
-cannot drift unnoticed. With the log it also requires the probe's
+cannot drift unnoticed. It requires the receipt's `weight.mib_requested` to be
+the size the driver asked for, 0 without one. With the log it also requires the probe's
 `pass=1` line and the load path's
 `gguf gpu layers: d3d12 backend unavailable, using the CPU` line.
 
@@ -485,14 +524,85 @@ scratch buffer, which belongs to the backend state and is never pinned, so
 the activation's host buffer is not bound. Any other count means the retained
 set is not what the dispatch bound.
 
-The working-set fields are recordings. The rule sets no bound on them. No
-console run has been recorded yet.
+The memory fields are recordings. The rule sets no bound on them: whether
+the pinned weight is in the working set is what a large run measures, not a
+condition of it. The verifier prints every record and the differences below.
 
 **First console run (2026-11-30): `GATE=PASS`.** Series S, Game, package
 `1.12.0.2983`. The blocked graph failed after 5000 ms with two buffers
 pinned; they stayed pinned across GGML teardown and were released 1 ms after
 the queue; the request that followed ran on the CPU. Receipt:
 [bench/results/2026-11-30-d3d12-fault](../bench/results/2026-11-30-d3d12-fault/README.md).
+
+#### Large-weight runs: preregistration (#882)
+
+**This subsection is a preregistration.** It was written with the large-weight
+mode and its host tests, before any console run with a size. A run is read by
+the rule below; the rule is not adjusted to a result.
+
+The question: after a submission times out, the backend keeps the buffers that
+submission bound until the fence settles, and with the hub reload
+([ADR 0007 amendment](adr/0007-session-spec.md#amendment-2026-11-30-a-disabled-backend-ends-reuse))
+the next request loads the model again on the CPU next to them.
+`admit_memory` (`src/bridge/session_llama.cpp`) charges that load against
+`working_set_mb()`. Are the pinned `D3D12_Weights` bytes in that working set on
+the Series S?
+
+What is run, on the Series S under the Game designation, with the CI MSVC
+package of the commit that adds this mode, no backend knob file present, and
+the default chat model provisioned. Each run is its own launch:
+
+```bash
+./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --weight-mib 512 \
+    --out bench/results/<date>-d3d12-fault-large/d3d12-fault-512mib.json
+./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --weight-mib 128 \
+    --out bench/results/<date>-d3d12-fault-large/d3d12-fault-128mib.json
+```
+
+512 MiB is the order of a catalogue model's weights; 128 MiB checks that what
+512 MiB shows scales with the size and is not a fixed cost. A run is read only
+if its verifier prints `GATE=PASS`; a failed run is reported with its reason
+and is not evidence for either outcome.
+
+Let P be the receipt's `after_fault.pinned_bytes` in MiB, and, in working set
+MB:
+
+- the pin's charge on load, W = `after_weights` − `after_init`;
+- the pin's release, R = `after_teardown` − `after_retirement` (GGML has freed
+  every object at `after_teardown`, so only the pin holds the buffers until
+  the release).
+
+| Outcome                    | Both runs show                          | What #882 then does                                                                                                                                              |
+| -------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **In the working set**     | W ≥ 0.9 P and R ≥ 0.9 P                 | The ADR 0007 amendment states it and cites the receipts. Admission already refuses a reload that would not fit; no code change.                                  |
+| **Not in the working set** | W ≤ 0.1 P and R ≤ 0.1 P                 | Admission for a load made while a submission is outstanding charges the pinned bytes explicitly, in `memory_admission.h`, with a host test.                      |
+| **Inconclusive**           | anything else, or the two runs disagree | Neither change is made. The receipts are recorded with what they show, and the next step is decided from them, in a new preregistration if it needs another run. |
+
+The DXGI local usage is recorded at the same stages and read next to the
+working set, but it does not decide the outcome: admission charges a CPU
+reload against the working set. The backend's own footprint,
+`after_init` − `before_init` in working set and in DXGI local usage, is
+reported from both runs as recorded; it outlives a disable for the whole
+process, so it adds to the pinned bytes during the reload whichever outcome
+holds. In these runs the request after the fault starts after the release,
+as in the first run; the receipts measure the pinned bytes, not a reload
+overlapping them. Whichever outcome holds, `docs/gguf-gpu-decode.md` then
+states what a request gets while the queue is still stalled.
+
+**Result (2026-12-01, run once as written): in the working set.** On package
+1.12.0.3201 under Game, both runs passed the gate. 512 MiB: P 512.2 MiB, W
++509 MB, R +512 MB. 128 MiB: P 128.1 MiB, W +125 MB, R +128 MB. The backend
+state's footprint is +43 MB of working set and +17 MB of DXGI local usage.
+Receipts:
+[`bench/results/2026-12-01-d3d12-fault-large/`](../bench/results/2026-12-01-d3d12-fault-large/README.md).
+
+**What a request gets while the queue is still stalled.** The backend is
+disabled and the next request loads the model again on the CPU. Memory
+admission charges that load against a working set that already holds the
+pinned weights, so the request is served on the CPU when the model fits next
+to them, and is refused with the usual admission message when it does not.
+Once the fence settles, the pinned buffers leave the working set and the next
+request is admitted against what remains.
 
 ### Console queue probe (`d3d12queues.flag`)
 
@@ -563,16 +673,17 @@ the capability capture uses). A step after a refused create or a removed
 device is still attempted and recorded: `CreateCommandQueue` on a removed
 device returns an `HRESULT`, and that result is data. The process logs one
 `[xllama] d3d12queues:` line per step and writes `d3d12queues-result.json`
-with a `.done` marker. Receipt, schema 1:
+with a `.done` marker. Receipt, schema 2; schema 1, the first run's, has no
+`state` or `failed_call` and is still read:
 
-| Field                 | Content                                                                                                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host`, `sequence`    | The operator's hardware declaration and the sequence name from the flag                                                                                                                             |
-| `app_memory_limit_mb` | The process memory limit, which records the designation of that launch, App or Game ([uwp-constraints.md](uwp-constraints.md) §5)                                                                   |
-| `before`              | The device state before the first step: `device_removed_reason_hresult`, `memory_queried`, `local_budget_bytes`, `local_usage_bytes`                                                                |
-| `steps`               | One object per step: `kind` (`create`, `release`), `queue_type` (`direct`, `compute`, `copy`), `queue_step` (the step that creates the queue), `create_hresult`, `created`, `released`, and `after` |
-| `steps[].after`       | The device state right after the step, with the fields of `before`                                                                                                                                  |
-| `error`               | Why no step ran (unknown sequence, no device); empty otherwise, and `steps` is empty when it is set                                                                                                 |
+| Field                 | Content                                                                                                                                                                                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`, `sequence`    | The operator's hardware declaration and the sequence name from the flag                                                                                                                                                                                                                      |
+| `app_memory_limit_mb` | The process memory limit, which records the designation of that launch, App or Game ([uwp-constraints.md](uwp-constraints.md) §5)                                                                                                                                                            |
+| `before`              | The device state before the first step: `device_removed_reason_hresult`, `memory_queried`, `local_budget_bytes`, `local_usage_bytes`                                                                                                                                                         |
+| `steps`               | One object per step: `kind` (`create`, `release`, `state`), `queue_type` (`direct`, `compute`, `copy`; empty for a state step), `queue_step` (the step that creates the queue; its own index for a state step), `state`, `create_hresult`, `created`, `released`, `failed_call`, and `after` |
+| `steps[].after`       | The device state right after the step, with the fields of `before`                                                                                                                                                                                                                           |
+| `error`               | Why no step ran (unknown sequence, no device); empty otherwise, and `steps` is empty when it is set                                                                                                                                                                                          |
 
 **Decision rule.** One observation per sequence: `Y` when the queue was
 created, `N` when it was refused. For the four COPY sequences it is the COPY
@@ -624,6 +735,383 @@ themselves. Those happened on the backend's device after the selftest's work,
 with 18 MiB of a 3801 MiB budget in use. The next experiment, tracked in
 [#941](https://github.com/gianlucamazza/xllama/issues/941), creates the COPY
 queue on a probe-owned device that first holds backend-like state.
+
+#### Second experiment: backend-like state before the COPY create
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_state_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+
+The question: which state of the backend's device makes the console refuse the
+COPY queue. The probe still owns its device and its process, registers no GGML
+backend and loads no model. Each launch builds one kind of state on the probe's
+device, keeps it alive, then creates one COPY queue, the observation. The six
+sequences are the state campaign, `kD3d12QueueStateSequences` in the header,
+selected by the flag's second line like the first six:
+
+| Sequence           | State built before the COPY create                                                                                                                                                        | If the create then fails                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `state-executed`   | A DIRECT queue with its fence, allocator and list (`d3d12c::ProbeCommands`, the backend's `CommandContext`) that executed one list, a UAV barrier, and was waited on through `Submission` | executed work on a queue is what matters              |
+| `state-timestamps` | The backend's two timestamp query heaps and readback resolve buffers: 2 queries and 256 bytes (init), 256 queries and 2048 bytes (dispatch timing at its smallest)                        | query resources matter                                |
+| `state-pipeline`   | The backend's root signature without ROPE (`d3d12c::create_backend_root_sig`, the backend's own) and its first pipeline, the q4_0 64-thread MMV kernel                                    | pipeline state matters                                |
+| `state-commands`   | A DIRECT allocator and list as the backend holds them while it records: created, closed, then both reset and left open                                                                    | command objects matter                                |
+| `state-buffers`    | A committed DEFAULT buffer of 9437184 bytes (q4_0 8192 × 2048, the selftest's first weight tensor) and the 8 MiB UPLOAD staging ring, mapped                                              | allocated resources matter, even far below the budget |
+| `state-all`        | All five, in that order                                                                                                                                                                   | the combination is needed                             |
+
+Each state is a `state` step in the receipt: `created` is true when every
+object of it was built; otherwise `failed_call` names the first call that
+failed and `create_hresult` holds its `HRESULT`, or `E_FAIL` when the failure
+has none (a fence that did not complete). The device's removal reason and
+local memory are read after every step, as for the queue steps.
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign state --hardware
+xbox-series-s --out <record>`, one launch per sequence, on the Series S under
+the Game designation, the designation the refusals were recorded under. Every
+receipt records `app_memory_limit_mb`, so a launch under App is visible and
+makes the set `inconclusive`. Under App, if the designation can be switched,
+the same campaign runs into a second directory.
+
+**Decision rule.** One observation per sequence: `Y` when the COPY queue was
+created, `N` when it was refused.
+
+| Each state alone (`state-executed` … `state-buffers`) | `state-all` | Classification        | Reading                                                                                  |
+| ----------------------------------------------------- | ----------- | --------------------- | ---------------------------------------------------------------------------------------- |
+| exactly one `N`                                       | `N`         | `cause:<state>`       | that state alone is enough: it names the cause                                           |
+| two or more `N`                                       | `N`         | `any_state`           | each of the named states is enough; the reason lists them in the table's order           |
+| all `Y`                                               | `N`         | `combination`         | no state alone, all of them together                                                     |
+| all `Y`                                               | `Y`         | `not_in_listed_state` | the refusal needs something this list does not hold; next, bisect the backend's own init |
+| at least one `N`                                      | `Y`         | `inconclusive`        | a state enough alone but not together with the others, which no prediction covers        |
+
+For `any_state`, the classifier does not rank the states by size; which of the
+named states is the smallest is read by a person, and the next experiment
+starts from it. The result is also `inconclusive`, before the table is read,
+for the same reasons as the queue campaign (a missing or duplicate sequence,
+different hosts or memory limits, a probe error, a device removed before the
+first step, steps that are not the sequence's), and for two of its own: a
+state that was not built, and a device that reports a removal after any state
+step, before the COPY create. In both the COPY create did not follow the
+listed state on a live device.
+
+`scripts/verify-d3d12-queues.py --campaign state` applies the same rule and
+`tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
+first campaign. The first campaign's receipts are read as before: the
+recorded run still classifies as `copy_available`.
+
+**Result (2026-12-01, run once as written): `not_in_listed_state`.** On
+package 1.12.0.3201 under Game, the COPY queue was created after each of the
+five states alone and after all of them together. The refusal on the
+backend's own device needs something this list does not hold; the next step
+is bisecting the backend's own init. Receipts:
+[`bench/results/2026-12-01-d3d12-queue-state/`](../bench/results/2026-12-01-d3d12-queue-state/README.md).
+
+#### Third experiment: the backend's own init, one stage per launch
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_init_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+
+The question: after which step of its own init does the d3d12 backend's
+device refuse the COPY queue. The two campaigns above created the queue on a
+probe-owned device, empty and then holding backend-like state, and neither
+reproduced the refusal. This campaign uses the backend itself. Each launch
+runs the backend's real init on the backend's own device (the one `init_gpu`
+acquires with `d3d12c::create_device`), stops after one stage, then creates
+one COPY queue on that device, the observation. It is the one campaign of the
+probe that touches the GGML backend; it still loads no model.
+
+The stages are the backend's init in the order it runs, `kD3d12InitStages` in
+the header. Each stage includes every stage before it. The first eight end in
+`init_gpu` (`src/bridge/ggml_d3d12.cpp`), which marks the end of each with
+`stop_after`; the last three are the calls the headless selftest makes once
+`init_gpu` has run:
+
+| Sequence               | The backend has, before the COPY create                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `init-device`          | its device, LUID, shader-model and `ARCHITECTURE1` queries, the cache-coherent UMA and `cs_6_4` checks                     |
+| `init-queue`           | and its DIRECT queue with the fence                                                                                        |
+| `init-list`            | and its DIRECT allocator and list, created and closed                                                                      |
+| `init-root`            | and its root signature                                                                                                     |
+| `init-pipelines_mmv`   | and the twelve MMV pipelines (six weight types, 64 and 128 threads)                                                        |
+| `init-pipelines_other` | and the Q6_K `GET_ROWS` pipeline (the knob pipelines are not created: the run has no knob file)                            |
+| `init-timestamps`      | and the 2-query timestamp heap with its 256-byte readback buffer                                                           |
+| `init-staging`         | and the 8 MiB UPLOAD staging and READBACK rings, mapped: `init_gpu` is complete                                            |
+| `init-backend`         | and `ggml_d3d12_register` with one backend handle, freed as the selftest frees its own                                     |
+| `init-first_dispatch`  | and the selftest's first matmul case, q4_0 8192 × 2048 with one column: warm-up, five timed runs, readback                 |
+| `init-selftest`        | and the whole selftest, `run_d3d12_selftest`, in place of the first case alone: the work done before the recorded refusals |
+
+The stop exists only for this probe. `ggml_d3d12_init_through`
+([ggml_d3d12_internal.h](../src/bridge/ggml_d3d12_internal.h)) lowers the
+number of `init_gpu` stages to run before the backend's first use; by default
+it is all of them, so the product path runs the init it ran before, and a
+stopped init leaves the backend unavailable for that process.
+`tests/test_d3d12_queues.py` checks that `init_gpu` marks each stage once, in
+the header's order, and that only `ggml_d3d12_init_through` lowers the limit.
+
+The record behind the question is mixed. The recorded refusals came after the
+whole selftest (`init-selftest` reproduces that state). Before #841 the capture
+ran after the init and before any selftest case, and the COPY create was
+refused then too
+([#829](https://github.com/gianlucamazza/xllama/issues/829)), but that capture
+created and released a COMPUTE queue first, which this campaign does not.
+
+Each receipt's init step is an `init` step in schema 3: `state` names the stage
+it asked for, `stage_reached` the last stage that completed, `created` is true
+when the two are the same; otherwise `failed_call` holds the error that stopped
+the init and `create_hresult` its `HRESULT`, or `E_FAIL` when it has none (a
+selftest case that did not run). An init sequence has no device before its
+init step, so `before` is empty. The device's removal reason and local memory
+are read after the init step and after the COPY create.
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign init --hardware
+xbox-series-s --out <record>`, one launch per stage, on the Series S under the
+Game designation, the designation the refusals were recorded under, with no
+d3d12 knob file in LocalState, as in the recorded refusals. The init logs each
+knob it reads, and the verifier refuses a launch whose log shows one set. Under
+App, if the designation can be switched, the same campaign runs into a second
+directory.
+
+**Decision rule.** One observation per sequence, in stage order: `Y` when the
+COPY queue was created, `N` when it was refused.
+
+| Pattern over the eleven stages          | Classification                | Reading                                                                    | Next step                                                                                                                                                    |
+| --------------------------------------- | ----------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Y` up to a stage, `N` from it on       | `first_refusal_after:<stage>` | what that stage adds to the backend's device is enough for the refusal     | bisect inside that stage, its objects one at a time in init order; then build the same objects on a probe-owned device to tell whether the device matters    |
+| `N` from the first stage on             | `first_refusal_after:device`  | the backend's device refuses COPY before it holds any object               | compare how the backend and the first experiment acquire and query the device; repeat `copy-only` after the backend's queries                                |
+| `Y` everywhere                          | `never_refused`               | neither the init nor the selftest is enough                                | the capture's own order after the selftest: COMPUTE created and released, then COPY, on the backend's device, the one difference left from the recorded runs |
+| an `N` followed by a `Y` at later stage | `non_monotonic`               | a refusal that a later stage does not keep, which no single cause explains | run the campaign once more to see whether the refusal reproduces at all, before any further bisection                                                        |
+| a set that cannot be read               | `inconclusive`                | see below                                                                  | fix what the reason names and run the campaign again                                                                                                         |
+
+The result is also `inconclusive`, before the table is read, for the same
+reasons as the other campaigns (a missing or duplicate sequence, different
+hosts or memory limits, a probe error, a device removed before the first step,
+steps that are not the sequence's), and for two of its own: an init that did
+not reach its stage, and a device that reports a removal after the init step,
+before the COPY create. In both the COPY create did not follow that stage on a
+live device.
+
+`scripts/verify-d3d12-queues.py --campaign init` applies the same rule and
+`tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
+other campaigns. The recorded runs of the first two campaigns are read as
+before: `copy_available` (schema 1) and `not_in_listed_state` (schema 2).
+
+**Result (2026-12-01, run once as written): `never_refused`.** On package
+1.12.0.3207 (#989) under Game, every stage was reached with HRESULT 0 and the
+COPY queue was created after each, on the backend's own device, with no
+device removed. The `selftest` stage was reached with HRESULT 0; the
+selftest's per-case gate is not recorded in this receipt. Next, as
+preregistered: the capture's own order after the selftest, a COMPUTE queue
+created and released before the COPY one. Receipts:
+[`bench/results/2026-12-01-d3d12-queue-init/`](../bench/results/2026-12-01-d3d12-queue-init/README.md).
+
+#### Fourth experiment: the capture's own order on the backend's device
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_capture_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+It is the last experiment planned for
+[#941](https://github.com/gianlucamazza/xllama/issues/941).
+
+The question: does the old capability capture's own order of queue creations
+make the backend's device refuse the COPY queue. The third campaign ran the
+backend's init and the whole selftest on the backend's device and created the
+COPY queue alone after each stage. The one difference left from the recorded
+refusals is what the capture did on that device before its COPY create: it
+created a COMPUTE queue and released it. The first experiment ran that order
+(`default-order`) on an empty probe-owned device, where the COPY queue was
+created. This campaign runs it on the backend's device.
+
+Each launch runs the backend's own init through a stage, with the third
+campaign's `@<stage>` step and the same entry point, then the capture's queue
+steps on that device, then one COPY create, the observation. The init step is
+step 0 of the receipt, so a release names the queue it frees by that count.
+The three sequences are the capture campaign, `kD3d12QueueCaptureSequences`
+in the header:
+
+| Sequence                  | Steps, by receipt index                                                  | What it reproduces                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `capture-backend`         | 0 init through `backend`, 1 COMPUTE, 2 release step 1, 3 COPY            | the capture as it ran before #841: after the init, before any selftest case ([#829](https://github.com/gianlucamazza/xllama/issues/829)) |
+| `capture-selftest`        | 0 init through `selftest`, 1 COMPUTE, 2 release step 1, 3 COPY           | the capture as it ran in the recorded refusals: after the whole selftest                                                                 |
+| `capture-selftest-direct` | 0 init through `selftest`, 1 DIRECT, 2 COMPUTE, 3 release step 2, 4 COPY | the first experiment's `default-order` after the selftest: a probe DIRECT queue beside the backend's own, then the same order            |
+
+Receipts stay schema 3: the init step records `stage_reached` as in the third
+campaign, and the queue steps are the first campaign's `create` and `release`
+steps. The device's removal reason and local memory are read after every
+step.
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign capture --hardware
+xbox-series-s --out <record>`, one launch per sequence, on the Series S under
+the Game designation, the designation the refusals were recorded under, with
+no d3d12 knob file in LocalState. As for the third campaign, the verifier
+refuses a launch whose log shows a knob set. Under App, if the designation can
+be switched, the same campaign runs into a second directory.
+
+**Decision rule.** One observation per sequence: `Y` when the COPY queue was
+created, `N` when it was refused.
+
+| `capture-backend`, `capture-selftest`, `capture-selftest-direct` | Classification           | Reading                                                                                                                    | Next step                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Y Y Y`                                                          | `not_reproducible`       | the capture's order is granted on the backend's device too; with the first three campaigns, every known difference was run | [#941](https://github.com/gianlucamazza/xllama/issues/941) records the refusal as not reproducible on the current build and firmware; the [uwp-constraints.md](uwp-constraints.md) §15a queue cells cite all four campaigns; the issue can close as not determined |
+| at least one `N`                                                 | `reproduced:<sequences>` | the refusing sequences, listed in the table's order, name the trigger                                                      | see below; §15a then cites the trigger                                                                                                                                                                                                                             |
+| a set that cannot be read                                        | `inconclusive`           | see below                                                                                                                  | fix what the reason names and run the campaign again                                                                                                                                                                                                               |
+
+For `reproduced`, the refusing sequences say what the trigger needs, and the
+next step follows from them:
+
+- `capture-backend` among them: the order on the initialised device is
+  enough, without any selftest work. Next, the same order after each earlier
+  init stage, to find the first stage that admits the refusal.
+- `capture-selftest` among them and `capture-backend` not: the selftest's
+  work is part of the trigger. Next, the same order after
+  `first_dispatch`, to tell the first case from the whole selftest.
+- Only `capture-selftest-direct`: the probe's second DIRECT queue is part of
+  the trigger. Next, a DIRECT and a COPY create after the selftest without the
+  COMPUTE steps.
+
+The result is also `inconclusive`, before the table is read, for the same
+reasons as the other campaigns (a missing or duplicate sequence, different
+hosts or memory limits, a probe error, a device removed before the first step,
+steps that are not the sequence's), and for its own: an init that did not
+reach its stage, a COMPUTE or DIRECT create that was refused, a release that
+found no queue, and a device that reports a removal after any step before the
+COPY create. In each the COPY create did not follow the capture's order on a
+live device.
+
+`scripts/verify-d3d12-queues.py --campaign capture` applies the same rule and
+`tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
+other campaigns. The recorded runs of the first two campaigns are still read
+as before.
+
+**Result (2026-12-01, run once as written): `inconclusive`.** On package
+1.12.0.3213 (#993) under Game, `capture-backend` and `capture-selftest`
+created the COPY queue with the device intact. In `capture-selftest-direct`
+`GetDeviceRemovedReason` returned `0x887A0006` (`DXGI_ERROR_DEVICE_HUNG`)
+right after step 3, the COMPUTE release, and the COPY create then returned
+`0x887A0005`; the rule does not read a COPY create on a removed device. A first
+attempt was aborted when a Device Portal request timed out before its second
+launch and is not counted, but its one receipt is kept: there
+`capture-backend`, with no extra DIRECT queue and no selftest case, also
+reported `0x887A0006` right after its COMPUTE release. So in four launches of
+this package the device hung twice, each time right after a COMPUTE queue was
+released on the backend's device, and the same sequence hung once and not
+once. None of the first three campaigns removed the device; the original Game
+capability receipt ended in `0x887A0006` too. Each sequence ran once per
+attempt, so this names no trigger and says nothing yet about repeatability.
+Receipts:
+[`bench/results/2026-12-01-d3d12-queue-capture/`](../bench/results/2026-12-01-d3d12-queue-capture/README.md).
+
+#### Fifth experiment: which queue steps hang the device, repeated
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_isolate_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+
+The question: which queue steps on the backend's device, after the selftest,
+make it hang. The fourth run's device hung twice in four launches, each time
+right after a COMPUTE queue was released, once with an extra DIRECT queue
+(`capture-selftest-direct`) and once without one or any selftest case
+(`capture-backend`, aborted attempt); the same `capture-backend` sequence ran
+once more without a hang. The hang is intermittent, so every sequence runs
+several times and the observation is whether a sequence ever hangs.
+
+Every sequence runs the backend's init through `selftest` (step 0), then its
+queue steps, then one COPY create. The six sequences are the isolate campaign,
+`kD3d12QueueIsolateSequences` in the header, in three groups:
+
+| Group               | Sequence                         | Steps, by receipt index                                                           |
+| ------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
+| R: COMPUTE released | `isolate-compute-release`        | 0 init, 1 COMPUTE, 2 release step 1, 3 COPY (`capture-selftest`)                  |
+| H: COMPUTE kept     | `isolate-compute-held`           | 0 init, 1 COMPUTE, 2 COPY                                                         |
+| R: COMPUTE released | `isolate-direct-compute-release` | 0 init, 1 DIRECT, 2 COMPUTE, 3 release step 2, 4 COPY (`capture-selftest-direct`) |
+| H: COMPUTE kept     | `isolate-direct-compute-held`    | 0 init, 1 DIRECT, 2 COMPUTE, 3 COPY                                               |
+| D: DIRECT only      | `isolate-direct`                 | 0 init, 1 DIRECT, 2 COPY                                                          |
+| D: DIRECT only      | `isolate-direct-release`         | 0 init, 1 DIRECT, 2 release step 1, 3 COPY                                        |
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign isolate --hardware
+xbox-series-s --out <record>`, on the Series S under the Game designation, with
+no d3d12 knob file in LocalState. Each sequence runs `R` = 3 times
+(`--repeat`, default `kD3d12QueueIsolateRepeats`), one launch each: 18
+launches, round-robin (all six, then all six again), so that drift and the
+after-effects of a hang spread across the sequences instead of falling on one.
+Launch `k` of a sequence is `d3d12-queues-<sequence>-r<k>.json` with its log.
+In the fourth run a launch that ran the selftest took about one minute of wall
+time from flag upload to fetched receipt, so the campaign takes about 20
+minutes. The verifier requires exactly `R` complete receipts per sequence and
+refuses a launch whose log shows a knob set.
+
+Each launch records whether the device was removed (`GetDeviceRemovedReason`
+not `S_OK` after any step, the COPY create included), the first step after
+which the removal appears, its `HRESULT`, and the COPY create's `HRESULT`. Per
+sequence the reason prints `hangs/R` and the step, action and `HRESULT` of
+each removal.
+
+**What the product does.** The shipping d3d12 backend never creates or
+releases a COMPUTE queue. Its one queue is the DIRECT queue of
+`d3d12c::CommandContext::init_queue`
+([d3d12_compute.cpp](../src/bridge/d3d12_compute.cpp), `desc.Type =
+D3D12_COMMAND_LIST_TYPE_DIRECT`), kept for the backend's lifetime and dropped
+only with its device (`g.queue.Reset()` in `ggml_d3d12.cpp` before a new
+device is created). In `src/` and `uwp/` the only `D3D12_COMMAND_LIST_TYPE_COMPUTE`
+and `D3D12_COMMAND_LIST_TYPE_COPY` are in the queue probe
+(`d3d12_queue_probe.cpp`), and the capability capture creates no queue since
+#933. Queues that ONNX Runtime and DirectML create inside their own DLLs are
+outside this search. So a `compute_release` result characterizes the platform
+([uwp-constraints.md](uwp-constraints.md) §15a), not a defect of the shipping
+backend.
+
+**Decision rule.** One observation per sequence: `Y` when any of its `R`
+launches removed the device, `N` when none did. Every one of the 64 patterns
+has exactly one row:
+
+| R       | H       | D       | Patterns | Classification                                                                    | Reading                                                                                           | Next step                                                                                                                                                                                                                                                          |
+| ------- | ------- | ------- | -------: | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| all `N` | all `N` | all `N` |        1 | `no_hang`                                                                         | the hang did not reappear in 18 launches                                                          | §15a records the fourth run's rate, 2 hangs in 4 launches (95 % interval 7–93 %), and that 0 in 18 bounds the rate below 15 % (95 %) on this build and firmware; [#941](https://github.com/gianlucamazza/xllama/issues/941) closes as not reproducible beyond that |
+| any `Y` | all `N` | all `N` |        3 | `compute_release`, when every removal first appeared right after the release step | releasing a COMPUTE queue on the backend's device can hang it; keeping one, or a DIRECT, does not | §15a records that a COMPUTE release on the backend's device can hang it under Game, with these receipts; #941 closes as determined. The product needs no change: it never releases a COMPUTE queue                                                                 |
+| any `Y` | all `N` | all `N` | (same 3) | `unclassified`, when a removal first appeared at another step                     | a release sequence hung, but not right after its release                                          | read the named steps; next, the same release sequences again with the device state read after every call, not only after every step                                                                                                                                |
+| any     | any `Y` | all `N` |       12 | `compute_queue`                                                                   | a COMPUTE queue that is kept is enough; the release is not needed                                 | next probe: a COMPUTE queue created on the backend's device before the selftest (`@backend`) and kept, repeated, to tell the queue from the selftest's work                                                                                                        |
+| any     | any     | any `Y` |       45 | `any_queue`, when R or H also has a `Y`                                           | a DIRECT-only sequence hangs too: the hang does not need a COMPUTE queue                          | next probe: the init through `selftest` with no queue step and the COPY create alone, repeated (`init-selftest` R times), to tell any extra queue from the selftest's own aftermath                                                                                |
+| all `N` | all `N` | any `Y` |        3 | `unclassified`                                                                    | only DIRECT-only sequences hung, and none with a COMPUTE queue, which no reading predicts         | run the campaign again before any probe is built on it; the reason names the pattern                                                                                                                                                                               |
+
+The reason of an `unclassified` result starts with `hang pattern <pattern>`.
+A COPY create refused on a device that is still there is not a hang: the
+reason lists it with its `HRESULT` (an `E_OUTOFMEMORY` there would be the
+original refusal, and is read by a person beside the classification).
+
+The limits are known in advance. With `R` = 3, a sequence whose true hang rate
+per launch were the fourth run's 50 % would show no hang with probability 1/8;
+a group of two sequences, 6 launches, with 1/64. A group's `N` is therefore
+much stronger evidence than one sequence's, and the table reads groups. The
+rule does not compare rates between sequences.
+
+The result is also `inconclusive`, before the table is read: a receipt for a
+name this table does not hold, a sequence without exactly `R` receipts,
+receipts that declare different hosts or memory limits, a probe error, a
+device removed before the first step, steps that are not the sequence's, an
+init that did not reach its stage, a device removed by the init itself, and,
+before the first removal, a DIRECT or COMPUTE create that was refused or a
+release that found no queue. In each the queue steps did not run as listed on
+a live device.
+
+`scripts/verify-d3d12-queues.py --campaign isolate [--repeat R]` applies the
+same rule and `tests/test_d3d12_queues.py` holds it to the doctest's truth
+table, as for the other campaigns. The recorded runs of the earlier campaigns
+keep their verdicts.
+
+**Result (2026-12-01, run once as written): `compute_release`.** On package
+1.12.0.3219 (#994) under Game, 18 launches, no launch timeout. Sequences
+that release a COMPUTE queue removed the device in 4 of 6 launches
+(`isolate-compute-release` 1/3, `isolate-direct-compute-release` 3/3), each
+time right after the release, with `0x887A0006`. COMPUTE kept: 0 of 6. DIRECT
+only, created or released: 0 of 6. One console, one firmware, Game only. The
+device hang follows a COMPUTE release on the backend's device after the
+selftest; the mechanism is not known. The shipping backend never releases a
+COMPUTE queue, so this is recorded in
+[`uwp-constraints.md` §15a](uwp-constraints.md#15a--xbox-series-s) and #941
+closes as determined. Receipts:
+[`bench/results/2026-12-01-d3d12-queue-isolate/`](../bench/results/2026-12-01-d3d12-queue-isolate/README.md).
 
 ### D2a result (2026-10-01/02, three console runs)
 

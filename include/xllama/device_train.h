@@ -94,7 +94,9 @@ std::string device_train_unsupported_reason(const std::string& tensor_name, int 
 // Build the training corpus text from a dataset file (JSONL chat samples
 // rendered with the base model's chat template, or plain text passthrough).
 // model_id selects the chat template family. Exposed for unit tests.
+// gui_samples_only skips every JSONL line whose origin is not the pad
+// (preference_sample_origin); a plain-text dataset has no such line.
 std::string device_train_build_corpus(const std::string& dataset_path, const std::string& model_id,
-                                      std::string* err = nullptr);
+                                      bool gui_samples_only, std::string* err = nullptr);
 
 } // namespace xllama

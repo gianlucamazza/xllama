@@ -580,6 +580,22 @@ For a release package, also record:
   recorded classification differs from the recomputed one. Sequences, receipt
   and decision rule:
   [gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag).
+  The second experiment adds `--campaign state` to both commands, into its own
+  directory: six launches that each build one kind of backend-like device
+  state before the COPY create
+  ([preregistration](gguf-gpu-decode.md#second-experiment-backend-like-state-before-the-copy-create)).
+  The third and fourth add `--campaign init` and `--campaign capture`, each
+  into its own directory with no d3d12 knob file in LocalState: the backend's
+  own init through one stage per launch, then that init followed by the old
+  capture's COMPUTE create and release before the COPY create
+  ([init](gguf-gpu-decode.md#third-experiment-the-backends-own-init-one-stage-per-launch),
+  [capture](gguf-gpu-decode.md#fourth-experiment-the-captures-own-order-on-the-backends-device)).
+  The fifth adds `--campaign isolate` the same way: six sequences after the
+  whole selftest, each launched `--repeat` times (default 3) round-robin, 18
+  launches of about a minute each, read by which sequences ever hang the device
+  ([isolate](gguf-gpu-decode.md#fifth-experiment-which-queue-steps-hang-the-device-repeated)).
+  A Device Portal request that times out mid-campaign aborts the run: keep
+  its partial receipts apart and run the whole campaign again.
   See the available profiles in
   [gguf-gpu-decode.md](gguf-gpu-decode.md#d2--implementation-decided-against-the-pinned-llamacpp).
 - The package's build provenance: `gh attestation verify` on the exact MSIX, as
