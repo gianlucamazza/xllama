@@ -1,1 +1,1 @@
-- **The console LAN address stays hidden until you press Show address.** Screenshots and streams no longer include it. The LAN API on/off indicator stays visible. Settings uses the same control.
+- **The console LAN address stays hidden until you press Show address.** It appears on its own wrapping line. Hide address, focus leaving, or a short timeout conceals it again. The LAN API on/off indicator stays visible. Settings uses the same control.

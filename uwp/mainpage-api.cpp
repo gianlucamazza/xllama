@@ -74,20 +74,42 @@ void MainPageController::StartApiPanel() {
             s->RefreshApiPanel();
     });
     m_api_timer.Start();
+
+    m_lan_address_timer = winrt::Windows::UI::Xaml::DispatcherTimer{};
+    m_lan_address_timer.Interval(std::chrono::seconds(::xllama::kLanAddressRevealSeconds));
+    m_lan_address_tick_token =
+        m_lan_address_timer.Tick([weak_self](IInspectable const&, IInspectable const&) {
+            if (auto s = weak_self.lock()) {
+                // Tick always hides. Do not re-check elapsed seconds.
+                s->HideLanAddress();
+            }
+        });
     RefreshApiPanel();
 }
 
 void MainPageController::RevealLanAddress() {
     m_lan_address_revealed = true;
-    m_lan_address_shown_at = std::chrono::steady_clock::now();
+    if (m_lan_address_timer) {
+        m_lan_address_timer.Stop();
+        m_lan_address_timer.Start();
+    }
     RefreshApiPanel();
 }
 
 void MainPageController::HideLanAddress() {
+    if (m_lan_address_timer)
+        m_lan_address_timer.Stop();
     if (!m_lan_address_revealed)
         return;
     m_lan_address_revealed = false;
     RefreshApiPanel();
+}
+
+void MainPageController::ToggleLanAddress() {
+    if (::xllama::lan_address_after_button_press(m_lan_address_revealed))
+        RevealLanAddress();
+    else
+        HideLanAddress();
 }
 
 void MainPageController::RefreshApiPanel() {
@@ -96,6 +118,8 @@ void MainPageController::RefreshApiPanel() {
     if (server.state == ::xllama::api::ServerState::Stopped) {
         m_apiPanel.Visibility(Visibility::Collapsed);
         m_lan_address_revealed = false;
+        if (m_lan_address_timer)
+            m_lan_address_timer.Stop();
         return;
     }
     m_apiPanel.Visibility(Visibility::Visible);
@@ -105,18 +129,18 @@ void MainPageController::RefreshApiPanel() {
         color = {255, 240, 190, 60}; // amber
     else if (server.state == ::xllama::api::ServerState::Error)
         color = {255, 240, 80, 70}; // red
-    int elapsed_s = 0;
-    if (m_lan_address_revealed) {
-        elapsed_s = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
-                                         std::chrono::steady_clock::now() - m_lan_address_shown_at)
-                                         .count());
-        if (::xllama::lan_address_reveal_expired(elapsed_s))
-            m_lan_address_revealed = false;
+    const bool listening = server.state == ::xllama::api::ServerState::Running;
+    if (!listening) {
+        m_lan_address_revealed = false;
+        if (m_lan_address_timer)
+            m_lan_address_timer.Stop();
     }
+    m_showAddressButton.IsEnabled(listening);
+    apply_address_button(m_showAddressButton, m_lan_address_revealed);
     const std::string host = ::xllama::wstring_to_utf8(m_lan_ip);
-    m_apiEndpointText.Text(::xllama::utf8_to_wstring(
-        ::xllama::format_lan_endpoint_label(m_lan_address_revealed, host, server.port)));
+    m_apiEndpointText.Text(::xllama::utf8_to_wstring(std::string(::xllama::kLanApiIndicator)));
     m_apiEndpointText.Foreground(Media::SolidColorBrush(color));
+    set_lan_address_line(m_apiAddressText, m_lan_address_revealed, host, server.port);
 
     const auto snap = ::xllama::api::activity().snapshot();
     if (server.state == ::xllama::api::ServerState::Error) {

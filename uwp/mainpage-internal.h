@@ -57,9 +57,11 @@
     #include <filesystem>
     #include <functional>
     #include <limits>
+    #include <memory>
     #include <mutex>
     #include <optional>
     #include <string>
+    #include <string_view>
     #include <thread>
     #include <vector>
 
@@ -116,15 +118,58 @@ inline void refuse_field(TextBox const& box, TextBlock const& line, std::wstring
     box.Focus(FocusState::Programmatic);
 }
 
-// Header and Settings share this control: same label, same Narrator name.
+// Header and Settings share this control: same label, same Narrator name,
+// 40 epx minimum for the pad.
+inline void apply_address_button(Button const& btn, bool revealed) {
+    btn.Content(winrt::box_value(
+        ::xllama::utf8_to_wstring(std::string(::xllama::lan_address_button_label(revealed)))));
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
+        btn, ::xllama::utf8_to_wstring(
+                 std::string(::xllama::lan_address_button_accessible_name(revealed))));
+}
+
 inline Button make_show_address_button() {
     Button btn;
-    btn.Content(
-        winrt::box_value(::xllama::utf8_to_wstring(std::string(::xllama::kShowAddressLabel))));
-    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
-        btn, ::xllama::utf8_to_wstring(std::string(::xllama::kShowAddressAccessibleName)));
+    apply_address_button(btn, false);
     btn.FontSize(16);
+    btn.MinHeight(40);
     return btn;
+}
+
+// Own line under the LAN API status. Wrap, never ellipsize. Narrator hears
+// the URL when it appears (LiveSetting Polite + LiveRegionChanged).
+inline TextBlock make_lan_address_line(double size) {
+    TextBlock line;
+    line.FontSize(size);
+    line.TextWrapping(TextWrapping::Wrap);
+    line.TextTrimming(TextTrimming::None);
+    line.Visibility(Visibility::Collapsed);
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetLiveSetting(
+        line, winrt::Windows::UI::Xaml::Automation::Peers::AutomationLiveSetting::Polite);
+    return line;
+}
+
+inline void set_lan_address_line(TextBlock const& line, bool revealed, std::string_view host,
+                                 int port) {
+    using winrt::Windows::UI::Xaml::Automation::Peers::AutomationEvents;
+    using winrt::Windows::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeer;
+    if (!revealed) {
+        line.Text(L"");
+        line.Visibility(Visibility::Collapsed);
+        return;
+    }
+    const auto url = ::xllama::utf8_to_wstring(::xllama::format_lan_address_url(host, port));
+    const bool appeared =
+        line.Visibility() != Visibility::Visible || std::wstring(line.Text().c_str()) != url;
+    line.Text(url);
+    line.Visibility(Visibility::Visible);
+    if (!appeared)
+        return;
+    auto peer = FrameworkElementAutomationPeer::FromElement(line);
+    if (!peer)
+        peer = FrameworkElementAutomationPeer::CreatePeerForElement(line);
+    if (peer)
+        peer.RaiseAutomationEvent(AutomationEvents::LiveRegionChanged);
 }
 
 // On every edit, re-run `valid` on the text; the message goes away as soon as

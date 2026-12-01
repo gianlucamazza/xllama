@@ -9,81 +9,73 @@
 #include <string_view>
 
 using xllama::format_lan_address_url;
-using xllama::format_lan_endpoint_label;
 using xllama::format_lan_settings_listening;
+using xllama::kHideAddressAccessibleName;
+using xllama::kHideAddressLabel;
 using xllama::kLanAddressRevealSeconds;
 using xllama::kLanAddressUnknownHost;
 using xllama::kLanApiIndicator;
 using xllama::kShowAddressAccessibleName;
 using xllama::kShowAddressLabel;
-using xllama::lan_address_reveal_expired;
-using xllama::lan_address_visible;
+using xllama::lan_address_after_button_press;
+using xllama::lan_address_after_timeout_tick;
+using xllama::lan_address_button_accessible_name;
+using xllama::lan_address_button_label;
 
 // RFC 5737 documentation address. Tests must not use a real console address.
 static constexpr std::string_view kDocHost = "192.0.2.10";
 static constexpr int kDocPort = 11434;
 
-TEST_CASE("Show address label is the pad-facing name and the Narrator name") {
+TEST_CASE("Show address is the pad-facing name and the Narrator name until revealed") {
     CHECK(kShowAddressLabel == "Show address");
     CHECK(kShowAddressAccessibleName == "Show address");
+    CHECK(lan_address_button_label(false) == kShowAddressLabel);
+    CHECK(lan_address_button_accessible_name(false) == kShowAddressAccessibleName);
 }
 
-TEST_CASE("masked header keeps the LAN API indicator and omits the address") {
-    const std::string line = format_lan_endpoint_label(false, kDocHost, kDocPort);
-    CHECK(line == std::string(kLanApiIndicator));
-    CHECK(line.find("LAN API") != std::string::npos);
-    CHECK(line.find(kDocHost) == std::string::npos);
-    CHECK(line.find("http://") == std::string::npos);
-    CHECK(line.find(std::to_string(kDocPort)) == std::string::npos);
+TEST_CASE("Hide address is the pad-facing name and the Narrator name while shown") {
+    CHECK(kHideAddressLabel == "Hide address");
+    CHECK(kHideAddressAccessibleName == "Hide address");
+    CHECK(lan_address_button_label(true) == kHideAddressLabel);
+    CHECK(lan_address_button_accessible_name(true) == kHideAddressAccessibleName);
 }
 
-TEST_CASE("revealed header is the indicator, then the documentation URL") {
+TEST_CASE("a button press toggles reveal and does not restart while shown") {
+    CHECK(lan_address_after_button_press(false));
+    CHECK_FALSE(lan_address_after_button_press(true));
+    CHECK_FALSE(lan_address_after_button_press(lan_address_after_button_press(false)));
+}
+
+TEST_CASE("a hide-timer Tick always conceals, including at truncated 29 s") {
+    CHECK(kLanAddressRevealSeconds == 30);
+    CHECK_FALSE(lan_address_after_timeout_tick());
+}
+
+TEST_CASE("the header indicator never includes the address") {
+    CHECK(std::string(kLanApiIndicator).find("LAN API") != std::string::npos);
+    CHECK(std::string(kLanApiIndicator).find("http://") == std::string::npos);
+    CHECK(std::string(kLanApiIndicator).find(kDocHost) == std::string::npos);
+}
+
+TEST_CASE("the address line is its own URL") {
     const std::string url = format_lan_address_url(kDocHost, kDocPort);
     CHECK(url == "http://192.0.2.10:11434/v1");
-    const std::string line = format_lan_endpoint_label(true, kDocHost, kDocPort);
-    CHECK(line == std::string(kLanApiIndicator) + "  " + url);
-    CHECK(line.find(kDocHost) != std::string::npos);
+    CHECK(url.find(std::string(kLanApiIndicator)) == std::string::npos);
 }
 
 TEST_CASE("empty host uses the placeholder, not a guessed address") {
     CHECK(format_lan_address_url({}, kDocPort) ==
           "http://" + std::string(kLanAddressUnknownHost) + ":11434/v1");
-    const std::string masked = format_lan_endpoint_label(false, {}, kDocPort);
-    CHECK(masked.find("http://") == std::string::npos);
-    CHECK(masked.find(kLanAddressUnknownHost) == std::string::npos);
 }
 
 TEST_CASE("port 0 omits the colon so a starting listener has no fake port") {
     CHECK(format_lan_address_url(kDocHost, 0) == "http://192.0.2.10/v1");
-    CHECK(format_lan_endpoint_label(true, kDocHost, 0).find(":0") == std::string::npos);
+    CHECK(format_lan_address_url(kDocHost, 0).find(":0") == std::string::npos);
 }
 
-TEST_CASE("masked settings listening line omits the URL") {
-    const std::string line = format_lan_settings_listening(false, kDocHost, kDocPort);
+TEST_CASE("the settings listening line never includes the URL") {
+    const std::string line = format_lan_settings_listening();
     CHECK(line == "Status: listening. Trusted LAN only; no authentication.");
     CHECK(line.find(kDocHost) == std::string::npos);
     CHECK(line.find("http://") == std::string::npos);
-}
-
-TEST_CASE("revealed settings listening line includes the documentation URL") {
-    const std::string line = format_lan_settings_listening(true, kDocHost, kDocPort);
-    CHECK(line == "Status: listening at http://192.0.2.10:11434/v1. Trusted LAN only; no "
-                  "authentication.");
-}
-
-TEST_CASE("reveal stays on while focused until the window elapses") {
-    CHECK(kLanAddressRevealSeconds == 30);
-    CHECK(lan_address_visible(true, true, 0));
-    CHECK(lan_address_visible(true, true, kLanAddressRevealSeconds - 1));
-    CHECK_FALSE(lan_address_visible(true, true, kLanAddressRevealSeconds));
-    CHECK_FALSE(lan_address_visible(true, true, kLanAddressRevealSeconds + 1));
-    CHECK_FALSE(lan_address_reveal_expired(kLanAddressRevealSeconds - 1));
-    CHECK(lan_address_reveal_expired(kLanAddressRevealSeconds));
-}
-
-TEST_CASE("reveal is off until the user asks, and off when focus leaves") {
-    CHECK_FALSE(lan_address_visible(false, true, 0));
-    CHECK_FALSE(lan_address_visible(true, false, 0));
-    CHECK_FALSE(lan_address_visible(true, true, -1));
-    CHECK_FALSE(lan_address_visible(false, false, 0));
 }

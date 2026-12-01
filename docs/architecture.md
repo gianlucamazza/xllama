@@ -1125,7 +1125,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_failure.cpp`             | `api_failure.h` — HRESULT and std exception classification, status per kind                                                                           |
 | `test_debug_dashboard.cpp`         | `debug_dashboard.h`                                                                                                                                   |
 | `test_api_config.cpp`              | LAN API port: default, bind range, autopilot `set_api` default (`api_port.h`)                                                                         |
-| `test_lan_address_display.cpp`     | `lan_address_display.h` — masked vs revealed LAN URL, reveal timeout, Show address label                                                              |
+| `test_lan_address_display.cpp`     | `lan_address_display.h` — masked vs revealed LAN URL, Hide-address toggle, Tick always hides                                                          |
 | `test_api_policy.cpp`              | `api_policy.h` numeric admission (F01)                                                                                                                |
 | `test_api_pull.cpp`                | `api_pull_policy.h`, `withdrawn_models.h`                                                                                                             |
 | `test_app_settings.cpp`            | `app_settings.h` — settings.json parse/format, per-field fallback, legacy file, round trip                                                            |
@@ -1271,8 +1271,11 @@ flags are supported:
   controls stay in place; missing sources render as `unavailable`.
 - **LAN API panel**: while the endpoint is on, the header keeps the on/off
   indicator visible and hides the console address behind **Show address**
-  (`lan_address_display.h`). Settings uses the same control. The address hides
-  when focus leaves the button or the reveal window elapses.
+  (`lan_address_display.h`). The URL is its own wrapping line under the
+  indicator. The button is enabled while listening; while the address is
+  shown it reads **Hide address**. Settings uses the same control. The
+  address hides on Hide, when focus leaves the button, or when the reveal
+  timer ticks.
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
