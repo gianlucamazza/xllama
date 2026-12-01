@@ -7,6 +7,7 @@
 #include "mainpage-internal.h"
 
 #include <charconv>
+#include <cstdio>
 
 #ifdef XLLAMA_UWP
 
@@ -64,6 +65,9 @@ void MainPageController::LoadSettings() {
         ::xllama::utf8_to_wstring(std::string(::xllama::kDebugDashboardFlagName));
     const bool flag_present = std::filesystem::exists(local_wpath(flag_w.c_str()));
     m_debug_dashboard = ::xllama::debug_dashboard_opt_in(m_debug_dashboard, flag_present);
+    #ifdef XLLAMA_STORE_SKU
+    m_debug_dashboard = false;
+    #endif
 }
 
 void MainPageController::SaveSettings() {
@@ -243,11 +247,13 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     kvToggle.OffContent(winrt::box_value(L"Off"));
     kvToggle.IsOn(m_kv_reuse);
 
+    #ifndef XLLAMA_STORE_SKU
     winrt::Windows::UI::Xaml::Controls::ToggleSwitch debugToggle;
     debugToggle.Header(winrt::box_value(L"Debug dashboard (resident model, LAN, inference)"));
     debugToggle.OnContent(winrt::box_value(L"On"));
     debugToggle.OffContent(winrt::box_value(L"Off"));
     debugToggle.IsOn(m_debug_dashboard);
+    #endif
 
     // --- EP routing ComboBox (experimental; needs the DML fp16 model on device) ---
     winrt::Windows::UI::Xaml::Controls::ComboBox routingBox;
@@ -397,13 +403,28 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(samplingReset);
     panel.Children().Append(nPredSlider);
     panel.Children().Append(kvToggle);
+    #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(debugToggle);
+    #endif
     panel.Children().Append(routingBox);
     #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(apiToggle);
     panel.Children().Append(apiPortBox);
     panel.Children().Append(apiPortError);
     panel.Children().Append(apiStatus);
+    #endif
+
+    #ifdef XLLAMA_STORE_SKU
+    // Policy 11.11.3: basic output filter on by default; off only after an
+    // explicit age/consent opt-in persisted in LocalState.
+    winrt::Windows::UI::Xaml::Controls::ToggleSwitch filterToggle;
+    filterToggle.Header(
+        winrt::box_value(L"Filter generated content (basic phrase list, not a classifier)"));
+    filterToggle.OnContent(winrt::box_value(L"On"));
+    filterToggle.OffContent(winrt::box_value(L"Off"));
+    filterToggle.IsOn(::xllama::store_content_filter_enabled(
+        true, ::xllama::read_local_text(std::string(::xllama::kMatureContentOptInFile))));
+    panel.Children().Append(filterToggle);
     #endif
 
     // Store policy 11.16: a path to report inappropriate generative-AI output.
@@ -490,7 +511,9 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     }
     self->m_kv_reuse = kvToggle.IsOn();
     self->m_train_lan_samples = lanSamplesToggle.IsOn();
+    #ifndef XLLAMA_STORE_SKU
     self->ApplyDebugDashboard(debugToggle.IsOn());
+    #endif
     #ifndef XLLAMA_STORE_SKU
     int selected_api_port = api_port;
     if (apiToggle.IsOn()) {
@@ -510,6 +533,43 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     self->SaveSettings();
     #ifndef XLLAMA_STORE_SKU
     self->ApplyApiSettings(apiToggle.IsOn(), selected_api_port);
+    #endif
+    #ifdef XLLAMA_STORE_SKU
+    const auto existing = ::xllama::parse_mature_content_opt_in(
+        ::xllama::read_local_text(std::string(::xllama::kMatureContentOptInFile)));
+    bool unfiltered = !filterToggle.IsOn();
+    if (unfiltered && !existing.enabled) {
+        winrt::Windows::UI::Xaml::Controls::ContentDialog confirm;
+        confirm.Title(winrt::box_value(L"Turn off the content filter?"));
+        winrt::Windows::UI::Xaml::Controls::TextBlock body;
+        body.TextWrapping(winrt::Windows::UI::Xaml::TextWrapping::Wrap);
+        body.MaxWidth(480);
+        body.Text(L"The basic generated-content filter will be off. Confirm you "
+                  L"are 18 or older and consent to unfiltered replies. You can "
+                  L"turn the filter back on at any time. Report inappropriate "
+                  L"generated content from Settings.");
+        confirm.Content(body);
+        confirm.PrimaryButtonText(L"I am 18 or older");
+        confirm.CloseButtonText(L"Keep the filter on");
+        confirm.XamlRoot(self->m_root.XamlRoot());
+        ApTrackDialog(confirm);
+        const auto choice = co_await confirm.ShowAsync();
+        if (choice != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
+            unfiltered = false;
+    }
+    std::string today;
+    if (unfiltered && !existing.enabled) {
+        SYSTEMTIME st{};
+        GetSystemTime(&st);
+        char buf[11];
+        std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u", static_cast<unsigned>(st.wYear),
+                      static_cast<unsigned>(st.wMonth), static_cast<unsigned>(st.wDay));
+        today = buf;
+    }
+    const std::string iso_day = ::xllama::mature_content_opt_in_date_for_save(
+        unfiltered, existing.enabled, existing.confirmed_on, today);
+    ::xllama::write_local_text(std::string(::xllama::kMatureContentOptInFile),
+                               ::xllama::format_mature_content_opt_in(unfiltered, iso_day));
     #endif
 }
 
