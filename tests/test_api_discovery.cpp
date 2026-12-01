@@ -21,6 +21,7 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["api"] == xllama::kApiContractVersion);
     CHECK(j["capabilities"]["tools"] == true);
     CHECK(j["capabilities"]["images"] == false);
+    CHECK(j["capabilities"]["transcriptions"] == false);
     CHECK(j["capabilities"]["reasoning_content"] == false);
     CHECK(j["capabilities"]["reasoning_tokens"] == false);
     CHECK(j["capabilities"]["cached_tokens"] == false);
@@ -30,7 +31,7 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["capabilities"]["chat_context"] == false);
     CHECK(j["capabilities"]["reasoning_control"] == false);
     CHECK(j["capabilities"]["catalog"] == false);
-    CHECK(j["capabilities"].size() == 16);
+    CHECK(j["capabilities"].size() == 17);
     // The accepted sampling fields, from the same table the request is checked against.
     CHECK(j["sampling"] ==
           json::array({"temperature", "top_p", "top_k", "repetition_penalty", "seed"}));
@@ -62,6 +63,7 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
 #endif
 #ifndef XLLAMA_USE_ORT
     CHECK_FALSE(caps.images);
+    CHECK_FALSE(caps.transcriptions);
 #endif
     CHECK(caps.pull);
     CHECK(caps.reasoning_content);
