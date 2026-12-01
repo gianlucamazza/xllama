@@ -37,9 +37,10 @@ End-to-end path using **uwp-crossbuild** + **openappx** (no Windows VM).
 
 - `uwp-crossbuild` ≥ **0.5.4** installed or checkout with `scripts/` on `PATH`.
   0.5.4 compiles against one SDK version with that SDK's own UCRT, and honours
-  per-source `ClCompile` metadata (`ggml_d3d12.cpp`'s include path); earlier
-  versions stop in `llama.cpp/common/common.cpp` (`_putenv_s`) or in
-  `ggml_d3d12.cpp`. The 0.5.1 ntdll reroutes remain the launch condition
+  per-source `ClCompile` metadata (the `ggml/src` include path of the d3d12
+  backend's `ggml_d3d12_{init,buffers,graph,device,selftest}.cpp`); earlier
+  versions stop in `llama.cpp/common/common.cpp` (`_putenv_s`) or in the first
+  of those files. The 0.5.1 ntdll reroutes remain the launch condition
   (0.5.0 compiles a PE that fails activation as `0x80040904`).
 - `openappx` ≥ 0.6.3 (`pipx install 'openappx>=0.6.3'`)
 - xwin splat at the SDK the projects target, version in full, then

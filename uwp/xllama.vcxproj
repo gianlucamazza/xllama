@@ -376,8 +376,21 @@
     <ClCompile Include="..\src\bridge\d3d12_fault_probe.cpp" />
     <ClCompile Include="..\src\bridge\d3d12_q8_quant.cpp" />
     <ClCompile Include="..\src\bridge\d3d12_queue_probe.cpp" />
-    <!-- d3d12 ggml backend: implements ggml-backend-impl.h, internal to ggml. -->
-    <ClCompile Include="..\src\bridge\ggml_d3d12.cpp">
+    <!-- d3d12 ggml backend: implements ggml-backend-impl.h, internal to ggml. Every
+         file that includes ggml_d3d12_gpu.h needs ggml/src. -->
+    <ClCompile Include="..\src\bridge\ggml_d3d12_buffers.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_device.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_graph.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_init.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_selftest.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <!-- Its portable parts include only public ggml headers. -->
