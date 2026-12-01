@@ -68,6 +68,10 @@ recorded for chat, embeddings and image requests. A pad turn that finds the
 slot taken shows "Waiting for LAN API request to finish..." instead of
 stalling silently.
 
+<img src="media/xllama-lan-panel.png" alt="xllama on the TV during a LAN API chat request; the address and live token figures are redacted." width="720">
+
+<img src="media/xllama-lan-api.gif" alt="A terminal on the local network calling the xllama LAN API with curl and receiving a reply. The host is passed in $XLR_BASE_URL, not typed." width="720">
+
 For operator automation, `api.flag` and `api-port.txt` in `LocalState` remain the
 persistent contract. `api.flag` is not consumed: `App::OnLaunched` applies it,
 and the Settings toggle writes or removes it. The listener coexists with the
@@ -243,10 +247,9 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
   "response_formats": ["text"],
   "runtime": {
-    "llama_cpp": "d812350",
+    "llama_cpp": "8642541",
     "patches": [
       "0001-uwp-appcontainer-guards",
-      "0003-kv-cache-k-shift-unallocated-input",
       "0004-recurrent-state-fill-zero",
       "0005-required-tool-call-no-content-prefix",
       "0006-peg-escape-control-chars-in-tool-args",
@@ -613,7 +616,7 @@ curl -s http://<ip-xbox>:11434/api/pull \
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
 directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
 `adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
-opens shard 1, #883) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
+opens shard 1, #883) or an ORT GenAI layout. A directory whose GGUF files are more than one model, or a split set with a shard missing, is not servable: discovery and the loader apply one rule (`pick_gguf`, `include/xllama/path_utils.h`), and a load names the files instead of picking one by name (#722) (`genai_config.json` / `model.onnx`) —
 predicate `model_dir_files_ready` in `include/xllama/model_provision.h`
 (host-tested). Any listed `id` is valid as the request `model`: the hub swaps
 the process-wide resident Session when the requested model differs from the
@@ -685,6 +688,14 @@ offered. Under `"auto"`, an LFM2/LFM2.5 model that calls a tool outside `tools`
 gets that call back as it made it, rather than forced onto a declared tool or
 dropped as text (`patches/0007`, #610): the client decides what to do with an
 unknown name, as it would with any tool error.
+`parallel_tool_calls: false` limits the reply to at most one tool call: the
+template's grammar and parser are built with the flag off, and if the parser
+still returns more than one complete call, only the first is sent. Absent,
+`null` and `true` allow several calls in one reply. Any other type is `400`
+`parallel_tool_calls must be a boolean`, with `error.code` `invalid_type` and
+`error.param` `parallel_tool_calls`. A plain-chat request that carries the
+field is accepted, and the field has no effect there. Native Ollama
+`/api/chat` has no such field.
 Whether the model reasons is decided as on plain chat (#655, #648): the
 template's `enable_thinking` is the request's effective reasoning
 (`decide_reasoning`, `reasoning_control.h`), which is `model_is_thinking(model)`
@@ -757,7 +768,7 @@ before the grammar in
 | `lfm25-230m`, `lfm25-350m`, `lfm25-1.2b-instruct`, `lfm2-2.6b`, `llama32-3b`, `minicpm5-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)) | `tool_calls` `get_weather({"city":"Paris"})` for both choices                                                                                                                            |
 | `qwen25-coder-0.5b`; `qwen25-coder-3b` (benchmark; model under a non-commercial research licence; not catalogued)                                                                      | Bare JSON instead of `<tool_call>` tags. The template's forced grammar allows text before the call, and the model never reaches the tag (still none at 512 tokens), so the reply is text |
 | `lfm25-1.2b-thinking`                                                                                                                                                                  | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
-| `gemma3-270m`, `gemma3-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)), `phi4-mini`                                                     | `400` `model chat template does not render tools`                                                                                                                                        |
+| `gemma3-270m`, `gemma3-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)), phi4-mini (retired 2026-12-01)                                  | `400` `model chat template does not render tools`                                                                                                                                        |
 
 Generation follows the template's own grammar ([ADR 0005](adr/0005-tool-proposal-grammar.md)):
 lazy for `auto` (free text until the template's call marker, then only the call
@@ -983,7 +994,14 @@ Embedding models retain their own pooling behavior from GGUF metadata. The API d
 ### Preferences (`POST /v1/preferences`)
 
 Same validation as the UI **rate** op. Appends one JSONL line to
-`LocalState\training\samples.jsonl`.
+`LocalState\training\samples.jsonl`, marked `"origin":"lan"`.
+
+A sample sent here is whatever its sender wrote, including the `correction` text
+a model would be trained on, and the route has no authentication. So **Train on
+my feedback** leaves LAN samples out unless the user turns on **Also train on
+samples sent over the LAN API** in Settings; no LAN route can change that
+setting. A sample is stored either way. A line with no `origin` (saved before
+origins were recorded) is treated as a LAN sample.
 
 ```bash
 curl -s http://<ip-xbox>:11434/v1/preferences \
@@ -1004,8 +1022,15 @@ Read-only snapshot of on-device train progress (headless or in-app):
 
 ```bash
 curl -s http://<ip-xbox>:11434/v1/training/status
-# → {"state":"idle"|"running"|"ok"|"fail","usable_samples":N, ...}
+# → {"state":"idle"|"running"|"ok"|"fail","usable_samples":N,
+#    "samples":{"gui":G,"lan":L},"lan_samples_used":false, ...}
 ```
+
+`samples` counts the lines training can use (a label other than `dislike`) by
+origin: `gui` for the pad, `lan` for `POST /v1/preferences` and for lines with no
+recorded origin. `lan_samples_used` is the Settings choice, and `usable_samples`
+is what the next in-app run would take: `gui`, plus `lan` only when
+`lan_samples_used` is true.
 
 Optional fields: `result_done`, `progress` (object from
 `training/progress.json`), `result` (parsed

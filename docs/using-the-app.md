@@ -34,11 +34,19 @@ few converted builds download from this repository's `models-v1` release, and
 their upstream licences apply (see each model's source card). xllama doesn't
 sell models or apps.
 
+<img src="media/xllama-app-home.png" alt="xllama chat view in Developer Mode, ready for a prompt, with lfm25-350m in the header and the LAN API panel visible (address redacted)." width="720">
+
 ## Chat
 
 Type with the on-screen keyboard (or a USB keyboard) and send. When the pad
 moves focus into a text field (the prompt or a dialog field), the caret starts
-at the end of its text, so what you type is appended. The toolbar:
+at the end of its text, so what you type is appended.
+
+<img src="media/xllama-chat-multiturn.gif" alt="A multi-turn chat in xllama on the console: a question about the capital of France, two follow-up turns about a landmark and its Italian name, then the Settings dialog with the model picker. The LAN API address and the footer figures are redacted." width="720">
+
+Video: [`xllama-chat-multiturn.mp4`](media/xllama-chat-multiturn.mp4).
+
+The toolbar:
 
 - **History** — saved conversations, newest first; focus starts on the first
   row. With the pad: **A** on a row opens it, **X** on a row deletes it
@@ -57,7 +65,7 @@ the LAN API is on, a panel on the right shows what the endpoint is doing:
 
 - `● LAN API  http://<console IP>:<port>/v1` — the base URL to give a client
   (green listening, amber starting, red bind error);
-- the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
+- the request being served (`▶ chat · granite42-3b · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
 - the last failed request in red, until a later request succeeds or for at
   most 10 minutes.
@@ -86,8 +94,8 @@ The catalogue is not one model in several sizes. Three kinds behave differently
 in ways you will notice, and the picker does not explain them:
 
 - **Chat** (the default, LFM2.5-350M, the larger LFM2.5-1.2B / LFM2-2.6B, and
-  heavier peers such as Llama-3.2-3B or Phi-4-mini, a ~2.5 GB download) — a
-  2048-token context (Phi-4-mini: 4096). This is what a first launch gives you.
+  heavier peers such as Llama-3.2-3B or Granite 4.2 3B, a ~2.2 GB download) — a
+  2048-token context (Granite 4.2 3B: 4096). This is what a first launch gives you.
 - **Coding** (`qwen25-coder-1.5b`, with `qwen25-coder-0.5b` as the fast tier)
   — the same UI, but the session opens a **4096-token** context, because the
   point of the tier is pasting real source. That is the only difference you
@@ -148,9 +156,15 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   appears — a GGUF merged from your preference samples.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
   scale, or `none`; adapter configuration remains part of the catalogue manifest.
-- **Personalize** — status line shows how many **usable** preference samples
-  are in `LocalState\training\samples.jsonl` (Like/Correct count; Dislike is
-  stored but not used for training) and which base GGUF will be used. The
+- **Personalize** — the status line shows how many preference samples a
+  training run would use, how many it leaves out, and which base GGUF will be
+  used. The samples are in `LocalState\training\samples.jsonl`; Like and Correct
+  count, Dislike is stored but not used for training. By default a run uses only
+  the replies you rated on the pad. Samples sent to the console over the LAN
+  API, and samples saved before the app recorded where a sample came from, are
+  kept but not used until you turn on **Also train on samples sent over the LAN
+  API**. Anything on your network can send those, so leave it off unless you
+  know what sent them. The
   secondary dialog button **Train on my feedback** runs an in-process last-block
   partial fine-tune (Lane B), then switches the model picker to `personalized`
   when done. Requires a base GGUF:

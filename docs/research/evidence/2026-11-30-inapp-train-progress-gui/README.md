@@ -31,6 +31,8 @@ One run each; the full runs differ because each trains on the reply the chat mod
 
 ## Screenshots
 
+The console address is redacted.
+
 | File                                 | Run | What it shows                                                                                                           |
 | ------------------------------------ | --- | ----------------------------------------------------------------------------------------------------------------------- |
 | `1-measuring-before-training.png`    | 1   | Retention base stage: "Measuring the model before training… · 0:23 elapsed", bar at 5 %, prompt box off with its notice |
@@ -59,7 +61,8 @@ One run each; the full runs differ because each trains on the reply the chat mod
 
 ## Files
 
-- `gate-inapp-train-1.log` (run 1), `gate-inapp-train-cancel.log` (run 2), `gate-inapp-train-2.log` (run 3)
-  and `gate-inapp-train-3-final.log` (run 4): the gate output, console paths redacted.
-- `lan-status.log`: `GET /v1/training/status` during run 1, about every 25 s, then the status after run 2
-  and after run 3.
+- The six screenshots above.
+- The gate logs of the four runs and the `lan-status.log` capture were not committed: this host's global
+  git ignore excluded `*.log`, so `git add` dropped them silently (fixed for evidence directories by #991).
+  The run directory no longer exists, so they cannot be added now. The Result table and the two code
+  changes above are what those logs recorded; they are not independently reproducible from this folder.

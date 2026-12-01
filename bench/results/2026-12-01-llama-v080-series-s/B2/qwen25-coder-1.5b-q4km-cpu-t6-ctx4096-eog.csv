@@ -1,0 +1,4 @@
+model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions
+qwen25-coder-1.5b,Q4_K_M,cpu,4096,6,104.03,25.66,1173,1928,0,0,271,512,0,xbox-series-s-declared-t6-noeog-proto2,2026-12-01T03:04:19Z,2,2604.9,2606.1,39.27,39.77,40.67,,,,
+qwen25-coder-1.5b,Q4_K_M,cpu,4096,6,103.95,25.74,1173,1942,0,0,271,512,0,xbox-series-s-declared-t6-noeog-proto2,2026-12-01T03:04:57Z,3,2607.0,2608.3,39.10,39.60,40.46,,,,
+qwen25-coder-1.5b,Q4_K_M,cpu,4096,6,103.95,25.67,1173,1959,0,0,271,512,0,xbox-series-s-declared-t6-noeog-proto2,2026-12-01T03:05:35Z,4,2607.1,2608.3,39.26,39.84,40.72,,,,

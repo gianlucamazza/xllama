@@ -40,7 +40,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `session_residency.h`              | Who holds the resident session (GUI or API) and what an Ollama `keep_alive` may do to it: the console app's session never expires or unloads                                                                                                                                                                                                                                                                                                                                                          |
 | `transient_job.h`                  | Fit-or-release for a job that loads per use (image, transcription): release the resident session only when the catalogue `headroom_mb` does not fit (#548, ADR 0016)                                                                                                                                                                                                                                                                                                                                  |
 | `compute_admission.h`              | Process-wide RAII lease for resource-heavy jobs across UI and LAN API; acquire before `session_hub().mtx` (ADR 0008)                                                                                                                                                                                                                                                                                                                                                                                  |
-| `session_preload.h`                | Background pre-load of the resident session: admission, skip log line, retry when the compute permit is released (#850)                                                                                                                                                                                                                                                                                                                                                                               |
+| `session_preload.h`                | Background pre-load of the resident session: admission, skip log lines, retry when the permit is released (#850) or another pre-load ends (#878)                                                                                                                                                                                                                                                                                                                                                      |
 | `api_connection.h`                 | Bounded LAN in-flight slots and the HTTP 200/503 mapping for a compute admit (ADR 0008)                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `api_port.h`                       | LAN API default port and the console bind range; `scripts/lan_api_defaults.py` reads it for the harnesses                                                                                                                                                                                                                                                                                                                                                                                             |
 | `api_failure.h`                    | HTTP status for an exception that escapes a LAN API route: 400 only for a Json accessor failure, 503 out of memory, else 500 (#591)                                                                                                                                                                                                                                                                                                                                                                   |
@@ -107,12 +107,13 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `gpustep.h`                        | GGUF GPU decode probe D1: model shapes, cost model, D1 gates and ladder ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                                                                                                                                                                                                                                                                                                                                                                    |
 | `ggml_d3d12.h`                     | ggml backend `d3d12`: registration, `supports_op` rules, q8 activations, kernel emulation, selftest, opt-in dispatch/layer timing ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                                                                                                                                                                                                                                                                                                          |
 | `d3d12_quant_cache.h`              | Identity-keyed cache of CPU-quantized activations shared by matmuls in one d3d12 graph submission                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `d3d12_q8_quant.h`                 | Host twin of GPU q8 activation quantization (ADR 0017 E1): integer `div_rn` / `f16_rn`, q8_0 AVX2 amax tree, q8_K 32-lane max tree. Host only; no kernel, knob or backend path ([#753](https://github.com/gianlucamazza/xllama/issues/753))                                                                                                                                                                                                                                                           |
 | `d3d12_submission.h`               | D3D12 submission protocol without D3D12 types: `Submission` (the one place that decides complete, removed or pending after `ExecuteCommandLists`), `WaitPolicy`, `kSubmissionWaitLimit` (5 s), the marker a queue must accept, and the probe campaign slot                                                                                                                                                                                                                                            |
-| `d3d12_fault_probe.h`              | Console fault probe (`d3d12fault.flag`, #714): receipt of one stalled d3d12 `MUL_MAT` submission, its JSON, and the pass rule `d3d12_fault_probe_passes` ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-fault-probe-d3d12faultflag))                                                                                                                                                                                                                                                                |
-| `d3d12_queue_probe.h`              | Console queue probe (`d3d12queues.flag`, #941): the sequence table, the receipt of one sequence of command-queue creations on the probe's own device, its JSON, the flag format, and `classify_d3d12_queue_receipts` over the six receipts ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag))                                                                                                                                                                             |
+| `d3d12_fault_probe.h`              | Console fault probe (`d3d12fault.flag`, #714): the flag reader (optional weight size, #882), receipt of one stalled d3d12 `MUL_MAT` submission with memory at each stage, its JSON, and the pass rule `d3d12_fault_probe_passes` ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-fault-probe-d3d12faultflag))                                                                                                                                                                                        |
+| `d3d12_queue_probe.h`              | Console queue probe (`d3d12queues.flag`, #941): the five campaigns' sequence tables (queues; backend-like state before COPY; the backend's init through one stage, `kD3d12InitStages`; that init, then the capture's COMPUTE create and release; the selftest, then COMPUTE and DIRECT queues kept or released, repeated), one receipt, its JSON, the flag, and each campaign's classifier ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag))                             |
 | `cli.h`                            | `parse_cli_args` — Linux command-line parsing                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `platform.h`                       | `log_output`, `detect_threads(_llama)`, `peak_working_set_mb`, `gpu_mem_info`                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `path_utils.h`                     | `resolve_model_path`, `first_gguf_in_dir`, `model_uses_llama_backend`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `path_utils.h`                     | `resolve_model_path`, `first_gguf_in_dir` / `pick_gguf` (one model per directory, #722), `model_uses_llama_backend`                                                                                                                                                                                                                                                                                                                                                                                   |
 | `utf8_utils.h`                     | `utf8_to_wstring`, `wstring_to_utf8` (Windows/UWP)                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `api_policy.h`                     | `classify_api_tools` — a tool proposal is text in the response; the process does not execute tools. Also `response_format` support, numeric and token-limit checks, and `options.num_ctx` bounds                                                                                                                                                                                                                                                                                                      |
 | `capture_probe.h`                  | GraphicsCapture availability probe (metadata only; never starts a capture)                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -165,11 +166,23 @@ applied to the stateless path),
 helpers for the GPU probes and the d3d12 backend; `CommandContext` creates the
 queue, allocator, list and fence that the probes and the backend's `Gpu` both
 derive from; Windows-only, empty on Linux),
-`ggml_d3d12.cpp` (ggml backend `d3d12`: Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS
-MUL_MAT with q8 activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops
-behind LocalState knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE
-(`d3d12-rope.txt`, CPU-computed cos/sin table); llama builds only, the pure
-rules and kernel emulation also build on Linux),
+the ggml backend `d3d12` (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS MUL_MAT with q8
+activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops behind LocalState
+knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE (`d3d12-rope.txt`,
+CPU-computed cos/sin table; llama builds only, Windows-only, empty on Linux) in
+`ggml_d3d12_init.cpp` (`init_gpu` and its stages, the `Gpu` singleton, the
+supplied device), `ggml_d3d12_buffers.cpp` (`D3D12_Host` and `D3D12_Weights`
+buffers and buffer types), `ggml_d3d12_graph.cpp` (backend interface and graph
+compute), `ggml_d3d12_device.cpp` (device, registry, public entry points) and
+`ggml_d3d12_selftest.cpp` (selftest cases and runners, device capabilities),
+which share `ggml_d3d12_gpu.h` (`struct Gpu`, the PSO table and the helpers more
+than one of them uses, in `xllama::d3d12_detail`),
+`ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
+and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and
+GET_ROWS shaders), `ggml_d3d12_report.cpp` (selftest CSV, dispatch, layer and
+phase log lines, knob parsing) and `ggml_d3d12_stub.cpp` (the backend's entry
+points where there is no D3D12); these four build on Linux too, in llama builds
+([stage 3 split](superpowers/plans/2026-12-01-d3d12-stage3-split.md)),
 `ggml_d3d12_transfer.h` (the backend's weight-transfer, fence and
 graph-binding code as templates over a backend description, so the Linux test
 instantiates the same code against a queue double),
@@ -197,7 +210,10 @@ Two text backends, selected by build variant **and** per model at runtime:
     (`ggml_d3d12.h/.cpp`) can run the weight matmuls (Q4_0 / Q4_K / Q6_K /
     Q5_K / IQ4_XS / IQ3_XXS) and a tied Q6_K embedding lookup on the GPU.
   - Activations are quantized to q8 on the CPU exactly as the CPU backend does,
-    so numerics match.
+    so numerics match. `d3d12_q8_quant.h` is the host twin of that arithmetic
+    for the E1 step of ADR 0017 (byte identity with AVX2 `quantize_row_q8_0`
+    and `quantize_row_q8_K_ref`). It is host-only: no kernel, knob, default or
+    backend path.
   - KV, attention (Flash Attention, as on the CPU-only path) and every other op
     stay on the CPU.
   - One place turns the layer request into llama.cpp params:
@@ -340,8 +356,8 @@ prefill captures them in two kinds (#601):
   `KV snapshot not saved`; the next return prefills). Dense GGUF chat models
   reach that before their catalogue window: `llama32-3b` (112 KiB per token,
   measured) after about 1750 tokens, and, from their published configs,
-  `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `phi4-mini`
-  (about 128 KiB, n_ctx 4096) after about 1530. LFM2 hybrids and the Qwen2.5
+  `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `granite42-3b`
+  (80 KiB from its GGUF: 40 layers, 8 KV heads of 64, n_ctx 4096) after about 2450. LFM2 hybrids and the Qwen2.5
   coders fit their whole window. The pool stays at or below the reader's
   `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations. Whether those models keep the limit is open in [#822](https://github.com/gianlucamazza/xllama/issues/822).
 
@@ -384,6 +400,14 @@ permit runs it on the releasing thread when the holder lets go; the callback
 only queues `PreloadSessionAsync` on the UI thread, which pre-loads the model
 selected by then and logs `session preload done`. Nothing polls. If another job
 takes the permit first, the pre-load defers again, once per release (#850).
+A pre-load that finds **another pre-load running** (the user picked a new
+model while the last one was still loading) does not load either: it logs
+`session preload skipped: model '<id>': another preload is running, retrying when it ends`
+and leaves its callback in the hub's `PreloadFollowUp`. The running pre-load
+calls it when it gives the claim back, whether it loaded, failed or deferred, so
+the model selected by then is pre-loaded. Only the latest such callback is kept,
+and claim, queue and release share one mutex, so the callback is never lost
+(#878).
 
 Resource-heavy jobs also share one process-wide compute permit, implemented by
 `include/xllama/compute_admission.h` and proposed in
@@ -1139,8 +1163,9 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_embedding.cpp`               | `embedding.h`                                                                                                                                         |
 | `test_d3d12_shader_model.cpp`      | `d3d12_shader_model.h` E_INVALIDARG step-down and the SM 6.4 device requirement (#796)                                                                |
 | `test_d3d12_submission.cpp`        | `d3d12_submission.h` rejected and accepted markers, removal sentinel, wait expiry, campaign retention and admission                                   |
-| `test_d3d12_fault_probe.cpp`       | `d3d12_fault_probe.h` receipt JSON, the pass rule with one case per failed condition, the non-Windows stub                                            |
-| `test_d3d12_queue_probe.cpp`       | `d3d12_queue_probe.h` sequence table, flag parsing, receipt JSON, the classification truth table, unreadable receipt sets, the non-Windows stub       |
+| `test_d3d12_fault_probe.cpp`       | `d3d12_fault_probe.h` flag reader and weight shape, receipt JSON, the pass rule with one case per failed condition, the non-Windows stub              |
+| `test_d3d12_q8_quant.cpp`          | `d3d12_q8_quant.h` host twin: integer div/fp16, q8_0/q8_K byte identity with ggml-cpu, real RMSNorm rows, NaN/inf, preconditions                      |
+| `test_d3d12_queue_probe.cpp`       | `d3d12_queue_probe.h` sequence and init-stage tables, flags, receipt JSON, each campaign's truth table, unreadable receipt sets, the stub             |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                             |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
@@ -1192,29 +1217,29 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 or XAML compositor, giving D3D12-clean hosts for DirectML work. The following
 flags are supported:
 
-| Flag                   | Entry point              | Purpose                                                              |
-| ---------------------- | ------------------------ | -------------------------------------------------------------------- |
-| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                               |
-| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                               |
-| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process               |
-| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                           |
-| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                  |
-| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                              |
-| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                       |
-| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))  |
-| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                          |
-| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)     |
-| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714) |
-| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue-creation sequence per launch (#941)     |
-| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                 |
-| `mic.flag`             | `run_mic_probe`          | Microphone / AudioGraph probe                                        |
-| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)               |
-| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                           |
-| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)        |
-| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                       |
-| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                               |
-| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)               |
-| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat   |
+| Flag                   | Entry point              | Purpose                                                                 |
+| ---------------------- | ------------------------ | ----------------------------------------------------------------------- |
+| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                                  |
+| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                                  |
+| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process                  |
+| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                              |
+| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                     |
+| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                                 |
+| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                          |
+| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))     |
+| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                             |
+| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)        |
+| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714)    |
+| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue, state, or init sequence per launch (#941) |
+| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                    |
+| `mic.flag`             | `run_mic_probe`          | Microphone / AudioGraph probe                                           |
+| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)                  |
+| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                              |
+| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)           |
+| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                          |
+| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                                  |
+| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)                  |
+| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat      |
 
 ## UWP front-end summary
 

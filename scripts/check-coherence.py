@@ -181,6 +181,7 @@ def check_tool_pins(err, good) -> None:
         "PYYAML_VERSION",
         "OPENAI_PYTHON_VERSION",
         "OPENAI_NODE_VERSION",
+        "MATPLOTLIB_VERSION",
     )
     missing = [k for k in required if k not in pins]
     if missing:
@@ -191,7 +192,7 @@ def check_tool_pins(err, good) -> None:
 
     # Workflows: no literal pin, Python from .python-version.
     literal = re.compile(
-        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d"
+        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d|matplotlib==\d"
         r"|openai[=@]=?\d|python-version:\s*['\"]?\d"
     )
     loads_env = 0
@@ -833,29 +834,68 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
-def check_upstream_table(err, good, root: Path = ROOT) -> None:
-    """The README keeps a copy of docs/upstream.md's pull-request table.
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is named in a workflow or registered with ctest.
 
-    docs/upstream.md owns the statuses; the README repeats the table so a
-    first-time visitor sees it. The two copies must not drift apart.
+    The Python tests run as explicit lists in the workflows (one runs inside
+    ctest), so a module nobody adds to a list never runs: two sat unlisted
+    until 1 December 2026.
+    """
+    runners = [p for p in sorted((root / ".github/workflows").glob("*.yml"))]
+    ctest = root / "tests/CMakeLists.txt"
+    if ctest.is_file():
+        runners.append(ctest)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in runners)
+    missing = [
+        f"tests/{p.name}" for p in sorted((root / "tests").glob("test_*.py"))
+        if not re.search(rf"(?<![\w./-])tests/{re.escape(p.name)}(?![\w.])", text)
+    ]
+    for path in missing:
+        err(f"{path} is run by no workflow and not by ctest: add it to a unittest step "
+            "in .github/workflows/")
+    if not missing:
+        good("every tests/test_*.py is named in a workflow or in tests/CMakeLists.txt")
+
+
+def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
+    """No build preset asks for unbounded parallelism.
+
+    `"jobs": 0` makes `cmake --build --preset` run `make -j` with no limit, which
+    ran the CI runner out of memory on the llama.cpp v0.8.0 tree (#741). Leave
+    `jobs` out (the generator's default) or give a positive count, and pass
+    `-j`/`--parallel` where a bounded parallel build is wanted.
+    """
+    presets = json.loads((root / "CMakePresets.json").read_text(encoding="utf-8"))
+    bad = [p.get("name", "?") for p in presets.get("buildPresets", [])
+           if "jobs" in p and not (isinstance(p["jobs"], int) and p["jobs"] > 0)]
+    for name in bad:
+        err(f"CMakePresets.json build preset {name}: jobs <= 0 means unbounded make -j; "
+            "leave jobs out or set a positive count")
+    if not bad:
+        good("CMakePresets.json build presets set no unbounded job count")
+
+
+def check_upstream_table(err, good, root: Path = ROOT) -> None:
+    """docs/upstream.md owns the upstream pull-request table; the README links it.
+
+    The README carried a second copy of the table until December 2026. A copy
+    drifts, so the README now keeps no upstream rows at all, only a link.
     """
     readme = (root / "README.md").read_text(encoding="utf-8")
     owner = (root / "docs/upstream.md").read_text(encoding="utf-8")
-    marker = "## Upstream contributions"
-    if marker not in readme:
-        err("README has no '## Upstream contributions' section")
-        return
-    readme_rows = upstream_pr_rows(readme[readme.index(marker):])
     owner_rows = upstream_pr_rows(owner)
+    readme_rows = upstream_pr_rows(readme)
     if not owner_rows:
         err("docs/upstream.md has no upstream pull-request table")
-    elif readme_rows != owner_rows:
+    elif readme_rows:
         err(
-            "README upstream pull-request table differs from docs/upstream.md "
-            "(docs/upstream.md owns it; copy its rows)"
+            f"README repeats {len(readme_rows)} upstream pull-request row(s); "
+            "docs/upstream.md owns them, so link it instead of copying"
         )
+    elif "](docs/upstream.md)" not in readme:
+        err("README does not link docs/upstream.md")
     else:
-        good(f"README upstream table matches docs/upstream.md ({len(owner_rows)} PRs)")
+        good(f"upstream table lives only in docs/upstream.md ({len(owner_rows)} PRs), README links it")
 
 
 def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
@@ -1175,8 +1215,11 @@ def main() -> int:
             dm_ver = str(dm.get("version", ""))
             dm_short = ".".join(dm_ver.split(".")[:3])
             if not cited:
-                err(
-                    "docs/screenshots/demo-manifest.json exists but README cites no demo"
+                # The README may drop an old capture (the v1.5.6 recording was
+                # dropped once newer media landed); the manifest then stays the
+                # capture record for docs/screenshots, and nothing is cited.
+                good(
+                    f"README cites no captured demo; v{dm_short} stays in docs/screenshots"
                 )
             elif cited.group(1) != dm_short:
                 err(
@@ -1822,35 +1865,30 @@ def main() -> int:
         if not current:
             good("benchmarks.md prose quotes numbers as dated history only")
 
-        # The README "Models and performance" table restates headline rows from
-        # the generated summary. Each README row must equal the generated row for
-        # the same model and backend (decode tok/s and peak RAM), so the README
-        # is a checked copy rather than a second home for the numbers.
-        gen: dict[tuple[str, str], tuple[str, str]] = {}
-        for line in block.splitlines():
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) < 9 or cells[0] in ("Model", "---"):
-                continue
-            kind = "d3d12" if "d3d12" in cells[3] else "CPU"
-            gen.setdefault((cells[0], kind), (cells[5].strip("*"), cells[7]))
+        # The README "Models and performance" figures are generated by
+        # scripts/generate-readme-charts.py from the same rows as the summary
+        # (resolve_rows), and its --check step in CI fails on any drift. Here,
+        # only require that the section carries the generated block and no
+        # hand-written figure table beside it.
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        sec = re.search(r"## Models and performance.*?\n(\|.*?)\n\n", readme, re.S)
+        sec = re.search(r"## Models and performance.*?(?=\n## )", readme, re.S)
         if not sec:
-            err("README Models and performance table not found")
+            err("README Models and performance section not found")
         else:
-            bad = 0
-            for line in sec.group(1).splitlines()[2:]:
-                cells = [c.strip() for c in line.strip().strip("|").split("|")]
-                if len(cells) != 4:
-                    continue
-                name, dec, backend, peak = cells
-                kind = "d3d12" if "d3d12" in backend else "CPU"
-                want = gen.get((name, kind))
-                if want != (dec, peak):
-                    bad += 1
-                    err(f"README table row {name} ({kind}) {dec}/{peak} != summary {want}")
-            if not bad:
-                good("README model table matches the generated summary")
+            body = re.sub(
+                r"<!-- BEGIN GENERATED README MATRIX -->.*?<!-- END GENERATED README MATRIX -->",
+                "",
+                sec.group(0),
+                flags=re.S,
+            )
+            if "<!-- BEGIN GENERATED README MATRIX -->" not in sec.group(0):
+                err("README Models and performance has no generated matrix "
+                    "(scripts/generate-readme-charts.py)")
+            elif re.search(r"^\|.*\d+\.\d", body, re.M):
+                err("README Models and performance has a hand-written figure table; "
+                    "the generated matrix is the only one")
+            else:
+                good("README model matrix is the generated block")
 
     # --- model-matrix keeps status, not a second perf table ---
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
@@ -2026,6 +2064,8 @@ def main() -> int:
         "gemma3-270m": (3, 8),
         # 2026-09-30 catalogue gates (#268): phi4-mini T3 H9.
         "phi4-mini": (6, 8),
+        # 2026-12-01 (#521): granite42-3b, which replaced phi4-mini, on v0.8.0.
+        "granite42-3b": (6, 8),
     }
     for model, (a, b) in expect_h9.items():
         s, n = sum(h9[model]), len(h9[model])
@@ -2221,6 +2261,8 @@ def main() -> int:
     check_sdk_reference(err, good)
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
+    check_build_preset_jobs(err, good)
+    check_python_tests_in_ci(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)

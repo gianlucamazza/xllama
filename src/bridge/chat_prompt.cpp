@@ -97,6 +97,16 @@ bool model_is_granite(const std::string& model_id) {
     return to_lower(model_basename(model_id)).find("granite") != std::string::npos;
 }
 
+bool model_is_granite42(const std::string& model_id) {
+    const std::string b = to_lower(model_basename(model_id));
+    return b.find("granite-4.2") != std::string::npos ||
+           b.find("granite_4.2") != std::string::npos || b.find("granite42") != std::string::npos;
+}
+
+bool model_is_lfm3(const std::string& model_id) {
+    return to_lower(model_basename(model_id)).find("lfm3") != std::string::npos;
+}
+
 bool model_is_olmoe(const std::string& model_id) {
     const std::string b = to_lower(model_basename(model_id));
     return b.find("olmoe") != std::string::npos || b.find("olmo-e") != std::string::npos ||
@@ -282,11 +292,37 @@ ChatFormat chat_format_for(const std::string& model_id, bool thinking) {
         f.system_style = SystemStyle::DedicatedTurn;
         f.stop_sequences = {"<|end|>"};
         f.gen_suffix = {};
+    } else if (model_is_granite42(model_id) || model_is_lfm3(model_id)) {
+        // IBM Granite 4.2 (chat_template.jinja, #521) and LFM3 (#522): ChatML
+        // tokens, a system turn always (empty when the caller has none), and a
+        // thinking switch the reasoning control drives. On, the generation
+        // prompt opens the reasoning block (Granite 4.2 with a newline, LFM3
+        // without); off, it closes an empty one with no blank line. Past
+        // assistant turns start with that empty block in both modes, as both
+        // templates render them. LFM3's GGUF does not add BOS, so the template
+        // writes it.
+        const bool lfm3 = model_is_lfm3(model_id);
+        f.kind = lfm3 ? ChatFormatKind::Lfm3 : ChatFormatKind::Granite42;
+        f.turn_open = "<|im_start|>";
+        f.turn_close = "<|im_end|>\n";
+        f.role_sep = "\n";
+        f.user_tag = "user";
+        f.assistant_tag = "assistant";
+        f.system_tag = "system";
+        f.system_sep = "";
+        f.system_style = SystemStyle::DedicatedTurn;
+        f.stop_sequences = {"<|im_end|>"};
+        const std::string closed = std::string(kThinkOpen) + kThinkClose;
+        f.gen_suffix = thinking ? std::string(kThinkOpen) + (lfm3 ? "" : "\n") : closed;
+        f.reasoning_opened = thinking;
+        f.history_assistant_prefix = closed;
+        f.strip_thinking_content = thinking;
+        f.bos = lfm3 ? "<|startoftext|>" : "";
     } else if (model_is_granite(model_id)) {
-        // IBM Granite 4.x instruct (chat_template.jinja): dedicated system
+        // IBM Granite 4.0 instruct (chat_template.jinja): dedicated system
         // turn, no extra space after <|end_of_role|>, generation header has
-        // no closer. Same tokens as Granite 3.x instruct. Built once so #521
-        // (dense 4.2-3B) reuses this branch.
+        // no closer. Same tokens as Granite 3.x instruct. Granite 4.2 changed
+        // template and has its own branch above.
         f.kind = ChatFormatKind::Granite;
         f.turn_open = "<|start_of_role|>";
         f.turn_close = "<|end_of_text|>\n";
@@ -413,9 +449,10 @@ std::string ChatFormat::render_prompt(const std::string& system,
         // History assistant turns use assistant_close() (OLMoE ends those
         // turns with the end-of-text token). They also carry gen_suffix when
         // gen_suffix_in_history is set (SmolLM3 puts its empty-think block
-        // there, and the KV cache already holds it).
+        // there, and the KV cache already holds it), then
+        // history_assistant_prefix (Granite 4.2's empty think block).
         p += turn_open + assistant_tag + role_sep + (gen_suffix_in_history ? gen_suffix : "") +
-             t.assistant + assistant_close();
+             history_assistant_prefix + t.assistant + assistant_close();
     }
 
     p += turn_open + user_tag + role_sep + user_content(final_user) + turn_close;

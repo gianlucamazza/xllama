@@ -201,7 +201,7 @@ TEST_CASE("phi detection") {
 TEST_CASE("granite detection") {
     CHECK(model_is_granite("granite40-h-tiny"));
     CHECK(model_is_granite("granite-4.0-h-tiny-Q3_K_S.gguf"));
-    CHECK(model_is_granite("granite-4.2-3b")); // #521 reuses this renderer
+    CHECK(model_is_granite("granite-4.2-3b")); // the family; 4.2 has its own format
     CHECK(model_is_granite("/models/cache/granite-4.0-h-tiny-Q3_K_S.gguf"));
     CHECK_FALSE(model_is_granite("lfm25-350m"));
     CHECK_FALSE(model_is_granite("llama32-3b"));
@@ -214,7 +214,8 @@ TEST_CASE("granite wins over a llama substring in the same basename") {
     // Re-quantised Granite files are often named after the tool or runtime
     // ("…-ollama", "…-llamacpp"); "llama" is a substring there, not the family.
     CHECK(chat_format_for("granite-4.0-h-tiny-ollama-Q4_K_M.gguf").kind == ChatFormatKind::Granite);
-    CHECK(chat_format_for("/m/granite-4.2-3b-llamacpp-Q4_0.gguf").kind == ChatFormatKind::Granite);
+    CHECK(chat_format_for("/m/granite-4.2-3b-llamacpp-Q4_0.gguf").kind ==
+          ChatFormatKind::Granite42);
     CHECK(chat_format_for("Llama-3.2-3B-Instruct-Q3_K_S.gguf").kind == ChatFormatKind::Llama3);
 }
 
@@ -251,7 +252,7 @@ TEST_CASE("chat format selection") {
     CHECK(chat_format_for("phi35-mini").kind == ChatFormatKind::Phi3);
     CHECK(chat_format_for("phi4-mini").kind == ChatFormatKind::Phi3);
     CHECK(chat_format_for("granite40-h-tiny").kind == ChatFormatKind::Granite);
-    CHECK(chat_format_for("granite-4.2-3b").kind == ChatFormatKind::Granite);
+    CHECK(chat_format_for("granite-4.2-3b").kind == ChatFormatKind::Granite42);
 
     const ChatFormat qwen = chat_format_for("qwen35-0.8b");
     CHECK(qwen.kind == ChatFormatKind::ChatML);
@@ -570,8 +571,8 @@ TEST_CASE("granite 4.x render matches the IBM instruct golden") {
                                                 "<|start_of_role|>assistant<|end_of_role|>");
 }
 
-TEST_CASE("granite 4.x multi-turn keeps the system turn and closes history") {
-    const ChatFormat f = chat_format_for("granite-4.2-3b"); // #521 reuses this branch
+TEST_CASE("granite 4.0 multi-turn keeps the system turn and closes history") {
+    const ChatFormat f = chat_format_for("granite40-h-tiny");
     const std::string p = f.render_prompt("Be concise.", {{"hi", "hello"}}, "how are you?");
     CHECK(p == "<|start_of_role|>system<|end_of_role|>Be concise.<|end_of_text|>\n"
                "<|start_of_role|>user<|end_of_role|>hi<|end_of_text|>\n"
@@ -810,4 +811,97 @@ TEST_CASE("a templated one-shot request tokenises its markers as special tokens"
     InferenceParams raw;
     raw.prompt = templated.prompt;
     CHECK(count_im_start(raw) == 0);
+}
+
+TEST_CASE("granite 4.2 detection: its own format, never the 4.0 one") {
+    for (const char* id : {"granite42-3b", "granite-4.2-3b", "granite-4.2-3b-Q4_K_M.gguf",
+                           "/m/granite_4.2_3b.gguf", "granite42-3b-thinking"}) {
+        CAPTURE(id);
+        CHECK(model_is_granite42(id));
+        CHECK(model_is_granite(id));
+        CHECK(chat_format_for(id).kind == ChatFormatKind::Granite42);
+    }
+    for (const char* id : {"granite40-h-tiny", "granite-4.0-h-1b-Q4_0.gguf", "lfm25-350m",
+                           "/srv/granite42-cache/lfm25-350m.gguf"}) {
+        CAPTURE(id);
+        CHECK_FALSE(model_is_granite42(id));
+    }
+    CHECK(chat_format_for("granite-4.0-h-1b-Q4_0.gguf").kind == ChatFormatKind::Granite);
+}
+
+// The expected strings below are the official chat_template.jinja of
+// ibm-granite/granite-4.2-3b rendered with add_generation_prompt=true.
+TEST_CASE("granite 4.2 no-think: closed empty think block, ChatML turns") {
+    const ChatFormat f = chat_format_for("granite42-3b", /*thinking=*/false);
+    CHECK(f.stop_sequences == std::vector<std::string>{"<|im_end|>"});
+    CHECK(f.render_prompt("Be concise.", {}, "hi") == "<|im_start|>system\nBe concise.<|im_end|>\n"
+                                                      "<|im_start|>user\nhi<|im_end|>\n"
+                                                      "<|im_start|>assistant\n<think></think>");
+    // No system message: the template still opens an empty system turn.
+    CHECK(f.render_prompt("", {}, "hi") == "<|im_start|>system\n<|im_end|>\n"
+                                           "<|im_start|>user\nhi<|im_end|>\n"
+                                           "<|im_start|>assistant\n<think></think>");
+    CHECK(f.render_system_prefix("S") == "<|im_start|>system\nS<|im_end|>\n");
+    CHECK_FALSE(f.reasoning_opened);
+    CHECK(f.postprocess_output("Hello.") == "Hello.");
+}
+
+TEST_CASE("granite 4.2 thinking: the prompt opens the reasoning block") {
+    const ChatFormat f = chat_format_for("granite42-3b", /*thinking=*/true);
+    CHECK(f.render_prompt("S", {}, "hi") == "<|im_start|>system\nS<|im_end|>\n"
+                                            "<|im_start|>user\nhi<|im_end|>\n"
+                                            "<|im_start|>assistant\n<think>\n");
+    CHECK(f.reasoning_opened);
+    const ThinkingSplit split = f.split_output("plan the answer\n</think>\nHello.");
+    CHECK(split.reasoning.find("plan the answer") != std::string::npos);
+    CHECK(f.postprocess_output("plan the answer\n</think>\nHello.") == "Hello.");
+    // The thinking id is the model's own behaviour.
+    CHECK(chat_format_for("granite42-3b-thinking").reasoning_opened);
+    CHECK_FALSE(chat_format_for("granite42-3b").reasoning_opened);
+}
+
+TEST_CASE("granite 4.2 history: past turns start with an empty think block in both modes") {
+    for (const bool thinking : {false, true}) {
+        CAPTURE(thinking);
+        const ChatFormat f = chat_format_for("granite42-3b", thinking);
+        const std::string p = f.render_prompt("S", {{"a", "first"}, {"b", "second"}}, "c");
+        CHECK(p == "<|im_start|>system\nS<|im_end|>\n"
+                   "<|im_start|>user\na<|im_end|>\n"
+                   "<|im_start|>assistant\n<think></think>first<|im_end|>\n"
+                   "<|im_start|>user\nb<|im_end|>\n"
+                   "<|im_start|>assistant\n<think></think>second<|im_end|>\n"
+                   "<|im_start|>user\nc<|im_end|>\n"
+                   "<|im_start|>assistant\n" +
+                       f.gen_suffix);
+    }
+    // No-think KV reuse: the delta after a stopped turn closes it and opens the
+    // next one exactly as a full re-render would.
+    const ChatFormat f = chat_format_for("granite42-3b", false);
+    CHECK(f.render_delta("next", /*prev_ended_with_stop=*/true) ==
+          "\n<|im_start|>user\nnext<|im_end|>\n<|im_start|>assistant\n<think></think>");
+}
+
+// LFM3 (#522): the GGUF's embedded jinja (LiquidAI/LFM3-1.7B-GGUF @ cd0c74c5)
+// rendered with add_generation_prompt=true and bos_token=<|startoftext|>.
+TEST_CASE("lfm3: ChatML with a thinking switch and the template's own BOS") {
+    for (const char* id : {"lfm3-1.7b", "LFM3-1.7B-QAD-Q4_0.gguf", "/m/lfm3-1.7b-thinking.gguf"})
+        CHECK(chat_format_for(id).kind == ChatFormatKind::Lfm3);
+    for (const char* id : {"lfm25-350m", "lfm2-2.6b", "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
+                           "/srv/lfm3-cache/lfm25-350m.gguf"})
+        CHECK(chat_format_for(id).kind != ChatFormatKind::Lfm3);
+    const ChatFormat off = chat_format_for("lfm3-1.7b", /*thinking=*/false);
+    CHECK(off.render_prompt("S", {{"a", "first"}}, "b") ==
+          "<|startoftext|><|im_start|>system\nS<|im_end|>\n"
+          "<|im_start|>user\na<|im_end|>\n"
+          "<|im_start|>assistant\n<think></think>first<|im_end|>\n"
+          "<|im_start|>user\nb<|im_end|>\n"
+          "<|im_start|>assistant\n<think></think>");
+    const ChatFormat on = chat_format_for("lfm3-1.7b", /*thinking=*/true);
+    CHECK(on.render_prompt("S", {}, "b") ==
+          "<|startoftext|><|im_start|>system\nS<|im_end|>\n"
+          "<|im_start|>user\nb<|im_end|>\n<|im_start|>assistant\n<think>");
+    CHECK(on.reasoning_opened);
+    // The pinned head a context shift keeps carries the BOS (#169).
+    CHECK(off.render_system_prefix("S") == "<|startoftext|><|im_start|>system\nS<|im_end|>\n");
+    CHECK(on.postprocess_output("plan\n</think>\nRome.") == "Rome.");
 }

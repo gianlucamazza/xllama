@@ -32,6 +32,7 @@
     #include "xllama/api_pull_policy.h"
     #include "xllama/api_request_fields.h"
     #include "xllama/api_sampling.h"
+    #include "xllama/app_settings.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
     #include "xllama/diffusion/request.h"
@@ -1008,7 +1009,7 @@ std::string write_tool_proposal(::xllama::GenerateParams gp, const ::xllama::Too
     const bool hit_cap = generated.hit_token_limit(gp.n_predict);
     const ::xllama::ToolParseResult parsed = ::xllama::parse_tool_generation(
         session->resident_llama_model(), thinking, "", messages, request.tools, request.choice,
-        request.forced_name, generated.output_text, hit_cap);
+        request.forced_name, generated.output_text, hit_cap, request.parallel_tool_calls);
     const auto parsed_at = Clock::now();
     const auto elapsed_us = [](Clock::time_point begin, Clock::time_point end) {
         return std::chrono::duration_cast<std::chrono::microseconds>(end - begin).count();
@@ -1017,9 +1018,9 @@ std::string write_tool_proposal(::xllama::GenerateParams gp, const ::xllama::Too
         "[xllama] api: tool_proposal prepare_us=" + std::to_string(elapsed_us(started, prepared)) +
         " generate_us=" + std::to_string(elapsed_us(prepared, generated_at)) +
         " parse_us=" + std::to_string(elapsed_us(generated_at, parsed_at)) + "\n");
-    const ::xllama::ChoiceAssembly assembly =
-        ::xllama::assemble_choice(generated.output_text, parsed.content, parsed.calls, hit_cap,
-                                  thinking, parsed.reasoning, markup, prefill);
+    const ::xllama::ChoiceAssembly assembly = ::xllama::assemble_choice(
+        generated.output_text, parsed.content, parsed.calls, hit_cap, thinking, parsed.reasoning,
+        markup, prefill, request.parallel_tool_calls);
     const int n_reasoning = reasoning_tokens.count(thinking, parsed.reasoning);
 
     // Native Ollama needs each call's arguments to be an object; refuse before
@@ -1096,7 +1097,8 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
             [&](const std::vector<::xllama::ChatMessage>& messages,
                 const std::vector<::xllama::ToolSpec>& tools) {
                 return ::xllama::render_tool_prompt(llama_model, thinking, "", messages, tools,
-                                                    request.choice, request.forced_name);
+                                                    request.choice, request.forced_name,
+                                                    request.parallel_tool_calls);
             },
             [session](const std::string& text) { return session->count_tokens(text); });
     } catch (const std::bad_alloc&) {
@@ -1172,7 +1174,7 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
         ::xllama::parse_tool_request(body, native && native->replay_without_tools);
     if (!request.error.empty()) {
         status = "400 Bad Request";
-        return openai_error_json(request.error);
+        return openai_error_json(request.error, request.error_code, request.error_param);
     }
     const bool proposal = request.disposition == ::xllama::ApiToolDisposition::Proposal ||
                           request.disposition == ::xllama::ApiToolDisposition::Legacy;
@@ -1945,7 +1947,10 @@ std::string handle_preferences(const std::string& body, const char*& status) {
     }
     const std::string preferred =
         winrt::to_string(root.GetNamedString(L"preferred_assistant", L""));
-    const std::string line = ::xllama::format_preference_sample_jsonl(label, messages, preferred);
+    // Every sample this route writes is marked as sent over the LAN: the sender
+    // chooses its whole content, and in-app training leaves it out by default.
+    const std::string line = ::xllama::format_preference_sample_jsonl(::xllama::SampleOrigin::Lan,
+                                                                      label, messages, preferred);
     if (line.empty()) {
         status = "400 Bad Request";
         return openai_error_json("could not format preference sample");
@@ -2010,9 +2015,19 @@ std::string handle_training_status() {
             root.Insert(L"outcome_message", outcome.Lookup(L"message"));
         }
     }
-    const int samples = ::xllama::count_usable_preference_samples(
+    // usable_samples is what the next in-app run would take: pad samples, plus
+    // the LAN ones only when the user turned that on in Settings.
+    const ::xllama::PreferenceSampleCounts counts = ::xllama::count_preference_samples(
         ::xllama::resolve_local_path(::xllama::kPreferenceSamplesRelPath));
-    root.Insert(L"usable_samples", JsonValue::CreateNumberValue(samples));
+    bool lan_samples_used = false;
+    if (const auto text = ::xllama::read_local_file(::xllama::kSettingsFileName))
+        lan_samples_used = ::xllama::parse_app_settings(*text).settings.train_on_lan_samples;
+    root.Insert(L"usable_samples", JsonValue::CreateNumberValue(counts.usable(lan_samples_used)));
+    JsonObject by_origin;
+    by_origin.Insert(L"gui", JsonValue::CreateNumberValue(counts.gui));
+    by_origin.Insert(L"lan", JsonValue::CreateNumberValue(counts.lan));
+    root.Insert(L"samples", by_origin);
+    root.Insert(L"lan_samples_used", JsonValue::CreateBooleanValue(lan_samples_used));
     return winrt::to_string(root.Stringify());
 }
 

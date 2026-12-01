@@ -107,8 +107,8 @@ bool MainPageController::SubmitFeedback(size_t assistant_index, const std::strin
 
     const std::vector<std::pair<std::string, std::string>> messages = {
         {"user", user->content}, {"assistant", assistant.content}};
-    const std::string line =
-        ::xllama::format_preference_sample_jsonl(label, messages, preferred_assistant);
+    const std::string line = ::xllama::format_preference_sample_jsonl(
+        ::xllama::SampleOrigin::Gui, label, messages, preferred_assistant);
     if (line.empty())
         return fail("could not format preference sample");
 
