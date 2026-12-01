@@ -859,7 +859,20 @@ assert any(e.get("status") == "pulling model" for e in events)
 		verdict=1
 	fi
 
-	if [[ "$pull_kind" == "embedding" ]]; then
+	if [[ "$pull_kind" == "transcription" ]]; then
+		# ADR 0016 §3: the pull ends at the download; the model loads per request
+		# (validate-transcription.py drives that through the transcribe mode).
+		if python3 -c '
+import json,sys
+events=[json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+assert not any(e.get("status") == "loading model" for e in events), events
+' "${TMPDIR_LOCAL}/pull-stream.ndjson"; then
+			echo "  ok: transcription pull ended at the download (no loading model record)"
+		else
+			echo "  FAIL: transcription pull loaded the model as the session"
+			verdict=1
+		fi
+	elif [[ "$pull_kind" == "embedding" ]]; then
 		req=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1],"input":"pull smoke query"}))' "$pull_model")
 		code=$(curl -sS -m 300 -o "${TMPDIR_LOCAL}/pull-infer.json" -w "%{http_code}" \
 			-H 'Content-Type: application/json' -d "$req" "${API_URL}/api/embed" || echo "000")
