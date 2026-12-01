@@ -75,7 +75,10 @@ class StoreIdentityTests(unittest.TestCase):
         self.assertEqual(MODULE.check_committed_store_manifest(text), [])
         self.assertNotIn(MODULE.TEST_IDENTITY_NAME, text)
         self.assertNotIn(MODULE.TEST_PUBLISHER, text)
-        self.assertNotIn('Publisher="CN=', text)
+        identity_pub = MODULE._IDENTITY_PUBLISHER.search(text)
+        self.assertIsNotNone(identity_pub)
+        assert identity_pub is not None
+        self.assertNotIn('Publisher="CN=', identity_pub.group(0))
 
     def test_check_cli_accepts_the_committed_file(self) -> None:
         result = _run(STORE_MANIFEST, extra_args=["--check"])
@@ -229,6 +232,30 @@ class StoreIdentityTests(unittest.TestCase):
         self.assertIsNotNone(store_rev)
         assert store_rev is not None
         self.assertEqual(store_rev.group(5), "0")
+
+    def test_store_manifest_declares_vclibs(self) -> None:
+        # Same Name / MinVersion / Publisher as AppxManifest.xml. The Store
+        # installs Microsoft.VCLibs.140.00 from this declaration.
+        ns = {"m": "http://schemas.microsoft.com/appx/manifest/foundation/windows10"}
+        store = ET.parse(STORE_MANIFEST).getroot()
+        deps = store.findall("m:Dependencies/m:PackageDependency", ns)
+        vclibs = [d for d in deps if d.get("Name") == "Microsoft.VCLibs.140.00"]
+        self.assertEqual(len(vclibs), 1, deps)
+        self.assertEqual(vclibs[0].get("MinVersion"), "14.0.0.0")
+        self.assertEqual(
+            vclibs[0].get("Publisher"),
+            "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, "
+            "S=Washington, C=US",
+        )
+        dev = ET.parse(DEV_MANIFEST).getroot()
+        dev_deps = [
+            d
+            for d in dev.findall("m:Dependencies/m:PackageDependency", ns)
+            if d.get("Name") == "Microsoft.VCLibs.140.00"
+        ]
+        self.assertEqual(len(dev_deps), 1)
+        self.assertEqual(dev_deps[0].get("MinVersion"), vclibs[0].get("MinVersion"))
+        self.assertEqual(dev_deps[0].get("Publisher"), vclibs[0].get("Publisher"))
 
     def test_committed_store_xml_is_well_formed(self) -> None:
         # XML comments cannot contain "--"; a flag like --output in a comment
