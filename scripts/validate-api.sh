@@ -51,7 +51,8 @@
 #          once for a streamed tool proposal (#594). DISCONNECT_MODEL (default
 #          llama32-3b) must be slow enough for that and a GGUF with a tool
 #          template. Not part of `all`.
-#   prefs  POST /v1/preferences -> appends a like sample (#118).
+#   prefs  POST /v1/preferences -> appends a dislike sample, which no training
+#          run uses, so the probe leaves nothing to train on (#118, #929).
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
 #   compat native Ollama /api/chat and /api/generate (validate-api-compat.py):
 #          NDJSON and JSON framing, refused options and fields, think,
@@ -149,15 +150,8 @@ delete_file() {
 }
 
 restart_app() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \
-		"${BASE_URL}/api/taskmanager/app?package=${PFN}" >/dev/null 2>&1 || true
-	sleep 2
-	local pfamily aumid
-	# shellcheck disable=SC2001
-	pfamily=$(echo "$PFN" | sed 's/_[0-9][0-9.]*_[^_]*__/_/')
-	aumid=$(printf '%s!xllama' "$pfamily" | base64 | tr -d '\n')
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST -d "" \
-		"${BASE_URL}/api/taskmanager/app?appid=${aumid}" >/dev/null 2>&1 || true
+	# One stop and one start for every script: scripts/deploy.sh (#964).
+	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
 # Deploy api.flag + model.txt and (re)launch so the endpoint comes up.
@@ -868,7 +862,8 @@ assert any(e.get("status") == "pulling model" for e in events)
 validate_prefs() {
 	echo "=== prefs: POST /v1/preferences ==="
 	local req resp code
-	req='{"label":"like","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}'
+	# A dislike: the route appends it like any sample, and training skips it.
+	req='{"label":"dislike","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}'
 	code=$(curl -sS -m 30 -o "${TMPDIR_LOCAL}/prefs.json" -w "%{http_code}" \
 		-H 'Content-Type: application/json' -d "$req" \
 		"${API_URL}/v1/preferences" || echo "000")
@@ -889,7 +884,9 @@ validate_train() {
 		"${API_URL}/v1/training/status" || echo "000")
 	resp=$(cat "${TMPDIR_LOCAL}/train.json" 2>/dev/null || true)
 	echo "  HTTP ${code}: ${resp:0:160}"
-	if [[ "$code" == "200" ]] && grep -q '"state"' <<<"$resp"; then
+	# The counts by origin, and whether the next in-app run takes LAN samples.
+	if [[ "$code" == "200" ]] && grep -q '"state"' <<<"$resp" &&
+		grep -q '"samples"' <<<"$resp" && grep -q '"lan_samples_used"' <<<"$resp"; then
 		echo "train: PASS"
 		return 0
 	fi
@@ -932,7 +929,9 @@ def samples():
     status, _, body = exchange(b"GET /v1/training/status HTTP/1.1\r\nHost: x\r\n\r\n")
     try:
         # Parse the complete response, not the bounded diagnostic preview.
-        count = json.loads(body).get("usable_samples")
+        # A sample this route writes is a LAN sample; usable_samples leaves
+        # those out unless the user opted in, so it cannot show a side effect.
+        count = json.loads(body).get("samples", {}).get("lan")
         return count if status == "200" and type(count) is int and count >= 0 else None
     except (ValueError, AttributeError):
         return None
@@ -956,13 +955,13 @@ for name, raw, close_write, want in cases:
     print(f"  {'ok' if ok else 'FAIL'}: {name} -> {status} in {secs:.1f}s (want {want}) {body[:120]}")
 after = samples()
 if before is None or after is None:
-    print("  FAIL: training status lacks a valid usable_samples counter; side effects unverified")
+    print("  FAIL: training status lacks a valid samples.lan counter; side effects unverified")
     fail = 1
 elif after != before:
-    print(f"  FAIL: usable_samples {before} -> {after}: a refused request had a side effect")
+    print(f"  FAIL: samples.lan {before} -> {after}: a refused request had a side effect")
     fail = 1
 else:
-    print(f"  ok: usable_samples unchanged ({after})")
+    print(f"  ok: samples.lan unchanged ({after})")
 print("framing: " + ("FAIL" if fail else "PASS"))
 raise SystemExit(fail)
 PYFRAME
