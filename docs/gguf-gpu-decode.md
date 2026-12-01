@@ -1786,7 +1786,8 @@ weight decode, which the tile shares, costs more than their activation reads.
 #778 rebuilds the Q4_0 shader with the activation work hoisted out of the row
 loop. Each output still adds the same terms in the same order, so the result
 should stay byte-identical to the single-column kernel. In the compiled DXIL
-(dxc 1.9.2609, which reproduces the committed blobs byte for byte), the inner
+(dxc 1.9.2609, the release `scripts/compile-shaders.py` requires, which
+reproduces the committed blobs byte for byte), the inner
 loop has 56 buffer loads and 80 packed dot products, against 104 and 128 in
 the #414 shader and 116 and 80 for four single-column dispatches. The Q4_K and
 Q6_K four-column blobs are the measured #414 ones, unchanged.
