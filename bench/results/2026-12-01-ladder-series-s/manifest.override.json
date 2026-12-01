@@ -1,0 +1,76 @@
+{
+  "_comment": "LocalState/manifest.json override for the Series S T3 and H9 of the 2026-12-01 ladder candidates (#957, #520, #519, #521). Not catalogue entries; removed after the slot.",
+  "models": [
+    {
+      "name": "granite40-h-1b",
+      "display": "Granite 4.0 H 1B (T3 override)",
+      "kind": "gguf",
+      "n_ctx": 2048,
+      "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.0-h-1b-GGUF/resolve/408580999f394d67b425c1e99ae9fe4a540c9672",
+      "files": [
+        {
+          "filename": "granite-4.0-h-1b-Q4_0.gguf",
+          "approx_bytes": 868316384,
+          "sha256": "23b20864c9544bd98ac6d5b8c53dec61992cc7add09fdd5f6b77472a4679a148"
+        }
+      ]
+    },
+    {
+      "name": "granite40-h-350m",
+      "display": "Granite 4.0 H 350M (T3 override)",
+      "kind": "gguf",
+      "n_ctx": 2048,
+      "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.0-h-350m-GGUF/resolve/ddc201ef6faff3b04a26f28055fe61cba9a8f9e7",
+      "files": [
+        {
+          "filename": "granite-4.0-h-350m-Q4_0.gguf",
+          "approx_bytes": 216073120,
+          "sha256": "7adb3d5765ad12b83b1c08a90746d8925af718545b4a36287e8dac8f83b72ab6"
+        }
+      ]
+    },
+    {
+      "name": "minicpm5-2b",
+      "display": "MiniCPM5 2B Q8_0 (T3 override)",
+      "kind": "gguf",
+      "n_ctx": 2048,
+      "hf_base_url": "https://huggingface.co/openbmb/MiniCPM5-2B-GGUF/resolve/8ad02b786ab81e33d465e1c80562640c55ab2877",
+      "files": [
+        {
+          "filename": "MiniCPM5-2B-Q8_0.gguf",
+          "approx_bytes": 2679710688,
+          "sha256": "c5415f8989bf88a8288f1b55a3cc371af53c07b0faa220a63bd7a990cfaba078"
+        }
+      ]
+    },
+    {
+      "name": "lfm25-2.6b-thinking",
+      "display": "LFM2.5 2.6B thinking (T3 override)",
+      "kind": "gguf",
+      "n_ctx": 2048,
+      "n_predict": 1024,
+      "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-2.6B-GGUF/resolve/e7caca5d835a3901a8e0d63e94009429bafafdfc",
+      "files": [
+        {
+          "filename": "LFM2.5-2.6B-QAD-Q4_0.gguf",
+          "approx_bytes": 1593894944,
+          "sha256": "a247afd6414918eac8e520a9e6137dc271235461ecbe1180462221d5b8d40b03"
+        }
+      ]
+    },
+    {
+      "name": "granite42-3b",
+      "display": "Granite 4.2 3B (T3 override)",
+      "kind": "gguf",
+      "n_ctx": 2048,
+      "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/c40945d71cd90f249a56985e8155551a9188dc30",
+      "files": [
+        {
+          "filename": "granite-4.2-3b-Q4_K_M.gguf",
+          "approx_bytes": 2244011552,
+          "sha256": "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5"
+        }
+      ]
+    }
+  ]
+}
