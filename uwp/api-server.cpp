@@ -31,6 +31,7 @@
     #include "xllama/api_policy.h"
     #include "xllama/api_pull_policy.h"
     #include "xllama/api_request_fields.h"
+    #include "xllama/api_route.h"
     #include "xllama/api_sampling.h"
     #include "xllama/app_settings.h"
     #include "xllama/chat_prompt.h"
@@ -238,29 +239,15 @@ void write_raw(StreamSocket const& socket, const std::string& out) {
     writer.DetachStream();
 }
 
+// Reply heads are xllama/http_framing.h (host-tested); this file only writes them.
 void write_response(StreamSocket const& socket, const char* status, const std::string& json) {
-    std::string out = "HTTP/1.1 ";
-    out += status;
-    out += "\r\nContent-Type: application/json\r\nContent-Length: ";
-    out += std::to_string(json.size());
-    // Allow-Origin alone is not enough for browser clients: they send a custom
-    // Authorization header + application/json, which triggers a CORS preflight
-    // (handled separately in handle_connection).
-    out += "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
-    out += json;
-    write_raw(socket, out);
+    write_raw(socket, ::xllama::http_json_response(status, json));
 }
-
-// The 200 head of a native Ollama stream (pull progress, chat and generate).
-constexpr const char* kNdjsonResponseHead =
-    "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
-    "Transfer-Encoding: chunked\r\nConnection: close\r\n"
-    "Access-Control-Allow-Origin: *\r\n\r\n";
 
 class PullJsonStream {
   public:
     explicit PullJsonStream(StreamSocket const& socket) {
-        write_raw(socket, kNdjsonResponseHead);
+        write_raw(socket, ::xllama::ndjson_response_head());
         m_writer = DataWriter(socket.OutputStream());
         m_writer.UnicodeEncoding(UnicodeEncoding::Utf8);
     }
@@ -353,7 +340,7 @@ StreamHeadStatus write_chat_head(StreamSocket const& socket, ChatWire wire) {
         writer.UnicodeEncoding(UnicodeEncoding::Utf8);
         writer.WriteString(winrt::to_hstring(wire == ChatWire::OpenAI
                                                  ? ::xllama::sse_response_head()
-                                                 : std::string(kNdjsonResponseHead)));
+                                                 : ::xllama::ndjson_response_head()));
         try {
             writer.StoreAsync().get();
             writer.FlushAsync().get();
@@ -753,13 +740,7 @@ class ChatStream {
 };
 
 void write_cors_preflight(StreamSocket const& socket) {
-    write_raw(socket, "HTTP/1.1 204 No Content\r\n"
-                      "Access-Control-Allow-Origin: *\r\n"
-                      "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-                      "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
-                      "Access-Control-Allow-Private-Network: true\r\n"
-                      "Access-Control-Max-Age: 86400\r\n"
-                      "Content-Length: 0\r\nConnection: close\r\n\r\n");
+    write_raw(socket, ::xllama::cors_preflight_response());
 }
 
 using ::xllama::openai_error_json;
@@ -2413,22 +2394,6 @@ void record_outcome(::xllama::ApiActivity::Ticket& ticket, const char* status,
     ticket.done(code, code >= 400 ? error_text(json) : std::string());
 }
 
-// Status line for a framing refusal (read_request / parse_http_head).
-const char* framing_status(int code) {
-    switch (code) {
-    case 408:
-        return "408 Request Timeout";
-    case 411:
-        return "411 Length Required";
-    case 413:
-        return "413 Payload Too Large";
-    case 431:
-        return "431 Request Header Fields Too Large";
-    default:
-        return "400 Bad Request";
-    }
-}
-
 // Serve one accepted socket. Runs on a thread-pool work item, never inline
 // in ConnectionReceived: the listener does not raise the next connection
 // until that callback returns, so an in-line SSE reply hid the permit from
@@ -2439,20 +2404,24 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
     try {
         const HttpRequest req = read_request(socket);
         if (req.status != 0) {
-            write_response(socket, framing_status(req.status), openai_error_json(req.error));
+            write_response(socket, ::xllama::http_framing_status(req.status),
+                           openai_error_json(req.error));
             if (req.pending)
                 req.pending.Cancel(); // after the 408 is out, see HttpRequest::pending
             return;
         }
 
+        // The route table is xllama/api_route.h (host-tested).
+        const ::xllama::ApiRoute route = ::xllama::resolve_api_route(req.method, req.path);
+
         // CORS preflight for browser clients (Continue.dev webview, web UIs).
-        if (req.method == "OPTIONS") {
+        if (route == ::xllama::ApiRoute::Preflight) {
             write_cors_preflight(socket);
             return;
         }
 
         // Health probe (also the spike gate: curl http://<ip>:<port>/ -> 200).
-        if (req.method == "GET" && (req.path == "/" || req.path == "/health")) {
+        if (route == ::xllama::ApiRoute::Health) {
             write_response(socket, "200 OK",
                            ::xllama::health_json(package_version(),
                                                  ::xllama::build_api_capabilities(),
@@ -2462,23 +2431,23 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
 
         // Model discovery: clients probe /v1/models (OpenAI SDK) and /api/tags
         // (Ollama-aware) before completing.
-        if (req.method == "GET" && req.path == "/v1/models") {
+        if (route == ::xllama::ApiRoute::Models) {
             write_response(socket, "200 OK", models_json());
             return;
         }
-        if (req.method == "GET" && req.path == "/api/tags") {
+        if (route == ::xllama::ApiRoute::Tags) {
             write_response(socket, "200 OK", tags_json());
             return;
         }
         // What a client may offer to download (#658); not a servable list.
-        if (req.method == "GET" && req.path == "/api/catalog") {
+        if (route == ::xllama::ApiRoute::Catalog) {
             write_response(socket, "200 OK", catalog_list_json());
             return;
         }
 
         // Reads the hub only: busy while a turn holds it, as Ollama clients
         // poll this between requests.
-        if (req.method == "GET" && req.path == "/api/ps") {
+        if (route == ::xllama::ApiRoute::Ps) {
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
             if (!lk.owns_lock()) {
                 write_response(socket, ::xllama::kApiBusyStatus, ollama_error_json("busy"));
@@ -2490,7 +2459,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             return;
         }
 
-        if (req.method == "POST" && req.path == "/api/pull") {
+        if (route == ::xllama::ApiRoute::Pull) {
             handle_pull(socket, req.body, generation);
             return;
         }
@@ -2503,10 +2472,9 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
         // OpenAI chat and the native Ollama text routes share one handler: the
         // native body is checked and translated into the chat body before
         // compute admission (api_ollama.h), and only the reply wire differs.
-        const bool native_chat = req.path == "/api/chat";
-        const bool native_generate = req.path == "/api/generate";
-        if (req.method == "POST" &&
-            (req.path == "/v1/chat/completions" || native_chat || native_generate)) {
+        const bool native_chat = route == ::xllama::ApiRoute::OllamaChat;
+        const bool native_generate = route == ::xllama::ApiRoute::OllamaGenerate;
+        if (::xllama::api_route_is_chat(route)) {
             ChatResponse response;
             std::optional<::xllama::OllamaRequest> native;
             const auto failure_json = [&](const std::string& message) {
@@ -2642,13 +2610,10 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
         }
 
         EmbeddingApi embedding_api;
-        const bool is_embedding_route =
-            req.method == "POST" && (req.path == "/api/embed" || req.path == "/api/embeddings" ||
-                                     req.path == "/v1/embeddings");
-        if (is_embedding_route) {
-            embedding_api = req.path == "/api/embed"        ? EmbeddingApi::Ollama
-                            : req.path == "/api/embeddings" ? EmbeddingApi::Legacy
-                                                            : EmbeddingApi::OpenAI;
+        if (::xllama::api_route_is_embedding(route)) {
+            embedding_api = route == ::xllama::ApiRoute::OllamaEmbed        ? EmbeddingApi::Ollama
+                            : route == ::xllama::ApiRoute::OllamaEmbeddings ? EmbeddingApi::Legacy
+                                                                            : EmbeddingApi::OpenAI;
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
@@ -2688,7 +2653,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
         }
 
         // #118: preference capture (no inference lock needed).
-        if (req.method == "POST" && req.path == "/v1/preferences") {
+        if (route == ::xllama::ApiRoute::Preferences) {
             const char* status = "200 OK";
             std::string json;
             try {
@@ -2704,13 +2669,13 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
         }
 
         // #118: training status (read-only files).
-        if (req.method == "GET" && req.path == "/v1/training/status") {
+        if (route == ::xllama::ApiRoute::TrainingStatus) {
             write_response(socket, "200 OK", handle_training_status());
             return;
         }
 
         // #118: image generation — shares compute admission and the hub slot.
-        if (req.method == "POST" && req.path == "/v1/images/generations") {
+        if (route == ::xllama::ApiRoute::ImagesGenerations) {
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
