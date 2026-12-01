@@ -81,7 +81,7 @@ These are the cases in `dev_supports_op` at [827c22a](https://github.com/gianluc
 access activations. A requested layer count alone cannot establish which
 operators executed. The predicates are in the
 [placement rules](../src/bridge/ggml_d3d12_rules.cpp), the dispatch loop in the
-[backend](../src/bridge/ggml_d3d12.cpp) and the HLSL in [shaders](../shaders).
+[backend](../src/bridge/ggml_d3d12_graph.cpp) and the HLSL in [shaders](../shaders).
 
 | ggml node                                         | When it can run on D3D12                                                                                                                                                                                                                                                                                               | Work performed                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -286,7 +286,7 @@ The `gpugemv` rerun on the same package (regression check for the
 
 ### D2 — implementation (decided against the pinned llama.cpp)
 
-`include/xllama/ggml_d3d12.h` + `src/bridge/ggml_d3d12.cpp`, a GPU-type ggml
+`include/xllama/ggml_d3d12.h` + `src/bridge/ggml_d3d12_*.cpp`, a GPU-type ggml
 device registered with `ggml_backend_register()`:
 
 - **Two buffer types.** llama.cpp lists a GPU device's _default_ buft before
@@ -376,7 +376,7 @@ and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/
 
 ### Windows WARP full-model logit control
 
-The [model-logit workflow](../.github/workflows/d3d12-model-logits.yml) loads a
+The `model-capture` and `model-compare` jobs of the [WARP workflow](../.github/workflows/d3d12-warp.yml) load a
 2.1 MiB, one-layer GGUF through llama.cpp. The 256-wide model has Q4_0 weights
 for the FFN gate and output projection. All three arms read the same model
 bytes. The Windows CPU and WARP arms use the same executable, and Linux
@@ -824,7 +824,7 @@ probe that touches the GGML backend; it still loads no model.
 
 The stages are the backend's init in the order it runs, `kD3d12InitStages` in
 the header. Each stage includes every stage before it. The first eight end in
-`init_gpu` (`src/bridge/ggml_d3d12.cpp`), which marks the end of each with
+`init_gpu` (`src/bridge/ggml_d3d12_init.cpp`), which marks the end of each with
 `stop_after`; the last three are the calls the headless selftest makes once
 `init_gpu` has run:
 
@@ -1054,7 +1054,7 @@ releases a COMPUTE queue. Its one queue is the DIRECT queue of
 `d3d12c::CommandContext::init_queue`
 ([d3d12_compute.cpp](../src/bridge/d3d12_compute.cpp), `desc.Type =
 D3D12_COMMAND_LIST_TYPE_DIRECT`), kept for the backend's lifetime and dropped
-only with its device (`g.queue.Reset()` in `ggml_d3d12.cpp` before a new
+only with its device (`g.queue.Reset()` in `ggml_d3d12_init.cpp` before a new
 device is created). In `src/` and `uwp/` the only `D3D12_COMMAND_LIST_TYPE_COMPUTE`
 and `D3D12_COMMAND_LIST_TYPE_COPY` are in the queue probe
 (`d3d12_queue_probe.cpp`), and the capability capture creates no queue since
@@ -2147,7 +2147,8 @@ Order of work, cheapest first:
    these and `ROPE` the only CPU stretch in a layer is attention, so a layer is one split: `[o … down, next qkv]`, 1 per layer.
    This is the D2-fused direction named under "#310 re-attribution", a new
    decision with its own gate, and it needs a GPU q8 quantize (the CPU
-   quantize costs time per submission, see `quant_ms`).
+   quantize costs time per submission, see `quant_ms`). The arithmetic
+   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md).
 3. **Attention and KV cache on the GPU.** The only way below 1 per layer. It conflicts
    with the RAM budget (`offload_kqv=false` is why FA AUTO needed the fix
    above) and is not proposed here.
@@ -2172,3 +2173,4 @@ per-phase submissions and wall time after numerical parity passes.
 [Chorss quantizer](https://github.com/Chorss/xllama/blob/d67a8fa93758cd55ee0a4632d18b8ef943e34e95/shaders/ggml_d3d12_quantize_q8.hlsl)
 · [Bearman kernels](https://github.com/christopherbearman/xllama/blob/c9e7e6c7a9735de693a3452a0d4837a083b9eb29/shaders/ggml_d3d12_ew.hlsl)
 · [Branch inventory, licenses and integration decisions in #742](https://github.com/gianlucamazza/xllama/pull/742)
+· [Per-commit verdicts, 2026-12-01](community-forks.md#per-commit-verdicts-2026-12-01-589-590)
