@@ -162,6 +162,20 @@ class StoreIdentityTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_store_title_is_xllama_only_and_tdf_is_xbox(self) -> None:
+        text = STORE_MANIFEST.read_text(encoding="utf-8")
+        self.assertRegex(text, r"<DisplayName>xllama</DisplayName>")
+        self.assertIn('DisplayName="xllama"', text)
+        self.assertIn('ShortName="xllama"', text)
+        # Title / DisplayName only. Comments and Description may mention Xbox.
+        self.assertNotRegex(text, r"<DisplayName>[^<]*Xbox")
+        self.assertNotRegex(text, r'DisplayName="[^"]*Xbox')
+        self.assertNotRegex(text, r'ShortName="[^"]*Xbox')
+        self.assertIn('Name="Windows.Xbox"', text)
+        self.assertNotRegex(text, r'<TargetDeviceFamily\s+Name="Windows.Desktop"')
+        dev = DEV_MANIFEST.read_text(encoding="utf-8")
+        self.assertIn("Windows.Desktop", dev)
+
     def test_store_and_dev_share_the_semantic_version_triple(self) -> None:
         def triple(path: Path) -> tuple[str, str, str]:
             text = path.read_text(encoding="utf-8")

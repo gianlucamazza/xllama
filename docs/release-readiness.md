@@ -384,6 +384,11 @@ the script reads as env), never on argv of a visible command, and are not
 logged. `python3 scripts/inject-store-identity.py --check` fails CI if a real
 Publisher CN or Identity Name is committed.
 
+DisplayName / tile title is **xllama** (no extra words). Store
+`TargetDeviceFamily` is **Windows.Xbox** only; the Developer Mode manifest
+still lists Windows.Desktop. A PC Store listing is a separate product
+decision.
+
 Create a GitHub Actions Environment named `store` and add these secrets.
 Values come from Partner Center → the product → **Product identity**. Do not
 put the values in the repo, in logs, or in a pull request.
