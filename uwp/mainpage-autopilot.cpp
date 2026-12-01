@@ -545,6 +545,18 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                                        "state=" + state + "\nresult_done=" + done +
                                            "\nprogress=" + prog + "\n");
             log_output("[autopilot] train_status state=" + state + "\n");
+        } else if (a.op == "dump_dashboard") {
+            // The debug panel's text, whether or not the panel is shown, for a
+            // host check: the panel is taller than the screen and scrolls away
+            // after a turn, so a frame cannot show every row (#1040). Composed
+            // on the UI thread, where the panel reads the same state.
+            std::string text;
+            ApDispatchSync([&] { text = DebugDashboardText(); });
+            if (!::xllama::write_local_text(::xllama::kDebugDashboardDumpName, text))
+                throw std::runtime_error("action " + std::to_string(i) +
+                                         " dump_dashboard: could not write " +
+                                         ::xllama::kDebugDashboardDumpName);
+            log_output("[autopilot] dump_dashboard written\n");
         } else if (a.op == "mark") {
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " mark: busy");
