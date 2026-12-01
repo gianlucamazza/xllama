@@ -513,12 +513,9 @@ struct Tables {
     std::uint8_t* cb_ptr = nullptr;
     UINT count = 0;
     bool init(Ctx& c, UINT n_tables, std::string* err) {
-        D3D12_DESCRIPTOR_HEAP_DESC hd = {};
-        hd.NumDescriptors = 4 * n_tables;
-        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        HRESULT hr = c.device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap));
-        if (FAILED(hr)) {
+        HRESULT hr = S_OK;
+        heap = d3d12c::create_shader_visible_heap(c.device.Get(), 4 * n_tables, &hr);
+        if (!heap) {
             *err = d3d12c::hr_message("CreateDescriptorHeap", hr);
             return false;
         }
@@ -634,11 +631,8 @@ void section_heap(Ctx& c, std::vector<GpustepRow>* out) {
                                        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
                                        "ts_rb", &err);
     ComPtr<ID3D12QueryHeap> qh;
-    D3D12_QUERY_HEAP_DESC qhd = {};
-    qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    qhd.Count = 2;
     if (x && y && y_rb && ts_rb && c.ts_freq > 0)
-        c.device->CreateQueryHeap(&qhd, IID_PPV_ARGS(&qh));
+        qh = d3d12c::create_timestamp_heap(c.device.Get(), 2);
     if (!x || !y || !y_rb || !ts_rb || !qh ||
         !upload_default(c, x.Get(), host_x.data(), x_bytes,
                         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, &err)) {
@@ -716,10 +710,9 @@ void section_heap(Ctx& c, std::vector<GpustepRow>* out) {
         for (int it = 0; it < iters; ++it) {
             batch.execute(false);
             const auto* ts = static_cast<const std::uint64_t*>(map_all(ts_rb.Get()));
-            if (ts && ts[1] > ts[0])
-                gbs.push_back(
-                    static_cast<double>(w_bytes) / 1e9 /
-                    (static_cast<double>(ts[1] - ts[0]) / static_cast<double>(c.ts_freq)));
+            if (const auto sec =
+                    ts ? d3d12c::timestamp_seconds(ts[0], ts[1], c.ts_freq) : std::nullopt)
+                gbs.push_back(static_cast<double>(w_bytes) / 1e9 / *sec);
             if (ts)
                 ts_rb->Unmap(0, nullptr);
         }

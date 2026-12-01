@@ -857,10 +857,7 @@ bool build_state(ID3D12Device* device, HeldState& held, D3d12QueueStep& step) {
         if (!c.close_list(error) || !c.execute(error))
             return not_built(step, error);
     } else if (step.state == "timestamps") {
-        D3D12_QUERY_HEAP_DESC desc = {};
-        desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-        desc.Count = kTimestampQueries;
-        hr = device->CreateQueryHeap(&desc, IID_PPV_ARGS(&held.timestamps));
+        held.timestamps = d3d12c::create_timestamp_heap(device, kTimestampQueries, &hr);
         if (FAILED(hr))
             return not_built(step, "CreateQueryHeap(2)", hr);
         held.timestamps_resolve = d3d12c::create_buffer(
@@ -868,8 +865,8 @@ bool build_state(ID3D12Device* device, HeldState& held, D3d12QueueStep& step) {
             D3D12_RESOURCE_STATE_COPY_DEST, "ts_rb", &error);
         if (!held.timestamps_resolve)
             return not_built(step, error);
-        desc.Count = kDispatchTimestampQueries;
-        hr = device->CreateQueryHeap(&desc, IID_PPV_ARGS(&held.dispatch_timestamps));
+        held.dispatch_timestamps =
+            d3d12c::create_timestamp_heap(device, kDispatchTimestampQueries, &hr);
         if (FAILED(hr))
             return not_built(step, "CreateQueryHeap(256)", hr);
         held.dispatch_timestamps_resolve = d3d12c::create_buffer(

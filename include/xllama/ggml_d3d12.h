@@ -32,6 +32,7 @@
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "xllama/d3d12_capabilities.h"
+#include "xllama/d3d12_submission.h"
 
 namespace xllama {
 
@@ -484,11 +485,7 @@ bool d3d12_read_dispatch_times(bool requested, bool queries_recorded, std::size_
         return false;
     const std::uint64_t* ticks = queries_recorded ? map() : nullptr;
     for (std::size_t i = 0; i < count; ++i) {
-        std::optional<double> ms;
-        if (ticks && frequency && ticks[i + 1] > ticks[i])
-            ms = 1000.0 * static_cast<double>(ticks[i + 1] - ticks[i]) /
-                 static_cast<double>(frequency);
-        record(i, ms);
+        record(i, ticks ? d3d12c::timestamp_ms(ticks[i], ticks[i + 1], frequency) : std::nullopt);
     }
     return ticks != nullptr; // caller must unmap the successful readback
 }
