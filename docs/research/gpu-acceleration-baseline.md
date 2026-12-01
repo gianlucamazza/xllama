@@ -181,8 +181,21 @@ Actual engine overlap requires a timeline of independent workloads with
 valid [queue timing](https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing).
 No such overlap capture exists for either SKU here.
 
-New capability capture on **Series S: NOT_RUN** and **Series X: NOT_RUN**.
-The historical package evidence above predates this JSON.
+Series S captures exist for App (1.11.1.2785) and Game (1.11.1.2785, and
+1.12.0.3059 after #933); their values are in
+[uwp-constraints.md §15a](../uwp-constraints.md#15a--xbox-series-s). Both
+designations report wave ops with a fixed 64-lane wave, no native 16-bit
+shader ops, binding tier 3, heap tier 2 and root signature 1.1. Series X:
+**NOT_RUN**. The historical package evidence above predates this JSON.
+
+The receipt clamps the shader model to 6.4, the highest packaged target.
+Microsoft documents shader models 5.1 to 6.4 for DirectX 12 in UWP on
+Series X|S, App and Game alike
+([DirectX and UWP on Xbox Series X|S](https://walbourn.github.io/directx-and-uwp-on-xbox-series-x-s)).
+GPU plans therefore exclude SM 6.5+ features (`WaveSize`, 8-bit pack/unpack,
+dynamic resources, work graphs) and the Agility SDK, whose redistributable
+runtime does not pass WACK for UWP
+([Agility SDK getting started](https://devblogs.microsoft.com/directx/gettingstarted-dx12agility/)).
 
 ### Reproduce the hardware and bottleneck assessment
 
