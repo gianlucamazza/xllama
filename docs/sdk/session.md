@@ -60,6 +60,7 @@ struct SessionHub {
     SessionParams params;             // what `session` was loaded with
     uint64_t generation = 0;          // bumps on every resident-session change
     std::atomic<bool> preloading{false};
+    PreloadFollowUp preload_follow_up; // retry of a refused pre-load (session_preload.h)
     SessionResidency residency;       // owner and lease (session_residency.h)
 
     Session* ensure_locked(const std::string& model_id, const SessionParams& sp,
