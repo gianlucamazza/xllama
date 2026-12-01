@@ -65,28 +65,23 @@
   "buildPresets": [
     {
       "name": "linux-release",
-      "configurePreset": "linux-release",
-      "jobs": 0
+      "configurePreset": "linux-release"
     },
     {
       "name": "linux-debug",
-      "configurePreset": "linux-debug",
-      "jobs": 0
+      "configurePreset": "linux-debug"
     },
     {
       "name": "linux-test",
-      "configurePreset": "linux-test",
-      "jobs": 0
+      "configurePreset": "linux-test"
     },
     {
       "name": "linux-asan",
-      "configurePreset": "linux-asan",
-      "jobs": 0
+      "configurePreset": "linux-asan"
     },
     {
       "name": "linux-ort",
-      "configurePreset": "linux-ort",
-      "jobs": 0
+      "configurePreset": "linux-ort"
     }
   ],
   "testPresets": [
