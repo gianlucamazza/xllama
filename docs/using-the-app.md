@@ -10,8 +10,8 @@ inference stack (games and assistants), not this chat surface — see
 ## First launch — model download
 
 On a first launch the app shows a **Before you start** dialog (generated-text
-limits and "not affiliated with Microsoft"). After you accept it, the download
-below starts.
+limits and "Independent project, not affiliated with or endorsed by Microsoft").
+After you accept it, the download below starts.
 
 The MSIX ships no model (~20.5 MB). On first launch the app downloads the default
 chat model (**LFM2.5-350M** QAD Q4_0, ~219 MB download, on unified shipping
@@ -20,9 +20,11 @@ allowlisted catalogue (`uwp/models/manifest.json`; LiquidAI Hugging Face for the
 default LFM) with a progress bar, writes it to `LocalState\models\`, and opens
 the chat.
 
-The console needs internet access for this step. After that, the app only
-goes online to download a model you don't have yet. The optional LAN API, off
-by default, accepts connections only from your local network and has no authentication. If the download
+The console needs internet access for this step. Prompts and replies are
+processed on this console. Downloading a model uses the internet. When the
+LAN API is on, other devices on your network can send it requests. The
+optional LAN API is off by default, accepts connections only from your local
+network, and has no authentication. If the download
 fails, the status line says why; press **Run** to try again (your prompt is
 kept). Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in

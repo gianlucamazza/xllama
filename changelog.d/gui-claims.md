@@ -1,0 +1,1 @@
+- **The first-run dialog says what actually leaves the console.** Prompts and replies are processed on this console. Downloading a model uses the internet. When the LAN API is on, other devices on your network can send it requests. The Microsoft disclaimer is now "Independent project, not affiliated with or endorsed by Microsoft."

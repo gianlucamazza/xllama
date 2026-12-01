@@ -574,10 +574,11 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
 
     winrt::Windows::UI::Xaml::Controls::TextBlock body;
     body.TextWrapping(winrt::Windows::UI::Xaml::TextWrapping::Wrap);
-    body.Text(L"xllama runs language and image models entirely on this device. "
+    body.Text(L"Prompts and replies are processed on this console. "
+              L"Downloading a model uses the internet. "
+              L"When the LAN API is on, other devices on your network can send it requests. "
               L"Generated text and images can be inaccurate, biased, or inappropriate. "
-              L"Nothing leaves the console except model downloads you start. "
-              L"This project is not affiliated with Microsoft. "
+              L"Independent project, not affiliated with or endorsed by Microsoft. "
               L"Report inappropriate generated content from Settings.");
     body.MaxWidth(520);
 

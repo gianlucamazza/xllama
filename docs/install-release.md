@@ -278,7 +278,7 @@ Notes:
 
 Launch xllama from Dev Home (or `./scripts/deploy.sh start-app`). On a first
 launch the app shows a **Before you start** dialog (generated-text limits and
-"not affiliated with Microsoft"). After you accept it, the app downloads the
+"Independent project, not affiliated with or endorsed by Microsoft"). After you accept it, the app downloads the
 default chat model with a progress bar, then opens the chat.
 On **unified** shipping builds (v1.1.8+) that default is
 **LFM2.5-350M** (~219 MB catalogue download); older releases used SmolLM2-360M
