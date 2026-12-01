@@ -36,6 +36,17 @@ inline constexpr std::chrono::milliseconds kMicCallLimit{10000};
 // when given, says which: "ok", "Timeout" or "error".
 std::vector<CaptureDevice> list_capture_devices(std::string* status = nullptr);
 
+// Microphone consent from the app window. A headless probe has no window, so
+// the system cannot ask the user, and an app with no recorded consent gets
+// AccessDenied (Series S, 1.12.0.3462; App privacy cannot be changed in
+// Developer Mode). When LocalState\mic-consent.flag is present (consumed), this
+// opens a MediaCapture audio session from the UI thread, which raises the
+// system prompt the user answers with the pad, and writes the outcome to
+// mic-consent-result.txt: Allowed, Denied, NoDevice or "error 0x...". Dictation
+// will ask the same way on first use. Call on the UI thread; it returns at
+// once and finishes asynchronously.
+void start_mic_consent_if_requested();
+
 struct MicOpenResult {
     // AudioGraphCreationStatus and AudioDeviceNodeCreationStatus by name, or
     // "Timeout" when the call did not finish within kMicCallLimit.

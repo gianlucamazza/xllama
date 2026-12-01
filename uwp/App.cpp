@@ -10,6 +10,7 @@
 #include "xllama/personalize.h"
 #include "MainPage.h"
 #include "inference-bridge.h"
+#include "mic-capture.h"
 #include "xllama/compute_admission.h"
 #include "model-downloader.h"
 #include "xllama/transient_job.h"
@@ -404,6 +405,10 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
                 }).detach();
             }
         }
+
+        // Microphone consent asked from this window (#1067): a headless probe
+        // cannot raise the system prompt.
+        ::xllama::bridge::start_mic_consent_if_requested();
 
         // LAN HTTP endpoint (OpenAI-compat), opt-in and default OFF: started
         // only when LocalState\api.flag exists. The flag is NOT consumed — the

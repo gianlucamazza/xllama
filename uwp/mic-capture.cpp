@@ -9,6 +9,9 @@
     // IUnknown, and the byte-access interop below derives from it.
     #include <unknwn.h>
 
+    #include "xllama/local_knob.h"
+    #include "xllama/path_utils.h"
+    #include "xllama/platform.h"
     #include "xllama/utf8_utils.h"
 
     #include <winrt/Windows.Devices.Enumeration.h>
@@ -23,6 +26,8 @@
 
     #include <algorithm>
     #include <cmath>
+    #include <cstdio>
+    #include <filesystem>
     #include <mutex>
     #include <optional>
 
@@ -86,6 +91,51 @@ const char* input_status_name(winrt::Windows::Media::Audio::AudioDeviceNodeCreat
 }
 
 } // namespace
+
+namespace {
+
+winrt::fire_and_forget request_mic_consent() {
+    using namespace winrt::Windows::Media::Capture;
+    std::string outcome;
+    try {
+        MediaCapture capture;
+        MediaCaptureInitializationSettings settings;
+        settings.StreamingCaptureMode(StreamingCaptureMode::Audio);
+        settings.MediaCategory(MediaCategory::Speech);
+        // Awaited on the UI thread: this is where the system asks the user.
+        co_await capture.InitializeAsync(settings);
+        outcome = "Allowed";
+        capture.Close();
+    } catch (winrt::hresult_error const& e) {
+        const auto hr = static_cast<std::uint32_t>(e.code().value);
+        if (hr == 0x80070005u) // E_ACCESSDENIED: the user or the system said no
+            outcome = "Denied";
+        else if (hr == 0xC00DABE0u) // MF_E_NO_CAPTURE_DEVICES_AVAILABLE
+            outcome = "NoDevice";
+        else {
+            char b[32];
+            snprintf(b, sizeof(b), "error 0x%08X", hr);
+            outcome = b;
+        }
+    } catch (...) {
+        outcome = "error unknown";
+    }
+    log_output("[mic] consent: " + outcome + "\n");
+    write_local_receipt("mic-consent-result.txt", outcome + "\r\n", "done\r\n",
+                        ReceiptMarker::Always);
+}
+
+} // namespace
+
+void start_mic_consent_if_requested() {
+    const std::filesystem::path flag(utf8_to_wstring(resolve_local_path("mic-consent.flag")));
+    std::error_code ec;
+    if (!std::filesystem::exists(flag, ec))
+        return;
+    std::filesystem::remove(flag, ec); // consumed, as every LocalState flag
+    log_output("[mic] mic-consent.flag detected -> asking for microphone consent\n");
+    request_mic_consent();
+}
 
 std::vector<CaptureDevice> list_capture_devices(std::string* status) {
     using namespace winrt::Windows::Devices::Enumeration;

@@ -861,6 +861,15 @@ microphone (USB audio class, working on a Linux host) was never listed on
 Series S, by the old or the new probe; the owner has dropped it from
 validation, and the headset is the device under test.
 
+**Consent comes from a window (2026-12, 1.12.0.3462).** With an Xbox Wireless
+Headset paired, the device was listed ("Headset Microphone"), but every input
+node returned `AccessDenied`, and Settings > App privacy cannot be selected in
+Developer Mode. The headless probe has no window, so the console cannot ask.
+`mic-consent.flag` (`scripts/mic-consent.sh`) starts the app normally, and its
+window opens a MediaCapture audio session, which raises the system prompt;
+the answer is written to `mic-consent-result.txt`. Dictation asks the same way
+on first use.
+
 Generalising §10b's rule one step further: `IsTypePresent` tells you the
 contract exists, an activation status tells you why it did not activate, and
 only the second distinguishes "the platform said no" from "you did not give it

@@ -1237,29 +1237,30 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 or XAML compositor, giving D3D12-clean hosts for DirectML work. The following
 flags are supported:
 
-| Flag                   | Entry point              | Purpose                                                                                                  |
-| ---------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                                                                   |
-| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                                                                   |
-| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process                                                   |
-| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                                                               |
-| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                                                      |
-| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                                                                  |
-| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                                                           |
-| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                      |
-| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                                                              |
-| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)                                         |
-| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714)                                     |
-| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue, state, or init sequence per launch (#941)                                  |
-| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                                                     |
-| `mic.flag`             | `run_mic_probe`          | Microphone probe through `MicRecorder` (`uwp/mic-capture.*`): default endpoint, then every listed device |
-| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)                                                   |
-| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                                                               |
-| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)                                            |
-| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                                                           |
-| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                                                                   |
-| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)                                                   |
-| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat                                       |
+| Flag                   | Entry point                           | Purpose                                                                                                  |
+| ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `bench.flag`           | `main_loop`                           | Model benchmark (tok/s, peak, latency)                                                                   |
+| `diffuse.flag`         | `run_diffuse`                         | SD-Turbo diffusion pipeline (headless)                                                                   |
+| `diffuse-inproc.flag`  | `run_diffuse` in-process              | Diffusion on background MTA thread inside XAML process                                                   |
+| `membw.flag`           | `run_membw`                           | CPU STREAM bandwidth probe                                                                               |
+| `diskbw.flag`          | `run_diskbw`                          | NVMe sequential + random read probe                                                                      |
+| `gpubw.flag`           | `run_gpubw`                           | GPU STREAM probe (D3D12 compute shader)                                                                  |
+| `gpugemv.flag`         | `run_gpugemv`                         | Q4_K GEMV density probe (D3D12 compute shader)                                                           |
+| `gpustep.flag`         | `run_gpustep(false)`                  | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                      |
+| `gpustep-inproc.flag`  | `run_gpustep(true)`                   | D1d: the same probe inside the XAML process                                                              |
+| `d3d12be.flag`         | `run_d3d12_selftest`                  | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)                                         |
+| `d3d12fault.flag`      | `run_d3d12_fault`                     | d3d12 fault probe: one stalled submission, then a CPU request (#714)                                     |
+| `d3d12queues.flag`     | `run_d3d12_queues`                    | d3d12 queue probe: one queue, state, or init sequence per launch (#941)                                  |
+| `ramceil.flag`         | `run_ramceil`                         | Heap ceiling probe (commit in steps)                                                                     |
+| `mic.flag`             | `run_mic_probe`                       | Microphone probe through `MicRecorder` (`uwp/mic-capture.*`): default endpoint, then every listed device |
+| `mic-consent.flag`     | `start_mic_consent_if_requested` (UI) | Normal UI launch that asks for microphone consent from the window; result in `mic-consent-result.txt`    |
+| `native-capture.flag`  | capture probe                         | GraphicsCapture availability probe (`capture_probe.h`)                                                   |
+| `logits.flag`          | `run_logits`                          | Logit-parity dump (float32 + JSON sidecar)                                                               |
+| `asr.flag`             | `run_asr_probe`                       | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)                                            |
+| `oprepro.flag`         | `run_oprepro`                         | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                                                           |
+| `train.flag`           | `run_train`                           | On-device training (Lane B partial FT)                                                                   |
+| `api.flag`             | `run_server`                          | LAN API server (persistence via `LocalState\api.flag`)                                                   |
+| `debug-dashboard.flag` | MainPage (persistence)                | Optional debug dashboard panel; default off; does not replace chat                                       |
 
 ## UWP front-end summary
 
