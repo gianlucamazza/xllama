@@ -269,6 +269,7 @@ list-localstate)
 upload-file) cp "$2" "$REMOTE/${5:-$(basename "$2")}" ;;
 delete-file) [[ "${STUCK:-}" == "$3" ]] || rm -f "${REMOTE:?}/${3:?}" ;;
 start-app) launch ;;
+restart-app) launch ;;
 stop-app) ;;
 fetch-file) [[ -e "$REMOTE/$3" ]] || exit 22; cp "$REMOTE/$3" "$4" ;;
 get-log) echo "last log line" ;;
@@ -306,8 +307,10 @@ case "$method $url" in
         exit 22
     fi ;;
 "DELETE "*/filesystem/apps/file\\?*) rm -f "${REMOTE:?}/${name:?}" ;;
-"DELETE "*/taskmanager/app\\?*) echo "curl stop" >>"$CALLS" ;;
-"POST "*/taskmanager/app\\?*) launch ;;
+*/taskmanager/app\\?*)
+    # Stop and start belong to deploy.sh (#964); a driver must not build them.
+    echo "task-manager request outside deploy.sh: $url" >&2
+    exit 2 ;;
 esac
 if ((status)); then printf '\\n200'; fi
 exit 0

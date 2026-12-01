@@ -32,6 +32,7 @@
     #include "xllama/api_pull_policy.h"
     #include "xllama/api_request_fields.h"
     #include "xllama/api_sampling.h"
+    #include "xllama/app_settings.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
     #include "xllama/diffusion/request.h"
@@ -1945,7 +1946,10 @@ std::string handle_preferences(const std::string& body, const char*& status) {
     }
     const std::string preferred =
         winrt::to_string(root.GetNamedString(L"preferred_assistant", L""));
-    const std::string line = ::xllama::format_preference_sample_jsonl(label, messages, preferred);
+    // Every sample this route writes is marked as sent over the LAN: the sender
+    // chooses its whole content, and in-app training leaves it out by default.
+    const std::string line = ::xllama::format_preference_sample_jsonl(::xllama::SampleOrigin::Lan,
+                                                                      label, messages, preferred);
     if (line.empty()) {
         status = "400 Bad Request";
         return openai_error_json("could not format preference sample");
@@ -2010,9 +2014,19 @@ std::string handle_training_status() {
             root.Insert(L"outcome_message", outcome.Lookup(L"message"));
         }
     }
-    const int samples = ::xllama::count_usable_preference_samples(
+    // usable_samples is what the next in-app run would take: pad samples, plus
+    // the LAN ones only when the user turned that on in Settings.
+    const ::xllama::PreferenceSampleCounts counts = ::xllama::count_preference_samples(
         ::xllama::resolve_local_path(::xllama::kPreferenceSamplesRelPath));
-    root.Insert(L"usable_samples", JsonValue::CreateNumberValue(samples));
+    bool lan_samples_used = false;
+    if (const auto text = ::xllama::read_local_file(::xllama::kSettingsFileName))
+        lan_samples_used = ::xllama::parse_app_settings(*text).settings.train_on_lan_samples;
+    root.Insert(L"usable_samples", JsonValue::CreateNumberValue(counts.usable(lan_samples_used)));
+    JsonObject by_origin;
+    by_origin.Insert(L"gui", JsonValue::CreateNumberValue(counts.gui));
+    by_origin.Insert(L"lan", JsonValue::CreateNumberValue(counts.lan));
+    root.Insert(L"samples", by_origin);
+    root.Insert(L"lan_samples_used", JsonValue::CreateBooleanValue(lan_samples_used));
     return winrt::to_string(root.Stringify());
 }
 

@@ -134,7 +134,8 @@ bool AppSettings::operator==(const AppSettings& o) const {
     return system_prompt == o.system_prompt && model == o.model && kv_reuse == o.kv_reuse &&
            debug_dashboard == o.debug_dashboard && routing == o.routing &&
            gpu_model == o.gpu_model && diffuse_taesd_vae == o.diffuse_taesd_vae &&
-           diffuse_seed == o.diffuse_seed && sampling == o.sampling && n_predict == o.n_predict;
+           train_on_lan_samples == o.train_on_lan_samples && diffuse_seed == o.diffuse_seed &&
+           sampling == o.sampling && n_predict == o.n_predict;
 }
 
 AppSettingsLoad parse_app_settings(std::string_view text) {
@@ -156,6 +157,7 @@ AppSettingsLoad parse_app_settings(std::string_view text) {
     top.text("gpu_model", s.gpu_model);
     top.flag("diffuse_taesd_vae", s.diffuse_taesd_vae);
     top.integer("diffuse_seed", s.diffuse_seed, 0, std::numeric_limits<std::uint32_t>::max());
+    top.flag("train_on_lan_samples", s.train_on_lan_samples);
     if (const json* sampling = top.object("sampling")) {
         Reader r(*sampling, "sampling.", out.rejected);
         SamplingOverrides& u = s.sampling;
@@ -198,6 +200,7 @@ std::string format_app_settings(const AppSettings& s) {
     root["gpu_model"] = s.gpu_model;
     root["diffuse_taesd_vae"] = s.diffuse_taesd_vae;
     root["diffuse_seed"] = s.diffuse_seed;
+    root["train_on_lan_samples"] = s.train_on_lan_samples;
     nlohmann::ordered_json sampling;
     // Only the user's own values: an unset one inherits the model's.
     if (s.sampling.temperature)

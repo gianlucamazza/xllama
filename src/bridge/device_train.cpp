@@ -9,6 +9,7 @@
 #include "xllama/json_utils.h"
 #include "xllama/llama_raii.h"
 #include "xllama/platform.h"
+#include "xllama/preference_capture.h"
 #include "xllama/session.h"
 #include "xllama/training.h"
 
@@ -526,7 +527,7 @@ std::string device_train_unsupported_reason(const std::string& tensor_name, int 
 }
 
 std::string device_train_build_corpus(const std::string& dataset_path, const std::string& model_id,
-                                      std::string* err) {
+                                      bool gui_samples_only, std::string* err) {
     std::ifstream in(dataset_path);
     if (!in) {
         if (err)
@@ -555,19 +556,24 @@ std::string device_train_build_corpus(const std::string& dataset_path, const std
             }
             if (sample.label == "dislike")
                 continue; // negative preference: excluded from the LM objective
+            if (gui_samples_only && preference_sample_origin(line) != SampleOrigin::Gui)
+                continue; // sent over the LAN, or of no recorded origin
             std::string doc = render_sample(fmt, sample);
             if (!doc.empty()) {
                 corpus += doc;
                 corpus.push_back('\n');
             }
-        } else {
-            // Plain-text dataset: passthrough.
+        } else if (!gui_samples_only) {
+            // Plain-text dataset: passthrough. It has no origin, so a job that
+            // asks for pad samples only takes nothing from it.
             corpus += line;
             corpus.push_back('\n');
         }
     }
     if (corpus.empty() && err)
-        *err = "dataset produced an empty training corpus: " + dataset_path;
+        *err = (gui_samples_only ? "dataset has no usable sample rated on the pad: "
+                                 : "dataset produced an empty training corpus: ") +
+               dataset_path;
     return corpus;
 }
 
@@ -652,7 +658,8 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     if (!prepare_mixed_gguf(base_gguf, job.param_filter, mixed_gguf, cb, &err))
         return finish(false, err);
 
-    const std::string corpus = device_train_build_corpus(job.dataset_path, job.base_model, &err);
+    const std::string corpus =
+        device_train_build_corpus(job.dataset_path, job.base_model, job.gui_samples_only, &err);
     if (corpus.empty())
         return finish(false, err);
     result.stages_completed.push_back(TrainStage::Prepare);
