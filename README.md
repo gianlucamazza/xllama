@@ -53,6 +53,10 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 
 The current app on the console, Developer Mode. The LAN API address is redacted.
 
+<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/xllama-chat-multiturn.gif" alt="A multi-turn chat in xllama on the console: a question about the capital of France, two follow-up turns about a landmark and its Italian name, then the Settings dialog with the model picker. The LAN API address and the footer figures are redacted." width="720">
+
+A short multi-turn chat and the Settings dialog, Developer Mode; not a speed claim. Video: [`xllama-chat-multiturn.mp4`](docs/media/xllama-chat-multiturn.mp4).
+
 https://github.com/user-attachments/assets/9494a6a2-f14e-4229-afa4-ff5faf51ba67
 
 Series S, Developer Mode; not a speed claim. Recorded on v1.5.6: the current release's app and model list differ, see [using the app](docs/using-the-app.md). Provenance: [`xllama-demo-v1.5.6.mp4`](docs/screenshots/xllama-demo-v1.5.6.mp4) and [capture notes](docs/screenshots/README.md).
@@ -129,23 +133,7 @@ Index: [docs/README.md](docs/README.md)
 
 ## Upstream contributions
 
-Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
-open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them. Both repositories have returned 404 since about
-17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
-so the links below do not open and each status is the one GitHub showed
-before that date:
-
-| Project           | Pull request                                                      | What it does                                                                                      | Status              |
-| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |
-| onnxruntime-genai | [#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280) | Falls back to the system D3D12 runtime when the Agility SDK device factory cannot create a device | Merged, 13 Jul 2026 |
-| onnxruntime-genai | [#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300) | Lets a model opt out of DirectML graph capture through a provider option                          | Merged, 20 Jul 2026 |
-| onnxruntime-genai | [#2316](https://github.com/microsoft/onnxruntime-genai/pull/2316) | Adds tests and documentation for the #2300 opt-out                                                | Open                |
-| onnxruntime       | [#29732](https://github.com/microsoft/onnxruntime/pull/29732)     | Reduces the Windows `ReadFileIntoBuffer` chunk size to 16 MB (AppContainer error 1450)            | Open                |
-
-xllama ships builds of these libraries with its own patches until an official
-package includes the fixes it needs; see [License](#license) and
-[`patches/`](patches/README.md). Closed upstream issues are listed in
+The fixes xllama sent to the ONNX Runtime projects, and the issues it reported, are listed in
 [docs/upstream.md](docs/upstream.md).
 
 ## Contributing
