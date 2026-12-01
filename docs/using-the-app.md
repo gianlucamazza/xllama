@@ -147,8 +147,6 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
 
 ## Settings (`[S]`)
 
-<img src="media/xllama-settings-model.png" alt="xllama Settings open on the console, with the Model picker showing LFM2.5 350M (GGUF · CPU · QAD), the system prompt and the temperature." width="720">
-
 - **Model** — ComboBox populated from the model catalogue
   (`uwp/models/manifest.json`; overridable, see
   [model-selection.md](./model-selection.md)). Selecting an entry with a
