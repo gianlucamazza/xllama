@@ -17,7 +17,7 @@ Platform limitations relevant to running LLM inference on Xbox Series S consoles
 
 **Problem**: UWP apps can only read/write their `LocalFolder` (`ApplicationData::Current::LocalFolder`) and locations explicitly granted by the user. Arbitrary path access (e.g. `C:\Users\...`) is denied.
 
-**Workaround**: The bundled model is included as `DeploymentContent` in the MSIX and placed under `Package.InstalledPath\models\`. On first launch, `resolve_model_path` (`src/bridge/path_utils.cpp`) copies it to `LocalState\models\` so subsequent writes (log, bench CSV) land in the writable sandbox. Device Portal is used for one-off file transfers in dev.
+**Workaround**: No model ships in the MSIX (`check-coherence.py` and `scripts/msix_sbom.py` refuse model files in the package). Every model is downloaded into `LocalState\models\` when the user chooses it (or provisioned there via Device Portal or USB in Developer Mode), and `resolve_model_path` (`src/bridge/path_utils.cpp`) reads it from there. Writes (log, bench CSV) land in the same writable sandbox. Device Portal is used for one-off file transfers in dev.
 
 ## 3. No `dlopen` / Dynamic Backend Loading
 
@@ -604,7 +604,7 @@ The `\\?\` long-path prefix does not help: it bypasses MAX_PATH but not the acce
 | MSIX size                   | < 600 MB     | 600–800 MB | > 800 MB    |
 | Model on-disk (merged ONNX) | < 400 MB     | 400–600 MB | > 600 MB    |
 
-**Failure mode**: deploy fails with `0x80070070` (ERROR_DISK_FULL) if free space drops below the staging requirement. Alternatively, the first-launch copy from `InstalledPath` to `LocalState` fails silently, and `resolve_model_path` falls through to the default path — resulting in a model-not-found error at runtime rather than a visible install error.
+**Failure mode**: deploy fails with `0x80070070` (ERROR_DISK_FULL) if free space drops below the staging requirement. A model download that runs out of space fails with `no_space_on_device` (`check_download_space`, `model_write.h`).
 
 **Source**: repeated `deploy.sh` runs against `https://<XBOX_IP>:11443/api/devices/file/usage`. Series X was not tested; its partition layout and free space were not measured by this project.
 

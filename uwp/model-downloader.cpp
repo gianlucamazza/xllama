@@ -1010,33 +1010,12 @@ std::vector<ManifestEntry> LoadModelManifest(ManifestTrust* trust, bool include_
     #ifdef XLLAMA_STORE_SKU
     filter_store_catalogue(entries);
     #endif
-    if (!entries.empty())
-        return entries;
-    #ifdef XLLAMA_STORE_SKU
-    // Do not fall through to smollm2-360m-cpu-int4: it is not on the App-budget
-    // allowlist (desk estimate on #971; no App peak at or below
-    // kStoreAppPeakBudgetMiB).
-    log_output("[manifest] ERROR: Store catalogue is empty after App-budget filter\n");
-    return {};
-    #else
-    // 3. Built-in fallback — the historical hardcoded catalogue, so the app
-    // never starts with an empty model list even on a broken deployment.
-    log_output("[manifest] WARNING: no manifest.json found, using built-in fallback\n");
-    ManifestEntry e;
-    e.name = L"smollm2-360m-cpu-int4";
-    e.display = L"SmolLM2 360M (CPU int4)";
-    e.hf_base_url = L"https://github.com/gianlucamazza/xllama/"
-                    L"releases/download/models-v1";
-    // NOTE: no special_tokens_map.json — the HF repo does not have one (the old
-    // hardcoded list requested it and got HTTP 404, breaking every download).
-    e.files = {
-        {L"genai_config.json", L"", 2'000},
-        {L"tokenizer.json", L"", 3'600'000},
-        {L"tokenizer_config.json", L"", 1'000},
-        {L"model.onnx", L"", 417'404'408},
-    };
-    return {e};
-    #endif
+    if (entries.empty())
+        // No built-in model list: every model comes from the catalogue, and the
+        // model choice says the catalogue cannot be read instead of offering a
+        // model nobody picked. Store: the App-budget filter can also empty it.
+        log_output("[manifest] ERROR: the model catalogue is empty or cannot be read\n");
+    return entries;
 }
 
 } // namespace xllama

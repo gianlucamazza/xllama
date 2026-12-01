@@ -49,8 +49,8 @@ app's data or uninstalling the app.
 
 ## Data that leaves your device
 
-**Model downloads.** When you download a model, or when the app downloads the
-default model on first use, your device connects to GitHub (GitHub Releases) or
+**Model downloads.** No model comes with the app. When you choose a model to
+download, your device connects to GitHub (GitHub Releases) or
 Hugging Face to fetch the files. Like any download, this request reveals your
 IP address and basic technical details (such as the user agent) and the name of
 the file you request, which shows the model you chose, to that service and any

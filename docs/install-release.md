@@ -193,7 +193,7 @@ install with different contents. After install, check **App type** in Dev Home
   export XBOX_PASS=...
   ```
 
-- Internet access on the console (first launch downloads the default model).
+- Internet access on the console (the first model you choose downloads from its source).
 
 ### 1. Download the release assets
 
@@ -278,11 +278,11 @@ Notes:
 
 Launch xllama from Dev Home (or `./scripts/deploy.sh start-app`). On a first
 launch the app shows a **Before you start** dialog (generated-text limits and
-"not affiliated with Microsoft"). After you accept it, the app downloads the
-default chat model with a progress bar, then opens the chat.
-On **unified** shipping builds (v1.1.8+) that default is
-**LFM2.5-350M** (~219 MB catalogue download); older releases used SmolLM2-360M
-INT4 (~421 MB). See
+"not affiliated with Microsoft"). After you accept it, the app opens
+**Choose a model**: the catalogue's chat models with download size and measured
+Series S speed, with **LFM2.5-350M** (~219 MB) preselected as recommended. No
+model ships in the package and none downloads until you pick one; the download
+then runs with a progress bar and opens the chat. See
 [using-the-app.md](./using-the-app.md) from here.
 
 For image generation, the SD-Turbo model (2.4 GB) is downloaded from the

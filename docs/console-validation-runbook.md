@@ -585,7 +585,7 @@ For a release package, also record:
   historical receipts whose producer hardcoded `xbox-series-s`.
 - When a change touches the D3D12 submission path, capture the fault probe with
   `./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --out <record>/d3d12-fault.json`
-  on a Developer Mode package with the default chat model provisioned. It
+  on a Developer Mode package with the chosen chat model provisioned. It
   needs no knob, and the script writes only the flag. `XLLAMA_EXPECTED_PFN` binds the package as for
   the selftest. Replay with
   `python3 scripts/verify-d3d12-fault.py RECEIPT.json --hardware xbox-series-s --run-log RECEIPT.log`.

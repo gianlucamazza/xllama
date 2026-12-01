@@ -7,28 +7,31 @@ inference stack (games and assistants), not this chat surface — see
 [recommended-config.md](./recommended-config.md); for the engineering background see
 [technical-report.md](./technical-report.md).
 
-## First launch — model download
+## First launch — choose a model
 
 On a first launch the app shows a **Before you start** dialog. Store edition
 text (verbatim):
 
-> xllama runs language models on this device. Your prompts and replies are processed on the console and are not sent to the developer. The app connects to the internet to download model files from Hugging Face (the default chat model starts downloading after this notice; other models only when you choose them). The download request shows your IP address and the model you chose to the service that hosts the file. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
+> xllama runs language models on this device. Your prompts and replies are processed on the console and are not sent to the developer. No model comes with the app: after this notice you choose one, and the app connects to the internet to download model files from Hugging Face only when you choose a model. The download request shows your IP address and the model you chose to the service that hosts the file. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
 
 Developer Mode text (verbatim):
 
 > xllama runs language and image models on this device. Your prompts and replies are processed on the console and are not sent to the developer. The app connects to the internet to download model files only when you start a download; the download request shows your IP address and the model you chose to the service that hosts the file. If you turn on the LAN API in Settings, other devices on your network can send prompts to this console and read the replies. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text and images can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
 
-After you accept it, the download below starts.
+After you accept it, the app opens **Choose a model**.
 
-The MSIX ships no model (~20.5 MB). On first launch the app downloads the default
-chat model (**LFM2.5-350M** QAD Q4_0, ~219 MB download, on unified shipping
-builds; ORT-only builds still use SmolLM2-360M-Instruct INT4, ~421 MB) from the
-allowlisted catalogue (`uwp/models/manifest.json`; LiquidAI Hugging Face for the
-default LFM) with a progress bar, writes it to `LocalState\models\`, and opens
-the chat.
+No model comes with the app (the MSIX is ~20.5 MB) and none is downloaded on
+its own. **Choose a model** lists the chat models of the catalogue
+(`uwp/models/manifest.json`) with their download size and their measured decode
+speed on a Series S. The catalogue's recommended model (**LFM2.5-350M** QAD
+Q4_0, ~219 MB) is preselected and marked **Recommended**. **Download** fetches
+the model you picked from its source with a progress bar, writes it to
+`LocalState\models\`, and opens the chat. **Later** closes the choice without
+a download: the status line says no model is chosen, and **Run** opens the choice again; the
+model list in **Settings** works too.
 
-The console needs internet access for this step. After that, the app only
-goes online to download a model you don't have yet. The optional LAN API, off
+The console needs internet access for the download. After that, the app only
+goes online to download a model you choose and don't have yet. The optional LAN API, off
 by default, accepts connections only from your local network and has no authentication. If the download
 fails, the status line says why; press **Run** to try again (your prompt is
 kept). Provisioning via Device Portal or USB
@@ -100,9 +103,9 @@ once; the choice is stored with the conversation and appended to
 The catalogue is not one model in several sizes. Three kinds behave differently
 in ways you will notice, and the picker does not explain them:
 
-- **Chat** (the default, LFM2.5-350M, the larger LFM2.5-1.2B / LFM2-2.6B, and
+- **Chat** (the recommended LFM2.5-350M, the larger LFM2.5-1.2B / LFM2-2.6B, and
   heavier peers such as Llama-3.2-3B or Granite 4.2 3B, a ~2.2 GB download) — a
-  2048-token context (Granite 4.2 3B: 4096). This is what a first launch gives you.
+  2048-token context (Granite 4.2 3B: 4096). LFM2.5-350M is the model the first-launch choice recommends.
 - **Coding** (`qwen25-coder-1.5b`, with `qwen25-coder-0.5b` as the fast tier)
   — the same UI, but the session opens a **4096-token** context, because the
   point of the tier is pasting real source. That is the only difference you
