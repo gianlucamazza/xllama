@@ -4,6 +4,7 @@
 #include "xllama/path_utils.h"
 #include "xllama/local_knob.h"
 #include "xllama/platform.h"
+#include "xllama/trained_model.h"
 #include "xllama/utf8_utils.h"
 
 #include <algorithm>
@@ -108,6 +109,16 @@ std::string resolve_model_path(const std::string& filename) {
     const bool unc_abs = filename.size() >= 2 && filename[0] == '\\' && filename[1] == '\\';
     if (drive_abs || unc_abs)
         return filename;
+
+    // A model trained on this console loads from LocalFolder\trained\<id>
+    // (trained_model.h), apart from the downloads.
+    {
+        using namespace winrt::Windows::Storage;
+        const std::filesystem::path local(ApplicationData::Current().LocalFolder().Path().c_str());
+        const std::filesystem::path dir = local_model_dir(local, filename);
+        if (dir.parent_path().filename() == kTrainedRootDir)
+            return dir.u8string();
+    }
 
     // Primary: LocalFolder\models\<filename>  (user-placed or WDP-uploaded or catalogue download)
     std::string primary = local_folder_path(filename, L"models");

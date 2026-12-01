@@ -156,6 +156,18 @@ std::string envelope_text(const json& root, const char* key) {
 
 } // namespace
 
+const char* model_origin_name(ModelOrigin origin) {
+    switch (origin) {
+    case ModelOrigin::Catalogue:
+        return "catalogue";
+    case ModelOrigin::Override:
+        return "override";
+    case ModelOrigin::Trained:
+        return "trained";
+    }
+    return "catalogue";
+}
+
 std::vector<ManifestEntry> parse_catalogue(std::string_view utf8,
                                            std::vector<std::string>* skipped) {
     std::vector<ManifestEntry> out;

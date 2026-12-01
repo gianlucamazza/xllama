@@ -324,6 +324,7 @@ Load-bearing headers agents usually touch:
 | `api_policy.h`                       | Classifies a tool proposal (no executor); `response_format`, numeric and `num_ctx` checks    |
 | `training.h` / `device_train.h`      | Job validation and Lane B device train                                                       |
 | `personalize.h`                      | In-app personalize helpers                                                                   |
+| `trained_model.h`                    | Trained models apart from downloads: `trained\<id>`, provenance, origin                      |
 | `app_settings.h`                     | settings.json model: parse, format, ranges the dialog uses                                   |
 | `json_utils.h`                       | JSON escape / parse (header-only)                                                            |
 | `local_knob.h`                       | LocalState knob/input files: read, write, strict int parse; probe receipt + `.done` marker   |
