@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "test_tmpdir.h"
+#include "xllama/local_knob.h"
 #include <doctest/doctest.h>
 
 #include "xllama/diskbw.h"
@@ -101,4 +102,25 @@ TEST_CASE("diskbw: CSV row matches the header column count") {
     CHECK(commas(header) == commas(row));
     CHECK(row.find("unittest") != std::string::npos);
     CHECK(row.back() == '\n');
+}
+
+// #1044: the receipt's bytes, against a row recorded on Series S before the
+// writers moved into the bridge (#1038), bench/results/diskbw.csv line 2.
+TEST_CASE("diskbw: receipt bytes match the recorded console row") {
+    DiskbwResult r;
+    r.file_bytes = std::size_t(4096) << 20;
+    r.block_bytes = std::size_t(8192) << 10;
+    r.threads = 1;
+    r.random = false;
+    r.unbuffered = true;
+    r.read_gbs_first = 2.0;
+    r.read_gbs_best = 2.03;
+    const std::string body =
+        std::string(diskbw_csv_header()) + format_diskbw_row(r, "xbox-series-s", 1787079167);
+    CHECK(body == "file_mb,block_kb,pattern,threads,unbuffered,read_gbs_first,read_gbs_best,host,"
+                  "date\n4096,8192,seq,1,1,2.00,2.03,xbox-series-s,2026-08-18T18:52:47Z\n");
+    // On the device the writer turns every line end into CRLF.
+    CHECK(xllama::crlf_line_ends(body) ==
+          "file_mb,block_kb,pattern,threads,unbuffered,read_gbs_first,read_gbs_best,host,"
+          "date\r\n4096,8192,seq,1,1,2.00,2.03,xbox-series-s,2026-08-18T18:52:47Z\r\n");
 }
