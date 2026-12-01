@@ -4,6 +4,7 @@
 #include "xllama/personalize.h"
 #include "xllama/atomic_file.h"
 #include "xllama/json_utils.h"
+#include "xllama/preference_capture.h"
 #include "xllama/training.h"
 #include <nlohmann/json.hpp>
 
@@ -116,6 +117,7 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out, std::s
     job.eval_prompt = spec.eval_prompt;
     job.eval_expect_contains = spec.eval_expect_contains;
     job.max_retention_loss_increase = spec.max_retention_loss_increase;
+    job.gui_samples_only = !spec.include_lan_samples;
     job.checkpoint_every = 0;
     job.do_merge = true;
 
@@ -147,6 +149,7 @@ std::string format_personalize_job_json(const TrainingJob& job) {
     os << "  \"n_ctx_train\": " << job.n_ctx_train << ",\n";
     os << "  \"epochs\": " << job.epochs << ",\n";
     os << "  \"learning_rate\": " << job.learning_rate << ",\n";
+    os << "  \"gui_samples_only\": " << (job.gui_samples_only ? "true" : "false") << ",\n";
     os << "  \"max_retention_loss_increase\": " << job.max_retention_loss_increase;
     if (!job.eval_prompt.empty()) {
         os << ",\n  \"eval\": { \"prompt\": \"" << json_escape(job.eval_prompt)
@@ -348,11 +351,11 @@ std::string personalized_manifest_override_json(const std::string& model_id,
     return os.str();
 }
 
-int count_usable_preference_samples(const std::string& samples_path) {
+PreferenceSampleCounts count_preference_samples(const std::string& samples_path) {
+    PreferenceSampleCounts counts;
     std::ifstream in(samples_path);
     if (!in)
-        return 0;
-    int n = 0;
+        return counts;
     std::string line;
     while (std::getline(in, line)) {
         // Skip empty / whitespace.
@@ -368,9 +371,30 @@ int count_usable_preference_samples(const std::string& samples_path) {
         // Require a label field so garbage lines are ignored.
         if (line.find("\"label\"") == std::string::npos)
             continue;
-        ++n;
+        if (preference_sample_origin(line) == SampleOrigin::Gui)
+            ++counts.gui;
+        else
+            ++counts.lan;
     }
-    return n;
+    return counts;
+}
+
+std::string format_sample_counts(const PreferenceSampleCounts& counts, bool include_lan_samples) {
+    const auto samples = [](int n) {
+        return std::to_string(n) + (n == 1 ? " sample" : " samples");
+    };
+    if (include_lan_samples) {
+        if (counts.lan == 0)
+            return samples(counts.gui) + " rated on the pad";
+        return samples(counts.gui + counts.lan) + ": " + std::to_string(counts.gui) +
+               " rated on the pad, " + std::to_string(counts.lan) + " from the LAN or older";
+    }
+    std::string line = samples(counts.gui) + " rated on the pad";
+    if (counts.lan > 0)
+        line += "; " + std::to_string(counts.lan) +
+                " more, sent over the LAN or saved before origins were recorded, " +
+                (counts.lan == 1 ? "is" : "are") + " not used";
+    return line;
 }
 
 namespace {
