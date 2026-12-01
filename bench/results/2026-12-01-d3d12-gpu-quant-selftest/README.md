@@ -56,10 +56,25 @@ Prediction for run 2, written before it runs. Same device and designation, a pac
 
 Run 2 fails if any of these does not hold. A failure is recorded here; it does not change the prediction.
 
+## Run 2: all three predictions hold
+
+- **Device:** Xbox Series S, Game designation.
+- **Package:** `GianlucaMazza.xllama_1.12.0.3370_x64__pj67f1fcj4n14`, CI `build-uwp` run 46701945530, built from #1033's head `edb35c47` (GPU quantize for prefill batches only). MSIX SHA-256 `8300fa5552f6f7e758c58069290338209743a2ca1cb31cc367408a18fb166111`. Installed in place over 3361.
+- **When:** 2026-12-01, 17:28 to 17:31 UTC. Same two commands as run 1.
+
+| Prediction                                                                      | Result                                                                                                                              | Verdict |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| 1. Knob off: `GATE=PASS`, 24 cases                                              | `GATE=PASS`, 24 cases                                                                                                               | holds   |
+| 2. Knob on: `GATE=PASS`, decode floors met, three `quant_*` rows byte-identical | `GATE=PASS`, 27 cases, every floor met. `quant_q8_0`, `quant_q8_K` and `quant_q8_K_staged` have `rel_err` 0, `ok=1`, `d3d12_ran=1`. | holds   |
+| 3. Every decode row's `gpu_ms` within ±10 % of the knob-off run                 | All 11 rows with `ncols` = 1 are between 0.938× (`q6_k` 2048×11008) and 1.043× (`q4_0` 8192×2048)                                   | holds   |
+
+The log shows `gpu_quant=1` and 69 quantize dispatches, against 135 in run 1: the decode cases no longer quantize on the GPU.
+
 ## Files
 
 - `selftest-off.csv`, `selftest-off.log`, `selftest-off.capabilities.json`: the knob-off run.
 - `selftest-on.csv`, `selftest-on.log`: the knob-on run.
+- `run2-*`: the same files for run 2.
 
 Replay:
 
