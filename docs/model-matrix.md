@@ -295,7 +295,7 @@ about whether a model ships.
 | Role                      | Catalogue ids                                 | Product note                                                                                                             |
 | ------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Floor (smallest shipping) | `lfm25-230m`                                  | Fastest and lightest chat (QAD Q4_0; figures in [benchmarks.md](./benchmarks.md)); H9 1/8, two tasks below `gemma3-270m` |
-| Default chat (unified)    | `lfm25-350m`                                  | First launch                                                                                                             |
+| Recommended chat          | `lfm25-350m`                                  | Preselected in the first-launch choice (`recommended`); nothing downloads until the user picks a model                   |
 | Balanced / quality chat   | `lfm25-1.2b-instruct`, `lfm2-2.6b`            | H1 tiers                                                                                                                 |
 | Peer dense chat           | `llama32-3b`, `gemma4-e2b`                    | Advanced / heavy                                                                                                         |
 | Coding                    | `qwen25-coder-1.5b` (option), `…-0.5b` (fast) | `role:coding`, `n_ctx` 4096; 3B withdrawn from the catalogue (receipts only)                                             |
