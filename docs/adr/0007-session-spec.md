@@ -76,10 +76,13 @@ reload landed on the CPU: a later request with the same specification matches
 the new session and reuses it. Whether a session is usable is a fact about the
 moment, never part of the comparison.
 
-One limit is known and not yet measured. While a stalled submission is still
-outstanding, the backend keeps the buffers that submission bound, which for a
-model graph includes the weights. The reload then loads the model on the CPU
-next to them. Memory admission sees the process working set, so it refuses the
-reload if those buffers are counted there and would leave no room; whether the
-console counts them there is not measured
-([#882](https://github.com/gianlucamazza/xllama/issues/882)).
+While a stalled submission is still outstanding, the backend keeps the
+buffers that submission bound, which for a model graph includes the weights.
+The reload then loads the model on the CPU next to them. The Series S counts
+those buffers in the process working set, which memory admission charges: a
+512 MiB pinned weight adds 509 MB on upload and leaves 512 MB on release, a
+128 MiB one 125 and 128 MB
+([receipts](../../bench/results/2026-12-01-d3d12-fault-large/README.md),
+[#882](https://github.com/gianlucamazza/xllama/issues/882)). So admission
+refuses a reload that would not fit next to them, and needs no separate charge
+for them.
