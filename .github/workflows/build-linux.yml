@@ -175,6 +175,9 @@ jobs:
       - name: Test the CI change-scope classifier
         run: python3 -m unittest tests/test_ci_change_scope.py
 
+      - name: Test the README and SDK reference checks
+        run: python3 -m unittest tests/test_readme_coherence.py tests/test_sdk_reference.py
+
       - name: Verify code/project/doc coherence (SSOT audit)
         run: python3 scripts/check-coherence.py
 
