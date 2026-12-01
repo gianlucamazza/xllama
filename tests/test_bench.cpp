@@ -486,3 +486,39 @@ TEST_CASE("Bench CSV writer: ITL columns from a real decode (opt-in: XLLAMA_TEST
     std::remove(csv_path.c_str());
     std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
 }
+
+TEST_CASE("generation_room: what is left of the context bounds the tokens to generate") {
+    using xllama::generation_room;
+    CHECK(generation_room(100, 2048, 25) == 100); // room to spare
+    CHECK(generation_room(100, 64, 25) == 39);    // clamped to what is left
+    CHECK(generation_room(100, 64, 64) == 0);     // context already full
+    CHECK(generation_room(100, 64, 80) == 0);     // never negative
+    CHECK(generation_room(0, 64, 10) == 0);
+    CHECK(generation_room(-5, 64, 10) == 0); // a negative request generates nothing
+}
+
+TEST_CASE("run_inference applies the session's context rules and reports admission "
+          "(opt-in: XLLAMA_TEST_MODEL)") {
+    const char* model_env = std::getenv("XLLAMA_TEST_MODEL");
+    if (!model_env) {
+        MESSAGE("XLLAMA_TEST_MODEL not set — skipping the one-shot load plan case");
+        return;
+    }
+    xllama::InferenceParams ip;
+    ip.model_path = model_env;
+    ip.prompt = "Count from one to twenty.";
+    ip.n_ctx = 48;
+    ip.n_predict = 500; // far more than a 48-token context can hold
+    ip.temperature = 0.0f;
+    ip.ignore_eog = true;
+    const xllama::InferenceResult res = xllama::run_inference(ip);
+    // Before: the decode ran into the end of the context and failed. Now the
+    // request is clamped to the room left, as LlamaSession::generate does.
+    REQUIRE_MESSAGE(res.success, res.error_msg);
+    CHECK(res.n_ctx == 48);
+    CHECK(res.n_eval > 0);
+    CHECK(res.n_prompt + res.n_eval <= 48);
+    // Admission is computed and reported on this path, never enforced.
+    REQUIRE(res.memory_admission.has_value());
+    CHECK(res.memory_admission->ok);
+}

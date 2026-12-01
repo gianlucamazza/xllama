@@ -7,6 +7,7 @@
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
 #include "xllama/prompt_budget.h"
+#include "xllama/routing_policy.h"
 
 #include <algorithm>
 #include <chrono>
@@ -651,8 +652,18 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
 
     const int n_threads = params.n_threads > 0 ? params.n_threads : detect_threads_llama();
 
+    // The session's context rule (#570): the request, capped at the model's
+    // trained context. Above it llama.cpp only warns and the model runs past
+    // what it was trained on.
+    const int n_ctx_train = gguf_context_length(abs_model_path);
+    const int n_ctx = bound_gguf_n_ctx(params.n_ctx, n_ctx_train);
+    if (n_ctx < session_n_ctx(params.n_ctx))
+        log_output("[xllama] n_ctx " + std::to_string(session_n_ctx(params.n_ctx)) +
+                   " capped at the model's trained context " + std::to_string(n_ctx) + "\n");
+    res.n_ctx = n_ctx;
+
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = static_cast<uint32_t>(params.n_ctx);
+    cparams.n_ctx = static_cast<uint32_t>(n_ctx);
     cparams.n_threads = n_threads;
     // Prefill runs on n_threads_batch (default 4, independent of n_threads) —
     // see LlamaSession::generate and #168.
@@ -713,6 +724,28 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
         cparams.type_v = GGML_TYPE_Q8_0;
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         log_output("[xllama] KV cache: q8_0 + flash attention (#171)\n");
+    }
+
+    // The session's memory admission, for the context this run creates. Here
+    // it is reported, not enforced (#1071): the GUI and the LAN API refuse a
+    // load that does not fit, a benchmark or a probe run stays reproducible and
+    // its log says what the app would have answered. The weights are already
+    // loaded, so the working set carries them and the estimate charges only
+    // the context and compute buffers.
+    {
+        const std::optional<SessionMemory> need =
+            estimate_session_memory(abs_model_path, mparams, cparams, /*weights_resident=*/true);
+        if (need) {
+            const MemoryVerdict verdict = admit_memory(need, n_ctx);
+            res.memory_admission = verdict;
+            log_output(std::string("[xllama] admission (reported, not enforced): ") +
+                       (verdict.ok ? "would admit" : "would refuse: " + verdict.message) +
+                       ", host " + std::to_string(need->host_mb()) + " MB, device " +
+                       std::to_string(need->device_mb) + " MB, n_ctx " + std::to_string(n_ctx) +
+                       "\n");
+        } else {
+            log_output("[xllama] admission (reported, not enforced): memory dry run failed\n");
+        }
     }
 
     GgufCpuThreadpools cpu_pools; // outlives ctx below (llama_gpu.h)
@@ -867,7 +900,16 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     dlp.ctx = ctx.get();
     dlp.sampler = sampler.get();
     dlp.vocab = vocab;
-    dlp.n_predict = params.n_predict;
+    // The session's generation rule: no more tokens than the context has room
+    // for. Before, a request larger than the room ran into the end of the
+    // context and the decode failed.
+    const int n_predict_eff = generation_room(params.n_predict, n_ctx_active, n_prompt_tokens);
+    if (n_predict_eff < params.n_predict)
+        log_output("[xllama] n_predict " + std::to_string(params.n_predict) + " bounded to " +
+                   std::to_string(n_predict_eff) + " by the context (" +
+                   std::to_string(n_ctx_active) + " tokens, " + std::to_string(n_prompt_tokens) +
+                   " in the prompt)\n");
+    dlp.n_predict = n_predict_eff;
     dlp.stop_sequences = &params.stop_sequences;
     dlp.abort_flag = params.abort_flag;
     dlp.on_token = params.on_token;
@@ -878,7 +920,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     // Prefill has finished. Lookup can append directly to the prompt buffer.
     dlp.token_history = params.prompt_lookup ? &tokens : nullptr;
     dlp.watchdog = &wd;
-    wd.enter_decode(params.n_predict);
+    wd.enter_decode(n_predict_eff);
     const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
     res.d3d12_decode = d3d12_meter.take("decode");
     if (params.echo_stdout)

@@ -101,7 +101,7 @@ llama_context_params make_context_params(int n_ctx, int n_threads, int n_batch, 
 std::optional<SessionMemory> estimate_session_memory(const std::string& path,
                                                      const llama_model_params& mparams,
                                                      const llama_context_params& cparams,
-                                                     bool weights_resident = false) {
+                                                     bool weights_resident) {
     llama_model_params dry = mparams;
     dry.no_alloc = true;
     dry.load_mode = LLAMA_LOAD_MODE_NONE;
@@ -785,7 +785,7 @@ class LlamaSession final : public Session {
         // Clean stop at the context end (#173): each generated token needs a KV
         // slot, so the loop must not outrun n_ctx - (kv_len + prompt). Clamped
         // at 0 — an oversized full prompt yields a clean zero-token result.
-        const int n_predict_eff = std::max(0, std::min(gp.n_predict, m_n_ctx - kv_len - n_pf));
+        const int n_predict_eff = generation_room(gp.n_predict, m_n_ctx, kv_len + n_pf);
 
         // The loop itself lives in decode_loop.h, shared with run_inference —
         // see there for why. What stays here is what is genuinely this session's:

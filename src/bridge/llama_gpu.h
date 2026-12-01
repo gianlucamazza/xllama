@@ -295,4 +295,15 @@ class D3d12PhaseMeter {
     Take take_;
 };
 
+// The memory a load would need, from a dry run, and what the admission says
+// about it (session_llama.cpp). LlamaSession refuses a load on the verdict;
+// run_inference_llama reports it (InferenceResult::memory_admission).
+// `weights_resident`: the model is already loaded, so its weights are in the
+// working set and not charged again.
+std::optional<SessionMemory> estimate_session_memory(const std::string& path,
+                                                     const llama_model_params& mparams,
+                                                     const llama_context_params& cparams,
+                                                     bool weights_resident = false);
+MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx);
+
 } // namespace xllama

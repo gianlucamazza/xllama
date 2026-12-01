@@ -754,6 +754,19 @@ context. The LAN chat handler and the GUI turn worker budget `fit_prompt` and
 the reply limit against it, not against the requested `n_ctx`. Catalogue
 `n_ctx` values change only with console evidence ("measured is not shipped").
 
+The one-shot path (`run_inference_llama`: the Linux CLI, `bench.flag`, the
+probes) follows the same three rules through the same helpers. It caps the
+request at the trained context (`bound_gguf_n_ctx`), it bounds the tokens to
+generate by the room left in the context (`generation_room`, which
+`LlamaSession::generate` uses too), and it runs the admission
+(`estimate_session_memory`, `admit_memory`). On this path the admission is
+reported, not enforced (#1071): the verdict goes to
+`InferenceResult::memory_admission` and to a log line,
+`[xllama] admission (reported, not enforced): would admit` or
+`would refuse: <reason>`, and the run continues. The GUI and the LAN API are
+where a load that does not fit is refused. A benchmark or probe run stays
+reproducible, and its log says what the app would have answered.
+
 ### Embedding residency
 
 `Session::embed` uses the existing llama.cpp backend and single resident slot.
