@@ -15,7 +15,7 @@ Today's contract is implicit: the GPU kernels consume exactly the bytes ggml-cpu
 - **Christopher Bearman (`5d797e1`).** Allows ±1 per quant and a 10⁻⁵ relative difference in the block scale.
 - **Sco-a.** Skips q8 entirely with F32 activations.
 
-The CPU reference itself depends on the build. The console's MSVC `/arch:AVX2` ggml-cpu uses the AVX2 `quantize_row_q8_0` (`id = 127/amax`, ties to even) and `quantize_row_q8_K_ref`. A build without AVX2 uses `quantize_row_q8_0_ref` (`id = 1/d`, ties away from zero). The Series S GPU flushes fp32 subnormals even when the shader asks to preserve them ([§7a](../uwp-constraints.md#7a--series-s-flushes-fp32-denormals-to-zero)).
+The CPU reference itself depends on the build. The console's MSVC `/arch:AVX2` ggml-cpu uses the AVX2 `quantize_row_q8_0` (`id = 127/amax`, ties to even) and `quantize_row_q8_K_ref`. A build without AVX2 uses `quantize_row_q8_0_ref` (`id = 1/d`, ties away from zero). The Series S GPU flushes fp32 subnormals even when the shader asks to preserve them ([§7a](../uwp-constraints.md#7a--fp32-denormals-are-flushed-on-the-d3d12-gpu-series-s)).
 
 ## Decision
 
