@@ -111,7 +111,7 @@ jobs:
           key: ccache-asan-${{ steps.ccache.outputs.pin }}-${{ hashFiles('patches/**') }}-${{ github.sha }}
 
       - name: Test the instrumentation audit
-        run: python3 -m unittest tests/test_check_sanitizer_build.py
+        run: python3 scripts/run-python-tests.py sanitizer-audit
 
       - name: Audit compile and link commands
         run: python3 scripts/check-sanitizer-build.py build/linux-asan

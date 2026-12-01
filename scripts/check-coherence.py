@@ -853,27 +853,74 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
-def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
-    """Every tests/test_*.py is named in a workflow or registered with ctest.
+def _python_test_groups(path: Path) -> dict[str, list[str]]:
+    """tests/python-tests.txt through the runner's own parser, so the check and
+    scripts/run-python-tests.py cannot read the file differently."""
+    import importlib.util
 
-    The Python tests run as explicit lists in the workflows (one runs inside
-    ctest), so a module nobody adds to a list never runs: two sat unlisted
-    until 1 December 2026.
+    spec = importlib.util.spec_from_file_location(
+        "run_python_tests", ROOT / "scripts/run-python-tests.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.load_groups(path)
+
+
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is listed in tests/python-tests.txt, in a group a
+    workflow runs, or registered with ctest.
+
+    The Python tests run by group (scripts/run-python-tests.py <group>), and
+    the group file is the one list: a module nobody lists never runs (two sat
+    unlisted until 1 December 2026), and a second list in a workflow made every
+    new module a merge conflict (#1023).
     """
-    runners = [p for p in sorted((root / ".github/workflows").glob("*.yml"))]
+    problems = 0
+    report = err
+
+    def err(message: str) -> None:  # count what this check reports
+        nonlocal problems
+        problems += 1
+        report(message)
+
+    listing = root / "tests/python-tests.txt"
+    groups: dict[str, list[str]] = {}
+    if listing.is_file():
+        try:
+            groups = _python_test_groups(listing)
+        except ValueError as exc:
+            err(str(exc))
+            return
+    listed = {m for modules in groups.values() for m in modules}
     ctest = root / "tests/CMakeLists.txt"
-    if ctest.is_file():
-        runners.append(ctest)
-    text = "\n".join(p.read_text(encoding="utf-8") for p in runners)
-    missing = [
-        f"tests/{p.name}" for p in sorted((root / "tests").glob("test_*.py"))
-        if not re.search(rf"(?<![\w./-])tests/{re.escape(p.name)}(?![\w.])", text)
-    ]
-    for path in missing:
-        err(f"{path} is run by no workflow and not by ctest: add it to a unittest step "
-            "in .github/workflows/")
-    if not missing:
-        good("every tests/test_*.py is named in a workflow or in tests/CMakeLists.txt")
+    ctest_text = ctest.read_text(encoding="utf-8") if ctest.is_file() else ""
+    for p in sorted((root / "tests").glob("test_*.py")):
+        path = f"tests/{p.name}"
+        in_ctest = re.search(rf"(?<![\w./-]){re.escape(path)}(?![\w.])", ctest_text)
+        if path not in listed and not in_ctest:
+            err(f"{path} is in no group and not in ctest: add a line for it to "
+                "tests/python-tests.txt")
+    for path in sorted(listed):
+        if not (root / path).is_file():
+            err(f"tests/python-tests.txt lists {path}, which does not exist")
+    run_groups: set[str] = set()
+    for wf in sorted((root / ".github/workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for line in text.splitlines():
+            m = re.search(r"run-python-tests\.py\s+(.*)", line)
+            if m:
+                run_groups.update(t for t in m.group(1).split() if not t.startswith("-"))
+            if re.search(r"-m\s+unittest\s+.*tests/test_\w+\.py", line):
+                err(f".github/workflows/{wf.name} runs test modules by name: use "
+                    "scripts/run-python-tests.py <group> so tests/python-tests.txt stays "
+                    "the one list")
+    for name in sorted(set(groups) - run_groups):
+        err(f"tests/python-tests.txt group {name} is run by no workflow")
+    for name in sorted(run_groups - set(groups)):
+        err(f"a workflow runs the Python test group {name}, which tests/python-tests.txt "
+            "does not define")
+    if problems == 0:
+        good(f"every tests/test_*.py runs: {len(listed)} in tests/python-tests.txt "
+             f"({len(groups)} groups, each run by a workflow) or in ctest")
 
 
 def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
