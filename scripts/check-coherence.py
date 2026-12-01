@@ -181,6 +181,7 @@ def check_tool_pins(err, good) -> None:
         "PYYAML_VERSION",
         "OPENAI_PYTHON_VERSION",
         "OPENAI_NODE_VERSION",
+        "MATPLOTLIB_VERSION",
     )
     missing = [k for k in required if k not in pins]
     if missing:
@@ -191,7 +192,7 @@ def check_tool_pins(err, good) -> None:
 
     # Workflows: no literal pin, Python from .python-version.
     literal = re.compile(
-        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d"
+        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d|matplotlib==\d"
         r"|openai[=@]=?\d|python-version:\s*['\"]?\d"
     )
     loads_env = 0
@@ -833,6 +834,29 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is named in a workflow or registered with ctest.
+
+    The Python tests run as explicit lists in the workflows (one runs inside
+    ctest), so a module nobody adds to a list never runs: two sat unlisted
+    until 1 December 2026.
+    """
+    runners = [p for p in sorted((root / ".github/workflows").glob("*.yml"))]
+    ctest = root / "tests/CMakeLists.txt"
+    if ctest.is_file():
+        runners.append(ctest)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in runners)
+    missing = [
+        f"tests/{p.name}" for p in sorted((root / "tests").glob("test_*.py"))
+        if not re.search(rf"(?<![\w./-])tests/{re.escape(p.name)}(?![\w.])", text)
+    ]
+    for path in missing:
+        err(f"{path} is run by no workflow and not by ctest: add it to a unittest step "
+            "in .github/workflows/")
+    if not missing:
+        good("every tests/test_*.py is named in a workflow or in tests/CMakeLists.txt")
+
+
 def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
     """No build preset asks for unbounded parallelism.
 
@@ -1271,21 +1295,45 @@ def main() -> int:
             good(f"{label} has {needle}")
 
     # --- API routes ---
-    api = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    # The route table is api_route.h; api-server.cpp switches on its result.
+    # The table and the routes table of api-endpoint.md hold the same method
+    # and path pairs, in both directions, and every ApiRoute value that names a
+    # handler has an entry (a value without one would be unreachable).
+    route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
     api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
-    for path in (
-        "/v1/chat/completions",
-        "/v1/preferences",
-        "/v1/training/status",
-        "/v1/images/generations",
-        "/v1/models",
-        "/api/tags",
-        "/api/catalog",
+    route_rows = re.findall(
+        r'\{"(GET|POST)", "([^"]+)", ApiRoute::(\w+)\}', route_h
+    )
+    if not route_rows:
+        err("api_route.h: no kApiRoutes entry found")
+    table_pairs = {(method, path) for method, path, _ in route_rows}
+    doc_pairs: set[tuple[str, str]] = set()
+    for method, cell in re.findall(
+        r"^\| `(GET|POST)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
     ):
-        if path not in api:
-            err(f"api-server missing {path}")
-        if path not in api_doc:
-            err(f"api-endpoint.md missing {path}")
+        for path in re.findall(r"`(/[^`]*)`", cell):
+            doc_pairs.add((method, path))
+    for method, path in sorted(table_pairs - doc_pairs):
+        err(f"api-endpoint.md routes table missing {method} {path} (api_route.h has it)")
+    for method, path in sorted(doc_pairs - table_pairs):
+        err(f"api_route.h missing {method} {path} (api-endpoint.md documents it as served)")
+    enum_body = re.search(r"enum class ApiRoute \{(.*?)\};", route_h, flags=re.DOTALL)
+    enum_values = (
+        re.findall(r"^\s*(\w+),", enum_body.group(1), flags=re.MULTILINE)
+        if enum_body
+        else []
+    )
+    if not enum_values:
+        err("api_route.h: enum class ApiRoute not found")
+    routed = {route for _, _, route in route_rows}
+    for value in enum_values:
+        if value not in ("NotFound", "Preflight") and value not in routed:
+            err(f"ApiRoute::{value} has no kApiRoutes entry: its handler is unreachable")
+    # A tripwire, not a proof: it sees the spelling the dispatcher used before
+    # the table (req.path ==), not every way to compare a path.
+    api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
+        err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
     good("API routes code↔docs")
 
     vas = (ROOT / "scripts/validate-api.sh").read_text(encoding="utf-8")
@@ -1841,35 +1889,30 @@ def main() -> int:
         if not current:
             good("benchmarks.md prose quotes numbers as dated history only")
 
-        # The README "Models and performance" table restates headline rows from
-        # the generated summary. Each README row must equal the generated row for
-        # the same model and backend (decode tok/s and peak RAM), so the README
-        # is a checked copy rather than a second home for the numbers.
-        gen: dict[tuple[str, str], tuple[str, str]] = {}
-        for line in block.splitlines():
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) < 9 or cells[0] in ("Model", "---"):
-                continue
-            kind = "d3d12" if "d3d12" in cells[3] else "CPU"
-            gen.setdefault((cells[0], kind), (cells[5].strip("*"), cells[7]))
+        # The README "Models and performance" figures are generated by
+        # scripts/generate-readme-charts.py from the same rows as the summary
+        # (resolve_rows), and its --check step in CI fails on any drift. Here,
+        # only require that the section carries the generated block and no
+        # hand-written figure table beside it.
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        sec = re.search(r"## Models and performance.*?\n(\|.*?)\n\n", readme, re.S)
+        sec = re.search(r"## Models and performance.*?(?=\n## )", readme, re.S)
         if not sec:
-            err("README Models and performance table not found")
+            err("README Models and performance section not found")
         else:
-            bad = 0
-            for line in sec.group(1).splitlines()[2:]:
-                cells = [c.strip() for c in line.strip().strip("|").split("|")]
-                if len(cells) != 4:
-                    continue
-                name, dec, backend, peak = cells
-                kind = "d3d12" if "d3d12" in backend else "CPU"
-                want = gen.get((name, kind))
-                if want != (dec, peak):
-                    bad += 1
-                    err(f"README table row {name} ({kind}) {dec}/{peak} != summary {want}")
-            if not bad:
-                good("README model table matches the generated summary")
+            body = re.sub(
+                r"<!-- BEGIN GENERATED README MATRIX -->.*?<!-- END GENERATED README MATRIX -->",
+                "",
+                sec.group(0),
+                flags=re.S,
+            )
+            if "<!-- BEGIN GENERATED README MATRIX -->" not in sec.group(0):
+                err("README Models and performance has no generated matrix "
+                    "(scripts/generate-readme-charts.py)")
+            elif re.search(r"^\|.*\d+\.\d", body, re.M):
+                err("README Models and performance has a hand-written figure table; "
+                    "the generated matrix is the only one")
+            else:
+                good("README model matrix is the generated block")
 
     # --- model-matrix keeps status, not a second perf table ---
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
@@ -2045,6 +2088,8 @@ def main() -> int:
         "gemma3-270m": (3, 8),
         # 2026-09-30 catalogue gates (#268): phi4-mini T3 H9.
         "phi4-mini": (6, 8),
+        # 2026-12-01 (#521): granite42-3b, which replaced phi4-mini, on v0.8.0.
+        "granite42-3b": (6, 8),
     }
     for model, (a, b) in expect_h9.items():
         s, n = sum(h9[model]), len(h9[model])
@@ -2241,6 +2286,7 @@ def main() -> int:
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
     check_build_preset_jobs(err, good)
+    check_python_tests_in_ci(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)
