@@ -79,3 +79,10 @@ class OrtRebuildTests(unittest.TestCase):
         package = packages.find(".//package[@id='Microsoft.ML.OnnxRuntime.DirectML']")
         self.assertEqual(package.attrib["version"], ort.VERSION)
         self.assertRegex(ort.PIN, r"^[a-f0-9]{40}$")
+
+    def test_pin_is_printed_for_the_rebuild_lane(self):
+        """vendor-ort-extdata-patch.ps1 fetches the commit this prints (#646)."""
+        out = subprocess.run([sys.executable, str(ROOT / "scripts/prepare_ort_source.py"), "--pin"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(out, ort.PIN)
+        self.assertRegex(out, r"^[0-9a-f]{40}$")
