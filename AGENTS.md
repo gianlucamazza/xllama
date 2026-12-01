@@ -175,54 +175,30 @@ python3 scripts/check-release-metadata.py
 python3 scripts/run-cpu-smoke.py --build-dir build/linux-test --model build/cpu-smoke/model.gguf
 XLLAMA_TEST_DECODE_FAULT_MODEL="$PWD/build/cpu-smoke/model.gguf" \
   ctest --test-dir build/linux-test --output-on-failure --no-tests=error
-python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sidecar.py \
-  tests/test_research_package.py tests/test_xab_contract.py \
-  tests/test_release_metadata.py tests/test_release_bundle.py \
-  tests/test_make_shape_gguf.py tests/test_bench_run_status.py \
-  tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_store_identity.py \
-  tests/test_uwp_assets.py \
-  tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
-  tests/test_console_taesd_result.py tests/test_api_framing_status.py \
-  tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
-  tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_msix_sbom.py tests/test_check_msix_runtime_dlls.py \
-  tests/test_diffusion_export.py \
-  tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_host_model_trust.py \
-  tests/test_dependency_monitoring.py tests/test_host_training_env.py \
-  tests/test_prepare_ort_source.py \
-  tests/test_prepare_genai_source.py \
-  tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
-  tests/test_d3d12_queues.py tests/test_compile_shaders.py \
-  tests/test_ort_profile.py \
-  tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
-  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_validate_logit_parity.py \
-  tests/test_changelog.py tests/test_console_restart.py tests/test_bench_headline_remeasure.py \
-  tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
-  tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
-  tests/test_bench_roofline.py tests/test_capability_matrix.py \
-  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py tests/test_cmake_presets.py \
-  tests/test_ci_change_scope.py tests/test_score_asr_probe.py \
-  tests/test_log_greps.py tests/test_sdk_reference.py tests/test_readme_coherence.py
+python3 scripts/run-python-tests.py --stdlib
 ```
+
+The Python test modules are listed once, in `tests/python-tests.txt`: one
+module per line, sorted, followed by the groups it runs in. A group is one CI
+step, and CI runs the same command (`scripts/run-python-tests.py <group>`).
+`--groups` prints the group names and `--list <group>` its modules. A new
+module is one new line in that file; no workflow and no other list changes.
 
 `tests/test_doc_layout.py` (the heading-anchor and `bench/results/` layout
 checks) runs inside ctest, as `check-doc-layout`.
 
-`check-coherence.py` fails on a `tests/test_*.py` that no workflow names and
-ctest does not run, so a new test module cannot be left out of CI.
+`check-coherence.py` fails on a `tests/test_*.py` that is in no group and not
+in ctest, on a group no workflow runs, and on a workflow that names test
+modules itself.
 
-The numerical comparator tests need numpy (and `pyyaml` for gguf-py in `test_make_moe_fixture.py`), which CI installs for them:
-
-```bash
-python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py \
-  tests/test_control_parity.py tests/test_check_matmul_reference.py \
-  tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py \
-  tests/test_adr0010_maincoder_declaration.py
-```
-
-The ONNX packaging tool test needs onnx (pinned in `.github/tool-versions.conf`):
+Three groups need packages CI installs for them (pinned in
+`.github/tool-versions.conf`; the `@requires` lines of the list name them), so
+`--stdlib` leaves them out:
 
 ```bash
-python3 -m unittest tests/test_merge_onnx_external_data.py
+python3 scripts/run-python-tests.py numeric        # numpy, pyyaml (gguf-py)
+python3 scripts/run-python-tests.py onnx-tools     # numpy, onnx
+python3 scripts/run-python-tests.py readme-charts  # matplotlib, numpy
 ```
 
 `tests/test_diffusion_export.py` runs its export checks only when
@@ -294,7 +270,7 @@ uwp/                C++/WinRT app, LAN API, headless flags, AppxManifest, vcxpro
   models/manifest.json   Catalogue data
   packages.config        NuGet pins
 training/           Job JSON, host PEFT, datasets
-tests/              doctest (test_*.cpp) plus a few unittest modules
+tests/              doctest (test_*.cpp) and unittest modules (python-tests.txt lists them)
 scripts/            Deploy, bench, validate, crossbuild, coherence
 docs/               SSOT map is docs/README.md
 shaders/            HLSL and generated DXIL for the GPU probes and the d3d12 backend (targets.json; scripts/compile-shaders.py)

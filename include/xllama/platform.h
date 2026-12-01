@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace xllama {
@@ -54,6 +55,19 @@ struct GpuMemInfo {
     std::size_t budget_mb = 0;  // OS-granted budget for this process
     bool available = false;     // false on non-UWP builds or DXGI failure
 };
+// The reading gpu_mem_info reports for a query that answered: whole MiB,
+// rounded down.
+inline GpuMemInfo gpu_mem_info_from_bytes(std::uint64_t budget_bytes,
+                                          std::uint64_t usage_bytes) noexcept {
+    GpuMemInfo info;
+    info.current_mb = static_cast<std::size_t>(usage_bytes / (1024ull * 1024ull));
+    info.budget_mb = static_cast<std::size_t>(budget_bytes / (1024ull * 1024ull));
+    info.available = true;
+    return info;
+}
+// The local video memory of the first hardware adapter (dxgi_video_memory.h):
+// the adapter the d3d12 backend and the probes create their device on, and the
+// only adapter on the console.
 GpuMemInfo gpu_mem_info() noexcept;
 
 // Pin the process CWD to ApplicationData LocalFolder (UWP only, no-op elsewhere).
