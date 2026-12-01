@@ -1,19 +1,173 @@
-name: D3D12 Windows reference
+name: D3D12 WARP
 
+# Every Windows WARP harness of the D3D12 backend, one job each. A pull request
+# starts the workflow when it touches any harness's inputs (the union below);
+# the `changes` job then starts only the jobs whose own inputs changed, so each
+# harness runs on exactly the paths it ran on as a separate workflow. A manual
+# run starts every job. To add a harness: a job here, a [section] in the
+# `changes` step, and its paths in `on.pull_request.paths`
+# (tests/test_ci_change_scope.py checks the union).
 on:
   pull_request:
     paths:
       - ".github/workflows/d3d12-warp.yml"
+      - "scripts/ci-change-scope.py"
       - "include/xllama/*d3d12*"
+      - "include/xllama/inference*.h"
+      - "include/xllama/logit_dump.h"
+      - "include/xllama/llama_raii.h"
+      - "include/xllama/json_utils.h"
+      - "src/bridge/d3d12_*"
       - "src/bridge/d3d12_compute.*"
+      - "src/bridge/d3d12_compute.h"
+      - "src/bridge/d3d12_capabilities.*"
+      - "src/bridge/ggml_d3d12*"
+      - "src/bridge/ggml_transfer.h"
+      - "src/bridge/platform.cpp"
+      - "src/bridge/path_utils.cpp"
+      - "src/bridge/local_knob.cpp"
+      - "src/bridge/llama_gpu.h"
+      - "src/bridge/inference.cpp"
+      - "src/bridge/bench.cpp"
+      - "src/bridge/chat_prompt.cpp"
+      - "src/bridge/thinking_split.cpp"
+      - "src/bridge/prompt_budget.cpp"
+      - "src/bridge/decode_loop.h"
+      - "src/bridge/prompt_tokenize.h"
+      - "src/bridge/sampler_chain.h"
+      - "src/bridge/llama_transfer.h"
+      - "shaders/ggml_d3d12_add_bias_f32.hlsl"
+      - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
+      - "shaders/generated/ggml_d3d12_*_dxil.h"
+      - "tests/windows/common/**"
       - "tests/windows/d3d12-fence/**"
+      - "tests/windows/d3d12-bias/**"
+      - "tests/windows/d3d12-capabilities/**"
+      - "tests/windows/d3d12-cache/**"
+      - "tests/windows/d3d12-graph-ownership/**"
+      - "tests/windows/d3d12-model/**"
+      - "scripts/cpu-smoke-fixture.py"
+      - "scripts/control-parity.py"
+      - "scripts/logit_comparison.py"
+      - "patches/**"
+      - "llama.cpp"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      fence: ${{ steps.scope.outputs.fence }}
+      bias-parity: ${{ steps.scope.outputs.bias-parity }}
+      capabilities: ${{ steps.scope.outputs.capabilities }}
+      cache-graph: ${{ steps.scope.outputs.cache-graph }}
+      graph-ownership: ${{ steps.scope.outputs.graph-ownership }}
+      model: ${{ steps.scope.outputs.model }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # Per-job path filters (scripts/ci-change-scope.py --filters). On a pull
+      # request HEAD is the merge commit and HEAD^1 its base; a manual run
+      # passes no base, so every job runs.
+      - name: Select the harnesses this change touches
+        id: scope
+        run: |
+          base=()
+          if [ "${{ github.event_name }}" = pull_request ]; then base=(--base HEAD^1); fi
+          python3 scripts/ci-change-scope.py --filters - "${base[@]}" >> "$GITHUB_OUTPUT" <<'FILTERS'
+          [fence]
+          .github/workflows/d3d12-warp.yml
+          include/xllama/*d3d12*
+          src/bridge/d3d12_compute.*
+          tests/windows/d3d12-fence/**
+
+          [bias-parity]
+          .github/workflows/d3d12-warp.yml
+          src/bridge/ggml_d3d12*
+          src/bridge/d3d12_compute.*
+          include/xllama/*d3d12*
+          shaders/ggml_d3d12_add_bias_f32.hlsl
+          shaders/generated/ggml_d3d12_add_bias_f32_dxil.h
+          tests/windows/d3d12-bias/**
+
+          [capabilities]
+          .github/workflows/d3d12-warp.yml
+          include/xllama/*d3d12*
+          src/bridge/d3d12_capabilities.*
+          src/bridge/d3d12_compute.h
+          src/bridge/ggml_d3d12*
+          tests/windows/d3d12-capabilities/**
+
+          [cache-graph]
+          .github/workflows/d3d12-warp.yml
+          src/bridge/ggml_d3d12*
+          src/bridge/ggml_transfer.h
+          src/bridge/d3d12_*
+          src/bridge/platform.cpp
+          src/bridge/path_utils.cpp
+          src/bridge/local_knob.cpp
+          include/xllama/*d3d12*
+          shaders/generated/ggml_d3d12_*_dxil.h
+          tests/windows/d3d12-cache/**
+          tests/windows/common/**
+          llama.cpp
+
+          [graph-ownership]
+          .github/workflows/d3d12-warp.yml
+          tests/windows/d3d12-graph-ownership/**
+          tests/windows/common/**
+          src/bridge/ggml_d3d12*
+          src/bridge/ggml_transfer.h
+          src/bridge/d3d12_*
+          src/bridge/platform.cpp
+          src/bridge/path_utils.cpp
+          src/bridge/local_knob.cpp
+          include/xllama/*d3d12*
+          shaders/generated/ggml_d3d12_*_dxil.h
+          llama.cpp
+
+          [model]
+          .github/workflows/d3d12-warp.yml
+          tests/windows/d3d12-model/**
+          tests/windows/common/**
+          scripts/cpu-smoke-fixture.py
+          scripts/control-parity.py
+          scripts/logit_comparison.py
+          src/bridge/llama_gpu.h
+          src/bridge/ggml_d3d12*
+          src/bridge/ggml_transfer.h
+          src/bridge/d3d12_*
+          src/bridge/platform.cpp
+          src/bridge/path_utils.cpp
+          src/bridge/local_knob.cpp
+          src/bridge/inference.cpp
+          src/bridge/bench.cpp
+          src/bridge/chat_prompt.cpp
+          src/bridge/thinking_split.cpp
+          src/bridge/prompt_budget.cpp
+          src/bridge/decode_loop.h
+          src/bridge/prompt_tokenize.h
+          src/bridge/sampler_chain.h
+          src/bridge/llama_transfer.h
+          include/xllama/inference*.h
+          include/xllama/*d3d12*
+          include/xllama/logit_dump.h
+          include/xllama/llama_raii.h
+          include/xllama/json_utils.h
+          shaders/generated/ggml_d3d12_*_dxil.h
+          patches/**
+          llama.cpp
+          FILTERS
+
+  # D3D12 fence and queue reference.
   fence:
+    needs: changes
+    if: needs.changes.outputs.fence == 'true'
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
@@ -21,3 +175,140 @@ jobs:
       - run: cmake -S tests/windows/d3d12-fence -B build/warp -A x64
       - run: cmake --build build/warp --config Release
       - run: ctest --test-dir build/warp -C Release --verbose --no-tests=error
+
+  # Bias shader parity.
+  bias-parity:
+    needs: changes
+    if: needs.changes.outputs.bias-parity == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -S tests/windows/d3d12-bias -B build/bias -A x64
+      - run: cmake --build build/bias --config Release
+      - run: ctest --test-dir build/bias -C Release --verbose --no-tests=error
+
+  # WARP capability receipt.
+  capabilities:
+    needs: changes
+    if: needs.changes.outputs.capabilities == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: cmake -S tests/windows/d3d12-capabilities -B build/warp-capabilities -A x64
+      - run: cmake --build build/warp-capabilities --config Release
+      - run: ctest --test-dir build/warp-capabilities -C Release --verbose --no-tests=error
+
+  # Activation cache graph.
+  cache-graph:
+    needs: changes
+    if: needs.changes.outputs.cache-graph == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: bash scripts/apply-llama-patches.sh
+      - run: cmake -S tests/windows/d3d12-cache -B build/cache-graph -A x64
+      - run: cmake --build build/cache-graph --config Release --target cache-graph-test --parallel 4
+      - run: ctest --test-dir build/cache-graph -C Release --verbose --no-tests=error
+
+  # Graph ownership.
+  graph-ownership:
+    needs: changes
+    if: needs.changes.outputs.graph-ownership == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: bash scripts/apply-llama-patches.sh
+      - run: cmake -S tests/windows/d3d12-graph-ownership -B build/graph-ownership -A x64
+      - run: cmake --build build/graph-ownership --config Release --target graph-ownership-test --parallel 4
+      - run: ctest --test-dir build/graph-ownership -C Release --verbose --no-tests=error
+
+  # Full-model logit parity: a Linux CPU reference, the Windows CPU and WARP
+  # arms, then the ADR 0010 comparison of all three.
+  model-capture:
+    needs: changes
+    if: needs.changes.outputs.model == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            artifact: model-linux
+          - os: windows-2025
+            artifact: model-windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
+      - run: python -m pip install "numpy==${NUMPY_VERSION}" "pyyaml==${PYYAML_VERSION}"
+      - run: bash scripts/apply-llama-patches.sh
+      - run: python scripts/cpu-smoke-fixture.py --warp-logits build/fixture.gguf
+      - name: Build the pinned model and reference backend
+        run: |
+          args=()
+          if [[ "$RUNNER_OS" == Windows ]]; then args=(-A x64); fi
+          cmake -S tests/windows/d3d12-model -B build/model "${args[@]}" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/model --config Release --target model-logits bench-row --parallel 4
+      - name: Run the CPU reference and the eligible WARP arm
+        run: |
+          arms=(linux-cpu)
+          if [[ "$RUNNER_OS" == Windows ]]; then arms=(windows-cpu windows-warp); fi
+          for arm in "${arms[@]}"; do
+            build/model/capture/model-logits build/fixture.gguf tests/windows/d3d12-model/declaration-v3.json \
+              "$arm" "build/receipts/$arm"
+          done
+      - name: Check the bench CSV D3D12 columns (#833)
+        run: build/model/capture/bench-row build/fixture.gguf build/bench-row
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.artifact }}
+          path: build/receipts/
+          if-no-files-found: warn
+
+  model-compare:
+    needs: model-capture
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
+      - run: python -m pip install "numpy==${NUMPY_VERSION}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: model-*
+          path: captures
+          merge-multiple: true
+      - run: python tests/windows/d3d12-model/report.py captures tests/windows/d3d12-model/declaration-v3.json
+      - name: Apply the frozen ADR 0010 distribution criterion
+        run: |
+          python scripts/control-parity.py distribution --declaration tests/windows/d3d12-model/declaration-v3.json \
+            --cpu-console captures/windows-cpu --cpu-host captures/linux-cpu --gpu captures/windows-warp \
+            --json-out captures/verdict.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: model-logit-parity
+          path: captures/

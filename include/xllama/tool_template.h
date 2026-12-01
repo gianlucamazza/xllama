@@ -44,19 +44,22 @@ struct ToolParseResult {
 // effective reasoning (decide_reasoning in reasoning_control.h, #648), which
 // defaults to model_is_thinking, the decision plain chat renders too (#655).
 // Pass the same value to parse_tool_generation so the parser matches the
-// prompt.
+// prompt. parallel_tool_calls is the template's flag of the same name (the
+// request's, ToolRequest): false builds a grammar and a parser for at most one
+// call. Render and parse must receive the same value.
 ToolTemplateResult render_tool_prompt(const void* llama_model, bool enable_thinking,
                                       const std::string& jinja_override,
                                       const std::vector<ChatMessage>& messages,
                                       const std::vector<ToolSpec>& tools, ToolChoice choice,
-                                      const std::string& forced_name);
+                                      const std::string& forced_name,
+                                      bool parallel_tool_calls = true);
 
 ToolParseResult parse_tool_generation(const void* llama_model, bool enable_thinking,
                                       const std::string& jinja_override,
                                       const std::vector<ChatMessage>& messages,
                                       const std::vector<ToolSpec>& tools, ToolChoice choice,
                                       const std::string& forced_name, const std::string& raw_text,
-                                      bool hit_cap);
+                                      bool hit_cap, bool parallel_tool_calls = true);
 
 // Whether a chat template renders a tool schema: the same check a tool
 // proposal makes before it generates ("model chat template does not render
