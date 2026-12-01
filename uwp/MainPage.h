@@ -210,7 +210,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::Windows::UI::Xaml::Documents::Paragraph m_currentParagraph{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_metricsText{nullptr};
     winrt::Windows::UI::Xaml::Controls::Border m_debugDashboardPanel{nullptr};
-    winrt::Windows::UI::Xaml::Controls::TextBlock m_debugDashboardText{nullptr};
+    winrt::Windows::UI::Xaml::Controls::TextBlock m_debugDashboardText{nullptr}; // left column
+    winrt::Windows::UI::Xaml::Controls::TextBlock m_debugDashboardTextRight{nullptr};
     winrt::Windows::UI::Xaml::DispatcherTimer m_debug_timer{nullptr};
     winrt::event_token m_debug_tick_token{};
     winrt::Windows::UI::Xaml::Controls::StackPanel m_apiPanel{nullptr};

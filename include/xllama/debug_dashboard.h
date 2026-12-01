@@ -12,6 +12,7 @@
 #include "xllama/api_activity.h"
 #include "xllama/inference_params.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -19,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace xllama {
 
@@ -344,6 +346,48 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
         << "\n";
     out << "  queue: " << format_debug_count(s.queue_depth) << "\n";
     return out.str();
+}
+
+// The panel shows the text in two columns so it fits one screen: before, it
+// was taller than the screen and scrolled away after a turn (#1040). A column
+// holds whole sections (a section starts at a line that is not indented), in
+// order; the left one takes sections while it stays at or under half of the
+// lines. left + right is the text.
+struct DebugDashboardColumns {
+    std::string left;
+    std::string right;
+};
+// The most lines a column may have for the panel to fit a 1080p screen at the
+// panel's font size. tests/test_debug_dashboard.cpp holds the full dashboard to
+// it, so a new row that breaks the fit fails on the host.
+inline constexpr int kDebugDashboardColumnMaxLines = 17;
+
+inline DebugDashboardColumns split_debug_dashboard_columns(const std::string& text) {
+    std::vector<std::string> sections;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t end = text.find('\n', pos);
+        end = end == std::string::npos ? text.size() : end + 1;
+        const bool title = text[pos] != ' ';
+        if (title || sections.empty())
+            sections.emplace_back();
+        sections.back().append(text, pos, end - pos);
+        pos = end;
+    }
+    const auto lines = [](const std::string& s) {
+        return static_cast<std::size_t>(std::count(s.begin(), s.end(), '\n'));
+    };
+    const std::size_t half = (lines(text) + 1) / 2;
+    DebugDashboardColumns cols;
+    std::size_t i = 0;
+    for (; i < sections.size(); ++i) {
+        if (i > 0 && lines(cols.left) + lines(sections[i]) > half)
+            break;
+        cols.left += sections[i];
+    }
+    for (; i < sections.size(); ++i)
+        cols.right += sections[i];
+    return cols;
 }
 
 } // namespace xllama

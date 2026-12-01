@@ -50,13 +50,18 @@ void MainPageController::ApplyDebugDashboard(bool enabled, bool persist_flag) {
         StopDebugDashboardTimer();
         if (m_debugDashboardText)
             m_debugDashboardText.Text(L"");
+        if (m_debugDashboardTextRight)
+            m_debugDashboardTextRight.Text(L"");
     }
 }
 
 void MainPageController::RefreshDebugDashboard() {
     if (!m_debug_dashboard || !m_debugDashboardText)
         return;
-    m_debugDashboardText.Text(::xllama::utf8_to_wstring(DebugDashboardText()));
+    const auto columns = ::xllama::split_debug_dashboard_columns(DebugDashboardText());
+    m_debugDashboardText.Text(::xllama::utf8_to_wstring(columns.left));
+    if (m_debugDashboardTextRight)
+        m_debugDashboardTextRight.Text(::xllama::utf8_to_wstring(columns.right));
 }
 
 // The panel's text from live readings. UI thread: it reads the controller's

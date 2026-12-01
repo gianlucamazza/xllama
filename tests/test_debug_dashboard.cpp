@@ -2,6 +2,7 @@
 
 #include "xllama/debug_dashboard.h"
 
+#include <algorithm>
 #include <string>
 
 using xllama::ApiActivity;
@@ -324,4 +325,39 @@ TEST_CASE("debug dashboard text uses unavailable instead of placeholder numbers"
     CHECK(text.find("999") == std::string::npos);
     CHECK(text.find("TODO") == std::string::npos);
     CHECK(text.find("lorem") == std::string::npos);
+}
+
+TEST_CASE("debug dashboard columns: whole sections, in order, and short enough for one screen") {
+    using xllama::split_debug_dashboard_columns;
+    const std::string text = format_debug_dashboard(compose_debug_dashboard({}));
+    const auto cols = split_debug_dashboard_columns(text);
+    // Nothing is lost, reordered or duplicated.
+    CHECK(cols.left + cols.right == text);
+    // A section is never cut: each column starts on a section title.
+    REQUIRE_FALSE(cols.left.empty());
+    REQUIRE_FALSE(cols.right.empty());
+    CHECK(cols.left.rfind("Model\n", 0) == 0);
+    CHECK(cols.right.rfind("Inference\n", 0) == 0);
+    CHECK(cols.left.find("LAN\n") != std::string::npos);
+    CHECK(cols.right.find("Admission\n") != std::string::npos);
+    // The panel is one screen tall: a row added to a section has to keep both
+    // columns within this, or the panel scrolls away again (#1040).
+    const auto lines = [](const std::string& s) { return std::count(s.begin(), s.end(), '\n'); };
+    CHECK(lines(cols.left) <= xllama::kDebugDashboardColumnMaxLines);
+    CHECK(lines(cols.right) <= xllama::kDebugDashboardColumnMaxLines);
+}
+
+TEST_CASE("debug dashboard columns: the split balances line counts and keeps odd inputs whole") {
+    using xllama::split_debug_dashboard_columns;
+    // Four sections of 2, 2, 5 and 1 lines: the first column takes sections
+    // while it stays at or under half of the lines.
+    const std::string text = "A\n  a\nB\n  b\nC\n  c\n  c\n  c\n  c\nD\n";
+    const auto cols = split_debug_dashboard_columns(text);
+    CHECK(cols.left == "A\n  a\nB\n  b\n");
+    CHECK(cols.right == "C\n  c\n  c\n  c\n  c\nD\n");
+    // One section, or no text: everything stays in the left column.
+    CHECK(split_debug_dashboard_columns("A\n  a\n").left == "A\n  a\n");
+    CHECK(split_debug_dashboard_columns("A\n  a\n").right.empty());
+    CHECK(split_debug_dashboard_columns("").left.empty());
+    CHECK(split_debug_dashboard_columns("").right.empty());
 }

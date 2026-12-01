@@ -211,7 +211,8 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
 - **Debug dashboard** (default off) — shows a panel above the prompt with the
   resident model, LAN activity (requests, connected clients), and inference
-  timings. `gpu layers` is what the loaded model placed on the GPU, with the
+  timings. The panel has two columns, Model and LAN on the left and
+  Inference and Admission on the right, and fits one screen. `gpu layers` is what the loaded model placed on the GPU, with the
   request next to it when the two differ, for example `0 (requested 99)` for a
   model that asked for the GPU and loaded on the CPU. `d3d12 prefill` and
   `d3d12 decode` are the GPU dispatches and submissions of the last chat turn;

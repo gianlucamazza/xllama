@@ -140,18 +140,33 @@ void MainPageController::BuildUI() {
     m_debugDashboardPanel = Border();
     m_debugDashboardPanel.Visibility(Visibility::Collapsed);
     m_debugDashboardPanel.Margin(ThicknessHelper::FromLengths(0, 0, 0, 16));
-    m_debugDashboardPanel.Padding(ThicknessHelper::FromLengths(16, 12, 16, 12));
+    m_debugDashboardPanel.Padding(ThicknessHelper::FromLengths(16, 8, 16, 8));
     m_debugDashboardPanel.BorderThickness(ThicknessHelper::FromLengths(1, 1, 1, 1));
     m_debugDashboardPanel.BorderBrush(
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 70, 90, 100}));
     m_debugDashboardPanel.Background(
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({200, 14, 18, 24}));
-    m_debugDashboardText = TextBlock();
-    m_debugDashboardText.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Consolas"));
-    m_debugDashboardText.FontSize(16);
-    m_debugDashboardText.TextWrapping(TextWrapping::Wrap);
-    m_debugDashboardText.Text(L"");
-    m_debugDashboardPanel.Child(m_debugDashboardText);
+    // Two columns of whole sections (split_debug_dashboard_columns), so the
+    // panel fits one screen and does not scroll away after a turn (#1040).
+    Grid debugColumns;
+    for (int column = 0; column < 2; ++column) {
+        ColumnDefinition def;
+        def.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        debugColumns.ColumnDefinitions().Append(def);
+    }
+    const auto debug_text = [&debugColumns](int column) {
+        TextBlock text;
+        text.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Consolas"));
+        text.FontSize(14);
+        text.TextWrapping(TextWrapping::Wrap);
+        text.Text(L"");
+        Grid::SetColumn(text, column);
+        debugColumns.Children().Append(text);
+        return text;
+    };
+    m_debugDashboardText = debug_text(0);
+    m_debugDashboardTextRight = debug_text(1);
+    m_debugDashboardPanel.Child(debugColumns);
     bodyStack.Children().Append(m_debugDashboardPanel);
 
     m_promptInput = TextBox();
