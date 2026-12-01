@@ -41,11 +41,21 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.12.0.0 that is `xllama_1.12.0.2849_x64.msix`, `xllama_1.12.0.2849_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
 4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
 5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
-6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details); the published speed figures assume **Game**. When you finish, return to Dev Home.
+6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
-**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `git submodule update --init --recursive && ./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`, then `./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"` (`--help` lists the options)
+Other ways in:
+
+- **Command-line sideload:** `./scripts/deploy.sh`, see [sideload from the command line](docs/install-release.md#install-from-the-command-line).
+- **Build the app from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md).
+- **Linux CLI (no console needed):**
+
+  ```bash
+  git submodule update --init --recursive && ./scripts/apply-llama-patches.sh
+  cmake --preset linux-release && cmake --build build/linux-release -j
+  ./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"   # --help lists the options
+  ```
 
 ## Demo
 
@@ -53,14 +63,16 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 
 The current app on the console, Developer Mode. The LAN API address is redacted.
 
-https://github.com/user-attachments/assets/9494a6a2-f14e-4229-afa4-ff5faf51ba67
+<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/xllama-chat-multiturn.gif" alt="A multi-turn chat in xllama on the console: a question about the capital of France, two follow-up turns about a landmark and its Italian name, then the Settings dialog with the model picker. The LAN API address and the footer figures are redacted." width="720">
 
-Series S, Developer Mode; not a speed claim. Recorded on v1.5.6: the current release's app and model list differ, see [using the app](docs/using-the-app.md). Provenance: [`xllama-demo-v1.5.6.mp4`](docs/screenshots/xllama-demo-v1.5.6.mp4) and [capture notes](docs/screenshots/README.md).
+A short multi-turn chat and the Settings dialog, Developer Mode; not a speed claim. Video: [`xllama-chat-multiturn.mp4`](docs/media/xllama-chat-multiturn.mp4).
+
+Older recordings and their capture notes: [docs/screenshots](docs/screenshots/README.md).
 
 ## What you can do
 
 - **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)).
-- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). A `tools` schema gets tool-call proposals back; xllama does not run them. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
+- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). Tool calling on `/v1/chat/completions` (streamed `tool_calls` too) and `/api/chat`, on GGUF models whose chat template supports tools (`/v1/models` lists `capabilities.tools`); your client runs the tools, xllama does not. One request at a time, and a 2048-token context on most models. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
 - **Benchmarks** — headless tok/s and platform probes on the console. See [bench/README.md](bench/README.md).
 - **Experimental fine-tuning** — on-device last-block fine-tune, host PEFT on a workstation, and serving a merged GGUF. The in-app _Train on my feedback_ flow is not yet walked end to end on a console.
@@ -129,23 +141,7 @@ Index: [docs/README.md](docs/README.md)
 
 ## Upstream contributions
 
-Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
-open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them. Both repositories have returned 404 since about
-17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
-so the links below do not open and each status is the one GitHub showed
-before that date:
-
-| Project           | Pull request                                                      | What it does                                                                                      | Status              |
-| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |
-| onnxruntime-genai | [#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280) | Falls back to the system D3D12 runtime when the Agility SDK device factory cannot create a device | Merged, 13 Jul 2026 |
-| onnxruntime-genai | [#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300) | Lets a model opt out of DirectML graph capture through a provider option                          | Merged, 20 Jul 2026 |
-| onnxruntime-genai | [#2316](https://github.com/microsoft/onnxruntime-genai/pull/2316) | Adds tests and documentation for the #2300 opt-out                                                | Open                |
-| onnxruntime       | [#29732](https://github.com/microsoft/onnxruntime/pull/29732)     | Reduces the Windows `ReadFileIntoBuffer` chunk size to 16 MB (AppContainer error 1450)            | Open                |
-
-xllama ships builds of these libraries with its own patches until an official
-package includes the fixes it needs; see [License](#license) and
-[`patches/`](patches/README.md). Closed upstream issues are listed in
+The fixes xllama sent to the ONNX Runtime projects, and the issues it reported, are listed in
 [docs/upstream.md](docs/upstream.md).
 
 ## Contributing
@@ -201,4 +197,4 @@ the patches in [`patches/`](patches/README.md), and pinned by SHA-256 in
 Microsoft Corporation. Their licence texts and third-party notices are in
 [LICENSES/](LICENSES/) and [NOTICE](NOTICE).
 
-xllama is an independent open-source project by Gianluca Mazza. It is not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta or with the Ollama project. Other product names are trademarks of their respective owners and are used only to describe compatibility.
+xllama is an independent open-source project by Gianluca Mazza. It is not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta, or with the Ollama project or Ollama Inc. Other product names are trademarks of their respective owners and are used only to describe compatibility.
