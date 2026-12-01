@@ -100,8 +100,8 @@ constexpr std::uint32_t kDeviceRemoved = 0x887a0005; // a create on a removed de
 
 // What an isolate launch records: the init reaches its stage and every queue
 // step succeeds; when `removed`, the device reports a removal from the step
-// before the COPY create on (the fourth run's shape: the COMPUTE release in
-// isolate-repeat), and the COPY create then returns DXGI_ERROR_DEVICE_REMOVED.
+// before the COPY create on (a release in the release sequences, as in the
+// fourth run), and the COPY create then returns DXGI_ERROR_DEVICE_REMOVED.
 D3d12QueueProbeResult isolate_receipt(const std::string& sequence, bool removed) {
     D3d12QueueProbeResult r = receipt(sequence, true);
     const std::size_t copy = observed_step(r.steps);
@@ -114,14 +114,19 @@ D3d12QueueProbeResult isolate_receipt(const std::string& sequence, bool removed)
     return r;
 }
 
-// One character per isolate sequence, in table order: Y the device was
-// removed in that launch, N it was not, - no receipt.
+// One character per isolate sequence, in table order: how many of its
+// kD3d12QueueIsolateRepeats launches removed the device (0-9), or - for no
+// receipt. The receipts come round-robin, as the driver launches them: every
+// sequence once, then every sequence again; launch k of a sequence removes
+// the device when k <= its count.
 std::vector<D3d12QueueProbeResult> isolate_receipts(const std::string& pattern) {
     REQUIRE(pattern.size() == kD3d12QueueIsolateSequenceCount);
     std::vector<D3d12QueueProbeResult> out;
-    for (std::size_t i = 0; i < pattern.size(); ++i)
-        if (pattern[i] != '-')
-            out.push_back(isolate_receipt(kD3d12QueueIsolateSequences[i].name, pattern[i] == 'Y'));
+    for (std::size_t k = 1; k <= kD3d12QueueIsolateRepeats; ++k)
+        for (std::size_t i = 0; i < pattern.size(); ++i)
+            if (pattern[i] != '-')
+                out.push_back(isolate_receipt(kD3d12QueueIsolateSequences[i].name,
+                                              k <= static_cast<std::size_t>(pattern[i] - '0')));
     return out;
 }
 
@@ -1206,30 +1211,36 @@ TEST_CASE("d3d12_queue_probe: the isolate sequence table") {
         const char* name;
         std::vector<Step> steps;
     };
-    // All after the whole selftest, on the backend's device. The init step is
-    // step 0, so -1 releases the DIRECT queue step 1 created and -2 the
-    // COMPUTE queue step 2 created.
+    // All after the whole selftest, on the backend's device; the init step is
+    // step 0, so a release names the create it frees by that count.
+    const Step init = {"init", "", 0, "selftest"};
     const Row rows[] = {
-        {"isolate-repeat",
-         {{"init", "", 0, "selftest"},
+        {"isolate-compute-release",
+         {init,
+          {"create", "compute", 1, ""},
+          {"release", "compute", 1, ""},
+          {"create", "copy", 3, ""}}},
+        {"isolate-compute-held", {init, {"create", "compute", 1, ""}, {"create", "copy", 2, ""}}},
+        {"isolate-direct-compute-release",
+         {init,
           {"create", "direct", 1, ""},
           {"create", "compute", 2, ""},
           {"release", "compute", 2, ""},
           {"create", "copy", 4, ""}}},
-        {"isolate-direct",
-         {{"init", "", 0, "selftest"}, {"create", "direct", 1, ""}, {"create", "copy", 2, ""}}},
-        {"isolate-direct-compute",
-         {{"init", "", 0, "selftest"},
+        {"isolate-direct-compute-held",
+         {init,
           {"create", "direct", 1, ""},
           {"create", "compute", 2, ""},
           {"create", "copy", 3, ""}}},
-        {"isolate-direct-released",
-         {{"init", "", 0, "selftest"},
+        {"isolate-direct", {init, {"create", "direct", 1, ""}, {"create", "copy", 2, ""}}},
+        {"isolate-direct-release",
+         {init,
           {"create", "direct", 1, ""},
           {"release", "direct", 1, ""},
           {"create", "copy", 3, ""}}},
     };
-    REQUIRE(kD3d12QueueIsolateSequenceCount == 4);
+    REQUIRE(kD3d12QueueIsolateSequenceCount == 6);
+    CHECK(kD3d12QueueIsolateRepeats == 3);
     for (std::size_t i = 0; i < kD3d12QueueIsolateSequenceCount; ++i) {
         CAPTURE(rows[i].name);
         CHECK(std::string(kD3d12QueueIsolateSequences[i].name) == rows[i].name);
@@ -1245,24 +1256,29 @@ TEST_CASE("d3d12_queue_probe: the isolate sequence table") {
             CHECK(step.state == rows[i].steps[s].state);
         }
     }
-    // isolate-repeat is the fourth run's capture-selftest-direct, step for step.
-    const auto repeat = d3d12_queue_sequence_steps("isolate-repeat").value();
-    const auto fourth = d3d12_queue_sequence_steps("capture-selftest-direct").value();
-    REQUIRE(repeat.size() == fourth.size());
-    for (std::size_t s = 0; s < repeat.size(); ++s) {
-        CHECK(repeat[s].kind == fourth[s].kind);
-        CHECK(repeat[s].queue_type == fourth[s].queue_type);
-        CHECK(repeat[s].queue_step == fourth[s].queue_step);
-        CHECK(repeat[s].state == fourth[s].state);
-    }
+    // isolate-direct-compute-release is the fourth run's capture-selftest-direct, and
+    // isolate-compute-release its capture-selftest, step for step.
+    const auto same = [](const char* a, const char* b) {
+        const auto x = d3d12_queue_sequence_steps(a).value();
+        const auto y = d3d12_queue_sequence_steps(b).value();
+        REQUIRE(x.size() == y.size());
+        for (std::size_t s = 0; s < x.size(); ++s) {
+            CHECK(x[s].kind == y[s].kind);
+            CHECK(x[s].queue_type == y[s].queue_type);
+            CHECK(x[s].queue_step == y[s].queue_step);
+            CHECK(x[s].state == y[s].state);
+        }
+    };
+    same("isolate-direct-compute-release", "capture-selftest-direct");
+    same("isolate-compute-release", "capture-selftest");
     // The five campaigns' names do not overlap, and each fits the flag.
     for (const auto& isolate : kD3d12QueueIsolateSequences) {
         for (const auto& queue : kD3d12QueueSequences)
             CHECK(std::string(queue.name) != isolate.name);
         for (const auto& state : kD3d12QueueStateSequences)
             CHECK(std::string(state.name) != isolate.name);
-        for (const auto& init : kD3d12QueueInitSequences)
-            CHECK(std::string(init.name) != isolate.name);
+        for (const auto& init_row : kD3d12QueueInitSequences)
+            CHECK(std::string(init_row.name) != isolate.name);
         for (const auto& capture : kD3d12QueueCaptureSequences)
             CHECK(std::string(capture.name) != isolate.name);
         std::istringstream flag("xbox-series-s\r\n" + std::string(isolate.name) + "\r\n");
@@ -1272,183 +1288,194 @@ TEST_CASE("d3d12_queue_probe: the isolate sequence table") {
 
 TEST_CASE("d3d12_queue_probe: the isolate classification names") {
     using C = D3d12QueueIsolateClassification;
-    CHECK(d3d12_queue_isolate_verdict_text({C::trigger, "extra_direct", "YYYY", {}, "r"}) ==
-          "trigger:extra_direct");
-    CHECK(d3d12_queue_isolate_verdict_text({C::not_repeatable, "", "NNNN", {}, "r"}) ==
-          "not_repeatable");
-    CHECK(d3d12_queue_isolate_verdict_text({C::unclassified, "", "YYNN", {}, "r"}) ==
-          "unclassified");
-    CHECK(d3d12_queue_isolate_verdict_text({C::inconclusive, "", "", {}, "r"}) == "inconclusive");
+    CHECK(std::string(d3d12_queue_isolate_classification_text(C::no_hang)) == "no_hang");
+    CHECK(std::string(d3d12_queue_isolate_classification_text(C::compute_release)) ==
+          "compute_release");
+    CHECK(std::string(d3d12_queue_isolate_classification_text(C::compute_queue)) ==
+          "compute_queue");
+    CHECK(std::string(d3d12_queue_isolate_classification_text(C::any_queue)) == "any_queue");
+    CHECK(std::string(d3d12_queue_isolate_classification_text(C::unclassified)) == "unclassified");
+    CHECK(std::string(d3d12_queue_isolate_classification_text(C::inconclusive)) == "inconclusive");
 }
 
 // tests/test_d3d12_queues.py reads this table too and requires the same
 // answers from scripts/verify-d3d12-queues.py --campaign isolate.
 TEST_CASE("d3d12_queue_probe: the isolate truth table, one row per outcome") {
     struct IsolateCase {
-        // isolate-repeat isolate-direct isolate-direct-compute isolate-direct-released:
-        // Y the device was removed in that launch
+        // Launches that removed the device, of 3, per sequence in table order:
+        // compute-release, compute-held, direct-compute-release,
+        // direct-compute-held, direct, direct-release.
         const char* pattern;
         const char* classification;
         const char* reason;
     };
     const IsolateCase isolate_cases[] = {
-        {"NNNN", "not_repeatable",
-         "isolate-repeat did not remove the device: the fourth run's hang did not repeat, and no "
-         "trigger is named; not removed in isolate-repeat, isolate-direct, isolate-direct-compute, "
-         "isolate-direct-released; COPY created in every sequence"},
-        {"NYYY", "not_repeatable",
-         "isolate-repeat did not remove the device: the fourth run's hang did not repeat, and no "
-         "trigger is named; removed in isolate-direct after step 1 (create direct, 0x887a0006), "
-         "isolate-direct-compute after step 2 (create compute, 0x887a0006), "
-         "isolate-direct-released after step 2 (release direct, 0x887a0006); not removed in "
-         "isolate-repeat; COPY refused in isolate-direct (0x887a0005), isolate-direct-compute "
-         "(0x887a0005), isolate-direct-released (0x887a0005)"},
-        {"YYYY", "trigger:extra_direct",
-         "every sequence with an extra DIRECT queue removed the device, isolate-direct included; "
-         "removed in isolate-repeat after step 3 (release compute, 0x887a0006), isolate-direct "
-         "after step 1 (create direct, 0x887a0006), isolate-direct-compute after step 2 (create "
-         "compute, 0x887a0006), isolate-direct-released after step 2 (release direct, "
-         "0x887a0006); COPY refused in isolate-repeat (0x887a0005), isolate-direct (0x887a0005), "
-         "isolate-direct-compute (0x887a0005), isolate-direct-released (0x887a0005)"},
-        {"YNYN", "trigger:direct_and_compute",
-         "the device was removed only where an extra DIRECT and a COMPUTE queue both existed; "
-         "removed in isolate-repeat after step 3 (release compute, 0x887a0006), "
-         "isolate-direct-compute after step 2 (create compute, 0x887a0006); not removed in "
-         "isolate-direct, isolate-direct-released; COPY refused in isolate-repeat (0x887a0005), "
-         "isolate-direct-compute (0x887a0005)"},
-        {"YNNN", "trigger:compute_release_after_direct",
-         "only isolate-repeat removed the device: the COMPUTE release with the extra DIRECT "
-         "alive; removed in isolate-repeat after step 3 (release compute, 0x887a0006); not "
-         "removed in isolate-direct, isolate-direct-compute, isolate-direct-released; COPY "
-         "refused in isolate-repeat (0x887a0005)"},
-        {"YNNY", "trigger:release_after_direct",
-         "the device was removed only where a queue was released after the extra DIRECT; "
-         "removed in isolate-repeat after step 3 (release compute, 0x887a0006), "
-         "isolate-direct-released after step 2 (release direct, 0x887a0006); not removed in "
-         "isolate-direct, isolate-direct-compute; COPY refused in isolate-repeat (0x887a0005), "
-         "isolate-direct-released (0x887a0005)"},
-        {"YNYY", "trigger:second_step_after_direct",
-         "the device was removed wherever a queue step followed the extra DIRECT, not by the "
-         "DIRECT alone; removed in isolate-repeat after step 3 (release compute, 0x887a0006), "
-         "isolate-direct-compute after step 2 (create compute, 0x887a0006), "
-         "isolate-direct-released after step 2 (release direct, 0x887a0006); not removed in "
-         "isolate-direct; COPY refused in isolate-repeat (0x887a0005), isolate-direct-compute "
-         "(0x887a0005), isolate-direct-released (0x887a0005)"},
-        {"YYNN", "unclassified",
-         "removal pattern YYNN over isolate-repeat, isolate-direct, isolate-direct-compute, "
-         "isolate-direct-released matches no reading: isolate-direct removed the device and a "
-         "sequence with the same DIRECT step did not; removed in isolate-repeat after step 3 "
-         "(release compute, 0x887a0006), isolate-direct after step 1 (create direct, "
-         "0x887a0006); not removed in isolate-direct-compute, isolate-direct-released; COPY "
-         "refused in isolate-repeat (0x887a0005), isolate-direct (0x887a0005)"},
-        {"----", "inconclusive",
-         "missing sequences: isolate-repeat, isolate-direct, isolate-direct-compute, "
-         "isolate-direct-released"},
-        {"YNN-", "inconclusive", "missing sequences: isolate-direct-released"},
+        {"000000", "no_hang",
+         "no launch of 18 removed the device, so the fourth run's hang did not reappear; "
+         "isolate-compute-release 0/3; isolate-compute-held 0/3; isolate-direct-compute-release "
+         "0/3; isolate-direct-compute-held 0/3; isolate-direct 0/3; isolate-direct-release 0/3"},
+        {"100000", "compute_release",
+         "only sequences that release a COMPUTE queue hung, each removal right after that "
+         "release; isolate-compute-release 1/3 removed after step 2 (release compute, "
+         "0x887a0006); isolate-compute-held 0/3; isolate-direct-compute-release 0/3; "
+         "isolate-direct-compute-held 0/3; isolate-direct 0/3; isolate-direct-release 0/3"},
+        {"203000", "compute_release",
+         "only sequences that release a COMPUTE queue hung, each removal right after that "
+         "release; isolate-compute-release 2/3 removed after step 2 (release compute, "
+         "0x887a0006) x2; isolate-compute-held 0/3; isolate-direct-compute-release 3/3 removed "
+         "after step 3 (release compute, 0x887a0006) x3; isolate-direct-compute-held 0/3; "
+         "isolate-direct 0/3; isolate-direct-release 0/3"},
+        {"110000", "compute_queue",
+         "a sequence that keeps its COMPUTE queue hung, and no DIRECT-only sequence did; "
+         "isolate-compute-release 1/3 removed after step 2 (release compute, 0x887a0006); "
+         "isolate-compute-held 1/3 removed after step 1 (create compute, 0x887a0006); "
+         "isolate-direct-compute-release 0/3; isolate-direct-compute-held 0/3; isolate-direct "
+         "0/3; isolate-direct-release 0/3"},
+        {"000100", "compute_queue",
+         "a sequence that keeps its COMPUTE queue hung, and no DIRECT-only sequence did; "
+         "isolate-compute-release 0/3; isolate-compute-held 0/3; isolate-direct-compute-release "
+         "0/3; isolate-direct-compute-held 1/3 removed after step 2 (create compute, "
+         "0x887a0006); isolate-direct 0/3; isolate-direct-release 0/3"},
+        {"100010", "any_queue",
+         "a DIRECT-only sequence hung as well as a COMPUTE sequence, so the hang does not need a "
+         "COMPUTE queue; isolate-compute-release 1/3 removed after step 2 (release compute, "
+         "0x887a0006); isolate-compute-held 0/3; isolate-direct-compute-release 0/3; "
+         "isolate-direct-compute-held 0/3; isolate-direct 1/3 removed after step 1 (create "
+         "direct, 0x887a0006); isolate-direct-release 0/3"},
+        {"000001", "unclassified",
+         "hang pattern NNNNNY matches no reading: only DIRECT-only sequences hung, and no "
+         "sequence with a COMPUTE queue did; isolate-compute-release 0/3; isolate-compute-held "
+         "0/3; isolate-direct-compute-release 0/3; isolate-direct-compute-held 0/3; "
+         "isolate-direct 0/3; isolate-direct-release 1/3 removed after step 2 (release direct, "
+         "0x887a0006)"},
+        {"------", "inconclusive",
+         "receipt counts differ from 3 per sequence: isolate-compute-release 0, "
+         "isolate-compute-held 0, isolate-direct-compute-release 0, isolate-direct-compute-held "
+         "0, isolate-direct 0, isolate-direct-release 0"},
+        {"10000-", "inconclusive",
+         "receipt counts differ from 3 per sequence: isolate-direct-release 0"},
     };
     for (const auto& c : isolate_cases) {
         CAPTURE(c.pattern);
         const auto verdict = classify_d3d12_queue_isolate_receipts(isolate_receipts(c.pattern));
-        CHECK(d3d12_queue_isolate_verdict_text(verdict) == c.classification);
+        CHECK(d3d12_queue_isolate_classification_text(verdict.classification) ==
+              std::string(c.classification));
         CHECK(verdict.reason == c.reason);
     }
 }
 
 TEST_CASE("d3d12_queue_probe: every isolate pattern has exactly the outcome the table gives it") {
     using C = D3d12QueueIsolateClassification;
-    // The whole table: isolate-repeat, isolate-direct, isolate-direct-compute,
-    // isolate-direct-released, Y removed.
-    const auto expected = [](const std::string& p) -> std::string {
-        if (p[0] == 'N')
-            return "not_repeatable";
-        if (p == "YYYY")
-            return "trigger:extra_direct";
-        if (p == "YNYN")
-            return "trigger:direct_and_compute";
-        if (p == "YNNN")
-            return "trigger:compute_release_after_direct";
-        if (p == "YNNY")
-            return "trigger:release_after_direct";
-        if (p == "YNYY")
-            return "trigger:second_step_after_direct";
-        return "unclassified"; // YYNN, YYYN, YYNY: isolate-direct alone, not a superset
+    // Per sequence: any of its launches removed the device. A release
+    // sequences, B compute-held sequences, C DIRECT-only sequences.
+    const auto expected = [](const std::string& p) {
+        const bool a = p[0] == 'Y' || p[2] == 'Y', b = p[1] == 'Y' || p[3] == 'Y',
+                   c = p[4] == 'Y' || p[5] == 'Y';
+        if (!a && !b && !c)
+            return C::no_hang;
+        if (c)
+            return a || b ? C::any_queue : C::unclassified;
+        return b ? C::compute_queue : C::compute_release;
     };
-    int counts[4] = {};
-    for (int bits = 0; bits < 16; ++bits) {
-        std::string pattern;
-        for (std::size_t i = 0; i < kD3d12QueueIsolateSequenceCount; ++i)
-            pattern += ((bits >> i) & 1) ? 'Y' : 'N';
-        CAPTURE(pattern);
-        const auto verdict = classify_d3d12_queue_isolate_receipts(isolate_receipts(pattern));
-        CHECK(d3d12_queue_isolate_verdict_text(verdict) == expected(pattern));
-        CHECK(verdict.pattern == pattern);
-        REQUIRE(verdict.observations.size() == kD3d12QueueIsolateSequenceCount);
+    int counts[6] = {};
+    for (int bits = 0; bits < 64; ++bits) {
+        std::string pattern, hangs;
         for (std::size_t i = 0; i < kD3d12QueueIsolateSequenceCount; ++i) {
-            const auto& o = verdict.observations[i];
-            CHECK((o.removed_after_step >= 0) == (pattern[i] == 'Y'));
-            CHECK(o.removed_reason_hresult == (pattern[i] == 'Y' ? kDeviceHung : 0u));
-            CHECK(o.copy_create_hresult == (pattern[i] == 'Y' ? kDeviceRemoved : 0u));
+            pattern += ((bits >> i) & 1) ? 'Y' : 'N';
+            hangs += ((bits >> i) & 1) ? '1' : '0';
         }
+        CAPTURE(pattern);
+        const auto verdict = classify_d3d12_queue_isolate_receipts(isolate_receipts(hangs));
+        CHECK(verdict.classification == expected(pattern));
+        CHECK(verdict.pattern == pattern);
+        REQUIRE(verdict.hangs.size() == kD3d12QueueIsolateSequenceCount);
+        for (std::size_t i = 0; i < kD3d12QueueIsolateSequenceCount; ++i)
+            CHECK(verdict.hangs[i] == (pattern[i] == 'Y' ? 1 : 0));
+        CHECK(verdict.observations.size() ==
+              kD3d12QueueIsolateSequenceCount * kD3d12QueueIsolateRepeats);
         CHECK_FALSE(verdict.reason.empty());
         CHECK(verdict.reason.find('\n') == std::string::npos);
         if (verdict.classification == C::unclassified)
-            CHECK(verdict.reason.find("removal pattern " + pattern + " ") == 0);
+            CHECK(verdict.reason.find("hang pattern " + pattern + " ") == 0);
         ++counts[static_cast<int>(verdict.classification)];
+
+        // The release step condition: the same pattern with every removal first
+        // seen after the COPY create instead.
+        auto late = isolate_receipts(hangs);
+        for (auto& r : late)
+            for (std::size_t s = 1; s + 1 < r.steps.size(); ++s)
+                r.steps[s].after.device_removed_reason_hresult = 0;
+        const auto moved = classify_d3d12_queue_isolate_receipts(late);
+        CHECK(moved.pattern == pattern);
+        CHECK(moved.classification ==
+              (expected(pattern) == C::compute_release ? C::unclassified : expected(pattern)));
     }
-    CHECK(counts[static_cast<int>(C::not_repeatable)] == 8);
-    CHECK(counts[static_cast<int>(C::trigger)] == 5);
+    CHECK(counts[static_cast<int>(C::no_hang)] == 1);
+    CHECK(counts[static_cast<int>(C::compute_release)] == 3);
+    CHECK(counts[static_cast<int>(C::compute_queue)] == 12);
+    CHECK(counts[static_cast<int>(C::any_queue)] == 45);
     CHECK(counts[static_cast<int>(C::unclassified)] == 3);
     CHECK(counts[static_cast<int>(C::inconclusive)] == 0);
 }
 
 TEST_CASE("d3d12_queue_probe: the isolate observation is the first removal and the COPY create") {
-    auto all = isolate_receipts("NNNN");
-    SUBCASE("a removal that first appears after the COPY create still counts") {
-        auto& r = of(all, "isolate-repeat");
-        r.steps[4].after.device_removed_reason_hresult = kDeviceHung;
+    SUBCASE("a release-sequence hang first seen at another step is unclassified") {
+        auto all = isolate_receipts("100000");
+        auto& r = of(all, "isolate-compute-release");
+        r.steps[2].after.device_removed_reason_hresult = 0;
         const auto verdict = classify_d3d12_queue_isolate_receipts(all);
-        CHECK(d3d12_queue_isolate_verdict_text(verdict) == "trigger:compute_release_after_direct");
-        CHECK(verdict.observations[0].removed_after_step == 4);
-        CHECK(verdict.reason.find("removed in isolate-repeat after step 4 (create copy, "
-                                  "0x887a0006); ") != std::string::npos);
-        CHECK(verdict.reason.find("COPY created in every sequence") != std::string::npos);
+        CHECK(verdict.classification == D3d12QueueIsolateClassification::unclassified);
+        CHECK(verdict.reason ==
+              "hang pattern YNNNNN matches no reading: only sequences that release a COMPUTE "
+              "queue hung, but a removal first appeared at another step than the release; "
+              "isolate-compute-release 1/3 removed after step 3 (create copy, 0x887a0006); "
+              "isolate-compute-held 0/3; isolate-direct-compute-release 0/3; "
+              "isolate-direct-compute-held 0/3; isolate-direct 0/3; isolate-direct-release 0/3");
     }
-    SUBCASE("a refused create followed by a removal is the removal") {
-        auto& direct = of(all, "isolate-direct-compute").steps[1];
-        direct.created = false;
-        direct.create_hresult = kOutOfMemory;
-        auto& r = of(all, "isolate-direct-compute");
-        for (std::size_t s = 1; s < r.steps.size(); ++s)
-            r.steps[s].after.device_removed_reason_hresult = kDeviceHung;
-        of(all, "isolate-repeat").steps[3].after.device_removed_reason_hresult = kDeviceHung;
-        const auto verdict = classify_d3d12_queue_isolate_receipts(all);
-        CHECK(verdict.pattern == "YNYN");
-        CHECK(verdict.observations[2].removed_after_step == 1);
-        CHECK(verdict.reason.find("isolate-direct-compute after step 1 (create direct, "
-                                  "0x887a0006)") != std::string::npos);
+    SUBCASE("each launch's observation, in the order the receipts came") {
+        const auto verdict = classify_d3d12_queue_isolate_receipts(isolate_receipts("100000"));
+        REQUIRE(verdict.observations.size() == 18);
+        const auto& first = verdict.observations[0];
+        CHECK(first.sequence == "isolate-compute-release");
+        CHECK(first.removed_after_step == 2);
+        CHECK(first.removed_reason_hresult == kDeviceHung);
+        CHECK(first.copy_create_hresult == kDeviceRemoved);
+        const auto& second = verdict.observations[6]; // its second launch
+        CHECK(second.sequence == "isolate-compute-release");
+        CHECK(second.removed_after_step == -1);
+        CHECK(second.removed_reason_hresult == 0);
+        CHECK(second.copy_create_hresult == 0);
     }
-    SUBCASE("a COPY refused with the device present is recorded, not a removal") {
+    SUBCASE("a COPY refused with the device present is recorded, not a hang") {
+        auto all = isolate_receipts("000000");
         auto& copy = of(all, "isolate-direct").steps[2];
         copy.created = false;
         copy.create_hresult = kOutOfMemory;
         const auto verdict = classify_d3d12_queue_isolate_receipts(all);
-        CHECK(d3d12_queue_isolate_verdict_text(verdict) == "not_repeatable");
-        CHECK(verdict.observations[1].removed_after_step == -1);
-        CHECK(verdict.observations[1].copy_create_hresult == kOutOfMemory);
-        CHECK(verdict.reason.find("; COPY refused in isolate-direct (0x8007000e)") !=
-              std::string::npos);
+        CHECK(verdict.classification == D3d12QueueIsolateClassification::no_hang);
+        CHECK(verdict.reason ==
+              "no launch of 18 removed the device, so the fourth run's hang did not reappear; "
+              "isolate-compute-release 0/3; isolate-compute-held 0/3; "
+              "isolate-direct-compute-release 0/3; isolate-direct-compute-held 0/3; "
+              "isolate-direct 0/3; isolate-direct-release 0/3; COPY refused with the device "
+              "present: isolate-direct (0x8007000e)");
     }
-    SUBCASE("the fourth run's receipt, renamed, reads as a repeated hang") {
-        auto fourth = receipt("capture-selftest-direct", true);
-        fourth.steps[3].after.device_removed_reason_hresult = kDeviceHung;
-        fourth.steps[4].after.device_removed_reason_hresult = kDeviceHung;
-        fourth.steps[4].created = false;
-        fourth.steps[4].create_hresult = kDeviceRemoved;
-        fourth.sequence = "isolate-repeat";
-        of(all, "isolate-repeat") = fourth;
+    SUBCASE("a refused create followed by a removal is the removal") {
+        auto all = isolate_receipts("000000");
+        auto& r = of(all, "isolate-compute-held");
+        r.steps[1].created = false;
+        r.steps[1].create_hresult = kOutOfMemory;
+        for (std::size_t s = 1; s < r.steps.size(); ++s)
+            r.steps[s].after.device_removed_reason_hresult = kDeviceHung;
         const auto verdict = classify_d3d12_queue_isolate_receipts(all);
-        CHECK(d3d12_queue_isolate_verdict_text(verdict) == "trigger:compute_release_after_direct");
-        CHECK(verdict.observations[0].removed_after_step == 3);
+        CHECK(verdict.classification == D3d12QueueIsolateClassification::compute_queue);
+        CHECK(verdict.observations[1].removed_after_step == 1);
+    }
+    SUBCASE("the counts follow any order of the receipts") {
+        auto all = isolate_receipts("203000");
+        std::reverse(all.begin(), all.end());
+        CHECK(classify_d3d12_queue_isolate_receipts(all).reason ==
+              classify_d3d12_queue_isolate_receipts(isolate_receipts("203000")).reason);
     }
 }
 
@@ -1458,52 +1485,53 @@ TEST_CASE("d3d12_queue_probe: isolate receipts that cannot be read together are 
                                  const std::string& reason) {
         const auto verdict = classify_d3d12_queue_isolate_receipts(all);
         CHECK(verdict.classification == C::inconclusive);
-        CHECK(verdict.trigger.empty());
         CHECK(verdict.pattern.empty());
+        CHECK(verdict.hangs.empty());
         CHECK(verdict.observations.empty());
         CHECK(verdict.reason == reason);
     };
-    auto all = isolate_receipts("YNNN");
-    std::vector<D3d12QueueProbeResult> reversed(all.rbegin(), all.rend());
-    CHECK(d3d12_queue_isolate_verdict_text(classify_d3d12_queue_isolate_receipts(reversed)) ==
-          "trigger:compute_release_after_direct");
+    auto all = isolate_receipts("100000");
     // Each campaign reads only its own table.
     CHECK(classify_d3d12_queue_capture_receipts(all).reason ==
-          "receipt for unknown sequence 'isolate-repeat'");
+          "receipt for unknown sequence 'isolate-compute-release'");
     CHECK(classify_d3d12_queue_init_receipts(all).reason ==
-          "receipt for unknown sequence 'isolate-repeat'");
-    CHECK(classify_d3d12_queue_state_receipts(all).reason ==
-          "receipt for unknown sequence 'isolate-repeat'");
+          "receipt for unknown sequence 'isolate-compute-release'");
     CHECK(classify_d3d12_queue_receipts(all).reason ==
-          "receipt for unknown sequence 'isolate-repeat'");
-    CHECK(classify_d3d12_queue_isolate_receipts(capture_receipts("YYY")).reason ==
-          "receipt for unknown sequence 'capture-backend'");
+          "receipt for unknown sequence 'isolate-compute-release'");
 
     SUBCASE("a receipt of another campaign") {
         all.push_back(receipt("capture-selftest-direct", true));
         inconclusive(all, "receipt for unknown sequence 'capture-selftest-direct'");
     }
-    SUBCASE("two receipts for one sequence") {
-        all.push_back(isolate_receipt("isolate-repeat", false));
-        inconclusive(all, "two receipts for isolate-repeat");
+    SUBCASE("a receipt too many or too few") {
+        all.push_back(isolate_receipt("isolate-direct", false));
+        inconclusive(all, "receipt counts differ from 3 per sequence: isolate-direct 4");
+        all = isolate_receipts("100000");
+        all.erase(all.begin() + 1); // the first isolate-compute-held
+        inconclusive(all, "receipt counts differ from 3 per sequence: isolate-compute-held 2");
+        // With another repeat count the same set is short.
+        CHECK(classify_d3d12_queue_isolate_receipts(isolate_receipts("100000"), 4).reason ==
+              "receipt counts differ from 4 per sequence: isolate-compute-release 3, "
+              "isolate-compute-held 3, isolate-direct-compute-release 3, "
+              "isolate-direct-compute-held 3, isolate-direct 3, isolate-direct-release 3");
     }
     SUBCASE("different hosts and designations") {
         of(all, "isolate-direct").host = "xbox-series-x-declared";
         inconclusive(all, "receipts declare different hosts: xbox-series-s-declared, "
                           "xbox-series-x-declared");
-        all = isolate_receipts("YNNN");
-        of(all, "isolate-direct-released").app_memory_limit_mb = 1024;
+        all = isolate_receipts("100000");
+        of(all, "isolate-direct-release").app_memory_limit_mb = 1024;
         inconclusive(all, "receipts record different app_memory_limit_mb: 5120, 1024");
     }
     SUBCASE("a probe error and steps that are not the sequence's") {
-        auto& r = of(all, "isolate-repeat");
+        auto& r = of(all, "isolate-compute-release");
         r.steps.clear();
         r.error = "d3d12 backend init: D3D12CreateDevice hr=0x887a0004";
-        inconclusive(all, "isolate-repeat: probe error: d3d12 backend init: D3D12CreateDevice "
-                          "hr=0x887a0004");
-        all = isolate_receipts("YNNN");
+        inconclusive(all, "isolate-compute-release: probe error: d3d12 backend init: "
+                          "D3D12CreateDevice hr=0x887a0004");
+        all = isolate_receipts("100000");
         of(all, "isolate-direct").steps =
-            d3d12_queue_sequence_steps("isolate-direct-compute").value();
+            d3d12_queue_sequence_steps("isolate-direct-compute-held").value();
         inconclusive(all, "isolate-direct: steps differ from the sequence table");
     }
     SUBCASE("an init that did not reach its stage") {
@@ -1519,27 +1547,27 @@ TEST_CASE("d3d12_queue_probe: isolate receipts that cannot be read together are 
         of(all, "isolate-direct").steps[0].after.device_removed_reason_hresult = kDeviceHung;
         inconclusive(all, "isolate-direct: device removed after step 0 (init selftest, "
                           "0x887a0006), before the queue steps");
-        all = isolate_receipts("YNNN");
-        of(all, "isolate-repeat").before.device_removed_reason_hresult = kDeviceHung;
-        inconclusive(all, "isolate-repeat: device already removed before the first step "
+        all = isolate_receipts("100000");
+        of(all, "isolate-direct").before.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "isolate-direct: device already removed before the first step "
                           "(0x887a0006)");
     }
     SUBCASE("a DIRECT or COMPUTE create refused with the device present") {
+        auto& compute = of(all, "isolate-compute-held").steps[1];
+        compute.created = false;
+        compute.create_hresult = kOutOfMemory;
+        inconclusive(all, "isolate-compute-held: step 1 (create compute) was refused "
+                          "(0x8007000e) with the device present");
+        all = isolate_receipts("100000");
         auto& direct = of(all, "isolate-direct").steps[1];
         direct.created = false;
         direct.create_hresult = kOutOfMemory;
         inconclusive(all, "isolate-direct: step 1 (create direct) was refused (0x8007000e) with "
                           "the device present");
-        all = isolate_receipts("YNNN");
-        auto& compute = of(all, "isolate-direct-compute").steps[2];
-        compute.created = false;
-        compute.create_hresult = kOutOfMemory;
-        inconclusive(all, "isolate-direct-compute: step 2 (create compute) was refused "
-                          "(0x8007000e) with the device present");
     }
     SUBCASE("a release that found no queue with the device present") {
-        of(all, "isolate-direct-released").steps[2].released = false;
-        inconclusive(all, "isolate-direct-released: step 2 (release direct) found no queue to "
+        of(all, "isolate-direct-release").steps[2].released = false;
+        inconclusive(all, "isolate-direct-release: step 2 (release direct) found no queue to "
                           "release, with the device present");
     }
 }

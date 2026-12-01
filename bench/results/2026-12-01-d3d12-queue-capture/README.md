@@ -65,10 +65,10 @@ repeats. Each sequence ran once per attempt.
 
 ## Next step
 
-A short isolating campaign on the backend's device after the selftest,
-preregistered before it runs: the same direct sequence again, a DIRECT then
-COPY, DIRECT and COMPUTE kept then COPY, and the DIRECT released before the
-COPY ([fifth experiment](../../../docs/gguf-gpu-decode.md#fifth-experiment-what-removes-the-device-after-the-selftest)).
+The hang is intermittent, so the next campaign repeats each sequence: after
+the selftest, a COMPUTE queue released or kept, with and without an extra
+DIRECT, and a DIRECT alone or released, three launches each, round-robin
+([fifth experiment](../../../docs/gguf-gpu-decode.md#fifth-experiment-which-queue-steps-hang-the-device-repeated)).
 
 ## Files
 

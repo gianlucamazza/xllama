@@ -590,9 +590,10 @@ For a release package, also record:
   capture's COMPUTE create and release before the COPY create
   ([init](gguf-gpu-decode.md#third-experiment-the-backends-own-init-one-stage-per-launch),
   [capture](gguf-gpu-decode.md#fourth-experiment-the-captures-own-order-on-the-backends-device)).
-  The fifth adds `--campaign isolate` the same way: four launches after the
-  whole selftest, each read by where the device reports a removal
-  ([isolate](gguf-gpu-decode.md#fifth-experiment-what-removes-the-device-after-the-selftest)).
+  The fifth adds `--campaign isolate` the same way: six sequences after the
+  whole selftest, each launched `--repeat` times (default 3) round-robin, 18
+  launches of about a minute each, read by which sequences ever hang the device
+  ([isolate](gguf-gpu-decode.md#fifth-experiment-which-queue-steps-hang-the-device-repeated)).
   A Device Portal request that times out mid-campaign aborts the run: keep
   its partial receipts apart and run the whole campaign again.
   See the available profiles in
