@@ -834,6 +834,29 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is named in a workflow or registered with ctest.
+
+    The Python tests run as explicit lists in the workflows (one runs inside
+    ctest), so a module nobody adds to a list never runs: two sat unlisted
+    until 1 December 2026.
+    """
+    runners = [p for p in sorted((root / ".github/workflows").glob("*.yml"))]
+    ctest = root / "tests/CMakeLists.txt"
+    if ctest.is_file():
+        runners.append(ctest)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in runners)
+    missing = [
+        f"tests/{p.name}" for p in sorted((root / "tests").glob("test_*.py"))
+        if not re.search(rf"(?<![\w./-])tests/{re.escape(p.name)}(?![\w.])", text)
+    ]
+    for path in missing:
+        err(f"{path} is run by no workflow and not by ctest: add it to a unittest step "
+            "in .github/workflows/")
+    if not missing:
+        good("every tests/test_*.py is named in a workflow or in tests/CMakeLists.txt")
+
+
 def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
     """No build preset asks for unbounded parallelism.
 
@@ -1111,32 +1134,63 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
-    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    # --- package identity: Store placeholders, shared semantic version ---
     #
-    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
-    # Identity bumped in one file only ships two versions of one release.
-    def appx_identity(rel: str) -> tuple[str, str] | None:
+    # The Store SKU injects Identity Name / Publisher / PublisherDisplayName
+    # at build time (scripts/inject-store-identity.py). The committed Store
+    # file must stay placeholders. Major.Minor.Build still has to match the
+    # Dev manifest so one release is not two versions; Store revision stays 0.
+    def appx_version_parts(rel: str) -> tuple[str, str, str, str] | None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         block = re.search(r"<Identity\b([^>]*)/?>", text)
         if not block:
             return None
-        name = re.search(r'\bName="([^"]+)"', block.group(1))
-        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
-        if not name or not version:
+        version = re.search(r'\bVersion="(\d+)\.(\d+)\.(\d+)\.(\d+)"', block.group(1))
+        if not version:
             return None
-        return name.group(1), version.group(1)
+        return version.group(1), version.group(2), version.group(3), version.group(4)
 
-    dev_id = appx_identity("uwp/AppxManifest.xml")
-    store_id = appx_identity("uwp/AppxManifest.store.xml")
-    if dev_id is None or store_id is None:
-        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
-    elif dev_id != store_id:
+    store_check = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/inject-store-identity.py"),
+            "--check",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if store_check.returncode != 0:
+        first = (store_check.stderr or store_check.stdout).strip().splitlines()
         err(
-            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
-            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+            "Store manifest identity is not placeholders-only"
+            + (f": {first[0]}" if first else "")
         )
     else:
-        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+        good("Store manifest Identity is placeholders (injected at build time)")
+
+    dev_ver = appx_version_parts("uwp/AppxManifest.xml")
+    store_ver = appx_version_parts("uwp/AppxManifest.store.xml")
+    if dev_ver is None or store_ver is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Version")
+    else:
+        if store_ver[3] != "0":
+            err(
+                "Store Identity Version revision (fourth part) must be 0 "
+                f"(found {'.'.join(store_ver)})"
+            )
+        if store_ver[:3] != dev_ver[:3]:
+            err(
+                "Store manifest Major.Minor.Build "
+                f"{'.'.join(store_ver[:3])} differs from AppxManifest.xml "
+                f"{'.'.join(dev_ver[:3])} (bump both together)"
+            )
+        else:
+            good(
+                "Store and Dev manifests share Major.Minor.Build "
+                f"{'.'.join(dev_ver[:3])} (Store revision stays 0)"
+            )
 
     # --- version ---
     ver = re.search(
@@ -1272,21 +1326,45 @@ def main() -> int:
             good(f"{label} has {needle}")
 
     # --- API routes ---
-    api = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    # The route table is api_route.h; api-server.cpp switches on its result.
+    # The table and the routes table of api-endpoint.md hold the same method
+    # and path pairs, in both directions, and every ApiRoute value that names a
+    # handler has an entry (a value without one would be unreachable).
+    route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
     api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
-    for path in (
-        "/v1/chat/completions",
-        "/v1/preferences",
-        "/v1/training/status",
-        "/v1/images/generations",
-        "/v1/models",
-        "/api/tags",
-        "/api/catalog",
+    route_rows = re.findall(
+        r'\{"(GET|POST)", "([^"]+)", ApiRoute::(\w+)\}', route_h
+    )
+    if not route_rows:
+        err("api_route.h: no kApiRoutes entry found")
+    table_pairs = {(method, path) for method, path, _ in route_rows}
+    doc_pairs: set[tuple[str, str]] = set()
+    for method, cell in re.findall(
+        r"^\| `(GET|POST)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
     ):
-        if path not in api:
-            err(f"api-server missing {path}")
-        if path not in api_doc:
-            err(f"api-endpoint.md missing {path}")
+        for path in re.findall(r"`(/[^`]*)`", cell):
+            doc_pairs.add((method, path))
+    for method, path in sorted(table_pairs - doc_pairs):
+        err(f"api-endpoint.md routes table missing {method} {path} (api_route.h has it)")
+    for method, path in sorted(doc_pairs - table_pairs):
+        err(f"api_route.h missing {method} {path} (api-endpoint.md documents it as served)")
+    enum_body = re.search(r"enum class ApiRoute \{(.*?)\};", route_h, flags=re.DOTALL)
+    enum_values = (
+        re.findall(r"^\s*(\w+),", enum_body.group(1), flags=re.MULTILINE)
+        if enum_body
+        else []
+    )
+    if not enum_values:
+        err("api_route.h: enum class ApiRoute not found")
+    routed = {route for _, _, route in route_rows}
+    for value in enum_values:
+        if value not in ("NotFound", "Preflight") and value not in routed:
+            err(f"ApiRoute::{value} has no kApiRoutes entry: its handler is unreachable")
+    # A tripwire, not a proof: it sees the spelling the dispatcher used before
+    # the table (req.path ==), not every way to compare a path.
+    api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
+        err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
     good("API routes code↔docs")
 
     vas = (ROOT / "scripts/validate-api.sh").read_text(encoding="utf-8")
@@ -2239,6 +2317,7 @@ def main() -> int:
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
     check_build_preset_jobs(err, good)
+    check_python_tests_in_ci(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)
