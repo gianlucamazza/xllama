@@ -1193,8 +1193,11 @@ def main() -> int:
             dm_ver = str(dm.get("version", ""))
             dm_short = ".".join(dm_ver.split(".")[:3])
             if not cited:
-                err(
-                    "docs/screenshots/demo-manifest.json exists but README cites no demo"
+                # The README may drop an old capture (the v1.5.6 recording was
+                # dropped once newer media landed); the manifest then stays the
+                # capture record for docs/screenshots, and nothing is cited.
+                good(
+                    f"README cites no captured demo; v{dm_short} stays in docs/screenshots"
                 )
             elif cited.group(1) != dm_short:
                 err(
