@@ -435,7 +435,8 @@ with the selftest's weight generator and CPU reference.
    The disabled backend offers none, so the load and the decode run on the CPU.
 
 The process logs one `[xllama] d3d12fault:` line per step and writes
-`d3d12fault-result.json` with a `.done` marker. Receipt, schema 1:
+`d3d12fault-result.json` with a `.done` marker. Receipt, schema 2; schema 1, the first run's, has no
+`state` or `failed_call` and is still read:
 
 | Field                                    | Content                                                                                                             |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -563,16 +564,17 @@ the capability capture uses). A step after a refused create or a removed
 device is still attempted and recorded: `CreateCommandQueue` on a removed
 device returns an `HRESULT`, and that result is data. The process logs one
 `[xllama] d3d12queues:` line per step and writes `d3d12queues-result.json`
-with a `.done` marker. Receipt, schema 1:
+with a `.done` marker. Receipt, schema 2; schema 1, the first run's, has no
+`state` or `failed_call` and is still read:
 
-| Field                 | Content                                                                                                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host`, `sequence`    | The operator's hardware declaration and the sequence name from the flag                                                                                                                             |
-| `app_memory_limit_mb` | The process memory limit, which records the designation of that launch, App or Game ([uwp-constraints.md](uwp-constraints.md) §5)                                                                   |
-| `before`              | The device state before the first step: `device_removed_reason_hresult`, `memory_queried`, `local_budget_bytes`, `local_usage_bytes`                                                                |
-| `steps`               | One object per step: `kind` (`create`, `release`), `queue_type` (`direct`, `compute`, `copy`), `queue_step` (the step that creates the queue), `create_hresult`, `created`, `released`, and `after` |
-| `steps[].after`       | The device state right after the step, with the fields of `before`                                                                                                                                  |
-| `error`               | Why no step ran (unknown sequence, no device); empty otherwise, and `steps` is empty when it is set                                                                                                 |
+| Field                 | Content                                                                                                                                                                                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`, `sequence`    | The operator's hardware declaration and the sequence name from the flag                                                                                                                                                                                                                      |
+| `app_memory_limit_mb` | The process memory limit, which records the designation of that launch, App or Game ([uwp-constraints.md](uwp-constraints.md) §5)                                                                                                                                                            |
+| `before`              | The device state before the first step: `device_removed_reason_hresult`, `memory_queried`, `local_budget_bytes`, `local_usage_bytes`                                                                                                                                                         |
+| `steps`               | One object per step: `kind` (`create`, `release`, `state`), `queue_type` (`direct`, `compute`, `copy`; empty for a state step), `queue_step` (the step that creates the queue; its own index for a state step), `state`, `create_hresult`, `created`, `released`, `failed_call`, and `after` |
+| `steps[].after`       | The device state right after the step, with the fields of `before`                                                                                                                                                                                                                           |
+| `error`               | Why no step ran (unknown sequence, no device); empty otherwise, and `steps` is empty when it is set                                                                                                                                                                                          |
 
 **Decision rule.** One observation per sequence: `Y` when the queue was
 created, `N` when it was refused. For the four COPY sequences it is the COPY
@@ -624,6 +626,68 @@ themselves. Those happened on the backend's device after the selftest's work,
 with 18 MiB of a 3801 MiB budget in use. The next experiment, tracked in
 [#941](https://github.com/gianlucamazza/xllama/issues/941), creates the COPY
 queue on a probe-owned device that first holds backend-like state.
+
+#### Second experiment: backend-like state before the COPY create
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_state_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+
+The question: which state of the backend's device makes the console refuse the
+COPY queue. The probe still owns its device and its process, registers no GGML
+backend and loads no model. Each launch builds one kind of state on the probe's
+device, keeps it alive, then creates one COPY queue, the observation. The six
+sequences are the state campaign, `kD3d12QueueStateSequences` in the header,
+selected by the flag's second line like the first six:
+
+| Sequence           | State built before the COPY create                                                                                                                                                        | If the create then fails                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `state-executed`   | A DIRECT queue with its fence, allocator and list (`d3d12c::ProbeCommands`, the backend's `CommandContext`) that executed one list, a UAV barrier, and was waited on through `Submission` | executed work on a queue is what matters              |
+| `state-timestamps` | The backend's two timestamp query heaps and readback resolve buffers: 2 queries and 256 bytes (init), 256 queries and 2048 bytes (dispatch timing at its smallest)                        | query resources matter                                |
+| `state-pipeline`   | The backend's root signature without ROPE (`d3d12c::create_backend_root_sig`, the backend's own) and its first pipeline, the q4_0 64-thread MMV kernel                                    | pipeline state matters                                |
+| `state-commands`   | A DIRECT allocator and list as the backend holds them while it records: created, closed, then both reset and left open                                                                    | command objects matter                                |
+| `state-buffers`    | A committed DEFAULT buffer of 9437184 bytes (q4_0 8192 × 2048, the selftest's first weight tensor) and the 8 MiB UPLOAD staging ring, mapped                                              | allocated resources matter, even far below the budget |
+| `state-all`        | All five, in that order                                                                                                                                                                   | the combination is needed                             |
+
+Each state is a `state` step in the receipt: `created` is true when every
+object of it was built; otherwise `failed_call` names the first call that
+failed and `create_hresult` holds its `HRESULT`, or `E_FAIL` when the failure
+has none (a fence that did not complete). The device's removal reason and
+local memory are read after every step, as for the queue steps.
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign state --hardware
+xbox-series-s --out <record>`, one launch per sequence, on the Series S under
+the Game designation, the designation the refusals were recorded under. Every
+receipt records `app_memory_limit_mb`, so a launch under App is visible and
+makes the set `inconclusive`. Under App, if the designation can be switched,
+the same campaign runs into a second directory.
+
+**Decision rule.** One observation per sequence: `Y` when the COPY queue was
+created, `N` when it was refused.
+
+| Each state alone (`state-executed` … `state-buffers`) | `state-all` | Classification        | Reading                                                                                  |
+| ----------------------------------------------------- | ----------- | --------------------- | ---------------------------------------------------------------------------------------- |
+| exactly one `N`                                       | `N`         | `cause:<state>`       | that state alone is enough: it names the cause                                           |
+| two or more `N`                                       | `N`         | `any_state`           | each of the named states is enough; the reason lists them in the table's order           |
+| all `Y`                                               | `N`         | `combination`         | no state alone, all of them together                                                     |
+| all `Y`                                               | `Y`         | `not_in_listed_state` | the refusal needs something this list does not hold; next, bisect the backend's own init |
+| at least one `N`                                      | `Y`         | `inconclusive`        | a state enough alone but not together with the others, which no prediction covers        |
+
+For `any_state`, the classifier does not rank the states by size; which of the
+named states is the smallest is read by a person, and the next experiment
+starts from it. The result is also `inconclusive`, before the table is read,
+for the same reasons as the queue campaign (a missing or duplicate sequence,
+different hosts or memory limits, a probe error, a device removed before the
+first step, steps that are not the sequence's), and for two of its own: a
+state that was not built, and a device that reports a removal after any state
+step, before the COPY create. In both the COPY create did not follow the
+listed state on a live device.
+
+`scripts/verify-d3d12-queues.py --campaign state` applies the same rule and
+`tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
+first campaign. The first campaign's receipts are read as before: the
+recorded run still classifies as `copy_available`.
 
 ### D2a result (2026-10-01/02, three console runs)
 
