@@ -101,7 +101,23 @@ PFN=$("${DEPLOY}" pfn 2>/dev/null)
 echo "  PFN: $PFN"
 
 TMPDIR_LOCAL=$(mktemp -d)
-trap 'rm -rf "$TMPDIR_LOCAL"; wdp_curl_auth_cleanup' EXIT
+# The profiled run is a headless bench: it stops the app and writes model.txt,
+# prompt.txt and bench knobs, which the LAN API and the next launch read too
+# (#1042). Put them back and start the app again on every exit.
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+console_app_state_capture "${DEPLOY}" "$PFN"
+localstate_remember "${DEPLOY}" "$PFN" "$TMPDIR_LOCAL" model.txt prompt.txt bench_threads.txt \
+	bench_ctx.txt bench_npredict.txt bench_maxlen.txt bench_ubatch.txt bench_kvq8.txt
+# shellcheck disable=SC2329 # invoked from the EXIT trap
+cleanup() {
+	localstate_restore || true
+	rm -rf "$TMPDIR_LOCAL"
+	wdp_curl_auth_cleanup
+}
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 # --------------------------------------------------------------------------
 # WDP helpers (same patterns as bench-xbox-ort.sh)

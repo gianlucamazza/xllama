@@ -47,6 +47,16 @@ driver stops anything; on any exit it starts the app again and, with the API
 on, waits for `/health`. A console that was serving a LAN client is serving it
 again when the driver returns; one that was idle stays idle.
 
+The drivers that overwrite or delete LocalState files something else also reads
+share `scripts/console-localstate-restore.sh` (#1042): `model.txt` and
+`prompt.txt` (the LAN API and the next launch read them), `api.flag`, the bench
+and diffuse knobs. The helper copies each file before the driver touches it, or
+notes that it was absent, and on exit uploads the copies and deletes what was
+not there before. When the listing cannot be read it leaves the files alone and
+says so; it does not delete a file it could not see. `bench_turns.txt` is the
+exception: it diverts a launch into the KV bench, so the bench drivers remove
+it whatever was there before.
+
 The drivers that wait for a completion marker share
 `scripts/console-headless-run.sh` (#930). Before a launch the helper deletes the
 previous run's result and marker, lists LocalState, and refuses to launch while

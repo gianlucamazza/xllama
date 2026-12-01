@@ -123,6 +123,15 @@ source "${SCRIPT_DIR}/console-headless-run.sh"
 }
 
 TMPDIR_LOCAL=$(mktemp -d)
+# model.txt and prompt.txt are read by the LAN API and the next launch too, and
+# the knobs by a later manual bench: put all of them back on exit (#1042).
+# bench_turns.txt is not among them: it diverts a launch into this mode, so it
+# is removed after the run whatever was there before.
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+localstate_remember "${DEPLOY}" "$PFN" "$TMPDIR_LOCAL" model.txt prompt.txt \
+	bench_threads.txt bench_hardware.txt bench_gpu_layers.txt bench_run_index.txt \
+	bench_ctx.txt bench_npredict.txt bench_maxlen.txt bench_ubatch.txt bench_kvq8.txt
 
 upload() {
 	local local_path="$1" remote_name="${2:-}"
@@ -148,8 +157,8 @@ remove() {
 # These declarations belong to this invocation, not later manual runs.
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 cleanup() {
-	remove "bench_hardware.txt"
-	remove "bench_gpu_layers.txt"
+	remove "bench_turns.txt"
+	localstate_restore || true
 	rm -rf "$TMPDIR_LOCAL"
 	wdp_curl_auth_cleanup
 }

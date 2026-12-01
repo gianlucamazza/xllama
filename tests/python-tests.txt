@@ -36,6 +36,7 @@ tests/test_compile_shaders.py                shaders
 tests/test_console_app_state.py              console-drivers
 tests/test_console_headless_run.py           console-drivers
 tests/test_console_hybrid_shifts.py          research
+tests/test_console_localstate_restore.py     console-drivers
 tests/test_console_restart.py                console-drivers
 tests/test_console_run_log.py                research
 tests/test_console_settings_restore.py       research

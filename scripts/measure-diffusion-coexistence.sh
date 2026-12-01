@@ -22,7 +22,7 @@
 #   ./scripts/measure-diffusion-coexistence.sh <out-dir> none lfm25-350m ...
 #
 # Models must already be on the console (scripts/provision-models.sh).
-# Writes <out-dir>/cells.csv and <out-dir>/<cell>.log. Leaves api.flag removed.
+# Writes <out-dir>/cells.csv and <out-dir>/<cell>.log. Puts back api.flag, model.txt, prompt.txt and the diffuse knobs as it found them, and starts the app again if it was running.
 set -euo pipefail
 
 : "${XBOX_IP:?XBOX_IP not set — run: source ~/.config/xllama/xbox-env}"
@@ -65,13 +65,23 @@ PACKAGE_FAMILY=$(echo "$PFN" | sed 's/_[0-9][0-9.]*_[^_]*__/_/')
 
 TMP=$(mktemp -d)
 SAMPLER_PID=""
+# The cells switch api.flag on and off and write model.txt, prompt.txt and the
+# diffuse knobs, which the LAN API and the next launch read too (#1042).
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+console_app_state_capture "$DEPLOY" "$PFN"
+localstate_remember "$DEPLOY" "$PFN" "$TMP" api.flag model.txt prompt.txt \
+	diffuse-steps.txt diffuse-seed.txt diffuse-model.txt
+# shellcheck disable=SC2329 # invoked from the EXIT trap
 cleanup() {
 	[[ -n "$SAMPLER_PID" ]] && kill "$SAMPLER_PID" 2>/dev/null || true
-	delete_file api.flag
 	delete_file diffuse.flag
+	localstate_restore || true
 	rm -rf "$TMP"
 }
-trap cleanup EXIT
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 upload_file() { # <local> [remote-name]
 	wdp_upload_file_request \

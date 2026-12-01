@@ -290,7 +290,15 @@ echo "  PFN: $PFN"
 # ---------------------------------------------------------------------------
 TMPDIR_LOCAL=$(mktemp -d)
 CONFIG_SWAPPED="" # set when --threads overwrites the device genai_config.json
-MODEL_TXT_ORIG="" # "saved" or "absent" once the device model.txt was backed up
+# model.txt and prompt.txt are read by the LAN API and the next launch too, and
+# the knobs by a later manual bench: put all of them back on exit (#1042).
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+localstate_remember "${DEPLOY}" "$PFN" "$TMPDIR_LOCAL" model.txt prompt.txt \
+	bench_hardware.txt bench_threads.txt bench_ctx.txt bench_npredict.txt bench_maxlen.txt \
+	bench_ubatch.txt bench_kvq8.txt bench_flash_attn.txt bench_gpu_layers.txt \
+	bench_ignore_eog.txt bench_prompt_lookup.txt bench_stall_timeout.txt \
+	bench_decode_progress_every.txt bench_decode_progress_ms.txt bench_run_index.txt
 
 # One cleanup path for the whole script. --threads overwrites genai_config.json
 # on the device (models\<name>\); without a restore, the last thread variant
@@ -307,15 +315,10 @@ cleanup() {
 	fi
 	# model.txt also selects the model for the LAN API and the next app launch.
 	# Left pointing at the benched dir, it breaks both once that dir is removed
-	# (observed after the shape gate: model.txt = a deleted shape-* dir).
-	if [[ "$MODEL_TXT_ORIG" == "saved" ]]; then
-		echo "  Restoring original model.txt on the device..." >&2
-		upload_as "${TMPDIR_LOCAL}/model_orig.txt" "" "model.txt" >/dev/null 2>&1 || true
-	elif [[ "$MODEL_TXT_ORIG" == "absent" ]]; then
-		delete_from_localstate "model.txt"
-	fi
-	# A declaration belongs to this invocation, not to a later manual bench.
-	delete_from_localstate "bench_hardware.txt"
+	# (observed after the shape gate: model.txt = a deleted shape-* dir). The
+	# knobs, the hardware declaration among them, belong to this invocation.
+	echo "  Restoring model.txt, prompt.txt and the bench knobs on the device..." >&2
+	localstate_restore || true
 	rm -rf "$TMPDIR_LOCAL"
 	wdp_curl_auth_cleanup
 }
@@ -499,14 +502,6 @@ cp "$PROMPT_SRC" "${TMPDIR_LOCAL}/prompt.txt"
 # model.txt — tells inference-bridge which model dir to use
 printf '%s' "$MODEL_NAME" >"${TMPDIR_LOCAL}/model.txt"
 printf '%s' "$HARDWARE" >"${TMPDIR_LOCAL}/bench_hardware.txt"
-# Back it up before the first overwrite so cleanup() can put it back.
-if curl "${CURL_AUTH[@]}" --fail -o "${TMPDIR_LOCAL}/model_orig.txt" \
-	"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState&filename=model.txt" \
-	2>/dev/null; then
-	MODEL_TXT_ORIG="saved"
-else
-	MODEL_TXT_ORIG="absent"
-fi
 
 # bench_threads.txt — tells inference-bridge what n_threads to write in CSV (v0.3.1+)
 printf '%d' "$N_THREADS" >"${TMPDIR_LOCAL}/bench_threads.txt"
