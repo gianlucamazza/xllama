@@ -152,6 +152,20 @@ struct ContentFilter {
 ContentFilter parse_content_filter_list(std::string_view text);
 ContentFilter default_content_filter();
 bool content_filter_blocks(std::string_view text, const ContentFilter& filter);
+std::size_t content_filter_tail_window(const ContentFilter& filter);
+struct StreamContentFilter {
+    ContentFilter filter;
+    std::string accum;
+    std::size_t shown;
+    bool blocked;
+};
+struct StreamFilterDelta {
+    std::string emit;
+    bool blocked;
+};
+StreamFilterDelta stream_content_filter_push(StreamContentFilter& state,
+                                             std::string_view tok);
+StreamFilterDelta stream_content_filter_finish(StreamContentFilter& state);
 struct MatureContentOptIn {
     bool enabled = false;
     std::string confirmed_on;

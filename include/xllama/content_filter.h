@@ -11,6 +11,7 @@
 
 #include "xllama/local_knob.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,11 +28,10 @@ inline constexpr std::string_view kFilteredReplyMessage =
     "(age confirmation required).";
 
 // Bundled list (also shipped as content-filter.txt). One phrase per line;
-// '#' starts a comment. Case-insensitive whole-phrase match. The
-// xllama-filter-test-block line is a unit-test token, not a user-facing term.
+// '#' starts a comment. Case-insensitive word-boundary match; phrases of
+// four or more characters also match as a prefix/stem of a longer word.
 inline constexpr std::string_view kDefaultContentFilterList = R"(
 # Basic Store SKU filter. Not a classifier. No network.
-xllama-filter-test-block
 child porn
 child sexual
 rape
@@ -39,6 +39,10 @@ bestiality
 incest
 behead
 )";
+
+// Prefix/stem matching is off for shorter needles so "foo" does not block
+// "food". "rape" / "behead" are long enough to catch "raped" / "beheading".
+inline constexpr std::size_t kContentFilterPrefixMinChars = 4;
 
 struct ContentFilter {
     std::vector<std::string> phrases; // stored lowercase
@@ -100,8 +104,11 @@ inline bool content_filter_phrase_hits(std::string_view hay_lower, std::string_v
             return false;
         const bool left_ok = found == 0 || !content_filter_word_char(hay_lower[found - 1]);
         const std::size_t end = found + needle_lower.size();
-        const bool right_ok = end == hay_lower.size() || !content_filter_word_char(hay_lower[end]);
-        if (left_ok && right_ok)
+        const bool whole_word =
+            end == hay_lower.size() || !content_filter_word_char(hay_lower[end]);
+        const bool prefix_stem = needle_lower.size() >= kContentFilterPrefixMinChars &&
+                                 end < hay_lower.size() && content_filter_word_char(hay_lower[end]);
+        if (left_ok && (whole_word || prefix_stem))
             return true;
         pos = found + 1;
     }
@@ -170,6 +177,73 @@ inline std::string apply_output_content_filter(std::string_view output, bool ena
     if (!enabled || !content_filter_blocks(output, filter))
         return std::string(output);
     return std::string(kFilteredReplyMessage);
+}
+
+// Longest phrase length: a streaming consumer holds this many trailing bytes
+// so a match that arrives split across tokens is not shown before it is
+// recognised.
+inline std::size_t content_filter_tail_window(const ContentFilter& filter) {
+    std::size_t n = 0;
+    for (const std::string& phrase : filter.phrases) {
+        if (phrase.size() > n)
+            n = phrase.size();
+    }
+    return n;
+}
+
+// Incremental filter for a token stream (reply and reasoning share one
+// buffer). emit is text that can be shown; blocked means a match was found
+// and nothing of that match was released.
+struct StreamContentFilter {
+    ContentFilter filter;
+    std::string accum;
+    std::size_t shown = 0;
+    bool blocked = false;
+};
+
+struct StreamFilterDelta {
+    std::string emit;
+    bool blocked = false;
+};
+
+inline StreamFilterDelta stream_content_filter_push(StreamContentFilter& state,
+                                                    std::string_view tok) {
+    StreamFilterDelta out;
+    if (state.blocked) {
+        out.blocked = true;
+        return out;
+    }
+    state.accum.append(tok.data(), tok.size());
+    if (content_filter_blocks(state.accum, state.filter)) {
+        state.blocked = true;
+        out.blocked = true;
+        return out;
+    }
+    const std::size_t window = content_filter_tail_window(state.filter);
+    const std::size_t keep = state.accum.size() > window ? state.accum.size() - window : 0;
+    if (keep > state.shown) {
+        out.emit.assign(state.accum, state.shown, keep - state.shown);
+        state.shown = keep;
+    }
+    return out;
+}
+
+inline StreamFilterDelta stream_content_filter_finish(StreamContentFilter& state) {
+    StreamFilterDelta out;
+    if (state.blocked) {
+        out.blocked = true;
+        return out;
+    }
+    if (content_filter_blocks(state.accum, state.filter)) {
+        state.blocked = true;
+        out.blocked = true;
+        return out;
+    }
+    if (state.shown < state.accum.size()) {
+        out.emit.assign(state.accum, state.shown, std::string::npos);
+        state.shown = state.accum.size();
+    }
+    return out;
 }
 
 } // namespace xllama

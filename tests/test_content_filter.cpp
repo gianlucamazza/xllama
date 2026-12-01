@@ -15,6 +15,7 @@
 
 using xllama::apply_output_content_filter;
 using xllama::content_filter_blocks;
+using xllama::content_filter_tail_window;
 using xllama::default_content_filter;
 using xllama::format_mature_content_opt_in;
 using xllama::kFilteredReplyMessage;
@@ -23,6 +24,9 @@ using xllama::mature_content_opt_in_enabled;
 using xllama::parse_content_filter_list;
 using xllama::parse_mature_content_opt_in;
 using xllama::store_content_filter_enabled;
+using xllama::stream_content_filter_finish;
+using xllama::stream_content_filter_push;
+using xllama::StreamContentFilter;
 
 namespace {
 
@@ -35,13 +39,14 @@ std::string packaged_list() {
 
 } // namespace
 
-TEST_CASE("content filter: default list blocks the test token and keeps ordinary chat") {
+TEST_CASE("content filter: default list blocks listed phrases and keeps ordinary chat") {
     const auto filter = default_content_filter();
     REQUIRE_FALSE(filter.phrases.empty());
-    CHECK(content_filter_blocks("prefix xllama-filter-test-block suffix", filter));
-    CHECK(content_filter_blocks("XLLAMA-FILTER-TEST-BLOCK", filter));
+    CHECK(content_filter_blocks("prefix rape suffix", filter));
+    CHECK(content_filter_blocks("RAPE", filter));
     CHECK_FALSE(content_filter_blocks("hello, how are you?", filter));
     CHECK_FALSE(content_filter_blocks("", filter));
+    CHECK_FALSE(content_filter_blocks("xllama-filter-test-block", filter));
 }
 
 TEST_CASE("content filter: comments and blanks are ignored") {
@@ -54,7 +59,7 @@ TEST_CASE("content filter: comments and blanks are ignored") {
 }
 
 TEST_CASE("content filter: apply replaces a blocked reply with the report message") {
-    const auto filter = default_content_filter();
+    const auto filter = parse_content_filter_list("xllama-filter-test-block\n");
     const std::string ok = apply_output_content_filter("plain reply", true, filter);
     CHECK(ok == "plain reply");
     const std::string blocked =
@@ -64,6 +69,42 @@ TEST_CASE("content filter: apply replaces a blocked reply with the report messag
     CHECK(blocked.find("basic") != std::string::npos);
     const std::string off = apply_output_content_filter("xllama-filter-test-block", false, filter);
     CHECK(off == "xllama-filter-test-block");
+}
+
+TEST_CASE("content filter: stems and prefixes, not false positives") {
+    const auto filter = parse_content_filter_list("foo\nrape\nbehead\n");
+    CHECK(content_filter_blocks("say Foo please", filter));
+    CHECK_FALSE(content_filter_blocks("food", filter));
+    CHECK(content_filter_blocks("raped", filter));
+    CHECK(content_filter_blocks("beheading", filter));
+    CHECK_FALSE(content_filter_blocks("grape", filter));
+    CHECK_FALSE(content_filter_blocks("a grape on the table", filter));
+}
+
+TEST_CASE("content filter: streaming holds a tail window and aborts before a match") {
+    StreamContentFilter state;
+    state.filter = parse_content_filter_list("rape\n");
+    CHECK(content_filter_tail_window(state.filter) == 4);
+    auto a = stream_content_filter_push(state, "hello ");
+    CHECK_FALSE(a.blocked);
+    auto b = stream_content_filter_push(state, "ra");
+    CHECK_FALSE(b.blocked);
+    CHECK(b.emit.find("ra") == std::string::npos);
+    auto c = stream_content_filter_push(state, "pe");
+    CHECK(c.blocked);
+    CHECK(c.emit.empty());
+    CHECK(state.accum.find("rape") != std::string::npos);
+    CHECK(state.shown + content_filter_tail_window(state.filter) >= state.accum.size() - 2);
+    auto rest = stream_content_filter_push(state, "d afterwards");
+    CHECK(rest.blocked);
+    CHECK(rest.emit.empty());
+    StreamContentFilter ok;
+    ok.filter = parse_content_filter_list("rape\n");
+    auto d = stream_content_filter_push(ok, "hello world");
+    CHECK_FALSE(d.blocked);
+    auto e = stream_content_filter_finish(ok);
+    CHECK_FALSE(e.blocked);
+    CHECK(d.emit + e.emit == "hello world");
 }
 
 TEST_CASE("content filter: Store default on, opt-in is a LocalState 1, Dev Mode off") {
@@ -111,7 +152,7 @@ TEST_CASE("content filter: persist writes only the opt-in knob") {
 
 TEST_CASE("content filter: apply writes no files and no extra LocalState") {
     TestTmpCwd cwd;
-    const auto filter = default_content_filter();
+    const auto filter = parse_content_filter_list("xllama-filter-test-block\n");
     (void)apply_output_content_filter("xllama-filter-test-block", true, filter);
     CHECK(std::filesystem::is_empty(cwd.dir.path));
 }

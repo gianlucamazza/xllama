@@ -65,6 +65,9 @@ void MainPageController::LoadSettings() {
         ::xllama::utf8_to_wstring(std::string(::xllama::kDebugDashboardFlagName));
     const bool flag_present = std::filesystem::exists(local_wpath(flag_w.c_str()));
     m_debug_dashboard = ::xllama::debug_dashboard_opt_in(m_debug_dashboard, flag_present);
+    #ifdef XLLAMA_STORE_SKU
+    m_debug_dashboard = false;
+    #endif
 }
 
 void MainPageController::SaveSettings() {
@@ -244,11 +247,13 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     kvToggle.OffContent(winrt::box_value(L"Off"));
     kvToggle.IsOn(m_kv_reuse);
 
+    #ifndef XLLAMA_STORE_SKU
     winrt::Windows::UI::Xaml::Controls::ToggleSwitch debugToggle;
     debugToggle.Header(winrt::box_value(L"Debug dashboard (resident model, LAN, inference)"));
     debugToggle.OnContent(winrt::box_value(L"On"));
     debugToggle.OffContent(winrt::box_value(L"Off"));
     debugToggle.IsOn(m_debug_dashboard);
+    #endif
 
     // --- EP routing ComboBox (experimental; needs the DML fp16 model on device) ---
     winrt::Windows::UI::Xaml::Controls::ComboBox routingBox;
@@ -398,7 +403,9 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(samplingReset);
     panel.Children().Append(nPredSlider);
     panel.Children().Append(kvToggle);
+    #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(debugToggle);
+    #endif
     panel.Children().Append(routingBox);
     #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(apiToggle);
@@ -504,7 +511,9 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     }
     self->m_kv_reuse = kvToggle.IsOn();
     self->m_train_lan_samples = lanSamplesToggle.IsOn();
+    #ifndef XLLAMA_STORE_SKU
     self->ApplyDebugDashboard(debugToggle.IsOn());
+    #endif
     #ifndef XLLAMA_STORE_SKU
     int selected_api_port = api_port;
     if (apiToggle.IsOn()) {

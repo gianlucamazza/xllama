@@ -136,6 +136,9 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
         return false;
     }
     m_abort.store(false);
+    #ifdef XLLAMA_STORE_SKU
+    m_stream_filter.reset();
+    #endif
     SetStatus(L"Loading model...", StatusKind::Working);
     SetRunning(true);
 
@@ -470,6 +473,35 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                 dispatcher.RunAsync(CoreDispatcherPriority::Normal,
                                     [self, ws, k]() { self->SetStatus(ws, k); });
             };
+    #ifdef XLLAMA_STORE_SKU
+            {
+                const std::string knob =
+                    ::xllama::read_local_text(std::string(::xllama::kMatureContentOptInFile));
+                if (::xllama::store_content_filter_enabled(true, knob)) {
+                    ::xllama::ContentFilter filter = ::xllama::default_content_filter();
+                    try {
+                        const auto pkg = winrt::Windows::ApplicationModel::Package::Current();
+                        const std::wstring path =
+                            std::wstring(pkg.InstalledPath().c_str()) + L"\\content-filter.txt";
+                        if (FILE* fp = _wfopen(path.c_str(), L"rb")) {
+                            std::string bytes;
+                            char buf[4096];
+                            size_t n = 0;
+                            while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+                                bytes.append(buf, n);
+                            fclose(fp);
+                            const auto packed = ::xllama::parse_content_filter_list(bytes);
+                            if (!packed.phrases.empty())
+                                filter = packed;
+                        }
+                    } catch (...) {
+                    }
+                    ::xllama::StreamContentFilter stream;
+                    stream.filter = std::move(filter);
+                    self->m_stream_filter = std::move(stream);
+                }
+            }
+    #endif
             // Token accumulation — no per-token RunAsync dispatch (batched by flush timer)
             auto on_token = [self](std::string_view tok) {
                 // Stamp prefill-end on the first token — the only place that
@@ -484,6 +516,21 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                     self->m_first_token_seen.store(true, std::memory_order_release);
                 }
                 self->m_tokens_received.fetch_add(1, std::memory_order_relaxed);
+    #ifdef XLLAMA_STORE_SKU
+                if (self->m_stream_filter) {
+                    const ::xllama::StreamFilterDelta delta =
+                        ::xllama::stream_content_filter_push(*self->m_stream_filter, tok);
+                    if (delta.blocked) {
+                        self->m_abort.store(true);
+                        return;
+                    }
+                    if (delta.emit.empty())
+                        return;
+                    std::lock_guard<std::mutex> lk(self->m_token_mutex);
+                    self->m_token_buffer += delta.emit;
+                    return;
+                }
+    #endif
                 std::lock_guard<std::mutex> lk(self->m_token_mutex);
                 self->m_token_buffer += tok;
             };
@@ -617,7 +664,14 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
             }
 
             std::string output_text = fmt.postprocess_output(res.output_text);
-            const bool was_aborted = res.user_cancelled(self->m_abort.load());
+    #ifdef XLLAMA_STORE_SKU
+            const bool filter_blocked =
+                self->m_stream_filter.has_value() && self->m_stream_filter->blocked;
+    #else
+            const bool filter_blocked = false;
+    #endif
+            const bool was_aborted =
+                filter_blocked ? false : res.user_cancelled(self->m_abort.load());
             // A thinking model that spent its whole budget reasoning leaves
             // NOTHING after postprocess (strip_thinking_blocks drops an unclosed
             // <think> to EOF). Without a stand-in the turn vanished: no message
@@ -637,36 +691,18 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                     "[xllama] postprocess left no answer (truncated reasoning block)\n");
             }
     #ifdef XLLAMA_STORE_SKU
-            {
-                const std::string knob =
-                    ::xllama::read_local_text(std::string(::xllama::kMatureContentOptInFile));
-                if (::xllama::store_content_filter_enabled(true, knob)) {
-                    ::xllama::ContentFilter filter = ::xllama::default_content_filter();
-                    try {
-                        const auto pkg = winrt::Windows::ApplicationModel::Package::Current();
-                        const std::wstring path =
-                            std::wstring(pkg.InstalledPath().c_str()) + L"\\content-filter.txt";
-                        if (FILE* fp = _wfopen(path.c_str(), L"rb")) {
-                            std::string bytes;
-                            char buf[4096];
-                            size_t n = 0;
-                            while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
-                                bytes.append(buf, n);
-                            fclose(fp);
-                            const auto packed = ::xllama::parse_content_filter_list(bytes);
-                            if (!packed.phrases.empty())
-                                filter = packed;
-                        }
-                    } catch (...) {
-                    }
-                    output_text = ::xllama::apply_output_content_filter(output_text, true, filter);
-                }
+            if (filter_blocked) {
+                output_text = std::string(::xllama::kFilteredReplyMessage);
+            } else if (self->m_stream_filter) {
+                output_text = ::xllama::apply_output_content_filter(output_text, true,
+                                                                    self->m_stream_filter->filter);
             }
     #endif
             dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, metrics, res, output_text,
                                                                  was_aborted, ep_kv_ok,
-                                                                 thinking_only, prompt_w]() {
-                const bool complete = res.completed_reply(was_aborted);
+                                                                 thinking_only, prompt_w,
+                                                                 filter_blocked]() {
+                const bool complete = filter_blocked ? true : res.completed_reply(was_aborted);
                 // The raw error stays here (and in xllama.log); the status
                 // line says what to do about it (chat_turn_outcome.h).
                 self->m_metricsText.Text(metrics);
