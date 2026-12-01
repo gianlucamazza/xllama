@@ -2153,8 +2153,14 @@ Order of work, cheapest first:
    `shaders/ggml_d3d12_quantize_q8.hlsl` (q8_0 and q8_K blobs), is checked byte
    for byte against the twin on WARP by `tests/windows/d3d12-quant`.
    `d3d12-gpu-quant.txt` = `1` turns it on, read once per process (log line
-   `gpu_quant=1`; both pipelines or neither). A matmul input is then quantized
-   by a dispatch in the same submission instead of the CPU, followed by one UAV
+   `gpu_quant=1`; both pipelines or neither). A prefill matmul input (more than
+   one column) is then quantized by a dispatch in the same submission instead
+   of the CPU; decode keeps the CPU quantize, because on Series S one quantize
+   dispatch adds 36–49 µs (q8_0) or about 11 µs (q8_K) to a decode submission,
+   more than the CPU quantize it replaces, while a 512-column batch takes
+   65–114 µs against 0.4–3 ms on the CPU
+   ([selftest receipts](../bench/results/2026-12-01-d3d12-gpu-quant-selftest/README.md)).
+   The dispatch is followed by one UAV
    barrier before the matmuls that read it; an input outside the backend's host
    buffer is first copied into the staging buffer. The flush before a matmul
    whose input this batch wrote is unchanged, so the knob alone moves the

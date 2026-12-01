@@ -168,6 +168,17 @@ struct D3d12QuantDispatch {
     bool ok = false;            // a supported type and shape within the group limit
 };
 
+// Whether a matmul input of `ncols` columns takes the GPU quantize when the
+// knob is on: prefill batches only (ncols > 1). Measured on Series S
+// (2026-12-01, package 1.12.0.3361): one quantize dispatch plus its barrier adds
+// about 11 us (q8_K) to 36-49 us (q8_0) to a decode submission, more than the
+// CPU quantize of one column costs, while a 512-column batch takes 65-114 us on
+// the GPU against milliseconds on the CPU. Decode keeps the CPU quantize until
+// the quantize lets a batch drop its flush.
+inline bool d3d12_gpu_quant_applies(std::int64_t ncols) {
+    return ncols > 1;
+}
+
 // The dispatch for `ncols` columns of `k` floats quantized to `activation`
 // (GGML_TYPE_Q8_0 or GGML_TYPE_Q8_K); ok is false for anything else.
 D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, std::int64_t ncols);

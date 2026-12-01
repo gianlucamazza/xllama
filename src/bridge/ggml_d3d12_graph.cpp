@@ -609,7 +609,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         // needs_flush check above), so the dispatch reads finished data; an
         // input outside the backend's host buffer is copied dense into xq.
         const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
-        if (!q && g.gpu_quant && qd.ok) {
+        if (!q && g.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols)) {
             const bool direct = x->buffer->buft == &kHostBuft;
             const std::size_t qbytes =
                 (static_cast<std::size_t>(row) * ncols + 255) & ~std::size_t(255);

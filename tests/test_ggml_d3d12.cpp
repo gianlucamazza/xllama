@@ -225,6 +225,10 @@ TEST_CASE("ggml_d3d12: GPU activation quantize dispatch (ADR 0017)") {
     CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_F32, 256, 1).ok);
     CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256, 65536).ok); // group limit
     CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256LL * 65536, 1).ok);
+    // Prefill only: a decode column keeps the CPU quantize.
+    CHECK_FALSE(d3d12_gpu_quant_applies(1));
+    CHECK(d3d12_gpu_quant_applies(2));
+    CHECK(d3d12_gpu_quant_applies(512));
     // Every K a d3d12 MUL_MAT accepts (K % 256 == 0) is a valid q8_0 and q8_K shape.
     for (const std::int64_t k : {256, 512, 1536, 2048, 4096, 8960, 11008})
         CHECK((d3d12_quant_dispatch(GGML_TYPE_Q8_0, k, 1).ok &&
