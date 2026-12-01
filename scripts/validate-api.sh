@@ -251,7 +251,9 @@ for entry in m["data"]:
     named(entry)
     if caps.get("reasoning_control"):
         assert isinstance(entry["capabilities"]["reasoning_control"], bool), entry
-    chat = entry["role"] != "embedding" and entry.get("kind") != "diffusion"
+    # A chat model carries sampling; an embedding or a transcription model
+    # (routing_policy.h role_is_chat) and a diffusion asset do not.
+    chat = entry["role"] not in ("embedding", "transcription") and entry.get("kind") != "diffusion"
     if caps.get("model_sampling") and chat:
         s = entry["sampling"]
         for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
@@ -280,7 +282,7 @@ if caps.get("catalog"):
         named(entry)
         if entry["installed"]:
             assert entry["id"] in served, ("installed but not in /v1/models", entry)
-        if entry["role"] != "embedding":
+        if entry["role"] not in ("embedding", "transcription"):
             s = entry["sampling"]
             for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
                 assert isinstance(s[key], (int, float)), (key, entry)
