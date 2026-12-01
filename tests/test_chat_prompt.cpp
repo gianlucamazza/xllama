@@ -880,3 +880,28 @@ TEST_CASE("granite 4.2 history: past turns start with an empty think block in bo
     CHECK(f.render_delta("next", /*prev_ended_with_stop=*/true) ==
           "\n<|im_start|>user\nnext<|im_end|>\n<|im_start|>assistant\n<think></think>");
 }
+
+// LFM3 (#522): the GGUF's embedded jinja (LiquidAI/LFM3-1.7B-GGUF @ cd0c74c5)
+// rendered with add_generation_prompt=true and bos_token=<|startoftext|>.
+TEST_CASE("lfm3: ChatML with a thinking switch and the template's own BOS") {
+    for (const char* id : {"lfm3-1.7b", "LFM3-1.7B-QAD-Q4_0.gguf", "/m/lfm3-1.7b-thinking.gguf"})
+        CHECK(chat_format_for(id).kind == ChatFormatKind::Lfm3);
+    for (const char* id : {"lfm25-350m", "lfm2-2.6b", "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
+                           "/srv/lfm3-cache/lfm25-350m.gguf"})
+        CHECK(chat_format_for(id).kind != ChatFormatKind::Lfm3);
+    const ChatFormat off = chat_format_for("lfm3-1.7b", /*thinking=*/false);
+    CHECK(off.render_prompt("S", {{"a", "first"}}, "b") ==
+          "<|startoftext|><|im_start|>system\nS<|im_end|>\n"
+          "<|im_start|>user\na<|im_end|>\n"
+          "<|im_start|>assistant\n<think></think>first<|im_end|>\n"
+          "<|im_start|>user\nb<|im_end|>\n"
+          "<|im_start|>assistant\n<think></think>");
+    const ChatFormat on = chat_format_for("lfm3-1.7b", /*thinking=*/true);
+    CHECK(on.render_prompt("S", {}, "b") ==
+          "<|startoftext|><|im_start|>system\nS<|im_end|>\n"
+          "<|im_start|>user\nb<|im_end|>\n<|im_start|>assistant\n<think>");
+    CHECK(on.reasoning_opened);
+    // The pinned head a context shift keeps carries the BOS (#169).
+    CHECK(off.render_system_prefix("S") == "<|startoftext|><|im_start|>system\nS<|im_end|>\n");
+    CHECK(on.postprocess_output("plan\n</think>\nRome.") == "Rome.");
+}
