@@ -108,6 +108,10 @@ struct TrainingJob {
     // llama.cpp pin supports the last block plus output/output_norm, excluding
     // K/V projections; see device_train_unsupported_reason(). Non-f32 matches
     // are upcast to f32 (llama_opt trains f32 params only).
+    // Train only on dataset lines whose origin is the pad (preference_capture.h);
+    // lines from the LAN route, and lines with no origin, are skipped.
+    bool gui_samples_only = false;
+
     std::vector<std::string> param_filter;
     int n_ctx_train = 256;    // train context (= n_batch), a multiple of 256
     int epochs = 1;           // full passes over the dataset

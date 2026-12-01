@@ -762,13 +762,14 @@ void run_d3d12_selftest(const std::string& hardware) {
 // run_d3d12_fault (d3d12fault.flag, headless)
 // ---------------------------------------------------------------------------
 
-void run_d3d12_fault(const std::string& hardware, const std::string& model) {
+void run_d3d12_fault(const std::string& hardware, const std::string& model, int weight_mib) {
 #if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
     const std::string host = ::xllama::declared_benchmark_host(hardware);
-    log_output("[xllama] d3d12fault: host=" + host + " model=" + model + "\n");
+    log_output("[xllama] d3d12fault: host=" + host + " model=" + model +
+               " weight_mib=" + std::to_string(weight_mib) + "\n");
     // The probe is the first and only user of the d3d12 backend in this
     // process: it hands the backend the queue it is about to block.
-    const auto result = ::xllama::run_d3d12_fault_probe(host, model);
+    const auto result = ::xllama::run_d3d12_fault_probe(host, model, weight_mib);
     // Logged before the completion marker: the driver reads the log as soon
     // as the marker exists, and the verifier requires this line.
     std::string why;
@@ -787,6 +788,7 @@ void run_d3d12_fault(const std::string& hardware, const std::string& model) {
 #else
     (void)hardware;
     (void)model;
+    (void)weight_mib;
     #ifdef XLLAMA_UWP
     log_output("[xllama] d3d12fault: this package has no llama.cpp backend\n");
     #endif
@@ -801,7 +803,8 @@ void run_d3d12_queues(const std::string& hardware, const std::string& sequence) 
 #if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
     const std::string host = ::xllama::declared_benchmark_host(hardware);
     log_output("[xllama] d3d12queues: host=" + host + " sequence=" + sequence + "\n");
-    // The probe creates its own device and never touches the d3d12 backend.
+    // The probe creates its own device; only an init sequence runs the d3d12
+    // backend's init, on the backend's device (#941).
     const auto result = ::xllama::run_d3d12_queue_probe(host, sequence);
     // The headless path skips App.cpp's [resources] probe: this line puts the
     // designation (1024 MB App, 5120 MB Game) in the log as well.

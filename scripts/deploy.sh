@@ -16,10 +16,17 @@
 #   deploy.sh list-dumps                                 List user-mode crash dumps
 #   deploy.sh start-app [pfn]                            Launch xllama through WDP
 #   deploy.sh stop-app [pfn]                             Stop xllama through WDP
+#   deploy.sh restart-app [pfn]                          Stop, then start; fails if the stop is refused
 #   deploy.sh is-running [pfn]                           Exit 0 if an xllama process is running, 1 if not
 #   deploy.sh diagnose-startup [pfn]                     Start app and print startup diagnostics
 #
 # Required env vars: XBOX_IP, XBOX_USER, XBOX_PASS
+#
+# WDP_CURL_MAX_TIME (seconds, default 120) is the time limit of each Device
+# Portal request, so a console that stops answering cannot hold a caller with
+# no bound. Raise it to fetch a very large file. Uploads are exempt:
+# upload-file and upload-dir keep the limit of wdp-file-upload.sh, and the
+# package upload has none.
 
 set -euo pipefail
 
@@ -33,7 +40,7 @@ source "${DEPLOY_SCRIPT_DIR}/wdp-curl-auth.sh"
 BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${DEPLOY_SCRIPT_DIR}/wdp-file-upload.sh"
-wdp_setup_curl_auth
+wdp_setup_curl_auth "${WDP_CURL_TIME_LIMIT[@]}"
 APP_ID="GianlucaMazza.xllama"
 # Pre-rebrand package identity (≤ v1.4.x installs). Kept so pfn/uninstall/log
 # sub-commands still find an old package during the migration window.
@@ -390,6 +397,16 @@ if [[ "${1:-}" == "stop-app" ]]; then
 	exit 0
 fi
 
+if [[ "${1:-}" == "restart-app" ]]; then
+	# Stop, then start. A stop the device refuses fails here and nothing is
+	# started: a caller that restarts to pick up a flag must not go on with the
+	# old process. An app that was not running is simply started.
+	stop_app "${2:-}"
+	sleep 2
+	start_app "${2:-}"
+	exit 0
+fi
+
 if [[ "${1:-}" == "is-running" ]]; then
 	if app_is_running; then
 		echo "running"
@@ -577,6 +594,7 @@ if [[ -z "$APPX" ]]; then
 	echo "  $0 list-dumps                                         (list user-mode crash dumps)" >&2
 	echo "  $0 start-app [pfn]                                    (launch xllama)" >&2
 	echo "  $0 stop-app [pfn]                                     (stop xllama)" >&2
+	echo "  $0 restart-app [pfn]                                  (stop, then start)" >&2
 	echo "  $0 diagnose-startup [pfn]                             (run startup diagnostics)" >&2
 	exit 1
 fi
@@ -633,7 +651,8 @@ fi
 echo "Deploying ${APPX_NAME} to Xbox at ${XBOX_IP} ..."
 
 # NOTE: Xbox Device Portal requires ?package=<filename> query parameter.
-RESPONSE=$(curl "${CURL_AUTH[@]}" \
+# --max-time 0: a package upload takes as long as the package is large.
+RESPONSE=$(curl "${CURL_AUTH[@]}" --max-time 0 \
 	-H "X-CSRF-Token:${CSRF_TOKEN}" \
 	-X POST \
 	-F "file=@${APPX};type=application/octet-stream" \

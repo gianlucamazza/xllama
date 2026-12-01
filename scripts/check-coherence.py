@@ -833,6 +833,24 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
+def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
+    """No build preset asks for unbounded parallelism.
+
+    `"jobs": 0` makes `cmake --build --preset` run `make -j` with no limit, which
+    ran the CI runner out of memory on the llama.cpp v0.8.0 tree (#741). Leave
+    `jobs` out (the generator's default) or give a positive count, and pass
+    `-j`/`--parallel` where a bounded parallel build is wanted.
+    """
+    presets = json.loads((root / "CMakePresets.json").read_text(encoding="utf-8"))
+    bad = [p.get("name", "?") for p in presets.get("buildPresets", [])
+           if "jobs" in p and not (isinstance(p["jobs"], int) and p["jobs"] > 0)]
+    for name in bad:
+        err(f"CMakePresets.json build preset {name}: jobs <= 0 means unbounded make -j; "
+            "leave jobs out or set a positive count")
+    if not bad:
+        good("CMakePresets.json build presets set no unbounded job count")
+
+
 def check_upstream_table(err, good, root: Path = ROOT) -> None:
     """The README keeps a copy of docs/upstream.md's pull-request table.
 
@@ -2221,6 +2239,7 @@ def main() -> int:
     check_sdk_reference(err, good)
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
+    check_build_preset_jobs(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)

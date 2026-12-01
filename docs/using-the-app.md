@@ -148,9 +148,15 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   appears — a GGUF merged from your preference samples.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
   scale, or `none`; adapter configuration remains part of the catalogue manifest.
-- **Personalize** — status line shows how many **usable** preference samples
-  are in `LocalState\training\samples.jsonl` (Like/Correct count; Dislike is
-  stored but not used for training) and which base GGUF will be used. The
+- **Personalize** — the status line shows how many preference samples a
+  training run would use, how many it leaves out, and which base GGUF will be
+  used. The samples are in `LocalState\training\samples.jsonl`; Like and Correct
+  count, Dislike is stored but not used for training. By default a run uses only
+  the replies you rated on the pad. Samples sent to the console over the LAN
+  API, and samples saved before the app recorded where a sample came from, are
+  kept but not used until you turn on **Also train on samples sent over the LAN
+  API**. Anything on your network can send those, so leave it off unless you
+  know what sent them. The
   secondary dialog button **Train on my feedback** runs an in-process last-block
   partial fine-tune (Lane B), then switches the model picker to `personalized`
   when done. Requires a base GGUF:

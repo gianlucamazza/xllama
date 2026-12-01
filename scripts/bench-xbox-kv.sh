@@ -100,7 +100,9 @@ printf 'hardware: %s (operator-declared)\ngpu_layers: %s\n' "$HARDWARE" "$GPU_LA
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 BASE_URL="$(wdp_base_url)"
-wdp_setup_curl_auth
+# Every Device Portal request of this script is time-limited (WDP_CURL_MAX_TIME,
+# scripts/wdp-curl-auth.sh): the uploads here are small files.
+wdp_setup_curl_auth "${WDP_CURL_TIME_LIMIT[@]}"
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |
@@ -112,6 +114,8 @@ CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null
 PFN=$("${DEPLOY}" pfn 2>/dev/null)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${DEPLOY}" "$PFN"
 [[ -z "$PFN" ]] && {
 	echo "Error: xllama not installed on the console" >&2
@@ -152,15 +156,8 @@ cleanup() {
 trap 'console_app_state_finish "$?" cleanup' EXIT
 
 restart_app() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \
-		"${BASE_URL}/api/taskmanager/app?package=${PFN}" >/dev/null 2>&1 || true
-	sleep 2
-	local pfamily aumid
-	# shellcheck disable=SC2001
-	pfamily=$(echo "$PFN" | sed 's/_[0-9][0-9.]*_[^_]*__/_/')
-	aumid=$(printf '%s!xllama' "$pfamily" | base64 | tr -d '\n')
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST -d "" \
-		"${BASE_URL}/api/taskmanager/app?appid=${aumid}" >/dev/null 2>&1 || true
+	# One stop and one start for every script: scripts/deploy.sh (#964).
+	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
 printf 'model:   %s\nprompt:  %s (%s bytes)\nturn2:   %s\nruns:    %s\n\n' \
@@ -173,10 +170,13 @@ printf '%s' "$HARDWARE" >"${TMPDIR_LOCAL}/bench_hardware.txt"
 printf '%s' "$GPU_LAYERS" >"${TMPDIR_LOCAL}/bench_gpu_layers.txt"
 printf 'bench' >"${TMPDIR_LOCAL}/bench.flag"
 
+WAIT_S=300
 for run in $(seq 1 "$RUNS"); do
 	echo "--- Run ${run} / ${RUNS} ---"
-	remove "bench-kv-result.csv"
-	remove "bench-kv-result.csv.done"
+	# A marker left by the previous run would end the wait at once on that
+	# run's row: both are deleted, and the launch is refused if either remains.
+	console_headless_clear "KV bench result or completion marker" \
+		"bench-kv-result.csv" "bench-kv-result.csv.done"
 	# Clear the standard-bench knobs: run_kv_bench is passed bench_ctx, so an
 	# --ctx sweep run just before this would silently hijack the KV bench's n_ctx.
 	# bench_npredict / bench_maxlen do not reach run_kv_bench, but clear them too
@@ -204,19 +204,20 @@ for run in $(seq 1 "$RUNS"); do
 	upload "${TMPDIR_LOCAL}/bench.flag"
 	restart_app
 
+	# run_kv_bench writes the marker after it closes the CSV. On a timeout the
+	# shared wait prints the log tail (the interesting failure is DirectML
+	# rejecting continuous decoding) and stops the app.
 	done_file="${TMPDIR_LOCAL}/kv.csv"
-	elapsed=0
 	ok=0
-	while ((elapsed < 300)); do
+	if console_headless_wait "bench-kv-result.csv.done" "${TMPDIR_LOCAL}/kv.done" "$WAIT_S" 10; then
 		: >"$done_file"
 		fetch "bench-kv-result.csv" "$done_file"
 		if head -1 "$done_file" 2>/dev/null | grep -q '^model,'; then
 			ok=1
-			break
+		else
+			echo "  bench-kv-result.csv.done arrived without a readable bench-kv-result.csv" >&2
 		fi
-		sleep 10
-		((elapsed += 10))
-	done
+	fi
 
 	if ((ok == 1)); then
 		row=$(tail -n +2 "$done_file" | head -1)
@@ -226,13 +227,7 @@ for run in $(seq 1 "$RUNS"); do
 			printf '%s\n' "$row" >>"$OUT"
 		fi
 	else
-		# The interesting failure: DirectML rejecting continuous decoding. Surface
-		# the log rather than reporting a bare timeout.
-		echo "  TIMEOUT after ${elapsed}s — no bench-kv-result.csv" >&2
-		fetch "xllama.log" "${TMPDIR_LOCAL}/xllama.log"
-		echo "  --- log tail ---" >&2
-		tail -25 "${TMPDIR_LOCAL}/xllama.log" >&2 || true
-		echo "  ----------------" >&2
+		echo "  TIMEOUT after ${WAIT_S}s — no bench-kv-result.csv" >&2
 		exit 1
 	fi
 done

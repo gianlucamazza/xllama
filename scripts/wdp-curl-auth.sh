@@ -17,6 +17,16 @@
 # WDP_PORT overrides it for a forwarded or proxied portal.
 WDP_PORT="${WDP_PORT:-11443}"
 
+# Seconds a Device Portal request may take when the caller passes the limit:
+#   wdp_setup_curl_auth "${WDP_CURL_TIME_LIMIT[@]}"
+# Without one, a console that stops answering holds curl, and the driver that
+# called it, with no bound (#930). Raise WDP_CURL_MAX_TIME for a very large
+# download. An upload passes its own --max-time after these, and curl applies
+# the last one it is given.
+WDP_CURL_MAX_TIME="${WDP_CURL_MAX_TIME:-120}"
+# shellcheck disable=SC2034
+WDP_CURL_TIME_LIMIT=(--connect-timeout 20 --max-time "$WDP_CURL_MAX_TIME")
+
 wdp_base_url() {
 	: "${XBOX_IP:?XBOX_IP not set}"
 	printf 'https://%s:%s' "$XBOX_IP" "$WDP_PORT"

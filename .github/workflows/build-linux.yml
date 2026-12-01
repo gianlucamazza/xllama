@@ -161,10 +161,10 @@ jobs:
         run: python3 -m unittest tests/test_prepare_ort_source.py
 
       - name: Verify KV and headline benchmark driver arguments
-        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_changelog.py tests/test_bench_headline_remeasure.py
+        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_console_restart.py tests/test_changelog.py tests/test_bench_headline_remeasure.py
 
       - name: Verify Python dependency monitoring coverage
-        run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py
+        run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py tests/test_cmake_presets.py
 
       - name: Verify GenAI vendor source preparation
         run: python3 -m unittest tests/test_prepare_genai_source.py
@@ -226,7 +226,7 @@ jobs:
           "$minimum" --list-presets=all
           "$minimum" --preset linux-test -B "$RUNNER_TEMP/build-min-test"
           "$minimum" --preset linux-debug
-          "$minimum" --build --preset linux-debug
+          "$minimum" --build --preset linux-debug --parallel "$(nproc)"
 
       - name: Configure (with tests)
         run: cmake --preset linux-test
