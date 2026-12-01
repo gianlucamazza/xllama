@@ -985,12 +985,12 @@ class QueueProbe(unittest.TestCase):
         self.assertEqual(len(re.findall(r"stop_after\(g, D3d12InitStage::", backend)),
                          len(gpu_stages))
         # The default limit is the whole init, and only ggml_d3d12_init_through lowers it.
-        # Every assignment: the Gpu field's default (ggml_d3d12_gpu.h), the file-scope
+        # Every assignment: the Gpu::Init field's default (ggml_d3d12_gpu.h), the file-scope
         # default, init_gpu's one read, and ggml_d3d12_init_through's.
-        self.assertEqual(re.findall(r"^.*\binit_stage_limit = .*$", backend, re.M),
-                         ["    std::size_t init_stage_limit = kD3d12InitGpuStageCount;",
+        self.assertEqual(re.findall(r"^.*\b(?:init_)?stage_limit = .*$", backend, re.M),
+                         ["        std::size_t stage_limit = kD3d12InitGpuStageCount;",
                           "std::size_t init_stage_limit = kD3d12InitGpuStageCount;",
-                          "        g.init_stage_limit = init_stage_limit;",
+                          "        g.init.stage_limit = init_stage_limit;",
                           "        init_stage_limit = init_want;"])
         through = source[source.index("D3d12InitThrough ggml_d3d12_init_through("):]
         self.assertIn("init_stage_limit = ", through[:through.index("\n}\n")])

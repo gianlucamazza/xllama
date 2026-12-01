@@ -181,7 +181,8 @@ supplied device), `ggml_d3d12_buffers.cpp` (`D3D12_Host` and `D3D12_Weights`
 buffers and buffer types), `ggml_d3d12_graph.cpp` (backend interface and graph
 compute), `ggml_d3d12_device.cpp` (device, registry, public entry points) and
 `ggml_d3d12_selftest.cpp` (selftest cases and runners, device capabilities),
-which share `ggml_d3d12_gpu.h` (`struct Gpu`, the PSO table and the helpers more
+which share `ggml_d3d12_gpu.h` (`struct Gpu`, its fields grouped as `init`, `options`,
+`pipelines`, `timing`, `scratch`, `lifetime` and `stats`; the PSO table and the helpers more
 than one of them uses, in `xllama::d3d12_detail`),
 `ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
 and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and

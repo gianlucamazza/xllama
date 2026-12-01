@@ -65,7 +65,7 @@ template <class B> struct D3d12Transfer {
         if (!g.device)
             return;
         const Result reason = g.device->GetDeviceRemovedReason();
-        if (reason == B::kOk || g.removed_reason_logged.exchange(true))
+        if (reason == B::kOk || g.lifetime.removed_reason_logged.exchange(true))
             return;
         char msg[128];
         std::snprintf(msg, sizeof(msg),
@@ -77,46 +77,46 @@ template <class B> struct D3d12Transfer {
     // During recording an allocation can be bound by several tensors or views.
     static void retain_resource(Gpu& g, Resource* resource, const std::uint8_t* host = nullptr,
                                 std::size_t bytes = 0) {
-        for (const auto& retained : g.bound_resources)
+        for (const auto& retained : g.lifetime.bound_resources)
             if (retained.resource.Get() == resource)
                 return;
-        auto& entry = g.bound_resources.emplace_back();
+        auto& entry = g.lifetime.bound_resources.emplace_back();
         entry.resource = resource;
         entry.host = host;
         entry.bytes = bytes;
     }
 
-    // One look at the outstanding submission, with g.mu held. What it bound
+    // One look at the outstanding submission, with g.stats.mu held. What it bound
     // is released only when the fence, or a removed device, settles it.
     static d3d12c::FenceResult poll_submission(Gpu& g) {
         auto native = B::native(g);
-        return settle(g, g.submission.poll(native));
+        return settle(g, g.lifetime.submission.poll(native));
     }
 
     static d3d12c::FenceResult settle(Gpu& g, d3d12c::FenceResult result) {
         if (result == d3d12c::FenceResult::removed)
             log_device_removed_once(g);
-        if (!g.submission.pending())
-            g.bound_resources.clear();
+        if (!g.lifetime.submission.pending())
+            g.lifetime.bound_resources.clear();
         return result;
     }
 
-    // Record into the shared list and run it to completion. Caller holds g.mu.
+    // Record into the shared list and run it to completion. Caller holds g.stats.mu.
     // `stats` (graph submissions only) receives the record and execute+wait times.
     template <typename F>
     static bool run_now(Gpu& g, F&& record, D3d12PhaseStats* stats = nullptr,
                         Resource* weight = nullptr) {
         using clock = std::chrono::steady_clock;
-        if (g.disabled || g.submission.pending())
+        if (g.lifetime.disabled || g.lifetime.submission.pending())
             return false;
-        if (g.submission.exhausted()) {
-            g.disabled = true;
+        if (g.lifetime.submission.exhausted()) {
+            g.lifetime.disabled = true;
             return false; // The next target would be the device-removal sentinel.
         }
         const auto t0 = clock::now();
         if (B::failed(g.alloc->Reset()) || B::failed(g.cl->Reset(g.alloc.Get(), nullptr))) {
             B::log("[xllama] d3d12: command reset failed before submission; backend disabled\n");
-            g.disabled = true;
+            g.lifetime.disabled = true;
             return false;
         }
         bool recorded = false;
@@ -129,41 +129,42 @@ template <class B> struct D3d12Transfer {
         }
         if (B::failed(g.cl->Close())) {
             B::log("[xllama] d3d12: command close failed before submission; backend disabled\n");
-            g.disabled = true;
+            g.lifetime.disabled = true;
             recorded = false;
         }
         if (!recorded) {
-            g.bound_resources.clear();
+            g.lifetime.bound_resources.clear();
             return false;
         }
         const auto t1 = clock::now();
         SubmittedList* lists[] = {g.cl.Get()};
-        if (!g.submission.submit([&] { g.queue->ExecuteCommandLists(1, lists); })) {
+        if (!g.lifetime.submission.submit([&] { g.queue->ExecuteCommandLists(1, lists); })) {
             // Checked above under the same lock. A list that did not execute
             // must never be reported as complete.
-            g.bound_resources.clear();
-            g.disabled = true;
+            g.lifetime.bound_resources.clear();
+            g.lifetime.disabled = true;
             return false;
         }
         // Graphs spin for the lowest latency; weight copies spin briefly and
         // then sleep. Both give up after d3d12c::kSubmissionWaitLimit.
         auto native = B::native(g);
-        const auto result =
-            settle(g, g.submission.wait(native, weight ? d3d12c::WaitPolicy::spin_then_sleep
-                                                       : d3d12c::WaitPolicy::spin));
+        const auto result = settle(
+            g, g.lifetime.submission.wait(native, weight ? d3d12c::WaitPolicy::spin_then_sleep
+                                                         : d3d12c::WaitPolicy::spin));
         const bool ok = result == d3d12c::FenceResult::complete;
         if (!ok) {
             log_device_removed_once(g);
-            g.disabled = true;
-            if (g.submission.pending()) {
+            g.lifetime.disabled = true;
+            if (g.lifetime.submission.pending()) {
                 std::uint64_t bytes = 0;
-                for (const auto& entry : g.bound_resources)
+                for (const auto& entry : g.lifetime.bound_resources)
                     bytes += entry.resource->GetDesc().Width;
                 char msg[192];
                 std::snprintf(msg, sizeof(msg),
                               "[xllama] d3d12: submission unresolved; retained tensor buffers=%zu "
                               "bytes=%llu plus queue, pipelines and scratch\n",
-                              g.bound_resources.size(), static_cast<unsigned long long>(bytes));
+                              g.lifetime.bound_resources.size(),
+                              static_cast<unsigned long long>(bytes));
                 B::log(msg);
             } else {
                 log_device_removed_once(g);
@@ -205,11 +206,11 @@ template <class B> struct D3d12Transfer {
     static bool pending_host_access(const void* first, std::size_t size,
                                     const void* second = nullptr) {
         Gpu* ready = B::gpu_if_ready();
-        if (!ready || size == 0 || !ready->submission.unresolved())
+        if (!ready || size == 0 || !ready->lifetime.submission.unresolved())
             return false;
         Gpu& g = *ready;
-        std::lock_guard<std::mutex> lock(g.mu);
-        for (const auto& retained : g.bound_resources) {
+        std::lock_guard<std::mutex> lock(g.stats.mu);
+        for (const auto& retained : g.lifetime.bound_resources) {
             if (!retained.host)
                 continue;
             const auto base = reinterpret_cast<std::uintptr_t>(retained.host);
@@ -270,8 +271,8 @@ template <class B> struct D3d12Transfer {
     static void weights_write(ggml_backend_buffer_t b, std::size_t dst_off, const void* data,
                               std::size_t size, int fill) {
         Gpu& g = gpu();
-        std::lock_guard<std::mutex> lock(g.mu);
-        if (g.disabled) {
+        std::lock_guard<std::mutex> lock(g.stats.mu);
+        if (g.lifetime.disabled) {
             ++ggml_transfer_failures;
             return;
         }
@@ -279,13 +280,15 @@ template <class B> struct D3d12Transfer {
         for (std::size_t done = 0; done < size;) {
             const std::size_t chunk = std::min<std::size_t>(size - done, B::kStagingBytes);
             if (data)
-                std::memcpy(g.staging_ptr, static_cast<const std::uint8_t*>(data) + done, chunk);
+                std::memcpy(g.scratch.staging_ptr, static_cast<const std::uint8_t*>(data) + done,
+                            chunk);
             else
-                std::memset(g.staging_ptr, fill, chunk);
+                std::memset(g.scratch.staging_ptr, fill, chunk);
             const bool copied = run_now(
                 g,
                 [&](CommandList* cl) {
-                    cl->CopyBufferRegion(c->res.Get(), dst_off + done, g.staging.Get(), 0, chunk);
+                    cl->CopyBufferRegion(c->res.Get(), dst_off + done, g.scratch.staging.Get(), 0,
+                                         chunk);
                     return true;
                 },
                 nullptr, c->res.Get());
@@ -305,7 +308,7 @@ template <class B> struct D3d12Transfer {
     static void weights_get(ggml_backend_buffer_t b, const ggml_tensor* t, void* data, size_t off,
                             size_t size) {
         Gpu& g = gpu();
-        std::lock_guard<std::mutex> lock(g.mu);
+        std::lock_guard<std::mutex> lock(g.stats.mu);
         auto* c = static_cast<BufCtx*>(b->context);
         const std::size_t src_off = tensor_offset(t) + off;
         for (std::size_t done = 0; done < size;) {
@@ -313,7 +316,8 @@ template <class B> struct D3d12Transfer {
             const bool copied = run_now(
                 g,
                 [&](CommandList* cl) {
-                    cl->CopyBufferRegion(g.readback.Get(), 0, c->res.Get(), src_off + done, chunk);
+                    cl->CopyBufferRegion(g.scratch.readback.Get(), 0, c->res.Get(), src_off + done,
+                                         chunk);
                     return true;
                 },
                 nullptr, c->res.Get());
@@ -321,24 +325,24 @@ template <class B> struct D3d12Transfer {
                 ++ggml_transfer_failures;
                 return;
             }
-            std::memcpy(static_cast<std::uint8_t*>(data) + done, g.readback_ptr, chunk);
+            std::memcpy(static_cast<std::uint8_t*>(data) + done, g.scratch.readback_ptr, chunk);
             done += chunk;
         }
     }
 
     // One dispatch: a MUL_MAT (u1 = its quantized input) or a GET_ROWS (u1 = its
-    // row ids), both staged in g.xq, or a bias ADD (u1 = its f32 input, read in
-    // place from D3D12_Host, or staged in g.xq when it lives elsewhere).
+    // row ids), both staged in g.scratch.xq, or a bias ADD (u1 = its f32 input, read in
+    // place from D3D12_Host, or staged in g.scratch.xq when it lives elsewhere).
     struct Op {
         const ggml_tensor* node;
-        std::size_t xq_off;      // staged input in g.xq
+        std::size_t xq_off;      // staged input in g.scratch.xq
         std::uint32_t xq_row;    // bytes per quantized column (MUL_MAT)
         bool staged = true;      // ADD/ROPE: false = u1 is src[0] itself
-        std::size_t tab_off = 0; // ROPE: cos/sin table in g.xq
+        std::size_t tab_off = 0; // ROPE: cos/sin table in g.scratch.xq
         int n_dims = 0;          // ROPE
         int mode = 0;            // ROPE
         int quant = 0;           // GPU quantize of node's input: 1 q8_0, 2 q8_K (ADR 0017)
-        std::size_t x_off = 0;   // quantize: the staged F32 input in g.xq when `staged`
+        std::size_t x_off = 0;   // quantize: the staged F32 input in g.scratch.xq when `staged`
     };
 
     // The weight a dispatch reads: src[0] for MUL_MAT / GET_ROWS, the bias for ADD.
@@ -364,21 +368,21 @@ template <class B> struct D3d12Transfer {
         // No state yet means no device was ever created: nothing to poll,
         // and a CPU-only request must not create one.
         Gpu* ready = B::gpu_if_ready();
-        if (!ready || !ready->submission.unresolved())
+        if (!ready || !ready->lifetime.submission.unresolved())
             return;
         Gpu& g = *ready;
-        std::lock_guard<std::mutex> lock(g.mu);
-        if (g.submission.pending())
+        std::lock_guard<std::mutex> lock(g.stats.mu);
+        if (g.lifetime.submission.pending())
             poll_submission(g);
     }
 
     static bool take_phase_stats(D3d12PhaseStats* out) {
         Gpu& g = gpu();
-        std::lock_guard<std::mutex> lock(g.mu);
-        const bool available = g.ok && !g.disabled;
+        std::lock_guard<std::mutex> lock(g.stats.mu);
+        const bool available = g.init.ok && !g.lifetime.disabled;
         if (out)
-            *out = available ? g.phase : D3d12PhaseStats{};
-        g.phase = D3d12PhaseStats{};
+            *out = available ? g.stats.phase : D3d12PhaseStats{};
+        g.stats.phase = D3d12PhaseStats{};
         return available;
     }
 };
