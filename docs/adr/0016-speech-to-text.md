@@ -75,6 +75,13 @@ not a reliable gate.
      words. A client that passes the previous transcript as context
      therefore keeps working, and a long hint cannot take the transcript's
      room in `max_length`.
+   - Every transcription has a time budget (`kTranscribeBudget`, 60 s,
+     five times the slowest measured run). Past it, GenAI's
+     `terminate_session` ends the run, and the call returns
+     `Transcript::timed_out` with no text instead of hanging its caller. The
+     model stays usable. This was added after a probe run on Series S stalled
+     once without a trace (#1059). Dictation and the LAN route report the
+     timeout as an error.
    - It decodes only the generated tokens, so a hint is never copied into
      the text, and it trims the text's outer whitespace.
 
