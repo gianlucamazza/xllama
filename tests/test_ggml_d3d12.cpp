@@ -11,6 +11,7 @@
 
 #include "ggml-cpu.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1428,4 +1429,51 @@ TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session 
     // The real counters on this host: no D3D12 backend, so nothing is reported.
     D3d12PhaseMeter host(4);
     CHECK_FALSE(host.take("prefill").has_value());
+}
+
+TEST_CASE("d3d12 backend options: read from the five knob files, off unless asked (#1024)") {
+    using xllama::D3d12BackendOptions;
+    std::vector<std::string> asked;
+    const auto none = xllama::d3d12_backend_options_from([&](const char* name) {
+        asked.emplace_back(name);
+        return std::string();
+    });
+    CHECK_FALSE(none.rope);
+    CHECK_FALSE(none.bias_add);
+    CHECK_FALSE(none.gpu_quant);
+    CHECK_FALSE(none.dispatch_timing);
+    CHECK(none.prefill_columns == 1);
+    // The backend reads exactly these files, each once.
+    std::sort(asked.begin(), asked.end());
+    CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
+                                            "d3d12-gpu-quant.txt", "d3d12-prefill-columns.txt",
+                                            "d3d12-rope.txt"});
+
+    const auto all = xllama::d3d12_backend_options_from([](const char* name) {
+        return std::string(name) == "d3d12-prefill-columns.txt" ? std::string(" 4\n")
+                                                                : std::string("1\r\n");
+    });
+    CHECK(all.rope);
+    CHECK(all.bias_add);
+    CHECK(all.gpu_quant);
+    CHECK(all.dispatch_timing);
+    CHECK(all.prefill_columns == 4);
+
+    // One knob does not switch another on, and a value that is not the knob's
+    // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).
+    const auto one = xllama::d3d12_backend_options_from([](const char* name) {
+        const std::string n(name);
+        if (n == "d3d12-rope.txt")
+            return std::string("1");
+        if (n == "d3d12-bias-add.txt")
+            return std::string("yes");
+        if (n == "d3d12-prefill-columns.txt")
+            return std::string("8");
+        return std::string();
+    });
+    CHECK(one.rope);
+    CHECK_FALSE(one.bias_add);
+    CHECK_FALSE(one.gpu_quant);
+    CHECK_FALSE(one.dispatch_timing);
+    CHECK(one.prefill_columns == 1);
 }

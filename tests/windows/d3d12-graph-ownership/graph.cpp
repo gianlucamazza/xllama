@@ -111,6 +111,12 @@ void run_graph() {
     queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     ComPtr<ID3D12CommandQueue> queue;
     check(device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
+    // The harness owns the run: it names the opt-ins it tests instead of
+    // leaving knob files in the working directory for init to find.
+    xllama::D3d12BackendOptions options;
+    options.bias_add = true;
+    options.dispatch_timing = true;
+    require(xllama::ggml_d3d12_set_options(options), "backend already initialised");
     require(!xllama::ggml_d3d12_set_device({nullptr, queue}),
             "a queue without a device was accepted");
     require(xllama::ggml_d3d12_set_device({device, queue}), "backend already initialised");
@@ -125,6 +131,8 @@ void run_graph() {
         const auto knobs = xllama::ggml_d3d12_snapshot();
         require(backend && knobs.bias_add && knobs.dispatch_timing,
                 "D3D12 graph knobs unavailable");
+        // Once the backend state exists the options are fixed.
+        require(!xllama::ggml_d3d12_set_options({}), "options accepted after init");
     }
     const ggml_init_params params{128 * 1024, nullptr, true};
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;

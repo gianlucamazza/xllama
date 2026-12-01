@@ -9,6 +9,7 @@
 #ifdef XLLAMA_USE_LLAMA
 
     #include "xllama/ggml_d3d12.h"
+    #include "xllama/local_knob.h"
 
     #include <algorithm>
     #include <cmath>
@@ -16,6 +17,7 @@
     #include <cstdio>
     #include <cstring>
     #include <ctime>
+    #include <functional>
     #include <limits>
     #include <optional>
     #include <string>
@@ -35,6 +37,21 @@ bool d3d12_flag_enabled(std::string_view config) {
     if (first == std::string_view::npos || config[first] != '1')
         return false;
     return config.find_first_not_of(" \t\r\n", first + 1) == std::string_view::npos;
+}
+
+D3d12BackendOptions
+d3d12_backend_options_from(const std::function<std::string(const char* name)>& read) {
+    D3d12BackendOptions options;
+    options.rope = d3d12_flag_enabled(read("d3d12-rope.txt"));
+    options.bias_add = d3d12_flag_enabled(read("d3d12-bias-add.txt"));
+    options.gpu_quant = d3d12_flag_enabled(read("d3d12-gpu-quant.txt"));
+    options.dispatch_timing = d3d12_flag_enabled(read("d3d12-dispatch-timing.txt"));
+    options.prefill_columns = d3d12_prefill_columns(read("d3d12-prefill-columns.txt"));
+    return options;
+}
+
+D3d12BackendOptions read_d3d12_backend_options() {
+    return d3d12_backend_options_from([](const char* name) { return read_local_text(name); });
 }
 
 const char* d3d12_cols_class(std::int64_t ncols) {

@@ -11,6 +11,7 @@
 
     #include "ggml-backend.h"
     #include "xllama/d3d12_queue_probe.h"
+    #include "xllama/ggml_d3d12.h"
 
     #include <cstddef>
     #include <cstdint>
@@ -32,6 +33,13 @@ struct D3d12BackendDevice {
 // state exists, and the argument is then ignored. A queue without its device
 // is refused and leaves an earlier call's device in place.
 bool ggml_d3d12_set_device(D3d12BackendDevice device);
+
+// The backend starts with these options instead of reading its knob files from
+// LocalState (read_d3d12_backend_options). For a caller that owns the run and
+// must not depend on, or write, files in the working directory: the Windows
+// test harnesses. Call it before anything touches the backend; false once the
+// backend state exists, and the argument is then ignored.
+bool ggml_d3d12_set_options(const D3d12BackendOptions& options);
 
 // What the last submission is doing and what it still holds.
 struct D3d12BackendSnapshot {

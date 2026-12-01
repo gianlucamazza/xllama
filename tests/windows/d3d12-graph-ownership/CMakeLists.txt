@@ -36,8 +36,8 @@ target_link_libraries(graph-ownership-test PRIVATE ggml ggml-cpu d3d12 dxgi)
 
 enable_testing()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-state/d3d12-bias-add.txt" "1\n")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-state/d3d12-dispatch-timing.txt" "1\n")
+# No knob files: graph.cpp passes its options (ggml_d3d12_set_options). The
+# d3d12-cache harness keeps the file path, so both ways in stay covered.
 add_test(NAME d3d12-graph-ownership COMMAND graph-ownership-test)
 set_tests_properties(d3d12-graph-ownership PROPERTIES TIMEOUT 60
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")
