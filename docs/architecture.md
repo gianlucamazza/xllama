@@ -79,7 +79,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `grammar_spec.h`                   | `GrammarSpec` — a tool template's grammar and triggers for one generate (ADR 0005)                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `inference.h`                      | `run_inference`, `write_bench_csv` — the public inference entry point                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `inference_progress.h`             | Prefill-done + decode-progress logs and the stall watchdog (`XLLAMA_INFER_STALL_TIMEOUT_S`, default 180 s)                                                                                                                                                                                                                                                                                                                                                                                            |
-| `http_framing.h`                   | `parse_http_head` — exact LAN API request framing and deadlines (ADR 0006)                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `http_framing.h`                   | `parse_http_head` — exact LAN API request framing and deadlines (ADR 0006); the JSON, NDJSON and CORS-preflight reply heads                                                                                                                                                                                                                                                                                                                                                                           |
 | `api_route.h`                      | `resolve_api_route` — the LAN API route table: method and path to handler; `uwp/api-server.cpp` holds no path literal                                                                                                                                                                                                                                                                                                                                                                                 |
 | `prompt_budget.h`                  | `fit_prompt` for plain chat, `fit_tool_transcript` for a tool proposal — both exact, both on the resident tokenizer                                                                                                                                                                                                                                                                                                                                                                                   |
 | `context_shift.h`                  | #169 / #723 context-shift admission, in-place vs hybrid/recurrent rebuild mode, and turn-aligned eviction                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -815,7 +815,12 @@ prompt. Writes:
 
 Autopilot's `gpu_selftest` and `dump_logits` actions run these diagnostics in
 the existing XAML process, after compute admission and releasing the resident
-chat session. `dump_logits` requires a nonempty raw `text` prompt. Their
+chat session. `dump_logits` requires a nonempty raw `text` prompt.
+`gpu_selftest` takes an optional `hardware` (`xbox-series-s` or
+`xbox-series-x`): the operator declaration that `d3d12be.flag` carries for the
+headless selftest, so the rows of both paths get the same `host` label. Without
+it the rows are labelled `xbox-unknown`; any other value, or `hardware` on
+another op, fails validation before the first action runs. Their
 completion logs establish execution only; acceptance still requires checking
 every fresh CSV row or comparing the fresh distributions. `logits_model.txt`
 can name an already provisioned operator research model without adding it to
@@ -1379,22 +1384,61 @@ Machine-readable output: `SPEC_STATS` line on stderr for bench scripts.
 
 ## Shader pipeline
 
-`shaders/` contains HLSL compute shaders and their AOT-compiled DXIL headers:
+`shaders/` contains HLSL compute shaders and their AOT-compiled DXIL headers.
+`shaders/targets.json` is the table of what is compiled: one row per header,
+with the source, entry point, profile, extra dxc arguments, output header and
+C symbol. `scripts/compile-shaders.py` is the only generator (dxc → binary → C
+header) and takes target names, so a recorded blob is rebuilt only when its
+source changed. It refuses a dxc other than the `DXC_VERSION` pinned in
+`.github/tool-versions.conf` (dxc 1.9.2609), because another release emits
+different bytes.
 
-| Shader                                                                            | Purpose                                                | Output                                      |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------- |
-| `gpubw_stream.hlsl`                                                               | GPU STREAM read (~1 GiB VRAM)                          | `generated/gpubw_stream_dxil.h`             |
-| `gpugemv_q4k.hlsl`                                                                | Naive Q4_K GEMV                                        | `generated/gpugemv_q4k_dxil.h`              |
-| `gpugemv_q4k_wave32.hlsl`                                                         | Wave32-optimized Q4_K GEMV                             | `generated/gpugemv_q4k_wave32_dxil.h`       |
-| `gpugemv_q4k_rows.hlsl`                                                           | Multi-row Q4_K GEMV (H6.3; also the gpustep kernel)    | `generated/gpugemv_q4k_rows_dxil.h`         |
-| `gpugemv_q4k_dot4.hlsl`                                                           | Multi-row Q4_K × q8 GEMV, cs_6_4 (H6.3)                | `generated/gpugemv_q4k_dot4_dxil.h`         |
-| `ggml_d3d12_mmv_q4_0.hlsl` / `_q4_k` / `_q6_k` / `_q5_k` / `_iq4_xs` / `_iq3_xxs` | d3d12 backend MUL_MAT, q8 integer dot, cs_6_4          | `generated/ggml_d3d12_mmv_*_dxil.h`         |
-| `ggml_d3d12_get_rows_q6_k.hlsl`                                                   | d3d12 backend GET_ROWS (tied embedding), cs_6_4        | `generated/ggml_d3d12_get_rows_q6_k_dxil.h` |
-| `ggml_d3d12_rope_f32.hlsl`                                                        | d3d12 backend ROPE (opt-in, CPU cos/sin table), cs_6_4 | `generated/ggml_d3d12_rope_f32_dxil.h`      |
+Each header carries `// Source-SHA256:`, a hash of the profile, entry point,
+arguments and the source with every file it includes, taken after comments are
+removed and blanks collapsed. `scripts/compile-shaders.py --check` recomputes
+it without dxc and fails on a source changed without regenerating, a header
+with no row, a row with no header, and a shader source no row compiles;
+`scripts/check-coherence.py` runs it. A reworded comment keeps the hash. The
+hash does not prove the blob is dxc's output for that source: `--rehash`
+restamps a header without compiling, for a change dxc provably ignores.
 
-Compile scripts: `scripts/compile-gpubw-shader.sh`,
-`scripts/compile-gpugemv-shader.sh` (dxc → binary → C header; takes per-target
-args so recorded blobs are not rebuilt by a different dxc release).
+The table below is generated from `shaders/targets.json`
+(`scripts/compile-shaders.py --docs`); the check fails when they differ.
+
+<!-- shader-targets:begin (scripts/compile-shaders.py --docs) -->
+
+| Target             | Source                          | dxc                                 | Header                                         | Purpose                                                                     |
+| ------------------ | ------------------------------- | ----------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `gpubw_stream`     | `gpubw_stream.hlsl`             | `cs_6_0`                            | `generated/gpubw_stream_dxil.h`                | GPU STREAM read probe (~1 GiB VRAM)                                         |
+| `gpugemv_naive`    | `gpugemv_q4k.hlsl`              | `cs_6_0`                            | `generated/gpugemv_q4k_dxil.h`                 | Naive Q4_K GEMV probe (H6.1)                                                |
+| `gpugemv_wave32`   | `gpugemv_q4k_wave32.hlsl`       | `cs_6_0`                            | `generated/gpugemv_q4k_wave32_dxil.h`          | Wave32 Q4_K GEMV probe (H6.2)                                               |
+| `gpugemv_rows`     | `gpugemv_q4k_rows.hlsl`         | `cs_6_0`                            | `generated/gpugemv_q4k_rows_dxil.h`            | Multi-row Q4_K GEMV probe (H6.3; also the gpustep kernel)                   |
+| `gpugemv_dot4`     | `gpugemv_q4k_dot4.hlsl`         | `cs_6_4`                            | `generated/gpugemv_q4k_dot4_dxil.h`            | Multi-row Q4_K × q8 GEMV probe (H6.3)                                       |
+| `mmv_q4_0_t64`     | `ggml_d3d12_mmv_q4_0.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_0_t64_dxil.h`     | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 64-thread groups              |
+| `mmv_q4_0_t128`    | `ggml_d3d12_mmv_q4_0.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_0_t128_dxil.h`    | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 128-thread groups             |
+| `mmv_q4_k_t64`     | `ggml_d3d12_mmv_q4_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 64-thread groups              |
+| `mmv_q4_k_t128`    | `ggml_d3d12_mmv_q4_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 128-thread groups             |
+| `mmv_q6_k_t64`     | `ggml_d3d12_mmv_q6_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q6_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 64-thread groups              |
+| `mmv_q6_k_t128`    | `ggml_d3d12_mmv_q6_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q6_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 128-thread groups             |
+| `mmv_q5_k_t64`     | `ggml_d3d12_mmv_q5_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q5_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 64-thread groups              |
+| `mmv_q5_k_t128`    | `ggml_d3d12_mmv_q5_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q5_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 128-thread groups             |
+| `mmv_iq4_xs_t64`   | `ggml_d3d12_mmv_iq4_xs.hlsl`    | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_iq4_xs_t64_dxil.h`   | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 64-thread groups            |
+| `mmv_iq4_xs_t128`  | `ggml_d3d12_mmv_iq4_xs.hlsl`    | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_iq4_xs_t128_dxil.h`  | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 128-thread groups           |
+| `mmv_iq3_xxs_t64`  | `ggml_d3d12_mmv_iq3_xxs.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_iq3_xxs_t64_dxil.h`  | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 64-thread groups           |
+| `mmv_iq3_xxs_t128` | `ggml_d3d12_mmv_iq3_xxs.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_iq3_xxs_t128_dxil.h` | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 128-thread groups          |
+| `get_rows_q6_k`    | `ggml_d3d12_get_rows_q6_k.hlsl` | `cs_6_4`                            | `generated/ggml_d3d12_get_rows_q6_k_dxil.h`    | d3d12 backend GET_ROWS (tied Q6_K embedding)                                |
+| `add_bias_f32`     | `ggml_d3d12_add_bias_f32.hlsl`  | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_add_bias_f32_dxil.h`     | d3d12 backend bias ADD, fp32 bit-exact with the CPU                         |
+| `rope_f32`         | `ggml_d3d12_rope_f32.hlsl`      | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_rope_f32_dxil.h`         | d3d12 backend ROPE (opt-in, CPU cos/sin table)                              |
+| `quantize_q8_0`    | `ggml_d3d12_quantize_q8.hlsl`   | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_quantize_q8_0_dxil.h`    | d3d12 backend GPU q8_0 activation quantize (opt-in, ADR 0017)               |
+| `quantize_q8_k`    | `ggml_d3d12_quantize_q8.hlsl`   | `cs_6_4 -D Q8_K=1 -denorm preserve` | `generated/ggml_d3d12_quantize_q8_k_dxil.h`    | d3d12 backend GPU q8_K activation quantize (opt-in, ADR 0017)               |
+| `mmv_q4_0_c4_t64`  | `ggml_d3d12_mmv_q4_0_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_0_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 64-thread groups  |
+| `mmv_q4_0_c4_t128` | `ggml_d3d12_mmv_q4_0_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_0_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 128-thread groups |
+| `mmv_q4_k_c4_t64`  | `ggml_d3d12_mmv_q4_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_k_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 64-thread groups  |
+| `mmv_q4_k_c4_t128` | `ggml_d3d12_mmv_q4_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_k_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 128-thread groups |
+| `mmv_q6_k_c4_t64`  | `ggml_d3d12_mmv_q6_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q6_k_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 64-thread groups  |
+| `mmv_q6_k_c4_t128` | `ggml_d3d12_mmv_q6_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q6_k_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 128-thread groups |
+
+<!-- shader-targets:end -->
 
 ## Invariants
 
