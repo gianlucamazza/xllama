@@ -88,6 +88,11 @@ ManifestEntry parse_entry(const json& obj) {
     e.gpu_layers = static_cast<int>(count(obj, "gpu_layers", INT_MAX));
     // 0 / absent → unmeasured: a transient job releases the chat model first.
     e.headroom_mb = static_cast<int>(count(obj, "headroom_mb", INT_MAX));
+    if (const json* store = member(obj, "store")) {
+        if (!store->is_boolean())
+            throw EntryError{"store must be a boolean"};
+        e.store = store->get<bool>();
+    }
     // A model default the API would reject is no default.
     if (const json* sampling = member(obj, "sampling")) {
         std::string error;

@@ -50,6 +50,7 @@ TEST_CASE("catalogue: the shipped manifest parses whole") {
         CHECK(e.n_predict == m.value("n_predict", 0));
         CHECK(e.gpu_layers == m.value("gpu_layers", 0));
         CHECK(e.headroom_mb == m.value("headroom_mb", 0));
+        CHECK(e.store == m.value("store", false));
         // A model that loads per use as a transient job carries its measured
         // headroom; a chat model never does (it is the resident session).
         const std::string role = m.value("role", std::string());
@@ -81,6 +82,7 @@ TEST_CASE("catalogue: defaults for omitted fields") {
     CHECK(entries[0].lora_scale == 1.0);
     CHECK(entries[0].n_ctx == 0);
     CHECK(entries[0].headroom_mb == 0);
+    CHECK(entries[0].store == false);
     CHECK(entries[0].files.empty());
 }
 
@@ -224,4 +226,128 @@ TEST_CASE("catalogue: a shipped chat entry with a model name never repeats packa
         CHECK(xllama::wstring_to_utf8(e.display).rfind(name, 0) == 0);
     }
     CHECK(named >= 15);
+}
+
+TEST_CASE("catalogue: store flag is a boolean and defaults to off") {
+    const auto on = parse_catalogue(R"({"models":[{"name":"a","store":true}]})");
+    REQUIRE(on.size() == 1);
+    CHECK(on[0].store);
+    const auto off = parse_catalogue(R"({"models":[{"name":"b","store":false}]})");
+    REQUIRE(off.size() == 1);
+    CHECK_FALSE(off[0].store);
+    std::vector<std::string> skipped;
+    CHECK(parse_catalogue(R"({"models":[{"name":"c","store":1}]})", &skipped).empty());
+    REQUIRE(skipped.size() == 1);
+    CHECK(skipped[0] == "c: store must be a boolean");
+}
+
+TEST_CASE("catalogue: Store SKU filter drops images and entries over the App budget") {
+    auto entries = parse_catalogue(R"({"models":[
+        {"name":"ok-cpu","kind":"gguf","store":true},
+        {"name":"hidden","kind":"gguf"},
+        {"name":"image","kind":"diffusion","store":true,"headroom_mb":3250},
+        {"name":"gpu","kind":"gguf","gpu_layers":99,"store":true},
+        {"name":"smollm2-360m-cpu-int4","kind":"ort-genai","store":true}
+    ]})");
+    REQUIRE(entries.size() == 5);
+    xllama::filter_store_catalogue(entries);
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].name == L"ok-cpu");
+}
+
+TEST_CASE("catalogue: Store App peak budget is 512 MiB") {
+    CHECK(xllama::kStoreAppPeakBudgetMiB == 512);
+    CHECK(xllama::store_app_peak_within_budget(320));
+    CHECK(xllama::store_app_peak_within_budget(512));
+    CHECK_FALSE(xllama::store_app_peak_within_budget(513));
+    CHECK_FALSE(xllama::store_app_peak_within_budget(0));
+    CHECK_FALSE(xllama::store_app_peak_within_budget(-1));
+}
+
+TEST_CASE("catalogue: shipped Store allowlist is App-budget CPU chat only") {
+    std::vector<std::string> skipped;
+    auto entries = parse_catalogue(shipped_manifest(), &skipped);
+    REQUIRE(skipped.empty());
+    const std::size_t all = entries.size();
+    REQUIRE(all > 2);
+    CHECK(xllama::kStoreAppPeakBudgetMiB == 512);
+    CHECK(std::wstring(xllama::kStoreDefaultChatModelId) == L"lfm25-350m");
+    const auto* def = xllama::FindManifestEntry(entries, xllama::kStoreDefaultChatModelId);
+    REQUIRE(def != nullptr);
+    CHECK(def->store);
+    CHECK(xllama::store_catalogue_entry_allowed(*def));
+    CHECK(def->hf_base_url == L"https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main");
+    REQUIRE(!def->files.empty());
+    CHECK(def->files[0].filename == L"LFM2.5-350M-QAD-Q4_0.gguf");
+    CHECK(def->files[0].approx_bytes == 219312832);
+
+    int store_n = 0;
+    for (const ManifestEntry& e : entries) {
+        if (!e.store)
+            continue;
+        ++store_n;
+        CAPTURE(xllama::wstring_to_utf8(e.name));
+        CHECK(e.kind != L"diffusion");
+        CHECK(e.kind != L"ort-genai");
+        CHECK(e.gpu_layers == 0);
+        CHECK(xllama::store_catalogue_entry_allowed(e));
+        const std::string id = xllama::wstring_to_utf8(e.name);
+        CHECK((id == "lfm25-230m" || id == "lfm25-350m"));
+    }
+    CHECK(store_n == 2);
+
+    xllama::filter_store_catalogue(entries);
+    REQUIRE(entries.size() == 2);
+    CHECK(xllama::FindManifestEntry(entries, L"lfm25-350m") != nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"lfm25-230m") != nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"sd-turbo-fp16") == nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"smollm2-360m-cpu-int4") == nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"gemma3-270m") == nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"gemma4-e2b") == nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"llama32-3b") == nullptr);
+    CHECK(xllama::FindManifestEntry(entries, L"qwen25-coder-0.5b") == nullptr);
+    CHECK(all > entries.size());
+}
+
+TEST_CASE("catalogue: models that need a missing in-app acceptance stay off Store") {
+    auto entries = parse_catalogue(shipped_manifest());
+    for (const wchar_t* id : {L"gemma3-270m", L"gemma4-e2b", L"llama32-3b"}) {
+        const auto* e = xllama::FindManifestEntry(entries, id);
+        REQUIRE(e != nullptr);
+        CHECK_FALSE(e->store);
+        CHECK_FALSE(xllama::store_catalogue_entry_allowed(*e));
+    }
+    for (const ManifestEntry& e : entries) {
+        if (e.kind == L"diffusion") {
+            CHECK_FALSE(e.store);
+            CHECK_FALSE(xllama::store_catalogue_entry_allowed(e));
+        }
+    }
+}
+
+TEST_CASE("catalogue: Store SKU hides the Image entry point") {
+    auto read = [](const char* path) {
+        std::ifstream in(path, std::ios::binary);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    };
+    const std::string mainpage = read(MAINPAGE_CPP_PATH);
+    const std::string image = read(MAINPAGE_IMAGE_CPP_PATH);
+    REQUIRE_FALSE(mainpage.empty());
+    REQUIRE_FALSE(image.empty());
+    auto guarded = [](const std::string& text, const std::string& needle) {
+        const auto pos = text.find(needle);
+        REQUIRE(pos != std::string::npos);
+        const auto guard = text.rfind("#ifndef XLLAMA_STORE_SKU", pos);
+        REQUIRE(guard != std::string::npos);
+        const auto end = text.find("#endif", guard);
+        REQUIRE(end != std::string::npos);
+        CHECK(end > pos);
+    };
+    guarded(mainpage, "m_imageButton = Button();");
+    guarded(mainpage, "m_imageButton.Click(");
+    CHECK(image.find("MainPageController::ShowImageDialog()") != std::string::npos);
+    CHECK(image.find("#ifdef XLLAMA_STORE_SKU") != std::string::npos);
+    CHECK(image.find("co_return;") != std::string::npos);
 }

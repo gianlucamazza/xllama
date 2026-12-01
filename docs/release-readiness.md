@@ -104,15 +104,45 @@ build time (§9); it does not replace a Developer Mode install.
 
 ### D3 — Reduced-SKU surface cuts
 
-| Feature                                | Reduced SKU action                                           |
-| -------------------------------------- | ------------------------------------------------------------ |
-| LAN OpenAI endpoint                    | Remove (code + capability + Settings)                        |
-| Headless `bench.flag` / operator flags | Remove or strip                                              |
-| USB model path + `removableStorage`    | Remove                                                       |
-| On-device training (Lane B)            | Allowed behind advanced UI if privacy-local; optional v1 cut |
-| In-app model download                  | Keep (`internetClient` + licence matrix)                     |
-| Stable Diffusion                       | Riskiest for review — text-only v1 is an accepted fallback   |
-| Patched ORT/GenAI in-package           | Keep; pin lifecycle stays in `vendor-lifecycle-plan.md`      |
+| Feature                                | Reduced SKU action                                            |
+| -------------------------------------- | ------------------------------------------------------------- |
+| LAN OpenAI endpoint                    | Remove (code + capability + Settings)                         |
+| Headless `bench.flag` / operator flags | Remove or strip                                               |
+| USB model path + `removableStorage`    | Remove                                                        |
+| On-device training (Lane B)            | Allowed behind advanced UI if privacy-local; optional v1 cut  |
+| In-app model download                  | Keep (`internetClient` + licence matrix)                      |
+| Catalogue                              | Signed full catalogue, then `store: true` filter (App budget) |
+| Stable Diffusion                       | Absent from the Store catalogue (image entries filtered out)  |
+| Patched ORT/GenAI in-package           | Keep; pin lifecycle stays in `vendor-lifecycle-plan.md`       |
+
+The Store SKU still loads the **signed** bundled catalogue (RSA `release-v1`,
+no LocalState override). After verification it keeps only entries with
+`store: true` that are not image models and do not request GPU offload
+(`filter_store_catalogue` in `catalogue.h`). The allowlist is `lfm25-230m`
+and `lfm25-350m`. The default is `lfm25-350m` (`kStoreDefaultChatModelId`):
+LFM2.5-350M from Liquid AI, fetched from Hugging Face on first launch after
+the Before you start notice. No GGUF is in the MSIX. Default weight file:
+`LFM2.5-350M-QAD-Q4_0.gguf`, `approx_bytes` **219312832**
+(`uwp/models/manifest.json` line of that field). Threshold:
+`kStoreAppPeakBudgetMiB` = **512 MiB** — App envelope 1024 MB minus
+`kSessionMemoryMarginMb` (192) minus ~320 MiB UI/process headroom, which is
+the measured App peak of `lfm25-350m`
+(`bench/results/store-app-vs-game-2026-08-21.csv`). `lfm25-230m` is a
+Game-envelope desk estimate, not an App measurement; keep it as the floor
+pending an App console smoke and drop it if that peak is above 512 MiB.
+Models without an App peak at or below that number stay off the list
+(230m excepted).
+`gemma3-270m` and
+`gemma4-e2b` stay off because there is no in-app acceptance of the Gemma
+Prohibited Use Policy. `llama32-3b` stays off because there is no in-app
+Llama 3.2 AUP acceptance, no “Built with Llama” attribution, and no licence
+file in the catalogue entry or the MSIX. `qwen25-coder-0.5b` stays off
+(Apache LICENSE/NOTICE not in the MSIX; no App peak). Developer Mode still
+sees every catalogue entry.
+
+**TODO(legal):** LFM Open License v1.0 §5 (commercial / revenue restriction)
+for `lfm25-230m` and `lfm25-350m`, the Store allowlist. Confirm Partner
+Center and Store listing copy before a public cut. Catalogue matrix: §4.
 
 ### D4 — Generative AI bar (minimum)
 
@@ -200,6 +230,9 @@ allowlist draft** — not legal advice; re-verify before shipping.
       catalogue before packaging and fails closed when the secret is absent.
       Verified in CI run `32963270335` and by the reduced-SKU console smoke on
       2026-08-26.
+- [x] Store SKU catalogue filter: `store: true` on App-budget CPU chat only
+      (`lfm25-230m`, `lfm25-350m`); image and over-budget entries dropped;
+      signed catalogue still required; no smollm2 fallback.
 - [x] `install-latest-build.sh --store` (Linux → Device Portal)
 - [x] First-run generative-AI disclaimer (`LocalState\disclaimer.accepted`)
 - [x] Privacy draft [`privacy.md`](./privacy.md)
