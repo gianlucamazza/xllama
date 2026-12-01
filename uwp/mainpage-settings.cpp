@@ -24,7 +24,9 @@ xllama::AppSettings MainPageController::CurrentSettings() const {
     s.routing = m_routing;
     s.gpu_model = m_gpu_model;
     s.diffuse_taesd_vae = m_diffuse_taesd;
+    #ifndef XLLAMA_STORE_SKU
     s.train_on_lan_samples = m_train_lan_samples;
+    #endif
     s.diffuse_seed = m_diffuse_seed;
     s.sampling = m_sampling;
     s.n_predict = m_n_predict;
@@ -47,7 +49,9 @@ void MainPageController::LoadSettings() {
         m_routing = s.routing;
         m_gpu_model = s.gpu_model;
         m_diffuse_taesd = s.diffuse_taesd_vae;
+    #ifndef XLLAMA_STORE_SKU
         m_train_lan_samples = s.train_on_lan_samples;
+    #endif
         m_diffuse_seed = s.diffuse_seed;
         m_sampling = s.sampling;
         m_n_predict = s.n_predict;
@@ -95,8 +99,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     // selection is always representable.
     auto manifest = ::xllama::LoadModelManifest();
     std::vector<std::wstring> model_keys;
-    std::vector<bool> model_is_gguf;             // parallel to model_keys; gates the KV/routing UI
-    std::vector<std::wstring> model_lora_status; // read-only adapter status per entry
+    std::vector<bool> model_is_gguf; // parallel to model_keys; gates the KV/routing UI
+    #ifndef XLLAMA_STORE_SKU
+    std::vector<std::wstring> model_lora_status; // Personalize / runtime LoRA only
+    #endif
     int model_sel = 0;
     for (auto const& e : manifest) {
         if (e.kind == L"diffusion")
@@ -108,27 +114,33 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             model_sel = (int)model_keys.size();
         model_keys.push_back(e.name);
         model_is_gguf.push_back(e.kind == L"gguf");
+    #ifndef XLLAMA_STORE_SKU
         if (e.lora.empty()) {
             model_lora_status.push_back(L"Runtime LoRA: none");
         } else {
             model_lora_status.push_back(L"Runtime LoRA: " + e.lora + L" (scale " +
                                         std::to_wstring(e.lora_scale) + L")");
         }
+    #endif
     }
     if (!m_model_filename.empty() && !::xllama::FindManifestEntry(manifest, m_model_filename)) {
         modelBox.Items().Append(winrt::box_value(winrt::hstring(m_model_filename + L" (custom)")));
         model_sel = (int)model_keys.size();
         model_keys.push_back(m_model_filename);
         model_is_gguf.push_back(false);
+    #ifndef XLLAMA_STORE_SKU
         model_lora_status.push_back(L"Runtime LoRA: unknown (custom model)");
+    #endif
     }
     modelBox.SelectedIndex(model_sel);
 
+    #ifndef XLLAMA_STORE_SKU
     winrt::Windows::UI::Xaml::Controls::TextBlock loraStatus;
     loraStatus.TextWrapping(TextWrapping::Wrap);
     loraStatus.Opacity(0.7);
     if (model_sel >= 0 && model_sel < static_cast<int>(model_lora_status.size()))
         loraStatus.Text(model_lora_status[static_cast<size_t>(model_sel)]);
+    #endif
 
     // --- System prompt TextBox ---
     winrt::Windows::UI::Xaml::Controls::TextBox sysPromptBox;
@@ -326,19 +338,25 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     }
     #endif // !XLLAMA_STORE_SKU
 
-    // GGUF models run stateless on CPU-only llama.cpp: KV-reuse and EP routing do
-    // not apply, so grey them out whenever a GGUF entry is selected (and restore
-    // them for ORT entries). Wired live on the model ComboBox.
+    // GGUF models: KV reuse works on a persistent llama_context; only EP routing
+    // stays ORT-only (the llama.cpp UWP build is CPU-only). Wired live on the
+    // model ComboBox.
+    #ifndef XLLAMA_STORE_SKU
     auto sync_backend_toggles = [kvToggle, routingBox, loraStatus, model_is_gguf,
                                  model_lora_status](int idx) {
         bool gguf = idx >= 0 && idx < (int)model_is_gguf.size() && model_is_gguf[idx];
-        // KV reuse works on GGUF now (persistent llama_context); only EP routing
-        // stays ORT-only (the llama.cpp UWP build is CPU-only).
         kvToggle.IsEnabled(true);
         routingBox.IsEnabled(!gguf);
         if (idx >= 0 && idx < static_cast<int>(model_lora_status.size()))
             loraStatus.Text(model_lora_status[static_cast<size_t>(idx)]);
     };
+    #else
+    auto sync_backend_toggles = [kvToggle, routingBox, model_is_gguf](int idx) {
+        bool gguf = idx >= 0 && idx < (int)model_is_gguf.size() && model_is_gguf[idx];
+        kvToggle.IsEnabled(true);
+        routingBox.IsEnabled(!gguf);
+    };
+    #endif
     sync_backend_toggles(model_sel);
     modelBox.SelectionChanged(
         [sync_backend_toggles, edit, refresh_sampling, model_values,
@@ -354,6 +372,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             }
         });
 
+    #ifndef XLLAMA_STORE_SKU
     // --- Phase 11 personalize (#116) ---
     const std::string samples_path =
         ::xllama::wstring_to_utf8(local_wpath(L"training\\samples.jsonl"));
@@ -387,14 +406,17 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     lanSamplesToggle.OnContent(winrt::box_value(L"On"));
     lanSamplesToggle.OffContent(winrt::box_value(L"Off — samples rated on the pad only"));
     lanSamplesToggle.IsOn(m_train_lan_samples);
+    #endif // !XLLAMA_STORE_SKU
 
     winrt::Windows::UI::Xaml::Controls::StackPanel panel;
     panel.Orientation(Orientation::Vertical);
     panel.Spacing(12);
     panel.Children().Append(modelBox);
+    #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(loraStatus);
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
+    #endif
     panel.Children().Append(sysPromptBox);
     panel.Children().Append(tempSlider);
     panel.Children().Append(topPSlider);
@@ -444,8 +466,9 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     dlg.Title(winrt::box_value(L"Settings"));
     dlg.Content(sv);
     dlg.PrimaryButtonText(L"Save");
-    dlg.SecondaryButtonText(L"Train on my feedback");
     dlg.CloseButtonText(L"Cancel");
+    #ifndef XLLAMA_STORE_SKU
+    dlg.SecondaryButtonText(L"Train on my feedback");
     const bool train_idle = !m_train_running.load();
     const auto can_train = [sample_counts, base_hint, train_idle](bool include_lan) {
         return sample_counts.usable(include_lan) > 0 && !base_hint.empty() && train_idle;
@@ -460,6 +483,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         if (auto dialog = weak_dlg.get())
             dialog.IsSecondaryButtonEnabled(can_train(on));
     });
+    #endif // !XLLAMA_STORE_SKU
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
     #ifndef XLLAMA_STORE_SKU
@@ -480,6 +504,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     #endif
 
     auto result = co_await dlg.ShowAsync();
+    #ifndef XLLAMA_STORE_SKU
     if (result == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Secondary) {
         // In-process train (#116); does not require Save of other settings. The
         // sample choice is the exception: the run must use what the dialog showed,
@@ -491,6 +516,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         self->StartPersonalizeTrain();
         co_return;
     }
+    #endif
     if (result != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
         co_return;
 
@@ -510,8 +536,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         self->SelectModel(new_model);
     }
     self->m_kv_reuse = kvToggle.IsOn();
-    self->m_train_lan_samples = lanSamplesToggle.IsOn();
     #ifndef XLLAMA_STORE_SKU
+    self->m_train_lan_samples = lanSamplesToggle.IsOn();
     self->ApplyDebugDashboard(debugToggle.IsOn());
     #endif
     #ifndef XLLAMA_STORE_SKU
