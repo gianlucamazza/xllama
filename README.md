@@ -59,7 +59,7 @@ Other ways in:
 
 ## Demo
 
-<img src="docs/media/xllama-app-home.png" alt="xllama app home screen" width="720">
+<img src="docs/media/xllama-app-home.png" alt="xllama chat view in Developer Mode, ready for a prompt, with lfm25-350m in the header and the LAN API panel visible (address redacted)." width="720">
 
 The current app on the console, Developer Mode. The LAN API address is redacted.
 
