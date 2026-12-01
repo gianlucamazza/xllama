@@ -3,6 +3,10 @@
 # SPDX-License-Identifier: MIT
 """Verify a directory of d3d12queues receipts and classify them (#941).
 
+Two campaigns, each with its own sequence table and rule: `queues` (the first
+experiment, classify_d3d12_queue_receipts) and `state` (the second,
+classify_d3d12_queue_state_receipts). A directory holds one campaign.
+
 scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
   DIR/d3d12-queues-<sequence>.json   the d3d12queues-result.json of that launch
@@ -11,13 +15,18 @@ scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
 This script checks every receipt against the schema and against the sequence
 table, recomputes the classification, and refuses a directory whose stated
-classification differs. The rule is classify_d3d12_queue_receipts in
-src/bridge/d3d12_queue_probe.cpp, with its truth table in the header;
-tests/test_d3d12_queues.py holds the two copies to the same answers. Nothing
-is restated here that the header owns:
+classification differs. The rules are classify_d3d12_queue_receipts and
+classify_d3d12_queue_state_receipts in src/bridge/d3d12_queue_probe.cpp, with
+their truth tables in the header; tests/test_d3d12_queues.py holds the two
+copies to the same answers. Nothing is restated here that the header owns:
 
-  schema      kD3d12QueueProbeSchema   include/xllama/d3d12_queue_probe.h
-  sequences   kD3d12QueueSequences     include/xllama/d3d12_queue_probe.h
+  schema      kD3d12QueueProbeSchema      include/xllama/d3d12_queue_probe.h
+  sequences   kD3d12QueueSequences        include/xllama/d3d12_queue_probe.h
+              kD3d12QueueStateSequences
+  states      kD3d12QueueStates
+
+Schema 1 receipts (the first campaign's, before state steps existed) are still
+read: their steps have no `state` or `failed_call`.
 
 A classification is a result, not a gate: H1_type and inconclusive both exit 0.
 The exit status is 1 only when the receipts cannot be trusted as a record.
@@ -37,20 +46,33 @@ QUEUE_TYPES = ("direct", "compute", "copy")
 COPY_SEQUENCES = 4  # the first four rows of the table are read by their COPY create
 STATE = {"device_removed_reason_hresult": int, "memory_queried": bool,
          "local_budget_bytes": int, "local_usage_bytes": int}
-STEP = {"kind": str, "queue_type": str, "queue_step": int, "create_hresult": int,
-        "created": bool, "released": bool, "after": STATE}
-SCHEMA = {
-    "schema_version": int,
-    "host": str,
-    "sequence": str,
-    "app_memory_limit_mb": int,
-    "before": STATE,
-    "steps": [STEP],
-    "error": str,
-}
+STEP_V1 = {"kind": str, "queue_type": str, "queue_step": int, "create_hresult": int,
+           "created": bool, "released": bool, "after": STATE}
+STEP = dict(STEP_V1, state=str, failed_call=str)
+
+
+def receipt_schema(step):
+    return {
+        "schema_version": int,
+        "host": str,
+        "sequence": str,
+        "app_memory_limit_mb": int,
+        "before": STATE,
+        "steps": [step],
+        "error": str,
+    }
+
+
+# The receipt shape by schema_version; the newest is the header's.
+SCHEMAS = {1: receipt_schema(STEP_V1), 2: receipt_schema(STEP)}
+SCHEMA = SCHEMAS[2]
+CAMPAIGNS = {"queues": "kD3d12QueueSequences", "state": "kD3d12QueueStateSequences"}
 STATED = {"schema_version": int, "classification": str, "reason": str, "observations": dict}
 CLASSIFICATIONS = ("H1_type", "H2_count", "H3_order", "H4_memory_or_other", "copy_available",
                    "inconclusive")
+STATE_CLASSIFICATIONS = ("cause:<state>", "any_state", "combination", "not_in_listed_state",
+                         "inconclusive")
+E_FAIL = 0x80004005
 CLASSIFICATION_FILE = "d3d12-queues-classification.json"
 # What the probe process logs (src/bridge/d3d12_queue_probe.cpp, uwp/inference-bridge.cpp).
 STEP_LINE = re.compile(r"^\[xllama\] d3d12queues: step (\d+) ", re.M)
@@ -68,12 +90,25 @@ def schema_version(header=PROBE_HEADER):
     return int(match.group(1))
 
 
-def sequences(header=PROBE_HEADER):
-    """The sequence table from the header: {name: [{kind, queue_type, queue_step}]}, in order."""
+def states(header=PROBE_HEADER):
+    """The state names a `=<state>` step may build, in the header's order."""
+    block = re.search(r"kD3d12QueueStates\[\]\s*=\s*\{([^}]*)\}", header.read_text(encoding="utf-8"))
+    if not block or not re.findall(r'"([^"]+)"', block.group(1)):
+        raise RuntimeError(f"{header}: no kD3d12QueueStates list")
+    return re.findall(r'"([^"]+)"', block.group(1))
+
+
+def sequences(header=PROBE_HEADER, campaign="queues"):
+    """A campaign's sequence table from the header, in order:
+    {name: [{kind, queue_type, queue_step} plus state for a state step]}."""
+    if campaign not in CAMPAIGNS:
+        raise ValueError(f"unknown campaign {campaign!r}")
+    array = CAMPAIGNS[campaign]
     text = header.read_text(encoding="utf-8")
-    block = re.search(r"kD3d12QueueSequences\[\]\s*=\s*\{(.*?)\n\};", text, re.S)
+    block = re.search(array + r"\[\]\s*=\s*\{(.*?)\n\};", text, re.S)
     if not block:
-        raise RuntimeError(f"{header}: no kD3d12QueueSequences table")
+        raise RuntimeError(f"{header}: no {array} table")
+    known_states = states(header)
     table = {}
     for name, words in re.findall(r'\{\s*"([^"]+)"\s*,\s*"([^"]*)"\s*\}', block.group(1)):
         steps = []
@@ -85,13 +120,21 @@ def sequences(header=PROBE_HEADER):
                 target = int(word[1:])
                 steps.append({"kind": "release", "queue_type": steps[target]["queue_type"],
                               "queue_step": target})
+            elif word[0] == "=" and word[1:] in known_states:
+                steps.append({"kind": "state", "queue_type": "", "queue_step": len(steps),
+                              "state": word[1:]})
             else:
                 raise RuntimeError(f"{header}: sequence {name!r} has a malformed step {word!r}")
         if not steps or name in table:
             raise RuntimeError(f"{header}: sequence {name!r} is empty or listed twice")
+        # A state is read by the COPY create that follows it, the last step.
+        if any(s["kind"] == "state" for s in steps) and (
+                steps[-1]["kind"], steps[-1]["queue_type"]) != ("create", "copy"):
+            raise RuntimeError(f"{header}: sequence {name!r} has state but no COPY create "
+                               "as its last step")
         table[name] = steps
     if not table:
-        raise RuntimeError(f"{header}: kD3d12QueueSequences has no row")
+        raise RuntimeError(f"{header}: {array} has no row")
     return table
 
 
@@ -124,17 +167,27 @@ def check_shape(value, schema, where="receipt"):
 
 
 def plan_of(steps):
-    return [{key: step[key] for key in ("kind", "queue_type", "queue_step")} for step in steps]
+    plan = []
+    for step in steps:
+        entry = {key: step[key] for key in ("kind", "queue_type", "queue_step")}
+        if step.get("state"):
+            entry["state"] = step["state"]
+        plan.append(entry)
+    return plan
 
 
 def check_receipt(receipt, table=None, hardware=None, log=None, sequence=None, schema=None):
     """Raise ValueError unless the receipt is a well-formed record. Returns the receipt.
 
-    A refused queue, a removed device and a probe error are all valid records."""
+    A refused queue, a state not built, a removed device and a probe error are all valid
+    records. `schema` is the header's schema version; schema 1 is also read."""
     table = table or sequences()
-    check_shape(receipt, SCHEMA)
     schema = schema_version() if schema is None else schema
-    if receipt["schema_version"] != schema:
+    if not isinstance(receipt, dict):
+        raise ValueError("receipt is not an object")
+    version = receipt.get("schema_version")
+    check_shape(receipt, SCHEMAS[1] if version == 1 else SCHEMA)
+    if version not in (1, schema):
         raise ValueError(f"unknown queue receipt schema {receipt['schema_version']}")
     if hardware and receipt["host"] != hardware + "-declared":
         raise ValueError(f"host {receipt['host']!r}, expected '{hardware}-declared'")
@@ -161,6 +214,19 @@ def check_receipt(receipt, table=None, hardware=None, log=None, sequence=None, s
             where = f"{receipt['sequence']} step {index}"
             if step["create_hresult"] > 0xFFFFFFFF:
                 raise ValueError(f"{where}: create_hresult is not a 32-bit value")
+            failed_call = step.get("failed_call", "")
+            if step["kind"] == "state":
+                if step["released"]:
+                    raise ValueError(f"{where}: a state step is released")
+                if step["created"] and failed_call:
+                    raise ValueError(f"{where}: a built state names a failed call")
+                if step["created"] and step["create_hresult"]:
+                    raise ValueError(f"{where}: a built state records a failure")
+                if not step["created"] and not failed_call:
+                    raise ValueError(f"{where}: a state that was not built names no failed call")
+                continue
+            if failed_call:
+                raise ValueError(f"{where}: a queue step names a failed call")
             if step["kind"] == "create":
                 if step["released"] or (step["created"] and step["create_hresult"] >= 0x80000000):
                     raise ValueError(f"{where}: a create is released, or created with a failure")
@@ -184,7 +250,7 @@ def observed_step(steps):
     return len(steps) - 1
 
 
-def observe(name, receipt, table):
+def observe(name, receipt, table, campaign="queues"):
     """(created, None) for a receipt the table can be read from, else (None, why not)."""
     if receipt["error"]:
         return None, f"{name}: probe error: {receipt['error']}"
@@ -195,6 +261,17 @@ def observe(name, receipt, table):
     if plan_of(steps) != table[name]:
         return None, f"{name}: steps differ from the sequence table"
     observed = observed_step(steps)
+    if campaign == "state":
+        for step in steps[:observed]:
+            if not step["created"]:
+                return None, (f"{name}: state {step['state']} was not built ({step['failed_call']} "
+                              f"hr=0x{step['create_hresult']:08x})")
+        for step in steps[:observed]:
+            removed = step["after"]["device_removed_reason_hresult"]
+            if removed:
+                return None, (f"{name}: device removed while the state was built "
+                              f"(0x{removed:08x}), before the COPY create")
+        return steps[observed]["created"], None
     for index, step in enumerate(steps):
         if index != observed and step["kind"] == "create" and not step["created"]:
             return None, (f"{name}: step {index} (create {step['queue_type']}) was refused, "
@@ -202,9 +279,10 @@ def observe(name, receipt, table):
     return steps[observed]["created"], None
 
 
-def classify(receipts, table=None):
-    """classify_d3d12_queue_receipts, branch for branch: (classification, reason)."""
-    table = table or sequences()
+def classify(receipts, table=None, campaign="queues"):
+    """classify_d3d12_queue_receipts, or classify_d3d12_queue_state_receipts for the state
+    campaign, branch for branch: (classification, reason)."""
+    table = table or sequences(campaign=campaign)
     names = list(table)
     by_sequence = {}
     for receipt in receipts:
@@ -226,9 +304,11 @@ def classify(receipts, table=None):
                                 + ", ".join(limits))
     created = {}
     for name in names:
-        created[name], problem = observe(name, by_sequence[name], table)
+        created[name], problem = observe(name, by_sequence[name], table, campaign)
         if problem:
             return "inconclusive", problem
+    if campaign == "state":
+        return classify_state(names, created, table)
 
     def where(group, want):
         return ", ".join(name for name in group if created[name] == want)
@@ -265,11 +345,34 @@ def classify(receipts, table=None):
                                   f"{where(copy_names, False)}, which neither H2 nor H3 predicts")
 
 
-def verify_directory(directory, hardware=None, write=False, force=False, table=None):
+def classify_state(names, created, table):
+    """The state campaign's table, once every receipt has been read: names[:-1] are the
+    states alone, names[-1] all of them together."""
+    alone, together = names[:-1], names[-1]
+    state = {name: table[name][0]["state"] for name in alone}
+    refused = [state[name] for name in alone if not created[name]]
+    if created[together]:
+        if not refused:
+            return "not_in_listed_state", ("COPY was created after each state alone and after all "
+                                           "states together: the cause is not in the listed state")
+        return "inconclusive", (f"COPY was refused after {', '.join(refused)} alone but created "
+                                "after all states together, which no prediction covers")
+    if not refused:
+        return "combination", ("COPY was created after each state alone and refused after all "
+                               "states together: the combination is needed")
+    if len(refused) == 1:
+        return "cause:" + refused[0], (f"COPY was refused after {refused[0]} alone and after all "
+                                       "states together, and created after each other state alone")
+    return "any_state", (f"COPY was refused after each of {', '.join(refused)} alone and after all "
+                         "states together: each of them suffices")
+
+
+def verify_directory(directory, hardware=None, write=False, force=False, table=None,
+                     campaign="queues"):
     """Check every receipt in `directory` and return the statement: classification, reason
     and the per-sequence observations. Raises ValueError for a record that cannot be trusted,
     including a stated classification that differs from the recomputed one."""
-    table = table or sequences()
+    table = table or sequences(campaign=campaign)
     directory = Path(directory)
     stated_path = directory / CLASSIFICATION_FILE
     known = {receipt_name(name) for name in table} | {CLASSIFICATION_FILE}
@@ -292,13 +395,18 @@ def verify_directory(directory, hardware=None, write=False, force=False, table=N
                 table, hardware, log, name))
         except ValueError as exc:
             raise ValueError(f"{path.name}: {exc}") from exc
-    classification, reason = classify(receipts, table)
+    classification, reason = classify(receipts, table, campaign)
     by_sequence = {receipt["sequence"]: receipt for receipt in receipts}
+    # The statement carries the schema of the receipts it was computed from.
+    versions = {receipt["schema_version"] for receipt in receipts} or {schema_version()}
+    if len(versions) > 1:
+        raise ValueError("receipts mix schema versions: "
+                         + ", ".join(str(v) for v in sorted(versions)))
     statement = {
-        "schema_version": schema_version(),
+        "schema_version": versions.pop(),
         "classification": classification,
         "reason": reason,
-        "observations": {name: observe(name, by_sequence[name], table)[0]
+        "observations": {name: observe(name, by_sequence[name], table, campaign)[0]
                          if name in by_sequence else None for name in table},
     }
     if write:
@@ -327,9 +435,12 @@ def main():
     parser.add_argument("--force", action="store_true",
                         help="with --write-classification, replace a recorded statement")
     parser.add_argument("--list-sequences", action="store_true",
-                        help="print the sequence names of the header's table and exit")
+                        help="print the sequence names of the campaign's table and exit")
+    parser.add_argument("--campaign", choices=tuple(CAMPAIGNS), default="queues",
+                        help="the sequence table and rule the directory is read by "
+                             "(default: queues, the first experiment)")
     args = parser.parse_args()
-    table = sequences()
+    table = sequences(campaign=args.campaign)
     if args.list_sequences:
         print("\n".join(table))
         return 0
@@ -337,7 +448,8 @@ def main():
         parser.error("a receipt directory is required")
     try:
         statement, receipts = verify_directory(args.directory, args.hardware,
-                                               args.write_classification, args.force, table)
+                                               args.write_classification, args.force, table,
+                                               args.campaign)
     except (ValueError, OSError) as exc:
         print(f"GATE=FAIL ({exc})", file=sys.stderr)
         return 1
@@ -349,8 +461,8 @@ def main():
             continue
         receipt = receipts[name]
         steps = " ".join(
-            f"{step['kind']}:{step['queue_type']}="
-            + (f"0x{step['create_hresult']:08x}" if step["kind"] == "create" else "released")
+            f"{step['kind']}:{step.get('state') or step['queue_type']}="
+            + (f"0x{step['create_hresult']:08x}" if step["kind"] != "release" else "released")
             + f"/removed=0x{step['after']['device_removed_reason_hresult']:08x}"
             for step in receipt["steps"])
         print(f"{name}: app_memory_limit_mb={receipt['app_memory_limit_mb']} "

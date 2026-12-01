@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # bench-d3d12-queues.sh — D3D12 queue probe on the console
-# (docs/gguf-gpu-decode.md, #941). For each sequence of the table in
+# (docs/gguf-gpu-decode.md, #941). For each sequence of a campaign's table in
 # include/xllama/d3d12_queue_probe.h it uploads d3d12queues.flag, lets the
-# headless process create and release command queues on its own device in that
-# order, and keeps d3d12queues-result.json with the launch's log lines. One
-# launch per sequence: a removed device stays removed for its process.
-# verify-d3d12-queues.py then checks the six receipts, classifies them (H1_type,
-# H2_count, H3_order, H4_memory_or_other, copy_available, inconclusive) and
-# writes the statement beside them.
+# headless process run that sequence's steps on its own device, and keeps
+# d3d12queues-result.json with the launch's log lines. One launch per
+# sequence: a removed device stays removed for its process.
+# verify-d3d12-queues.py then checks the receipts, classifies them by the
+# campaign's rule and writes the statement beside them.
+#
+# Campaigns (--campaign, default queues):
+#   queues  the first experiment: queue creations and releases only
+#           (H1_type, H2_count, H3_order, H4_memory_or_other, copy_available,
+#           inconclusive)
+#   state   the second: backend-like device state, one kind per launch, then
+#           a COPY create (cause:<state>, any_state, combination,
+#           not_in_listed_state, inconclusive)
 #
 # The flag is two lines: the hardware declaration (as in d3d12fault.flag, empty
 # without --hardware), then the sequence name.
@@ -27,19 +34,27 @@
 # on the console.
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-d3d12-queues.sh [--hardware xbox-series-s|xbox-series-x]
-#       [--out DIR] [--force] [--timeout SECONDS]
+#   ./scripts/bench-d3d12-queues.sh [--campaign queues|state]
+#       [--hardware xbox-series-s|xbox-series-x] [--out DIR] [--force]
+#       [--timeout SECONDS]
+# --out defaults to bench/results/d3d12-queues (queues) or
+# bench/results/d3d12-queue-state (state).
 # --timeout bounds the wait for one sequence's completion marker (default 180).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-OUT="${REPO_ROOT}/bench/results/d3d12-queues"
+OUT=""
+CAMPAIGN=queues
 hardware_arg=""
 TIMEOUT_S=180
 FORCE=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+	--campaign)
+		CAMPAIGN="${2:?--campaign requires queues or state}"
+		shift 2
+		;;
 	--hardware)
 		hardware_arg="${2:?--hardware requires xbox-series-s or xbox-series-x}"
 		shift 2
@@ -66,6 +81,14 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+case "$CAMPAIGN" in
+queues) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queues}" ;;
+state) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-state}" ;;
+*)
+	echo "--campaign takes queues or state" >&2
+	exit 2
+	;;
+esac
 [[ "$TIMEOUT_S" =~ ^[1-9][0-9]*$ ]] || {
 	echo "--timeout takes a positive number of seconds" >&2
 	exit 2
@@ -79,8 +102,9 @@ case "$HARDWARE" in
 "" | xbox-series-s | xbox-series-x) ;;
 *) echo 'use --hardware xbox-series-s|xbox-series-x (or XLLAMA_BENCH_HARDWARE)' >&2; exit 2 ;;
 esac
-# The sequence names have one home, the header's table.
-mapfile -t sequences < <(python3 "${SCRIPT_DIR}/verify-d3d12-queues.py" --list-sequences)
+# The sequence names have one home, the header's tables.
+mapfile -t sequences < <(python3 "${SCRIPT_DIR}/verify-d3d12-queues.py" --list-sequences \
+	--campaign "$CAMPAIGN")
 ((${#sequences[@]} > 0)) || {
 	echo "no sequence in include/xllama/d3d12_queue_probe.h" >&2
 	exit 1
@@ -175,7 +199,7 @@ for sequence in "${sequences[@]}"; do
 	run_sequence "$sequence"
 done
 
-verify_args=(--write-classification)
+verify_args=(--write-classification --campaign "$CAMPAIGN")
 if [[ "$FORCE" == 1 ]]; then
 	verify_args+=(--force)
 fi

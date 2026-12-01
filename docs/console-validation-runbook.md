@@ -580,6 +580,10 @@ For a release package, also record:
   recorded classification differs from the recomputed one. Sequences, receipt
   and decision rule:
   [gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag).
+  The second experiment adds `--campaign state` to both commands, into its own
+  directory: six launches that each build one kind of backend-like device
+  state before the COPY create
+  ([preregistration](gguf-gpu-decode.md#second-experiment-backend-like-state-before-the-copy-create)).
   See the available profiles in
   [gguf-gpu-decode.md](gguf-gpu-decode.md#d2--implementation-decided-against-the-pinned-llamacpp).
 - The package's build provenance: `gh attestation verify` on the exact MSIX, as

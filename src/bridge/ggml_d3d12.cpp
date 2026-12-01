@@ -1078,47 +1078,6 @@ struct NativeBackend {
 using Transfer = D3d12Transfer<NativeBackend>;
 using Op = Transfer::Op;
 
-// `with_rope` adds u2 (the ROPE cos/sin table). Without the knob the signature
-// is the four-parameter one every other kernel was built against.
-ComPtr<ID3D12RootSignature> make_root_sig(ID3D12Device* device, bool with_rope, std::string* err) {
-    D3D12_ROOT_PARAMETER p[5] = {};
-    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    p[0].Constants.ShaderRegister = 0;
-    p[0].Constants.Num32BitValues = 8;
-    p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; // t0 weights
-    p[1].Descriptor.ShaderRegister = 0;
-    p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u0 output
-    p[2].Descriptor.ShaderRegister = 0;
-    p[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u1 activations
-    p[3].Descriptor.ShaderRegister = 1;
-    p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u2 ROPE cos/sin table
-    p[4].Descriptor.ShaderRegister = 2;
-    for (auto& q : p)
-        q.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-    D3D12_ROOT_SIGNATURE_DESC desc = {};
-    desc.NumParameters = with_rope ? 5 : 4;
-    desc.pParameters = p;
-    auto serialize = d3d12_dyn::SerializeRootSignature();
-    if (!serialize) {
-        *err = "D3D12SerializeRootSignature not available";
-        return {};
-    }
-    ComPtr<ID3DBlob> sig, blob_err;
-    HRESULT hr = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &blob_err);
-    if (FAILED(hr)) {
-        *err = d3d12c::hr_message("D3D12SerializeRootSignature", hr);
-        return {};
-    }
-    ComPtr<ID3D12RootSignature> root;
-    hr = device->CreateRootSignature(0, sig->GetBufferPointer(), sig->GetBufferSize(),
-                                     IID_PPV_ARGS(&root));
-    if (FAILED(hr)) {
-        *err = d3d12c::hr_message("CreateRootSignature", hr);
-        return {};
-    }
-    return root;
-}
-
 bool init_gpu(Gpu& g) {
     std::string& err = g.error;
     {
@@ -1165,14 +1124,14 @@ bool init_gpu(Gpu& g) {
         return false;
     }
     g.rope = d3d12_flag_enabled(read_local_text("d3d12-rope.txt"));
-    g.root = make_root_sig(g.device.Get(), g.rope, &err);
+    g.root = d3d12c::create_backend_root_sig(g.device.Get(), g.rope, &err);
     if (!g.root && g.rope) {
         // The opt-in must not take the backend down: fall back to the
         // four-parameter signature every other kernel was built against.
         log_output("[xllama] d3d12: ROPE unavailable: " + err + "\n");
         g.rope = false;
         err.clear();
-        g.root = make_root_sig(g.device.Get(), false, &err);
+        g.root = d3d12c::create_backend_root_sig(g.device.Get(), false, &err);
     }
     if (!g.root)
         return false;
