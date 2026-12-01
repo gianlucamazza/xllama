@@ -127,7 +127,8 @@ the measured App peak of `lfm25-350m`
 (`bench/results/store-app-vs-game-2026-08-21.csv`). `lfm25-230m` is a
 Game-envelope desk estimate, not an App measurement; keep it as the floor
 pending an App console smoke and drop it if that peak is above 512 MiB.
-Models without an App peak at or below that number stay off the list.
+Models without an App peak at or below that number stay off the list
+(230m excepted).
 `gemma3-270m` and
 `gemma4-e2b` stay off because there is no in-app acceptance of the Gemma
 Prohibited Use Policy. `llama32-3b` stays off because there is no in-app
