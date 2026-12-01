@@ -1007,8 +1007,18 @@ std::vector<ManifestEntry> LoadModelManifest(ManifestTrust* trust, bool include_
         log_output("[manifest] merging LocalState\\manifest.json override (per-entry)\n");
         merge_manifest_entries(entries, std::move(override_entries));
     }
+    #ifdef XLLAMA_STORE_SKU
+    filter_store_catalogue(entries);
+    #endif
     if (!entries.empty())
         return entries;
+    #ifdef XLLAMA_STORE_SKU
+    // Do not fall through to smollm2-360m-cpu-int4: it is not on the App-budget
+    // allowlist (desk estimate on #971; no App peak at or below
+    // kStoreAppPeakBudgetMiB).
+    log_output("[manifest] ERROR: Store catalogue is empty after App-budget filter\n");
+    return {};
+    #else
     // 3. Built-in fallback — the historical hardcoded catalogue, so the app
     // never starts with an empty model list even on a broken deployment.
     log_output("[manifest] WARNING: no manifest.json found, using built-in fallback\n");
@@ -1026,6 +1036,7 @@ std::vector<ManifestEntry> LoadModelManifest(ManifestTrust* trust, bool include_
         {L"model.onnx", L"", 417'404'408},
     };
     return {e};
+    #endif
 }
 
 } // namespace xllama

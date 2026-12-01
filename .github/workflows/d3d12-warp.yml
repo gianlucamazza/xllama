@@ -42,6 +42,12 @@ on:
       - "tests/windows/common/**"
       - "tests/windows/d3d12-fence/**"
       - "tests/windows/d3d12-bias/**"
+      - "tests/windows/d3d12-quant/**"
+      - "shaders/ggml_d3d12_quantize_q8.hlsl"
+      - "shaders/generated/ggml_d3d12_quantize_q8_*_dxil.h"
+      - "src/bridge/d3d12_q8_quant.cpp"
+      - "include/xllama/d3d12_q8_quant.h"
+      - "tests/fixtures/q8_quant_activations/**"
       - "tests/windows/d3d12-capabilities/**"
       - "tests/windows/d3d12-cache/**"
       - "tests/windows/d3d12-graph-ownership/**"
@@ -63,6 +69,7 @@ jobs:
     outputs:
       fence: ${{ steps.scope.outputs.fence }}
       bias-parity: ${{ steps.scope.outputs.bias-parity }}
+      quant-parity: ${{ steps.scope.outputs.quant-parity }}
       capabilities: ${{ steps.scope.outputs.capabilities }}
       cache-graph: ${{ steps.scope.outputs.cache-graph }}
       graph-ownership: ${{ steps.scope.outputs.graph-ownership }}
@@ -94,6 +101,18 @@ jobs:
           shaders/ggml_d3d12_add_bias_f32.hlsl
           shaders/generated/ggml_d3d12_add_bias_f32_dxil.h
           tests/windows/d3d12-bias/**
+
+          [quant-parity]
+          .github/workflows/d3d12-warp.yml
+          shaders/ggml_d3d12_quantize_q8.hlsl
+          shaders/generated/ggml_d3d12_quantize_q8_*_dxil.h
+          src/bridge/d3d12_q8_quant.cpp
+          src/bridge/d3d12_compute.*
+          include/xllama/d3d12_q8_quant.h
+          include/xllama/*d3d12*
+          tests/fixtures/q8_quant_activations/**
+          tests/windows/d3d12-quant/**
+          tests/windows/common/**
 
           [capabilities]
           .github/workflows/d3d12-warp.yml
@@ -187,6 +206,18 @@ jobs:
       - run: cmake -S tests/windows/d3d12-bias -B build/bias -A x64
       - run: cmake --build build/bias --config Release
       - run: ctest --test-dir build/bias -C Release --verbose --no-tests=error
+
+  # GPU q8 activation quantize against the host twin (ADR 0017, E1).
+  quant-parity:
+    needs: changes
+    if: needs.changes.outputs.quant-parity == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -S tests/windows/d3d12-quant -B build/quant -A x64
+      - run: cmake --build build/quant --config Release
+      - run: ctest --test-dir build/quant -C Release --verbose --no-tests=error
 
   # WARP capability receipt.
   capabilities:

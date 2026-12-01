@@ -1,6 +1,6 @@
 - **One shader generator, and CI notices a stale DXIL header.**
   `scripts/compile-shaders.py` replaces `compile-gpubw-shader.sh` and
-  `compile-gpugemv-shader.sh`; the 26 targets are rows in
+  `compile-gpugemv-shader.sh`; the 28 targets are rows in
   `shaders/targets.json`. Every `shaders/generated/*_dxil.h` now carries a
   `Source-SHA256` of its HLSL source, includes and dxc arguments (comments and
   blank runs ignored), and `--check` (run by `check-coherence.py`, no dxc
