@@ -5,7 +5,8 @@ Replays against a directory that holds the dumps (they are not committed: 1.29 G
 Reads console-gpu-c4/positions/<id>.bin.positions.bin and console-gpu-c4/logs/<id>-dist.log
 under the control directory, and ref-hashes.json (the 2026-11-30 rerun's dump-hashes.json).
 
-PASS needs, for every prompt t01..t16:
+PASS needs a reference hash for exactly the prompts t01..t16 (an empty, partial or
+larger reference fails), and, for every one of them:
   - the dump's size equal to positions x vocab_size x 4 from its JSON sidecar
     (a partial fetch is never hashed);
   - the dump's SHA-256 equal to the single-column console GPU hash;
@@ -24,16 +25,26 @@ REF = D / "ref-hashes.json"
 if not REF.is_file():  # in the repository: the 2026-11-30 rerun's hashes
     REF = Path(__file__).resolve().parent.parent / "2026-11-30-adr0010-control-lfm25-1.2b-rerun" / "dump-hashes.json"
 ref = json.loads(REF.read_text())["console-gpu"]
+# The frozen 2026-11-16 control prompts. The reference must hold exactly these: a
+# reference with fewer keys would otherwise check fewer prompts and still pass.
+PROMPTS = [f"t{i:02d}" for i in range(1, 17)]
+ref_problems = []
+missing = [pid for pid in PROMPTS if pid not in ref]
+extra = sorted(set(ref) - set(PROMPTS))
+if missing:
+    ref_problems.append("reference has no hash for " + ", ".join(missing))
+if extra:
+    ref_problems.append("reference has unexpected prompts " + ", ".join(extra))
 
 COLS = re.compile(r"prefill_columns=(\d+)")
 # backend_free: "[xllama] d3d12: N graph_compute calls, ..., M c4 dispatches"
 C4 = re.compile(r"(\d+) c4 dispatches")
 
-rows, ok = [], True
-for pid in sorted(ref):
+rows, ok = [], not ref_problems
+for pid in PROMPTS:
     dump = ARM / "positions" / f"{pid}.bin.positions.bin"
     log = ARM / "logs" / f"{pid}-dist.log"
-    row = {"prompt": pid, "ref_sha256": ref[pid]}
+    row = {"prompt": pid, "ref_sha256": ref.get(pid)}
     meta = dump.with_name(f"{pid}.bin.positions.json")
     expected = None
     if meta.is_file():
@@ -53,7 +64,7 @@ for pid in sorted(ref):
                 h.update(chunk)
         row["sha256"] = h.hexdigest()
         row["bytes"] = dump.stat().st_size
-        row["identical"] = row["sha256"] == ref[pid]
+        row["identical"] = pid in ref and row["sha256"] == ref[pid]
     text = log.read_text(errors="replace") if log.is_file() else ""
     cols = COLS.findall(text)
     c4 = [int(x) for x in C4.findall(text)]
@@ -75,6 +86,10 @@ receipt = {
     "kernel_ran": sum(1 for r in rows if r["kernel_ran"]),
     "verdict": "PASS" if ok else "FAIL",
 }
+if ref_problems:
+    receipt["reference_errors"] = ref_problems
 (D / "receipt.json").write_text(json.dumps(receipt, indent=1) + "\n")
+for problem in ref_problems:
+    print(f"FAIL: {problem}", file=sys.stderr)
 print(f"{receipt['verdict']}: identical {receipt['identical']}/{len(rows)}, kernel ran {receipt['kernel_ran']}/{len(rows)}")
 sys.exit(0 if ok else 1)

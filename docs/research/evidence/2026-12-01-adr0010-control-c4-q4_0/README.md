@@ -14,7 +14,7 @@ The rebuilt shader hoists the activation work out of the row loop. Each output s
 - **Arm settings.** `gpu_layers` 99 (17 of 17 layers offloaded), the knob at `4`. UI process, autopilot `wait_idle` and `dump_logits`, one app start per prompt, `n_ubatch` 512, logit stride 2, as in the reference runs.
 - **When.** 2026-12-01, 11:14 to 11:22 UTC.
 - **Model.** The catalogue `lfm25-1.2b-instruct` (LFM2.5-1.2B Instruct QAD Q4_0).
-- **Driver.** `run.sh` calls the console-arm driver used by the earlier controls; `verify.py` writes `receipt.json`.
+- **Driver.** `run.sh` calls the console-arm driver used by the earlier controls, which is not in this repository: set `CONSOLE_ARM` to it, or `run.sh` stops before touching the console. `run.sh` also stops if the arm exits non-zero or an earlier `console-gpu-c4/` is present, so `verify.py` never judges stale dumps. `verify.py` writes `receipt.json` and fails unless the reference holds exactly `t01` to `t16` (`tests/test_adr0010_c4_q4_0_verify.py`).
 
 ## Result
 
