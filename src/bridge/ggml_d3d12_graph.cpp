@@ -32,72 +32,72 @@ const char* backend_name(ggml_backend_t) {
 void backend_free(ggml_backend_t b) {
     Gpu& g = gpu();
     {
-        std::lock_guard<std::mutex> lock(g.mu);
+        std::lock_guard<std::mutex> lock(g.stats.mu);
         char msg[256];
         std::snprintf(msg, sizeof(msg),
                       "[xllama] d3d12: %llu graph_compute calls, %llu dispatches, %.1f ms wall "
                       "(%.1f ms GPU), %llu c4 dispatches\n",
-                      static_cast<unsigned long long>(g.n_calls),
-                      static_cast<unsigned long long>(g.n_dispatches), g.wall_ms, g.gpu_ms,
-                      static_cast<unsigned long long>(g.n_c4_dispatches));
+                      static_cast<unsigned long long>(g.stats.n_calls),
+                      static_cast<unsigned long long>(g.stats.n_dispatches), g.stats.wall_ms,
+                      g.stats.gpu_ms, static_cast<unsigned long long>(g.stats.n_c4_dispatches));
         log_output(msg);
-        g.n_calls = g.n_dispatches = g.n_c4_dispatches = 0;
-        g.wall_ms = g.gpu_ms = 0.0;
+        // Its own line: the totals line above is parsed by the receipt tools.
+        if (g.options.gpu_quant)
+            log_output("[xllama] d3d12: " + std::to_string(g.stats.n_quant_dispatches) +
+                       " gpu quantize dispatches\n");
+        g.stats.n_calls = g.stats.n_dispatches = g.stats.n_c4_dispatches =
+            g.stats.n_quant_dispatches = 0;
+        g.stats.wall_ms = g.stats.gpu_ms = 0.0;
     }
     delete b;
 }
 
-// Grow the q8 activation scratch. Caller holds g.mu and has nothing in flight.
+// Grow the q8 activation scratch. Caller holds g.stats.mu and has nothing in flight.
 bool ensure_xq(Gpu& g, std::size_t bytes) {
-    if (bytes <= g.xq_bytes)
+    if (bytes <= g.scratch.xq_bytes)
         return true;
     const std::size_t want = std::max<std::size_t>(bytes, std::size_t(1) << 20);
-    g.xq.Reset();
-    g.xq_ptr = nullptr;
-    g.xq_bytes = 0;
+    g.scratch.xq.Reset();
+    g.scratch.xq_ptr = nullptr;
+    g.scratch.xq_bytes = 0;
     D3D12_HEAP_PROPERTIES hp = {};
     hp.Type = D3D12_HEAP_TYPE_CUSTOM;
     hp.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
     hp.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
     std::string err;
-    g.xq = d3d12c::create_buffer_props(g.device.Get(), want, hp,
-                                       D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "D3D12_Xq", &err);
+    g.scratch.xq = d3d12c::create_buffer_props(
+        g.device.Get(), want, hp, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "D3D12_Xq", &err);
     void* p = nullptr;
-    if (!g.xq || FAILED(g.xq->Map(0, nullptr, &p))) {
+    if (!g.scratch.xq || FAILED(g.scratch.xq->Map(0, nullptr, &p))) {
         log_output("[xllama] d3d12: q8 activation scratch allocation failed: " + err + "\n");
         Transfer::log_device_removed_once(g);
-        g.xq.Reset();
+        g.scratch.xq.Reset();
         return false;
     }
-    g.xq_ptr = static_cast<std::uint8_t*>(p);
-    g.xq_bytes = want;
+    g.scratch.xq_ptr = static_cast<std::uint8_t*>(p);
+    g.scratch.xq_bytes = want;
     return true;
 }
 
-// Room for `count` per-dispatch timestamps. Caller holds g.mu, nothing in flight.
+// Room for `count` per-dispatch timestamps. Caller holds g.stats.mu, nothing in flight.
 bool ensure_dts(Gpu& g, UINT count) {
-    if (count <= g.dts_cap)
+    if (count <= g.timing.dts_cap)
         return true;
     const UINT want = std::max<UINT>(count, 256);
-    g.dts.Reset();
-    g.dts_rb.Reset();
-    g.dts_cap = 0;
-    D3D12_QUERY_HEAP_DESC qhd = {};
-    qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    qhd.Count = want;
+    g.timing.dts.Reset();
+    g.timing.dts_rb.Reset();
+    g.timing.dts_cap = 0;
     std::string err;
-    if (FAILED(g.device->CreateQueryHeap(&qhd, IID_PPV_ARGS(&g.dts))))
+    g.timing.dts = d3d12c::create_timestamp_heap(g.device.Get(), want);
+    if (!g.timing.dts)
         return false;
-    g.dts_rb =
-        d3d12c::create_buffer(g.device.Get(), ((std::size_t(want) * 8) + 255) & ~std::size_t(255),
-                              D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE,
-                              D3D12_RESOURCE_STATE_COPY_DEST, "dts_rb", &err);
-    if (!g.dts_rb) {
-        g.dts.Reset();
+    g.timing.dts_rb = d3d12c::create_timestamp_readback(g.device.Get(), want, "dts_rb", &err);
+    if (!g.timing.dts_rb) {
+        g.timing.dts.Reset();
         return false;
     }
-    g.dts_cap = want;
+    g.timing.dts_cap = want;
     return true;
 }
 
@@ -138,7 +138,7 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
         k.op = "mul_mat";
         k.threads = d3d12_mm_threads(w->ne[0]);
         k.columns_per_group =
-            d3d12_mm_columns_per_group(w->type, node->ne[1], gpu().prefill_columns);
+            d3d12_mm_columns_per_group(w->type, node->ne[1], gpu().options.prefill_columns);
     }
     return k;
 }
@@ -152,42 +152,83 @@ D3d12LayerKey dispatch_layer_key(const ggml_tensor* node) {
     return k;
 }
 
-// Record and run one submission. Caller holds g.mu.
+// Record and run one submission. Caller holds g.stats.mu.
 bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
-    const bool ts = g.ts && g.ts_rb;
-    const bool dt = ts && g.dispatch_timing && ensure_dts(g, static_cast<UINT>(ops.size() + 1));
+    const bool ts = g.timing.ts && g.timing.ts_rb;
+    const bool dt =
+        ts && g.options.dispatch_timing && ensure_dts(g, static_cast<UINT>(ops.size() + 1));
     // A UAV barrier before each timestamp waits for the dispatch to finish, so
     // the interval between two timestamps belongs to one dispatch.
     D3D12_RESOURCE_BARRIER uav = {};
     uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     uav.UAV.pResource = nullptr;
-    const double exec_before = g.phase.exec_wait_ms;
+    const double exec_before = g.stats.phase.exec_wait_ms;
     // Charged with n_dispatches, only once the list has run.
     std::uint64_t c4_dispatches = 0;
+    std::uint64_t quant_dispatches = 0;
     const bool ran = Transfer::run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
-            cl->SetComputeRootSignature(g.root.Get());
+            cl->SetComputeRootSignature(g.pipelines.root.Get());
             if (ts)
-                cl->EndQuery(g.ts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+                cl->EndQuery(g.timing.ts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
             if (dt)
-                cl->EndQuery(g.dts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
-            const D3D12_GPU_VIRTUAL_ADDRESS xq_va = g.xq ? g.xq->GetGPUVirtualAddress() : 0;
+                cl->EndQuery(g.timing.dts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+            const D3D12_GPU_VIRTUAL_ADDRESS xq_va =
+                g.scratch.xq ? g.scratch.xq->GetGPUVirtualAddress() : 0;
             UINT stamp = 0;
             const auto after_dispatch = [&]() {
                 if (!dt)
                     return;
                 cl->ResourceBarrier(1, &uav);
-                cl->EndQuery(g.dts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ++stamp);
+                cl->EndQuery(g.timing.dts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ++stamp);
             };
             // Matmuls and GET_ROWS in one submission are independent. A bias
             // ADD reads its projection's output and may hand its input's memory
             // to a later dispatch (gallocr reuse), so it is fenced by a UAV
             // barrier on both sides (dt already puts one after each dispatch).
-            bool prev = false, prev_add = false;
+            // A GPU quantize writes the q8 copy that later matmuls of this list
+            // read, so one UAV barrier separates a run of quantizes from them.
+            bool prev = false, prev_add = false, quant_pending = false;
             for (const Op& op : ops) {
                 const ggml_tensor* node = op.node;
                 const ggml_tensor* w = node->src[0];
+                if (op.quant) {
+                    const ggml_tensor* x = node->src[1];
+                    const D3d12QuantDispatch qd = d3d12_quant_dispatch(
+                        op.quant == 2 ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0, x->ne[0], x->ne[1]);
+                    const std::uint32_t c[8] = {
+                        qd.units,
+                        static_cast<std::uint32_t>(op.staged ? x->ne[0] : x->nb[1] / sizeof(float)),
+                        op.xq_row,
+                        qd.nblocks,
+                        0,
+                        0,
+                        0,
+                        0};
+                    if (prev && !dt && prev_add)
+                        cl->ResourceBarrier(1, &uav);
+                    prev = true;
+                    prev_add = false;
+                    cl->SetPipelineState(g.pipelines.pso_quant[op.quant - 1].Get());
+                    cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                    // t0 is not read; bound to the matmul's weight so it is a valid SRV.
+                    cl->SetComputeRootShaderResourceView(1, Transfer::bind_tensor(g, w));
+                    cl->SetComputeRootUnorderedAccessView(2, xq_va + op.xq_off);
+                    cl->SetComputeRootUnorderedAccessView(
+                        3, op.staged ? xq_va + op.x_off : Transfer::bind_tensor(g, x));
+                    cl->Dispatch(qd.groups_x, qd.groups_y, 1);
+                    ++quant_dispatches;
+                    quant_pending = true;
+                    after_dispatch();
+                    continue;
+                }
+                if (quant_pending) {
+                    if (!dt)
+                        cl->ResourceBarrier(1, &uav);
+                    quant_pending = false;
+                    prev_add = false;
+                }
                 const bool is_rope = node->op == GGML_OP_ROPE;
                 const bool is_add = node->op == GGML_OP_ADD;
                 const bool fenced = is_add || is_rope;
@@ -211,7 +252,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                                                 static_cast<std::uint32_t>(node->nb[1] / 4),
                                                 static_cast<std::uint32_t>(node->nb[2] / 4),
                                                 0};
-                    cl->SetPipelineState(g.pso_rope.Get());
+                    cl->SetPipelineState(g.pipelines.pso_rope.Get());
                     cl->SetComputeRoot32BitConstants(0, 8, c, 0);
                     const std::int64_t span = d3d12_rope_span(nd, node->ne[0]);
                     cl->Dispatch(
@@ -231,7 +272,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                         0,
                         0,
                         0};
-                    cl->SetPipelineState(g.pso_add_bias.Get());
+                    cl->SetPipelineState(g.pipelines.pso_add_bias.Get());
                     cl->SetComputeRoot32BitConstants(0, 8, c, 0);
                     cl->Dispatch(
                         static_cast<UINT>((node->ne[0] + kD3d12AddThreads - 1) / kD3d12AddThreads),
@@ -249,14 +290,15 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                         static_cast<std::uint32_t>(node->nb[1] / sizeof(float)),
                         0,
                         0};
-                    cl->SetPipelineState(g.pso_get_rows.Get());
+                    cl->SetPipelineState(g.pipelines.pso_get_rows.Get());
                     cl->SetComputeRoot32BitConstants(0, 8, c, 0);
                     cl->Dispatch(static_cast<UINT>(w->ne[0] / kD3d12Chunk),
                                  static_cast<UINT>(node->ne[1]), 1);
                     after_dispatch();
                     continue;
                 }
-                const int cpg = d3d12_mm_columns_per_group(w->type, node->ne[1], g.prefill_columns);
+                const int cpg =
+                    d3d12_mm_columns_per_group(w->type, node->ne[1], g.options.prefill_columns);
                 const D3d12Dispatch d = d3d12_mm_dispatch(node->ne[0], node->ne[1], cpg);
                 // Slot 6 bounds the four-column kernel's last tile; the
                 // single-column kernels leave it as padding.
@@ -272,7 +314,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 const int pi = pso_for(w->type);
                 ID3D12PipelineState* pso = nullptr;
                 if (pi >= 0)
-                    pso = cpg == 4 ? g.pso_c4[pi][wide].Get() : g.pso[pi][wide].Get();
+                    pso = cpg == 4 ? g.pipelines.pso_c4[pi][wide].Get()
+                                   : g.pipelines.pso[pi][wide].Get();
                 if (!pso)
                     return false;
                 if (cpg == 4)
@@ -283,57 +326,75 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 after_dispatch();
             }
             if (dt)
-                cl->ResolveQueryData(g.dts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0,
-                                     static_cast<UINT>(ops.size() + 1), g.dts_rb.Get(), 0);
+                cl->ResolveQueryData(g.timing.dts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0,
+                                     static_cast<UINT>(ops.size() + 1), g.timing.dts_rb.Get(), 0);
             if (ts) {
-                cl->EndQuery(g.ts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
-                cl->ResolveQueryData(g.ts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, g.ts_rb.Get(),
-                                     0);
+                cl->EndQuery(g.timing.ts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
+                cl->ResolveQueryData(g.timing.ts.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2,
+                                     g.timing.ts_rb.Get(), 0);
             }
             return true;
         },
-        &g.phase);
+        &g.stats.phase);
     if (!ran)
         return false;
     bool ts_ok = false;
     double submission_gpu_ms = 0.0;
-    if (ts && g.ts_freq > 0) {
+    if (ts && g.timing.ts_freq > 0) {
         void* p = nullptr;
-        if (SUCCEEDED(g.ts_rb->Map(0, nullptr, &p))) {
+        if (SUCCEEDED(g.timing.ts_rb->Map(0, nullptr, &p))) {
             const auto* t = static_cast<const std::uint64_t*>(p);
-            const double ms = t[1] > t[0] ? 1000.0 * static_cast<double>(t[1] - t[0]) /
-                                                static_cast<double>(g.ts_freq)
-                                          : 0.0;
-            g.last_gpu_ms += ms;
-            ts_ok = t[1] > t[0];
+            const std::optional<double> elapsed =
+                d3d12c::timestamp_ms(t[0], t[1], g.timing.ts_freq);
+            const double ms = elapsed.value_or(0.0);
+            g.stats.last_gpu_ms += ms;
+            ts_ok = elapsed.has_value();
             if (ts_ok) {
-                g.phase.gpu_ms += ms;
+                g.stats.phase.gpu_ms += ms;
                 submission_gpu_ms = ms;
             }
-            g.ts_rb->Unmap(0, nullptr);
+            g.timing.ts_rb->Unmap(0, nullptr);
         }
     }
-    ++(ts_ok ? g.phase.ts_valid : g.phase.ts_missing);
+    ++(ts_ok ? g.stats.phase.ts_valid : g.stats.phase.ts_missing);
     // A valid submission can still contribute its wait when the per-dispatch
     // query heap/readback is unavailable. Compute the equal split once.
     const std::optional<double> wait_share =
-        g.dispatch_timing && ts_ok && !ops.empty()
-            ? std::optional<double>((g.phase.exec_wait_ms - exec_before - submission_gpu_ms) /
+        g.options.dispatch_timing && ts_ok && !ops.empty()
+            ? std::optional<double>((g.stats.phase.exec_wait_ms - exec_before - submission_gpu_ms) /
                                     static_cast<double>(ops.size()))
             : std::nullopt;
     const bool mapped = d3d12_read_dispatch_times(
-        g.dispatch_timing, dt, ops.size(), g.ts_freq,
+        g.options.dispatch_timing, dt, ops.size(), g.timing.ts_freq,
         [&]() -> const std::uint64_t* {
             void* p = nullptr;
             const D3D12_RANGE range = {0, (ops.size() + 1) * sizeof(std::uint64_t)};
-            return SUCCEEDED(g.dts_rb->Map(0, &range, &p)) ? static_cast<const std::uint64_t*>(p)
-                                                           : nullptr;
+            return SUCCEEDED(g.timing.dts_rb->Map(0, &range, &p))
+                       ? static_cast<const std::uint64_t*>(p)
+                       : nullptr;
         },
         [&](std::size_t i, const std::optional<double>& ms) {
             const ggml_tensor* node = ops[i].node;
-            g.phase.layer.add(dispatch_layer_key(node), ms, wait_share);
+            if (ops[i].quant) {
+                const ggml_tensor* x = node->src[1];
+                D3d12LayerKey lk = dispatch_layer_key(node);
+                lk.op = "quantize";
+                g.stats.phase.layer.add(lk, ms, wait_share);
+                if (!ms) {
+                    g.stats.phase.dispatch.note_missing();
+                    return;
+                }
+                D3d12DispatchKind k;
+                k.op = "quantize";
+                k.type = ops[i].quant == 2 ? "q8_K" : "q8_0";
+                k.threads = ops[i].quant == 2 ? kD3d12QuantQ8KThreads : kD3d12QuantQ80Threads;
+                k.cols = d3d12_cols_class(x->ne[1]);
+                g.stats.phase.dispatch.add(k, *ms, static_cast<double>(ggml_nbytes(x)), x->ne[1]);
+                return;
+            }
+            g.stats.phase.layer.add(dispatch_layer_key(node), ms, wait_share);
             if (!ms) {
-                g.phase.dispatch.note_missing();
+                g.stats.phase.dispatch.note_missing();
                 return;
             }
             const ggml_tensor* w = Transfer::dispatch_weight(node);
@@ -342,21 +403,22 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                                  : node->op == GGML_OP_GET_ROWS
                                      ? static_cast<double>(w->nb[1]) * node->ne[1]
                                      : static_cast<double>(w->nb[1]) * w->ne[1];
-            g.phase.dispatch.add(dispatch_kind(node), *ms, bytes, dispatch_columns(node));
+            g.stats.phase.dispatch.add(dispatch_kind(node), *ms, bytes, dispatch_columns(node));
         });
     if (mapped) {
         const D3D12_RANGE none = {0, 0};
-        g.dts_rb->Unmap(0, &none);
+        g.timing.dts_rb->Unmap(0, &none);
     }
-    g.n_dispatches += ops.size();
-    g.n_c4_dispatches += c4_dispatches;
-    g.phase.dispatches += ops.size();
+    g.stats.n_dispatches += ops.size();
+    g.stats.n_c4_dispatches += c4_dispatches;
+    g.stats.n_quant_dispatches += quant_dispatches;
+    g.stats.phase.dispatches += ops.size();
     return true;
 }
 
 ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     Gpu& g = gpu();
-    if (g.disabled)
+    if (g.lifetime.disabled)
         return GGML_STATUS_FAILED;
     std::vector<const ggml_tensor*> mm;
     for (int i = 0; i < ggml_graph_n_nodes(cgraph); ++i) {
@@ -383,11 +445,11 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     if (mm.empty())
         return GGML_STATUS_SUCCESS;
 
-    std::lock_guard<std::mutex> lock(g.mu);
-    if (g.disabled)
+    std::lock_guard<std::mutex> lock(g.stats.mu);
+    if (g.lifetime.disabled)
         return GGML_STATUS_FAILED;
     const auto t0 = std::chrono::steady_clock::now();
-    g.last_gpu_ms = 0.0;
+    g.stats.last_gpu_ms = 0.0;
     // Activations are quantized on the CPU before the GPU reads them, so a
     // matmul whose input another matmul of the same batch produces (a LoRA
     // chain) waits for that batch. Matmuls sharing an input (q/k/v, gate/up)
@@ -449,7 +511,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
                        (has_table ? 0 : ((tab_bytes + 255) & ~std::size_t(255)));
             };
             const RopeTable* tab = find_table();
-            if (used + need_bytes(tab != nullptr) > g.xq_bytes) {
+            if (used + need_bytes(tab != nullptr) > g.scratch.xq_bytes) {
                 if (!flush())
                     return GGML_STATUS_FAILED;
                 tab = nullptr; // flush() dropped the staged tables
@@ -461,7 +523,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
                 return GGML_STATUS_FAILED;
             if (!direct) {
                 // Another host buffer: a dense copy (contiguous, so one memcpy).
-                std::memcpy(g.xq_ptr + used, a->data, xbytes);
+                std::memcpy(g.scratch.xq_ptr + used, a->data, xbytes);
                 o.xq_off = used;
                 used += (xbytes + 255) & ~std::size_t(255);
             } else {
@@ -469,7 +531,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             }
             if (!tab) {
                 const auto* ids = static_cast<const std::int32_t*>(pos->data);
-                auto* t = reinterpret_cast<float*>(g.xq_ptr + used);
+                auto* t = reinterpret_cast<float*>(g.scratch.xq_ptr + used);
                 for (std::int64_t i = 0; i < nt; ++i)
                     d3d12_rope_cache(rp, ids[i], t + i * rp.n_dims);
                 tables.push_back({pos->data, nt, rp, used});
@@ -496,12 +558,12 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
                 GGML_ASSERT(ggml_backend_buffer_is_host(a->buffer));
                 const std::size_t row = static_cast<std::size_t>(a->ne[0]) * sizeof(float);
                 const std::size_t bytes = row * static_cast<std::size_t>(a->ne[1]);
-                if (used + bytes > g.xq_bytes && !flush())
+                if (used + bytes > g.scratch.xq_bytes && !flush())
                     return GGML_STATUS_FAILED;
                 if (!ensure_xq(g, used + bytes))
                     return GGML_STATUS_FAILED;
                 for (std::int64_t c = 0; c < a->ne[1]; ++c)
-                    std::memcpy(g.xq_ptr + used + c * row,
+                    std::memcpy(g.scratch.xq_ptr + used + c * row,
                                 static_cast<const std::uint8_t*>(a->data) + c * a->nb[1], row);
                 ops.push_back({node, used, 0, true});
                 used += (bytes + 255) & ~std::size_t(255);
@@ -519,13 +581,13 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         if (node->op == GGML_OP_GET_ROWS) {
             // Row ids are tiny: stage them next to the quantized activations.
             const std::size_t bytes = static_cast<std::size_t>(x->ne[0]) * sizeof(std::int32_t);
-            if (used + bytes > g.xq_bytes && !flush())
+            if (used + bytes > g.scratch.xq_bytes && !flush())
                 return GGML_STATUS_FAILED;
             if (!ensure_xq(g, used + bytes))
                 return GGML_STATUS_FAILED;
-            std::memcpy(g.xq_ptr + used, x->data, bytes);
+            std::memcpy(g.scratch.xq_ptr + used, x->data, bytes);
             // The kernel does not bound-check rows; ggml-cpu asserts the same.
-            const auto* ids = reinterpret_cast<const std::int32_t*>(g.xq_ptr + used);
+            const auto* ids = reinterpret_cast<const std::int32_t*>(g.scratch.xq_ptr + used);
             for (std::int64_t i = 0; i < x->ne[0]; ++i)
                 GGML_ASSERT(ids[i] >= 0 && ids[i] < w->ne[1]);
             ops.push_back({node, used, 0, true});
@@ -543,16 +605,44 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
         const D3d12QuantKey qk{d3d12_tensor_owner(x), x->data, x->nb[1], at, row};
         std::optional<D3d12QuantHit> q = done.find(qk, ncols);
+        // GPU quantize (d3d12-gpu-quant.txt): a dispatch writes the q8 copy
+        // instead of the CPU. The input was not written in this batch (the
+        // needs_flush check above), so the dispatch reads finished data; an
+        // input outside the backend's host buffer is copied dense into xq.
+        const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
+        if (!q && g.options.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols)) {
+            const bool direct = x->buffer->buft == &kHostBuft;
+            const std::size_t qbytes =
+                (static_cast<std::size_t>(row) * ncols + 255) & ~std::size_t(255);
+            const std::size_t xrow = static_cast<std::size_t>(k) * sizeof(float);
+            const std::size_t fbytes =
+                direct ? 0 : (xrow * static_cast<std::size_t>(ncols) + 255) & ~std::size_t(255);
+            if (used + qbytes + fbytes > g.scratch.xq_bytes && !flush())
+                return GGML_STATUS_FAILED;
+            if (!ensure_xq(g, used + qbytes + fbytes))
+                return GGML_STATUS_FAILED;
+            Op qo{node, used, row, !direct};
+            qo.quant = at == GGML_TYPE_Q8_K ? 2 : 1;
+            if (!direct) {
+                qo.x_off = used + qbytes;
+                for (int c = 0; c < ncols; ++c)
+                    std::memcpy(g.scratch.xq_ptr + qo.x_off + c * xrow,
+                                static_cast<const std::uint8_t*>(x->data) + c * x->nb[1], xrow);
+            }
+            ops.push_back(qo);
+            q = done.insert(qk, used, ncols);
+            used += qbytes + fbytes;
+        }
         if (!q) {
             const std::size_t bytes = static_cast<std::size_t>(row) * ncols;
-            if (used + bytes > g.xq_bytes && !flush())
+            if (used + bytes > g.scratch.xq_bytes && !flush())
                 return GGML_STATUS_FAILED;
             if (!ensure_xq(g, used + bytes))
                 return GGML_STATUS_FAILED;
             const auto tq = std::chrono::steady_clock::now();
             d3d12_quantize_activations(w->type, static_cast<const float*>(x->data),
-                                       x->nb[1] / sizeof(float), k, ncols, g.xq_ptr + used);
-            g.phase.quant_ms +=
+                                       x->nb[1] / sizeof(float), k, ncols, g.scratch.xq_ptr + used);
+            g.stats.phase.quant_ms +=
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tq)
                     .count();
             q = done.insert(qk, used, ncols);
@@ -565,11 +655,11 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         return GGML_STATUS_FAILED;
     const double call_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    ++g.n_calls;
-    g.gpu_ms += g.last_gpu_ms;
-    g.wall_ms += call_ms;
-    ++g.phase.calls;
-    g.phase.wall_ms += call_ms;
+    ++g.stats.n_calls;
+    g.stats.gpu_ms += g.stats.last_gpu_ms;
+    g.stats.wall_ms += call_ms;
+    ++g.stats.phase.calls;
+    g.stats.phase.wall_ms += call_ms;
     return GGML_STATUS_SUCCESS;
 }
 

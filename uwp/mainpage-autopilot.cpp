@@ -194,8 +194,12 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
     const auto total_deadline = std::chrono::steady_clock::now() + total_cap;
     const std::chrono::seconds kGrace{30};
 
-    // Gate on the model being ready (first-launch download may be in flight).
-    if (!ApWaitAtomic(m_model_ready, true, std::chrono::seconds{600}))
+    // Gate on the chosen model being ready (its download may be in flight). With
+    // no model chosen there is nothing to wait for: no model is a default, and a
+    // fresh install's script picks one with set_model.
+    bool model_chosen = false;
+    ApDispatchSync([this, &model_chosen]() { model_chosen = !m_model_filename.empty(); });
+    if (model_chosen && !ApWaitAtomic(m_model_ready, true, std::chrono::seconds{600}))
         throw std::runtime_error("model not ready after 600s");
 
     auto not_running = [&]() {
@@ -249,6 +253,11 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " send: busy");
             std::wstring text = a.arg;
+            bool chosen = false;
+            ApDispatchSync([this, &chosen]() { chosen = !m_model_filename.empty(); });
+            if (!chosen)
+                throw std::runtime_error("action " + std::to_string(i) +
+                                         " send: no model chosen (run set_model first)");
             bool started = false;
             ApDispatchSync([this, text, &started]() { started = StartInference(text); });
             if (!started)
@@ -536,6 +545,18 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                                        "state=" + state + "\nresult_done=" + done +
                                            "\nprogress=" + prog + "\n");
             log_output("[autopilot] train_status state=" + state + "\n");
+        } else if (a.op == "dump_dashboard") {
+            // The debug panel's text, whether or not the panel is shown, for a
+            // host check: the panel is taller than the screen and scrolls away
+            // after a turn, so a frame cannot show every row (#1040). Composed
+            // on the UI thread, where the panel reads the same state.
+            std::string text;
+            ApDispatchSync([&] { text = DebugDashboardText(); });
+            if (!::xllama::write_local_text(::xllama::kDebugDashboardDumpName, text))
+                throw std::runtime_error("action " + std::to_string(i) +
+                                         " dump_dashboard: could not write " +
+                                         ::xllama::kDebugDashboardDumpName);
+            log_output("[autopilot] dump_dashboard written\n");
         } else if (a.op == "mark") {
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " mark: busy");

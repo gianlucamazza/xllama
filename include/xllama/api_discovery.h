@@ -39,10 +39,11 @@ struct ApiCapabilities {
     bool chat_context = false;      // options.num_ctx on chat requests (reduction only)
     bool reasoning_control = false; // reasoning_effort / enable_thinking / think (#648)
     bool catalog = false;           // /api/catalog
+    bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
-// images need the ORT diffusion pipeline (XLLAMA_USE_ORT).
+// images and transcriptions need ORT GenAI (XLLAMA_USE_ORT).
 ApiCapabilities build_api_capabilities();
 
 // The llama.cpp commit this build compiles (common/build-info.h); empty
@@ -113,13 +114,22 @@ struct CatalogEntryInfo {
     // none of the fields gets once the model is installed.
     bool has_sampling = false;
     ResolvedSampling sampling;
+    // The catalogue's recommended chat model (model_recommendation.h).
+    bool recommended = false;
+    // Catalogue `measured` figures, Series S; decode_tps 0 = not measured.
+    double decode_tps = 0;
+    double prefill_tps = 0;
+    int peak_mib = 0;
 };
 
 // {"object":"list","data":[{"id":…,"display":…,"kind":…,"role":…,"n_ctx":…,
-//  "size_bytes":…,"installed":…,"pullable":…,"sampling":{…},
-//  "capabilities":{"reasoning":…,"embedding":…}}]}. "sampling" has the
-// /v1/models shape and is absent for an embedding model. "capabilities" holds
-// only what is known without the file: no "tools", which reads the GGUF.
+//  "size_bytes":…,"installed":…,"pullable":…,"recommended":…,"sampling":{…},
+//  "measured":{"hardware":"xbox-series-s","decode_tps":…,"prefill_tps":…,
+//  "peak_mib":…},"capabilities":{"reasoning":…,"embedding":…}}]}. "sampling"
+// has the /v1/models shape and is absent for an embedding model. "measured"
+// is absent when the catalogue has no figures, and "prefill_tps" when the row
+// has none. "capabilities" holds only what is known without the file: no
+// "tools", which reads the GGUF.
 std::string catalog_json(const std::vector<CatalogEntryInfo>& entries);
 
 } // namespace xllama

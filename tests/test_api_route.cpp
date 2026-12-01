@@ -35,6 +35,8 @@ TEST_CASE("api route: every documented method and path reaches its handler") {
     CHECK(resolve_api_route("POST", "/v1/preferences") == ApiRoute::Preferences);
     CHECK(resolve_api_route("GET", "/v1/training/status") == ApiRoute::TrainingStatus);
     CHECK(resolve_api_route("POST", "/v1/images/generations") == ApiRoute::ImagesGenerations);
+    CHECK(resolve_api_route("POST", "/v1/audio/transcriptions") == ApiRoute::AudioTranscriptions);
+    CHECK(resolve_api_route("GET", "/v1/audio/transcriptions") == ApiRoute::NotFound);
 }
 
 TEST_CASE("api route: OPTIONS is the preflight on any path") {

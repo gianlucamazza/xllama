@@ -1,11 +1,17 @@
 {
-  "_comment": "Model catalogue for xllama. Bundled at InstalledPath\\models\\manifest.json; a LocalState\\manifest.json (uploadable via Device Portal, no reinstall) is merged per entry: same-name entries replace the bundled one, new names are appended, unmentioned bundled entries stay. Entries without hf_base_url are USB/Device-Portal-provisioned only. approx_bytes drives the download progress bar; files[].sha256 is the lowercase SHA-256 integrity pin checked before promotion. kind: 'ort-genai' (default, chat picker, ORT backend), 'diffusion' (image dialog), or 'gguf' (chat picker, llama.cpp backend — CPU-only, KV-reuse enabled via a persistent llama_context, routing disabled). role: '' (general chat, default) or 'coding' (denser token estimate, coding system prompt on LAN API) or 'embedding' (hidden from chat picker, llama.cpp, not a chat model — LAN API only). files[].filename is the local path under models\\<name> (subdirs allowed); files[].remote is the flat asset name in the release (defaults to filename). files[].role marks a pin as weight/data (counts for installed-model verification) or licence/notice/sidecar (fetched independently; adding or changing it must not invalidate matching weights). files[].role is not the entry-level role (coding / embedding). Omitted files[].role uses the documented filename default in model_file_plan.h. TAESD VAE (optional, Image dialog toggle): models-v1 asset sd-turbo-fp16_taesd_vae_decoder_model.onnx plus sd-turbo-fp16_taesd_LICENSE (MIT) — export via diffusion/export_taesd.py.",
+  "_comment": "Model catalogue for xllama. Bundled at InstalledPath\\models\\manifest.json; a LocalState\\manifest.json (uploadable via Device Portal, no reinstall) is merged per entry: same-name entries replace the bundled one, new names are appended, unmentioned bundled entries stay. Entries without hf_base_url are USB/Device-Portal-provisioned only. approx_bytes drives the download progress bar; files[].sha256 is the lowercase SHA-256 integrity pin checked before promotion. kind: 'ort-genai' (default, chat picker, ORT backend), 'diffusion' (image dialog), or 'gguf' (chat picker, llama.cpp backend — CPU-only, KV-reuse enabled via a persistent llama_context, routing disabled). role: '' (general chat, default) or 'coding' (denser token estimate, coding system prompt on LAN API) or 'embedding' (hidden from chat picker, llama.cpp, not a chat model — LAN API only). files[].filename is the local path under models\\<name> (subdirs allowed); files[].remote is the flat asset name in the release (defaults to filename). files[].role marks a pin as weight/data (counts for installed-model verification) or licence/notice/sidecar (fetched independently; adding or changing it must not invalidate matching weights). files[].role is not the entry-level role (coding / embedding). measured: Series S figures copied from the entry's row in bench/benchmark-summary.json (check-coherence.py keeps them equal). recommended: the one chat model the first-launch choice preselects; no model ships in the package and none downloads without the user. Omitted files[].role uses the documented filename default in model_file_plan.h. TAESD VAE (optional, Image dialog toggle): models-v1 asset sd-turbo-fp16_taesd_vae_decoder_model.onnx plus sd-turbo-fp16_taesd_LICENSE (MIT) — export via diffusion/export_taesd.py.",
   "models": [
     {
       "name": "smollm2-360m-cpu-int4",
       "display": "SmolLM2 360M (CPU int4)",
       "model_name": "SmolLM2 360M",
       "maker": "Hugging Face",
+      "measured": {
+        "decode_tps": 74.8,
+        "prefill_tps": 262.4,
+        "peak_mib": 708,
+        "source": "bench/results/t6-shipped-confirm.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -49,6 +55,12 @@
       "display": "SmolLM2 360M (GPU fp16)",
       "model_name": "SmolLM2 360M",
       "maker": "Hugging Face",
+      "measured": {
+        "decode_tps": 41.2,
+        "prefill_tps": 231.3,
+        "peak_mib": 1206,
+        "source": "bench/results/2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -96,6 +108,12 @@
       "display": "SmolLM2 1.7B (CPU int4)",
       "model_name": "SmolLM2 1.7B",
       "maker": "Hugging Face",
+      "measured": {
+        "decode_tps": 21.0,
+        "prefill_tps": 61.1,
+        "peak_mib": 2324,
+        "source": "bench/results/2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -145,6 +163,12 @@
       "model_name": "Qwen3.5 0.8B",
       "maker": "Alibaba Cloud",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 34.3,
+        "prefill_tps": 174.6,
+        "peak_mib": 715,
+        "source": "bench/results/2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -175,6 +199,12 @@
       "model_name": "Gemma 3 270M",
       "maker": "Google DeepMind",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 79.9,
+        "prefill_tps": 486.1,
+        "peak_mib": 366,
+        "source": "bench/results/2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/gemma-3-270m-it-GGUF/resolve/main",
       "files": [
         {
@@ -191,6 +221,12 @@
       "model_name": "Gemma 4 E2B",
       "maker": "Google DeepMind",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 15.3,
+        "prefill_tps": 51.1,
+        "peak_mib": 2731,
+        "source": "bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main",
       "files": [
         {
@@ -208,6 +244,12 @@
       "maker": "Liquid AI",
       "kind": "gguf",
       "store": true,
+      "measured": {
+        "decode_tps": 127.0,
+        "prefill_tps": 624.1,
+        "peak_mib": 234,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF/resolve/main",
       "files": [
         {
@@ -224,13 +266,20 @@
       ]
     },
     {
-      "_comment": "Default chat. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 4/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-350M-QAD-Q4_0 from HF; LFM Open License accompanies the weights.",
+      "_comment": "Recommended chat model (the first-launch choice preselects it; nothing downloads it on its own). 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 4/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-350M-QAD-Q4_0 from HF; LFM Open License accompanies the weights.",
       "name": "lfm25-350m",
       "display": "LFM2.5 350M (GGUF · CPU · QAD)",
       "model_name": "LFM2.5 350M",
       "maker": "Liquid AI",
       "kind": "gguf",
       "store": true,
+      "measured": {
+        "decode_tps": 98.3,
+        "prefill_tps": 371.6,
+        "peak_mib": 311,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv"
+      },
+      "recommended": true,
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main",
       "files": [
         {
@@ -255,6 +304,12 @@
       "kind": "gguf",
       "gpu_layers": 99,
       "sampling": { "temperature": 0.1, "top_k": 50, "repetition_penalty": 1.05 },
+      "measured": {
+        "decode_tps": 74.4,
+        "prefill_tps": 256.2,
+        "peak_mib": 861,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -277,6 +332,12 @@
       "model_name": "LFM2 2.6B",
       "maker": "Liquid AI",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 18.1,
+        "prefill_tps": 58.0,
+        "peak_mib": 1629,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/resolve/main",
       "files": [
         {
@@ -299,6 +360,12 @@
       "model_name": "Llama 3.2 3B",
       "maker": "Meta",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 14.1,
+        "prefill_tps": 21.2,
+        "peak_mib": 1827,
+        "source": "bench/results/2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -317,6 +384,12 @@
       "kind": "gguf",
       "role": "coding",
       "n_ctx": 4096,
+      "measured": {
+        "decode_tps": 62.4,
+        "prefill_tps": 148.2,
+        "peak_mib": 533,
+        "source": "bench/results/phase14-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -335,6 +408,12 @@
       "kind": "gguf",
       "role": "coding",
       "n_ctx": 4096,
+      "measured": {
+        "decode_tps": 26.1,
+        "prefill_tps": 104.7,
+        "peak_mib": 1176,
+        "source": "bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -352,6 +431,12 @@
       "maker": "IBM",
       "kind": "gguf",
       "n_ctx": 4096,
+      "measured": {
+        "decode_tps": 12.2,
+        "prefill_tps": 44.7,
+        "peak_mib": 2567,
+        "source": "bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv"
+      },
       "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/c40945d71cd90f249a56985e8155551a9188dc30",
       "files": [
         {
@@ -368,6 +453,12 @@
       "model_name": "Qwen3 1.7B",
       "maker": "Alibaba Cloud",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 21.8,
+        "prefill_tps": 89.5,
+        "peak_mib": 1398,
+        "source": "bench/results/phase14-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main",
       "files": [
         {
@@ -384,6 +475,12 @@
       "model_name": "LFM2.5 1.2B Thinking",
       "maker": "Liquid AI",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 36.7,
+        "prefill_tps": 130.4,
+        "peak_mib": 811,
+        "source": "bench/results/phase14-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking-GGUF/resolve/9584426effbfa44b677e925793a12188a36b44ce",
       "files": [
         {
@@ -500,6 +597,12 @@
       "maker": "IBM",
       "kind": "gguf",
       "n_ctx": 2048,
+      "measured": {
+        "decode_tps": 21.7,
+        "prefill_tps": 57.3,
+        "peak_mib": 3100,
+        "source": "bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv"
+      },
       "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.0-h-tiny-GGUF/resolve/main",
       "files": [
         {
@@ -510,14 +613,19 @@
       ]
     },
     {
-      "_comment": "LFM2.5-8B-A1B UD-IQ3_S — Phase 15 H2 candidate (MoE): 32 experts, 4 active per token (1/8), 24 blocks. Host gate 2026-07-29: loads on pin b10093 (lfm2moe), coherent at IQ3_S, peak 3502 MB — weights+2.8%, well under the 4 GB H2 gate and the 4864 MB measured console heap ceiling (phase15-ramceil.csv). THINKING MODEL: emits <think> every turn (template's preserve_thinking governs history replay only), so chat_format_for strips it and KV snapshots stay off — model_is_thinking() detects it by family, not by name. Direct from HF unsloth GGUF (>2 GB, not mirrored to models-v1); LFM Open License applies. kind:gguf, CPU-only, KV-reuse, routing disabled. sampling: the model card's values (also its generation_config.json), paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/. n_ctx 8192: Series S peak 3647 MB with a 7809-token prompt (heap ceiling 4864 MB), admission estimate 3771 MB — bench/results/2026-11-27-lfm25-8b-nctx/ (#649).",
+      "_comment": "LFM2.5-8B-A1B UD-IQ3_S — Phase 15 H2 candidate (MoE): 32 experts, 4 active per token (1/8), 24 blocks. Host gate 2026-07-29: loads on pin b10093 (lfm2moe), coherent at IQ3_S, peak 3502 MB — weights+2.8%, well under the 4 GB H2 gate and the 4864 MB measured console heap ceiling (phase15-ramceil.csv). THINKING MODEL: emits <think> every turn (template's preserve_thinking governs history replay only), so chat_format_for strips it and KV snapshots stay off — model_is_thinking() detects it by family, not by name. Direct from HF unsloth GGUF (>2 GB, not mirrored to models-v1); LFM Open License applies. kind:gguf, CPU-only, KV-reuse, routing disabled. sampling: the model card's values (also its generation_config.json), paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/. n_ctx: the default 2048 (#1000). The 2026-11-27 sweep (bench/results/2026-11-27-lfm25-8b-nctx/, #649) measured peaks of 3508 MB at 2048, 3593 at 4096 and 3647 at 8192; only 2048 is under the 3584 MiB product gate (uwp-constraints.md §14b).",
       "name": "lfm25-8b-a1b",
       "display": "LFM2.5 8B-A1B MoE (GGUF · CPU · 3.57 GB, experimental)",
       "model_name": "LFM2.5 8B-A1B",
       "maker": "Liquid AI",
       "kind": "gguf",
-      "n_ctx": 8192,
       "sampling": { "temperature": 0.2, "top_k": 80, "repetition_penalty": 1.05 },
+      "measured": {
+        "decode_tps": 14.5,
+        "prefill_tps": 19.0,
+        "peak_mib": 3553,
+        "source": "bench/results/phase15-moe-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/LFM2.5-8B-A1B-GGUF/resolve/main",
       "files": [
         {
@@ -586,6 +694,68 @@
           "remote": "whisper-base-cpu-fp32_decoder.onnx",
           "approx_bytes": 301700152,
           "sha256": "e80364b87e63fe25fd99d52d3210c7f116c43a673b1d01c79e974989cedfcb2f"
+        }
+      ]
+    },
+    {
+      "_comment": "openai/whisper-small (Apache-2.0, revision 973afd24) exported by the onnxruntime-genai 0.14.1 model builder for DirectML fp16 with enable_graph_capture 0 (needs the vendor-dlls-v2 GenAI DLL, #859), the decoder attention rewritten for the DML MultiHeadAttention kernel and its logits cast to fp32 (#899), external data merged. Speech-to-text only (role transcription): the dictation model for Italian, where whisper-base misses the WER bar (ADR 0016, #555). Evidence: bench/results/2026-12-01-whisper-small-dml (Series S asr.flag probe, both layouts) and docs/model-matrix.md G2. headroom_mb 1150: the merged layout peaked at 1166 MiB over a 30 MiB process (+1136) on 1.12.0.3389, rounded up.",
+      "name": "whisper-small-dml-fp16",
+      "display": "Whisper small (GPU · speech-to-text)",
+      "model_name": "Whisper small",
+      "maker": "OpenAI",
+      "role": "transcription",
+      "headroom_mb": 1150,
+      "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
+      "files": [
+        {
+          "filename": "LICENSE",
+          "role": "licence",
+          "remote": "whisper-small-dml-fp16_LICENSE",
+          "approx_bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "filename": "NOTICE",
+          "role": "notice",
+          "remote": "whisper-small-dml-fp16_NOTICE",
+          "approx_bytes": 536,
+          "sha256": "9fb2a99c7ff0742045748b08c3d9cf023f96086ce750965711296e5dde038530"
+        },
+        {
+          "filename": "genai_config.json",
+          "remote": "whisper-small-dml-fp16_genai_config.json",
+          "approx_bytes": 2601,
+          "sha256": "47e11248524576e6cbdc349b4b83399f5ec020beb412941f3dd6671dea177072"
+        },
+        {
+          "filename": "audio_processor_config.json",
+          "remote": "whisper-small-dml-fp16_audio_processor_config.json",
+          "approx_bytes": 20303,
+          "sha256": "44094327d832dcb81bd11a324df584de271fb4eeddb70b3ed498d37d4f8be53d"
+        },
+        {
+          "filename": "tokenizer.json",
+          "remote": "whisper-small-dml-fp16_tokenizer.json",
+          "approx_bytes": 3930494,
+          "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3"
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "remote": "whisper-small-dml-fp16_tokenizer_config.json",
+          "approx_bytes": 2110,
+          "sha256": "b2a2040aa2a2151020b735bfd5248e1e12fb682688d6bd63d0ddddf2fe485690"
+        },
+        {
+          "filename": "encoder.onnx",
+          "remote": "whisper-small-dml-fp16_encoder.onnx",
+          "approx_bytes": 204741844,
+          "sha256": "30d502d3acfcd8c8c21896f2add97e73fe3840e951a30d00974360184cf7aaf9"
+        },
+        {
+          "filename": "decoder.onnx",
+          "remote": "whisper-small-dml-fp16_decoder.onnx",
+          "approx_bytes": 358689301,
+          "sha256": "df97e130a0b1bb6e8eaa2c14f52f7178e9a77061dfaa58881766db05269a28c7"
         }
       ]
     }

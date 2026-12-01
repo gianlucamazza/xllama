@@ -122,7 +122,7 @@ Copy [`bench/configs/settings-modern.json`](../bench/configs/settings-modern.jso
 
 | Key                 | Recommended                       | Notes                                                                    |
 | ------------------- | --------------------------------- | ------------------------------------------------------------------------ |
-| `model`             | `lfm25-350m`                      | First-launch default on **unified** shipping                             |
+| `model`             | `lfm25-350m`                      | The catalogue's recommended model; preselected in the first-run choice   |
 | `kv_reuse`          | `true`                            | 4.87× ORT; 4.07–20.02× GGUF turn-2 prefill depending on model (measured) |
 | `routing`           | `2` (Auto) on unified             | GPU above 1550 tok with the `-v2` asset provisioned; GGUF skips          |
 | `gpu_model`         | `smollm2-360m-dml-fp16-v2`        | parity-validated asset (#91 lifted); auto-download when routing ≠ 0      |
@@ -132,10 +132,9 @@ Copy [`bench/configs/settings-modern.json`](../bench/configs/settings-modern.jso
 [`settings-modern.json`](../bench/configs/settings-modern.json) holds only the
 keys it overrides, `routing` and `diffuse_taesd_vae`; every other key keeps the
 factory default from `include/xllama/app_settings.h`, and sampling stays the
-model's own (`model_sampling.h`). An unset `model` is the first-launch default,
-`DefaultChatModelId()`: `lfm25-350m` on unified builds, `smollm2-360m-cpu-int4`
-on ORT-only builds. `tests/test_app_settings.cpp` fails when the preset restates
-a default.
+model's own (`model_sampling.h`). An unset `model` means no model is chosen:
+the app opens **Choose a model** and downloads nothing on its own.
+`tests/test_app_settings.cpp` fails when the preset restates a default.
 
 Routing Auto uses **1550 tokens** (real tokenizer count), sticky per conversation
 — the `dml_text_model_ok` allowlist (#91 postmortem) precedes the threshold: a

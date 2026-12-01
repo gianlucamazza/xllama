@@ -23,7 +23,7 @@ if(WIN32)
     target_sources(model-logits PRIVATE ../common/warp_device.cpp
         "${bridge}/ggml_d3d12_init.cpp" "${bridge}/ggml_d3d12_buffers.cpp"
         "${bridge}/ggml_d3d12_graph.cpp" "${bridge}/ggml_d3d12_device.cpp"
-        "${bridge}/ggml_d3d12_selftest.cpp" "${bridge}/d3d12_compute.cpp"
+        "${bridge}/ggml_d3d12_selftest.cpp" "${bridge}/d3d12_q8_quant.cpp" "${bridge}/d3d12_compute.cpp"
         "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
         "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
         "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
@@ -47,7 +47,7 @@ add_executable(bench-row bench-row.cpp
     "${bridge}/thinking_split.cpp" "${bridge}/prompt_budget.cpp"
     "${bridge}/ggml_d3d12_init.cpp" "${bridge}/ggml_d3d12_buffers.cpp"
     "${bridge}/ggml_d3d12_graph.cpp" "${bridge}/ggml_d3d12_device.cpp"
-    "${bridge}/ggml_d3d12_selftest.cpp"
+    "${bridge}/ggml_d3d12_selftest.cpp" "${bridge}/d3d12_q8_quant.cpp"
     "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
     "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")

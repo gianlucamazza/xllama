@@ -34,18 +34,12 @@ const char* dev_description(ggml_backend_dev_t) {
 void dev_memory(ggml_backend_dev_t, size_t* free, size_t* total) {
     *free = *total = 0;
     Gpu& g = gpu();
-    ComPtr<IDXGIFactory4> factory;
-    ComPtr<IDXGIAdapter3> adapter;
-    if (!g.ok || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
-        FAILED(factory->EnumAdapterByLuid(g.luid, IID_PPV_ARGS(&adapter))))
+    std::uint64_t budget = 0, usage = 0;
+    if (!g.init.ok || !d3d12c::query_local_video_memory(d3d12c::adapter_by_luid(g.init.luid).Get(),
+                                                        &budget, &usage))
         return;
-    DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
-    if (SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
-        *total = static_cast<size_t>(info.Budget);
-        *free = info.Budget > info.CurrentUsage
-                    ? static_cast<size_t>(info.Budget - info.CurrentUsage)
-                    : 0;
-    }
+    *total = static_cast<size_t>(budget);
+    *free = budget > usage ? static_cast<size_t>(budget - usage) : 0;
 }
 // An integrated GPU using host memory: init_gpu refuses an adapter that is not
 // cache-coherent UMA, so every D3D12 buffer lives in the process's system
@@ -71,7 +65,7 @@ namespace d3d12_detail {
 
 ggml_backend_t dev_init_backend(ggml_backend_dev_t dev, const char*) {
     Gpu& g = gpu();
-    if (!g.ok || g.disabled)
+    if (!g.init.ok || g.lifetime.disabled)
         return nullptr;
     return new ggml_backend{backend_guid(), kBackendIface, dev, nullptr};
 }
@@ -110,7 +104,7 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
         d.src0_contiguous = ggml_is_contiguous(w);
         d.src1_contiguous = ggml_is_contiguous(x);
         d.src0_in_weight_buffer = w->buffer && w->buffer->buft == &kWeightsBuft;
-        const bool ok = d3d12_mm_supported(d, gpu().optional_mmv);
+        const bool ok = d3d12_mm_supported(d, gpu().pipelines.optional_mmv);
         // A refused matmul whose weight already sits in D3D12_Weights means a
         // placement the backend then cannot run — log the first few (D2b #309).
         static int logged = 0;
@@ -149,7 +143,7 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
         return d3d12_get_rows_supported(d);
     }
     case GGML_OP_ROPE: {
-        if (!gpu().rope)
+        if (!gpu().options.rope)
             return false;
         const ggml_tensor* a = op->src[0];
         const ggml_tensor* pos = op->src[1];
@@ -176,7 +170,7 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
         return d3d12_rope_supported(d);
     }
     case GGML_OP_ADD:
-        return gpu().bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft);
+        return gpu().options.bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft);
     default:
         return false;
     }
@@ -268,33 +262,33 @@ ggml_backend_dev_t device_ptr() {
 
 bool ggml_d3d12_disabled() {
     const Gpu* g = ready_gpu.load(std::memory_order_acquire);
-    return g && g->disabled;
+    return g && g->lifetime.disabled;
 }
 
 D3d12BackendSnapshot ggml_d3d12_snapshot() {
     Gpu& g = gpu();
-    std::lock_guard<std::mutex> lock(g.mu);
+    std::lock_guard<std::mutex> lock(g.stats.mu);
     D3d12BackendSnapshot s;
-    s.disabled = g.disabled;
-    s.pending = g.submission.pending();
-    s.accepted = g.submission.accepted();
-    s.unresolved = g.submission.unresolved();
-    s.bias_add = g.bias_add;
-    s.dispatch_timing = g.dispatch_timing;
-    s.target = g.submission.target();
-    s.completed = g.ok ? g.native().completed() : 0;
-    s.submissions = g.phase.submissions;
-    s.pinned = g.bound_resources.size();
-    for (const auto& entry : g.bound_resources)
+    s.disabled = g.lifetime.disabled;
+    s.pending = g.lifetime.submission.pending();
+    s.accepted = g.lifetime.submission.accepted();
+    s.unresolved = g.lifetime.submission.unresolved();
+    s.bias_add = g.options.bias_add;
+    s.dispatch_timing = g.options.dispatch_timing;
+    s.target = g.lifetime.submission.target();
+    s.completed = g.init.ok ? g.native().completed() : 0;
+    s.submissions = g.stats.phase.submissions;
+    s.pinned = g.lifetime.bound_resources.size();
+    for (const auto& entry : g.lifetime.bound_resources)
         s.pinned_bytes += entry.resource->GetDesc().Width;
     return s;
 }
 
 std::vector<ComPtr<ID3D12Resource>> ggml_d3d12_pinned() {
     Gpu& g = gpu();
-    std::lock_guard<std::mutex> lock(g.mu);
+    std::lock_guard<std::mutex> lock(g.stats.mu);
     std::vector<ComPtr<ID3D12Resource>> pinned;
-    for (const auto& entry : g.bound_resources)
+    for (const auto& entry : g.lifetime.bound_resources)
         pinned.push_back(entry.resource);
     return pinned;
 }
@@ -312,8 +306,8 @@ bool ggml_d3d12_register() {
     static bool registered = false;
     std::call_once(once, [] {
         Gpu& g = gpu();
-        if (!g.ok) {
-            log_output(("[xllama] d3d12: backend unavailable: " + g.error + "\n").c_str());
+        if (!g.init.ok) {
+            log_output(("[xllama] d3d12: backend unavailable: " + g.init.error + "\n").c_str());
             return;
         }
         kHostBuft.device = &kDevice;
@@ -321,7 +315,7 @@ bool ggml_d3d12_register() {
         ggml_backend_register(&kReg);
         registered = true;
     });
-    if (registered && gpu().disabled) {
+    if (registered && gpu().lifetime.disabled) {
         poll_ggml_submission_retirement();
         return false;
     }

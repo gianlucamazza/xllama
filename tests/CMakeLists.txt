@@ -57,6 +57,8 @@ add_executable(xllama-tests
     test_path.cpp
     test_bench.cpp
     test_audio_pcm.cpp
+    test_multipart.cpp
+    test_api_transcription.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
@@ -135,6 +137,7 @@ add_executable(xllama-tests
     test_speculative.cpp
     test_capture_probe.cpp
     test_catalogue.cpp
+    test_model_recommendation.cpp
     test_content_filter.cpp
 )
 

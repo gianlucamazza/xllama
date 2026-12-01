@@ -88,6 +88,104 @@ def check_manifest_comments_carry_no_figures(cat: dict, err, good) -> None:
         good("manifest _comment fields carry no tok/s or peak figures")
 
 
+def benchmark_rows_with_hosts(root: Path = ROOT) -> list[dict]:
+    """The generated benchmark rows, each with the set of `host` values of the
+    CSV rows its selector matches."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "generate_benchmark_summary", root / "scripts/generate-benchmark-summary.py"
+    )
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    rows = gen.resolve_rows(policy)
+    for row in rows:
+        row["hosts"] = {
+            r.get("host", "")
+            for r in gen.load_csv(row["source"])
+            if all(r.get(k) == v for k, v in row["selector"].items())
+        }
+    return rows
+
+
+def check_catalogue_measurements(cat: dict, rows: list[dict], err, good) -> None:
+    """A catalogue `measured` block is a copy of one generated benchmark row
+    (bench/benchmark-summary.json) and the app shows it before a download as
+    a Series S figure. It must equal that row, and the row must come from a
+    Series S host. `recommended` marks one chat entry the Store SKU can list,
+    so the first-launch choice has the same recommendation on every SKU."""
+    measured = 0
+    for name, entry in sorted(cat.items()):
+        m = entry.get("measured")
+        if m is None:
+            continue
+        measured += 1
+        source = m.get("source", "")
+        if not source.startswith("bench/results/"):
+            err(f"{name}: measured.source must be a bench/results path, got {source!r}")
+            continue
+        matches = [
+            r
+            for r in rows
+            if r["selector"].get("model") == name
+            and r["source"] == source.removeprefix("bench/results/")
+        ]
+        if len(matches) != 1:
+            err(
+                f"{name}: measured.source {source} is not one row of "
+                "bench/benchmark-summary.json for this model"
+            )
+            continue
+        row = matches[0]
+        want = {"decode_tps": round(row["decode"], 1), "peak_mib": int(row["ram"])}
+        if row["prefill"] is not None:
+            want["prefill_tps"] = round(row["prefill"], 1)
+        got = {k: m.get(k) for k in want}
+        if got != want or set(m) - {"decode_tps", "prefill_tps", "peak_mib", "source"}:
+            err(f"{name}: measured {got} differs from its benchmark row {want}")
+        if not all(h.startswith("xbox-series-s") for h in row.get("hosts", ())) or not row.get(
+            "hosts"
+        ):
+            err(f"{name}: measured row {source} is not a Series S measurement")
+    recommended = sorted(n for n, e in cat.items() if e.get("recommended"))
+    if len(recommended) != 1:
+        err(f"catalogue must recommend exactly one chat model, found {recommended}")
+        return
+    rec = cat[recommended[0]]
+    problems = []
+    if rec.get("role", "") in ("embedding", "transcription") or rec.get("kind") == "diffusion":
+        problems.append("not a chat model")
+    if "measured" not in rec:
+        problems.append("no measured figures")
+    if not rec.get("store") or rec.get("kind", "ort-genai") == "ort-genai" or rec.get("gpu_layers", 0):
+        problems.append("not on the Store allowlist")
+    if problems:
+        err(f"recommended model {recommended[0]}: " + ", ".join(problems))
+    else:
+        good(
+            f"catalogue: {measured} measured entries match their benchmark rows; "
+            f"recommended {recommended[0]}"
+        )
+
+
+def check_no_models_in_package(err, good, root: Path = ROOT) -> None:
+    """No model ships in the MSIX (Developer Mode or Store): the project items
+    may package the catalogue, never a weight file or a model directory."""
+    text = (root / "uwp/xllama.vcxproj").read_text(encoding="utf-8")
+    bad = []
+    for include in re.findall(r'<(?:None|Content)\s+Include="([^"]+)"', text):
+        path = include.replace("\\", "/").casefold()
+        if re.search(r"\.(gguf|onnx|onnx\.data|safetensors|pt|pth|ckpt)$", path) or (
+            path.startswith("models/") and path != "models/manifest.json"
+        ):
+            bad.append(include)
+    if bad:
+        err("uwp/xllama.vcxproj packages model files (models download on demand): " + ", ".join(bad))
+    else:
+        good("uwp/xllama.vcxproj packages no model files")
+
+
 def check_wdp_base_url(err, good) -> None:
     """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
     scripts/wdp-curl-auth.sh. A console script that builds the URL itself
@@ -853,27 +951,74 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
-def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
-    """Every tests/test_*.py is named in a workflow or registered with ctest.
+def _python_test_groups(path: Path) -> dict[str, list[str]]:
+    """tests/python-tests.txt through the runner's own parser, so the check and
+    scripts/run-python-tests.py cannot read the file differently."""
+    import importlib.util
 
-    The Python tests run as explicit lists in the workflows (one runs inside
-    ctest), so a module nobody adds to a list never runs: two sat unlisted
-    until 1 December 2026.
+    spec = importlib.util.spec_from_file_location(
+        "run_python_tests", ROOT / "scripts/run-python-tests.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.load_groups(path)
+
+
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is listed in tests/python-tests.txt, in a group a
+    workflow runs, or registered with ctest.
+
+    The Python tests run by group (scripts/run-python-tests.py <group>), and
+    the group file is the one list: a module nobody lists never runs (two sat
+    unlisted until 1 December 2026), and a second list in a workflow made every
+    new module a merge conflict (#1023).
     """
-    runners = [p for p in sorted((root / ".github/workflows").glob("*.yml"))]
+    problems = 0
+    report = err
+
+    def err(message: str) -> None:  # count what this check reports
+        nonlocal problems
+        problems += 1
+        report(message)
+
+    listing = root / "tests/python-tests.txt"
+    groups: dict[str, list[str]] = {}
+    if listing.is_file():
+        try:
+            groups = _python_test_groups(listing)
+        except ValueError as exc:
+            err(str(exc))
+            return
+    listed = {m for modules in groups.values() for m in modules}
     ctest = root / "tests/CMakeLists.txt"
-    if ctest.is_file():
-        runners.append(ctest)
-    text = "\n".join(p.read_text(encoding="utf-8") for p in runners)
-    missing = [
-        f"tests/{p.name}" for p in sorted((root / "tests").glob("test_*.py"))
-        if not re.search(rf"(?<![\w./-])tests/{re.escape(p.name)}(?![\w.])", text)
-    ]
-    for path in missing:
-        err(f"{path} is run by no workflow and not by ctest: add it to a unittest step "
-            "in .github/workflows/")
-    if not missing:
-        good("every tests/test_*.py is named in a workflow or in tests/CMakeLists.txt")
+    ctest_text = ctest.read_text(encoding="utf-8") if ctest.is_file() else ""
+    for p in sorted((root / "tests").glob("test_*.py")):
+        path = f"tests/{p.name}"
+        in_ctest = re.search(rf"(?<![\w./-]){re.escape(path)}(?![\w.])", ctest_text)
+        if path not in listed and not in_ctest:
+            err(f"{path} is in no group and not in ctest: add a line for it to "
+                "tests/python-tests.txt")
+    for path in sorted(listed):
+        if not (root / path).is_file():
+            err(f"tests/python-tests.txt lists {path}, which does not exist")
+    run_groups: set[str] = set()
+    for wf in sorted((root / ".github/workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for line in text.splitlines():
+            m = re.search(r"run-python-tests\.py\s+(.*)", line)
+            if m:
+                run_groups.update(t for t in m.group(1).split() if not t.startswith("-"))
+            if re.search(r"-m\s+unittest\s+.*tests/test_\w+\.py", line):
+                err(f".github/workflows/{wf.name} runs test modules by name: use "
+                    "scripts/run-python-tests.py <group> so tests/python-tests.txt stays "
+                    "the one list")
+    for name in sorted(set(groups) - run_groups):
+        err(f"tests/python-tests.txt group {name} is run by no workflow")
+    for name in sorted(run_groups - set(groups)):
+        err(f"a workflow runs the Python test group {name}, which tests/python-tests.txt "
+            "does not define")
+    if problems == 0:
+        good(f"every tests/test_*.py runs: {len(listed)} in tests/python-tests.txt "
+             f"({len(groups)} groups, each run by a workflow) or in ctest")
 
 
 def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
@@ -982,6 +1127,8 @@ def main() -> int:
         )
     check_withdrawn_ids_not_live(bench_only_models, err, good)
     check_manifest_comments_carry_no_figures(cat, err, good)
+    check_catalogue_measurements(cat, benchmark_rows_with_hosts(), err, good)
+    check_no_models_in_package(err, good)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
@@ -1005,6 +1152,7 @@ def main() -> int:
         "qwen35-0.8b",
         "sd-turbo-fp16",
         "whisper-base-cpu-fp32",
+        "whisper-small-dml-fp16",
     }
     if set(hosted) != expect_hosted:
         err(f"models-v1 catalogue set {sorted(hosted)} != {sorted(expect_hosted)}")
@@ -1087,29 +1235,30 @@ def main() -> int:
                 err("MainPage.cpp TAESD overlay must fetch MIT licence before the VAE")
             else:
                 good("TAESD overlay downloads pinned MIT licence")
-    m = re.search(r"DefaultChatModelId\(\).*?return L\"([^\"]+)\"", mp, re.S)
-    if not m:
-        err("DefaultChatModelId not found")
+    # No model is a default (#1064): the app must not name a chat model to set
+    # up on its own. The recommendation is catalogue data, checked above.
+    for name in ("DefaultChatModelId", "kStoreDefaultChatModelId"):
+        hits = [
+            str(path.relative_to(ROOT))
+            for path in [*(ROOT / "uwp").glob("*.cpp"), *(ROOT / "uwp").glob("*.h"),
+                         *(ROOT / "include/xllama").glob("*.h")]
+            if name in path.read_text(encoding="utf-8", errors="replace")
+        ]
+        if hits:
+            err(f"{name} is back (no model is a default): " + ", ".join(sorted(hits)))
+            break
     else:
-        default = m.group(1)
-        if default not in cat:
-            err(f"DefaultChatModelId {default} not in manifest")
-        else:
-            good(f"DefaultChatModelId={default}")
-
-    m2 = re.search(r"#else\s*\n\s*return L\"([^\"]+)\"", mp)
-    if m2 and m2.group(1) not in cat:
-        err(f"ORT-only default {m2.group(1)} not in manifest")
-    elif m2:
-        good(f"ORT-only default={m2.group(1)}")
+        good("no default chat model in uwp/ or include/xllama/")
 
     mh = (ROOT / "uwp/MainPage.h").read_text(encoding="utf-8")
-    mg = re.search(r'm_gpu_model\{"([^"]+)"\}', mh)
-    if mg:
-        if mg.group(1) not in cat:
-            err(f"m_gpu_model {mg.group(1)} not in manifest")
-        else:
-            good(f"m_gpu_model={mg.group(1)}")
+    ash = (ROOT / "include/xllama/app_settings.h").read_text(encoding="utf-8")
+    mg = re.search(r'kDefaultGpuModel\[\]\s*=\s*"([^"]+)"', ash)
+    if not mg:
+        err("kDefaultGpuModel not found in app_settings.h")
+    elif mg.group(1) not in cat:
+        err(f"kDefaultGpuModel {mg.group(1)} not in manifest")
+    else:
+        good(f"routing gpu_model={mg.group(1)}")
 
     rp = (ROOT / "include/xllama/routing_policy.h").read_text(encoding="utf-8")
     if 'gpu_model == "smollm2-360m-dml-fp16-v2"' not in rp:
@@ -2085,7 +2234,7 @@ def main() -> int:
             "docs/model-selection.md",
             ["~219 MB", "~696 MB", "~1.56 GB", "~533 MB", "~421 MB"],
         ),
-        ("docs/using-the-app.md", ["~219 MB", "~421 MB"]),
+        ("docs/using-the-app.md", ["~219 MB"]),
         ("README.md", ["~219 MB"]),
     ]:
         text = (ROOT / path).read_text(encoding="utf-8")

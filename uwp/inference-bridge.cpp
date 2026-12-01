@@ -371,8 +371,12 @@ void run_logits() {
     std::string model_name = ::xllama::read_local_text("logits_model.txt");
     if (model_name.empty())
         model_name = ::xllama::read_local_text("model.txt");
-    if (model_name.empty())
-        model_name = "smollm2-360m-cpu-int4";
+    if (model_name.empty()) {
+        // No model is a default: a probe of a model nobody named is not evidence.
+        log_output("[xllama] logits: logits_model.txt and model.txt missing or empty - "
+                   "refusing to pick a model. Upload one and retry.\n");
+        return;
+    }
 
     log_output("[xllama] logits model: " + model_name + "\n");
     log_output("[xllama] logits prompt: " + prompt.substr(0, 80) + "\n");

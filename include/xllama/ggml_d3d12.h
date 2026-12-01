@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +32,7 @@
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "xllama/d3d12_capabilities.h"
+#include "xllama/d3d12_submission.h"
 
 namespace xllama {
 
@@ -85,7 +87,9 @@ inline bool d3d12_selftest_speed_gated(std::string_view type, int n, int k, int 
     return !(type == "iq3_xxs" && n == 3 && k == 256);
 }
 
-// Packed decode GB/s floors (scripts/bench-d3d12-selftest.sh, same numbers).
+// Packed decode GB/s floors. scripts/verify-d3d12-selftest.py reads them, the
+// tolerances below and d3d12_selftest_speed_gated from this header
+// (scripts/d3d12_selftest_contract.py): keep each constant on one line.
 // Q4 / Q5 / Q6 / IQ4_XS stay at the STREAM-class 100 GB/s kill. IQ3_XXS
 // decodes a 256-entry grid per nibble, so it is compute-bound: the 55 GB/s
 // floor is measured, not a target. It is derived from the committed Series S
@@ -133,6 +137,28 @@ D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_
 // allowed) enables the four-column prefill experiment. Anything else is 1.
 int d3d12_prefill_columns(std::string_view config);
 
+// What the backend is asked to enable beyond its shipping kernels. Each field
+// is one opt-in; the default is the shipping configuration.
+struct D3d12BackendOptions {
+    bool rope = false;            // d3d12-rope.txt = 1
+    bool bias_add = false;        // d3d12-bias-add.txt = 1
+    bool gpu_quant = false;       // d3d12-gpu-quant.txt = 1 (ADR 0017)
+    bool dispatch_timing = false; // d3d12-dispatch-timing.txt = 1 (#421)
+    int prefill_columns = 1;      // d3d12-prefill-columns.txt = 4 (#778)
+};
+
+// The options a set of knob files asks for: `read(name)` returns the text of
+// one LocalState knob file, empty when it is absent. This is the one list of
+// the backend's knob files and of how each is parsed; it asks for each name
+// once.
+D3d12BackendOptions
+d3d12_backend_options_from(const std::function<std::string(const char* name)>& read);
+
+// The same, from LocalState (local_knob.h). What the backend starts with unless
+// a caller that owns the device supplies options (ggml_d3d12_set_options in
+// src/bridge/ggml_d3d12_internal.h).
+D3d12BackendOptions read_d3d12_backend_options();
+
 // Tile width of one MUL_MAT: 4 only with the experiment on, a prefill batch
 // (ncols > 1) and a weight type that has a four-column kernel (Q4_0, Q4_K,
 // Q6_K). Decode and every other type keep the single-column kernel.
@@ -151,6 +177,37 @@ int d3d12_mm_threads(std::int64_t k);
 ggml_type d3d12_activation_type(ggml_type weight);
 void d3d12_quantize_activations(ggml_type weight, const float* x, std::size_t x_stride, int k,
                                 int ncols, std::uint8_t* out);
+
+// GPU activation quantize (opt-in, d3d12-gpu-quant.txt, ADR 0017): the same
+// blocks as d3d12_quantize_activations, written on the GPU by
+// shaders/ggml_d3d12_quantize_q8.hlsl. q8_0 runs one thread per pair of blocks,
+// so K must be a multiple of 64; q8_K one 32-thread group per block, K a
+// multiple of 256. Every d3d12 MUL_MAT has K % 256 == 0 (d3d12_mm_supported).
+inline constexpr int kD3d12QuantQ80Threads = 64;
+inline constexpr int kD3d12QuantQ8KThreads = 32;
+
+struct D3d12QuantDispatch {
+    std::uint32_t nblocks = 0;  // ggml blocks per column
+    std::uint32_t units = 0;    // q8_0: block pairs per column; q8_K: blocks
+    std::uint32_t groups_x = 0; // thread groups per column
+    std::uint32_t groups_y = 0; // columns; 0: nothing to run
+    bool ok = false;            // a supported type and shape within the group limit
+};
+
+// Whether a matmul input of `ncols` columns takes the GPU quantize when the
+// knob is on: prefill batches only (ncols > 1). Measured on Series S
+// (2026-12-01, package 1.12.0.3361): one quantize dispatch plus its barrier adds
+// about 11 us (q8_K) to 36-49 us (q8_0) to a decode submission, more than the
+// CPU quantize of one column costs, while a 512-column batch takes 65-114 us on
+// the GPU against milliseconds on the CPU. Decode keeps the CPU quantize until
+// the quantize lets a batch drop its flush.
+inline bool d3d12_gpu_quant_applies(std::int64_t ncols) {
+    return ncols > 1;
+}
+
+// The dispatch for `ncols` columns of `k` floats quantized to `activation`
+// (GGML_TYPE_Q8_0 or GGML_TYPE_Q8_K); ok is false for anything else.
+D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, std::int64_t ncols);
 
 // Host emulation of the shaders' per-thread lane mapping, unaligned loads and
 // algebra, on activations quantized as above: y[c*y_stride + r] ≈ W[r,:] · x_c.
@@ -316,8 +373,8 @@ bool d3d12_flag_enabled(std::string_view config);
 const char* d3d12_cols_class(std::int64_t ncols);
 
 struct D3d12DispatchKind {
-    std::string op;            // "mul_mat" | "get_rows" | "add" | "rope"
-    std::string type;          // weight type name, e.g. "q4_0"
+    std::string op;            // "mul_mat" | "get_rows" | "add" | "rope" | "quantize"
+    std::string type;          // weight type name, e.g. "q4_0"; q8_0 / q8_K for "quantize"
     int threads = 0;           // 64 | 128 for mul_mat, kD3d12AddThreads for add, 0 for get_rows
     int columns_per_group = 1; // kernel variant (the single-column kernel is 1)
     std::string cols;          // d3d12_cols_class(ncols)
@@ -380,7 +437,7 @@ std::string d3d12_layer_label(std::optional<int> layer);
 // Aggregation key: one transformer layer (or unattributed) × one op.
 struct D3d12LayerKey {
     std::optional<int> layer; // nullopt = unattributed
-    std::string op;           // "mul_mat" | "get_rows" | "add" | "rope"
+    std::string op;           // "mul_mat" | "get_rows" | "add" | "rope" | "quantize"
     bool operator==(const D3d12LayerKey& o) const {
         return layer == o.layer && op == o.op;
     }
@@ -430,11 +487,7 @@ bool d3d12_read_dispatch_times(bool requested, bool queries_recorded, std::size_
         return false;
     const std::uint64_t* ticks = queries_recorded ? map() : nullptr;
     for (std::size_t i = 0; i < count; ++i) {
-        std::optional<double> ms;
-        if (ticks && frequency && ticks[i + 1] > ticks[i])
-            ms = 1000.0 * static_cast<double>(ticks[i + 1] - ticks[i]) /
-                 static_cast<double>(frequency);
-        record(i, ms);
+        record(i, ticks ? d3d12c::timestamp_ms(ticks[i], ticks[i + 1], frequency) : std::nullopt);
     }
     return ticks != nullptr; // caller must unmap the successful readback
 }
@@ -499,6 +552,8 @@ struct D3d12SelftestRow {
 // Against the CPU backend (q8 activations + ggml vec_dot): only float
 // summation order may differ (#312, predeclared gate A).
 inline constexpr double kD3d12SelftestRelTol = 1e-5;
+// ROPE against ggml-cpu's ggml_rope_ext: normalised mean squared error (G2).
+inline constexpr double kD3d12SelftestRopeNmseTol = 1e-7;
 
 const char* d3d12_selftest_csv_header();
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label);

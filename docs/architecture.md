@@ -169,6 +169,9 @@ applied to the stateless path),
 helpers for the GPU probes and the d3d12 backend; `CommandContext` creates the
 queue, allocator, list and fence that the probes and the backend's `Gpu` both
 derive from; Windows-only, empty on Linux),
+`dxgi_video_memory.h` (the one DXGI adapter lookup and local video-memory
+query, used by `gpu_mem_info`, the backend's device memory, the capability
+receipt and the probes; Windows-only),
 the ggml backend `d3d12` (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS MUL_MAT with q8
 activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops behind LocalState
 knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE (`d3d12-rope.txt`,
@@ -178,7 +181,8 @@ supplied device), `ggml_d3d12_buffers.cpp` (`D3D12_Host` and `D3D12_Weights`
 buffers and buffer types), `ggml_d3d12_graph.cpp` (backend interface and graph
 compute), `ggml_d3d12_device.cpp` (device, registry, public entry points) and
 `ggml_d3d12_selftest.cpp` (selftest cases and runners, device capabilities),
-which share `ggml_d3d12_gpu.h` (`struct Gpu`, the PSO table and the helpers more
+which share `ggml_d3d12_gpu.h` (`struct Gpu`, its fields grouped as `init`, `options`,
+`pipelines`, `timing`, `scratch`, `lifetime` and `stats`; the PSO table and the helpers more
 than one of them uses, in `xllama::d3d12_detail`),
 `ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
 and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and
@@ -994,8 +998,10 @@ so in-place console updates never collide on identity. Exception: **1.5.0.0
 changed the package identity itself** (`VenereLabs.xllama` →
 `GianlucaMazza.xllama`, PR #163) — across that boundary there is no in-place
 update: it installs as a new app and LocalState does not carry over (see
-`install-release.md`). First-launch chat default
-on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
+`install-release.md`). No chat model is a default: the first launch opens
+**Choose a model** with the catalogue's `recommended` entry (**`lfm25-350m`**)
+preselected (`model_recommendation.h`), and nothing downloads until the user
+picks one.
 
 On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
 llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
@@ -1128,6 +1134,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `cpu_smoke.cpp`                    | `session.h`, `decode_loop.h` (native CPU GGUF numerics; run by `scripts/run-cpu-smoke.py`, not ctest)                                                 |
 | `test_api_sampling.cpp`            | `api_sampling.h` (field ranges, `repeat_penalty` spelling, model values, negative seed)                                                               |
 | `test_catalogue.cpp`               | `catalogue.h` parse of the shipped manifest, malformed entries, signed envelope, Store SKU `store` filter                                             |
+| `test_model_recommendation.cpp`    | `model_recommendation.h`: the recommended chat entry, download size and measured-speed label of the model choice                                      |
 | `test_content_filter.cpp`          | `content_filter.h` phrase list, word-boundary match, Store default-on, LocalState opt-in                                                              |
 | `test_llama_patches.cpp`           | `llama_patches.h` (the list equals `patches/0*.patch`, in order)                                                                                      |
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |
@@ -1181,6 +1188,8 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                           |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                      |
+| `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                               |
+| `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                               |
 | `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |
 | `test_json_utils.cpp`              | `json_utils.h`                                                                                                                                        |
 | `test_kv_store.cpp`                | `kv_store.h`                                                                                                                                          |
@@ -1290,6 +1299,10 @@ flags are supported:
   `LocalState\debug-dashboard.flag` show a collapsed-by-default panel of real
   hub, LAN, and inference readings composed by `debug_dashboard.h`. Chat
   controls stay in place; missing sources render as `unavailable`.
+  Autopilot's `dump_dashboard` action writes the same text to
+  `LocalState\debug-dashboard.txt`, whether or not the panel is shown, so a host
+  check reads the strings the tests pin: the panel is taller than the screen and
+  scrolls away after a turn, so a frame cannot show every row (#1040).
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
@@ -1318,6 +1331,8 @@ Deletion records a `.deleting` marker before removing a conversation. Recovery k
 | `headroom_mb` | `int`         | `0`           | Measured working-set increase of a per-use job (image, transcription) for `transient_job.h`; `0` = unmeasured, always releases the chat model; required on `diffusion` and `transcription` entries                                                                                                                                                         |
 | `sampling`    | object        | `{}`          | Per-model sampling defaults (see below); an invalid one refuses the entry                                                                                                                                                                                                                                                                                  |
 | `store`       | `bool`        | `false`       | Store SKU allowlist (`filter_store_catalogue`). Developer Mode ignores it. `true` only for App-budget CPU chat; image / GPU-offload entries are dropped even if set. Models that need an in-app licence acceptance the app does not have (Gemma Prohibited Use, Llama 3.2 AUP) stay `false`. Threshold: `kStoreAppPeakBudgetMiB` (512), see `catalogue.h`. |
+| `measured`    | object        | absent        | Series S figures `{decode_tps, prefill_tps, peak_mib, source}` copied from the entry's generated row in `bench/benchmark-summary.json`; `check-coherence.py` fails when a copy drifts from the row or the row is not a Series S host. The model choice and `/api/catalog` show them before a download                                                      |
+| `recommended` | `bool`        | `false`       | The one chat model the catalogue recommends (`model_recommendation.h`); it must be on the Store allowlist and carry `measured`. The first-launch choice preselects it; nothing downloads it without the user. No model ships in the MSIX (`check-coherence.py` and the MSIX inventory refuse weight files)                                                 |
 
 `IsModelProvisioned(name, expected_files)` runs in dual mode: **expected-aware**
 requires the manifest's `files[].filename` to be present (case-insensitive),
