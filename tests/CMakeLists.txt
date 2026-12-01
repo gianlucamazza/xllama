@@ -168,6 +168,8 @@ target_compile_definitions(xllama-tests PRIVATE
     MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json"
     CONTENT_FILTER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/content-filter.txt"
     CONTENT_FILTER_HEADER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../include/xllama/content_filter.h"
+    MAINPAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/MainPage.cpp"
+    MAINPAGE_IMAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/mainpage-image.cpp"
     SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json"
     XLLAMA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
