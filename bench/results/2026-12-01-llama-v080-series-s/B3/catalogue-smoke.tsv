@@ -1,0 +1,12 @@
+model	http	seconds	finish_reason	content
+gemma3-270m	200	2	stop	Answer: Rome 
+gemma4-e2b	200	5	stop	Rome
+lfm25-230m	200	1	stop	Italy
+lfm25-350m	200	1	stop	Rome
+lfm25-1.2b-instruct	200	3	stop	Rome
+lfm2-2.6b	200	4	stop	Rome
+llama32-3b	200	4	stop	Rome
+qwen25-coder-0.5b	200	2	stop	Rome
+qwen25-coder-1.5b	200	3	stop	Rome
+lfm25-1.2b-thinking	200	2	length	Okay, let's see. The user asked, "What is the
+lfm25-8b-a1b	200	7	length	The user asks: "What is the capital of Italy? Answer in

@@ -1,0 +1,2 @@
+A1 package xllama_1.12.0.3164_x64.msix sha256=ddf0b8f71d79d930c6399a895bd8c7a33570a4ed06d0c516b24b81083364634d run=46555122321
+A1 installed GianlucaMazza.xllama_1.12.0.3164_x64__pj67f1fcj4n14

@@ -1,0 +1,2 @@
+B3 package xllama_1.12.0.3168_x64.msix sha256=e3e027750bc3370fa9cd6cb750fc0fb4d63093cd8f46e96513dbdd896946f640 run=46555231822
+B3 installed GianlucaMazza.xllama_1.12.0.3168_x64__pj67f1fcj4n14

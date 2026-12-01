@@ -1,0 +1,202 @@
+{
+ "generative": [
+  {
+   "model": "gemma3-270m",
+   "file": "gemma-3-270m-it-Q4_K_M.gguf",
+   "sha256": "b1baabd6b729e4041822220d3e648e00d99cac5df86b10dffb77bcccf0688e39",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 2.3877062797546387,
+   "floor_nmse": 0.026576350105947368,
+   "byte_identical": true
+  },
+  {
+   "model": "gemma4-e2b",
+   "file": "gemma-4-E2B-it-Q3_K_S.gguf",
+   "sha256": "80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 3.2245935201644897,
+   "floor_nmse": 0.021410276020349426,
+   "byte_identical": true
+  },
+  {
+   "model": "granite40-h-tiny",
+   "file": "granite-4.0-h-tiny-Q3_K_S.gguf",
+   "sha256": "5ec3f4af77fffead37b09984a97625f0f532f6ae2ead65b5019bce6dd8b4d0cd",
+   "verdict": "PASS",
+   "positions": 7,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 0.9821280241012573,
+   "floor_nmse": 0.006902254805650475,
+   "byte_identical": true
+  },
+  {
+   "model": "lfm2-2.6b",
+   "file": "LFM2-2.6B-Q4_K_M.gguf",
+   "sha256": "384bc877b6c37064982f96885bef69e4475919f5969218ed4e3b9399ae0340df",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 1.0438423156738281,
+   "floor_nmse": 0.006540034220612781,
+   "byte_identical": true
+  },
+  {
+   "model": "lfm25-1.2b-instruct",
+   "file": "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+   "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 3.814697265625e-06,
+   "floor_nmse": 2.898722783746441e-14,
+   "byte_identical": true
+  },
+  {
+   "model": "lfm25-1.2b-thinking",
+   "file": "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
+   "sha256": "7223a2202405b02e8e1e6c5baa543c43dc98c1d9741a5c2a0ee1583212e1231b",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 0.8064180612564087,
+   "floor_nmse": 0.006191647072477317,
+   "byte_identical": true
+  },
+  {
+   "model": "lfm25-230m",
+   "file": "LFM2.5-230M-QAD-Q4_0.gguf",
+   "sha256": "e75f83268de11b2a1bcfab5f3b5c5c0c97569ddbbc0990aad88437e45b8ba292",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 2.86102294921875e-06,
+   "floor_nmse": 1.5733315768152444e-14,
+   "byte_identical": true
+  },
+  {
+   "model": "lfm25-350m",
+   "file": "LFM2.5-350M-QAD-Q4_0.gguf",
+   "sha256": "3d10b6ab8fc91a919534b9558e266255aca0bbc7f6d015963599aa9e74e05b1d",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 3.0994415283203125e-06,
+   "floor_nmse": 1.8630018274524133e-14,
+   "byte_identical": true
+  },
+  {
+   "model": "lfm25-8b-a1b",
+   "file": "LFM2.5-8B-A1B-UD-IQ3_S.gguf",
+   "sha256": "4a3c682957fa64e4361f651d6a157caaf8f2447bff64167eee0d258c0c937ef4",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 4.778119087219238,
+   "floor_nmse": 0.006718613826563926,
+   "byte_identical": true
+  },
+  {
+   "model": "llama32-3b",
+   "file": "Llama-3.2-3B-Instruct-Q3_K_S.gguf",
+   "sha256": "81bd392ed38532d17f8be3942ec3237747ccc9d91365e6cc31e060be3f0edac8",
+   "verdict": "PASS",
+   "positions": 8,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 0.4591863751411438,
+   "floor_nmse": 0.0016618820330948534,
+   "byte_identical": true
+  },
+  {
+   "model": "phi4-mini",
+   "file": "Phi-4-mini-instruct-Q4_K_M.gguf",
+   "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+   "verdict": "PASS",
+   "positions": 7,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 1.1303844451904297,
+   "floor_nmse": 0.00020290861526901688,
+   "byte_identical": true
+  },
+  {
+   "model": "qwen25-coder-0.5b",
+   "file": "Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf",
+   "sha256": "8c3d7a77d612727c35cc6f94ee9316e00ad53ba1cb41414e6b26b96be6a5338a",
+   "verdict": "PASS",
+   "positions": 7,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 0.5907855033874512,
+   "floor_nmse": 0.00039864485146185347,
+   "byte_identical": true
+  },
+  {
+   "model": "qwen25-coder-1.5b",
+   "file": "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+   "sha256": "5ecd6f45e137154099741291848db7415b5effa1ae69228f20dacea31dbf5ce4",
+   "verdict": "PASS",
+   "positions": 7,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 0.7004828453063965,
+   "floor_nmse": 0.0010000383514637008,
+   "byte_identical": true
+  },
+  {
+   "model": "qwen3-1.7b",
+   "file": "Qwen3-1.7B-Q4_K_M.gguf",
+   "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+   "verdict": "PASS",
+   "positions": 7,
+   "candidate_max_abs": 0.0,
+   "candidate_nmse": 0.0,
+   "floor_max_abs": 1.0040273666381836,
+   "floor_nmse": 0.0025833220289694374,
+   "byte_identical": true
+  },
+  {
+   "model": "qwen35-0.8b",
+   "file": "Qwen3.5-0.8B-Q4_K_M.gguf",
+   "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+   "verdict": "PASS",
+   "positions": 7,
+   "candidate_max_abs": 0.6043591499328613,
+   "candidate_nmse": 0.0014474675574132946,
+   "floor_max_abs": 0.6743991374969482,
+   "floor_nmse": 0.0017415886171118346,
+   "byte_identical": false
+  }
+ ],
+ "embedding": [
+  {
+   "model": "embed-bge-m3",
+   "file": "bge-m3-Q8_0.gguf",
+   "sha256": "950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167",
+   "floats": 1024,
+   "byte_identical": true,
+   "vector_sha256": "7d54ed0670da2ba7bc9900ee14abbde8e19f44715273e932bbd08a17ef8f6962"
+  },
+  {
+   "model": "embed-nomic-v2-moe",
+   "file": "nomic-embed-text-v2-moe-q8_0.gguf",
+   "sha256": "36c5817bc25f379e62021f49efde05b10ed3b0c93ab8059c43173a7a5de73565",
+   "floats": 768,
+   "byte_identical": true,
+   "vector_sha256": "604cf7295ed76cfbcdb97c97f818e535664b1768a8190370f761ed5f3c276cd4"
+  }
+ ]
+}
