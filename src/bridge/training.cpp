@@ -220,6 +220,10 @@ bool apply_bool_field(TrainingJob& job, const std::string& key, bool val, bool i
         job.do_quantize = is_null ? false : val;
         return true;
     }
+    if (key == "gui_samples_only") {
+        job.gui_samples_only = is_null ? false : val;
+        return true;
+    }
     return true;
 }
 
@@ -479,6 +483,10 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
         set_err(err, "max_retention_loss_increase must be finite and >= 0");
         return false;
     }
+    if (job.gui_samples_only && job.method != TrainMethod::PartialFt) {
+        set_err(err, "gui_samples_only applies to method partial_ft only");
+        return false;
+    }
     if (job.max_retention_loss_increase > 0.0 && job.method != TrainMethod::PartialFt) {
         set_err(err, "max_retention_loss_increase applies to method partial_ft only");
         return false;
@@ -532,7 +540,8 @@ std::string format_training_job_summary(const TrainingJob& job) {
        << " device=" << training_device_name(job.device) << " base=" << job.base_model;
     if (job.method == TrainMethod::PartialFt) {
         os << " epochs=" << job.epochs << " n_ctx_train=" << job.n_ctx_train
-           << " param_filter=" << job.param_filter.size();
+           << " param_filter=" << job.param_filter.size()
+           << " samples=" << (job.gui_samples_only ? "gui" : "all");
     } else {
         os << " steps=" << job.steps << " rank=" << job.lora_rank;
     }

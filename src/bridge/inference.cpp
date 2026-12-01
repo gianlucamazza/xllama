@@ -584,10 +584,13 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     std::string lora_base;
     if (!params.lora_path.empty())
         lora_base = std::filesystem::path(params.lora_path).filename().string();
+    std::string pick_err;
     const std::string abs_model_path =
-        first_gguf_in_dir(resolve_model_path(params.model_path), lora_base);
+        first_gguf_in_dir(resolve_model_path(params.model_path), lora_base, &pick_err);
     if (abs_model_path.empty()) {
-        res.error_msg = "no .gguf file in model dir: " + resolve_model_path(params.model_path);
+        res.error_msg = !pick_err.empty() ? pick_err
+                                          : "no .gguf file in model dir: " +
+                                                resolve_model_path(params.model_path);
         log_output("[xllama] " + res.error_msg + "\n");
         if (params.on_status)
             params.on_status("error: " + res.error_msg);

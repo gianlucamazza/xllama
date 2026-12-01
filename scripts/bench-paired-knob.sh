@@ -86,7 +86,7 @@ run_arm() { # pair order arm
 	local -a expect forbid arm_args
 	# The running app holds xllama.log open, so stop it first; whether or not
 	# the delete succeeds, only the lines added during this arm are checked.
-	"$DEPLOY" stop-app "$PFN" >/dev/null 2>&1 || true
+	"$DEPLOY" stop-app "$PFN" >/dev/null || true
 	[[ -n "$KNOB" ]] && { "$DEPLOY" delete-file "$PFN" "$KNOB" >/dev/null 2>&1 || true; }
 	"$DEPLOY" delete-file "$PFN" xllama.log >/dev/null 2>&1 || true
 	skip=$("$DEPLOY" get-log 2>/dev/null | wc -l)

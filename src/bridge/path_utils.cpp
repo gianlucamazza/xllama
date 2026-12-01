@@ -6,9 +6,15 @@
 #include "xllama/platform.h"
 #include "xllama/utf8_utils.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
+#include <set>
+#include <utility>
+#include <vector>
 
 #ifdef XLLAMA_UWP
     #ifndef WIN32_LEAN_AND_MEAN
@@ -254,61 +260,135 @@ bool model_uses_llama_backend(const std::string& model_id) {
 namespace {
 
 // llama.cpp names the shards of a split GGUF "<prefix>-NNNNN-of-MMMMM.gguf"
-// (llama_split_path) and loads the set only from shard 1. Returns the shard
-// number, or 0 for a file that is not a shard.
-int gguf_shard_number(const std::string& name) {
+// (llama_split_path) and loads the set only from shard 1.
+struct GgufShard {
+    std::string prefix;
+    int number = 0; // 0: not a shard
+    int count = 0;
+};
+
+GgufShard gguf_shard(const std::string& name) {
     static constexpr char kTail[] = "-00000-of-00000.gguf";
     const std::size_t n = sizeof(kTail) - 1;
     if (name.size() <= n)
-        return 0;
+        return {};
     const std::string tail = name.substr(name.size() - n);
     for (std::size_t i = 0; i < n; ++i) {
         const bool digit = kTail[i] == '0';
         if (digit ? !std::isdigit(static_cast<unsigned char>(tail[i])) : tail[i] != kTail[i])
-            return 0;
+            return {};
     }
-    return std::atoi(tail.c_str() + 1);
+    const int number = std::atoi(tail.c_str() + 1);
+    const int count = std::atoi(tail.c_str() + 10);
+    if (number < 1 || count < 1 || number > count)
+        return {};
+    return {name.substr(0, name.size() - n), number, count};
+}
+
+std::string join_names(const std::vector<std::string>& names) {
+    std::string out;
+    for (const auto& n : names)
+        out += (out.empty() ? "" : ", ") + n;
+    return out;
 }
 
 } // namespace
 
-std::string first_gguf_in_dir(const std::string& path, const std::string& exclude_filename) {
+std::string pick_gguf(const std::vector<std::string>& names, const std::string& exclude_filename,
+                      std::string* error) {
+    if (error)
+        error->clear();
+    const auto lower = [](std::string s) {
+        for (auto& c : s)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    const std::string exclude = lower(exclude_filename);
+    std::vector<std::string> wholes, adapters;
+    // (lower-case prefix, count) -> shard number -> the name as listed
+    std::map<std::pair<std::string, int>, std::map<int, std::string>> sets;
+    for (const auto& name : names) {
+        const std::string low = lower(name);
+        if (low.size() <= 5 || low.compare(low.size() - 5, 5, ".gguf") != 0)
+            continue;
+        if (!exclude.empty() && low == exclude)
+            continue;
+        if (low == "model.gguf")
+            return name;
+    }
+    for (const auto& name : names) {
+        const std::string low = lower(name);
+        if (low.size() <= 5 || low.compare(low.size() - 5, 5, ".gguf") != 0)
+            continue;
+        if (!exclude.empty() && low == exclude)
+            continue;
+        if (low.find("adapter") != std::string::npos || low.find("lora") != std::string::npos) {
+            adapters.push_back(name);
+            continue;
+        }
+        const GgufShard shard = gguf_shard(low);
+        if (shard.number == 0)
+            wholes.push_back(name);
+        else
+            sets[{shard.prefix, shard.count}][shard.number] = name;
+    }
+    const auto fail = [&](const std::string& why) {
+        if (error)
+            *error = why;
+        return std::string();
+    };
+    if (wholes.size() + sets.size() > 1) {
+        std::vector<std::string> listed = wholes;
+        for (const auto& [key, shards] : sets) {
+            char tail[32];
+            std::snprintf(tail, sizeof(tail), "-*-of-%05d.gguf", key.second);
+            listed.push_back(key.first + tail);
+        }
+        std::sort(listed.begin(), listed.end());
+        return fail("GGUF files of more than one model (" + join_names(listed) + ")");
+    }
+    if (wholes.size() == 1)
+        return wholes.front();
+    if (sets.size() == 1) {
+        const auto& [key, shards] = *sets.begin();
+        for (int i = 1; i <= key.second; ++i) {
+            if (!shards.count(i)) {
+                return fail("split GGUF " + key.first + " is missing shard " + std::to_string(i) +
+                            " of " + std::to_string(key.second));
+            }
+        }
+        return shards.at(1);
+    }
+    if (!adapters.empty()) {
+        std::sort(adapters.begin(), adapters.end());
+        return adapters.front();
+    }
+    return {};
+}
+
+std::string first_gguf_in_dir(const std::string& path, const std::string& exclude_filename,
+                              std::string* error) {
+    if (error)
+        error->clear();
     std::error_code ec;
     if (!std::filesystem::is_directory(path, ec))
         return path;
-
-    const auto model_gguf = std::filesystem::path(path) / "model.gguf";
-    if (std::filesystem::is_regular_file(model_gguf, ec))
-        return model_gguf.string();
-
-    // A directory lists its entries in an order the file system chooses, so
-    // rank every candidate and break ties by name: a whole file or the first
-    // shard of a split one, then a later shard (llama.cpp then says which
-    // shard it was given), then an adapter-looking name.
-    std::string best;
-    int best_rank = 3;
+    // The caller loads a file: a directory named like one is not a candidate.
+    std::vector<std::string> names;
     for (const auto& de : std::filesystem::directory_iterator(path, ec)) {
-        if (ec || de.path().extension() != ".gguf")
-            continue;
-        // The caller loads a file: a directory named like one is not a candidate.
         std::error_code type_ec;
-        if (!de.is_regular_file(type_ec) || type_ec)
+        if (ec || !de.is_regular_file(type_ec) || type_ec)
             continue;
-        const std::string name = de.path().filename().string();
-        if (!exclude_filename.empty() && name == exclude_filename)
-            continue;
-        int rank = 0;
-        if (name.find("adapter") != std::string::npos || name.find("lora") != std::string::npos)
-            rank = 2;
-        else if (gguf_shard_number(name) > 1)
-            rank = 1;
-        const std::string candidate = de.path().string();
-        if (rank < best_rank || (rank == best_rank && candidate < best)) {
-            best = candidate;
-            best_rank = rank;
-        }
+        names.push_back(de.path().filename().string());
     }
-    return best;
+    std::string why;
+    const std::string name = pick_gguf(names, exclude_filename, &why);
+    if (name.empty()) {
+        if (error && !why.empty())
+            *error = why + " in " + path;
+        return {};
+    }
+    return (std::filesystem::path(path) / name).string();
 }
 
 } // namespace xllama

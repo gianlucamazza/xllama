@@ -160,11 +160,6 @@
   .gcard dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 6px 10px; font-size: 13px; }
   .gcard dt { color: var(--ink-2); }
   .gcard dd { margin: 0; text-align: right; font-family: ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
-  .chip.ok  { background: color-mix(in srgb, #0ca30c 16%, transparent); color: #0a850a; }
-  .chip.warn{ background: color-mix(in srgb, #fab219 22%, transparent); color: #9a6b00; }
-  :root[data-theme="dark"] .chip.ok, .wrap .chip.ok { color: #37c437; }
-  :root[data-theme="dark"] .chip.warn { color: #e7b64a; }
 
   details.table { margin-top: 22px; }
   details.table summary { cursor: pointer; font-size: 13.5px; color: var(--ink-2); font-weight: 550; padding: 6px 0; }
@@ -276,6 +271,10 @@
     "n": 3,
     "ram": 234,
     "date": "2026-11-30",
+    "catalogue": {
+      "id": "lfm25-230m",
+      "mib": 142
+    },
     "src": "2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog"
   },
   {
@@ -290,6 +289,10 @@
     "n": 3,
     "ram": 311,
     "date": "2026-11-30",
+    "catalogue": {
+      "id": "lfm25-350m",
+      "mib": 209
+    },
     "src": "2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog"
   },
   {
@@ -304,6 +307,10 @@
     "n": 3,
     "ram": 366,
     "date": "2026-10-11",
+    "catalogue": {
+      "id": "gemma3-270m",
+      "mib": 241
+    },
     "src": "2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6"
   },
   {
@@ -318,6 +325,10 @@
     "n": 3,
     "ram": 708,
     "date": "2026-07-25",
+    "catalogue": {
+      "id": "smollm2-360m-cpu-int4",
+      "mib": 401
+    },
     "src": "t6-shipped-confirm",
     "tag": "shipping control"
   },
@@ -333,6 +344,7 @@
     "n": 1,
     "ram": 402,
     "date": "2026-07-08",
+    "catalogue": null,
     "src": "phase35-llamacpp-scaling"
   },
   {
@@ -347,6 +359,10 @@
     "n": 3,
     "ram": 1206,
     "date": "2026-10-11",
+    "catalogue": {
+      "id": "smollm2-360m-dml-fp16-v2",
+      "mib": 695
+    },
     "src": "2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2",
     "tag": "#91 fixed (rmsfix)"
   },
@@ -362,6 +378,10 @@
     "n": 2,
     "ram": 533,
     "date": "2026-07-27",
+    "catalogue": {
+      "id": "qwen25-coder-0.5b",
+      "mib": 379
+    },
     "src": "phase14-console",
     "tag": "coding \u00b7 n_ctx 4096"
   },
@@ -377,6 +397,10 @@
     "n": 3,
     "ram": 715,
     "date": "2026-11-15",
+    "catalogue": {
+      "id": "qwen35-0.8b",
+      "mib": 508
+    },
     "src": "2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6"
   },
   {
@@ -391,6 +415,10 @@
     "n": 3,
     "ram": 786,
     "date": "2026-11-30",
+    "catalogue": {
+      "id": "lfm25-1.2b-instruct",
+      "mib": 664
+    },
     "src": "2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog"
   },
   {
@@ -405,6 +433,10 @@
     "n": 3,
     "ram": 861,
     "date": "2026-11-30",
+    "catalogue": {
+      "id": "lfm25-1.2b-instruct",
+      "mib": 664
+    },
     "src": "2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog"
   },
   {
@@ -419,6 +451,10 @@
     "n": 2,
     "ram": 811,
     "date": "2026-07-27",
+    "catalogue": {
+      "id": "lfm25-1.2b-thinking",
+      "mib": 697
+    },
     "src": "phase14-console",
     "tag": "reasoning \u00b7 think blocks stripped for display"
   },
@@ -434,6 +470,10 @@
     "n": 3,
     "ram": 1176,
     "date": "2026-11-30",
+    "catalogue": {
+      "id": "qwen25-coder-1.5b",
+      "mib": 940
+    },
     "src": "2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog",
     "tag": "coding \u00b7 n_ctx 4096"
   },
@@ -449,6 +489,10 @@
     "n": 2,
     "ram": 1398,
     "date": "2026-07-27",
+    "catalogue": {
+      "id": "qwen3-1.7b",
+      "mib": 1056
+    },
     "src": "phase14-console",
     "tag": "chat upgrade"
   },
@@ -464,6 +508,10 @@
     "n": 3,
     "ram": 2324,
     "date": "2026-11-15",
+    "catalogue": {
+      "id": "smollm2-1.7b-cpu-int4",
+      "mib": 1410
+    },
     "src": "2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4"
   },
   {
@@ -478,6 +526,10 @@
     "n": 3,
     "ram": 2731,
     "date": "2026-11-15",
+    "catalogue": {
+      "id": "gemma4-e2b",
+      "mib": 2332
+    },
     "src": "2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6",
     "tag": "default quant of its catalogue entry"
   },
@@ -493,6 +545,10 @@
     "n": 3,
     "ram": 1629,
     "date": "2026-11-30",
+    "catalogue": {
+      "id": "lfm2-2.6b",
+      "mib": 1491
+    },
     "src": "2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog"
   },
   {
@@ -507,10 +563,11 @@
     "n": 2,
     "ram": 2116,
     "date": "2026-07-27",
+    "catalogue": null,
     "src": "phase14-console"
   },
   {
-    "model": "LFM2.5-8B-A1B (tested, not shipping)",
+    "model": "LFM2.5-8B-A1B (experimental)",
     "quant": "UD-IQ3_S",
     "be": "llama",
     "backend": "llama.cpp CPU \u00b7 t6",
@@ -521,8 +578,31 @@
     "n": 3,
     "ram": 3553,
     "date": "2026-07-30",
+    "catalogue": {
+      "id": "lfm25-8b-a1b",
+      "mib": 3405
+    },
     "src": "phase15-moe-console",
     "tag": "H2 FAIL \u00b7 experimental catalogue entry"
+  },
+  {
+    "model": "Granite-4.0-H-Tiny",
+    "quant": "Q3_K_S",
+    "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6",
+    "prefill": 57.34,
+    "decode": 21.73,
+    "lo": 21.66,
+    "hi": 21.75,
+    "n": 3,
+    "ram": 3100,
+    "date": "2026-11-24",
+    "catalogue": {
+      "id": "granite40-h-tiny",
+      "mib": 2921
+    },
+    "src": "2026-11-24-granite40-h-tiny/t3-series-s",
+    "tag": "#273 gate PASS \u00b7 experimental catalogue entry"
   },
   {
     "model": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
@@ -536,6 +616,7 @@
     "n": 3,
     "ram": 2203,
     "date": "2026-10-02",
+    "catalogue": null,
     "src": "2026-10-02-fa-gguf-gpu"
   },
   {
@@ -550,6 +631,10 @@
     "n": 3,
     "ram": 1827,
     "date": "2026-10-11",
+    "catalogue": {
+      "id": "llama32-3b",
+      "mib": 1471
+    },
     "src": "2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6"
   },
   {
@@ -564,6 +649,10 @@
     "n": 3,
     "ram": 2765,
     "date": "2026-09-29",
+    "catalogue": {
+      "id": "phi4-mini",
+      "mib": 2376
+    },
     "src": "2026-09-30-catalogue-gates"
   },
   {
@@ -578,8 +667,8 @@
     "n": 1,
     "ram": 2453,
     "date": "2026-07-16",
-    "src": "phase7-scale",
-    "tag": "not in catalogue"
+    "catalogue": null,
+    "src": "phase7-scale"
   },
   {
     "model": "Gemma-4-E2B",
@@ -593,6 +682,7 @@
     "n": 1,
     "ram": 2534,
     "date": "2026-07-14",
+    "catalogue": null,
     "src": "phase6-gemma",
     "tag": "legacy 2-bit"
   },
@@ -608,6 +698,7 @@
     "n": 1,
     "ram": 999,
     "date": "2026-07-07",
+    "catalogue": null,
     "src": "phase2-dml",
     "tag": "GPU int4"
   }
@@ -668,8 +759,22 @@
     "src": "2026-09-30-h9-rescore"
   }
 ];
-  const MAX_KV_REUSE = 20.02;
-  const LATEST_RUN = "2026-11-30";
+  const KV_REUSE = {"speedup": 20.02, "label": "llama.cpp · LFM2-2.6B", "date": "2026-07-16"};
+  const RUNS = {"oldest": "2026-07-07", "latest": "2026-11-30", "on_latest": 6};
+  const SPOTLIGHT = [
+  {
+    "catalogue": "gemma3-270m",
+    "quant": "Q4_K_M",
+    "note": "Fast, tiny chat model; Gemma template applied on-device.",
+    "src": "2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6"
+  },
+  {
+    "catalogue": "gemma4-e2b",
+    "quant": "Q3_K_S",
+    "note": "Advanced catalogue entry. A single GGUF over 2 GB loads; Q3_K_S avoids the early-EOG failure observed with the legacy IQ2_M quant.",
+    "src": "2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6"
+  }
+];
   // END GENERATED BENCHMARK DATA
   const METRICS = {
     decode:  { label: "Decode", unit: "tok/s", cap: "Generation throughput — the rate a user feels. Higher is better.", better: "high" },
@@ -689,7 +794,8 @@
   // The backends named in the header and legend are the ones in the data.
   const used = Object.keys(BACKENDS).filter(k => DATA.some(r => r.be === k));
   document.getElementById("sub").textContent =
-    `Every text model xllama has run on the console (Developer Mode), across ${used.length} backends: ` +
+    `Every text-model configuration selected in bench/benchmark-summary.json, measured on the console ` +
+    `(Developer Mode) between ${RUNS.oldest} and ${RUNS.latest}, across ${used.length} backends: ` +
     used.map(k => BACKENDS[k].name).join(", ") +
     ". Decode throughput is what a user feels; higher is better.";
   document.getElementById("legend").innerHTML =
@@ -708,7 +814,7 @@
     rows.forEach((r, i) => {
       const row = document.createElement("div"); row.className = "row";
       const lab = document.createElement("div"); lab.className = "lab";
-      lab.innerHTML = `<b>${r.model}</b><span class="q">${r.quant} · ${BACKENDS[r.be].short}${r.tag ? " · "+r.tag : ""}</span>`;
+      lab.innerHTML = `<b>${r.model}</b><span class="q">${[r.quant, BACKENDS[r.be].short, r.tag, r.catalogue ? null : "not in catalogue"].filter(Boolean).join(" · ")}</span>`;
       const track = document.createElement("div"); track.className = "track";
       const bar = document.createElement("div"); bar.className = "bar";
       if (r[metric] === null) {
@@ -771,8 +877,8 @@
   document.getElementById("heroStats").innerHTML = `
     <div class="stat"><p class="k">Fastest decode</p><div class="v">${fastest.decode.toFixed(1)} <small>tok/s</small></div><p class="n">${fastest.model} · ${BACKENDS[fastest.be].name}</p></div>
     <div class="stat"><p class="k">Lightest</p><div class="v">${lightest.ram} <small>MiB</small></div><p class="n">${lightest.model} · ${lightest.quant}</p></div>
-    <div class="stat"><p class="k">Models benched</p><div class="v">${DATA.length} <small>configs</small></div><p class="n">latest run · ${LATEST_RUN}</p></div>
-    <div class="stat"><p class="k">KV-reuse win</p><div class="v">${MAX_KV_REUSE.toFixed(1)}<small>×</small></div><p class="n">best measured turn-2 prefill</p></div>`;
+    <div class="stat"><p class="k">Configurations</p><div class="v">${DATA.length} <small>rows</small></div><p class="n">${RUNS.on_latest} measured ${RUNS.latest} · oldest ${RUNS.oldest}</p></div>
+    <div class="stat"><p class="k">KV-reuse win</p><div class="v">${KV_REUSE.speedup.toFixed(1)}<small>×</small></div><p class="n">turn-2 prefill · ${KV_REUSE.label} · ${KV_REUSE.date}</p></div>`;
 
   document.getElementById("quality").innerHTML = [...QUALITY]
     .sort((a,b) => b.score-a.score)
@@ -780,24 +886,23 @@
     .join("");
 
   // gemma cards
-  const GEMMA = [
-    { model: "Gemma-3-270M", arch: "gemma3", quant: "Q4_K_M", size: "253 MB",
-      status: ["ok", "Console ✓"], note: "Catalogue entry <b>gemma3-270m</b>. Fast, tiny chat model; Gemma template applied on-device." },
-    { model: "Gemma-4-E2B", arch: "gemma4", quant: "Q3_K_S", size: "2.45 GB",
-      status: ["ok", "Console ✓"], note: "Default quant of the <b>gemma4-e2b</b> catalogue entry. A >2 GB single GGUF loads; Q3_K_S avoids the early-EOG failure observed with the legacy IQ2_M quant." },
-  ].map(g => ({...g, result: DATA.find(r => r.model === g.model && r.quant === g.quant)}));
-  document.getElementById("gemma").innerHTML = GEMMA.map(g => `
+  // Cards from bench/benchmark-summary.json "spotlight": figures, date and
+  // download size come from the selected row and the catalogue manifest.
+  document.getElementById("gemma").innerHTML = SPOTLIGHT.map(c => {
+    const r = DATA.find(d => d.src === c.src && d.quant === c.quant);
+    return `
     <div class="gcard">
-      <h3>${g.model}</h3>
-      <p class="meta mono">${g.arch} · ${g.quant} · ${g.size}</p>
+      <h3>${r.model}</h3>
+      <p class="meta mono">${c.catalogue} · ${r.quant} · ${r.catalogue.mib.toLocaleString()} MiB download</p>
       <dl>
-        <dt>Arch loads</dt><dd><span class="chip ${g.status[0]}">${g.status[0]==="ok"?"✓":"◐"} ${g.status[1]}</span></dd>
-        <dt>Console decode</dt><dd>${g.result.decode.toFixed(1)} tok/s</dd>
-        <dt>Console peak RAM</dt><dd>${g.result.ram.toLocaleString()} MiB</dd>
-        <dt>Measured</dt><dd>${g.result.date}</dd>
+        <dt>Backend</dt><dd>${r.backend}</dd>
+        <dt>Console decode</dt><dd>${tok(r.decode)}</dd>
+        <dt>Console peak RAM</dt><dd>${r.ram.toLocaleString()} MiB</dd>
+        <dt>Measured</dt><dd>${r.date} · ${runs(r)}</dd>
       </dl>
-      <p class="meta" style="margin:12px 0 0">${g.note}</p>
-    </div>`).join("");
+      <p class="meta" style="margin:12px 0 0">${c.note}</p>
+    </div>`;
+  }).join("");
 
   // data table
   document.querySelector("#dataTable tbody").innerHTML = DATA

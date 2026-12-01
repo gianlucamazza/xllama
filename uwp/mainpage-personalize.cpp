@@ -69,8 +69,14 @@ void MainPageController::StartPersonalizeTrain() {
     return;
     #else
     const std::string samples = ::xllama::wstring_to_utf8(local_wpath(L"training\\samples.jsonl"));
-    if (::xllama::count_usable_preference_samples(samples) < 1) {
-        SetStatus(L"No usable preference samples (Like/Correct first)", StatusKind::Error);
+    const ::xllama::PreferenceSampleCounts counts = ::xllama::count_preference_samples(samples);
+    if (counts.usable(m_train_lan_samples) < 1) {
+        // Say what is there, so samples left out are not mistaken for none.
+        SetStatus(L"Nothing to train on: " +
+                      ::xllama::utf8_to_wstring(
+                          ::xllama::format_sample_counts(counts, m_train_lan_samples)) +
+                      L". Like or Correct a reply first.",
+                  StatusKind::Error);
         return;
     }
     const std::string base = ResolvePersonalizeBase();
@@ -83,6 +89,7 @@ void MainPageController::StartPersonalizeTrain() {
     spec.base_model = base;
     spec.dataset_path = ::xllama::kPersonalizeDefaultDataset;
     spec.out_dir = ::xllama::kPersonalizeDefaultOutDir;
+    spec.include_lan_samples = m_train_lan_samples;
     ::xllama::TrainingJob job;
     std::string err;
     if (!::xllama::build_personalize_job(spec, job, &err)) {
@@ -100,8 +107,12 @@ void MainPageController::StartPersonalizeTrain() {
     CreateDirectoryW(local_wpath(L"training").c_str(), nullptr);
     ::xllama::write_local_text("training\\job.json", ::xllama::format_personalize_job_json(job));
     _wremove(local_wpath(L"training\\result.done").c_str());
-    ::xllama::write_local_text("training\\progress.json", ::xllama::format_train_progress_json(
-                                                              "prepare", 0, job.epochs, 0, 0, 0));
+    _wremove(local_wpath(L"training\\outcome.json").c_str());
+    ::xllama::DeviceTrainProgress first;
+    first.stage = ::xllama::TrainStage::Prepare;
+    first.epochs = job.epochs;
+    ::xllama::write_local_text("training\\progress.json",
+                               ::xllama::format_train_progress_json(first));
 
     // Free chat RSS before train (Phase 10 peak gate ~1.2 GB).
     {
@@ -113,37 +124,65 @@ void MainPageController::StartPersonalizeTrain() {
 
     m_train_abort.store(false);
     m_train_publish_failed.store(false);
+    m_train_stopping = false;
+    m_status_after_load.clear();
     m_train_running.store(true);
     SetRunning(true);
-    m_loadingBar.IsIndeterminate(true);
-    SetStatus(L"Personalizing model (on-device train)...", StatusKind::Working);
+    SetTrainInputLocked(true);
+    m_loadingBar.IsIndeterminate(false);
+    m_loadingBar.Value(0);
+    ShowTrainProgress(first);
 
     auto self = shared_from_this();
     auto dispatcher = m_root.Dispatcher();
+    if (!m_train_timer) {
+        m_train_timer = winrt::Windows::UI::Xaml::DispatcherTimer{};
+        m_train_timer.Interval(std::chrono::seconds(1));
+    } else {
+        m_train_timer.Stop();
+        m_train_timer.Tick(m_train_tick_token);
+    }
+    auto weak_self = std::weak_ptr<MainPageController>(self);
+    m_train_tick_token = m_train_timer.Tick([weak_self](IInspectable const&, IInspectable const&) {
+        if (auto s = weak_self.lock())
+            s->TickTrainClock();
+    });
+    m_train_timer.Start();
+
     std::thread([self, dispatcher, job, compute_permit]() {
         (void)compute_permit;
+        // Every way out of the worker ends in FinishTrain on the UI thread.
+        const auto finish = [self, dispatcher](const ::xllama::TrainOutcome& outcome) {
+            ::xllama::write_local_text("training\\outcome.json",
+                                       ::xllama::format_train_outcome_json(outcome));
+            ::xllama::log_output(std::string("[xllama] personalize: outcome ") +
+                                 ::xllama::train_outcome_name(outcome.kind) + "\n");
+            dispatcher.RunAsync(CoreDispatcherPriority::Normal,
+                                [self, outcome]() { self->FinishTrain(outcome); });
+        };
+        const auto fail = [&finish](const std::string& reason) {
+            ::xllama::TrainOutcome outcome;
+            outcome.kind = ::xllama::TrainOutcomeKind::Failed;
+            outcome.reason = reason;
+            finish(outcome);
+        };
         try {
             winrt::init_apartment(); // MTA
             ::xllama::DeviceTrainCallbacks cb;
             cb.abort_flag = &self->m_train_abort;
             cb.on_progress = [self, dispatcher](const ::xllama::DeviceTrainProgress& p) {
-                const char* st = ::xllama::training_stage_name(p.stage);
-                wchar_t line[192];
-                swprintf(line, 192, L"Training %hs — epoch %d/%d loss=%.4f", st ? st : "train",
-                         p.epoch, p.epochs, p.loss);
                 dispatcher.RunAsync(CoreDispatcherPriority::Normal,
-                                    [self, msg = std::wstring(line)]() {
-                                        self->SetStatus(msg, StatusKind::Working);
-                                    });
+                                    [self, p]() { self->ShowTrainProgress(p); });
             };
             const ::xllama::TrainingResult r = ::xllama::bridge::run_train_job_localized(job, cb);
 
             // result.done for API / autopilot pollers
             ::xllama::write_local_text("training\\result.done", r.success ? "ok\n" : "fail\n");
 
+            bool published = false;
+            std::string pub_err;
             if (r.success) {
-                std::string pub_err;
-                const bool published = self->PublishPersonalizedModel(r.merged_gguf_path, &pub_err);
+                published = self->PublishPersonalizedModel(r.merged_gguf_path, &pub_err);
                 // The status bar is the only other place this outcome appears.
                 ::xllama::log_output(
                     published ? std::string("[xllama] personalize: published\n")
@@ -154,57 +193,111 @@ void MainPageController::StartPersonalizeTrain() {
                     std::lock_guard<std::mutex> hub_lk(hub.mtx);
                     hub.reset_locked();
                 }
-                dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, published, pub_err,
-                                                                     path = r.merged_gguf_path]() {
-                    self->m_train_running.store(false);
-                    self->SetRunning(false);
-                    self->m_loadingBar.IsIndeterminate(false);
-                    if (!published) {
-                        self->SetStatus(L"Train OK but publish failed: " +
-                                            ::xllama::utf8_to_wstring(pub_err),
-                                        StatusKind::Error);
-                        return;
-                    }
-                    self->m_model_filename =
-                        ::xllama::utf8_to_wstring(::xllama::kPersonalizedModelId);
-                    self->m_modelText.Text(self->m_model_filename);
-                    self->m_kv_valid = false;
-                    self->m_active_model.clear();
-                    self->SaveSettings();
-                    self->m_model_ready.store(false);
-                    self->m_runButton.IsEnabled(false);
-                    self->SetStatus(L"Personalized model ready", StatusKind::Success);
-                    self->EnsureModelNamedAsync(self->m_model_filename, true);
-                    (void)path;
-                });
-            } else {
-                dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, err = r.error_msg]() {
-                    self->m_train_running.store(false);
-                    self->SetRunning(false);
-                    self->m_loadingBar.IsIndeterminate(false);
-                    self->SetStatus(L"Training failed: " + ::xllama::utf8_to_wstring(err),
-                                    StatusKind::Error);
-                });
             }
+            finish(::xllama::make_train_outcome(r, published, pub_err,
+                                                job.max_retention_loss_increase));
         } catch (const std::exception& ex) {
-            dispatcher.RunAsync(
-                CoreDispatcherPriority::Normal, [self, msg = std::string(ex.what())]() {
-                    self->m_train_running.store(false);
-                    self->SetRunning(false);
-                    self->m_loadingBar.IsIndeterminate(false);
-                    self->SetStatus(L"Training exception: " + ::xllama::utf8_to_wstring(msg),
-                                    StatusKind::Error);
-                });
+            fail(ex.what());
         } catch (...) {
-            dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self]() {
-                self->m_train_running.store(false);
-                self->SetRunning(false);
-                self->m_loadingBar.IsIndeterminate(false);
-                self->SetStatus(L"Training failed (unknown exception)", StatusKind::Error);
-            });
+            fail("unknown exception");
         }
     }).detach();
     #endif
+}
+
+void MainPageController::ShowTrainProgress(const ::xllama::DeviceTrainProgress& p) {
+    if (!m_train_running.load())
+        return; // a snapshot queued before the run ended
+    m_train_snapshot = p;
+    m_train_snapshot_at = std::chrono::steady_clock::now();
+    m_loadingBar.Value(100.0 * ::xllama::train_progress_fraction(p));
+    if (!m_train_stopping)
+        SetStatus(::xllama::utf8_to_wstring(::xllama::format_train_status(p)), StatusKind::Working);
+}
+
+void MainPageController::RequestTrainStop() {
+    if (!m_train_running.load())
+        return;
+    m_train_abort.store(true);
+    // The engine checks the flag between epochs, so the run goes on until this
+    // epoch ends; the status says so and the progress line stops moving.
+    m_train_stopping = true;
+    SetStatus(L"Stopping after this epoch…", StatusKind::Info);
+    m_cancelButton.IsEnabled(false);
+}
+
+void MainPageController::TickTrainClock() {
+    if (!m_train_running.load() || m_train_stopping)
+        return;
+    ::xllama::DeviceTrainProgress p = m_train_snapshot;
+    p.elapsed_s +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - m_train_snapshot_at)
+            .count();
+    SetStatus(::xllama::utf8_to_wstring(::xllama::format_train_status(p)), StatusKind::Working);
+}
+
+void MainPageController::FinishTrain(const ::xllama::TrainOutcome& outcome) {
+    if (m_train_timer) {
+        m_train_timer.Stop();
+        m_train_timer.Tick(m_train_tick_token);
+    }
+    m_train_stopping = false;
+    m_train_running.store(false);
+    SetTrainInputLocked(false); // before SetRunning, which gives the prompt box the focus
+    SetRunning(false);
+    m_loadingBar.IsIndeterminate(true); // the state every other job starts from
+
+    // A cancelled run and a run the retention gate refused are not errors:
+    // nothing was changed and the user can go on.
+    StatusKind kind = StatusKind::Error;
+    switch (outcome.kind) {
+    case ::xllama::TrainOutcomeKind::Published:
+        kind = StatusKind::Success;
+        break;
+    case ::xllama::TrainOutcomeKind::RetentionRejected:
+    case ::xllama::TrainOutcomeKind::Cancelled:
+        kind = StatusKind::Info;
+        break;
+    case ::xllama::TrainOutcomeKind::PublishFailed:
+    case ::xllama::TrainOutcomeKind::Failed:
+        break;
+    }
+    if (outcome.kind == ::xllama::TrainOutcomeKind::Published) {
+        m_model_filename = ::xllama::utf8_to_wstring(::xllama::kPersonalizedModelId);
+        m_modelText.Text(m_model_filename);
+        m_kv_valid = false;
+        m_active_model.clear();
+        SaveSettings();
+        m_model_ready.store(false);
+        m_runButton.IsEnabled(false);
+    }
+    const std::wstring sentence =
+        ::xllama::utf8_to_wstring(::xllama::format_train_outcome(outcome));
+    SetStatus(sentence, kind);
+    if (outcome.kind == ::xllama::TrainOutcomeKind::Published) {
+        // The model load that follows sets its own status; it ends on this
+        // sentence instead of a bare "Ready".
+        m_status_after_load = sentence;
+        EnsureModelNamedAsync(m_model_filename, true);
+    }
+}
+
+void MainPageController::SetReadyStatus() {
+    if (m_status_after_load.empty()) {
+        SetStatus(L"Ready", StatusKind::Success);
+        return;
+    }
+    const std::wstring sentence = std::move(m_status_after_load);
+    m_status_after_load.clear();
+    SetStatus(sentence, StatusKind::Success);
+}
+
+void MainPageController::SetTrainInputLocked(bool locked) {
+    m_promptInput.IsEnabled(!locked);
+    m_promptInput.PlaceholderText(locked ? L"Training in progress: chat is back when it finishes"
+                                         : kPromptPlaceholder);
+    // The feedback buttons read m_train_running when they are built.
+    RenderConversation();
 }
 
 } // namespace xllama

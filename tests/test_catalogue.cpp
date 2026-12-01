@@ -49,6 +49,14 @@ TEST_CASE("catalogue: the shipped manifest parses whole") {
         CHECK(e.n_ctx == m.value("n_ctx", 0));
         CHECK(e.n_predict == m.value("n_predict", 0));
         CHECK(e.gpu_layers == m.value("gpu_layers", 0));
+        CHECK(e.headroom_mb == m.value("headroom_mb", 0));
+        // A model that loads per use as a transient job carries its measured
+        // headroom; a chat model never does (it is the resident session).
+        const std::string role = m.value("role", std::string());
+        if (e.kind == L"diffusion" || role == "transcription")
+            CHECK(e.headroom_mb > 0);
+        else
+            CHECK(e.headroom_mb == 0);
         REQUIRE(e.files.size() == m.value("files", nlohmann::json::array()).size());
         for (size_t j = 0; j < e.files.size(); ++j) {
             const auto& f = m.at("files")[j];
@@ -72,6 +80,7 @@ TEST_CASE("catalogue: defaults for omitted fields") {
     CHECK(entries[0].kind == L"ort-genai");
     CHECK(entries[0].lora_scale == 1.0);
     CHECK(entries[0].n_ctx == 0);
+    CHECK(entries[0].headroom_mb == 0);
     CHECK(entries[0].files.empty());
 }
 
@@ -86,6 +95,7 @@ TEST_CASE("catalogue: a malformed entry is skipped, the others load") {
         {"name":"bad-files","files":{}},
         {"name":"bad-sampling","sampling":{"temperature":9}},
         {"name":"bad-scale","lora_scale":"x"},
+        {"name":"bad-headroom","headroom_mb":-1},
         {"name":42},
         "not an object",
         {"display":"no name"},
@@ -99,7 +109,7 @@ TEST_CASE("catalogue: a malformed entry is skipped, the others load") {
     REQUIRE(entries[1].files.size() == 1); // the empty filename is dropped
     CHECK(entries[1].files[0].approx_bytes == 7);
 
-    REQUIRE(skipped.size() == 9);
+    REQUIRE(skipped.size() == 10);
     CHECK(skipped[0] == "bad-type: n_ctx must be a number");
     CHECK(skipped[1] == "bad-count: n_predict must be a whole number from 0");
     CHECK(skipped[2] == "bad-fraction: gpu_layers must be a whole number from 0");
@@ -107,8 +117,9 @@ TEST_CASE("catalogue: a malformed entry is skipped, the others load") {
     CHECK(skipped[4] == "bad-files: files must be an array");
     CHECK(skipped[5].rfind("bad-sampling: ", 0) == 0);
     CHECK(skipped[6] == "bad-scale: lora_scale must be a number");
-    CHECK(skipped[7] == "models[8]: name must be a string");
-    CHECK(skipped[8] == "models[9]: not an object");
+    CHECK(skipped[7] == "bad-headroom: headroom_mb must be a whole number from 0");
+    CHECK(skipped[8] == "models[9]: name must be a string");
+    CHECK(skipped[9] == "models[10]: not an object");
 }
 
 TEST_CASE("catalogue: a document without a models array is empty") {
@@ -173,4 +184,44 @@ TEST_CASE("catalogue: trusted catalogues pin every downloadable file") {
     CHECK_FALSE(xllama::trusted_entries_have_hashes(entries));
     entries[1].files[0].sha256 = L"abc";
     CHECK_FALSE(xllama::trusted_entries_have_hashes(entries));
+}
+
+TEST_CASE("catalogue: model_name and maker are optional text beside display") {
+    const auto entries = parse_catalogue(R"j({"models":[
+        {"name":"a","display":"A (GGUF · CPU)","model_name":"A","maker":"Maker Inc."},
+        {"name":"b","display":"B (GGUF · CPU)"}]})j");
+    REQUIRE(entries.size() == 2);
+    CHECK(xllama::wstring_to_utf8(entries[0].model_name) == "A");
+    CHECK(xllama::wstring_to_utf8(entries[0].maker) == "Maker Inc.");
+    CHECK(xllama::wstring_to_utf8(entries[0].display) == "A (GGUF · CPU)");
+    CHECK(entries[1].model_name.empty());
+    CHECK(entries[1].maker.empty());
+    // A wrong type is the entry's error, as for the other text fields.
+    std::vector<std::string> skipped;
+    CHECK(parse_catalogue(R"({"models":[{"name":"c","model_name":7}]})", &skipped).empty());
+    CHECK(skipped.size() == 1);
+}
+
+TEST_CASE("catalogue: a shipped chat entry with a model name never repeats packaging in it") {
+    // The point of the field (#961): a model told its name must not recite
+    // "(GGUF · CPU · 3.57 GB, experimental)".
+    std::vector<std::string> skipped;
+    const auto entries = parse_catalogue(shipped_manifest(), &skipped);
+    int named = 0;
+    for (const ManifestEntry& e : entries) {
+        const std::string name = xllama::wstring_to_utf8(e.model_name);
+        const std::string maker = xllama::wstring_to_utf8(e.maker);
+        CAPTURE(xllama::wstring_to_utf8(e.name));
+        if (name.empty()) {
+            CHECK(maker.empty());
+            continue;
+        }
+        ++named;
+        CHECK_FALSE(maker.empty());
+        for (const char* packaging : {"(", "GGUF", "CPU", "GPU", " GB", "·"})
+            CHECK(name.find(packaging) == std::string::npos);
+        // The display name starts with the model name: one is the other plus packaging.
+        CHECK(xllama::wstring_to_utf8(e.display).rfind(name, 0) == 0);
+    }
+    CHECK(named >= 15);
 }

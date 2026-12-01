@@ -121,6 +121,26 @@ def check_wdp_base_url(err, good) -> None:
         good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
 
 
+def check_changelog_fragments(err, good, root: Path = ROOT) -> None:
+    """Unreleased entries live in changelog.d/, one file per change.
+
+    A line added under `## [Unreleased]` is where two open pull requests
+    conflicted, and a conflicting pull request gets no CI. The rules and the
+    message are scripts/changelog.py's.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("xllama_changelog", ROOT / "scripts/changelog.py")
+    changelog = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(changelog)
+    errors = changelog.check(root)
+    for message in errors:
+        err(message)
+    if not errors:
+        good(f"changelog: [Unreleased] holds no entry; {len(changelog.fragment_paths(root))} "
+             "fragment(s) in changelog.d/ are list entries")
+
+
 def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
     """A host test writes only inside a TestTmpDir (tests/test_tmpdir.h, #814).
     Several worktrees run ctest on one machine, so a name a test builds itself
@@ -795,6 +815,81 @@ def check_weight_pins(err, warn, good, root: Path = ROOT, env=None) -> None:
         good(f"benchmark-summary weights bindings match their catalogue pin commits ({len(bindings)})")
 
 
+
+def upstream_pr_rows(text: str) -> list[str]:
+    """Pull-request rows of the first table in text that has any, cells stripped.
+
+    A row is a pull request when one of its cells links a GitHub `/pull/` URL,
+    whatever the project. The scan stops at the first non-table line after
+    that table, so the "Reported" issues table below it is left out.
+    """
+    rows: list[str] = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.lstrip().startswith("|") and "/pull/" in line:
+            rows.append(" | ".join(cells))
+        elif rows and not line.lstrip().startswith("|"):
+            break
+    return rows
+
+
+def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
+    """No build preset asks for unbounded parallelism.
+
+    `"jobs": 0` makes `cmake --build --preset` run `make -j` with no limit, which
+    ran the CI runner out of memory on the llama.cpp v0.8.0 tree (#741). Leave
+    `jobs` out (the generator's default) or give a positive count, and pass
+    `-j`/`--parallel` where a bounded parallel build is wanted.
+    """
+    presets = json.loads((root / "CMakePresets.json").read_text(encoding="utf-8"))
+    bad = [p.get("name", "?") for p in presets.get("buildPresets", [])
+           if "jobs" in p and not (isinstance(p["jobs"], int) and p["jobs"] > 0)]
+    for name in bad:
+        err(f"CMakePresets.json build preset {name}: jobs <= 0 means unbounded make -j; "
+            "leave jobs out or set a positive count")
+    if not bad:
+        good("CMakePresets.json build presets set no unbounded job count")
+
+
+def check_upstream_table(err, good, root: Path = ROOT) -> None:
+    """docs/upstream.md owns the upstream pull-request table; the README links it.
+
+    The README carried a second copy of the table until December 2026. A copy
+    drifts, so the README now keeps no upstream rows at all, only a link.
+    """
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    owner = (root / "docs/upstream.md").read_text(encoding="utf-8")
+    owner_rows = upstream_pr_rows(owner)
+    readme_rows = upstream_pr_rows(readme)
+    if not owner_rows:
+        err("docs/upstream.md has no upstream pull-request table")
+    elif readme_rows:
+        err(
+            f"README repeats {len(readme_rows)} upstream pull-request row(s); "
+            "docs/upstream.md owns them, so link it instead of copying"
+        )
+    elif "](docs/upstream.md)" not in readme:
+        err("README does not link docs/upstream.md")
+    else:
+        good(f"upstream table lives only in docs/upstream.md ({len(owner_rows)} PRs), README links it")
+
+
+def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
+    """README links the release notes of the version the manifest ships."""
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    # Markdown link targets only: a path in inline code or prose is not a link.
+    linked = sorted(set(re.findall(r"\]\((?:\./)?docs/releases/v(\d+\.\d+\.\d+)\.md\)", readme)))
+    if linked != [ver]:
+        err(
+            f"README links release notes {['v' + v for v in linked] or 'none'}, "
+            f"the manifest ships {ver}: link docs/releases/v{ver}.md"
+        )
+    elif not (root / f"docs/releases/v{ver}.md").exists():
+        err(f"README links docs/releases/v{ver}.md, which does not exist")
+    else:
+        good(f"README links the v{ver} release notes")
+
+
 def main() -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -1058,6 +1153,7 @@ def main() -> int:
             warn(f"Appx semantic {ver.group(1)} not in the ROADMAP head (bump it)")
         else:
             good(f"ROADMAP states the shipping version {ver.group(1)}.0")
+        check_readme_release_notes(ver.group(1), err, good)
 
         # --- the published demo is what the capture actually produced ---
         #
@@ -1095,8 +1191,11 @@ def main() -> int:
             dm_ver = str(dm.get("version", ""))
             dm_short = ".".join(dm_ver.split(".")[:3])
             if not cited:
-                err(
-                    "docs/screenshots/demo-manifest.json exists but README cites no demo"
+                # The README may drop an old capture (the v1.5.6 recording was
+                # dropped once newer media landed); the manifest then stays the
+                # capture record for docs/screenshots, and nothing is cited.
+                good(
+                    f"README cites no captured demo; v{dm_short} stays in docs/screenshots"
                 )
             elif cited.group(1) != dm_short:
                 err(
@@ -1599,6 +1698,7 @@ def main() -> int:
             "docs/benchmarks.md",
             "paper/",
             "CHANGELOG.md",
+            "changelog.d/",
         )
         perf_docs = tuple(
             rel
@@ -2134,10 +2234,13 @@ def main() -> int:
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
     check_test_temp_paths(err, good)
+    check_changelog_fragments(err, good)
     check_hardware_peaks(err, good)
     check_log_greps(err, good)
     check_sdk_reference(err, good)
     check_capability_matrix(err, good)
+    check_upstream_table(err, good)
+    check_build_preset_jobs(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)

@@ -54,10 +54,20 @@ void run_gpustep(bool inproc);
 void run_d3d12_selftest(const std::string& hardware = {});
 
 // d3d12 backend fault probe (docs/gguf-gpu-decode.md, #714). Triggered by
-// LocalFolder\d3d12fault.flag, with optional operator-declared hardware name.
-// Stalls one submission on a queue the probe owns, then makes one CPU request
-// on `model`. Writes d3d12fault-result.json (+ .done). llama builds only.
-void run_d3d12_fault(const std::string& hardware, const std::string& model);
+// LocalFolder\d3d12fault.flag: the optional operator-declared hardware name,
+// then an optional weight size in MiB (#882; read_d3d12_fault_flag, 0 = the
+// small weight, -1 = a size the probe records as its error). Stalls one
+// submission on a queue the probe owns, then makes one CPU request on `model`.
+// Writes d3d12fault-result.json (+ .done). llama builds only.
+void run_d3d12_fault(const std::string& hardware, const std::string& model, int weight_mib);
+
+// d3d12 queue probe (docs/gguf-gpu-decode.md, #941). Triggered by
+// LocalFolder\d3d12queues.flag: the operator-declared hardware name on the
+// first line, the sequence name on the second. Creates and releases command
+// queues in that sequence's order on a device of its own, or, for an init
+// sequence, on the d3d12 backend's device after its init through one stage.
+// Loads no model. Writes d3d12queues-result.json (+ .done). llama builds only.
+void run_d3d12_queues(const std::string& hardware, const std::string& sequence);
 
 // Operator override for GGUF GPU layers in interactive sessions (GUI and LAN
 // API): the value in LocalState\gguf_gpu_layers.txt, or
@@ -94,6 +104,11 @@ void run_mic_probe();
 // LocalFolder\diffuse.flag (headless) or diffuse-inproc.flag (in-process
 // experiment) — see diffuse.cpp for the model contract.
 std::size_t run_diffuse();
+
+// The image model run_diffuse loads: LocalState diffuse-model.txt, or
+// diffusion::kDiffusionModel. Callers look up its catalogue headroom before the
+// run (transient_job.h).
+std::string diffusion_model_id();
 
 // Logit-parity dump: greedy 1-token forward pass on the ORT backend, writing the
 // last prefill-token logits to LocalState\logits.bin (+ .json sidecar, + a

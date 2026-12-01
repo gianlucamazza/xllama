@@ -28,31 +28,56 @@ VERDICT = "[xllama] d3d12fault: pass=1 why=-\n"
 RUN_LOG = MARKER + "[xllama] headless d3d12fault: starting\n" + gate.FALLBACK_LINE + "\n" + VERDICT
 PINNED = {"disabled": True, "pending": True, "accepted": True, "unresolved": True,
           "target": 2, "completed": 1, "pinned": 2, "pinned_bytes": 131072}
+STAGES = ("before_init", "after_init", "after_weights", "before_fault", "after_fault",
+          "after_teardown", "after_retirement", "after_cpu_request")
+
+
+def mem(ws, gpu):
+    return {"working_set_mb": ws, "gpu_local_available": True, "gpu_local_usage_mb": gpu,
+            "gpu_local_budget_mb": 3801}
+
+
 # passing() in tests/test_d3d12_fault_probe.cpp, as format_d3d12_fault_probe_json writes it.
 GOOD = {
-    "schema_version": 1, "host": "xbox-series-s-declared", "app_memory_limit_mb": 5120,
-    "control": {"ok": True, "rel_err": 2.5e-7},
+    "schema_version": 2, "host": "xbox-series-s-declared", "app_memory_limit_mb": 5120,
+    "weight": {"mib_requested": 0, "rows": 256, "k": 256, "bytes": 36864},
+    "control": {"ok": True, "rel_err": 2.5e-7, "rows_checked": 256},
     "blocked": {"status": "failed", "elapsed_ms": 5003},
     "after_fault": dict(PINNED), "after_teardown": dict(PINNED),
     "final": {"disabled": True, "pending": False, "accepted": False, "unresolved": False,
               "target": 2, "completed": 2, "pinned": 0, "pinned_bytes": 0},
     "retire_ms": 4, "device_removed_reason_hresult": 0,
-    "working_set_mb": {"before_fault": 120, "after_fault": 121, "after_teardown": 121,
-                       "after_retirement": 120},
+    "memory": dict(zip(STAGES, (mem(40, 0), mem(60, 17), mem(60, 17), mem(62, 18), mem(62, 18),
+                                mem(61, 18), mem(61, 18), mem(70, 18)))),
     "cpu_request": {"model": "lfm25-350m", "success": True, "tokens": 16,
                     "gpu_layers_requested": 99, "gpu_layers": 0, "error": ""},
     "error": "", "pass": True, "why": "",
 }
+LARGE_ROWS, LARGE_ROW_BYTES = 58255, 16384 // 32 * 18
+
+
+def make_large(r):
+    """make_large() in tests/test_d3d12_fault_probe.cpp: the same receipt with a 512 MiB weight."""
+    r["weight"].update(mib_requested=512, rows=LARGE_ROWS, k=16384, bytes=LARGE_ROWS * LARGE_ROW_BYTES)
+    r["after_fault"]["pinned_bytes"] = r["weight"]["bytes"] + 233472
+    r["after_teardown"] = dict(r["after_fault"])
+    return r
+
+
 # One entry per condition of the rule: the reason, and the change that causes it.
 # The same list, with the same numbers, is `cases` in tests/test_d3d12_fault_probe.cpp.
 BROKEN = [
     ("probe error: CreateCommandQueue hr=0x8007000e",
      lambda r: r.update(error="CreateCommandQueue hr=0x8007000e")),
+    ("weight of 536870911 bytes is below the requested 512 MiB",
+     lambda r: make_large(r)["weight"].update(bytes=536870911)),
     ("control graph failed", lambda r: r["control"].update(ok=False)),
     ("control result exceeds the selftest tolerance", lambda r: r["control"].update(rel_err=2e-5)),
     ("control result exceeds the selftest tolerance", lambda r: r["control"].update(rel_err=None)),
     ("control result exceeds the selftest tolerance",
      lambda r: r["control"].update(rel_err=float("nan"))),
+    ("control compared 255 of 256 rows", lambda r: r["control"].update(rows_checked=255)),
+    ("control compared 0 of 256 rows", lambda r: make_large(r)["control"].update(rows_checked=0)),
     ("blocked graph did not fail: status success", lambda r: r["blocked"].update(status="success")),
     ("blocked call returned after 4999 ms, before the 5000 ms wait limit",
      lambda r: r["blocked"].update(elapsed_ms=4999)),
@@ -69,6 +94,8 @@ BROKEN = [
      lambda r: r["after_fault"].update(completed=2)),
     ("3 buffers pinned after the fault, expected 2",
      lambda r: (r["after_fault"].update(pinned=3), r["after_teardown"].update(pinned=3))),
+    ("36863 bytes pinned after the fault, below the 36864-byte weight",
+     lambda r: r["after_fault"].update(pinned_bytes=36863)),
     ("pinned buffers changed across GGML teardown: 2 then 1",
      lambda r: r["after_teardown"].update(pinned=1)),
     ("pinned buffers changed across GGML teardown: 2 then 3",
@@ -89,6 +116,10 @@ BROKEN = [
      lambda r: r["cpu_request"].update(success=False, error="no .gguf file in model dir")),
     ("CPU request generated no token", lambda r: r["cpu_request"].update(tokens=0)),
     ("CPU request ran with 12 GPU layers", lambda r: r["cpu_request"].update(gpu_layers=12)),
+    ("no DXGI local reading at before_init",
+     lambda r: make_large(r)["memory"]["before_init"].update(gpu_local_available=False)),
+    ("no DXGI local reading at after_cpu_request",
+     lambda r: make_large(r)["memory"]["after_cpu_request"].update(gpu_local_available=False)),
 ]
 
 
@@ -96,6 +127,9 @@ def good(**changes):
     receipt = copy.deepcopy(GOOD)
     receipt.update(changes)
     return receipt
+
+
+GOOD_LARGE = make_large(good())
 
 
 def case(prefix):
@@ -114,8 +148,9 @@ def broken(change, why):
 
 class FaultGate(unittest.TestCase):
     def test_limits_come_from_the_headers(self):
-        self.assertEqual(gate.limits(), {"schema": 1, "stall_min_ms": 5000, "stall_max_ms": 20000,
-                                         "retire_limit_ms": 10000, "pinned": 2, "rel_tol": 1e-5})
+        self.assertEqual(gate.limits(), {"schema": 2, "stall_min_ms": 5000, "stall_max_ms": 20000,
+                                         "retire_limit_ms": 10000, "pinned": 2, "rel_tol": 1e-5,
+                                         "weight_mib_max": 1024, "checked_rows": 256})
         with tempfile.TemporaryDirectory() as tmp:
             probe, submission = Path(tmp) / "probe.h", Path(tmp) / "submission.h"
             text = gate.PROBE_HEADER.read_text()
@@ -124,8 +159,9 @@ class FaultGate(unittest.TestCase):
             backend = Path(tmp) / "backend.h"
             backend.write_text("inline constexpr double kD3d12SelftestRelTol = 2.5e-6;\n")
             self.assertEqual(gate.limits(probe, submission, backend),
-                             {"schema": 1, "stall_min_ms": 7000, "stall_max_ms": 30000,
-                              "retire_limit_ms": 10000, "pinned": 2, "rel_tol": 2.5e-6})
+                             {"schema": 2, "stall_min_ms": 7000, "stall_max_ms": 30000,
+                              "retire_limit_ms": 10000, "pinned": 2, "rel_tol": 2.5e-6,
+                              "weight_mib_max": 1024, "checked_rows": 256})
             # A lower bound that stopped following the backend's wait limit is not silently read.
             probe.write_text(re.sub(r"kD3d12FaultStallMinMs =[^;]+;", "kD3d12FaultStallMinMs = 5000;", text))
             with self.assertRaisesRegex(RuntimeError, "is not kSubmissionWaitLimit"):
@@ -138,7 +174,25 @@ class FaultGate(unittest.TestCase):
         edge["blocked"]["elapsed_ms"] = 5000
         edge["control"]["rel_err"] = 1e-5
         edge["cpu_request"]["tokens"] = 1
+        edge["after_fault"]["pinned_bytes"] = edge["weight"]["bytes"]
         gate.verify(edge)
+        # Large mode (#882): the requested size is checked when asked for.
+        self.assertEqual(gate.verify(copy.deepcopy(GOOD_LARGE), "xbox-series-s", RUN_LOG, weight_mib=512),
+                         GOOD_LARGE)
+        with self.assertRaisesRegex(ValueError, "weight size 512 MiB, expected 256 MiB"):
+            gate.verify(copy.deepcopy(GOOD_LARGE), weight_mib=256)
+        with self.assertRaisesRegex(ValueError, "weight size 0 MiB, expected 512 MiB"):
+            gate.verify(good(), weight_mib=512)
+        gate.verify(good(), weight_mib=0)
+        # Memory values are recordings: none of them decides the verdict.
+        receipt = good()
+        for stage in STAGES:
+            receipt["memory"][stage] = {"working_set_mb": 0, "gpu_local_available": False,
+                                        "gpu_local_usage_mb": 0, "gpu_local_budget_mb": 0}
+        gate.verify(receipt)
+        receipt = copy.deepcopy(GOOD_LARGE)
+        receipt["memory"]["after_retirement"]["working_set_mb"] = 662
+        gate.verify(receipt)
 
     def test_each_broken_condition_is_rejected_with_the_device_reason(self):
         for why, change in BROKEN:
@@ -170,7 +224,13 @@ class FaultGate(unittest.TestCase):
 
     def test_schema_is_exact(self):
         for change, message in (
-                (lambda r: r.update(schema_version=2), "unknown fault receipt schema 2"),
+                (lambda r: r.update(schema_version=1), "unknown fault receipt schema 1"),
+                (lambda r: r.update(working_set_mb={}), "fields differ from the schema: working_set_mb"),
+                (lambda r: r["memory"].pop("before_init"), "memory fields differ"),
+                (lambda r: r["memory"]["after_init"].update(gpu_local_available=1),
+                 "memory.after_init.gpu_local_available is not a bool"),
+                (lambda r: r["weight"].update(rows=-1), "weight.rows is not a non-negative"),
+                (lambda r: r["control"].pop("rows_checked"), "control fields differ"),
                 (lambda r: r.pop("retire_ms"), "fields differ from the schema: retire_ms"),
                 (lambda r: r.update(extra=1), "fields differ from the schema: extra"),
                 (lambda r: r["final"].pop("pinned_bytes"), "final fields differ"),
@@ -236,6 +296,18 @@ class FaultGate(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("GATE=PASS", result.stdout)
             self.assertIn("2 buffers (131072 bytes) held across GGML teardown", result.stdout)
+            self.assertIn("Weight: 256 x 256 Q4_0, 36864 bytes (small)", result.stdout)
+            self.assertIn("after_init - before_init: working set +20 MB, DXGI local +17 MB",
+                          result.stdout)
+            self.assertIn("after_teardown - after_retirement: working set +0 MB, DXGI local +0 MB",
+                          result.stdout)
+            path.write_text(json.dumps(GOOD_LARGE))
+            result = run("--weight-mib", "512")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Weight: 58255 x 16384 Q4_0, 536878080 bytes (512 MiB requested)",
+                          result.stdout)
+            self.assertIn("weight size 512 MiB, expected 64 MiB", run("--weight-mib", "64").stderr)
+            path.write_text(json.dumps(GOOD))
             self.assertIn("--hardware requires --run-log", run("--hardware", "xbox-series-s").stderr)
             self.assertEqual(run().returncode, 0)
             path.write_text(json.dumps(GOOD)[:-1] + ', "pass": true}')
@@ -255,7 +327,7 @@ class FaultGate(unittest.TestCase):
             work = Path(temp) / "scripts"
             work.mkdir()
             for name in ("bench-d3d12-fault.sh", "verify-d3d12-fault.py", "console_run_log.py",
-                         "console-app-state.sh"):
+                         "console-app-state.sh", "console-headless-run.sh"):
                 shutil.copy(ROOT / "scripts" / name, work)
             for header in (gate.PROBE_HEADER, gate.SUBMISSION_HEADER, gate.BACKEND_HEADER):
                 target = Path(temp) / header.relative_to(ROOT)
@@ -335,6 +407,32 @@ esac
             result = run(empty)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((work / "sent").read_bytes(), b"")
+
+            # --weight-mib writes the size on the flag's second line and the verifier
+            # requires the receipt to carry it (#882).
+            receipt_file.write_text(json.dumps(GOOD_LARGE))
+            result = run(empty, "--hardware", "xbox-series-s", "--weight-mib", "512")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((work / "sent").read_text(), "xbox-series-s\n512")
+            self.assertIn("512 MiB requested", result.stdout)
+            result = run(empty, "--weight-mib", "512")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((work / "sent").read_text(), "\n512")
+            # A run without a size must not accept a large receipt, and the reverse.
+            result = run(empty)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("weight size 512 MiB, expected 0 MiB", result.stderr)
+            receipt_file.write_text(json.dumps(GOOD))
+            result = run(empty, "--weight-mib", "64")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("weight size 0 MiB, expected 64 MiB", result.stderr)
+            # Only a size the probe accepts reaches the console.
+            for bad in ("0", "1025", "-1", "512MiB", "", "08"):
+                (work / "sent").unlink(missing_ok=True)
+                result = run(empty, "--weight-mib", bad)
+                self.assertEqual(result.returncode, 2, bad)
+                self.assertIn("--weight-mib", result.stderr)
+                self.assertFalse((work / "sent").exists())
 
             # A launch that fails takes the flag back.
             result = run(empty, FAIL_START="1")

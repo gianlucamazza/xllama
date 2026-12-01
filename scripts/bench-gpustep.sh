@@ -61,6 +61,8 @@ fi
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
@@ -73,27 +75,16 @@ trap 'console_app_state_finish "$?" rm -rf "$TMP"' EXIT
 # run_mode <flag> <result-csv>: upload the flag, relaunch, wait for <csv>.done.
 run_mode() {
 	local flag="$1" csv="$2"
-	"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "${csv}.done" >/dev/null 2>&1 || true
 	: >"$TMP/$flag"
 	echo "Uploading $flag to $PFN ..."
 	"${SCRIPT_DIR}/deploy.sh" upload-file "$TMP/$flag" "$PFN" "" "$flag"
 	"${SCRIPT_DIR}/deploy.sh" stop-app || true
 	sleep 1
+	# A marker left by a previous run would end the wait at once on that run's
+	# CSV: both are deleted, and the launch is refused if either remains.
+	console_headless_clear "${flag%.flag} result or completion marker" "$csv" "${csv}.done"
 	"${SCRIPT_DIR}/deploy.sh" start-app
-	echo "Waiting for ${csv}.done (timeout ${TIMEOUT_S}s) ..."
-	local deadline=$((SECONDS + TIMEOUT_S))
-	rm -f "$TMP/done"
-	while ((SECONDS < deadline)); do
-		if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "${csv}.done" "$TMP/done" 2>/dev/null; then
-			break
-		fi
-		sleep 3
-	done
-	[[ -f "$TMP/done" ]] || {
-		echo "timeout waiting for ${csv}.done" >&2
-		"${SCRIPT_DIR}/deploy.sh" get-log 2>&1 | tail -40 || true
-		exit 1
-	}
+	console_headless_wait "${csv}.done" "$TMP/done" "$TIMEOUT_S" || exit 1
 	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "$csv" "$TMP/$csv"
 }
 
@@ -106,7 +97,7 @@ mkdir -p "$(dirname "$OUT")"
 	head -n 1 "$TMP/gpustep-result.csv"
 	tail -n +2 "$TMP/gpustep-result.csv"
 	tail -n +2 "$TMP/gpustep-inproc-result.csv"
-} | tr -d '\r' >"$OUT"
+} | tr -d '\r' | console_headless_write "$FORCE" "$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
 

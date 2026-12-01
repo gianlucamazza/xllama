@@ -113,5 +113,75 @@ class CompareLogitsTests(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
 
+PIN_SCRIPT = ROOT / "scripts/compare-pin-logits.py"
+
+
+def write_capture(prefix, rows, prompt="What is the capital of Italy?"):
+    rows = np.asarray(rows, dtype=np.float32)
+    rows.tofile(str(prefix) + ".bin.positions.bin")
+    Path(str(prefix) + ".bin.positions.json").write_text(json.dumps({
+        "prompt": prompt, "positions": list(range(rows.shape[0])),
+        "vocab_size": rows.shape[1], "n_prompt_tokens": rows.shape[0]}))
+
+
+class ComparePinLogitsTests(unittest.TestCase):
+    """The #741 cross-pin gate: fixed thresholds, raised only to a checkpoint's
+    own measured noise floor (--ubatch 1 on the baseline pin)."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.dir = Path(self.temp.name)
+        rng = np.random.default_rng(741)
+        self.base = rng.normal(0, 4, size=(4, 64)).astype(np.float32)
+        self.base[:, 7] = 30.0  # one clear top-1 per row
+
+    def gate(self, reordered, candidate, **capture):
+        write_capture(self.dir / "base", self.base)
+        write_capture(self.dir / "reordered", reordered)
+        write_capture(self.dir / "candidate", candidate, **capture)
+        out = self.dir / "verdict.json"
+        result = subprocess.run(
+            [sys.executable, str(PIN_SCRIPT), str(self.dir / "base"), str(self.dir / "reordered"),
+             str(self.dir / "candidate"), "--json", str(out)],
+            capture_output=True, text=True, check=False)
+        return result, (json.loads(out.read_text()) if out.exists() else None)
+
+    def shifted(self, by):
+        rows = self.base.copy()
+        rows[:, 0] += by  # one logit moved: max abs = by, top-1 untouched
+        return rows
+
+    def test_low_floor_keeps_the_fixed_thresholds(self):
+        result, report = self.gate(self.shifted(1e-6), self.shifted(0.4))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(report["floor_raised_limits"])
+        self.assertEqual(report["limits"]["max_abs_diff"], 0.5)
+        result, report = self.gate(self.shifted(1e-6), self.shifted(0.6))
+        self.assertEqual(result.returncode, 1, result.stdout)
+
+    def test_high_floor_raises_the_limit_to_the_measured_floor_only(self):
+        # Qwen3.5-0.8B on #741: floor 0.674, candidate 0.604, fixed limit 0.5.
+        result, report = self.gate(self.shifted(0.674), self.shifted(0.604))
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(report["floor_raised_limits"])
+        self.assertAlmostEqual(report["limits"]["max_abs_diff"], 0.674, places=5)
+        result, _ = self.gate(self.shifted(0.674), self.shifted(0.7))
+        self.assertEqual(result.returncode, 1, result.stdout)
+
+    def test_floor_never_excuses_a_different_top1(self):
+        candidate = self.base.copy()
+        candidate[0, 7], candidate[0, 3] = 0.0, 31.0
+        result, report = self.gate(self.shifted(100.0), candidate)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertFalse(report["rows"][0]["top1_match"])
+
+    def test_different_prompt_or_shape_is_an_input_error(self):
+        result, _ = self.gate(self.shifted(0), self.base, prompt="another prompt")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        result, _ = self.gate(self.shifted(0), self.base[:3])
+        self.assertEqual(result.returncode, 2, result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

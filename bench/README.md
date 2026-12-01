@@ -42,6 +42,13 @@ Never combine the best prefill, decode, or RAM values from different CSV rows.
 Add a row to `benchmark-summary.json` when a newly measured configuration should
 appear in the consolidated comparison.
 
+A row's `catalogue` names the `uwp/models/manifest.json` entry it measured; a
+GGUF entry must hold the CSV quant, and a row without one is shown as not in the
+catalogue. The `spotlight` cards name a catalogue entry and a quant; their
+figures, run date and download size come from that row and the manifest. Every
+date, backend name and count on `docs/benchmarks-charts.html` comes from these
+generated data.
+
 When a PR changes the decode loop, prefill or a sampler chain
 (`src/bridge/decode_loop*.h`, `src/bridge/inference.cpp`,
 `src/bridge/session.cpp`, `src/bridge/sampler_chain.h`,
@@ -171,7 +178,10 @@ themselves are documented in
   and that phase sent it no work. A row from a package older than these
   columns has 22 fields, and `bench-xbox-ort.sh` refuses it as above.
   `scripts/validate-benchmark.py` accepts this schema (v4) and the three
-  older ones.
+  older ones. CI guards the four cells with `tests/windows/d3d12-model/bench-row.cpp`
+  in the `model-capture` job of `d3d12-warp.yml`: on WARP it runs `run_inference` and
+  `write_bench_csv` and fails unless each cell is positive and equal to the
+  run's totals, and on Linux it fails unless a CPU row leaves them empty.
 
   A hung or timed-out run is recorded explicitly. `bench-xbox-ort.sh` no longer
   skips a timeout and exits 0 with fewer rows than requested (the 2026-10-11

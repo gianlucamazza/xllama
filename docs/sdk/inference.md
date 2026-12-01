@@ -90,7 +90,7 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
 
 ## GGUF decode outcomes
 
-At llama.cpp pin `d8123504`, `llama_decode` returns 1 when there is no KV slot, 2 on backend abort, -1 on an invalid batch, and less than -1 on a fatal backend error. Abort and fatal errors can leave processed ubatches resident. Both `Session::generate` and `run_inference` report a nonzero return as `success == false`, preserve the raw value in `decode_rc`, and set `termination` and `error_msg`. A failed speculative verification is terminal. A resident session drops its sampler, KV cells, token bookkeeping and prefix snapshots and advances its KV epoch. Retry with the full prompt.
+At llama.cpp pin `8642541b` (v0.8.0; the contract is unchanged since `d8123504`), `llama_decode` returns 1 when there is no KV slot, 2 on backend abort, -1 on an invalid batch, and less than -1 on a fatal backend error. Abort and fatal errors can leave processed ubatches resident. Both `Session::generate` and `run_inference` report a nonzero return as `success == false`, preserve the raw value in `decode_rc`, and set `termination` and `error_msg`. A failed speculative verification is terminal. A resident session drops its sampler, KV cells, token bookkeeping and prefix snapshots and advances its KV epoch. Retry with the full prompt.
 
 Return 2 is `GGML_STATUS_ABORTED`: llama.cpp's abort callback returned true inside a prefill batch. llama.cpp logs it as `failed to compute graph, compute status: 1` and `failed to decode, ret = 2`, the same words as a compute failure, so the xllama line that follows is what tells the two apart (`include/xllama/abort_reason.h`, decided in `finish_decode` for both entry points):
 

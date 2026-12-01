@@ -41,22 +41,38 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.12.0.0 that is `xllama_1.12.0.2849_x64.msix`, `xllama_1.12.0.2849_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
 4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
 5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
-6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details); the published speed figures assume **Game**. When you finish, return to Dev Home.
+6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
-**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `git submodule update --init --recursive && ./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`
+Other ways in:
+
+- **Command-line sideload:** `./scripts/deploy.sh`, see [sideload from the command line](docs/install-release.md#install-from-the-command-line).
+- **Build the app from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md).
+- **Linux CLI (no console needed):**
+
+  ```bash
+  git submodule update --init --recursive && ./scripts/apply-llama-patches.sh
+  cmake --preset linux-release && cmake --build build/linux-release -j
+  ./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"   # --help lists the options
+  ```
 
 ## Demo
 
-https://github.com/user-attachments/assets/9494a6a2-f14e-4229-afa4-ff5faf51ba67
+<img src="docs/media/xllama-app-home.png" alt="xllama chat view in Developer Mode, ready for a prompt, with lfm25-350m in the header and the LAN API panel visible (address redacted)." width="720">
 
-Series S, Developer Mode; not a speed claim. Recorded on v1.5.6: the current release's app and model list differ, see [using the app](docs/using-the-app.md). Provenance: [`xllama-demo-v1.5.6.mp4`](docs/screenshots/xllama-demo-v1.5.6.mp4) and [capture notes](docs/screenshots/README.md).
+The current app on the console, Developer Mode. The LAN API address is redacted.
+
+<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/xllama-chat-multiturn.gif" alt="A multi-turn chat in xllama on the console: a question about the capital of France, two follow-up turns about a landmark and its Italian name, then the Settings dialog with the model picker. The LAN API address and the footer figures are redacted." width="720">
+
+A short multi-turn chat and the Settings dialog, Developer Mode; not a speed claim. Video: [`xllama-chat-multiturn.mp4`](docs/media/xllama-chat-multiturn.mp4).
+
+Older recordings and their capture notes: [docs/screenshots](docs/screenshots/README.md).
 
 ## What you can do
 
-- **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other catalogue models you download.
-- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). A `tools` schema gets tool-call proposals back; xllama does not run them. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
+- **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)).
+- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). Tool calling on `/v1/chat/completions` (streamed `tool_calls` too) and `/api/chat`, on GGUF models whose chat template supports tools (`/v1/models` lists `capabilities.tools`); your client runs the tools, xllama does not. One request at a time, and a 2048-token context on most models. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
 - **Benchmarks** — headless tok/s and platform probes on the console. See [bench/README.md](bench/README.md).
 - **Experimental fine-tuning** — on-device last-block fine-tune, host PEFT on a workstation, and serving a merged GGUF. The in-app _Train on my feedback_ flow is not yet walked end to end on a console.
@@ -79,48 +95,22 @@ Series S, Developer Mode, median of 3 runs on the v1.12.0 release package ([run 
 
 **Off by default and has no authentication.** Turn it on only on a network you trust. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
 
+Turn it on in **Settings → LAN API** (default port 11434); the panel on the main screen shows the base URL. The endpoint answers only while xllama is in the foreground on the console ([why](docs/api-endpoint.md#enabling-and-controlling-it)).
+
 ```bash
 curl -s http://<console-ip>:11434/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"lfm25-350m","messages":[{"role":"user","content":"hi"}]}'
 ```
 
-Each chat model carries its own sampling defaults, so a request sets only what it wants to change. Read a model's values from `/v1/models`:
+<img src="docs/media/xllama-lan-api.gif" alt="A terminal on the local network calling the xllama LAN API with curl and receiving a reply. The host is passed in $XLR_BASE_URL, not typed." width="720">
 
-```bash
-curl -s http://<console-ip>:11434/v1/models |
-  python3 -c 'import json,sys; m={x["id"]:x for x in json.load(sys.stdin)["data"]}; print(json.dumps(m["lfm25-1.2b-instruct"]["sampling"], indent=2))'
-```
-
-```json
-{
-  "temperature": 0.1,
-  "top_p": 0.9,
-  "top_k": 50,
-  "repetition_penalty": 1.05,
-  "source": {
-    "temperature": "model",
-    "top_p": "default",
-    "top_k": "model",
-    "repetition_penalty": "model"
-  }
-}
-```
-
-`model` values come from the model's card in the catalogue ([measured](bench/results/2026-11-27-lfm25-card-sampling/)); `default` is the global default. This request changes only the temperature, and keeps the model's other three values:
-
-```bash
-curl -s http://<console-ip>:11434/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"lfm25-1.2b-instruct","temperature":0.7,"messages":[{"role":"user","content":"hi"}]}'
-```
-
-A field the request sets applies to that request only. The order of the layers is in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
+Each chat model carries its own sampling defaults (listed per model in `/v1/models`), so a request sets only what it wants to change, for that request only. The layers and an example are in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
 
 ## How it works
 
 Shared C++17 core, WinRT-free and host-testable, with two front ends (Linux CLI and the UWP app).
-Two backends, dispatched per model at runtime: GGUF through llama.cpp, everything else through ONNX Runtime GenAI and DirectML.
+Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); some catalogue models in ONNX format, on DirectML or the CPU.
 One resident session in the process — two models do not fit the console budget.
 UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary paths); measured ceilings live in the constraints doc.
 
@@ -128,42 +118,30 @@ UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary pat
 
 ## Documentation
 
-| Group    | Topic               | Docs                                                               |
-| -------- | ------------------- | ------------------------------------------------------------------ |
-| Use      | Sideload a release  | [install-release.md](docs/install-release.md)                      |
-| Use      | Before you sideload | [before-you-sideload.md](docs/before-you-sideload.md)              |
-| Use      | Using the app       | [using-the-app.md](docs/using-the-app.md)                          |
-| Use      | LAN API             | [api-endpoint.md](docs/api-endpoint.md)                            |
-| Use      | Release notes       | [v1.12.0](docs/releases/v1.12.0.md) · [CHANGELOG.md](CHANGELOG.md) |
-| Build    | Architecture        | [architecture.md](docs/architecture.md)                            |
-| Build    | Build from source   | [crossbuild-console.md](docs/crossbuild-console.md)                |
-| Build    | Platform limits     | [uwp-constraints.md](docs/uwp-constraints.md)                      |
-| Research | Benchmarks          | [benchmarks.md](docs/benchmarks.md)                                |
-| Research | Positioning         | [positioning.md](docs/positioning.md)                              |
-| Research | Reuse in a game     | [reuse-in-a-game.md](docs/reuse-in-a-game.md)                      |
-| Research | Research package    | [paper/](paper/) · [technical-report.md](docs/technical-report.md) |
+| Group    | Topic                | Docs                                                                  |
+| -------- | -------------------- | --------------------------------------------------------------------- |
+| Use      | Sideload a release   | [install-release.md](docs/install-release.md)                         |
+| Use      | Before you sideload  | [before-you-sideload.md](docs/before-you-sideload.md)                 |
+| Use      | Using the app        | [using-the-app.md](docs/using-the-app.md)                             |
+| Use      | LAN API              | [api-endpoint.md](docs/api-endpoint.md)                               |
+| Use      | Choose a model       | [model tiers](docs/using-the-app.md#model-tiers-chat-coding-thinking) |
+| Use      | Model catalogue      | [model-matrix.md](docs/model-matrix.md)                               |
+| Use      | Privacy and security | [privacy.md](docs/privacy.md) · [SECURITY.md](SECURITY.md)            |
+| Use      | Release notes        | [v1.12.0](docs/releases/v1.12.0.md) · [CHANGELOG.md](CHANGELOG.md)    |
+| Build    | Architecture         | [architecture.md](docs/architecture.md)                               |
+| Build    | Build from source    | [crossbuild-console.md](docs/crossbuild-console.md)                   |
+| Build    | Platform limits      | [uwp-constraints.md](docs/uwp-constraints.md)                         |
+| Research | Benchmarks           | [benchmarks.md](docs/benchmarks.md)                                   |
+| Research | Positioning          | [positioning.md](docs/positioning.md)                                 |
+| Research | Roadmap              | [ROADMAP.md](ROADMAP.md)                                              |
+| Research | Reuse in a game      | [reuse-in-a-game.md](docs/reuse-in-a-game.md)                         |
+| Research | Research package     | [paper/](paper/) · [technical-report.md](docs/technical-report.md)    |
 
 Index: [docs/README.md](docs/README.md)
 
 ## Upstream contributions
 
-Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
-open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them. Both repositories have returned 404 since about
-17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
-so the links below do not open and each status is the one GitHub showed
-before that date:
-
-| Project           | Pull request                                                      | What it does                                                                                      | Status              |
-| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |
-| onnxruntime-genai | [#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280) | Falls back to the system D3D12 runtime when the Agility SDK device factory cannot create a device | Merged, 13 Jul 2026 |
-| onnxruntime-genai | [#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300) | Lets a model opt out of DirectML graph capture through a provider option                          | Merged, 20 Jul 2026 |
-| onnxruntime-genai | [#2316](https://github.com/microsoft/onnxruntime-genai/pull/2316) | Adds tests and documentation for the #2300 opt-out                                                | Open                |
-| onnxruntime       | [#29732](https://github.com/microsoft/onnxruntime/pull/29732)     | Reduces the Windows `ReadFileIntoBuffer` chunk size to 16 MB (AppContainer error 1450)            | Open                |
-
-xllama ships builds of these libraries with its own patches until an official
-package includes the fixes it needs; see [License](#license) and
-[`patches/`](patches/README.md). Closed upstream issues are listed in
+The fixes xllama sent to the ONNX Runtime projects, and the issues it reported, are listed in
 [docs/upstream.md](docs/upstream.md).
 
 ## Contributing
@@ -219,4 +197,4 @@ the patches in [`patches/`](patches/README.md), and pinned by SHA-256 in
 Microsoft Corporation. Their licence texts and third-party notices are in
 [LICENSES/](LICENSES/) and [NOTICE](NOTICE).
 
-xllama is an independent open-source project by Gianluca Mazza. It is not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta or with the Ollama project. Other product names are trademarks of their respective owners and are used only to describe compatibility.
+xllama is an independent open-source project by Gianluca Mazza. It is not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta, or with the Ollama project or Ollama Inc. Other product names are trademarks of their respective owners and are used only to describe compatibility.

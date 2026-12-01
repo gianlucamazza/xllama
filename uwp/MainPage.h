@@ -13,6 +13,7 @@
     #include "xllama/autopilot.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
+    #include "xllama/personalize.h"
     #include "xllama/session.h"
     #include "xllama/session_hub.h"
 
@@ -94,6 +95,10 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
                        winrt::Windows::UI::Xaml::RoutedEventArgs const&);
     void AppendOutput(std::wstring const& text);
     void SetStatus(std::wstring const& msg, StatusKind kind = StatusKind::Info);
+    // "Ready" after a model load, or once the sentence a finished job left for
+    // it: a published training run loads its model at once, and the load must
+    // not replace the outcome before the user has read it.
+    void SetReadyStatus();
     void SetRunning(bool running);
     void FlushTokenBuffer(); // flush m_token_buffer to RichTextBlock on UI thread
 
@@ -154,6 +159,18 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Phase 11 (#116): in-app personalization — train on samples.jsonl, publish
     // merged.gguf as catalogue entry "personalized".
     void StartPersonalizeTrain();
+    // UI thread. A progress snapshot from the engine, the 1 s clock between
+    // snapshots, and the one place a run ends.
+    void ShowTrainProgress(const ::xllama::DeviceTrainProgress& p);
+    void TickTrainClock();
+    void FinishTrain(const ::xllama::TrainOutcome& outcome);
+    // UI thread. What Cancel does to a training run; the autopilot's
+    // start_train timeout goes through it too, so both show the same thing.
+    void RequestTrainStop();
+    // Prompt box and feedback buttons are off while a run is in progress.
+    void SetTrainInputLocked(bool locked);
+    static constexpr const wchar_t* kPromptPlaceholder =
+        L"Type your prompt here (gamepad A → opens keyboard)...";
     bool PublishPersonalizedModel(const std::string& merged_gguf_path, std::string* err = nullptr);
     std::string ResolvePersonalizeBase() const; // LocalState-relative path or empty
     // Image generation UX: shows the last diffuse-out.png and runs SD-Turbo
@@ -262,6 +279,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Image generation: TAESD tiny VAE replaces the full VAE decoder in-place
     // under models\sd-turbo-fp16\vae_decoder\ (same UNet/text_encoder).
     bool m_diffuse_taesd{false};
+    // Train on my feedback also takes samples sent over the LAN API (settings.json
+    // train_on_lan_samples). Only Settings changes it; no LAN route does.
+    bool m_train_lan_samples{false};
     uint32_t m_diffuse_seed{0};      // persisted UI value; 0 = choose a random seed
     uint32_t m_last_diffuse_seed{0}; // concrete seed used by the active/last run
 
@@ -334,6 +354,14 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     bool m_model_setup_failed = false;
     winrt::Windows::UI::Xaml::DispatcherTimer m_diffuse_timer{nullptr};
     winrt::event_token m_diffuse_tick_token{};
+    // In-app training: the last snapshot and when it arrived, so the clock in
+    // the status line moves between optimizer batches.
+    winrt::Windows::UI::Xaml::DispatcherTimer m_train_timer{nullptr};
+    winrt::event_token m_train_tick_token{};
+    ::xllama::DeviceTrainProgress m_train_snapshot;
+    std::chrono::steady_clock::time_point m_train_snapshot_at;
+    bool m_train_stopping = false;    // Cancel was pressed; the epoch is finishing
+    std::wstring m_status_after_load; // shown once by SetReadyStatus instead of "Ready"
     std::wstring m_model_filename;
 };
 
