@@ -38,6 +38,24 @@ TEST_CASE("SessionHub: failed create leaves the hub empty and bumps generation")
     CHECK(hub.generation == g0 + 1);
 }
 
+TEST_CASE("a stale release after a quick switch back leaves the selected model resident (#987)") {
+    using xllama::ModelSelection;
+    using xllama::release_switched_away;
+    ModelSelection selection;
+    // A is pre-loading; the user selects B, then A again. Each selection starts
+    // a release that waits for the hub while A loads.
+    const auto to_b = selection.begin();
+    const auto back_to_a = selection.begin();
+    // A is resident when the releases run, in the order they were started.
+    CHECK_FALSE(release_switched_away(true, "A", "B", selection.latest(to_b)));
+    CHECK_FALSE(release_switched_away(true, "A", "A", selection.latest(back_to_a)));
+    // The latest selection still frees a model switched away from.
+    const auto to_c = selection.begin();
+    CHECK(release_switched_away(true, "A", "C", selection.latest(to_c)));
+    // Nothing resident, nothing to free.
+    CHECK_FALSE(release_switched_away(false, "", "C", selection.latest(to_c)));
+}
+
 TEST_CASE("resolve_max_length: the #130 ladder has one home") {
     using xllama::resolve_max_length;
     // override < 0: saturate to n_ctx — what Session always requests.
