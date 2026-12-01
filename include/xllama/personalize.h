@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 // Phase 11 — pure helpers for the in-app personalization arc (#116).
 // Job construction, last-block param filters, sample counting, and the
-// LocalState manifest override JSON for serving merged.gguf. No WinRT.
+// publication of the trained model (trained_model.h). No WinRT.
 #pragma once
 
 #include "xllama/device_train.h"
+#include "xllama/trained_model.h"
 #include "xllama/training_params.h"
 
 #include <cstdint>
@@ -62,19 +63,33 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out,
 // Serialize a PartialFt job to a minimal JSON document (for training/job.json).
 std::string format_personalize_job_json(const TrainingJob& job);
 
-// LocalState manifest.json override body: models:[{name,display,kind:gguf,files}].
-// approx_bytes may be 0.
-std::string personalized_manifest_override_json(const std::string& model_id,
-                                                const std::string& display, uint64_t approx_bytes);
+// Sidecar of the uploaded in-app base: {"source": "...", "base": "<catalogue
+// id, optional>"}, written by training/host/run_job.sh next to base-f16.gguf.
+inline const char* kPersonalizeBaseSidecar = "training/base-f16.json";
 
-// Atomically upsert the personalized entry while preserving other local overrides.
-bool publish_personalized_manifest(const std::filesystem::path& path, uint64_t model_bytes,
-                                   std::string* err);
-
-// Recover an interrupted promotion before loading the local catalogue. The publisher
-// holds the process model writer permit. Startup recovery runs before the GUI/API.
+// Startup recovery for the personalized model, before the catalogue is read:
+// migrate a model the pre-provenance layout published (models\personalized
+// plus an operator-override entry) to trained\personalized, then finish or
+// roll back an interrupted publication (trained_model.h).
 bool recover_personalized_publication(const std::filesystem::path& local, std::string* err);
-bool publish_personalized_model(const std::filesystem::path& local,
+// The migration step alone. Idempotent; nothing to do is success.
+bool migrate_legacy_personalized(const std::filesystem::path& local, std::string* err);
+
+// Provenance of the base a run trains from. A catalogue entry (origin
+// Catalogue) gives its id and weight pin; an uploaded file gives what its
+// sidecar (kPersonalizeBaseSidecar) says, or that nothing says it.
+TrainedBase personalize_base_provenance(const std::string& base_path,
+                                        const ManifestEntry* catalogue_base,
+                                        const std::string& sidecar_json);
+
+struct TrainOutcome;
+// The provenance of a published in-app run.
+TrainedModel make_personalized_model(const TrainedBase& base, const std::string& created,
+                                     int samples, const TrainOutcome& outcome);
+
+// Publish a run's merged GGUF as trained model meta.id (publish_trained_model),
+// then delete |merged|, which the published copy duplicates.
+bool publish_personalized_model(const std::filesystem::path& local, const TrainedModel& meta,
                                 const std::filesystem::path& merged, std::string* err);
 
 // Samples in a samples.jsonl file that training can use (a label, and not

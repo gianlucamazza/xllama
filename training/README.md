@@ -30,8 +30,9 @@ C++ contracts: `include/xllama/training_params.h`, `include/xllama/training.h`
 (`validate_training_job`, `load_training_job_file`, stage/device names);
 Lane B engine: `include/xllama/device_train.h` (`run_device_train_job`);
 Phase 11 in-app helpers: `include/xllama/personalize.h` (job builder, filters,
-sample count, personalized manifest JSON — host-tested in
-`tests/test_personalize.cpp`).
+sample count, provenance — host-tested in `tests/test_personalize.cpp`);
+trained models kept apart from the downloads: `include/xllama/trained_model.h`
+(`tests/test_trained_model.cpp`).
 
 ## Quick start
 
@@ -144,7 +145,10 @@ Full `llama-finetune` and ORT ODT remain rejected.
 f16 GGUF the harness uploads), **or** provision a SmolLM2 GGUF catalogue entry
 whose last-block index is known (`guess_last_block_from_model_id`). Samples live
 at `LocalState\training\samples.jsonl`. On success the app publishes
-`models\personalized\model.gguf` and a LocalState manifest override.
+`trained\personalized\` (`model.gguf`, `provenance.json`, `.complete`), apart
+from the downloaded models and outside the operator's manifest override. Put
+`base-f16.json` (`{"source": "…"}`) next to an uploaded base so the
+provenance says where the base came from.
 
 **Sample origin:** each line of `samples.jsonl` says where it came from, `gui`
 (the pad) or `lan` (`POST /v1/preferences`). The in-app job sets

@@ -1208,6 +1208,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
 | `test_personalize.cpp`             | `personalize.h`                                                                                                                                       |
+| `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model directory, catalogue entries, publication journal            |
 | `test_preference_capture.cpp`      | `preference_capture.h`                                                                                                                                |
 | `test_prefix_snapshot.cpp`         | `prefix_snapshot.h` — extension keeps; slack restore; regenerate restores; attention prefix required; longest shared checkpoint; grid and byte budget |
 | `test_context_shift.cpp`           | `context_shift.h` — #169 / #723 shift admission, mode selection (`InPlace` / `Rebuild`), checkpoint selection, turn-aligned discard                   |
@@ -1333,6 +1334,14 @@ Deletion records a `.deleting` marker before removing a conversation. Recovery k
 | `store`       | `bool`        | `false`       | Store SKU allowlist (`filter_store_catalogue`). Developer Mode ignores it. `true` only for App-budget CPU chat; image / GPU-offload entries are dropped even if set. Models that need an in-app licence acceptance the app does not have (Gemma Prohibited Use, Llama 3.2 AUP) stay `false`. Threshold: `kStoreAppPeakBudgetMiB` (512), see `catalogue.h`. |
 | `measured`    | object        | absent        | Series S figures `{decode_tps, prefill_tps, peak_mib, source}` copied from the entry's generated row in `bench/benchmark-summary.json`; `check-coherence.py` fails when a copy drifts from the row or the row is not a Series S host. The model choice and `/api/catalog` show them before a download                                                      |
 | `recommended` | `bool`        | `false`       | The one chat model the catalogue recommends (`model_recommendation.h`); it must be on the Store allowlist and carry `measured`. The first-launch choice preselects it; nothing downloads it without the user. No model ships in the MSIX (`check-coherence.py` and the MSIX inventory refuse weight files)                                                 |
+
+`origin` and `base` are not read from any JSON: `LoadModelManifest` sets
+`origin` to `catalogue` for the signed catalogue, `override` for the operator's
+LocalState `manifest.json`, and `trained` for the models trained on this
+console, which it appends from `LocalState\trained\<id>\provenance.json`
+(`trained_model.h`, with `base` the catalogue id they were trained from).
+`local_model_dir` is the one rule for where an id loads from: `trained\<id>`
+for a trained model, else `models\<id>`.
 
 `IsModelProvisioned(name, expected_files)` runs in dual mode: **expected-aware**
 requires the manifest's `files[].filename` to be present (case-insensitive),

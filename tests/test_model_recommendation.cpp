@@ -85,6 +85,14 @@ TEST_CASE("model_recommendation: size and label") {
     CHECK(xllama::format_model_choice_label(entries[0], false) ==
           L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S");
     CHECK(xllama::format_model_choice_label(entries[1], false) == L"bare");
+    ManifestEntry trained = entries[1];
+    trained.origin = xllama::ModelOrigin::Trained;
+    trained.base = L"lfm25-350m";
+    CHECK(xllama::format_model_choice_label(trained, false) ==
+          L"bare \u00b7 trained from lfm25-350m");
+    trained.base.clear();
+    CHECK(xllama::format_model_choice_label(trained, false) ==
+          L"bare \u00b7 trained on this console");
 }
 
 TEST_CASE("model_recommendation: the shipped catalogue recommends one Store chat model") {

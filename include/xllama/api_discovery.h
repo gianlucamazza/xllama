@@ -10,8 +10,10 @@
 #pragma once
 
 #include "xllama/model_sampling.h"
+#include "xllama/trained_model.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -79,6 +81,13 @@ struct ModelInfo {
     // value came from (model_sampling.h). Written for chat models only.
     bool has_sampling = false;
     ResolvedSampling sampling;
+    // Where the model comes from: "catalogue" (downloaded from the signed
+    // catalogue), "override" (the operator's LocalState manifest), "trained"
+    // (trained on this console, trained_model.h) or "custom" (files the
+    // catalogue does not describe).
+    std::string origin = "custom";
+    // Trained models only: what provenance.json says.
+    std::optional<TrainedModel> trained;
 };
 
 // OpenAI {"object":"list","data":[…]}: id/object/created/owned_by first,
@@ -87,7 +96,9 @@ struct ModelInfo {
 // the bare name and the trainer from the model card, present only when the
 // catalogue states them. A chat
 // model's "sampling" is {"temperature":…,"top_p":…,"top_k":…,
-// "repetition_penalty":…,"source":{<field>:"default"|"model"}}.
+// "repetition_penalty":…,"source":{<field>:"default"|"model"}}. "origin"
+// is always present; a trained model adds "trained":{"base":<catalogue id or
+// null>,"base_source":…,"method":…,"created":…,"samples":…}.
 std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t created);
 
 // GET /api/catalog lists a bundled catalogue entry unless its id is withdrawn
