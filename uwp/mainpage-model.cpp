@@ -587,7 +587,8 @@ void MainPageController::PreloadSessionAsync() {
         return;
     auto self = shared_from_this();
     // #850: a pre-load that finds the compute permit busy runs again when the
-    // permit is released. The callback runs on the releasing thread, so it only
+    // permit is released; #878: one that finds another pre-load running runs
+    // again when that pre-load ends. The callback runs on the releasing thread, so it only
     // queues this function on the UI thread; that call reads the model selected
     // by then, and does nothing while a newer selection is still provisioning.
     std::function<void()> retry = [weak_self = weak_from_this(),
@@ -601,7 +602,7 @@ void MainPageController::PreloadSessionAsync() {
         winrt::init_apartment(); // MTA: |retry| may run here and calls the dispatcher
         auto& hub = ::xllama::session_hub();
         ::xllama::run_session_preload(
-            ::xllama::process_compute_job_admission(), hub.preloading, model,
+            ::xllama::process_compute_job_admission(), hub.preloading, hub.preload_follow_up, model,
             [&](std::string* err) {
                 std::lock_guard<std::mutex> hub_lk(hub.mtx);
                 return self->EnsureSession(model, err);
