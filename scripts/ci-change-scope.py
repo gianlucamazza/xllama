@@ -29,6 +29,7 @@ import sys
 DOCS_ONLY_PATTERNS = (
     "*.md",  # Markdown at the root (README, CHANGELOG, ROADMAP, AGENTS)
     "docs/*",
+    "changelog.d/*",
     "bench/results/*",
     "paper/*",
 )

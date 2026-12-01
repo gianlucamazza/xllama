@@ -69,6 +69,8 @@ ManifestEntry parse_entry(const json& obj) {
     if (e.name.empty())
         return e;
     e.display = text(obj, "display", e.name);
+    e.model_name = text(obj, "model_name");
+    e.maker = text(obj, "maker");
     e.kind = text(obj, "kind", L"ort-genai");
     e.hf_base_url = text(obj, "hf_base_url");
     e.lora = text(obj, "lora");
@@ -84,6 +86,8 @@ ManifestEntry parse_entry(const json& obj) {
     e.role = text(obj, "role");
     // 0 / absent → CPU; the operator knob still overrides (D3).
     e.gpu_layers = static_cast<int>(count(obj, "gpu_layers", INT_MAX));
+    // 0 / absent → unmeasured: a transient job releases the chat model first.
+    e.headroom_mb = static_cast<int>(count(obj, "headroom_mb", INT_MAX));
     // A model default the API would reject is no default.
     if (const json* sampling = member(obj, "sampling")) {
         std::string error;
