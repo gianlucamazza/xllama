@@ -121,6 +121,26 @@ def check_wdp_base_url(err, good) -> None:
         good(f"Device Portal URL: port {port} only in wdp-curl-auth.sh")
 
 
+def check_changelog_fragments(err, good, root: Path = ROOT) -> None:
+    """Unreleased entries live in changelog.d/, one file per change.
+
+    A line added under `## [Unreleased]` is where two open pull requests
+    conflicted, and a conflicting pull request gets no CI. The rules and the
+    message are scripts/changelog.py's.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("xllama_changelog", ROOT / "scripts/changelog.py")
+    changelog = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(changelog)
+    errors = changelog.check(root)
+    for message in errors:
+        err(message)
+    if not errors:
+        good(f"changelog: [Unreleased] holds no entry; {len(changelog.fragment_paths(root))} "
+             "fragment(s) in changelog.d/ are list entries")
+
+
 def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
     """A host test writes only inside a TestTmpDir (tests/test_tmpdir.h, #814).
     Several worktrees run ctest on one machine, so a name a test builds itself
@@ -1659,6 +1679,7 @@ def main() -> int:
             "docs/benchmarks.md",
             "paper/",
             "CHANGELOG.md",
+            "changelog.d/",
         )
         perf_docs = tuple(
             rel
@@ -2194,6 +2215,7 @@ def main() -> int:
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
     check_test_temp_paths(err, good)
+    check_changelog_fragments(err, good)
     check_hardware_peaks(err, good)
     check_log_greps(err, good)
     check_sdk_reference(err, good)

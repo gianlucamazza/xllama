@@ -43,6 +43,11 @@ struct ModelFile {
 struct ManifestEntry {
     std::wstring name;
     std::wstring display;
+    // Optional: the model as its card names it, without packaging details, and
+    // who trained it. Discovery reports them beside `display` (#961); the app
+    // does not use them.
+    std::wstring model_name;
+    std::wstring maker;
     std::wstring kind{L"ort-genai"};
     std::wstring hf_base_url;
     std::vector<ModelFile> files;
