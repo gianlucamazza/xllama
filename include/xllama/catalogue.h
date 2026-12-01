@@ -77,7 +77,48 @@ struct ManifestEntry {
     // Optional per-model sampling defaults, the "model" layer of
     // resolve_sampling (xllama/model_sampling.h). Empty = the global defaults.
     SamplingOverrides sampling;
+    // When true, the Store SKU may list this entry. Developer Mode ignores the
+    // flag and shows the full catalogue. See filter_store_catalogue().
+    bool store = false;
 };
+
+// App-mode peak working-set budget (MiB) used to decide `store: true`.
+// Source: Xbox App envelope 1024 MB (uwp-constraints.md §5 / platform.h)
+// minus kSessionMemoryMarginMb 192 minus ~320 MiB UI/process headroom, which
+// is the measured App peak of the default chat model (lfm25-350m, 320 MiB,
+// bench/results/store-app-vs-game-2026-08-21.csv). 512 leaves that headroom
+// under the 1024 MB cap. Models without an App measurement at or below this
+// number stay off the Store allowlist.
+inline constexpr int kStoreAppPeakBudgetMiB = 512;
+
+// Store SKU default chat model. Unified shipping and the Store SKU both use
+// this id. First launch downloads it from the catalogue hf_base_url (Hugging
+// Face) after the Before you start notice. No GGUF ships in the MSIX.
+inline constexpr wchar_t kStoreDefaultChatModelId[] = L"lfm25-350m";
+
+// True when the Store SKU may show |e|: explicit `store: true`, not an image
+// model, and not a GPU-offload entry (DirectML / gpu_layers > 0).
+inline bool store_catalogue_entry_allowed(const ManifestEntry& e) {
+    if (!e.store)
+        return false;
+    if (e.kind == L"diffusion")
+        return false;
+    if (e.gpu_layers > 0)
+        return false;
+    return true;
+}
+
+// Drop every entry the Store SKU must not list. Developer Mode does not call
+// this; the signed catalogue stays whole.
+inline void filter_store_catalogue(std::vector<ManifestEntry>& entries) {
+    std::vector<ManifestEntry> kept;
+    kept.reserve(entries.size());
+    for (auto& e : entries) {
+        if (store_catalogue_entry_allowed(e))
+            kept.push_back(std::move(e));
+    }
+    entries = std::move(kept);
+}
 
 // Find an entry by model dir name; nullptr if absent.
 inline const ManifestEntry* FindManifestEntry(const std::vector<ManifestEntry>& m,
