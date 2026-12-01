@@ -37,10 +37,10 @@ bool same_plan(const std::vector<D3d12QueueStep>& steps, const std::vector<D3d12
     return true;
 }
 
-std::string join(const std::vector<std::string>& items) {
+std::string join(const std::vector<std::string>& items, const char* separator = ", ") {
     std::string out;
     for (const auto& item : items)
-        out += (out.empty() ? "" : ", ") + item;
+        out += (out.empty() ? "" : separator) + item;
     return out;
 }
 
@@ -130,6 +130,14 @@ std::string read_campaign(const std::vector<D3d12QueueProbeResult>& receipts,
     return {};
 }
 
+// Why an init step did not reach its stage, for the init and capture campaigns.
+std::string init_stopped(const std::string& name, const D3d12QueueStep& init) {
+    return name + ": init stopped after " +
+           (init.stage_reached.empty() ? std::string("no stage") : init.stage_reached) +
+           ", before " + init.state + " (" + init.failed_call + " hr=" + hex(init.create_hresult) +
+           ")";
+}
+
 } // namespace
 
 std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std::string& name) {
@@ -138,6 +146,8 @@ std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std:
         sequence = find(kD3d12QueueStateSequences, name);
     if (!sequence)
         sequence = find(kD3d12QueueInitSequences, name);
+    if (!sequence)
+        sequence = find(kD3d12QueueCaptureSequences, name);
     if (sequence) {
         std::vector<D3d12QueueStep> steps;
         std::istringstream words(sequence->steps);
@@ -416,10 +426,7 @@ classify_d3d12_queue_init_receipts(const std::vector<D3d12QueueProbeResult>& rec
             // device that was still there.
             const D3d12QueueStep& init = r.steps.front();
             if (!init.created)
-                return name + ": init stopped after " +
-                       (init.stage_reached.empty() ? std::string("no stage") : init.stage_reached) +
-                       ", before " + init.state + " (" + init.failed_call +
-                       " hr=" + hex(init.create_hresult) + ")";
+                return init_stopped(name, init);
             if (init.after.device_removed_reason_hresult != 0)
                 return name + ": device removed by the init (" +
                        hex(init.after.device_removed_reason_hresult) + "), before the COPY create";
@@ -457,6 +464,67 @@ classify_d3d12_queue_init_receipts(const std::vector<D3d12QueueProbeResult>& rec
     return {C::first_refusal_after, refused[0],
             std::string("COPY was created after each stage through ") +
                 kD3d12InitStages[first - 1] + " and refused from " + refused[0] + " on"};
+}
+
+std::string d3d12_queue_capture_verdict_text(const D3d12QueueCaptureVerdict& verdict) {
+    switch (verdict.classification) {
+    case D3d12QueueCaptureClassification::reproduced:
+        return "reproduced:" + join(verdict.sequences, ",");
+    case D3d12QueueCaptureClassification::not_reproducible:
+        return "not_reproducible";
+    case D3d12QueueCaptureClassification::inconclusive:
+        break;
+    }
+    return "inconclusive";
+}
+
+// The truth table is in the header. scripts/verify-d3d12-queues.py applies the
+// same rule (--campaign capture); tests/test_d3d12_queues.py holds the two to
+// the same answers.
+D3d12QueueCaptureVerdict
+classify_d3d12_queue_capture_receipts(const std::vector<D3d12QueueProbeResult>& receipts) {
+    using C = D3d12QueueCaptureClassification;
+    bool created[kD3d12QueueCaptureSequenceCount] = {};
+    const std::string problem = read_campaign(
+        receipts, kD3d12QueueCaptureSequences,
+        [](const std::string& name, const D3d12QueueProbeResult& r, std::size_t observed) {
+            // The COPY create reads the capture's order only if every step
+            // before it did what the table says on a device that was still there.
+            if (!r.steps.front().created)
+                return init_stopped(name, r.steps.front());
+            for (std::size_t s = 0; s < observed; ++s) {
+                const D3d12QueueStep& step = r.steps[s];
+                const std::string at = name + ": step " + std::to_string(s) + " (" + step.kind +
+                                       " " + step.queue_type + ")";
+                if (step.kind == "create" && !step.created)
+                    return at + " was refused, before the COPY create";
+                if (step.kind == "release" && !step.released)
+                    return at + " found no queue to release, before the COPY create";
+                if (step.after.device_removed_reason_hresult != 0)
+                    return name + ": device removed after step " + std::to_string(s) + " (" +
+                           step.kind + " " +
+                           (step.queue_type.empty() ? step.state : step.queue_type) + ", " +
+                           hex(step.after.device_removed_reason_hresult) +
+                           "), before the COPY create";
+            }
+            return std::string();
+        },
+        created);
+    if (!problem.empty())
+        return {C::inconclusive, {}, problem};
+
+    std::vector<std::string> refused, kept;
+    for (std::size_t i = 0; i < kD3d12QueueCaptureSequenceCount; ++i)
+        (created[i] ? kept : refused).push_back(kD3d12QueueCaptureSequences[i].name);
+    if (refused.empty())
+        return {C::not_reproducible,
+                {},
+                "COPY was created after the COMPUTE queue was created and released in every "
+                "sequence: the refusal does not reproduce on this build and firmware"};
+    const std::string where = kept.empty() ? std::string("every sequence")
+                                           : join(refused) + " and created in " + join(kept);
+    return {C::reproduced, refused,
+            "COPY was refused after the COMPUTE queue was created and released in " + where};
 }
 
 D3d12QueueProbeResult run_d3d12_queue_probe(const std::string& host, const std::string& sequence) {
