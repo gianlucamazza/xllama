@@ -133,23 +133,7 @@ Index: [docs/README.md](docs/README.md)
 
 ## Upstream contributions
 
-Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
-open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them. Both repositories have returned 404 since about
-17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
-so the links below do not open and each status is the one GitHub showed
-before that date:
-
-| Project           | Pull request                                                      | What it does                                                                                      | Status              |
-| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |
-| onnxruntime-genai | [#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280) | Falls back to the system D3D12 runtime when the Agility SDK device factory cannot create a device | Merged, 13 Jul 2026 |
-| onnxruntime-genai | [#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300) | Lets a model opt out of DirectML graph capture through a provider option                          | Merged, 20 Jul 2026 |
-| onnxruntime-genai | [#2316](https://github.com/microsoft/onnxruntime-genai/pull/2316) | Adds tests and documentation for the #2300 opt-out                                                | Open                |
-| onnxruntime       | [#29732](https://github.com/microsoft/onnxruntime/pull/29732)     | Reduces the Windows `ReadFileIntoBuffer` chunk size to 16 MB (AppContainer error 1450)            | Open                |
-
-xllama ships builds of these libraries with its own patches until an official
-package includes the fixes it needs; see [License](#license) and
-[`patches/`](patches/README.md). Closed upstream issues are listed in
+The fixes xllama sent to the ONNX Runtime projects, and the issues it reported, are listed in
 [docs/upstream.md](docs/upstream.md).
 
 ## Contributing

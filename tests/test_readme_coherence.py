@@ -28,54 +28,44 @@ def run(check, root: Path, *args):
 
 
 class UpstreamTableTest(unittest.TestCase):
-    def write(self, root: Path, readme_rows, owner_rows) -> None:
+    def write(self, root: Path, readme: str, owner_rows=ROWS) -> None:
         (root / "docs").mkdir()
-        (root / "README.md").write_text(
-            "# x\n\n## Upstream contributions\n\nIntro.\n\n" + HEADER + "\n".join(readme_rows) + "\n\nAfter.\n",
-            encoding="utf-8",
-        )
+        (root / "README.md").write_text(readme, encoding="utf-8")
         (root / "docs/upstream.md").write_text(
             "# Upstream\n\n" + HEADER + "\n".join(owner_rows) + "\n" + REPORTED,
             encoding="utf-8",
         )
 
-    def test_identical_tables_pass(self):
+    LINK = "# x\n\n## Upstream contributions\n\nSee [docs/upstream.md](docs/upstream.md).\n"
+
+    def test_link_only_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.write(root, ROWS, ROWS)
+            self.write(root, self.LINK)
             errors, goods = run(COHERENCE.check_upstream_table, root)
             self.assertEqual(errors, [])
             self.assertIn("2 PRs", goods[0])
 
-    def test_column_padding_is_ignored(self):
-        padded = [r.replace(" | ", "   |   ") for r in ROWS]
+    def test_copied_rows_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.write(root, padded, ROWS)
-            errors, _ = run(COHERENCE.check_upstream_table, root)
-            self.assertEqual(errors, [])
-
-    def test_status_drift_fails(self):
-        drifted = [ROWS[0], ROWS[1].replace("Open", "Merged")]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self.write(root, drifted, ROWS)
+            self.write(root, self.LINK + "\n" + HEADER + "\n".join(ROWS) + "\n")
             errors, _ = run(COHERENCE.check_upstream_table, root)
             self.assertEqual(len(errors), 1)
-            self.assertIn("differs", errors[0])
+            self.assertIn("repeats 2", errors[0])
 
-    def test_row_of_another_project_is_compared(self):
-        extra = "| llama.cpp | [#9](https://github.com/ggml-org/llama.cpp/pull/9) | Fix | Open |"
+    def test_missing_link_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.write(root, ROWS, ROWS + [extra])
+            self.write(root, "# x\n\nNo upstream section.\n")
             errors, _ = run(COHERENCE.check_upstream_table, root)
             self.assertEqual(len(errors), 1)
+            self.assertIn("does not link", errors[0])
 
-    def test_missing_row_fails(self):
+    def test_empty_owner_table_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.write(root, ROWS[:1], ROWS)
+            self.write(root, self.LINK, owner_rows=[])
             errors, _ = run(COHERENCE.check_upstream_table, root)
             self.assertEqual(len(errors), 1)
 
