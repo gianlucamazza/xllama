@@ -64,7 +64,7 @@ Settings, your browser opens a GitHub issue form. Anything you submit there is
 public on GitHub and is processed by GitHub under its own privacy statement.
 The developer uses reports only to review and act on them, including removing
 models from the catalogue. The legal basis is the developer's legitimate
-interest in keeping the app safe and the obligations of the store where it is
+interest in keeping the app safe and in meeting the content rules of the stores where it is
 distributed (GDPR Art. 6(1)(f)). Do not include personal information in
 reports. Reports are kept as long as the issue is relevant and you can ask for
 their removal.
