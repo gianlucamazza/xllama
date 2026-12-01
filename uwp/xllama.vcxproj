@@ -380,6 +380,11 @@
     <ClCompile Include="..\src\bridge\ggml_d3d12.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <!-- Its portable parts include only public ggml headers. -->
+    <ClCompile Include="..\src\bridge\ggml_d3d12_emulation.cpp" />
+    <ClCompile Include="..\src\bridge\ggml_d3d12_report.cpp" />
+    <ClCompile Include="..\src\bridge\ggml_d3d12_rules.cpp" />
+    <ClCompile Include="..\src\bridge\ggml_d3d12_stub.cpp" />
     <ClCompile Include="..\src\bridge\ramceil.cpp" />
     <ClCompile Include="..\src\bridge\platform.cpp" />
     <ClCompile Include="..\src\bridge\path_utils.cpp" />

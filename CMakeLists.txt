@@ -145,6 +145,10 @@ add_library(xllama STATIC
     src/bridge/d3d12_q8_quant.cpp
     src/bridge/d3d12_queue_probe.cpp
     src/bridge/ggml_d3d12.cpp
+    src/bridge/ggml_d3d12_emulation.cpp
+    src/bridge/ggml_d3d12_report.cpp
+    src/bridge/ggml_d3d12_rules.cpp
+    src/bridge/ggml_d3d12_stub.cpp
 )
 
 # q8_K nearest_int is a separate fp32 product plus ggml's magic add. Contracting
