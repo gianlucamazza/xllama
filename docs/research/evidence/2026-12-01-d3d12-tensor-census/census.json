@@ -1,0 +1,353 @@
+[
+ {
+  "file": "LFM2.5-350M-QAD-Q4_0.gguf",
+  "bytes": 219312832,
+  "architecture": "lfm2",
+  "tied_embedding": true,
+  "tensor_bytes": 216923136,
+  "by_type_bytes": {
+   "Q4_0": 161611776,
+   "Q6_K": 55050240,
+   "F32": 261120
+  },
+  "by_class_bytes": {
+   "cpu_small": 261120,
+   "gpu_get_rows": 55050240,
+   "gpu_mul_mat": 161611776
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 216662016,
+  "d3d12_readable_bytes": 216662016,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+  "bytes": 695755488,
+  "architecture": "lfm2",
+  "tied_embedding": true,
+  "tensor_bytes": 693365760,
+  "by_type_bytes": {
+   "Q4_0": 582746112,
+   "Q6_K": 110100480,
+   "F32": 519168
+  },
+  "by_class_bytes": {
+   "cpu_small": 519168,
+   "gpu_get_rows": 110100480,
+   "gpu_mul_mat": 582746112
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 692846592,
+  "d3d12_readable_bytes": 692846592,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
+  "bytes": 730895360,
+  "architecture": "lfm2",
+  "tied_embedding": true,
+  "tensor_bytes": 728509440,
+  "by_type_bytes": {
+   "Q4_K": 506068992,
+   "Q6_K": 221921280,
+   "F32": 519168
+  },
+  "by_class_bytes": {
+   "cpu_small": 519168,
+   "gpu_get_rows": 110100480,
+   "gpu_mul_mat": 617889792
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 727990272,
+  "d3d12_readable_bytes": 727990272,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "LFM2.5-2.6B-QAD-Q4_0.gguf",
+  "bytes": 1593894944,
+  "architecture": "lfm2",
+  "tied_embedding": true,
+  "tensor_bytes": 1585655808,
+  "by_type_bytes": {
+   "Q4_0": 1369571328,
+   "Q6_K": 215040000,
+   "F32": 1044480
+  },
+  "by_class_bytes": {
+   "cpu_small": 1044480,
+   "gpu_get_rows": 215040000,
+   "gpu_mul_mat": 1369571328
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 1584611328,
+  "d3d12_readable_bytes": 1584611328,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "gemma-4-E2B-it-Q3_K_S.gguf",
+  "bytes": 2445652064,
+  "architecture": "gemma4",
+  "tied_embedding": true,
+  "tensor_bytes": 2429831308,
+  "by_type_bytes": {
+   "Q4_K": 1321205760,
+   "Q3_K": 969830400,
+   "F32": 111270028,
+   "BF16": 27525120
+  },
+  "by_class_bytes": {
+   "cpu_embd": 1494220800,
+   "cpu_small": 1169548,
+   "cpu_type": 934440960,
+   "gpu_get_rows": 0,
+   "gpu_mul_mat": 0
+  },
+  "cpu_type_bytes_by_type": {
+   "Q3_K": 796815360,
+   "F32": 110100480,
+   "BF16": 27525120
+  },
+  "dense_matmul_bytes": 1107456000,
+  "d3d12_readable_bytes": 0,
+  "d3d12_share_of_dense_matmul": 0.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+  "bytes": 1929902496,
+  "architecture": "qwen2",
+  "tied_embedding": true,
+  "tensor_bytes": 1923946496,
+  "by_type_bytes": {
+   "Q4_K": 1327104000,
+   "Q6_K": 595875840,
+   "F32": 966656
+  },
+  "by_class_bytes": {
+   "cpu_small": 966656,
+   "gpu_get_rows": 255252480,
+   "gpu_mul_mat": 1667727360
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 1922979840,
+  "d3d12_readable_bytes": 1922979840,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "Qwen3-1.7B-Q4_K_M.gguf",
+  "bytes": 1107409472,
+  "architecture": "qwen3",
+  "tied_embedding": true,
+  "tensor_bytes": 1101457408,
+  "by_type_bytes": {
+   "Q4_K": 677117952,
+   "Q6_K": 423843840,
+   "F32": 495616
+  },
+  "by_class_bytes": {
+   "cpu_small": 495616,
+   "gpu_get_rows": 255252480,
+   "gpu_mul_mat": 845709312
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 1100961792,
+  "d3d12_readable_bytes": 1100961792,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "Qwen3.5-0.8B-Q4_K_M.gguf",
+  "bytes": 532517120,
+  "architecture": "qwen35",
+  "tied_embedding": true,
+  "tensor_bytes": 521555200,
+  "by_type_bytes": {
+   "Q6_K": 246435840,
+   "Q4_K": 168689664,
+   "Q5_K": 103809024,
+   "F32": 1993984,
+   "Q8_0": 626688
+  },
+  "by_class_bytes": {
+   "cpu_small": 2307328,
+   "cpu_type": 313344,
+   "gpu_get_rows": 208588800,
+   "gpu_mul_mat": 310345728
+  },
+  "cpu_type_bytes_by_type": {
+   "Q8_0": 313344
+  },
+  "dense_matmul_bytes": 519247872,
+  "d3d12_readable_bytes": 518934528,
+  "d3d12_share_of_dense_matmul": 0.9994,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+  "bytes": 1117321312,
+  "architecture": "qwen2",
+  "tied_embedding": false,
+  "tensor_bytes": 1111370240,
+  "by_type_bytes": {
+   "Q4_K": 756781056,
+   "Q6_K": 354009600,
+   "F32": 579584
+  },
+  "by_class_bytes": {
+   "cpu_embd": 131272704,
+   "cpu_small": 579584,
+   "gpu_mul_mat": 979517952
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 979517952,
+  "d3d12_readable_bytes": 979517952,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "granite-4.0-h-tiny-Q3_K_S.gguf",
+  "bytes": 3062452832,
+  "architecture": "granitehybrid",
+  "tied_embedding": true,
+  "tensor_bytes": 3058864128,
+  "by_type_bytes": {
+   "Q3_K": 2913335040,
+   "Q6_K": 126443520,
+   "F32": 19085568
+  },
+  "by_class_bytes": {
+   "cpu_moe": 2595225600,
+   "cpu_small": 3356928,
+   "cpu_type": 333838080,
+   "gpu_get_rows": 126443520,
+   "gpu_mul_mat": 0
+  },
+  "cpu_type_bytes_by_type": {
+   "Q3_K": 318109440,
+   "F32": 15728640
+  },
+  "dense_matmul_bytes": 460281600,
+  "d3d12_readable_bytes": 126443520,
+  "d3d12_share_of_dense_matmul": 0.2747,
+  "moe_expert_bytes": 2595225600
+ },
+ {
+  "file": "granite-4.0-h-1b-Q4_0.gguf",
+  "bytes": 868316384,
+  "architecture": "granitehybrid",
+  "tied_embedding": true,
+  "tensor_bytes": 864739584,
+  "by_type_bytes": {
+   "Q4_0": 734939136,
+   "Q6_K": 126443520,
+   "F32": 3356928
+  },
+  "by_class_bytes": {
+   "cpu_small": 3356928,
+   "gpu_get_rows": 126443520,
+   "gpu_mul_mat": 734939136
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 861382656,
+  "d3d12_readable_bytes": 861382656,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "granite-4.0-h-350m-Q4_0.gguf",
+  "bytes": 216073120,
+  "architecture": "granitehybrid",
+  "tied_embedding": true,
+  "tensor_bytes": 212502272,
+  "by_type_bytes": {
+   "Q4_0": 147889152,
+   "Q6_K": 63221760,
+   "F32": 1391360
+  },
+  "by_class_bytes": {
+   "cpu_small": 1391360,
+   "gpu_get_rows": 63221760,
+   "gpu_mul_mat": 147889152
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 211110912,
+  "d3d12_readable_bytes": 211110912,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "granite-4.2-3b-Q4_K_M.gguf",
+  "bytes": 2244011552,
+  "architecture": "granite",
+  "tied_embedding": false,
+  "tensor_bytes": 2240440320,
+  "by_type_bytes": {
+   "Q4_K": 1663303680,
+   "Q6_K": 576307200,
+   "F32": 829440
+  },
+  "by_class_bytes": {
+   "cpu_embd": 144506880,
+   "cpu_small": 829440,
+   "gpu_mul_mat": 2095104000
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 2095104000,
+  "d3d12_readable_bytes": 2095104000,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "MiniCPM5-2B-Q4_K_M.gguf",
+  "bytes": 1561318368,
+  "architecture": "llama",
+  "tied_embedding": false,
+  "tensor_bytes": 1556172800,
+  "by_type_bytes": {
+   "Q4_K": 1110343680,
+   "Q6_K": 445132800,
+   "F32": 696320
+  },
+  "by_class_bytes": {
+   "cpu_embd": 150405120,
+   "cpu_small": 696320,
+   "gpu_mul_mat": 1405071360
+  },
+  "cpu_type_bytes_by_type": {},
+  "dense_matmul_bytes": 1405071360,
+  "d3d12_readable_bytes": 1405071360,
+  "d3d12_share_of_dense_matmul": 1.0,
+  "moe_expert_bytes": 0
+ },
+ {
+  "file": "LFM2.5-8B-A1B-Q4_K_M.gguf",
+  "bytes": 5155564768,
+  "architecture": "lfm2moe",
+  "tied_embedding": true,
+  "tensor_bytes": 5147326208,
+  "by_type_bytes": {
+   "Q4_K": 3936485376,
+   "Q6_K": 1204224000,
+   "F32": 6616832
+  },
+  "by_class_bytes": {
+   "cpu_moe": 4662755328,
+   "cpu_small": 849664,
+   "cpu_type": 5767168,
+   "gpu_get_rows": 215040000,
+   "gpu_mul_mat": 262914048
+  },
+  "cpu_type_bytes_by_type": {
+   "F32": 5767168
+  },
+  "dense_matmul_bytes": 483721216,
+  "d3d12_readable_bytes": 477954048,
+  "d3d12_share_of_dense_matmul": 0.9881,
+  "moe_expert_bytes": 4662755328
+ }
+]

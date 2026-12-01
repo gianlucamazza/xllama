@@ -2147,7 +2147,8 @@ Order of work, cheapest first:
    these and `ROPE` the only CPU stretch in a layer is attention, so a layer is one split: `[o … down, next qkv]`, 1 per layer.
    This is the D2-fused direction named under "#310 re-attribution", a new
    decision with its own gate, and it needs a GPU q8 quantize (the CPU
-   quantize costs time per submission, see `quant_ms`).
+   quantize costs time per submission, see `quant_ms`). The arithmetic
+   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md).
 3. **Attention and KV cache on the GPU.** The only way below 1 per layer. It conflicts
    with the RAM budget (`offload_kqv=false` is why FA AUTO needed the fix
    above) and is not proposed here.
@@ -2172,3 +2173,4 @@ per-phase submissions and wall time after numerical parity passes.
 [Chorss quantizer](https://github.com/Chorss/xllama/blob/d67a8fa93758cd55ee0a4632d18b8ef943e34e95/shaders/ggml_d3d12_quantize_q8.hlsl)
 · [Bearman kernels](https://github.com/christopherbearman/xllama/blob/c9e7e6c7a9735de693a3452a0d4837a083b9eb29/shaders/ggml_d3d12_ew.hlsl)
 · [Branch inventory, licenses and integration decisions in #742](https://github.com/gianlucamazza/xllama/pull/742)
+· [Per-commit verdicts, 2026-12-01](community-forks.md#per-commit-verdicts-2026-12-01-589-590)

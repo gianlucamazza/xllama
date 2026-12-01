@@ -264,6 +264,28 @@ Reopen gates for MoE, BitNet, and SSM/RWKV + small multimodal live in [§I](#i-a
 not in this capability table. Those watches do not reopen the rejected H2 / H5
 models.
 
+### D1. D3D12 eligibility by file (static, 2026-12-01)
+
+The share of a GGUF's dense matmul bytes for which the d3d12 backend has a
+kernel. This is a header-only census with an upper bound: it does not show
+placement or speed. GPU status per model stays in the Evidence cells above, and
+the measured rates are in [benchmarks.md](benchmarks.md).
+[Census, method and limits](research/evidence/2026-12-01-d3d12-tensor-census/README.md)
+
+| GGUF on the ladder                                                                                              | d3d12-readable dense bytes | Not covered                                 |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------: | ------------------------------------------- |
+| LFM2.5 350M / 1.2B / 2.6B (Q4_0, Q4_K_M)                                                                        |                       100% | —                                           |
+| Qwen2.5-Coder-3B, Qwen3-1.7B, Qwen3.5-0.8B, DeepSeek-R1-Distill-Qwen-1.5B, Granite-4.2-3B, MiniCPM5-2B (Q4_K_M) |                       100% | —                                           |
+| Granite-4.0-H-1B / 350M (Q4_0)                                                                                  |                       100% | —                                           |
+| Gemma 4 E2B Q3_K_S                                                                                              |                     **0%** | Q3_K layers and tied Q3_K output; F32, BF16 |
+| Granite-4.0-H-Tiny Q3_K_S                                                                                       |                        27% | Q3_K dense; 2475 MiB of experts             |
+| LFM2.5-8B-A1B Q4_K_M                                                                                            |                        99% | 4447 MiB of experts (`MUL_MAT_ID`)          |
+
+Requesting GPU layers for a 0% file adds a device and buffers but moves no
+weight read to the GPU. Catalogue verdicts for these files are in §A and
+[§F](#f-survey-rejected--deferred-desk-2026-07-27); this table says nothing
+about whether a model ships.
+
 ---
 
 ## E. Product roles (picker intent)
