@@ -19,7 +19,7 @@ The CPU reference itself depends on the build. The console's MSVC `/arch:AVX2` g
 
 ## Decision
 
-1. **The contract is byte identity with a named CPU function and build.** A GPU quantizer must produce the same block bytes as `quantize_row_q8_0` in the MSVC `/arch:AVX2` x64 ggml-cpu build at the current pin (for Q8_0), and `quantize_row_q8_K_ref` (for Q8_K). This includes the fp16 scale and, for Q8_K, the `bsums`. The ADR names functions, not "ggml-cpu". A pin bump or a build-flag change that alters the reference reopens it.
+1. **The contract is byte identity with a named CPU function and build.** A GPU quantizer must produce the same block bytes as `quantize_row_q8_0` in the MSVC `/arch:AVX2` x64 ggml-cpu build at the current pin (for Q8_0), and `quantize_row_q8_K_ref` (for Q8_K). This includes the fp16 scale and, for Q8_K, the `bsums`. The ADR names functions, not "ggml-cpu". A pin bump or a build-flag change that alters the reference reopens it. Rechecked at the v0.8.0 pin `8642541b`: both functions are unchanged against `d8123504`.
 2. **One class of difference is allowed: subnormal inputs flushed by the device.** The allowance applies only where the console flushes, and only to blocks whose result differs solely by treating subnormal inputs as zero, as the bias ADD contract (#757) does. The test suite must enumerate these blocks explicitly.
 3. **No tolerance contract.** A quantizer that allows ±1 per quant or a relative scale error is not admitted under this ADR. It would make a GPU segment's logits depend on rounding paths that ADR 0010's reference spread does not measure. An F32-activation matmul (no q8) is a different kernel with its own ADR 0010 control, not an implementation of this contract.
 4. **Verification order:**
