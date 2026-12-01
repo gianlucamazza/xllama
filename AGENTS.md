@@ -349,7 +349,8 @@ Load-bearing headers agents usually touch:
 | `personalize.h`                      | In-app personalize helpers                                                                   |
 | `app_settings.h`                     | settings.json model: parse, format, ranges the dialog uses                                   |
 | `json_utils.h`                       | JSON escape / parse (header-only)                                                            |
-| `local_knob.h`                       | LocalState knob/input files: read, write, strict int parse                                   |
+| `local_knob.h`                       | LocalState knob/input files: read, write, strict int parse; probe receipt + `.done` marker   |
+| `receipt_format.h`                   | Receipt bodies of the WinRT-only probes (bench-kv, mic, diffuse, asr)                        |
 | `diffusion/request.h`                | Image request contract: steps and seed on every surface                                      |
 | `stability_attribution.h`            | Image-dialog Stability §IV.a credit predicate                                                |
 | `catalog_trust.h`                    | UWP-only catalogue signature types                                                           |

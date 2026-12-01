@@ -8,8 +8,15 @@
 // "auto" or "6 threads" into 0 or 6. 0 is a real setting for some knobs
 // (gguf_gpu_layers.txt = all layers on the CPU), so a typo silently changed
 // placement. Knob, input and job-status files now go through these helpers
-// on every surface. Streaming result files (bench CSVs written row by row) and
-// settings.json (MainPage's own serializer) are outputs with their own writers.
+// on every surface. settings.json (MainPage's own serializer) is an output with
+// its own writer.
+//
+// Probe receipts (a result file plus its `.done` completion marker) are written
+// here too: the sequence "open, write, close, then write the marker" was copied
+// by hand at every probe, each copy with its own answer to a failed body. A
+// receipt whose rows must reach the disk as they are measured (ramceil,
+// gpugemv) keeps its own stream for the body and takes only the marker from
+// here.
 //
 // Contract:
 //  - A name is a path relative to LocalState (UTF-8, may contain `\\`
@@ -90,6 +97,46 @@ std::string read_local_text_or(const std::string& name, const std::string& fallb
 // Replace LocalState/|name| with |bytes| exactly (no normalisation). False when
 // the file cannot be created or fully written.
 bool write_local_text(const std::string& name, std::string_view bytes);
+
+// |text| with each LF written as CR LF: the bytes text-mode stdio put on the
+// console's disk. The probe receipts that were written that way keep their
+// line ends through this; like the CRT it does not look at what precedes an LF.
+inline std::string crlf_line_ends(std::string_view text) {
+    std::string out;
+    out.reserve(text.size() + text.size() / 16);
+    for (const char c : text) {
+        if (c == '\n')
+            out.push_back('\r');
+        out.push_back(c);
+    }
+    return out;
+}
+
+// A receipt is a result file plus a completion marker beside it. The console
+// drivers wait for the marker and then fetch the body
+// (scripts/console-headless-run.sh), so the marker must be the last thing
+// written and must never stand beside a body that is not this run's.
+inline std::string receipt_marker_name(const std::string& name) {
+    return name + ".done";
+}
+
+// When write_local_receipt writes the marker.
+enum class ReceiptMarker {
+    AfterBody, // only after the body was written completely
+    Always,    // also after a failed body: for a probe whose driver must not
+               // wait out its timeout, and reads a missing marker as "the process died"
+};
+
+// Write LocalState/|name| and then LocalState/|name|.done, both as exact bytes.
+// The marker of an earlier run is removed first, so a failed body leaves none
+// (AfterBody) or this run's (Always). True when both files were written
+// completely.
+bool write_local_receipt(const std::string& name, std::string_view body, std::string_view marker,
+                         ReceiptMarker when = ReceiptMarker::AfterBody);
+
+// Write only LocalState/|name|.done, for a body that is streamed row by row by
+// its own writer (a probe that may be killed mid-run keeps the rows it flushed).
+bool write_local_marker(const std::string& name, std::string_view marker);
 
 // Integer knob: |fallback| when absent or unparsable.
 int read_local_int(const std::string& name, int fallback);

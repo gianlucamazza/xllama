@@ -274,8 +274,10 @@ class FaultGate(unittest.TestCase):
         self.assertRegex(MARKER.encode(), run_log.D3D12_FAULT_START)
         bridge = literals("uwp/inference-bridge.cpp")
         for piece in ('"[xllama] d3d12fault: pass="', '" why="', '"d3d12fault-result.json"',
-                      '"d3d12fault-result.json.done"'):
+                      'write_local_receipt("d3d12fault-result.json",'):
             self.assertIn(piece, bridge)
+        # The marker name is the bridge's: <receipt>.done (tests/test_local_knob.cpp).
+        self.assertIn('return name + ".done";', literals("include/xllama/local_knob.h"))
         self.assertRegex("[xllama] d3d12fault: pass=0 why=control graph failed", gate.VERDICT_LINE)
         self.assertIn(json.dumps(gate.FALLBACK_LINE + "\n"), literals(gate.FALLBACK_SOURCE))
         driver = (ROOT / "scripts/bench-d3d12-fault.sh").read_text()

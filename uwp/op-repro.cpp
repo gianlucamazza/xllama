@@ -31,6 +31,7 @@
     #include <vector>
 
     #include "xllama/diffusion/half.h"
+    #include "xllama/local_knob.h"
     #include "xllama/path_utils.h"
     #include "xllama/platform.h"
     #include "xllama/utf8_utils.h"
@@ -83,12 +84,10 @@ void write_f32_file(const std::string& path, const std::vector<float>& data) {
     fclose(fp);
 }
 
+// "ok" or "error:<message>". The message is an exception text; a line end in
+// it reaches the file as CR LF, as text-mode stdio wrote it.
 void write_done(const std::string& msg) {
-    FILE* fp = _wfopen(utf8_to_wstring(resolve_local_path("repro.done")).c_str(), L"w");
-    if (fp) {
-        fputs(msg.c_str(), fp);
-        fclose(fp);
-    }
+    write_local_text("repro.done", crlf_line_ends(msg));
 }
 
 // Run repro.onnx once on the given session: slice the fp32 payload across the

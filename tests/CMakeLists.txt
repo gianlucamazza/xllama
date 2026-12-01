@@ -73,6 +73,7 @@ add_executable(xllama-tests
     test_decode_loop.cpp
     test_inference_progress.cpp
     test_local_knob.cpp
+    test_receipt_format.cpp
     test_chat_prompt.cpp
     test_prompt_budget.cpp
     test_session_spec.cpp

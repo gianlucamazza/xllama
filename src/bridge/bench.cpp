@@ -4,6 +4,7 @@
 #include "xllama/benchmark_identity.h"
 #include "xllama/inference.h"
 #include "xllama/latency_stats.h"
+#include "xllama/local_knob.h"
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
 #include "xllama/utf8_utils.h"
@@ -124,16 +125,6 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
     if (!res.success && !res.stalled)
         return;
 
-    const std::string csv_path = resolve_local_path("bench-result.csv");
-
-#ifdef XLLAMA_UWP
-    FILE* fp = _wfopen(utf8_to_wstring(csv_path).c_str(), L"w");
-#else
-    FILE* fp = std::fopen(csv_path.c_str(), "w");
-#endif
-    if (!fp)
-        return;
-
     // n_prompt_tok / n_gen_tok: the actual prefill and generated token counts.
     // Without them a row cannot be interpreted — the rates alone do not say at
     // what prompt length a run was measured, nor how many tokens it generated, so
@@ -171,7 +162,6 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
                          "run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,"
                          "d3d12_prefill_dispatches,d3d12_prefill_submissions,"
                          "d3d12_decode_dispatches,d3d12_decode_submissions\n";
-    fputs(header, fp);
 
     double prompt_tok_s = (res.n_p_eval > 0 && res.t_p_eval_ms > 0)
                               ? static_cast<double>(res.n_p_eval) / (res.t_p_eval_ms / 1000.0)
@@ -238,30 +228,38 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
                                  ? params.n_threads
                                  : (is_llama ? detect_threads_llama() : detect_threads());
     const ItlPercentiles itl = itl_percentiles(res.token_times);
-    fprintf(
-        fp,
-        "%s,%s,%s,%d,%d,%.2f,%.2f,%zu,%.0f,%zu,%zu,%d,%d,%d,%s,%s,%d,%.1f,%.1f,%s,%s,%s,%s,%s\n",
-        model_name.c_str(), quant.c_str(), backend, params.n_ctx, used_threads, prompt_tok_s,
-        decode_tok_s, res.peak_ws_mb, res.t_load_ms, res.gpu_mem_mb, res.gpu_budget_mb,
-        res.n_p_eval, res.n_eval, res.max_length, host.c_str(), date_buf, params.run_index,
-        res.t_p_eval_ms, res.t_first_token_ms, optional_ms_cell(itl.p50).c_str(),
-        optional_ms_cell(itl.p95).c_str(), optional_ms_cell(itl.p99).c_str(),
-        d3d12_phase_cells(res.d3d12_prefill).c_str(), d3d12_phase_cells(res.d3d12_decode).c_str());
-    fclose(fp);
+    // Sized before it is formatted: a model label has no fixed length.
+    const auto format_row = [&](char* out, std::size_t cap) {
+        return std::snprintf(
+            out, cap,
+            "%s,%s,%s,%d,%d,%.2f,%.2f,%zu,%.0f,%zu,%zu,%d,%d,%d,%s,%s,%d,%.1f,%.1f,%s,%s,%s,%s,"
+            "%s\n",
+            model_name.c_str(), quant.c_str(), backend, params.n_ctx, used_threads, prompt_tok_s,
+            decode_tok_s, res.peak_ws_mb, res.t_load_ms, res.gpu_mem_mb, res.gpu_budget_mb,
+            res.n_p_eval, res.n_eval, res.max_length, host.c_str(), date_buf, params.run_index,
+            res.t_p_eval_ms, res.t_first_token_ms, optional_ms_cell(itl.p50).c_str(),
+            optional_ms_cell(itl.p95).c_str(), optional_ms_cell(itl.p99).c_str(),
+            d3d12_phase_cells(res.d3d12_prefill).c_str(),
+            d3d12_phase_cells(res.d3d12_decode).c_str());
+    };
+    const int row_len = format_row(nullptr, 0);
+    if (row_len < 0)
+        return;
+    std::string row(static_cast<std::size_t>(row_len), '\0');
+    format_row(row.data(), row.size() + 1);
 
-    // Write done marker
-    const std::string done_path = resolve_local_path("bench-result.csv.done");
+    // Text-mode stdio wrote this receipt until local_knob.h took it over, so a
+    // console row and its marker end in CR LF and a Linux one in LF. Both are
+    // kept: the recorded campaigns have those bytes.
 #ifdef XLLAMA_UWP
-    FILE* done = _wfopen(utf8_to_wstring(done_path).c_str(), L"w");
+    const std::string body = crlf_line_ends(header + row);
+    const char* const marker = "done\r\n";
 #else
-    FILE* done = std::fopen(done_path.c_str(), "w");
+    const std::string body = header + row;
+    const char* const marker = "done\n";
 #endif
-    if (done) {
-        fputs("done\n", done);
-        fclose(done);
-    }
-
-    log_output("[xllama] bench-result.csv written\n");
+    if (write_local_receipt("bench-result.csv", body, marker))
+        log_output("[xllama] bench-result.csv written\n");
 }
 
 } // namespace xllama

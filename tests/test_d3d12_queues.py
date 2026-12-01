@@ -1280,8 +1280,11 @@ class QueueProbe(unittest.TestCase):
         self.assertIn("read_d3d12_queue_flag(flag)", app)
         bridge = literals("uwp/inference-bridge.cpp")
         for piece in ('"[xllama] d3d12queues: done sequence="', '" steps="', '" error="',
-                      '"d3d12queues-result.json"', '"d3d12queues-result.json.done"'):
+                      '"d3d12queues-result.json"',
+                      'write_local_receipt("d3d12queues-result.json",'):
             self.assertIn(piece, bridge)
+        # The marker name is the bridge's: <receipt>.done (tests/test_local_knob.cpp).
+        self.assertIn('return name + ".done";', literals("include/xllama/local_knob.h"))
         probe = literals("src/bridge/d3d12_queue_probe.cpp")
         self.assertIn('log_output("[xllama] d3d12queues: " + line + "\\n")', probe)
         self.assertIn('"step " + std::to_string(i) + " "', probe)

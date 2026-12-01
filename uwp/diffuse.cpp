@@ -56,6 +56,7 @@
     #include "xllama/local_knob.h"
     #include "xllama/path_utils.h"
     #include "xllama/platform.h"
+    #include "xllama/receipt_format.h"
     #include "xllama/utf8_utils.h"
 
     #include <algorithm>
@@ -452,19 +453,28 @@ std::size_t run_diffuse() {
                  process_peak_ws_mb);
         log_output(lb);
 
-        // Result CSV (+ .done marker), fetchable via Device Portal.
-        FILE* fp = _wfopen(utf8_to_wstring(resolve_local_path("diffuse-result.csv")).c_str(), L"w");
-        if (fp) {
+        // Result CSV, fetchable via Device Portal. It has no marker of its own:
+        // the PNG's marker below is what a caller waits for. CR LF line ends, as
+        // text-mode stdio wrote them.
+        {
             time_t now = time(nullptr);
             char date_buf[32];
             strftime(date_buf, sizeof(date_buf), "%Y-%m-%dT%H:%M:%SZ", gmtime(&now));
-            fputs("model,steps,seed,te_ms,unet_ms,unet_ms_per_step,vae_ms,total_ms,resolution,"
-                  "date,process_peak_ws_mb\n",
-                  fp);
-            fprintf(fp, "%s,%d,%u,%.1f,%.1f,%.1f,%.1f,%.1f,%dx%d,%s,%zu\n", dir.c_str(), steps,
-                    static_cast<unsigned>(seed), te_ms, unet_ms, unet_ms / (double)n_sched_steps,
-                    vae_ms, total_ms, kImageHW, kImageHW, date_buf, process_peak_ws_mb);
-            fclose(fp);
+            DiffuseResultRow row;
+            row.model = dir;
+            row.steps = steps;
+            row.seed = seed;
+            row.te_ms = te_ms;
+            row.unet_ms = unet_ms;
+            row.unet_ms_per_step = unet_ms / (double)n_sched_steps;
+            row.vae_ms = vae_ms;
+            row.total_ms = total_ms;
+            row.image_hw = kImageHW;
+            row.date = date_buf;
+            row.process_peak_ws_mb = process_peak_ws_mb;
+            write_local_text("diffuse-result.csv",
+                             crlf_line_ends(std::string(diffuse_result_csv_header()) +
+                                            format_diffuse_result_row(row)));
         }
         if (!write_local_text("diffuse-out.png.done", "done\n"))
             throw std::runtime_error("Could not mark PNG complete");
