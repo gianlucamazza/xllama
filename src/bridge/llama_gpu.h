@@ -11,6 +11,7 @@
 #include "gguf.h"
 #include "llama.h"
 #include "xllama/ggml_d3d12.h"
+#include "xllama/inference_params.h"
 #include "xllama/memory_admission.h"
 #include "xllama/platform.h"
 #include "xllama/speculative.h"
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace xllama {
@@ -250,6 +252,47 @@ class GgufCpuThreadpools {
   private:
     ggml_threadpool_t tp_ = nullptr;
     ggml_threadpool_t tp_batch_ = nullptr;
+};
+
+// D3D12 work of one generation, by phase (#421, #833): the one bracket around
+// prefill and decode for run_inference_llama and LlamaSession::generate.
+// Construct it before the prefill and call take() once at the end of each
+// phase. A run with no layer on the backend never asks it and reports nothing
+// rather than zeros; so does a backend that cannot report.
+//
+// The counters behind ggml_d3d12_take_stats are process-wide, with no owner.
+// The constructor drops whatever was counted since the last take (a model
+// load, a KV snapshot, an embedding, another session's turn), so none of it is
+// reported as this run's prefill. That is only sound while no other graph runs
+// on the backend between the constructor and the last take: the caller
+// serialises GPU sessions. The app does, with SessionHub::mtx held across every
+// Session call.
+class D3d12PhaseMeter {
+  public:
+    using Take = bool (*)(D3d12PhaseStats*);
+
+    explicit D3d12PhaseMeter(int applied_layers, Take take = &ggml_d3d12_take_stats)
+        : take_(applied_layers > 0 ? take : nullptr) {
+        if (take_)
+            take_(nullptr);
+    }
+
+    // The totals since the previous boundary, also written to the log.
+    std::optional<D3d12PhaseTotals> take(const char* phase) {
+        D3d12PhaseStats stats;
+        if (!take_ || !take_(&stats))
+            return std::nullopt;
+        log_output(format_d3d12_phase(phase, stats));
+        const std::string per = format_d3d12_dispatch_profile(phase, stats.dispatch);
+        if (!per.empty())
+            log_output(per);
+        if (!stats.layer.empty())
+            log_output(format_d3d12_layer_profile(phase, stats.layer));
+        return D3d12PhaseTotals{stats.dispatches, stats.submissions};
+    }
+
+  private:
+    Take take_;
 };
 
 } // namespace xllama
