@@ -100,6 +100,6 @@ jobs:
         run: scripts/check-win-syntax.sh
 
       # Links the harnesses that need only the bridge sources; the ones that
-      # link ggml or llama.cpp are built and run by their own WARP workflows.
+      # link ggml or llama.cpp are built and run by d3d12-warp.yml.
       - name: Link the Windows harnesses
         run: scripts/check-win-link.sh
