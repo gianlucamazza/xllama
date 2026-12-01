@@ -29,6 +29,8 @@ PACKAGE_NOTICES = [
     ("llama.cpp-LICENSE", r"licenses\llama.cpp-LICENSE"),
     ("DirectML-LICENSE.txt", r"licenses\DirectML-LICENSE.txt"),
     ("DirectML-ThirdPartyNotices.txt", r"licenses\DirectML-ThirdPartyNotices.txt"),
+    ("LiquidAI-LFM2.5-230M-LICENSE", r"licenses\LiquidAI-LFM2.5-230M-LICENSE"),
+    ("LiquidAI-LFM2.5-350M-LICENSE", r"licenses\LiquidAI-LFM2.5-350M-LICENSE"),
 ]
 
 
