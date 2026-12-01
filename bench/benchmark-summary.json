@@ -345,6 +345,22 @@
       "catalogue": "lfm25-8b-a1b"
     },
     {
+      "label": "Granite-4.0-H-Tiny",
+      "params": "7B-A1B",
+      "source": "2026-11-24-granite40-h-tiny/t3-series-s.csv",
+      "selector": {
+        "model": "granite40-h-tiny",
+        "quant": "Q3_K_S",
+        "n_threads": "6"
+      },
+      "backend_key": "llama",
+      "backend_label": "llama.cpp CPU · t6",
+      "tag": "#273 gate PASS · experimental catalogue entry",
+      "note": "T3 on 2026-11-24, 3 recorded runs, n_ctx 2048, 312-token prompt (#525).",
+      "roofline_exclude": "MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare",
+      "catalogue": "granite40-h-tiny"
+    },
+    {
       "label": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
       "params": "3B",
       "source": "2026-10-02-fa-gguf-gpu.csv",

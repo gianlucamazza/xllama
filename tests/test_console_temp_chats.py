@@ -67,6 +67,8 @@ class CleanupTests(unittest.TestCase):
             (remote / f'{CID}.json').write_text('fixture')
             (remote / 'user-one.json').write_text('original one')
             (remote / 'user-two.json').write_text('original two')
+            (remote / f'kv-{CID}.kv').write_text('fixture snapshot')
+            (remote / 'kv-user-one.kv').write_text('user snapshot')
             (work / 'chat-cleanup.pending').write_text(CID + '\n')
             mock = base / 'mock.py'; mock.write_text(MOCK)
             env = dict(os.environ, TMPDIR_LOCAL=str(work), REMOTE=str(remote), MOCK=str(mock),
@@ -83,6 +85,7 @@ stop_app() {
     [[ "$STOP_FAIL" == 0 ]]
 }
 _chat_request() { python3 "$MOCK" "$@"; }
+_kv_request() { python3 "$MOCK" "$1" "kv-$2" "${@:3}"; }
 '''
             if with_exit:
                 setup += '\nVAE_RESTORE_PENDING=0\n' + function('console_exit')
@@ -98,11 +101,16 @@ _chat_request() { python3 "$MOCK" "$@"; }
     def assert_user_files(self, files):
         self.assertEqual(files['user-one.json'], b'original one')
         self.assertEqual(files['user-two.json'], b'original two')
+        self.assertEqual(files['kv-user-one.kv'], b'user snapshot')
 
     def test_normal_cleanup_preserves_user_chats_and_index(self):
         result, files, pending, events, _ = self.run_cleanup()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn(CID + '.json', files)
+        # The fixture chat's KV snapshot goes with it (#525: a Granite kvsnap
+        # run left 120 MB in LocalState\\kv).
+        self.assertNotIn(f'kv-{CID}.kv', files)
+        self.assertIn(['DELETE', f'kv-{CID}.kv'], events)
         self.assertEqual(json.loads(files['index.json']), USERS)
         self.assertEqual(pending, '')
         self.assert_user_files(files)
@@ -308,6 +316,7 @@ source "$SCRIPT_DIR/console-temp-chats.sh"
 VAE_RESTORE_PENDING=0
 stop_app() { :; }
 _chat_request() { python3 "$MOCK" "$@"; }
+_kv_request() { python3 "$MOCK" "$1" "kv-$2" "${@:3}"; }
 ''' + function('console_exit') + r'''
 trap 'console_exit "$?"' EXIT
 cleanup_temp_chats
@@ -344,6 +353,7 @@ source "$SCRIPT_DIR/console-temp-chats.sh"
 VAE_RESTORE_PENDING=0
 stop_app() { :; }
 _chat_request() { python3 "$MOCK" "$@"; }
+_kv_request() { python3 "$MOCK" "$1" "kv-$2" "${@:3}"; }
 ''' + function('console_exit') + r'''
 trap 'console_exit "$?"' EXIT
 cleanup_temp_chats
@@ -663,3 +673,12 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
 
 if __name__ == '__main__':
     unittest.main()
+
+    def test_lying_snapshot_delete_stays_pending(self):
+        # The portal reports a DELETE it did not do: the snapshot is checked
+        # afterwards, so the chat stays in the journal for a retry.
+        result, files, pending, _, _ = self.run_cleanup(mode='delete-lie')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(pending, CID + '\n')
+        self.assertIn(f'kv-{CID}.kv', files)
+        self.assert_user_files(files)

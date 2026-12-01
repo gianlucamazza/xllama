@@ -27,6 +27,10 @@ Accept the self-signed TLS certificate on first visit (use `-k` with curl).
 
 The repository scripts build this URL in one place, `wdp_base_url` in
 `scripts/wdp-curl-auth.sh`; set `WDP_PORT` to reach a forwarded or proxied portal.
+Each request of `scripts/deploy.sh` is limited to `WDP_CURL_MAX_TIME` seconds
+(default 120); raise it to fetch a very large file. Uploads are exempt:
+`upload-file` and `upload-dir` keep the 600 s limit of
+`scripts/wdp-file-upload.sh`, and the package upload has none.
 
 ### Finding the console IP
 

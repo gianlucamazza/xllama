@@ -120,6 +120,7 @@ class SelftestGate(unittest.TestCase):
             shutil.copy(SPEC.origin, work)
             shutil.copy(ROOT / "scripts/console_run_log.py", work)
             shutil.copy(ROOT / "scripts/console-app-state.sh", work)
+            shutil.copy(ROOT / "scripts/console-headless-run.sh", work)
             deploy = work / "deploy.sh"
             deploy.write_text("""#!/usr/bin/env bash
 set -eu

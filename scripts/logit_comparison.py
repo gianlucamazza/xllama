@@ -47,3 +47,32 @@ def compare_logits(reference: np.ndarray, candidate: np.ndarray, top_k: int) -> 
         top1_match=bool(np.argmax(reference) == np.argmax(candidate)),
         top_k_overlap=len(top_reference & top_candidate) / k,
     )
+
+
+@dataclass(frozen=True)
+class NoiseFloor:
+    """How far one checkpoint's logits move under a legal reordering of the
+    same computation on the same pin (prefill one token per micro-batch
+    instead of the default batch): the largest per-row difference."""
+
+    max_abs_diff: float
+    nmse: float
+
+
+def noise_floor(reference_rows: np.ndarray, reordered_rows: np.ndarray) -> NoiseFloor:
+    """The worst row of reordered_rows against reference_rows (equal shapes)."""
+    if reference_rows.shape != reordered_rows.shape or reference_rows.ndim != 2:
+        raise ValueError("noise floor needs two equally shaped 2-D row sets")
+    rows = [compare_logits(r, o, 1) for r, o in zip(reference_rows, reordered_rows)]
+    return NoiseFloor(
+        max_abs_diff=max(m.max_abs_diff for m in rows),
+        nmse=max(m.nmse for m in rows),
+    )
+
+
+def floor_limits(max_abs_diff: float, nmse: float, floor: NoiseFloor) -> tuple[float, float]:
+    """The cross-pin limits for one checkpoint: the fixed thresholds, raised to
+    the checkpoint's measured noise floor where that floor is higher. A model
+    whose own reordering already moves its logits further than the fixed
+    thresholds cannot be judged by them (#741: Qwen3.5-0.8B)."""
+    return max(max_abs_diff, floor.max_abs_diff), max(nmse, floor.nmse)
