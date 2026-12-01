@@ -29,6 +29,21 @@ class HeaderValues(unittest.TestCase):
         keepalive_ms = header_int("include/xllama/sse.h", r"kSseKeepaliveInterval\{(\d+)\}")
         self.assertEqual(lad.RECOVERY_LIMIT_S * 1000, intervals * keepalive_ms)
 
+    def test_non_chat_roles_are_the_ones_role_is_chat_excludes(self):
+        self.assertEqual(lad.NON_CHAT_ROLES, ("embedding", "transcription"))
+        with tempfile.TemporaryDirectory() as tmp:
+            header = Path(tmp) / "routing_policy.h"
+            base = ('inline bool role_is_a(std::string_view role) {\n    return role_equals(role, "a");\n}\n'
+                    'inline bool role_is_b(std::string_view role) {\n    return role_equals(role, "b");\n}\n')
+            header.write_text(base + "inline bool role_is_chat(std::string_view role) {\n"
+                              "    return !role_is_a(role) && !role_is_b(role);\n}\n")
+            self.assertEqual(lad.non_chat_roles(header), ("a", "b"))
+            # A predicate this parser cannot read fails loudly instead of guessing.
+            header.write_text(base + "inline bool role_is_chat(std::string_view role) {\n"
+                              "    return role == \"chat\";\n}\n")
+            with self.assertRaises(RuntimeError):
+                lad.non_chat_roles(header)
+
     def test_missing_constant_fails_loudly(self):
         with tempfile.TemporaryDirectory() as tmp:
             header = Path(tmp) / "api_port.h"
