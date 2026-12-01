@@ -97,22 +97,28 @@ ComPtr<ID3D12Resource> create_buffer(ID3D12Device* device, UINT64 bytes, D3D12_H
     return create_buffer_props(device, bytes, hp, flags, state, name, err);
 }
 
-ComPtr<ID3D12RootSignature> create_gemv_root_sig(ID3D12Device* device, std::string* err) {
-    D3D12_DESCRIPTOR_RANGE ranges[4] = {};
-    const D3D12_DESCRIPTOR_RANGE_TYPE types[4] = {
-        D3D12_DESCRIPTOR_RANGE_TYPE_CBV, D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-        D3D12_DESCRIPTOR_RANGE_TYPE_SRV, D3D12_DESCRIPTOR_RANGE_TYPE_UAV};
-    const UINT regs[4] = {0, 0, 1, 0};
-    for (UINT i = 0; i < 4; ++i) {
-        ranges[i].RangeType = types[i];
+ComPtr<ID3D12RootSignature> create_table_root_sig(ID3D12Device* device, UINT srv_count,
+                                                  std::string* err) {
+    // b0 CBV, t0..t(srv_count-1) SRVs, u0 UAV, in table order.
+    D3D12_DESCRIPTOR_RANGE ranges[kMaxTableSrvs + 2] = {};
+    if (srv_count < 1 || srv_count > kMaxTableSrvs) {
+        if (err)
+            *err = "create_table_root_sig: unsupported SRV count";
+        return {};
+    }
+    const UINT n_ranges = srv_count + 2;
+    for (UINT i = 0; i < n_ranges; ++i) {
+        ranges[i].RangeType = i == 0              ? D3D12_DESCRIPTOR_RANGE_TYPE_CBV
+                              : i == n_ranges - 1 ? D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+                                                  : D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         ranges[i].NumDescriptors = 1;
-        ranges[i].BaseShaderRegister = regs[i];
+        ranges[i].BaseShaderRegister = (i == 0 || i == n_ranges - 1) ? 0 : i - 1;
         ranges[i].OffsetInDescriptorsFromTableStart = i;
     }
 
     D3D12_ROOT_PARAMETER param = {};
     param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    param.DescriptorTable.NumDescriptorRanges = 4;
+    param.DescriptorTable.NumDescriptorRanges = n_ranges;
     param.DescriptorTable.pDescriptorRanges = ranges;
     param.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 
@@ -131,8 +137,11 @@ ComPtr<ID3D12RootSignature> create_gemv_root_sig(ID3D12Device* device, std::stri
     ComPtr<ID3DBlob> blob_err;
     HRESULT hr = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &blob_err);
     if (FAILED(hr)) {
-        if (err)
+        if (err) {
             *err = "D3D12SerializeRootSignature failed";
+            if (blob_err)
+                *err += std::string(": ") + static_cast<const char*>(blob_err->GetBufferPointer());
+        }
         return {};
     }
     ComPtr<ID3D12RootSignature> root;

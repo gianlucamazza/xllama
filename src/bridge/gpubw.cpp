@@ -28,7 +28,6 @@
 
     #include "d3d12_compute.h"
     #include "gpubw_stream_dxil.h"
-    #include "xllama/d3d12_dyn.h"
 
 using Microsoft::WRL::ComPtr;
 #endif
@@ -191,97 +190,6 @@ GpubwResult measure_gpubw(std::size_t buffer_bytes, int iterations) {
 
 namespace {
 
-void throw_if_failed(HRESULT hr, const char* what, GpubwResult& r) {
-    if (SUCCEEDED(hr))
-        return;
-    char b[160];
-    std::snprintf(b, sizeof(b), "%s hr=0x%08lx", what, static_cast<unsigned long>(hr));
-    r.error_msg = b;
-}
-
-// Minimal root signature: b0 CBV, t0 SRV, u0 UAV (all in one table root param 0).
-// Built from a serialized blob created at runtime via D3D12SerializeRootSignature
-// when available — here we use the version-1.0 CD3DX12-style manual desc.
-
-ComPtr<ID3D12RootSignature> create_root_sig(ID3D12Device* device, GpubwResult& r) {
-    D3D12_DESCRIPTOR_RANGE ranges[3] = {};
-    ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
-    ranges[0].NumDescriptors = 1;
-    ranges[0].BaseShaderRegister = 0;
-    ranges[0].RegisterSpace = 0;
-    ranges[0].OffsetInDescriptorsFromTableStart = 0;
-
-    ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    ranges[1].NumDescriptors = 1;
-    ranges[1].BaseShaderRegister = 0;
-    ranges[1].RegisterSpace = 0;
-    ranges[1].OffsetInDescriptorsFromTableStart = 1;
-
-    ranges[2].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
-    ranges[2].NumDescriptors = 1;
-    ranges[2].BaseShaderRegister = 0;
-    ranges[2].RegisterSpace = 0;
-    ranges[2].OffsetInDescriptorsFromTableStart = 2;
-
-    D3D12_ROOT_PARAMETER param = {};
-    param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    param.DescriptorTable.NumDescriptorRanges = 3;
-    param.DescriptorTable.pDescriptorRanges = ranges;
-    param.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-    D3D12_ROOT_SIGNATURE_DESC desc = {};
-    desc.NumParameters = 1;
-    desc.pParameters = &param;
-    desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
-
-    ComPtr<ID3DBlob> sig;
-    ComPtr<ID3DBlob> err;
-    auto serialize = d3d12_dyn::SerializeRootSignature();
-    if (!serialize) {
-        r.error_msg = "D3D12SerializeRootSignature not available";
-        return nullptr;
-    }
-    HRESULT hr = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err);
-    if (FAILED(hr)) {
-        r.error_msg = "D3D12SerializeRootSignature failed";
-        if (err)
-            r.error_msg += std::string(": ") + static_cast<const char*>(err->GetBufferPointer());
-        return nullptr;
-    }
-    ComPtr<ID3D12RootSignature> rs;
-    hr = device->CreateRootSignature(0, sig->GetBufferPointer(), sig->GetBufferSize(),
-                                     IID_PPV_ARGS(&rs));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateRootSignature", r);
-        return nullptr;
-    }
-    return rs;
-}
-
-ComPtr<ID3D12Resource> create_buffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE heap,
-                                     D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,
-                                     GpubwResult& r, const char* label) {
-    D3D12_HEAP_PROPERTIES hp = {};
-    hp.Type = heap;
-    D3D12_RESOURCE_DESC rd = {};
-    rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    rd.Width = size;
-    rd.Height = 1;
-    rd.DepthOrArraySize = 1;
-    rd.MipLevels = 1;
-    rd.SampleDesc.Count = 1;
-    rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    rd.Flags = flags;
-    ComPtr<ID3D12Resource> res;
-    HRESULT hr = device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr,
-                                                 IID_PPV_ARGS(&res));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, label, r);
-        return nullptr;
-    }
-    return res;
-}
-
 struct BandwidthProbe : d3d12c::ProbeCommands {
     ComPtr<ID3D12Resource> input_default, input_upload, output_default, output_readback, cb_upload;
 
@@ -296,45 +204,16 @@ void BandwidthProbe::measure(GpubwResult& r) {
     gpubw_fill_pattern(host_in.data(), n_words);
     r.expected_checksum = gpubw_checksum_words(host_in.data(), n_words);
 
-    // --- Device: system D3D12 only (no Agility factory / D3D12SDKVersion). ---
-    ComPtr<IDXGIFactory4> factory;
-    HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
-    if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateDXGIFactory1", r);
+    // System D3D12 only (no Agility factory / D3D12SDKVersion).
+    device = d3d12c::create_device(&r.error_msg);
+    if (!device)
         return;
-    }
-
-    auto create_device = d3d12_dyn::CreateDevice();
-    if (!create_device) {
-        r.error_msg = "D3D12CreateDevice not available";
-        return;
-    }
-
-    ComPtr<IDXGIAdapter1> adapter;
-    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
-        DXGI_ADAPTER_DESC1 ad = {};
-        adapter->GetDesc1(&ad);
-        if (ad.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
-            continue;
-        hr = create_device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
-        if (SUCCEEDED(hr))
-            break;
-        device.Reset();
-        adapter.Reset();
-    }
-    if (!device) {
-        // Fallback: default adapter
-        hr = create_device(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
-        if (FAILED(hr)) {
-            throw_if_failed(hr, "D3D12CreateDevice", r);
-            return;
-        }
-    }
+    HRESULT hr = S_OK;
 
     if (!init_queue(&r.error_msg) || !init_list(&r.error_msg))
         return;
 
-    root = create_root_sig(device.Get(), r);
+    root = d3d12c::create_table_root_sig(device.Get(), 1, &r.error_msg);
     if (!root)
         return;
 
@@ -344,7 +223,7 @@ void BandwidthProbe::measure(GpubwResult& r) {
     pso_desc.CS.BytecodeLength = kGpubwStreamDxilSize;
     hr = device->CreateComputePipelineState(&pso_desc, IID_PPV_ARGS(&pso));
     if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateComputePipelineState", r);
+        r.error_msg = d3d12c::hr_message("CreateComputePipelineState", hr);
         return;
     }
 
@@ -358,28 +237,30 @@ void BandwidthProbe::measure(GpubwResult& r) {
     const UINT64 input_bytes = static_cast<UINT64>(r.buffer_bytes);
     const UINT64 out_bytes = static_cast<UINT64>(groups) * sizeof(std::uint32_t);
 
-    input_default =
-        create_buffer(device.Get(), input_bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE,
-                      D3D12_RESOURCE_STATE_COPY_DEST, r, "input_default");
+    input_default = d3d12c::create_buffer(device.Get(), input_bytes, D3D12_HEAP_TYPE_DEFAULT,
+                                          D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
+                                          "input_default", &r.error_msg);
     if (!input_default)
         return;
-    input_upload =
-        create_buffer(device.Get(), input_bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
-                      D3D12_RESOURCE_STATE_GENERIC_READ, r, "input_upload");
+    input_upload = d3d12c::create_buffer(
+        device.Get(), input_bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
+        D3D12_RESOURCE_STATE_GENERIC_READ, "input_upload", &r.error_msg);
     if (!input_upload)
         return;
-    output_default = create_buffer(device.Get(), out_bytes, D3D12_HEAP_TYPE_DEFAULT,
-                                   D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                                   D3D12_RESOURCE_STATE_UNORDERED_ACCESS, r, "output_default");
+    output_default = d3d12c::create_buffer(device.Get(), out_bytes, D3D12_HEAP_TYPE_DEFAULT,
+                                           D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                                           D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "output_default",
+                                           &r.error_msg);
     if (!output_default)
         return;
-    output_readback =
-        create_buffer(device.Get(), out_bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE,
-                      D3D12_RESOURCE_STATE_COPY_DEST, r, "output_readback");
+    output_readback = d3d12c::create_buffer(
+        device.Get(), out_bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE,
+        D3D12_RESOURCE_STATE_COPY_DEST, "output_readback", &r.error_msg);
     if (!output_readback)
         return;
-    cb_upload = create_buffer(device.Get(), 256, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
-                              D3D12_RESOURCE_STATE_GENERIC_READ, r, "cb_upload");
+    cb_upload =
+        d3d12c::create_buffer(device.Get(), 256, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
+                              D3D12_RESOURCE_STATE_GENERIC_READ, "cb_upload", &r.error_msg);
     if (!cb_upload)
         return;
 
@@ -387,7 +268,7 @@ void BandwidthProbe::measure(GpubwResult& r) {
         void* mapped = nullptr;
         hr = input_upload->Map(0, nullptr, &mapped);
         if (FAILED(hr)) {
-            throw_if_failed(hr, "Map input_upload", r);
+            r.error_msg = d3d12c::hr_message("Map input_upload", hr);
             return;
         }
         std::memcpy(mapped, host_in.data(), r.buffer_bytes);
@@ -408,7 +289,7 @@ void BandwidthProbe::measure(GpubwResult& r) {
         void* mapped = nullptr;
         hr = cb_upload->Map(0, nullptr, &mapped);
         if (FAILED(hr)) {
-            throw_if_failed(hr, "Map cb", r);
+            r.error_msg = d3d12c::hr_message("Map cb", hr);
             return;
         }
         std::memcpy(mapped, &params, sizeof(params));
@@ -422,7 +303,7 @@ void BandwidthProbe::measure(GpubwResult& r) {
     heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     hr = device->CreateDescriptorHeap(&heap_desc, IID_PPV_ARGS(&heap));
     if (FAILED(hr)) {
-        throw_if_failed(hr, "CreateDescriptorHeap", r);
+        r.error_msg = d3d12c::hr_message("CreateDescriptorHeap", hr);
         return;
     }
     const UINT incr =
@@ -520,7 +401,7 @@ void BandwidthProbe::measure(GpubwResult& r) {
             D3D12_RANGE range = {0, static_cast<SIZE_T>(out_bytes)};
             hr = output_readback->Map(0, &range, &mapped);
             if (FAILED(hr)) {
-                throw_if_failed(hr, "Map readback", r);
+                r.error_msg = d3d12c::hr_message("Map readback", hr);
                 return;
             }
             const auto* partials = static_cast<const std::uint32_t*>(mapped);
