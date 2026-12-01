@@ -13,6 +13,9 @@
 #   inapp-train — Phase 11: the in-app flow through autopilot (rate a reply,
 #             `start_train`, publish `personalized`), on this run's one sample
 #             (requires llamacpp/unified MSIX with XLLAMA_DEVICE_TRAIN)
+#   inapp-train-cancel — the same flow stopped mid-training (the autopilot
+#             start_train timeout asks for the stop Cancel asks for); PASS when
+#             the run ends as cancelled and nothing was published
 #   serve-stale / rate-stale — negative controls (audit F04): the current run
 #             is made to fail (base model, no rate op) while history may hold
 #             successes; PASS only when the gate reports that FAIL
@@ -695,6 +698,9 @@ EOF
 # and put back, and so is LocalState manifest.json. The gate refuses to start
 # when a personalized model is already published, because the run would
 # replace it. Everything it published is removed afterwards.
+# INAPP_TRAIN_CANCEL_AFTER=<seconds> (mode inapp-train-cancel) stops the run
+# that long after it started. The stop takes effect when the current epoch
+# ends, inside the autopilot's 30 s grace on Series S.
 # Tunable: XLLAMA_DEVICE_TRAIN_TIMEOUT (7200s).
 # -----------------------------------------------------------------------------
 inapp_train_cleanup() {
@@ -716,6 +722,9 @@ inapp_train_cleanup() {
 	delete_file "train-base-f32.gguf" "training\\out\\personalized"
 	delete_file "result.json" "training\\out\\personalized"
 	delete_file "result.done" "training"
+	delete_file "outcome.json" "training"
+	# With result.done gone, a leftover progress.json reads as a run in progress.
+	delete_file "progress.json" "training"
 	[[ "$uploaded_base" == "1" ]] && delete_file "base-f16.gguf" "training"
 	if [[ -s "$saved_manifest" ]]; then
 		upload_file "$saved_manifest" "" "manifest.json" || {
@@ -734,6 +743,18 @@ validate_inapp_train() {
 	echo "=== In-app train (Phase 11: rate, start_train, publish) ==="
 	local base="${OUT}/base-f16.gguf"
 	local timeout_s="${XLLAMA_DEVICE_TRAIN_TIMEOUT:-7200}"
+	local cancel_after="${INAPP_TRAIN_CANCEL_AFTER:-0}"
+	# After a published run the app loads the personalized model; wait_idle
+	# holds the driver until that load is over, so a model that does not load
+	# fails the gate.
+	local want_outcome="published" want_marker="ok"
+	local tail_ops='{"op": "train_status"}, {"op": "wait_idle", "timeout_s": 180},'
+	if ((cancel_after > 0)); then
+		timeout_s="$cancel_after"
+		want_outcome="cancelled"
+		want_marker="error: action 6 start_train: timeout"
+		tail_ops='' # the driver stops at the failed action
+	fi
 	local state
 	state=$(remote_file_state "models" "personalized" "model.gguf")
 	if [[ "$state" != "absent" ]]; then
@@ -779,6 +800,7 @@ validate_inapp_train() {
 		}
 	fi
 	delete_file "result.json" "training\\out\\personalized" # F04: no stale evidence
+	delete_file "outcome.json" "training"
 	delete_file "autopilot-train-status.txt"
 
 	local run_id prompt marker ap_rc=0
@@ -793,7 +815,7 @@ validate_inapp_train() {
   {"op": "send", "text": "${prompt}", "timeout_s": 180},
   {"op": "rate", "name": "like"},
   {"op": "start_train", "timeout_s": ${timeout_s}},
-  {"op": "train_status"},
+  ${tail_ops}
   {"op": "quit"}
 ]}
 JSON
@@ -804,8 +826,8 @@ JSON
 		echo "  FAIL: settings.json restore incomplete; saved copy retained" >&2
 		verdict=1
 	fi
-	[[ "$marker" == "ok" ]] || {
-		echo "  FAIL: autopilot not ok"
+	[[ "$marker" == "$want_marker" ]] || {
+		echo "  FAIL: autopilot said '${marker}', want '${want_marker}'"
 		verdict=1
 	}
 	local log
@@ -820,14 +842,55 @@ JSON
 	local status_f="${TMPDIR_LOCAL}/train-status.txt" result_f="${TMPDIR_LOCAL}/result.json"
 	: >"$status_f"
 	fetch_file "autopilot-train-status.txt" "$status_f"
-	if grep -q '^state=ok' "$status_f" 2>/dev/null; then
+	if ((cancel_after > 0)); then
+		: # no train_status action ran
+	elif grep -q '^state=ok' "$status_f" 2>/dev/null; then
 		echo "  ok: train_status state=ok"
 	else
 		echo "  FAIL: train_status did not report state=ok"
 		verdict=1
 	fi
+	# What the run ended as, in the id the GUI and the LAN status share.
+	local outcome_f="${TMPDIR_LOCAL}/train-outcome.json"
+	: >"$outcome_f"
+	fetch_file "outcome.json" "$outcome_f" "training"
+	if grep -q "\"outcome\":\"${want_outcome}\"" "$outcome_f" 2>/dev/null; then
+		echo "  ok: outcome ${want_outcome}"
+	else
+		echo "  FAIL: training/outcome.json does not say ${want_outcome}: $(head -c 200 "$outcome_f")"
+		verdict=1
+	fi
 	: >"$result_f"
 	fetch_file "result.json" "$result_f" "training\\out\\personalized"
+	if ((cancel_after > 0)); then
+		# A cancelled run: the result says aborted, and nothing was published.
+		if grep -q '"aborted": true' "$result_f" 2>/dev/null; then
+			echo "  ok: result.json says aborted"
+		else
+			echo "  FAIL: result.json does not say aborted: $(head -c 300 "$result_f")"
+			verdict=1
+		fi
+		local name
+		for name in model.gguf .complete; do
+			state=$(remote_file_state "models" "personalized" "$name")
+			[[ "$state" == "absent" ]] || {
+				echo "  FAIL: models\\personalized\\${name} is ${state} after a cancelled run"
+				verdict=1
+			}
+		done
+		: >"${TMPDIR_LOCAL}/manifest-after.json"
+		fetch_file "manifest.json" "${TMPDIR_LOCAL}/manifest-after.json"
+		if grep -q '"personalized"' "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null; then
+			echo "  FAIL: LocalState manifest.json gained a personalized entry"
+			verdict=1
+		fi
+		inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" || {
+			echo "  FAIL: cleanup incomplete; this run's sample may remain" >&2
+			verdict=1
+		}
+		[[ $verdict -eq 0 ]] && echo "In-app train cancel: PASS" || echo "In-app train cancel: FAIL"
+		return $verdict
+	fi
 	if grep -q '"success"' "$result_f" 2>/dev/null; then
 		redact_json_file "$result_f" || true
 		cat "$result_f"
@@ -916,6 +979,7 @@ rate-stale)
 lora-rt) validate_lora_rt || rc=1 ;;
 device-train) validate_device_train || rc=1 ;;
 inapp-train) validate_inapp_train || rc=1 ;;
+inapp-train-cancel) INAPP_TRAIN_CANCEL_AFTER="${INAPP_TRAIN_CANCEL_AFTER:-60}" validate_inapp_train || rc=1 ;;
 all)
 	validate_serve || rc=1
 	if [[ "${XLLAMA_TRAIN_FULL:-0}" == "1" ]]; then
@@ -926,7 +990,7 @@ all)
 	fi
 	;;
 *)
-	echo "Usage: $0 <serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|all>" >&2
+	echo "Usage: $0 <serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|inapp-train-cancel|all>" >&2
 	exit 2
 	;;
 esac

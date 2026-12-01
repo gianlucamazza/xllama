@@ -55,9 +55,11 @@ code): a local xwin splat of the MSVC CRT + Windows SDK lets
 `build-uwp` round trip. The one-time `xwin splat` command is in the script
 header; accepting the Microsoft licence is the developer's call, and nothing
 from the splat is committed. It also needs the `llama.cpp` submodule checkout
-(`LLAMA_CPP_DIR` points a worktree at another checkout of the same pin). It is not a build: no linking, no `uwp/`, MSVC
-stays the reference. It also covers the harnesses under `tests/windows/`, and CI runs it on pull requests that touch
-those sources (`win-syntax.yml`, not a required check). `cmake -DXLLAMA_TARGET=uwp`
+(`LLAMA_CPP_DIR` points a worktree at another checkout of the same pin). It is not a build: no `uwp/`, MSVC
+stays the reference. It also covers the harnesses under `tests/windows/`. `scripts/check-win-link.sh` then links,
+with `clang-cl` and `lld-link`, the harnesses that need only the bridge sources, so an unresolved symbol shows up
+locally; the harnesses that link ggml or llama.cpp, and every run on WARP, stay CI's. CI runs both on pull requests
+that touch those sources (`win-syntax.yml`, not a required check). `cmake -DXLLAMA_TARGET=uwp`
 is a deliberate fatal error that points at `scripts/build-uwp.ps1`; CI checks
 that message.
 
@@ -241,7 +243,7 @@ source ~/.config/xllama/xbox-env
 # gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
 # (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
-# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|all
+# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|inapp-train-cancel|all
 ./scripts/validate-console-training.sh <mode>
 ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>
 ```
@@ -455,7 +457,7 @@ touch your files. If you changed evidence or summary policy, run
 pins, or docs that `check-coherence.py` watches, run that script.
 
 UWP edits compile on `build-uwp` only. For Windows-only code in `src/bridge/`, run
-`scripts/check-win-syntax.sh` first when a splat is available. Note in the PR when you could not
+`scripts/check-win-syntax.sh` and `scripts/check-win-link.sh` first when a splat is available. Note in the PR when you could not
 build them locally.
 
 If you change a contract, update the owning doc in the same PR

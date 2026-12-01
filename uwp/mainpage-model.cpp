@@ -161,7 +161,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
             co_await resume_foreground(dispatcher);
             if (set_app_ready) {
                 self->LoadModelName();
-                self->SetStatus(L"Ready", StatusKind::Success);
+                self->SetReadyStatus();
                 self->m_runButton.IsEnabled(true);
                 self->m_model_ready.store(true);
                 self->EnsureGpuModelIfNeeded();
@@ -204,7 +204,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                 co_await resume_foreground(dispatcher);
                 if (set_app_ready) {
                     self->LoadModelName();
-                    self->SetStatus(L"Ready", StatusKind::Success);
+                    self->SetReadyStatus();
                     self->m_runButton.IsEnabled(true);
                     self->m_model_ready.store(true);
                     self->PreloadSessionAsync();
@@ -262,7 +262,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                 co_await resume_foreground(dispatcher);
                 if (set_app_ready) {
                     self->LoadModelName();
-                    self->SetStatus(L"Ready", StatusKind::Success);
+                    self->SetReadyStatus();
                     self->m_runButton.IsEnabled(true);
                     self->m_model_ready.store(true);
                     self->EnsureGpuModelIfNeeded();
@@ -445,7 +445,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                 log_output("[xllama] USB model copy complete\n");
                 if (set_app_ready) {
                     self->LoadModelName();
-                    self->SetStatus(L"Ready", StatusKind::Success);
+                    self->SetReadyStatus();
                     self->m_runButton.IsEnabled(true);
                     self->m_model_ready.store(true);
                     self->EnsureGpuModelIfNeeded();

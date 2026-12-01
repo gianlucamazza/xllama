@@ -35,7 +35,6 @@
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
     #include "xllama/diffusion/request.h"
-    #include "xllama/diffusion/residency.h"
     #include "xllama/http_framing.h"
     #include "xllama/local_knob.h"
     #include "xllama/model_provision.h"
@@ -56,6 +55,7 @@
     #include "xllama/tool_request.h"
     #include "xllama/tool_template.h"
     #include "xllama/tool_transcript.h"
+    #include "xllama/transient_job.h"
     #include "xllama/utf8_utils.h"
 
     #include <algorithm>
@@ -1999,6 +1999,17 @@ std::string handle_training_status() {
         if (JsonObject::TryParse(winrt::to_hstring(result_body), res) && res)
             root.Insert(L"result", res);
     }
+    // What the last in-app run ended as, in the words the GUI showed. A run in
+    // progress has none: the file is removed when a run starts.
+    const std::string outcome_body = ::xllama::read_local_text("training/outcome.json");
+    if (!outcome_body.empty() && state != "running") {
+        JsonObject outcome{nullptr};
+        if (JsonObject::TryParse(winrt::to_hstring(outcome_body), outcome) && outcome &&
+            outcome.HasKey(L"outcome") && outcome.HasKey(L"message")) {
+            root.Insert(L"outcome", outcome.Lookup(L"outcome"));
+            root.Insert(L"outcome_message", outcome.Lookup(L"message"));
+        }
+    }
     const int samples = ::xllama::count_usable_preference_samples(
         ::xllama::resolve_local_path(::xllama::kPreferenceSamplesRelPath));
     root.Insert(L"usable_samples", JsonValue::CreateNumberValue(samples));
@@ -2034,7 +2045,7 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
         if (!::xllama::write_local_text("prompt.txt", prompt) ||
             !::xllama::write_local_text("diffuse-steps.txt", std::to_string(steps)) ||
             !::xllama::write_local_text("diffuse-seed.txt", std::to_string(seed)) ||
-            !::xllama::write_local_text("diffuse-model.txt", "sd-turbo-fp16")) {
+            !::xllama::write_local_text("diffuse-model.txt", diff::kDiffusionModel)) {
             status = "500 Internal Server Error";
             return openai_error_json("cannot write the image request to LocalState");
         }
@@ -2044,8 +2055,9 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
 
     // The caller holds hub.mtx. Free the resident chat model first when the
     // pipeline would not fit next to it (#548).
-    if (::xllama::diffusion::make_room_for_diffusion_locked(
-            ::xllama::session_hub(), ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
+    if (::xllama::make_room_for_transient_job_locked(
+            ::xllama::session_hub(), ::xllama::CatalogueHeadroomMb(diff::kDiffusionModel),
+            ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
         ::xllama::log_output(
             "[xllama] api: released the resident chat model to fit the image pipeline\n");
     const auto png_size = ::xllama::bridge::run_diffuse();

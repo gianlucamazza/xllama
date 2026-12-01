@@ -116,9 +116,9 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
     // helper still keys off licence-then-id so a future non-Stability image
     // model can hide the line without a second UI change. See
     // stability_attribution.h for the mapping.
-    constexpr const wchar_t* kDiffusionModel = L"sd-turbo-fp16";
-    if (::xllama::show_stability_attribution(
-            ::xllama::wstring_to_utf8(std::wstring(kDiffusionModel)))) {
+    const std::wstring image_model =
+        ::xllama::utf8_to_wstring(::xllama::diffusion::kDiffusionModel);
+    if (::xllama::show_stability_attribution(::xllama::diffusion::kDiffusionModel)) {
         winrt::Windows::UI::Xaml::Controls::TextBlock credit;
         credit.TextWrapping(TextWrapping::Wrap);
         credit.Opacity(0.7);
@@ -173,17 +173,16 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
         L"261497cf8e9ed613ed1fa5ddf48af32cdf50545b2ccd9edd7eacc91fb9255d6e";
     {
         auto local = ApplicationData::Current().LocalFolder();
-        std::wstring model_dir =
-            std::wstring(local.Path().c_str()) + L"\\models\\" + kDiffusionModel;
+        std::wstring model_dir = std::wstring(local.Path().c_str()) + L"\\models\\" + image_model;
         std::error_code ec;
         const bool present = std::filesystem::exists(
                                  std::filesystem::path(model_dir) / L"unet" / L"model.onnx", ec) ||
                              ModelDownloader::IsComplete(model_dir);
         if (!present) {
             auto manifest = ::xllama::LoadModelManifest();
-            auto* entry = ::xllama::FindManifestEntry(manifest, kDiffusionModel);
+            auto* entry = ::xllama::FindManifestEntry(manifest, image_model);
             if (!entry || entry->hf_base_url.empty() || entry->files.empty()) {
-                self->SetStatus(std::wstring(L"Model '") + kDiffusionModel +
+                self->SetStatus(std::wstring(L"Model '") + image_model +
                                     L"' not found. Provision it via Device Portal "
                                     L"(see diffusion/README.md).",
                                 StatusKind::Error);
@@ -224,7 +223,7 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
         // same sd-turbo-fp16 tree (models-v1 assets kTaesdVaeRemote + MIT licence).
         if (self->m_diffuse_taesd) {
             auto manifest = ::xllama::LoadModelManifest();
-            auto* entry = ::xllama::FindManifestEntry(manifest, kDiffusionModel);
+            auto* entry = ::xllama::FindManifestEntry(manifest, image_model);
             if (!entry || entry->hf_base_url.empty()) {
                 self->SetStatus(L"TAESD VAE: catalogue entry missing hf_base_url",
                                 StatusKind::Error);
@@ -284,7 +283,7 @@ winrt::fire_and_forget MainPageController::ShowImageDialog() {
     ::xllama::write_local_text("prompt.txt", prompt_utf8);
     ::xllama::write_local_text("diffuse-steps.txt", std::to_string(steps));
     ::xllama::write_local_text("diffuse-seed.txt", std::to_string(seed));
-    ::xllama::write_local_text("diffuse-model.txt", "sd-turbo-fp16");
+    ::xllama::write_local_text("diffuse-model.txt", ::xllama::diffusion::kDiffusionModel);
 
     self->StartDiffusion(std::move(compute_permit));
 }
@@ -338,9 +337,10 @@ void MainPageController::StartDiffusion(::xllama::ComputeJobAdmission::Handle pe
             winrt::init_apartment(); // MTA — ApplicationData + ORT DML
             // Free the resident chat model first when the pipeline would not fit
             // next to it (#548); the permit is held, so the hub lock comes second.
-            if (::xllama::diffusion::make_room_for_diffusion(::xllama::session_hub(),
-                                                             ::xllama::working_set_mb(),
-                                                             ::xllama::app_memory_limit_mb()))
+            if (::xllama::make_room_for_transient_job(
+                    ::xllama::session_hub(),
+                    ::xllama::CatalogueHeadroomMb(::xllama::bridge::diffusion_model_id()),
+                    ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
                 ::xllama::log_output("[xllama] diffuse: released the resident chat model to fit "
                                      "the image pipeline\n");
             published = ::xllama::bridge::run_diffuse() != 0;
