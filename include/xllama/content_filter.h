@@ -160,6 +160,25 @@ inline std::string format_mature_content_opt_in(bool enabled, std::string_view i
     return out;
 }
 
+// Keep the stored confirmation date on later Settings saves. Write |today|
+// only at the moment of the age/opt-in confirmation (filter off and not
+// already enabled).
+inline std::string mature_content_opt_in_date_for_save(bool unfiltered, bool already_enabled,
+                                                       std::string_view existing_date,
+                                                       std::string_view today) {
+    if (!unfiltered)
+        return {};
+    if (already_enabled)
+        return std::string(existing_date);
+    return std::string(today);
+}
+
+// A blocked turn replaced the reply; its tokens must not stay in KV.
+inline bool retain_kv_after_turn(bool kv_reuse, bool complete, bool ep_kv_ok,
+                                 bool filter_blocked) noexcept {
+    return kv_reuse && complete && ep_kv_ok && !filter_blocked;
+}
+
 // LocalState knob: first line "1" is an opt-in (filter off).
 inline bool mature_content_opt_in_enabled(std::string_view knob_text) {
     return parse_mature_content_opt_in(knob_text).enabled;
@@ -191,6 +210,16 @@ inline std::size_t content_filter_tail_window(const ContentFilter& filter) {
     return n;
 }
 
+// Floor |i| to a UTF-8 character start so the held-back tail never splits a
+// code point.
+inline std::size_t content_filter_utf8_floor(std::string_view s, std::size_t i) {
+    if (i > s.size())
+        i = s.size();
+    while (i > 0 && i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80)
+        --i;
+    return i;
+}
+
 // Incremental filter for a token stream (reply and reasoning share one
 // buffer). emit is text that can be shown; blocked means a match was found
 // and nothing of that match was released.
@@ -220,7 +249,8 @@ inline StreamFilterDelta stream_content_filter_push(StreamContentFilter& state,
         return out;
     }
     const std::size_t window = content_filter_tail_window(state.filter);
-    const std::size_t keep = state.accum.size() > window ? state.accum.size() - window : 0;
+    std::size_t keep = state.accum.size() > window ? state.accum.size() - window : 0;
+    keep = content_filter_utf8_floor(state.accum, keep);
     if (keep > state.shown) {
         out.emit.assign(state.accum, state.shown, keep - state.shown);
         state.shown = keep;

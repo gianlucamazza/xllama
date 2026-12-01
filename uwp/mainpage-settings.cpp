@@ -535,9 +535,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     self->ApplyApiSettings(apiToggle.IsOn(), selected_api_port);
     #endif
     #ifdef XLLAMA_STORE_SKU
+    const auto existing = ::xllama::parse_mature_content_opt_in(
+        ::xllama::read_local_text(std::string(::xllama::kMatureContentOptInFile)));
     bool unfiltered = !filterToggle.IsOn();
-    if (unfiltered && !::xllama::mature_content_opt_in_enabled(::xllama::read_local_text(
-                          std::string(::xllama::kMatureContentOptInFile)))) {
+    if (unfiltered && !existing.enabled) {
         winrt::Windows::UI::Xaml::Controls::ContentDialog confirm;
         confirm.Title(winrt::box_value(L"Turn off the content filter?"));
         winrt::Windows::UI::Xaml::Controls::TextBlock body;
@@ -556,15 +557,17 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         if (choice != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
             unfiltered = false;
     }
-    std::string iso_day;
-    if (unfiltered) {
+    std::string today;
+    if (unfiltered && !existing.enabled) {
         SYSTEMTIME st{};
         GetSystemTime(&st);
         char buf[11];
         std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u", static_cast<unsigned>(st.wYear),
                       static_cast<unsigned>(st.wMonth), static_cast<unsigned>(st.wDay));
-        iso_day = buf;
+        today = buf;
     }
+    const std::string iso_day = ::xllama::mature_content_opt_in_date_for_save(
+        unfiltered, existing.enabled, existing.confirmed_on, today);
     ::xllama::write_local_text(std::string(::xllama::kMatureContentOptInFile),
                                ::xllama::format_mature_content_opt_in(unfiltered, iso_day));
     #endif

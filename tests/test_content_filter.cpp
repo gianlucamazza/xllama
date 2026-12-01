@@ -16,13 +16,16 @@
 using xllama::apply_output_content_filter;
 using xllama::content_filter_blocks;
 using xllama::content_filter_tail_window;
+using xllama::content_filter_utf8_floor;
 using xllama::default_content_filter;
 using xllama::format_mature_content_opt_in;
 using xllama::kFilteredReplyMessage;
 using xllama::kMatureContentOptInFile;
+using xllama::mature_content_opt_in_date_for_save;
 using xllama::mature_content_opt_in_enabled;
 using xllama::parse_content_filter_list;
 using xllama::parse_mature_content_opt_in;
+using xllama::retain_kv_after_turn;
 using xllama::store_content_filter_enabled;
 using xllama::stream_content_filter_finish;
 using xllama::stream_content_filter_push;
@@ -105,6 +108,53 @@ TEST_CASE("content filter: streaming holds a tail window and aborts before a mat
     auto e = stream_content_filter_finish(ok);
     CHECK_FALSE(e.blocked);
     CHECK(d.emit + e.emit == "hello world");
+}
+
+TEST_CASE("content filter: streaming covers reasoning text") {
+    StreamContentFilter state;
+    state.filter = parse_content_filter_list("rape\n");
+    auto a = stream_content_filter_push(state, "<think>let me ");
+    CHECK_FALSE(a.blocked);
+    auto b = stream_content_filter_push(state, "think about ra");
+    CHECK_FALSE(b.blocked);
+    CHECK(b.emit.find("ra") == std::string::npos);
+    auto c = stream_content_filter_push(state, "pe in the draft</think>");
+    CHECK(c.blocked);
+    CHECK(c.emit.empty());
+    CHECK(state.accum.find("rape") != std::string::npos);
+}
+
+TEST_CASE("content filter: streaming tail does not split a UTF-8 character") {
+    StreamContentFilter state;
+    state.filter = parse_content_filter_list("xxxx\n");
+    CHECK(content_filter_tail_window(state.filter) == 4);
+    const std::string text = std::string("h") + "\xC3\xA9" + "llo"; // é is C3 A9
+    CHECK(text.size() == 6);
+    CHECK(content_filter_utf8_floor(text, 2) == 1); // byte 2 is the é continuation
+    auto a = stream_content_filter_push(state, text);
+    CHECK_FALSE(a.blocked);
+    CHECK(a.emit == "h");
+    auto e = stream_content_filter_finish(state);
+    CHECK_FALSE(e.blocked);
+    CHECK(a.emit + e.emit == text);
+}
+
+TEST_CASE("content filter: blocked turn does not retain KV") {
+    CHECK(retain_kv_after_turn(true, true, true, false));
+    CHECK_FALSE(retain_kv_after_turn(true, true, true, true));
+    CHECK_FALSE(retain_kv_after_turn(false, true, true, false));
+    CHECK_FALSE(retain_kv_after_turn(true, false, true, false));
+    CHECK_FALSE(retain_kv_after_turn(true, true, false, false));
+}
+
+TEST_CASE("content filter: Settings save keeps the confirmation date") {
+    CHECK(mature_content_opt_in_date_for_save(true, true, "2026-11-01", "2026-12-01") ==
+          "2026-11-01");
+    CHECK(mature_content_opt_in_date_for_save(true, false, "2026-11-01", "2026-12-01") ==
+          "2026-12-01");
+    CHECK(mature_content_opt_in_date_for_save(false, true, "2026-11-01", "2026-12-01").empty());
+    CHECK(mature_content_opt_in_date_for_save(true, false, "", "2026-12-01") == "2026-12-01");
+    CHECK(mature_content_opt_in_date_for_save(true, true, "", "2026-12-01").empty());
 }
 
 TEST_CASE("content filter: Store default on, opt-in is a LocalState 1, Dev Mode off") {

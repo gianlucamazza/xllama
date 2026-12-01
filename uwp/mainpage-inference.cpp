@@ -722,9 +722,11 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                 self->SetStatus(::xllama::utf8_to_wstring(outcome.status), status_kind);
                 self->SetRunning(false); // also stops timer + flushes remaining tokens
                 // KV-reuse bookkeeping: the persistent generator now holds this
-                // turn only if it completed cleanly. On failure or abort, force a
-                // fresh generator (full re-prefill) next turn.
-                if (self->m_kv_reuse && complete && ep_kv_ok) {
+                // turn only if it completed cleanly. On failure, abort, or a
+                // content-filter block, force a fresh generator next turn so
+                // the matched text is not still in context.
+                if (::xllama::retain_kv_after_turn(self->m_kv_reuse, complete, ep_kv_ok,
+                                                   filter_blocked)) {
                     self->m_kv_valid = true;
                     self->m_kv_last_ended_with_stop = res.ended_with_stop;
                 } else {
