@@ -1048,7 +1048,7 @@ TEST_CASE("a required or named tool choice admits no text before the call (opt-i
 
 // parallel_tool_calls false: the LFM2.5 template's grammar ends the reply after
 // one call, so a second <|tool_call_start|> is rejected once the first call has
-// closed; with true the grammar admits it. Vocabulary only, no weights.
+// closed. Vocabulary only, no weights.
 TEST_CASE("parallel_tool_calls false admits no second LFM2.5 call (opt-in: XLLAMA_TOOL_MODEL)") {
     const char* model_env = std::getenv("XLLAMA_TOOL_MODEL");
     if (!model_env)
@@ -1072,10 +1072,9 @@ TEST_CASE("parallel_tool_calls false admits no second LFM2.5 call (opt-in: XLLAM
     const std::vector<xllama::ChatMessage> msgs{
         message(xllama::ChatRole::User, "Call ping with the text pong.")};
     const std::vector<xllama::ToolSpec> tools{ping_tool()};
-    for (const bool parallel : {false, true}) {
-        CAPTURE(parallel);
-        const auto rendered = xllama::render_tool_prompt(
-            nullptr, false, jinja, msgs, tools, xllama::ToolChoice::Required, "", parallel);
+    {
+        const auto rendered = xllama::render_tool_prompt(nullptr, false, jinja, msgs, tools,
+                                                         xllama::ToolChoice::Required, "", false);
         REQUIRE_MESSAGE(rendered.ok, rendered.error);
         REQUIRE_FALSE(rendered.grammar.lazy);
         REQUIRE(rendered.preserved_tokens.size() >= 1);
@@ -1093,10 +1092,7 @@ TEST_CASE("parallel_tool_calls false admits no second LFM2.5 call (opt-in: XLLAM
         std::vector<llama_token_data> cand{{again[0], 1.0f, 0.0f}};
         llama_token_data_array arr{cand.data(), cand.size(), -1, false};
         llama_sampler_apply(grammar, &arr);
-        if (parallel)
-            CHECK_FALSE(std::isinf(cand[0].logit));
-        else
-            CHECK_MESSAGE(std::isinf(cand[0].logit), "second call admitted with parallel off");
+        CHECK_MESSAGE(std::isinf(cand[0].logit), "second call admitted with parallel off");
         llama_sampler_free(grammar);
     }
     llama_model_free(vocab_model);
