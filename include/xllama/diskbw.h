@@ -18,6 +18,7 @@
 #pragma once
 
 #include <cstddef>
+#include <ctime>
 #include <string>
 
 namespace xllama {
@@ -65,5 +66,7 @@ inline constexpr std::size_t kDiskbwRndBlockBytes = static_cast<std::size_t>(2) 
 // "file_mb,block_kb,pattern,threads,unbuffered,read_gbs_first,read_gbs_best,host,date\n"
 const char* diskbw_csv_header();
 std::string format_diskbw_row(const DiskbwResult& r, const char* host_label);
+// The same row dated `when` (UTC) instead of now, so its bytes can be pinned.
+std::string format_diskbw_row(const DiskbwResult& r, const char* host_label, std::time_t when);
 
 } // namespace xllama
