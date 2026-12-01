@@ -5,7 +5,7 @@
 // written against a backend description `B` instead of the D3D12 headers, so
 // that the host suite runs this exact code on a queue double
 // (tests/d3d12_queue_double.h, tests/test_d3d12_weight_transfer.cpp).
-// src/bridge/ggml_d3d12.cpp instantiates it with the native types.
+// src/bridge/ggml_d3d12_gpu.h instantiates it with the native types.
 //
 // B provides:
 //   Gpu            the process state: device, queue, alloc, cl, submission (a

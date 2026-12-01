@@ -41,11 +41,21 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.12.0.0 that is `xllama_1.12.0.2849_x64.msix`, `xllama_1.12.0.2849_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
 4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
 5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
-6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details); the published speed figures assume **Game**. When you finish, return to Dev Home.
+6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
-**Command line:** `./scripts/deploy.sh` path in [docs/install-release.md](docs/install-release.md#install-from-the-command-line) · **Build from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md) · **Linux CLI:** `git submodule update --init --recursive && ./scripts/apply-llama-patches.sh && cmake --preset linux-release && cmake --build build/linux-release -j`, then `./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"` (`--help` lists the options)
+Other ways in:
+
+- **Command-line sideload:** `./scripts/deploy.sh`, see [sideload from the command line](docs/install-release.md#install-from-the-command-line).
+- **Build the app from source:** [docs/crossbuild-console.md](docs/crossbuild-console.md).
+- **Linux CLI (no console needed):**
+
+  ```bash
+  git submodule update --init --recursive && ./scripts/apply-llama-patches.sh
+  cmake --preset linux-release && cmake --build build/linux-release -j
+  ./build/linux-release/bin/xllama-cli -m <model.gguf> -p "hi"   # --help lists the options
+  ```
 
 ## Demo
 
@@ -57,31 +67,59 @@ The current app on the console, Developer Mode. The LAN API address is redacted.
 
 A short multi-turn chat and the Settings dialog, Developer Mode; not a speed claim. Video: [`xllama-chat-multiturn.mp4`](docs/media/xllama-chat-multiturn.mp4).
 
-https://github.com/user-attachments/assets/9494a6a2-f14e-4229-afa4-ff5faf51ba67
-
-Series S, Developer Mode; not a speed claim. Recorded on v1.5.6: the current release's app and model list differ, see [using the app](docs/using-the-app.md). Provenance: [`xllama-demo-v1.5.6.mp4`](docs/screenshots/xllama-demo-v1.5.6.mp4) and [capture notes](docs/screenshots/README.md).
+Older recordings and their capture notes: [docs/screenshots](docs/screenshots/README.md).
 
 ## What you can do
 
 - **Chat** — multi-turn pad UI with the default LFM2.5-350M model, plus other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)).
-- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). A `tools` schema gets tool-call proposals back; xllama does not run them. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
+- **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). Tool calling on `/v1/chat/completions` (streamed `tool_calls` too) and `/api/chat`, on GGUF models whose chat template supports tools (`/v1/models` lists `capabilities.tools`); your client runs the tools, xllama does not. One request at a time, and a 2048-token context on most models. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
-- **Benchmarks** — headless tok/s and platform probes on the console. See [bench/README.md](bench/README.md).
+- **Benchmarks** — headless tok/s and platform probes on the console, with every figure traceable to a committed run. See [the charts below](#models-and-performance-series-s), [docs/benchmarks.md](docs/benchmarks.md) and [bench/README.md](bench/README.md).
 - **Experimental fine-tuning** — on-device last-block fine-tune, host PEFT on a workstation, and serving a merged GGUF. The in-app _Train on my feedback_ flow is not yet walked end to end on a console.
 
 ## Models and performance (Series S)
 
-Headline decode figures from [docs/benchmarks.md](docs/benchmarks.md). Hugging Face collection: [xllama: GGUF models run on Xbox Series S](https://huggingface.co/collections/gianlucamazza/xllama-gguf-models-run-on-xbox-series-s-6aca0b32275cbe99dbf02d89).
+Every figure below is generated from committed runs in [`bench/results/`](bench/results/) by `scripts/generate-readme-charts.py`; CI fails if the README falls out of date. Hugging Face collection: [xllama: GGUF models run on Xbox Series S](https://huggingface.co/collections/gianlucamazza/xllama-gguf-models-run-on-xbox-series-s-6aca0b32275cbe99dbf02d89).
 
-| Model              | Decode tok/s | Backend         | Peak RAM (MiB) |
-| ------------------ | ------------ | --------------- | -------------- |
-| LFM2.5-230M        | 127.0        | llama.cpp CPU   | 234            |
-| LFM2.5-350M        | 98.3         | llama.cpp CPU   | 311            |
-| LFM2.5-1.2B        | 74.4         | llama.cpp d3d12 | 861            |
-| Qwen2.5-Coder-1.5B | 26.1         | llama.cpp CPU   | 1176           |
-| LFM2-2.6B          | 18.1         | llama.cpp CPU   | 1629           |
+<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/bench-decode.svg" alt="Bar chart: median decode and prefill tokens per second for each catalogue model on an Xbox Series S, coloured by backend, with the decode min-max of the recorded repeats." width="820">
 
-Series S, Developer Mode, median of 3 runs on the v1.12.0 release package ([run notes](bench/results/2026-11-30-v1120-remeasure/README.md)). LFM2.5-1.2B is the default GPU model on llama.cpp d3d12. The run notes do not state whether the app was designated as a Game.
+<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/bench-speed-memory.svg" alt="Scatter chart: median decode tokens per second against peak RAM in MiB for each catalogue model on an Xbox Series S." width="720">
+
+<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/bench-memory-context.svg" alt="Chart: peak working set in MiB against context length for the committed context sweeps on an Xbox Series S, with the app memory limit from the run notes and one refused load marked." width="720">
+
+Each chart states its source files, run dates and builds; not a speed claim beyond these runs. LFM2.5-1.2B is the default GPU model on llama.cpp d3d12. The v1.12.0 remeasure run notes do not state whether the app was designated as a Game.
+
+<!-- BEGIN GENERATED README MATRIX -->
+<!-- Generated by scripts/generate-readme-charts.py; do not edit by hand. -->
+<!-- prettier-ignore-start -->
+| Model | Use | Weights | Download | Context | Decode tok/s | Peak RAM MiB | Tool calls on device | Measured |
+| --- | --- | --- | ---: | ---: | --- | --- | --- | --- |
+| LFM2.5 230M `lfm25-230m` | chat (floor) | QAD GGUF Q4_0 | 149 MB | 2048 (app default) | 127.0 (llama.cpp CPU) | 234 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv) |
+| LFM2.5 350M `lfm25-350m` | chat | QAD GGUF Q4_0 | 219 MB | 2048 (app default) | 98.3 (llama.cpp CPU) | 311 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv) |
+| Gemma 3 270M `gemma3-270m` | chat | GGUF Q4_K_M | 253 MB | 2048 (app default) | 79.9 (llama.cpp CPU) | 366 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv) |
+| SmolLM2 360M `smollm2-360m-cpu-int4` | chat | ONNX int4 | 421 MB | set by the ONNX export | 74.8 (ONNX CPU) | 708 | not measured | [2026-07-25](bench/results/t6-shipped-confirm.csv) |
+| Qwen3.5 0.8B `qwen35-0.8b` | chat | GGUF Q4_K_M | 533 MB | 2048 (app default) | 34.3 (llama.cpp CPU) | 715 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6.csv) |
+| LFM2.5 1.2B Instruct `lfm25-1.2b-instruct` | chat (balanced) | QAD GGUF Q4_0 | 696 MB | 2048 (app default) | 74.4 (llama.cpp d3d12 GPU)<br>39.8 (llama.cpp CPU) | 861 (llama.cpp d3d12 GPU)<br>786 (llama.cpp CPU) | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv)<br>[2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv) |
+| SmolLM2 360M `smollm2-360m-dml-fp16-v2` | chat | ONNX fp16 | 729 MB | set by the ONNX export | 41.2 (ONNX DirectML GPU) | 1206 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2.csv) |
+| Qwen3 1.7B `qwen3-1.7b` | chat | GGUF Q4_K_M | 1107 MB | 2048 (app default) | 21.8 (llama.cpp CPU) | 1398 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
+| SmolLM2 1.7B `smollm2-1.7b-cpu-int4` | chat | ONNX int4 | 1478 MB | set by the ONNX export | 21.0 (ONNX CPU) | 2324 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4.csv) |
+| Llama 3.2 3B `llama32-3b` | chat (1.54 GB, advanced) | GGUF Q3_K_S | 1543 MB | 2048 (app default) | 14.1 (llama.cpp CPU) | 1827 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6.csv) |
+| LFM2 2.6B `lfm2-2.6b` | chat (quality) | GGUF Q4_K_M | 1564 MB | 2048 (app default) | 18.1 (llama.cpp CPU) | 1629 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv) |
+| Gemma 4 E2B `gemma4-e2b` | chat (2.45 GB, advanced) | GGUF Q3_K_S | 2446 MB | 2048 (app default) | 15.3 (llama.cpp CPU) | 2731 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv) |
+| Phi-4 mini `phi4-mini` | chat | GGUF Q4_K_M | 2492 MB | 4096 | 11.2 (llama.cpp CPU) | 2765 | not measured | [2026-09-29](bench/results/2026-09-30-catalogue-gates.csv) |
+| Granite 4.0 H Tiny ¹ `granite40-h-tiny` | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 3100 | not measured | [2026-11-24](bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
+| LFM2.5 8B-A1B `lfm25-8b-a1b` | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 8192 | 14.5 (llama.cpp CPU) | 3553 | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](bench/results/phase15-moe-console.csv) |
+| Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 533 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
+| Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 1176 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
+| LFM2.5 1.2B Thinking `lfm25-1.2b-thinking` | thinking | GGUF Q4_K_M | 731 MB | 2048 (app default) | 36.7 (llama.cpp CPU) | 811 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
+
+Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](docs/model-matrix.md).
+
+¹ In the catalogue on `main`, not in the latest release package yet.
+<!-- prettier-ignore-end -->
+<!-- END GENERATED README MATRIX -->
+
+Full matrix with prefill and long-prompt columns: [docs/benchmarks.md](docs/benchmarks.md#model-matrix). Which model to pick: [model tiers](docs/using-the-app.md#model-tiers-chat-coding-thinking).
 
 ## LAN API
 
@@ -133,23 +171,7 @@ Index: [docs/README.md](docs/README.md)
 
 ## Upstream contributions
 
-Running xllama on an Xbox Series S in Developer Mode surfaced problems in the
-open-source ONNX Runtime projects. These are the pull requests Gianluca Mazza
-opened against them. Both repositories have returned 404 since about
-17 November 2026 ([#646](https://github.com/gianlucamazza/xllama/issues/646)),
-so the links below do not open and each status is the one GitHub showed
-before that date:
-
-| Project           | Pull request                                                      | What it does                                                                                      | Status              |
-| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |
-| onnxruntime-genai | [#2280](https://github.com/microsoft/onnxruntime-genai/pull/2280) | Falls back to the system D3D12 runtime when the Agility SDK device factory cannot create a device | Merged, 13 Jul 2026 |
-| onnxruntime-genai | [#2300](https://github.com/microsoft/onnxruntime-genai/pull/2300) | Lets a model opt out of DirectML graph capture through a provider option                          | Merged, 20 Jul 2026 |
-| onnxruntime-genai | [#2316](https://github.com/microsoft/onnxruntime-genai/pull/2316) | Adds tests and documentation for the #2300 opt-out                                                | Open                |
-| onnxruntime       | [#29732](https://github.com/microsoft/onnxruntime/pull/29732)     | Reduces the Windows `ReadFileIntoBuffer` chunk size to 16 MB (AppContainer error 1450)            | Open                |
-
-xllama ships builds of these libraries with its own patches until an official
-package includes the fixes it needs; see [License](#license) and
-[`patches/`](patches/README.md). Closed upstream issues are listed in
+The fixes xllama sent to the ONNX Runtime projects, and the issues it reported, are listed in
 [docs/upstream.md](docs/upstream.md).
 
 ## Contributing
@@ -205,4 +227,4 @@ the patches in [`patches/`](patches/README.md), and pinned by SHA-256 in
 Microsoft Corporation. Their licence texts and third-party notices are in
 [LICENSES/](LICENSES/) and [NOTICE](NOTICE).
 
-xllama is an independent open-source project by Gianluca Mazza. It is not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta or with the Ollama project. Other product names are trademarks of their respective owners and are used only to describe compatibility.
+xllama is an independent open-source project by Gianluca Mazza. It is not affiliated with, endorsed, sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta, or with the Ollama project or Ollama Inc. Other product names are trademarks of their respective owners and are used only to describe compatibility.
