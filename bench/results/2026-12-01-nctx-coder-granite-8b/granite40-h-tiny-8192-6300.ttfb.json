@@ -1,0 +1,65 @@
+{
+ "schema": "xllama-api-ttfb/1",
+ "utc": "2026-12-01T10:53:47.009918+00:00",
+ "endpoint": "console:11434/v1/chat/completions",
+ "model": "granite40-h-tiny",
+ "prompt_chars": 22535,
+ "max_tokens": 8,
+ "hardware_declared": "xbox-series-s",
+ "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+ "attempts": [
+  {
+   "connect_ms": 9.95,
+   "headers_ms": 69.987,
+   "first_byte_ms": 70.466,
+   "first_content_ms": 97552.053,
+   "done_ms": 97615.978,
+   "status": 200,
+   "content_chunks": 1,
+   "error": null,
+   "text_chars": 2,
+   "attempt": 0
+  }
+ ],
+ "complete": 1,
+ "failed": 0,
+ "error_rate": 0.0,
+ "median_ms": {
+  "connect_ms": 9.95,
+  "headers_ms": 69.987,
+  "first_byte_ms": 70.466,
+  "first_content_ms": 97552.053,
+  "done_ms": 97615.978
+ },
+ "latency_distribution": {
+  "completed_requests": 1,
+  "method": "linear (R-7)",
+  "percentiles_ms": {
+   "connect_ms": {
+    "p50": 9.95,
+    "p95": 9.95,
+    "p99": 9.95
+   },
+   "headers_ms": {
+    "p50": 69.987,
+    "p95": 69.987,
+    "p99": 69.987
+   },
+   "first_byte_ms": {
+    "p50": 70.466,
+    "p95": 70.466,
+    "p99": 70.466
+   },
+   "first_content_ms": {
+    "p50": 97552.053,
+    "p95": 97552.053,
+    "p99": 97552.053
+   },
+   "done_ms": {
+    "p50": 97615.978,
+    "p95": 97615.978,
+    "p99": 97615.978
+   }
+  }
+ }
+}
