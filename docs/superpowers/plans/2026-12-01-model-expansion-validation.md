@@ -62,16 +62,16 @@ Each gate records one verdict with a reason: `PASS`, `FAIL`, `BLOCKED`, `INCONCL
 
 A campaign declaration that wants a G0–G7 checklist maps it onto the existing path:
 
-| Checklist          | Existing path                                                             | Added here                                     |
-| ------------------ | ------------------------------------------------------------------------- | ---------------------------------------------- |
-| G0 discovery       | F0–F5                                                                     | None                                           |
-| G1 capability      | F2, F3, the T1 architecture line                                          | None                                           |
-| G2 host smoke      | T1, T2                                                                    | None                                           |
-| G3 numerical       | T2 ORT/DML logit parity; #480 and `verify-moe-parity.py` for streamed MoE | Tolerances per backend, written before the run |
-| G4 console bench   | T3; #273 for a resident MoE                                               | None                                           |
-| G5 product quality | T4 (H9)                                                                   | The extended suite in §5, as a proposal        |
-| G6 lifecycle       | T5 `validate-console.sh` and `validate-api.sh`                            | The campaign protocol in §6, as a proposal     |
-| G7 release         | T5                                                                        | The receipt contract in §8                     |
+| Checklist          | Existing path                                                             | Added here                                                              |
+| ------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| G0 discovery       | F0–F5                                                                     | None                                                                    |
+| G1 capability      | F2, F3, the T1 architecture line                                          | None                                                                    |
+| G2 host smoke      | T1, T2                                                                    | None                                                                    |
+| G3 numerical       | T2 ORT/DML logit parity; #480 and `verify-moe-parity.py` for streamed MoE | Tolerances per backend, written before the run                          |
+| G4 console bench   | T3; #273 for a resident MoE                                               | None                                                                    |
+| G5 product quality | T4 (H9)                                                                   | The extended suite in §5, as a proposal                                 |
+| G6 lifecycle       | T5 `validate-console.sh all`                                              | `validate-api.sh` as its own step and the protocol in §6, as a proposal |
+| G7 release         | T5                                                                        | The receipt contract in §8                                              |
 
 ## 4. Fair comparison (proposal)
 
@@ -79,7 +79,7 @@ The historical T3 contract and its files are unchanged.
 
 An extended comparison between models uses its own frozen declaration:
 
-- The design (alternating A/B order or a stated randomisation), the pair count and the margins are frozen before the first measurement, following the discipline of the [paired A/B campaigns](../../../bench/README.md#xbox-series-s--paired-ab-campaigns). Without preregistered margins, the result is an estimate (`--report`), not a verdict. This plan adds no tooling; if the knob harness cannot express a model-versus-model arm, the declaration says how the arms are run.
+- The design (alternating A/B order or a stated randomisation), the pair count and the margins are frozen before the first measurement, following the discipline of the [paired A/B campaigns](../../../bench/README.md#xbox-series-s--paired-ab-campaigns). Without preregistered margins, the result is an estimate, not a verdict. `bench-paired-knob.sh` and `paired-bench-summary.py` (including `--report`) accept only arms that share one model id, so they do not analyse a model-versus-model comparison. Such a campaign either declares its own analysis before the run or waits for a tooling change in its own pull request; this plan adds no tooling.
 - When tokenizers differ, tok/s is not the only speed figure. Also record time to a useful answer and characters per second. For a reasoning model, record hidden thinking tokens and end-to-end latency separately from the visible answer.
 - A reduced context sweep: the product context is the baseline, and longer cells run only where the artefact and the peak gate allow them. Prompt and output lengths follow the role, cold and warm. Cells the role does not use are dropped.
 - A memory checklist, with no new tools: file bytes, measured peak working set, GPU budget and usage when the path is GPU, KV or recurrent state, and, on the streamed path, logical reader bytes. A physical I/O figure is recorded only when it is measured. CPU and GPU budgets are not added up as one pool. SSD traffic is not inferred from logical reads; see the [24B console evidence](../../research/evidence/2026-11-16-moe-24b-console/README.md).
@@ -96,7 +96,7 @@ It does not replace the per-candidate H9 row on #519, #520, #521 or #957.
 
 ## 6. Lifecycle and stress (proposal)
 
-T5 already runs the console and API validators. A campaign can add, on a LocalState manifest override:
+T5 runs `validate-console.sh all`; it does not run the LAN API validator. A campaign runs `validate-api.sh` as a separate step and can add, on a LocalState manifest override:
 
 - Cancel, model switch, context overflow and restore, where the product already claims support.
 - A declared number of load, generate and unload cycles, including cancel.
