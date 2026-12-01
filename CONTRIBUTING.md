@@ -53,6 +53,10 @@ Do **not** hand-edit generated tables in `docs/benchmarks.md` (run
 `generate-benchmark-summary.py`). Prefer linking to the SSOT over copying
 numbers into a second file.
 
+A change in behaviour gets a changelog entry as its own file under
+[`changelog.d/`](changelog.d/README.md), not a line under `[Unreleased]` in
+`CHANGELOG.md`: two open pull requests would conflict there.
+
 Adding or moving a document:
 
 - Give the fact one owner: a new concern gets a row in the ownership table of
