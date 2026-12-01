@@ -3,13 +3,16 @@
 # SPDX-License-Identifier: MIT
 """Verify a directory of d3d12queues receipts and classify them (#941).
 
-Four campaigns, each with its own sequence table and rule: `queues` (the
+Five campaigns, each with its own sequence table and rule: `queues` (the
 first experiment, classify_d3d12_queue_receipts), `state` (the second,
 classify_d3d12_queue_state_receipts), `init` (the third, the backend's own
-init stopped after one stage per launch, classify_d3d12_queue_init_receipts)
-and `capture` (the fourth, the old capability capture's COMPUTE create and
+init stopped after one stage per launch, classify_d3d12_queue_init_receipts),
+`capture` (the fourth, the old capability capture's COMPUTE create and
 release before the COPY create on the backend's device,
-classify_d3d12_queue_capture_receipts). A directory holds one campaign.
+classify_d3d12_queue_capture_receipts) and `isolate` (the fifth, subsets of
+the sequence that removed the device in the fourth run, read by where the
+device reports a removal, classify_d3d12_queue_isolate_receipts). A directory
+holds one campaign.
 
 scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
@@ -19,7 +22,7 @@ scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
 This script checks every receipt against the schema and against the sequence
 table, recomputes the classification, and refuses a directory whose stated
-classification differs. The rules are the four classify_d3d12_queue_*
+classification differs. The rules are the five classify_d3d12_queue_*
 functions in src/bridge/d3d12_queue_probe.cpp, with their truth tables in the
 header; tests/test_d3d12_queues.py holds the two copies to the same answers.
 Nothing is restated here that the header owns:
@@ -29,6 +32,7 @@ Nothing is restated here that the header owns:
               kD3d12QueueStateSequences
               kD3d12QueueInitSequences
               kD3d12QueueCaptureSequences
+              kD3d12QueueIsolateSequences
   states      kD3d12QueueStates
   stages      kD3d12InitStages, D3d12InitStage::staging (the last of init_gpu)
 
@@ -80,7 +84,8 @@ def receipt_schema(step):
 SCHEMAS = {1: receipt_schema(STEP_V1), 2: receipt_schema(STEP_V2), 3: receipt_schema(STEP)}
 SCHEMA = SCHEMAS[3]
 CAMPAIGNS = {"queues": "kD3d12QueueSequences", "state": "kD3d12QueueStateSequences",
-             "init": "kD3d12QueueInitSequences", "capture": "kD3d12QueueCaptureSequences"}
+             "init": "kD3d12QueueInitSequences", "capture": "kD3d12QueueCaptureSequences",
+             "isolate": "kD3d12QueueIsolateSequences"}
 STATED = {"schema_version": int, "classification": str, "reason": str, "observations": dict}
 CLASSIFICATIONS = ("H1_type", "H2_count", "H3_order", "H4_memory_or_other", "copy_available",
                    "inconclusive")
@@ -90,8 +95,24 @@ INIT_CLASSIFICATIONS = ("first_refusal_after:<stage>", "never_refused", "non_mon
                         "inconclusive")
 CAPTURE_CLASSIFICATIONS = ("reproduced:<sequence>[,<sequence>...]", "not_reproducible",
                            "inconclusive")
+ISOLATE_CLASSIFICATIONS = ("trigger:<trigger>", "not_repeatable", "unclassified", "inconclusive")
+# The isolate campaign's named patterns over its four sequences in table order, Y the device
+# was removed (classify_d3d12_queue_isolate_receipts); a pattern with isolate-repeat N is
+# not_repeatable, and any other is unclassified.
+ISOLATE_TRIGGERS = {
+    "YYYY": ("extra_direct", "every sequence with an extra DIRECT queue removed the device, "
+                             "isolate-direct included"),
+    "YNYN": ("direct_and_compute", "the device was removed only where an extra DIRECT and a "
+                                   "COMPUTE queue both existed"),
+    "YNNN": ("compute_release_after_direct", "only isolate-repeat removed the device: the "
+                                             "COMPUTE release with the extra DIRECT alive"),
+    "YNNY": ("release_after_direct", "the device was removed only where a queue was released "
+                                     "after the extra DIRECT"),
+    "YNYY": ("second_step_after_direct", "the device was removed wherever a queue step followed "
+                                         "the extra DIRECT, not by the DIRECT alone"),
+}
 # The campaigns whose first step runs the backend's own init.
-INIT_CAMPAIGNS = ("init", "capture")
+INIT_CAMPAIGNS = ("init", "capture", "isolate")
 E_FAIL = 0x80004005
 CLASSIFICATION_FILE = "d3d12-queues-classification.json"
 # What the probe process logs (src/bridge/d3d12_queue_probe.cpp, uwp/inference-bridge.cpp).
@@ -359,6 +380,8 @@ def observe(name, receipt, table, campaign="queues"):
             return None, (f"{name}: init stopped after {init['stage_reached'] or 'no stage'}, "
                           f"before {init['state']} ({init['failed_call']} "
                           f"hr=0x{init['create_hresult']:08x})")
+    if campaign == "isolate":
+        return observe_isolate(name, steps, observed)
     if campaign == "capture":
         # The COPY create reads the capture's order only if every step before it did what
         # the table says on a device that was still there.
@@ -399,6 +422,33 @@ def observe(name, receipt, table, campaign="queues"):
     return steps[observed]["created"], None
 
 
+def describe(step):
+    return f"{step['kind']} {step.get('state') or step['queue_type']}"
+
+
+def observe_isolate(name, steps, observed):
+    """The isolate campaign's reading of one receipt whose init reached its stage:
+    ({removed_after_step, removed_reason_hresult, copy_create_hresult}, None), or
+    (None, why not). The first removal ends the reading."""
+    removed = steps[0]["after"]["device_removed_reason_hresult"]
+    if removed:
+        return None, (f"{name}: device removed after step 0 ({describe(steps[0])}, "
+                      f"0x{removed:08x}), before the queue steps")
+    observation = {"removed_after_step": None, "removed_reason_hresult": 0,
+                   "copy_create_hresult": steps[observed]["create_hresult"]}
+    for index, step in enumerate(steps[1:], start=1):
+        removed = step["after"]["device_removed_reason_hresult"]
+        if removed:
+            observation.update(removed_after_step=index, removed_reason_hresult=removed)
+            break
+        at = f"{name}: step {index} ({describe(step)})"
+        if step["kind"] == "create" and not step["created"] and index != observed:
+            return None, f"{at} was refused (0x{step['create_hresult']:08x}) with the device present"
+        if step["kind"] == "release" and not step["released"]:
+            return None, f"{at} found no queue to release, with the device present"
+    return observation, None
+
+
 def classify(receipts, table=None, campaign="queues"):
     """classify_d3d12_queue_receipts, or the state, init or capture campaign's
     classify_d3d12_queue_*_receipts, branch for branch: (classification, reason)."""
@@ -433,6 +483,8 @@ def classify(receipts, table=None, campaign="queues"):
         return classify_init(names, created, table)
     if campaign == "capture":
         return classify_capture(names, created)
+    if campaign == "isolate":
+        return classify_isolate(names, created, by_sequence)
 
     def where(group, want):
         return ", ".join(name for name in group if created[name] == want)
@@ -527,6 +579,40 @@ def classify_capture(names, created):
             f"COPY was refused after the COMPUTE queue was created and released in {where}")
 
 
+def classify_isolate(names, observed, by_sequence):
+    """The isolate campaign's table, once every receipt has been read: the pattern of
+    removals in table order, Y removed."""
+    pattern = "".join("N" if observed[name]["removed_after_step"] is None else "Y"
+                      for name in names)
+    removed, kept, refused = [], [], []
+    for name in names:
+        o = observed[name]
+        if o["removed_after_step"] is None:
+            kept.append(name)
+        else:
+            step = by_sequence[name]["steps"][o["removed_after_step"]]
+            removed.append(f"{name} after step {o['removed_after_step']} ({describe(step)}, "
+                           f"0x{o['removed_reason_hresult']:08x})")
+        if o["copy_create_hresult"]:
+            refused.append(f"{name} (0x{o['copy_create_hresult']:08x})")
+    details = ""
+    if removed:
+        details += "; removed in " + ", ".join(removed)
+    if kept:
+        details += "; not removed in " + ", ".join(kept)
+    details += ("; COPY refused in " + ", ".join(refused) if refused
+                else "; COPY created in every sequence")
+    if pattern[0] == "N":
+        return "not_repeatable", ("isolate-repeat did not remove the device: the fourth run's "
+                                  "hang did not repeat, and no trigger is named" + details)
+    if pattern in ISOLATE_TRIGGERS:
+        trigger, reading = ISOLATE_TRIGGERS[pattern]
+        return "trigger:" + trigger, reading + details
+    return "unclassified", (f"removal pattern {pattern} over {', '.join(names)} matches no "
+                            "reading: isolate-direct removed the device and a sequence with the "
+                            "same DIRECT step did not" + details)
+
+
 def verify_directory(directory, hardware=None, write=False, force=False, table=None,
                      campaign="queues"):
     """Check every receipt in `directory` and return the statement: classification, reason
@@ -599,7 +685,7 @@ def main():
     parser.add_argument("--campaign", choices=tuple(CAMPAIGNS), default="queues",
                         help="the sequence table and rule the directory is read by "
                              "(default: queues, the first experiment; state, the second; init, "
-                             "the third; capture, the fourth)")
+                             "the third; capture, the fourth; isolate, the fifth)")
     args = parser.parse_args()
     table = sequences(campaign=args.campaign)
     if args.list_sequences:

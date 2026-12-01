@@ -1,0 +1,10 @@
+{
+  "schema_version": 3,
+  "classification": "inconclusive",
+  "reason": "capture-selftest-direct: device removed after step 3 (release compute, 0x887a0006), before the COPY create",
+  "observations": {
+    "capture-backend": true,
+    "capture-selftest": true,
+    "capture-selftest-direct": null
+  }
+}

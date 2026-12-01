@@ -34,15 +34,20 @@ INIT_TABLE = gate.sequences(campaign="init")
 INIT_NAMES = list(INIT_TABLE)
 CAPTURE_TABLE = gate.sequences(campaign="capture")
 CAPTURE_NAMES = list(CAPTURE_TABLE)
+ISOLATE_TABLE = gate.sequences(campaign="isolate")
+ISOLATE_NAMES = list(ISOLATE_TABLE)
+DEVICE_REMOVED = 0x887A0005
 CPP_TEST = ROOT / "tests/test_d3d12_queue_probe.cpp"
 RECORDED = ROOT / "bench/results/2026-11-30-d3d12-queue-probe"
 RECORDED_STATE = ROOT / "bench/results/2026-12-01-d3d12-queue-state"
+RECORDED_INIT = ROOT / "bench/results/2026-12-01-d3d12-queue-init"
+RECORDED_CAPTURE = ROOT / "bench/results/2026-12-01-d3d12-queue-capture"
 BACKEND = ROOT / "src/bridge/ggml_d3d12.cpp"
 
 
 def receipt(name, observed_created, **changes):
     """receipt() in tests/test_d3d12_queue_probe.cpp, as format_d3d12_queue_probe_json writes it."""
-    plan = {**TABLE, **STATE_TABLE, **INIT_TABLE, **CAPTURE_TABLE}[name]
+    plan = {**TABLE, **STATE_TABLE, **INIT_TABLE, **CAPTURE_TABLE, **ISOLATE_TABLE}[name]
     observed = gate.observed_step(plan)
     steps, removed = [], False
     for index, step in enumerate(plan):
@@ -84,6 +89,27 @@ def init_receipts(pattern):
 
 def capture_receipts(pattern):
     return receipts(pattern, CAPTURE_NAMES)
+
+
+def isolate_receipt(name, removed):
+    """isolate_receipt() in tests/test_d3d12_queue_probe.cpp: every step succeeds; when
+    `removed`, the device reports a removal from the step before the COPY create on, and the
+    COPY create returns DXGI_ERROR_DEVICE_REMOVED."""
+    r = receipt(name, True)
+    copy_step = gate.observed_step(r["steps"])
+    if removed:
+        for step in r["steps"][copy_step - 1:]:
+            step["after"]["device_removed_reason_hresult"] = DEVICE_HUNG
+        r["steps"][copy_step].update(created=False, create_hresult=DEVICE_REMOVED)
+    return r
+
+
+def isolate_receipts(pattern):
+    """One character per isolate sequence, in table order: Y the device was removed in that
+    launch, N it was not, - no receipt."""
+    assert len(pattern) == len(ISOLATE_NAMES)
+    return [isolate_receipt(name, mark == "Y") for name, mark in zip(ISOLATE_NAMES, pattern)
+            if mark != "-"]
 
 
 def as_schema_2(r):
@@ -635,6 +661,221 @@ class QueueProbe(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "a d3d12 knob is set in this launch: rope=1"):
             gate.check_receipt(copy.deepcopy(built), table=CAPTURE_TABLE,
                                log="[xllama] d3d12: rope=1\n" + run_log_of(built))
+
+    def test_isolate_sequences_come_from_the_header(self):
+        # After the whole selftest; the init step is step 0, so -1 releases the DIRECT
+        # queue step 1 created and -2 the COMPUTE queue step 2 created.
+        init = {"kind": "init", "queue_type": "", "queue_step": 0, "state": "selftest"}
+        direct = {"kind": "create", "queue_type": "direct", "queue_step": 1}
+        compute = {"kind": "create", "queue_type": "compute", "queue_step": 2}
+        expected = {
+            "isolate-repeat": [init, direct, compute,
+                               {"kind": "release", "queue_type": "compute", "queue_step": 2},
+                               {"kind": "create", "queue_type": "copy", "queue_step": 4}],
+            "isolate-direct": [init, direct,
+                               {"kind": "create", "queue_type": "copy", "queue_step": 2}],
+            "isolate-direct-compute": [init, direct, compute,
+                                       {"kind": "create", "queue_type": "copy", "queue_step": 3}],
+            "isolate-direct-released": [init, direct,
+                                        {"kind": "release", "queue_type": "direct",
+                                         "queue_step": 1},
+                                        {"kind": "create", "queue_type": "copy", "queue_step": 3}]}
+        self.assertEqual(ISOLATE_TABLE, expected)
+        self.assertEqual(list(ISOLATE_TABLE), list(expected))
+        # isolate-repeat is the fourth run's capture-selftest-direct, step for step.
+        self.assertEqual(ISOLATE_TABLE["isolate-repeat"], CAPTURE_TABLE["capture-selftest-direct"])
+        self.assertFalse(set(ISOLATE_TABLE) & (set(TABLE) | set(STATE_TABLE) | set(INIT_TABLE)
+                                               | set(CAPTURE_TABLE)))
+        text = gate.PROBE_HEADER.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            header = Path(tmp) / "probe.h"
+            row = '"@selftest +direct -1 +copy"'
+            for broken, message in (
+                    (text.replace(row, '"@selftest +direct -2 +copy"'), "malformed step"),
+                    (text.replace(row, '"@selftest +direct -1"'), "no COPY create"),
+                    (text.replace("kD3d12QueueIsolateSequences[]", "kIsolateSequences[]"),
+                     "no kD3d12QueueIsolateSequences table")):
+                header.write_text(broken)
+                with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
+                    gate.sequences(header, campaign="isolate")
+
+    def test_isolate_truth_table_is_the_one_the_device_code_is_tested_against(self):
+        cases = cpp_cases("isolate_cases", "IsolateCase")
+        self.assertGreaterEqual(len(cases), 10)
+        self.assertEqual({c.split(":")[0] for _, c, _ in cases},
+                         {"trigger", "not_repeatable", "unclassified", "inconclusive"})
+        for pattern, classification, reason in cases:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(gate.classify(isolate_receipts(pattern), campaign="isolate"),
+                                 (classification, reason))
+
+    def test_every_isolate_pattern_has_exactly_the_outcome_the_table_gives_it(self):
+        # isolate-repeat, isolate-direct, isolate-direct-compute, isolate-direct-released.
+        named = {"YYYY": "trigger:extra_direct", "YNYN": "trigger:direct_and_compute",
+                 "YNNN": "trigger:compute_release_after_direct",
+                 "YNNY": "trigger:release_after_direct",
+                 "YNYY": "trigger:second_step_after_direct"}
+        counts = {}
+        for marks in itertools.product("YN", repeat=len(ISOLATE_NAMES)):
+            pattern = "".join(marks)
+            classification, reason = gate.classify(isolate_receipts(pattern), campaign="isolate")
+            self.assertTrue(reason and "\n" not in reason)
+            expected = ("not_repeatable" if pattern[0] == "N"
+                        else named.get(pattern, "unclassified"))
+            self.assertEqual(classification, expected, pattern)
+            if classification == "unclassified":
+                self.assertTrue(reason.startswith(f"removal pattern {pattern} "), reason)
+            kind = classification.split(":")[0]
+            counts[kind] = counts.get(kind, 0) + 1
+        self.assertEqual(counts, {"not_repeatable": 8, "trigger": 5, "unclassified": 3})
+
+    def test_isolate_observation_is_the_first_removal_and_the_copy_create(self):
+        source = re.sub(r'"\s*\n\s*"', "", CPP_TEST.read_text())
+        # A removal first seen after the COPY create still counts.
+        all_receipts = isolate_receipts("NNNN")
+        of(all_receipts, "isolate-repeat")["steps"][4]["after"][
+            "device_removed_reason_hresult"] = DEVICE_HUNG
+        classification, reason = gate.classify(all_receipts, campaign="isolate")
+        self.assertEqual(classification, "trigger:compute_release_after_direct")
+        self.assertIn("removed in isolate-repeat after step 4 (create copy, 0x887a0006); ", reason)
+        self.assertIn("removed in isolate-repeat after step 4 (create copy, 0x887a0006); ", source)
+        # A refused create followed by a removal is the removal.
+        all_receipts = isolate_receipts("NNNN")
+        dc = of(all_receipts, "isolate-direct-compute")
+        dc["steps"][1].update(created=False, create_hresult=OUT_OF_MEMORY)
+        for step in dc["steps"][1:]:
+            step["after"]["device_removed_reason_hresult"] = DEVICE_HUNG
+        of(all_receipts, "isolate-repeat")["steps"][3]["after"][
+            "device_removed_reason_hresult"] = DEVICE_HUNG
+        classification, reason = gate.classify(all_receipts, campaign="isolate")
+        self.assertEqual(classification, "trigger:direct_and_compute")
+        self.assertIn("isolate-direct-compute after step 1 (create direct, 0x887a0006)", reason)
+        # A COPY refused with the device present is recorded, not a removal.
+        all_receipts = isolate_receipts("NNNN")
+        of(all_receipts, "isolate-direct")["steps"][2].update(created=False,
+                                                              create_hresult=OUT_OF_MEMORY)
+        classification, reason = gate.classify(all_receipts, campaign="isolate")
+        self.assertEqual(classification, "not_repeatable")
+        self.assertIn("; COPY refused in isolate-direct (0x8007000e)", reason)
+        # The statement records each receipt's observation.
+        with tempfile.TemporaryDirectory() as tmp:
+            write_set(tmp, isolate_receipts("YNNN"))
+            statement, _ = gate.verify_directory(tmp, "xbox-series-s", campaign="isolate")
+        self.assertEqual(statement["classification"], "trigger:compute_release_after_direct")
+        self.assertEqual(statement["observations"], {
+            "isolate-repeat": {"removed_after_step": 3, "removed_reason_hresult": DEVICE_HUNG,
+                               "copy_create_hresult": DEVICE_REMOVED},
+            **{name: {"removed_after_step": None, "removed_reason_hresult": 0,
+                      "copy_create_hresult": 0} for name in ISOLATE_NAMES[1:]}})
+
+    def test_isolate_receipts_that_cannot_be_read_together_are_inconclusive(self):
+        # The same reasons, word for word, as the doctest.
+        source = re.sub(r'"\s*\n\s*"', "", CPP_TEST.read_text())
+
+        def step(sequence, index, **fields):
+            def apply(all_receipts):
+                of(all_receipts, sequence)["steps"][index].update(fields)
+            return apply
+
+        def change(sequence, **fields):
+            def apply(all_receipts):
+                of(all_receipts, sequence).update(fields)
+            return apply
+
+        def removed_after(sequence, index):
+            def apply(all_receipts):
+                of(all_receipts, sequence)["steps"][index]["after"][
+                    "device_removed_reason_hresult"] = DEVICE_HUNG
+            return apply
+
+        def removed_before(all_receipts):
+            of(all_receipts, "isolate-repeat")["before"]["device_removed_reason_hresult"] = (
+                DEVICE_HUNG)
+        for mutate, reason in (
+                (lambda a: a.append(receipt("capture-selftest-direct", True)),
+                 "receipt for unknown sequence 'capture-selftest-direct'"),
+                (lambda a: a.append(isolate_receipt("isolate-repeat", False)),
+                 "two receipts for isolate-repeat"),
+                (change("isolate-direct", host="xbox-series-x-declared"),
+                 "receipts declare different hosts: xbox-series-s-declared, xbox-series-x-declared"),
+                (change("isolate-direct-released", app_memory_limit_mb=1024),
+                 "receipts record different app_memory_limit_mb: 5120, 1024"),
+                (change("isolate-repeat", steps=[],
+                        error="d3d12 backend init: D3D12CreateDevice hr=0x887a0004"),
+                 "isolate-repeat: probe error: d3d12 backend init: D3D12CreateDevice "
+                 "hr=0x887a0004"),
+                (change("isolate-direct",
+                        steps=receipt("isolate-direct-compute", True)["steps"]),
+                 "isolate-direct: steps differ from the sequence table"),
+                (step("isolate-direct", 0, created=False, create_hresult=0x80004005,
+                      failed_call="q4_0: graph_compute failed", stage_reached="first_dispatch"),
+                 "isolate-direct: init stopped after first_dispatch, before selftest "
+                 "(q4_0: graph_compute failed hr=0x80004005)"),
+                (removed_after("isolate-direct", 0),
+                 "isolate-direct: device removed after step 0 (init selftest, 0x887a0006), "
+                 "before the queue steps"),
+                (removed_before,
+                 "isolate-repeat: device already removed before the first step (0x887a0006)"),
+                (step("isolate-direct", 1, created=False, create_hresult=OUT_OF_MEMORY),
+                 "isolate-direct: step 1 (create direct) was refused (0x8007000e) with the "
+                 "device present"),
+                (step("isolate-direct-compute", 2, created=False, create_hresult=OUT_OF_MEMORY),
+                 "isolate-direct-compute: step 2 (create compute) was refused (0x8007000e) with "
+                 "the device present"),
+                (step("isolate-direct-released", 2, released=False),
+                 "isolate-direct-released: step 2 (release direct) found no queue to release, "
+                 "with the device present")):
+            with self.subTest(reason=reason):
+                all_receipts = isolate_receipts("YNNN")
+                mutate(all_receipts)
+                self.assertEqual(gate.classify(all_receipts, campaign="isolate"),
+                                 ("inconclusive", reason))
+                self.assertIn(reason, source)
+        # Each campaign reads only its own table.
+        for campaign in ("queues", "state", "init", "capture"):
+            self.assertEqual(gate.classify(isolate_receipts("YNNN"), campaign=campaign),
+                             ("inconclusive", "receipt for unknown sequence 'isolate-repeat'"))
+        self.assertEqual(gate.classify(capture_receipts("YYY"), campaign="isolate"),
+                         ("inconclusive", "receipt for unknown sequence 'capture-backend'"))
+        self.assertEqual(gate.classify(list(reversed(isolate_receipts("YNNN"))),
+                                       campaign="isolate")[0],
+                         "trigger:compute_release_after_direct")
+
+    def test_isolate_receipts_are_records(self):
+        for name in ISOLATE_NAMES:
+            for removed in (True, False):
+                r = isolate_receipt(name, removed)
+                with self.subTest(name=name, removed=removed):
+                    self.assertEqual(gate.check_receipt(copy.deepcopy(r), table=ISOLATE_TABLE,
+                                                        log=run_log_of(r)), r)
+        # The isolate campaign runs the backend's init, so a knob set in its launch is refused.
+        built = isolate_receipt("isolate-direct", False)
+        with self.assertRaisesRegex(ValueError, "a d3d12 knob is set in this launch: bias_add=1"):
+            gate.check_receipt(copy.deepcopy(built), table=ISOLATE_TABLE,
+                               log="[xllama] d3d12: bias_add=1\n" + run_log_of(built))
+
+    def test_the_recorded_capture_run_still_reads_as_it_did(self):
+        statement, found = gate.verify_directory(RECORDED_CAPTURE, "xbox-series-s",
+                                                 campaign="capture")
+        self.assertEqual(statement["classification"], "inconclusive")
+        self.assertEqual(statement["reason"],
+                         "capture-selftest-direct: device removed after step 3 (release compute, "
+                         "0x887a0006), before the COPY create")
+        self.assertEqual(list(found), CAPTURE_NAMES)
+        # The aborted attempt's one receipt is a record too, kept apart from the counted run.
+        aborted = RECORDED_CAPTURE / "attempt1-aborted" / gate.receipt_name("capture-backend")
+        r = gate.check_receipt(json.loads(aborted.read_text()), CAPTURE_TABLE, "xbox-series-s",
+                               aborted.with_suffix(".log").read_text(), "capture-backend")
+        self.assertEqual([s["after"]["device_removed_reason_hresult"] for s in r["steps"]],
+                         [0, 0, DEVICE_HUNG, DEVICE_HUNG])
+        self.assertEqual(gate.classify([r], campaign="capture"),
+                         ("inconclusive", "missing sequences: capture-selftest, "
+                          "capture-selftest-direct"))
+
+    def test_the_recorded_init_run_still_reads_as_it_did(self):
+        statement, found = gate.verify_directory(RECORDED_INIT, "xbox-series-s", campaign="init")
+        self.assertEqual(statement["classification"], "never_refused")
+        self.assertEqual(list(found), INIT_NAMES)
 
     def test_the_backend_init_runs_the_stages_in_the_header_order(self):
         """The static check of init_gpu: one stop mark per stage, in kD3d12InitStages order,
@@ -1328,6 +1569,29 @@ esac
                                     + [gate.receipt_name(name) for name in CAPTURE_NAMES]))
             # Without --out the campaign has its own directory beside the others.
             self.assertIn("bench/results/d3d12-queue-capture", driver.read_text())
+            # The isolate campaign: four launches, each the backend's init and selftest then
+            # its queue steps, read by its own rule, with the same longer wait.
+            shutil.rmtree(out)
+            console_holds(isolate_receipts("YNNN"))
+            result, state = run("--campaign", "isolate", "--hardware", "xbox-series-s",
+                                "--timeout", "1", HANG="isolate-direct")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual((state / "started").read_text().split(), ISOLATE_NAMES[:2])
+            shutil.rmtree(out)
+            result, state = run("--campaign", "isolate", "--hardware", "xbox-series-s")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((state / "started").read_text().split(), ISOLATE_NAMES)
+            self.assertEqual((state / "sent").read_text(),
+                             "".join(f"xbox-series-s\n{name}\n" for name in ISOLATE_NAMES))
+            self.assertIn("CLASSIFICATION=trigger:compute_release_after_direct (only "
+                          "isolate-repeat removed the device", result.stdout)
+            self.assertEqual(json.loads(recorded(gate.CLASSIFICATION_FILE))["classification"],
+                             "trigger:compute_release_after_direct")
+            self.assertEqual(sorted(p.name for p in out.glob("d3d12-queues-*.json")),
+                             sorted([gate.CLASSIFICATION_FILE]
+                                    + [gate.receipt_name(name) for name in ISOLATE_NAMES]))
+            self.assertIn("bench/results/d3d12-queue-isolate", driver.read_text())
+            self.assertRegex(driver.read_text(), r"\$CAMPAIGN\" == isolate\b")
             self.assertEqual(subprocess.run([driver, "--campaign", "other"], env=env,
                                             capture_output=True).returncode, 2)
             self.assertEqual(subprocess.run([driver, "--hardware", "ps5"], env=env,

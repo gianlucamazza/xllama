@@ -23,14 +23,18 @@
 #           capture's order on the backend's device (a COMPUTE queue created
 #           and released, then a COPY create)
 #           (reproduced:<sequences>, not_reproducible, inconclusive)
+#   isolate the fifth: the whole selftest, then subsets of the sequence that
+#           removed the device in the fourth run, read by where the device
+#           reports a removal (trigger:<trigger>, not_repeatable, unclassified,
+#           inconclusive)
 #
 # The flag is two lines: the hardware declaration (as in d3d12fault.flag, empty
 # without --hardware), then the sequence name.
 #
 # The probe needs no knob and no model, and this script writes nothing to
-# LocalState but the flag. The init and capture campaigns run the backend's
-# init, which reads the d3d12 knob files: the verifier refuses a launch whose
-# log shows one set, so remove them before those campaigns. The receipts record
+# LocalState but the flag. The init, capture and isolate campaigns run the
+# backend's init, which reads the d3d12 knob files: the verifier refuses a
+# launch whose log shows one set, so remove them before those campaigns. The receipts record
 # app_memory_limit_mb, so the designation (App or Game) of a run is on record;
 # switch it on the console and use another --out directory for the other one.
 #
@@ -44,14 +48,15 @@
 # on the console.
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-d3d12-queues.sh [--campaign queues|state|init|capture]
+#   ./scripts/bench-d3d12-queues.sh [--campaign queues|state|init|capture|isolate]
 #       [--hardware xbox-series-s|xbox-series-x] [--out DIR] [--force]
 #       [--timeout SECONDS]
 # --out defaults to bench/results/d3d12-queues (queues),
 # bench/results/d3d12-queue-state (state), bench/results/d3d12-queue-init
-# (init) or bench/results/d3d12-queue-capture (capture).
+# (init), bench/results/d3d12-queue-capture (capture) or
+# bench/results/d3d12-queue-isolate (isolate).
 # --timeout bounds the wait for one sequence's completion marker (default 180;
-# 600 for init and capture, which run the whole selftest, as
+# 600 for init, capture and isolate, which run the whole selftest, as
 # bench-d3d12-selftest.sh allows it).
 set -euo pipefail
 
@@ -65,7 +70,7 @@ FORCE=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--campaign)
-		CAMPAIGN="${2:?--campaign requires queues, state, init or capture}"
+		CAMPAIGN="${2:?--campaign requires queues, state, init, capture or isolate}"
 		shift 2
 		;;
 	--hardware)
@@ -99,12 +104,13 @@ queues) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queues}" ;;
 state) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-state}" ;;
 init) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-init}" ;;
 capture) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-capture}" ;;
+isolate) OUT="${OUT:-${REPO_ROOT}/bench/results/d3d12-queue-isolate}" ;;
 *)
-	echo "--campaign takes queues, state, init or capture" >&2
+	echo "--campaign takes queues, state, init, capture or isolate" >&2
 	exit 2
 	;;
 esac
-if [[ -z "$TIMEOUT_S" && ("$CAMPAIGN" == init || "$CAMPAIGN" == capture) ]]; then
+if [[ -z "$TIMEOUT_S" && ("$CAMPAIGN" == init || "$CAMPAIGN" == capture || "$CAMPAIGN" == isolate) ]]; then
 	TIMEOUT_S=600
 fi
 TIMEOUT_S="${TIMEOUT_S:-180}"

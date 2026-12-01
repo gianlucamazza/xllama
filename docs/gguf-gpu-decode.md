@@ -984,6 +984,99 @@ live device.
 other campaigns. The recorded runs of the first two campaigns are still read
 as before.
 
+**Result (2026-12-01, run once as written): `inconclusive`.** On package
+1.12.0.3213 (#993) under Game, `capture-backend` and `capture-selftest`
+created the COPY queue with the device intact. In `capture-selftest-direct`
+`GetDeviceRemovedReason` returned `0x887A0006` (`DXGI_ERROR_DEVICE_HUNG`)
+right after step 3, the COMPUTE release, and the COPY create then returned
+`0x887A0005`; the rule does not read a COPY create on a removed device. A first
+attempt was aborted when a Device Portal request timed out before its second
+launch and is not counted, but its one receipt is kept: there
+`capture-backend`, with no extra DIRECT queue and no selftest case, also
+reported `0x887A0006` right after its COMPUTE release. So in four launches of
+this package the device hung twice, each time right after a COMPUTE queue was
+released on the backend's device, and the same sequence hung once and not
+once. None of the first three campaigns removed the device; the original Game
+capability receipt ended in `0x887A0006` too. Each sequence ran once per
+attempt, so this names no trigger and says nothing yet about repeatability.
+Receipts:
+[`bench/results/2026-12-01-d3d12-queue-capture/`](../bench/results/2026-12-01-d3d12-queue-capture/README.md).
+
+#### Fifth experiment: what removes the device after the selftest
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_isolate_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+
+The question: does the removal the fourth run recorded in
+`capture-selftest-direct` repeat, and which of its steps after the extra
+DIRECT queue does it need. The observation changes from the COPY create to the
+device: one observation per launch, `Y` when `GetDeviceRemovedReason` reports
+a removal after any step (the COPY create included), `N` when it never does.
+Each receipt also records the first step after which the removal appears and
+the COPY create's `HRESULT`; the classifier's reason names both.
+
+Every sequence runs the backend's init through `selftest` (step 0), then keeps
+the extra DIRECT queue of `capture-selftest-direct` and varies what follows
+it. The four sequences are the isolate campaign, `kD3d12QueueIsolateSequences`
+in the header:
+
+| Sequence                  | Steps, by receipt index                                                  | What it isolates                                          |
+| ------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `isolate-repeat`          | 0 init through `selftest`, 1 DIRECT, 2 COMPUTE, 3 release step 2, 4 COPY | `capture-selftest-direct` again: does the removal repeat  |
+| `isolate-direct`          | 0 init through `selftest`, 1 DIRECT, 2 COPY                              | the extra DIRECT alone                                    |
+| `isolate-direct-compute`  | 0 init through `selftest`, 1 DIRECT, 2 COMPUTE, 3 COPY                   | DIRECT and COMPUTE both kept, no release                  |
+| `isolate-direct-released` | 0 init through `selftest`, 1 DIRECT, 2 release step 1, 3 COPY            | a release after the extra DIRECT, with no COMPUTE created |
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign isolate --hardware
+xbox-series-s --out <record>`, one launch per sequence, on the Series S under
+the Game designation, with no d3d12 knob file in LocalState. As for the third
+and fourth campaigns, the verifier refuses a launch whose log shows a knob set.
+
+**Decision rule.** Removal per sequence, in table order (`isolate-repeat`,
+`isolate-direct`, `isolate-direct-compute`, `isolate-direct-released`); `*`
+is either. The sixteen patterns:
+
+| Removed                         | Classification                         | Reading                                                                                                          | Next step                                                                                                                                                                                             |
+| ------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `N * * *` (8)                   | `not_repeatable`                       | the fourth run's hang did not repeat; the other three are recorded but name no trigger                           | the hang is intermittent: run the same campaign again before any further isolation; if it still does not repeat, #941 records the removal as observed but not reproducible on this build and firmware |
+| `Y Y Y Y`                       | `trigger:extra_direct`                 | a second DIRECT queue on the backend's device after the selftest is enough                                       | the same DIRECT after earlier init stages, to find where it starts to hang                                                                                                                            |
+| `Y N Y N`                       | `trigger:direct_and_compute`           | a DIRECT and a COMPUTE queue alive together are enough; no release is needed                                     | the same pair without the selftest (`@backend`), and in the other creation order                                                                                                                      |
+| `Y N N N`                       | `trigger:compute_release_after_direct` | only releasing the COMPUTE queue with the extra DIRECT alive hangs the device                                    | the COMPUTE release without the extra DIRECT after the selftest (`capture-selftest` again), several launches                                                                                          |
+| `Y N N Y`                       | `trigger:release_after_direct`         | releasing a queue (either one) after the extra DIRECT hangs the device; creating queues alone does not           | a release without any extra DIRECT, and the release of the extra DIRECT before the selftest                                                                                                           |
+| `Y N Y Y`                       | `trigger:second_step_after_direct`     | any second queue step after the extra DIRECT, a create or a release, hangs the device; the DIRECT alone does not | a second COPY or DIRECT create after the extra DIRECT, to tell a create from a release                                                                                                                |
+| `Y Y N N`, `Y Y Y N`, `Y Y N Y` | `unclassified`                         | `isolate-direct` hung on its DIRECT step and a sequence with the same DIRECT step did not: no single trigger     | run the campaign again; the reason names the pattern                                                                                                                                                  |
+
+A COPY create refused on a device that is still there is not a removal: the
+reason records it with its `HRESULT` (an `E_OUTOFMEMORY` there would be the
+original refusal), and a person reads it beside the classification. A removal
+that first appears at a later step than the one a reading implies (for
+example after the COPY create in `isolate-direct-compute`) is in the reason
+too, and the reading is checked against it before the next step is taken.
+
+The limits are known in advance. The aborted fourth-run attempt hung right
+after a COMPUTE release in `capture-backend`, with no extra DIRECT, so a
+`trigger` here says what these four sequences need, not that the extra DIRECT
+is necessary; before any `trigger` is cited, it is checked against the control
+without the DIRECT (`capture-selftest`, several launches).
+One launch per sequence cannot separate a rare intermittent hang from a
+trigger; `not_repeatable` and `unclassified` both send the campaign back to
+the console before anything further is built on it.
+
+The result is also `inconclusive`, before the table is read, for the same
+reasons as the other campaigns (a missing or duplicate sequence, different
+hosts or memory limits, a probe error, a device removed before the first step,
+steps that are not the sequence's), and for its own: an init that did not
+reach its stage, a device removed by the init itself, and, before the first
+removal, a DIRECT or COMPUTE create that was refused or a release that found
+no queue. In each the queue steps did not run as listed on a live device.
+
+`scripts/verify-d3d12-queues.py --campaign isolate` applies the same rule and
+`tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
+other campaigns. The recorded runs of the earlier campaigns keep their
+verdicts.
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's

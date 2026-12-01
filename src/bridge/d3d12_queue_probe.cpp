@@ -148,6 +148,8 @@ std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std:
         sequence = find(kD3d12QueueInitSequences, name);
     if (!sequence)
         sequence = find(kD3d12QueueCaptureSequences, name);
+    if (!sequence)
+        sequence = find(kD3d12QueueIsolateSequences, name);
     if (sequence) {
         std::vector<D3d12QueueStep> steps;
         std::istringstream words(sequence->steps);
@@ -525,6 +527,133 @@ classify_d3d12_queue_capture_receipts(const std::vector<D3d12QueueProbeResult>& 
                                            : join(refused) + " and created in " + join(kept);
     return {C::reproduced, refused,
             "COPY was refused after the COMPUTE queue was created and released in " + where};
+}
+
+std::string d3d12_queue_isolate_verdict_text(const D3d12QueueIsolateVerdict& verdict) {
+    switch (verdict.classification) {
+    case D3d12QueueIsolateClassification::trigger:
+        return "trigger:" + verdict.trigger;
+    case D3d12QueueIsolateClassification::not_repeatable:
+        return "not_repeatable";
+    case D3d12QueueIsolateClassification::unclassified:
+        return "unclassified";
+    case D3d12QueueIsolateClassification::inconclusive:
+        break;
+    }
+    return "inconclusive";
+}
+
+// The truth table is in the header. scripts/verify-d3d12-queues.py applies the
+// same rule (--campaign isolate); tests/test_d3d12_queues.py holds the two to
+// the same answers.
+D3d12QueueIsolateVerdict
+classify_d3d12_queue_isolate_receipts(const std::vector<D3d12QueueProbeResult>& receipts) {
+    using C = D3d12QueueIsolateClassification;
+    constexpr std::size_t N = kD3d12QueueIsolateSequenceCount;
+    bool unused[N] = {};
+    D3d12QueueIsolateObservation seen[N];
+    std::string removed_where[N]; // "after step K (<kind> <queue>, <reason>)"
+    const auto describe = [](const D3d12QueueStep& step) {
+        return step.kind + " " + (step.queue_type.empty() ? step.state : step.queue_type);
+    };
+    const std::string problem = read_campaign(
+        receipts, kD3d12QueueIsolateSequences,
+        [&](const std::string& name, const D3d12QueueProbeResult& r, std::size_t observed) {
+            std::size_t i = 0;
+            while (name != kD3d12QueueIsolateSequences[i].name)
+                ++i;
+            const D3d12QueueStep& init = r.steps.front();
+            if (!init.created)
+                return init_stopped(name, init);
+            if (init.after.device_removed_reason_hresult != 0)
+                return name + ": device removed after step 0 (" + describe(init) + ", " +
+                       hex(init.after.device_removed_reason_hresult) + "), before the queue steps";
+            D3d12QueueIsolateObservation o;
+            o.copy_create_hresult = r.steps[observed].create_hresult;
+            // The first removal ends the reading: a step after it ran on a removed device.
+            for (std::size_t s = 1; s < r.steps.size(); ++s) {
+                const D3d12QueueStep& step = r.steps[s];
+                const std::string at =
+                    name + ": step " + std::to_string(s) + " (" + describe(step) + ")";
+                if (step.after.device_removed_reason_hresult != 0) {
+                    o.removed_after_step = static_cast<int>(s);
+                    o.removed_reason_hresult = step.after.device_removed_reason_hresult;
+                    removed_where[i] = "after step " + std::to_string(s) + " (" + describe(step) +
+                                       ", " + hex(o.removed_reason_hresult) + ")";
+                    break;
+                }
+                if (step.kind == "create" && !step.created && s != observed)
+                    return at + " was refused (" + hex(step.create_hresult) +
+                           ") with the device present";
+                if (step.kind == "release" && !step.released)
+                    return at + " found no queue to release, with the device present";
+            }
+            seen[i] = o;
+            return std::string();
+        },
+        unused);
+    if (!problem.empty())
+        return {C::inconclusive, {}, {}, {}, problem};
+
+    std::string pattern;
+    std::vector<std::string> removed, kept, refused;
+    for (std::size_t i = 0; i < N; ++i) {
+        const std::string name = kD3d12QueueIsolateSequences[i].name;
+        const bool gone = seen[i].removed_after_step >= 0;
+        pattern += gone ? 'Y' : 'N';
+        if (gone)
+            removed.push_back(name + " " + removed_where[i]);
+        else
+            kept.push_back(name);
+        if (seen[i].copy_create_hresult != 0)
+            refused.push_back(name + " (" + hex(seen[i].copy_create_hresult) + ")");
+    }
+    std::string details;
+    if (!removed.empty())
+        details += "; removed in " + join(removed);
+    if (!kept.empty())
+        details += "; not removed in " + join(kept);
+    details +=
+        refused.empty() ? "; COPY created in every sequence" : "; COPY refused in " + join(refused);
+
+    D3d12QueueIsolateVerdict v{C::trigger, {}, pattern, {seen, seen + N}, {}};
+    std::string reading;
+    if (pattern[0] == 'N') {
+        v.classification = C::not_repeatable;
+        reading = "isolate-repeat did not remove the device: the fourth run's hang did not repeat, "
+                  "and no trigger is named";
+    } else if (pattern == "YYYY") {
+        v.trigger = "extra_direct";
+        reading = "every sequence with an extra DIRECT queue removed the device, isolate-direct "
+                  "included";
+    } else if (pattern == "YNYN") {
+        v.trigger = "direct_and_compute";
+        reading = "the device was removed only where an extra DIRECT and a COMPUTE queue both "
+                  "existed";
+    } else if (pattern == "YNNN") {
+        v.trigger = "compute_release_after_direct";
+        reading = "only isolate-repeat removed the device: the COMPUTE release with the extra "
+                  "DIRECT alive";
+    } else if (pattern == "YNNY") {
+        v.trigger = "release_after_direct";
+        reading = "the device was removed only where a queue was released after the extra DIRECT";
+    } else if (pattern == "YNYY") {
+        v.trigger = "second_step_after_direct";
+        reading = "the device was removed wherever a queue step followed the extra DIRECT, not by "
+                  "the DIRECT alone";
+    } else {
+        // YYNN, YYYN, YYNY: the DIRECT alone removed the device, and a sequence
+        // with the same first steps did not.
+        v.classification = C::unclassified;
+        std::vector<std::string> names;
+        for (const auto& sequence : kD3d12QueueIsolateSequences)
+            names.push_back(sequence.name);
+        reading = "removal pattern " + pattern + " over " + join(names) +
+                  " matches no reading: isolate-direct removed the device and a sequence with the "
+                  "same DIRECT step did not";
+    }
+    v.reason = reading + details;
+    return v;
 }
 
 D3d12QueueProbeResult run_d3d12_queue_probe(const std::string& host, const std::string& sequence) {
