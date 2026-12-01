@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -228,6 +229,13 @@ class StoreIdentityTests(unittest.TestCase):
         self.assertIsNotNone(store_rev)
         assert store_rev is not None
         self.assertEqual(store_rev.group(5), "0")
+
+    def test_committed_store_xml_is_well_formed(self) -> None:
+        # XML comments cannot contain "--"; a flag like --output in a comment
+        # breaks MSBuild and every ElementTree parse of the vcxproj.
+        ET.parse(STORE_MANIFEST)
+        ET.parse(DEV_MANIFEST)
+        ET.parse(ROOT / "uwp/xllama.vcxproj")
 
 
 if __name__ == "__main__":

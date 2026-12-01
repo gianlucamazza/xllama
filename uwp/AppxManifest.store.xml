@@ -13,7 +13,7 @@
          - removableStorage (USB models)
        Identity Name, Publisher and PublisherDisplayName are placeholders.
        The store_sku CI lane and a local -StoreSku build write an injected
-       copy (scripts/inject-store-identity.py --output); they do not rewrite
+       copy (scripts/inject-store-identity.py output path); they do not rewrite
        this file in place. Secret names are in docs/release-readiness.md.
        Do not point shipping Developer Mode users at this file. -->
   <!-- Version: Major.Minor.Build is the semantic version (bump with the Dev
