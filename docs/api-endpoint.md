@@ -246,7 +246,6 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "llama_cpp": "d812350",
     "patches": [
       "0001-uwp-appcontainer-guards",
-      "0003-kv-cache-k-shift-unallocated-input",
       "0004-recurrent-state-fill-zero",
       "0005-required-tool-call-no-content-prefix",
       "0006-peg-escape-control-chars-in-tool-args",
