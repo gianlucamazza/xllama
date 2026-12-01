@@ -391,7 +391,7 @@ with its own tests. Credit: `CHANGELOG.md`, `CONTRIBUTORS.md`.
   The fork pipes plain `base64` through `tr -d '\r\n'` so that deployment works
   from macOS.
 - **Buffer tail.** `main` pads weight tensors by 16 bytes
-  (`weights_alloc_size`, `src/bridge/ggml_d3d12.cpp`) and the Series S
+  (`weights_alloc_size`, `src/bridge/ggml_d3d12_buffers.cpp`) and the Series S
   selftests pass. Check this first if a selftest loses a tail element on new
   hardware, Series X included ([#374]).
 
