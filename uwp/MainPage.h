@@ -155,6 +155,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // xllama::api::server_status() and api::activity() every second.
     void StartApiPanel();
     void RefreshApiPanel();
+    void RevealLanAddress();
+    void HideLanAddress();
     #endif
     // Phase 11 (#116): in-app personalization — train on samples.jsonl, publish
     // merged.gguf as catalogue entry "personalized".
@@ -212,12 +214,15 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::event_token m_debug_tick_token{};
     winrt::Windows::UI::Xaml::Controls::StackPanel m_apiPanel{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiEndpointText{nullptr};
+    winrt::Windows::UI::Xaml::Controls::Button m_showAddressButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiNowText{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiCountsText{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiErrorText{nullptr};
     winrt::Windows::UI::Xaml::DispatcherTimer m_api_timer{nullptr};
     winrt::event_token m_api_tick_token{};
     std::wstring m_lan_ip; // cached console IPv4, resolved off the UI thread
+    bool m_lan_address_revealed{false};
+    std::chrono::steady_clock::time_point m_lan_address_shown_at{};
     winrt::Windows::UI::Xaml::Controls::Button m_runButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_cancelButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_newChatButton{nullptr};

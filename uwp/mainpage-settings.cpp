@@ -301,12 +301,13 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     apiStatus.TextWrapping(TextWrapping::Wrap);
     apiStatus.Opacity(0.7);
     const auto api_snapshot = ::xllama::api::server_status();
+    const std::string lan_host = ::xllama::wstring_to_utf8(m_lan_ip);
+    const int lan_port = api_snapshot.port;
+    const bool lan_listening = api_snapshot.state == ::xllama::api::ServerState::Running;
     switch (api_snapshot.state) {
     case ::xllama::api::ServerState::Running:
-        apiStatus.Text(L"Status: listening at http://" +
-                       (m_lan_ip.empty() ? std::wstring(L"<console IP>") : m_lan_ip) + L":" +
-                       std::to_wstring(api_snapshot.port) +
-                       L"/v1. Trusted LAN only; no authentication.");
+        apiStatus.Text(::xllama::utf8_to_wstring(
+            ::xllama::format_lan_settings_listening(false, lan_host, lan_port)));
         break;
     case ::xllama::api::ServerState::Starting:
         apiStatus.Text(L"Status: starting. Trusted LAN only; no authentication.");
@@ -318,6 +319,49 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         apiStatus.Text(L"Status: stopped. Trusted LAN only; no authentication.");
         break;
     }
+    auto showAddress = make_show_address_button();
+    showAddress.HorizontalAlignment(HorizontalAlignment::Left);
+    showAddress.IsEnabled(lan_listening);
+    struct SettingsLanReveal {
+        bool requested = false;
+        std::chrono::steady_clock::time_point at{};
+        DispatcherTimer timer{nullptr};
+    };
+    auto reveal = std::make_shared<SettingsLanReveal>();
+    reveal->timer = DispatcherTimer{};
+    reveal->timer.Interval(std::chrono::seconds(::xllama::kLanAddressRevealSeconds));
+    auto apply_settings_address = [apiStatus, reveal, lan_host, lan_port, lan_listening]() {
+        if (!lan_listening)
+            return;
+        int elapsed_s = 0;
+        if (reveal->requested) {
+            elapsed_s = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
+                                             std::chrono::steady_clock::now() - reveal->at)
+                                             .count());
+            if (::xllama::lan_address_reveal_expired(elapsed_s))
+                reveal->requested = false;
+        }
+        apiStatus.Text(::xllama::utf8_to_wstring(
+            ::xllama::format_lan_settings_listening(reveal->requested, lan_host, lan_port)));
+    };
+    reveal->timer.Tick([reveal, apply_settings_address](IInspectable const&, IInspectable const&) {
+        reveal->timer.Stop();
+        apply_settings_address();
+    });
+    showAddress.Click(
+        [reveal, apply_settings_address](IInspectable const&, RoutedEventArgs const&) {
+            reveal->requested = true;
+            reveal->at = std::chrono::steady_clock::now();
+            reveal->timer.Stop();
+            reveal->timer.Start();
+            apply_settings_address();
+        });
+    showAddress.LostFocus(
+        [reveal, apply_settings_address](IInspectable const&, RoutedEventArgs const&) {
+            reveal->requested = false;
+            reveal->timer.Stop();
+            apply_settings_address();
+        });
     #endif // !XLLAMA_STORE_SKU
 
     // GGUF models run stateless on CPU-only llama.cpp: KV-reuse and EP routing do
@@ -404,6 +448,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(apiPortBox);
     panel.Children().Append(apiPortError);
     panel.Children().Append(apiStatus);
+    panel.Children().Append(showAddress);
     #endif
 
     // Store policy 11.16: a path to report inappropriate generative-AI output.
@@ -456,6 +501,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                          L"The port must be a whole number from 1025 to 49151, except 11443. "
                          L"Change it or turn the LAN API off, then Save.");
         });
+    dlg.Closed([reveal](ContentDialog const&, ContentDialogClosedEventArgs const&) {
+        reveal->timer.Stop();
+        reveal->requested = false;
+    });
     #endif
 
     auto result = co_await dlg.ShowAsync();

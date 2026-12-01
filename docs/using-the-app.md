@@ -63,8 +63,10 @@ Generation shows live tok/s; **Cancel** stops a running reply.
 The header shows the **chat model** (the one the pad uses) on the left. When
 the LAN API is on, a panel on the right shows what the endpoint is doing:
 
-- `● LAN API  http://<console IP>:<port>/v1` — the base URL to give a client
-  (green listening, amber starting, red bind error);
+- `● LAN API` — on or off (green listening, amber starting, red bind error).
+  **Show address** (gamepad-focusable; Narrator name **Show address**) reveals
+  the base URL `http://<console IP>:<port>/v1` for a client; the address hides
+  again after a short while or when focus leaves the button;
 - the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
 - the last failed request in red, until a later request succeeds or for at
@@ -236,8 +238,9 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   another value **Save** keeps the dialog open, puts the focus on the port and
   says why in red under it. The message goes away as soon as the port is
   valid or the LAN API is turned off. The
-  status line reports the active listener, with the full base URL, or the bind
-  error; the main screen's LAN API panel (above) shows live activity. Besides chat, the
+  status line reports the active listener, or the bind error. The base URL is
+  behind the same **Show address** control as the header; the main screen's LAN
+  API panel (above) shows live activity. Besides chat, the
   endpoint can pull trusted catalogue models, return embedding vectors, record
   preferences, report training status, and generate images
   (same guardrails as the pad UI). The endpoint **shares the one loaded model

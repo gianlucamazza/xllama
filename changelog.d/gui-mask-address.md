@@ -1,0 +1,1 @@
+- **The console LAN address stays hidden until you press Show address.** Screenshots and streams no longer include it. The LAN API on/off indicator stays visible. Settings uses the same control.

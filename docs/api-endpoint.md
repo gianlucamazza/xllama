@@ -56,10 +56,13 @@ A failed native Ollama stream ends with an error line and no `done:true`
 
 The normal path is **Settings → LAN API**: choose a port and toggle the endpoint
 on or off. The listener starts, stops, or rebinds immediately without an app
-restart, and the dialog shows its current state and base URL.
+restart, and the dialog shows its current state. The base URL is behind
+**Show address**, the same control as the header.
 
 While the endpoint is on, the main screen shows a **LAN API panel** (header,
-right): base URL `http://<console IP>:<port>/v1`, the in-flight request
+right): the on/off indicator, **Show address** (reveals
+`http://<console IP>:<port>/v1` until focus leaves or a short reveal window
+ends), the in-flight request
 (endpoint, model, elapsed), counters (requests, `busy` rejections), the last
 request's time and tokens, and the last failed request until a later request
 succeeds (at most 10 minutes). The

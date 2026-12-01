@@ -77,11 +77,25 @@ void MainPageController::StartApiPanel() {
     RefreshApiPanel();
 }
 
+void MainPageController::RevealLanAddress() {
+    m_lan_address_revealed = true;
+    m_lan_address_shown_at = std::chrono::steady_clock::now();
+    RefreshApiPanel();
+}
+
+void MainPageController::HideLanAddress() {
+    if (!m_lan_address_revealed)
+        return;
+    m_lan_address_revealed = false;
+    RefreshApiPanel();
+}
+
 void MainPageController::RefreshApiPanel() {
     namespace Media = winrt::Windows::UI::Xaml::Media;
     const auto server = ::xllama::api::server_status();
     if (server.state == ::xllama::api::ServerState::Stopped) {
         m_apiPanel.Visibility(Visibility::Collapsed);
+        m_lan_address_revealed = false;
         return;
     }
     m_apiPanel.Visibility(Visibility::Visible);
@@ -91,9 +105,17 @@ void MainPageController::RefreshApiPanel() {
         color = {255, 240, 190, 60}; // amber
     else if (server.state == ::xllama::api::ServerState::Error)
         color = {255, 240, 80, 70}; // red
-    const std::wstring host = m_lan_ip.empty() ? L"<console IP>" : m_lan_ip;
-    const std::wstring port = server.port > 0 ? L":" + std::to_wstring(server.port) : L"";
-    m_apiEndpointText.Text(L"\u25CF LAN API  http://" + host + port + L"/v1");
+    int elapsed_s = 0;
+    if (m_lan_address_revealed) {
+        elapsed_s = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(
+                                         std::chrono::steady_clock::now() - m_lan_address_shown_at)
+                                         .count());
+        if (::xllama::lan_address_reveal_expired(elapsed_s))
+            m_lan_address_revealed = false;
+    }
+    const std::string host = ::xllama::wstring_to_utf8(m_lan_ip);
+    m_apiEndpointText.Text(::xllama::utf8_to_wstring(
+        ::xllama::format_lan_endpoint_label(m_lan_address_revealed, host, server.port)));
     m_apiEndpointText.Foreground(Media::SolidColorBrush(color));
 
     const auto snap = ::xllama::api::activity().snapshot();

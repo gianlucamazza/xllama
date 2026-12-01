@@ -112,6 +112,7 @@ add_executable(xllama-tests
     test_granite_hybrid_snapshot.cpp
     test_personalize.cpp
     test_api_config.cpp
+    test_lan_address_display.cpp
     test_api_activity.cpp
     test_api_discovery.cpp
     test_api_ollama.cpp

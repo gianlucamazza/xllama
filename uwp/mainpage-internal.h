@@ -26,6 +26,7 @@
     #include "xllama/debug_dashboard.h"
     #include "xllama/diffusion/request.h"
     #include "xllama/kv_store.h"
+    #include "xllama/lan_address_display.h"
     #include "xllama/local_knob.h"
     #include "xllama/model_file_plan.h"
     #include "xllama/model_provision.h"
@@ -113,6 +114,17 @@ inline void refuse_field(TextBox const& box, TextBlock const& line, std::wstring
     line.Text(message);
     line.Visibility(Visibility::Visible);
     box.Focus(FocusState::Programmatic);
+}
+
+// Header and Settings share this control: same label, same Narrator name.
+inline Button make_show_address_button() {
+    Button btn;
+    btn.Content(
+        winrt::box_value(::xllama::utf8_to_wstring(std::string(::xllama::kShowAddressLabel))));
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
+        btn, ::xllama::utf8_to_wstring(std::string(::xllama::kShowAddressAccessibleName)));
+    btn.FontSize(16);
+    return btn;
 }
 
 // On every edit, re-run `valid` on the text; the message goes away as soon as

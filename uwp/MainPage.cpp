@@ -87,8 +87,8 @@ void MainPageController::BuildUI() {
     header.Children().Append(headerLeft);
 
     // LAN API panel: hidden while the endpoint is stopped (and in the Store SKU,
-    // which has no endpoint). Lines: endpoint URL, current request, counters,
-    // last error.
+    // which has no endpoint). Lines: on/off indicator plus Show address, current
+    // request, counters, last error.
     m_apiPanel = StackPanel();
     Grid::SetColumn(m_apiPanel, 1);
     m_apiPanel.Margin(ThicknessHelper::FromLengths(32, 0, 0, 0));
@@ -106,8 +106,26 @@ void MainPageController::BuildUI() {
         line.TextTrimming(TextTrimming::CharacterEllipsis);
         return line;
     };
+    Grid endpointRow;
+    ColumnDefinition endpointTextCol;
+    endpointTextCol.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+    ColumnDefinition endpointBtnCol;
+    endpointBtnCol.Width(GridLengthHelper::Auto());
+    endpointRow.ColumnDefinitions().Append(endpointTextCol);
+    endpointRow.ColumnDefinitions().Append(endpointBtnCol);
+
     m_apiEndpointText = api_line(20, 1.0);
     m_apiEndpointText.FontWeight(FontWeights::SemiBold());
+    Grid::SetColumn(m_apiEndpointText, 0);
+
+    m_showAddressButton = make_show_address_button();
+    m_showAddressButton.VerticalAlignment(VerticalAlignment::Center);
+    m_showAddressButton.Margin(ThicknessHelper::FromLengths(12, 0, 0, 0));
+    Grid::SetColumn(m_showAddressButton, 1);
+
+    endpointRow.Children().Append(m_apiEndpointText);
+    endpointRow.Children().Append(m_showAddressButton);
+
     m_apiNowText = api_line(18, 1.0);
     m_apiCountsText = api_line(16, 0.85);
     m_apiErrorText = api_line(16, 1.0);
@@ -115,7 +133,7 @@ void MainPageController::BuildUI() {
     m_apiErrorText.MaxLines(2);
     m_apiErrorText.Foreground(winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 240, 80, 70}));
     m_apiErrorText.Visibility(Visibility::Collapsed);
-    m_apiPanel.Children().Append(m_apiEndpointText);
+    m_apiPanel.Children().Append(endpointRow);
     m_apiPanel.Children().Append(m_apiNowText);
     m_apiPanel.Children().Append(m_apiCountsText);
     m_apiPanel.Children().Append(m_apiErrorText);
@@ -423,6 +441,14 @@ void MainPageController::Init() {
     EnsureModelAsync();
     ShowDisclaimerIfNeeded();
     #ifndef XLLAMA_STORE_SKU
+    m_showAddressButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
+        if (auto s = self.lock())
+            s->RevealLanAddress();
+    });
+    m_showAddressButton.LostFocus([self](IInspectable const&, RoutedEventArgs const&) {
+        if (auto s = self.lock())
+            s->HideLanAddress();
+    });
     StartApiPanel();
     #endif
 }
