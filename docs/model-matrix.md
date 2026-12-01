@@ -480,7 +480,7 @@ Order and status: [moe-streaming-candidates.md](research/moe-streaming-candidate
 None of this enters a product tier while the rate is below the dense peer.
 
 **F0 desk, 2026-11-24 — Granite-4.0-H-Tiny (`granitehybrid`), #525.** Official
-GGUF on the current pin (`d812350`, arch in `src/llama-arch.cpp`). Q3_K_S is
+GGUF on the pin of that date (`d812350`, arch in `src/llama-arch.cpp`). Q3_K_S is
 3,062,452,832 bytes (the reopen quant); Q4_K_M is over the product peak gate
 ([uwp-constraints.md](uwp-constraints.md) §14b) as a file. Apache 2.0. Chat template is Granite 4.x (`ChatFormatKind::Granite`),
 shared with #521. Hits against this page: granite-3.1-3b-a800m was rejected

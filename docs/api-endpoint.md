@@ -243,7 +243,7 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
   "response_formats": ["text"],
   "runtime": {
-    "llama_cpp": "d812350",
+    "llama_cpp": "8642541",
     "patches": [
       "0001-uwp-appcontainer-guards",
       "0004-recurrent-state-fill-zero",

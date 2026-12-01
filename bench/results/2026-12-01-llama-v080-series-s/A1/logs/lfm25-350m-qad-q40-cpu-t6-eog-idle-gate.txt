@@ -1,0 +1,5 @@
+02:28:47 busy cpu=17 gpu_max=21.5
+02:28:52 idle cpu=1 gpu_max=0.0
+02:28:57 idle cpu=1 gpu_max=0.0
+02:29:03 idle cpu=1 gpu_max=0.0
+ok cpu=1 gpu_max=0.0
