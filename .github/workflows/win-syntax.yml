@@ -1,14 +1,18 @@
 name: win-syntax
 
 # clang-cl syntax check, on Linux, of the Windows branches of src/bridge and of
-# the harnesses under tests/windows. It reports a Windows-only compile error in
-# about a minute; build-uwp (MSVC) stays the reference and the required check.
+# the harnesses under tests/windows, then a clang-cl + lld-link link of the
+# harnesses that need only the bridge sources. It reports a Windows-only compile
+# or link error in about a minute; build-uwp (MSVC) stays the reference and the
+# required check.
 on:
   pull_request:
     paths:
       - ".github/workflows/win-syntax.yml"
       - ".github/tool-versions.conf"
       - "scripts/check-win-syntax.sh"
+      - "scripts/check-win-link.sh"
+      - "cmake/xwin-clang-cl.cmake"
       - "src/bridge/**"
       - "include/xllama/**"
       - "shaders/generated/**"
@@ -47,10 +51,15 @@ jobs:
         run: |
           sudo apt-get update
           # Debian and Ubuntu ship clang-cl in clang-tools.
-          sudo apt-get install -y "clang-$CLANG_CL_MAJOR" "clang-tools-$CLANG_CL_MAJOR"
+          # lld and llvm supply lld-link, llvm-lib, llvm-rc and llvm-mt for the link check.
+          sudo apt-get install -y "clang-$CLANG_CL_MAJOR" "clang-tools-$CLANG_CL_MAJOR" \
+            "lld-$CLANG_CL_MAJOR" "llvm-$CLANG_CL_MAJOR"
           command -v "clang-cl-$CLANG_CL_MAJOR"
           "clang-cl-$CLANG_CL_MAJOR" --version
+          command -v "lld-link-$CLANG_CL_MAJOR" "llvm-lib-$CLANG_CL_MAJOR" \
+            "llvm-rc-$CLANG_CL_MAJOR" "llvm-mt-$CLANG_CL_MAJOR"
           echo "CLANG_CL=clang-cl-$CLANG_CL_MAJOR" >> "$GITHUB_ENV"
+          echo "XLLAMA_LLVM_SUFFIX=-$CLANG_CL_MAJOR" >> "$GITHUB_ENV"
 
       # The splat is the MSVC CRT and Windows SDK headers, downloaded from
       # Microsoft under its licence terms. Nothing from it is uploaded.
@@ -89,3 +98,8 @@ jobs:
 
       - name: Syntax-check the Windows sources
         run: scripts/check-win-syntax.sh
+
+      # Links the harnesses that need only the bridge sources; the ones that
+      # link ggml or llama.cpp are built and run by their own WARP workflows.
+      - name: Link the Windows harnesses
+        run: scripts/check-win-link.sh
