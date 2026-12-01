@@ -17,7 +17,11 @@ HELPER = ROOT / "scripts" / "console-app-state.sh"
 DEPLOY = """#!/usr/bin/env bash
 echo "$*" >>"$CALLS"
 case "$1" in
-is-running) [[ "${RUNNING:-1}" == 1 ]] ;;
+is-running)
+    n=$(($(cat "$RCOUNT" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$RCOUNT"
+    # RUNNING_FOR: a headless process still exiting for the first N checks.
+    [[ "${RUNNING:-1}" == 1 ]] || ((n <= ${RUNNING_FOR:-0})) ;;
 list-localstate) echo "{\\"Items\\":[${ITEMS:-}]}" ;;
 start-app) [[ "${FAIL_START:-0}" == 0 ]] ;;
 stop-app) ;;
@@ -62,7 +66,8 @@ class ConsoleAppStateTests(unittest.TestCase):
                 [str(work / "driver.sh")], capture_output=True, text=True,
                 env=dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", HELPER=str(HELPER),
                          DEPLOY_BIN=str(work / "deploy.sh"), CALLS=str(calls),
-                         COUNT=str(work / "count"), XBOX_IP="192.0.2.1", API_PORT="11434",
+                         COUNT=str(work / "count"), RCOUNT=str(work / "rcount"),
+                         XBOX_IP="192.0.2.1", API_PORT="11434",
                          **{"CONSOLE_APP_HEALTH_TIMEOUT_S": "20", **{k: str(v) for k, v in env.items()}}))
             return result, calls.read_text().splitlines()
 
@@ -103,6 +108,56 @@ class ConsoleAppStateTests(unittest.TestCase):
         # A driver that already failed keeps its own status.
         result, _ = self.run_driver(FAIL_START=1, DRIVER_RC=5)
         self.assertEqual(result.returncode, 5)
+
+
+ENSURE = """#!/usr/bin/env bash
+source "$HELPER"
+console_app_ensure_running "$DEPLOY_BIN" package
+"""
+
+
+class EnsureRunningTests(ConsoleAppStateTests):
+    """The end-of-slot step: the app is running and, with the API on, answers."""
+
+    def run_ensure(self, **env):
+        global DRIVER
+        saved = DRIVER
+        DRIVER = ENSURE
+        try:
+            return self.run_driver(**env)
+        finally:
+            DRIVER = saved
+
+    def test_a_headless_process_still_exiting_is_waited_for_then_the_app_is_started(self):
+        # The probe's process is still alive at the first checks, then exits.
+        result, calls = self.run_ensure(RUNNING=0, RUNNING_FOR=2, ITEMS="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.count("start-app package"), 1)
+        self.assertGreaterEqual(calls.count("is-running package"), 3)
+        self.assertLess(max(i for i, c in enumerate(calls) if c == "is-running package"),
+                        calls.index("start-app package"))
+
+    def test_with_the_api_on_it_waits_for_health_after_the_start(self):
+        result, calls = self.run_ensure(RUNNING=0, RUNNING_FOR=1, ITEMS=API_FLAG, HEALTH_AFTER=3)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.count("start-app package"), 1)
+        self.assertLess(calls.index("start-app package"),
+                        max(i for i, c in enumerate(calls) if c.startswith("curl ")))
+
+    def test_an_app_that_already_answers_is_left_alone(self):
+        result, calls = self.run_ensure(ITEMS=API_FLAG, HEALTH_AFTER=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("start-app package", calls)
+        self.assertNotIn("is-running package", calls)
+
+    def test_a_failed_start_or_no_answer_fails(self):
+        for env, text in (({"RUNNING": 0, "FAIL_START": 1}, "could not start"),
+                          ({"RUNNING": 0, "ITEMS": API_FLAG, "HEALTH_AFTER": 10**6,
+                            "CONSOLE_APP_HEALTH_TIMEOUT_S": 1}, "did not answer")):
+            with self.subTest(env=env):
+                result, _ = self.run_ensure(**env)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(text, result.stderr)
 
 
 class DriverCoverageTests(unittest.TestCase):
