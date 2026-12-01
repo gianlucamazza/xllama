@@ -232,7 +232,7 @@ jobs:
         run: cmake --preset linux-test
 
       - name: Build
-        run: cmake --build build/linux-test -j$(nproc)
+        run: cmake --build build/linux-test -j"$(nproc)"
 
       - name: Compiler cache statistics
         run: ccache --show-stats
@@ -489,7 +489,7 @@ jobs:
 
       - name: Build
         if: steps.scope.outputs.docs_only != 'true'
-        run: cmake --build build/linux-ort -j$(nproc)
+        run: cmake --build build/linux-ort -j"$(nproc)"
 
       - name: Compiler cache statistics
         if: steps.scope.outputs.docs_only != 'true'
