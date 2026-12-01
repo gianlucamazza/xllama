@@ -998,8 +998,10 @@ so in-place console updates never collide on identity. Exception: **1.5.0.0
 changed the package identity itself** (`VenereLabs.xllama` →
 `GianlucaMazza.xllama`, PR #163) — across that boundary there is no in-place
 update: it installs as a new app and LocalState does not carry over (see
-`install-release.md`). First-launch chat default
-on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
+`install-release.md`). No chat model is a default: the first launch opens
+**Choose a model** with the catalogue's `recommended` entry (**`lfm25-350m`**)
+preselected (`model_recommendation.h`), and nothing downloads until the user
+picks one.
 
 On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
 llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
@@ -1297,6 +1299,10 @@ flags are supported:
   `LocalState\debug-dashboard.flag` show a collapsed-by-default panel of real
   hub, LAN, and inference readings composed by `debug_dashboard.h`. Chat
   controls stay in place; missing sources render as `unavailable`.
+  Autopilot's `dump_dashboard` action writes the same text to
+  `LocalState\debug-dashboard.txt`, whether or not the panel is shown, so a host
+  check reads the strings the tests pin: the panel is taller than the screen and
+  scrolls away after a turn, so a frame cannot show every row (#1040).
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,

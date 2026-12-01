@@ -102,7 +102,7 @@ struct ManifestEntry {
 // App-mode peak working-set budget (MiB) used to decide `store: true`.
 // Source: Xbox App envelope 1024 MB (uwp-constraints.md §5 / platform.h)
 // minus kSessionMemoryMarginMb 192 minus ~320 MiB UI/process headroom, which
-// is the measured App peak of the default chat model (lfm25-350m, 320 MiB,
+// is the measured App peak of the recommended chat model (lfm25-350m, 320 MiB,
 // bench/results/store-app-vs-game-2026-08-21.csv). 512 leaves that headroom
 // under the 1024 MB cap. lfm25-230m is a Game-envelope desk estimate, not an
 // App measurement; keep it on the floor pending an App console smoke and drop
@@ -115,11 +115,6 @@ inline constexpr int kStoreAppPeakBudgetMiB = 512;
 inline bool store_app_peak_within_budget(int peak_mib) {
     return peak_mib > 0 && peak_mib <= kStoreAppPeakBudgetMiB;
 }
-
-// Store SKU default chat model. Unified shipping and the Store SKU both use
-// this id. First launch downloads it from the catalogue hf_base_url (Hugging
-// Face) after the Before you start notice. No GGUF ships in the MSIX.
-inline constexpr wchar_t kStoreDefaultChatModelId[] = L"lfm25-350m";
 
 // True when the Store SKU may show |e|: explicit `store: true`, not an image
 // model, not ORT/DirectML (ort-genai), and not a GPU-offload entry
