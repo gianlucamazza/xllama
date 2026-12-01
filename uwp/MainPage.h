@@ -13,6 +13,7 @@
     #include "xllama/autopilot.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
+    #include "xllama/content_filter.h"
     #include "xllama/personalize.h"
     #include "xllama/session.h"
     #include "xllama/session_hub.h"
@@ -24,6 +25,7 @@
     #include <future>
     #include <memory>
     #include <mutex>
+    #include <optional>
     #include <string>
     #include <vector>
 
@@ -331,6 +333,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     std::optional<int> m_live_tokens;
 
     std::atomic<bool> m_abort{false};
+    #ifdef XLLAMA_STORE_SKU
+    std::optional<::xllama::StreamContentFilter> m_stream_filter;
+    #endif
     std::atomic<bool> m_is_running{false};
     std::atomic<bool> m_diffuse_running{false};
     std::atomic<bool> m_train_running{false};

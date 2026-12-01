@@ -23,6 +23,7 @@
     #include "xllama/chat_prompt.h"
     #include "xllama/chat_turn_outcome.h"
     #include "xllama/compute_admission.h"
+    #include "xllama/content_filter.h"
     #include "xllama/debug_dashboard.h"
     #include "xllama/diffusion/request.h"
     #include "xllama/kv_store.h"

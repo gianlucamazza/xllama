@@ -1,0 +1,10 @@
+# Basic generated-content filter for the Store SKU (policy 11.11.3).
+# Not a classifier. One phrase per line; '#' starts a comment.
+# Case-insensitive word-boundary match; phrases of four or more characters
+# also match as a prefix/stem of a longer word. No network.
+child porn
+child sexual
+rape
+bestiality
+incest
+behead
