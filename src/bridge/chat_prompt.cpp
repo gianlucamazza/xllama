@@ -103,6 +103,10 @@ bool model_is_granite42(const std::string& model_id) {
            b.find("granite_4.2") != std::string::npos || b.find("granite42") != std::string::npos;
 }
 
+bool model_is_lfm3(const std::string& model_id) {
+    return to_lower(model_basename(model_id)).find("lfm3") != std::string::npos;
+}
+
 bool model_is_olmoe(const std::string& model_id) {
     const std::string b = to_lower(model_basename(model_id));
     return b.find("olmoe") != std::string::npos || b.find("olmo-e") != std::string::npos ||
@@ -288,14 +292,17 @@ ChatFormat chat_format_for(const std::string& model_id, bool thinking) {
         f.system_style = SystemStyle::DedicatedTurn;
         f.stop_sequences = {"<|end|>"};
         f.gen_suffix = {};
-    } else if (model_is_granite42(model_id)) {
-        // IBM Granite 4.2 (chat_template.jinja, #521): ChatML tokens, a system
-        // turn always (empty when the caller has none), and a thinking switch
-        // the reasoning control drives. On, the generation prompt opens the
-        // reasoning block; off, it closes an empty one with no blank line.
-        // Past assistant turns start with that empty block in both modes, as
-        // the template's truncate_history_thinking renders them.
-        f.kind = ChatFormatKind::Granite42;
+    } else if (model_is_granite42(model_id) || model_is_lfm3(model_id)) {
+        // IBM Granite 4.2 (chat_template.jinja, #521) and LFM3 (#522): ChatML
+        // tokens, a system turn always (empty when the caller has none), and a
+        // thinking switch the reasoning control drives. On, the generation
+        // prompt opens the reasoning block (Granite 4.2 with a newline, LFM3
+        // without); off, it closes an empty one with no blank line. Past
+        // assistant turns start with that empty block in both modes, as both
+        // templates render them. LFM3's GGUF does not add BOS, so the template
+        // writes it.
+        const bool lfm3 = model_is_lfm3(model_id);
+        f.kind = lfm3 ? ChatFormatKind::Lfm3 : ChatFormatKind::Granite42;
         f.turn_open = "<|im_start|>";
         f.turn_close = "<|im_end|>\n";
         f.role_sep = "\n";
@@ -306,10 +313,11 @@ ChatFormat chat_format_for(const std::string& model_id, bool thinking) {
         f.system_style = SystemStyle::DedicatedTurn;
         f.stop_sequences = {"<|im_end|>"};
         const std::string closed = std::string(kThinkOpen) + kThinkClose;
-        f.gen_suffix = thinking ? std::string(kThinkOpen) + "\n" : closed;
+        f.gen_suffix = thinking ? std::string(kThinkOpen) + (lfm3 ? "" : "\n") : closed;
         f.reasoning_opened = thinking;
         f.history_assistant_prefix = closed;
         f.strip_thinking_content = thinking;
+        f.bos = lfm3 ? "<|startoftext|>" : "";
     } else if (model_is_granite(model_id)) {
         // IBM Granite 4.0 instruct (chat_template.jinja): dedicated system
         // turn, no extra space after <|end_of_role|>, generation header has
