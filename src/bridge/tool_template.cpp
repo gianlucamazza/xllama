@@ -199,7 +199,7 @@ GrammarSpec grammar_spec(const common_chat_params& params) {
 Applied apply_template(const void* llama_model, bool enable_thinking,
                        const std::string& jinja_override, const std::vector<ChatMessage>& messages,
                        const std::vector<ToolSpec>& tools, ToolChoice choice,
-                       const std::string& forced_name) {
+                       const std::string& forced_name, bool parallel_tool_calls) {
     Applied applied;
     if (llama_model == nullptr && jinja_override.empty()) {
         applied.error = "tools require a GGUF chat template";
@@ -248,7 +248,7 @@ Applied apply_template(const void* llama_model, bool enable_thinking,
     common_chat_templates_inputs inputs;
     inputs.add_generation_prompt = true;
     inputs.use_jinja = true;
-    inputs.parallel_tool_calls = true;
+    inputs.parallel_tool_calls = parallel_tool_calls;
     inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
     // The decision plain chat renders (#655, #648): with it off a Qwen3,
     // MiniCPM5 or SmolLM3 template renders its no-think prefill instead of
@@ -315,10 +315,10 @@ ToolTemplateResult render_tool_prompt(const void* llama_model, bool enable_think
                                       const std::string& jinja_override,
                                       const std::vector<ChatMessage>& messages,
                                       const std::vector<ToolSpec>& tools, ToolChoice choice,
-                                      const std::string& forced_name) {
+                                      const std::string& forced_name, bool parallel_tool_calls) {
     ToolTemplateResult out;
     Applied applied = apply_template(llama_model, enable_thinking, jinja_override, messages, tools,
-                                     choice, forced_name);
+                                     choice, forced_name, parallel_tool_calls);
     if (!applied.ok) {
         out.error = applied.error;
         return out;
@@ -337,10 +337,10 @@ ToolParseResult parse_tool_generation(const void* llama_model, bool enable_think
                                       const std::vector<ChatMessage>& messages,
                                       const std::vector<ToolSpec>& tools, ToolChoice choice,
                                       const std::string& forced_name, const std::string& raw_text,
-                                      bool hit_cap) {
+                                      bool hit_cap, bool parallel_tool_calls) {
     ToolParseResult out;
     Applied applied = apply_template(llama_model, enable_thinking, jinja_override, messages, tools,
-                                     choice, forced_name);
+                                     choice, forced_name, parallel_tool_calls);
     if (!applied.ok) {
         log_output(std::string("[xllama] api: tool template unavailable after generation: ") +
                    applied.error + "\n");
@@ -408,7 +408,7 @@ namespace xllama {
 
 ToolTemplateResult render_tool_prompt(const void*, bool, const std::string&,
                                       const std::vector<ChatMessage>&, const std::vector<ToolSpec>&,
-                                      ToolChoice, const std::string&) {
+                                      ToolChoice, const std::string&, bool) {
     ToolTemplateResult out;
     out.error = "tools require a GGUF chat template";
     return out;
@@ -416,7 +416,8 @@ ToolTemplateResult render_tool_prompt(const void*, bool, const std::string&,
 
 ToolParseResult parse_tool_generation(const void*, bool, const std::string&,
                                       const std::vector<ChatMessage>&, const std::vector<ToolSpec>&,
-                                      ToolChoice, const std::string&, const std::string&, bool) {
+                                      ToolChoice, const std::string&, const std::string&, bool,
+                                      bool) {
     ToolParseResult out;
     out.parser_threw = true;
     return out;
