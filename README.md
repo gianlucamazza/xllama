@@ -49,6 +49,10 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 
 ## Demo
 
+<img src="docs/media/xllama-app-home.png" alt="xllama chat view in Developer Mode, ready for a prompt, with lfm25-350m in the header and the LAN API panel visible (address redacted)." width="720">
+
+The current app on the console, Developer Mode. The LAN API address is redacted.
+
 https://github.com/user-attachments/assets/9494a6a2-f14e-4229-afa4-ff5faf51ba67
 
 Series S, Developer Mode; not a speed claim. Recorded on v1.5.6: the current release's app and model list differ, see [using the app](docs/using-the-app.md). Provenance: [`xllama-demo-v1.5.6.mp4`](docs/screenshots/xllama-demo-v1.5.6.mp4) and [capture notes](docs/screenshots/README.md).
@@ -87,12 +91,14 @@ curl -s http://<console-ip>:11434/v1/chat/completions \
   -d '{"model":"lfm25-350m","messages":[{"role":"user","content":"hi"}]}'
 ```
 
+<img src="docs/media/xllama-lan-api.gif" alt="A terminal on the local network calling the xllama LAN API with curl and receiving a reply. The host is passed in $XLR_BASE_URL, not typed." width="720">
+
 Each chat model carries its own sampling defaults (listed per model in `/v1/models`), so a request sets only what it wants to change, for that request only. The layers and an example are in [Discovery](docs/api-endpoint.md#discovery-health-and-v1models).
 
 ## How it works
 
 Shared C++17 core, WinRT-free and host-testable, with two front ends (Linux CLI and the UWP app).
-Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); ONNX models through ONNX Runtime GenAI, on DirectML or the CPU.
+Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); some catalogue models in ONNX format, on DirectML or the CPU.
 One resident session in the process — two models do not fit the console budget.
 UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary paths); measured ceilings live in the constraints doc.
 
