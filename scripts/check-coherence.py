@@ -1234,29 +1234,30 @@ def main() -> int:
                 err("MainPage.cpp TAESD overlay must fetch MIT licence before the VAE")
             else:
                 good("TAESD overlay downloads pinned MIT licence")
-    m = re.search(r"DefaultChatModelId\(\).*?return L\"([^\"]+)\"", mp, re.S)
-    if not m:
-        err("DefaultChatModelId not found")
+    # No model is a default (#1064): the app must not name a chat model to set
+    # up on its own. The recommendation is catalogue data, checked above.
+    for name in ("DefaultChatModelId", "kStoreDefaultChatModelId"):
+        hits = [
+            str(path.relative_to(ROOT))
+            for path in [*(ROOT / "uwp").glob("*.cpp"), *(ROOT / "uwp").glob("*.h"),
+                         *(ROOT / "include/xllama").glob("*.h")]
+            if name in path.read_text(encoding="utf-8", errors="replace")
+        ]
+        if hits:
+            err(f"{name} is back (no model is a default): " + ", ".join(sorted(hits)))
+            break
     else:
-        default = m.group(1)
-        if default not in cat:
-            err(f"DefaultChatModelId {default} not in manifest")
-        else:
-            good(f"DefaultChatModelId={default}")
-
-    m2 = re.search(r"#else\s*\n\s*return L\"([^\"]+)\"", mp)
-    if m2 and m2.group(1) not in cat:
-        err(f"ORT-only default {m2.group(1)} not in manifest")
-    elif m2:
-        good(f"ORT-only default={m2.group(1)}")
+        good("no default chat model in uwp/ or include/xllama/")
 
     mh = (ROOT / "uwp/MainPage.h").read_text(encoding="utf-8")
-    mg = re.search(r'm_gpu_model\{"([^"]+)"\}', mh)
-    if mg:
-        if mg.group(1) not in cat:
-            err(f"m_gpu_model {mg.group(1)} not in manifest")
-        else:
-            good(f"m_gpu_model={mg.group(1)}")
+    ash = (ROOT / "include/xllama/app_settings.h").read_text(encoding="utf-8")
+    mg = re.search(r'kDefaultGpuModel\[\]\s*=\s*"([^"]+)"', ash)
+    if not mg:
+        err("kDefaultGpuModel not found in app_settings.h")
+    elif mg.group(1) not in cat:
+        err(f"kDefaultGpuModel {mg.group(1)} not in manifest")
+    else:
+        good(f"routing gpu_model={mg.group(1)}")
 
     rp = (ROOT / "include/xllama/routing_policy.h").read_text(encoding="utf-8")
     if 'gpu_model == "smollm2-360m-dml-fp16-v2"' not in rp:
@@ -2232,7 +2233,7 @@ def main() -> int:
             "docs/model-selection.md",
             ["~219 MB", "~696 MB", "~1.56 GB", "~533 MB", "~421 MB"],
         ),
-        ("docs/using-the-app.md", ["~219 MB", "~421 MB"]),
+        ("docs/using-the-app.md", ["~219 MB"]),
         ("README.md", ["~219 MB"]),
     ]:
         text = (ROOT / path).read_text(encoding="utf-8")

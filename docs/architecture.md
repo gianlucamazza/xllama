@@ -997,8 +997,10 @@ so in-place console updates never collide on identity. Exception: **1.5.0.0
 changed the package identity itself** (`VenereLabs.xllama` →
 `GianlucaMazza.xllama`, PR #163) — across that boundary there is no in-place
 update: it installs as a new app and LocalState does not carry over (see
-`install-release.md`). First-launch chat default
-on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
+`install-release.md`). No chat model is a default: the first launch opens
+**Choose a model** with the catalogue's `recommended` entry (**`lfm25-350m`**)
+preselected (`model_recommendation.h`), and nothing downloads until the user
+picks one.
 
 On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
 llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
