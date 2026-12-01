@@ -10,14 +10,21 @@
     Resolution order (mirrors scripts/vendor-genai-dml-patch.ps1):
       1. vendor/onnxruntime-patched/win-x64/onnxruntime.dll (pre-built) — installed
          over the NuGet copy.
-      2. -Build: clone microsoft/onnxruntime @ v<OrtVersion>, apply the
-         reviewed AppContainer patch to its verified commit, then build onnxruntime.dll (DirectML,
-         Release x64) from source. This is a FULL ORT build — hours, needs the ORT
+      2. -Build: fetch the pinned commit (the NuGet nuspec's, kept once in
+         scripts/prepare_ort_source.py) from -SourceUrl with its submodules,
+         verify it, apply the reviewed AppContainer patch, then build
+         onnxruntime.dll (DirectML, Release x64) from source. This is a FULL ORT build — hours, needs the ORT
          build toolchain (VS2022, Python, CMake, protoc). Much heavier than the
          GenAI DLL build; run it in CI or a dedicated Windows box.
 
 .PARAMETER Build
     Build from source instead of installing a cached vendor DLL.
+
+.PARAMETER SourceUrl
+    Git URL to fetch the ORT source from. github.com/microsoft/onnxruntime
+    returns 404 since about 2026-11-17 (#646), so a mirror is the normal case.
+    Any mirror is acceptable only because prepare_ort_source.py verifies the
+    pinned commit and tree before anything is built.
 
 .PARAMETER OrtVersion
     onnxruntime version to match uwp/packages.config (default read from the file).
@@ -28,6 +35,7 @@
 #>
 param(
     [switch]$Build,
+    [string]$SourceUrl = "https://github.com/microsoft/onnxruntime.git",
     [string]$OrtVersion = ""
 )
 
@@ -73,15 +81,45 @@ calling this script.
 $WorkDir = Join-Path $RepoRoot "build/vendor-onnxruntime"
 $CloneDir = Join-Path $WorkDir "onnxruntime"
 $Tag = "v$OrtVersion"
-
-if (-not (Test-Path $CloneDir)) {
-    New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
-    # Byte-exact checkout (no CRLF conversion), as in vendor-genai-dml-patch.ps1:
-    # the reviewed patch is LF like upstream and must apply on Windows runners.
-    git -c core.autocrlf=false clone --depth 1 --branch $Tag --recursive `
-        --config core.autocrlf=false https://github.com/microsoft/onnxruntime.git $CloneDir
-    if ($LASTEXITCODE -ne 0) { Write-Error "git clone of $Tag failed"; exit 1 }
+$Prepare = Join-Path $PSScriptRoot "prepare_ort_source.py"
+$PinnedCommit = (python $Prepare --pin).Trim()
+if ($LASTEXITCODE -ne 0 -or $PinnedCommit -notmatch '^[0-9a-f]{40}$') {
+    Write-Error "Could not read the ORT source pin from $Prepare"
+    exit 1
 }
+
+# Fetch the pinned commit from $SourceUrl (upstream or a mirror); the source is
+# trusted only after prepare_ort_source.py verifies the commit and tree.
+if (-not (Test-Path $CloneDir)) {
+    New-Item -ItemType Directory -Path $CloneDir -Force | Out-Null
+    git -C $CloneDir init --quiet
+    if ($LASTEXITCODE -ne 0) { Write-Error "git init failed in $CloneDir"; exit 1 }
+}
+# Byte-exact checkout (no CRLF conversion), as in vendor-genai-dml-patch.ps1:
+# the reviewed patch is LF like upstream and must apply on Windows runners.
+git -C $CloneDir config core.autocrlf false
+git -C $CloneDir config core.eol lf
+$Head = git -C $CloneDir rev-parse --verify --quiet HEAD
+if ($Head -ne $PinnedCommit) {
+    git -C $CloneDir fetch --depth 1 $SourceUrl $PinnedCommit
+    if ($LASTEXITCODE -ne 0) {
+        # Some mirrors refuse fetch-by-SHA; take the release tag and find the pin in it.
+        git -C $CloneDir fetch --depth 1 $SourceUrl "refs/tags/${Tag}:refs/tags/${Tag}"
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Could not fetch $PinnedCommit or tag $Tag from $SourceUrl"
+        exit 1
+    }
+    git -C $CloneDir checkout --quiet --detach $PinnedCommit
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Could not check out pinned commit $PinnedCommit from $SourceUrl"
+        exit 1
+    }
+}
+# The submodules (onnx, libprotobuf-mutator, emsdk) come from their own,
+# non-Microsoft URLs at the commits the pinned tree records.
+git -C $CloneDir submodule update --init --recursive --depth 1
+if ($LASTEXITCODE -ne 0) { Write-Error "ORT submodule checkout failed"; exit 1 }
 
 $Submodules = @(git -C $CloneDir submodule status --recursive)
 if ($LASTEXITCODE -ne 0 -or ($Submodules -match '^[+U-]')) {
@@ -91,7 +129,7 @@ if ($LASTEXITCODE -ne 0 -or ($Submodules -match '^[+U-]')) {
 # verification refuses: start every build from source only.
 $OldBuild = Join-Path $CloneDir "build"
 if (Test-Path $OldBuild) { Remove-Item -Recurse -Force $OldBuild }
-python (Join-Path $PSScriptRoot "prepare_ort_source.py") $CloneDir $OrtVersion
+python $Prepare $CloneDir $OrtVersion
 if ($LASTEXITCODE -ne 0) { throw "ORT source verification failed; see output above." }
 
 Write-Host "Building onnxruntime.dll (DirectML, Release x64) from source — this is a FULL ORT build and may take hours ..."

@@ -11,6 +11,15 @@ name: build-uwp-ort-patched
 # + SHA256SUMS. See docs/fp16-extdata-runbook.md.
 on:
   workflow_dispatch:
+    inputs:
+      ort_source_url:
+        description: "Git URL for the ORT source (a mirror: github.com/microsoft/onnxruntime is 404, #646; the pinned commit and tree are verified)"
+        type: string
+        required: true
+      genai_source_url:
+        description: "Git URL for the GenAI source (a mirror; the pinned commit and tree are verified)"
+        type: string
+        required: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -45,13 +54,17 @@ jobs:
         working-directory: uwp
         run: nuget restore packages.config -PackagesDirectory packages -NonInteractive
 
-      - name: Build patched onnxruntime-genai.dll (#2280) from source
+      - name: Build patched onnxruntime-genai.dll (#2280, #2300) from source
         shell: pwsh
-        run: ./scripts/vendor-genai-dml-patch.ps1 -Build
+        env:
+          GENAI_SOURCE_URL: ${{ inputs.genai_source_url }}
+        run: ./scripts/vendor-genai-dml-patch.ps1 -Build -SourceUrl $env:GENAI_SOURCE_URL
 
       - name: Build patched onnxruntime.dll (extdata AppContainer guard) from source
         shell: pwsh
-        run: ./scripts/vendor-ort-extdata-patch.ps1 -Build
+        env:
+          ORT_SOURCE_URL: ${{ inputs.ort_source_url }}
+        run: ./scripts/vendor-ort-extdata-patch.ps1 -Build -SourceUrl $env:ORT_SOURCE_URL
 
       - name: Verify both patched DLLs replaced the NuGet copies
         shell: pwsh

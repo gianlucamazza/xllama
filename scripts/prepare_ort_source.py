@@ -18,6 +18,10 @@ def prepare(source, pin, patch):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--pin"]:
+        # The commit a rebuild fetches; vendor-ort-extdata-patch.ps1 reads it here.
+        print(PIN)
+        sys.exit(0)
     source, version = sys.argv[1:]
     if version != VERSION:
         sys.exit(f"No reviewed ORT overlay for version {version} (expected {VERSION})")
