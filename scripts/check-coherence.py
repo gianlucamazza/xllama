@@ -1152,6 +1152,7 @@ def main() -> int:
         "qwen35-0.8b",
         "sd-turbo-fp16",
         "whisper-base-cpu-fp32",
+        "whisper-small-dml-fp16",
     }
     if set(hosted) != expect_hosted:
         err(f"models-v1 catalogue set {sorted(hosted)} != {sorted(expect_hosted)}")
