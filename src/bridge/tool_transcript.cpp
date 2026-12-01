@@ -6,6 +6,7 @@
 #include "xllama/thinking_split.h"
 
 #include "xllama/chat_prompt.h"
+#include "xllama/platform.h"
 
 #include <nlohmann/json.hpp>
 
@@ -107,7 +108,8 @@ ChoiceAssembly assemble_choice(const std::string& raw_text, const std::string& p
 ChoiceAssembly assemble_choice(const std::string& raw_text, const std::string& parsed_text,
                                const std::vector<IncomingCall>& calls, bool hit_cap,
                                bool strip_thinking, const std::string& parsed_reasoning,
-                               ThinkingMarkup markup, std::string_view prefill) {
+                               ThinkingMarkup markup, std::string_view prefill,
+                               bool parallel_tool_calls) {
     ChoiceAssembly out;
     out.reasoning = parsed_reasoning;
     const auto text_of = [&](const std::string& text, std::string_view open = {}) {
@@ -120,9 +122,12 @@ ChoiceAssembly assemble_choice(const std::string& raw_text, const std::string& p
         return std::move(split.content);
     };
     int missing = 0;
+    std::size_t complete = 0;
     for (const IncomingCall& call : calls) {
         if (!call.complete || call.name.empty())
             continue;
+        if (!parallel_tool_calls && complete++ > 0)
+            continue; // parallel_tool_calls false: the first complete call only
         ToolCall emitted;
         if (call.id.empty())
             emitted.id = "call_" + std::to_string(++missing);
@@ -132,6 +137,9 @@ ChoiceAssembly assemble_choice(const std::string& raw_text, const std::string& p
         emitted.arguments_json = arguments_json_string(call.arguments);
         out.tool_calls.push_back(std::move(emitted));
     }
+    if (complete > 1)
+        log_output("[xllama] api: parallel_tool_calls false: kept 1 of " +
+                   std::to_string(complete) + " calls\n");
     if (out.tool_calls.empty()) {
         out.content = text_of(raw_text, prefill);
         out.finish_reason = hit_cap ? "length" : "stop";

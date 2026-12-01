@@ -63,6 +63,31 @@ class SDKChatJourney(unittest.TestCase):
     def test_sdk_round_trip(self):
         self.exercise()
 
+    def test_parallel_tool_calls_false_serializes(self):
+        bodies = []
+        call = {"id": "fixture-call-1", "type": "function", "function": {
+            "name": "get_weather", "arguments": json.dumps({"city": "Paris"})}}
+
+        def respond(request):
+            self.assertEqual((request.method, request.url.path), ("POST", "/v1/chat/completions"))
+            bodies.append(json.loads(request.content))
+            message = {"role": "assistant", "content": None, "tool_calls": [call]}
+            return httpx2.Response(200, json={
+                "id": "fixture", "created": 0, "model": "fixture-gguf", "object": "chat.completion",
+                "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls"}]})
+
+        tool = {"type": "function", "function": {"name": "get_weather", "parameters": {
+            "type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
+        with openai.OpenAI(api_key="fixture", base_url="http://fixture.invalid/v1", max_retries=0,
+                           http_client=httpx2.Client(transport=httpx2.MockTransport(respond))) as client:
+            reply = client.chat.completions.create(
+                model="fixture-gguf", messages=[{"role": "user", "content": "Weather in Paris?"}],
+                tools=[tool], parallel_tool_calls=False)
+        self.assertEqual(len(bodies), 1)
+        self.assertIs(bodies[0]["parallel_tool_calls"], False)
+        self.assertEqual(reply.choices[0].finish_reason, "tool_calls")
+        self.assertEqual(len(reply.choices[0].message.tool_calls), 1)
+
     def test_rejects_malformed_tool_semantics(self):
         with self.assertRaisesRegex(ValueError, "unexpected tool"):
             self.exercise(city="Rome")

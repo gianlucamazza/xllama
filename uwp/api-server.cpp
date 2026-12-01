@@ -1009,7 +1009,7 @@ std::string write_tool_proposal(::xllama::GenerateParams gp, const ::xllama::Too
     const bool hit_cap = generated.hit_token_limit(gp.n_predict);
     const ::xllama::ToolParseResult parsed = ::xllama::parse_tool_generation(
         session->resident_llama_model(), thinking, "", messages, request.tools, request.choice,
-        request.forced_name, generated.output_text, hit_cap);
+        request.forced_name, generated.output_text, hit_cap, request.parallel_tool_calls);
     const auto parsed_at = Clock::now();
     const auto elapsed_us = [](Clock::time_point begin, Clock::time_point end) {
         return std::chrono::duration_cast<std::chrono::microseconds>(end - begin).count();
@@ -1018,9 +1018,9 @@ std::string write_tool_proposal(::xllama::GenerateParams gp, const ::xllama::Too
         "[xllama] api: tool_proposal prepare_us=" + std::to_string(elapsed_us(started, prepared)) +
         " generate_us=" + std::to_string(elapsed_us(prepared, generated_at)) +
         " parse_us=" + std::to_string(elapsed_us(generated_at, parsed_at)) + "\n");
-    const ::xllama::ChoiceAssembly assembly =
-        ::xllama::assemble_choice(generated.output_text, parsed.content, parsed.calls, hit_cap,
-                                  thinking, parsed.reasoning, markup, prefill);
+    const ::xllama::ChoiceAssembly assembly = ::xllama::assemble_choice(
+        generated.output_text, parsed.content, parsed.calls, hit_cap, thinking, parsed.reasoning,
+        markup, prefill, request.parallel_tool_calls);
     const int n_reasoning = reasoning_tokens.count(thinking, parsed.reasoning);
 
     // Native Ollama needs each call's arguments to be an object; refuse before
@@ -1097,7 +1097,8 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
             [&](const std::vector<::xllama::ChatMessage>& messages,
                 const std::vector<::xllama::ToolSpec>& tools) {
                 return ::xllama::render_tool_prompt(llama_model, thinking, "", messages, tools,
-                                                    request.choice, request.forced_name);
+                                                    request.choice, request.forced_name,
+                                                    request.parallel_tool_calls);
             },
             [session](const std::string& text) { return session->count_tokens(text); });
     } catch (const std::bad_alloc&) {
@@ -1173,7 +1174,7 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
         ::xllama::parse_tool_request(body, native && native->replay_without_tools);
     if (!request.error.empty()) {
         status = "400 Bad Request";
-        return openai_error_json(request.error);
+        return openai_error_json(request.error, request.error_code, request.error_param);
     }
     const bool proposal = request.disposition == ::xllama::ApiToolDisposition::Proposal ||
                           request.disposition == ::xllama::ApiToolDisposition::Legacy;

@@ -91,7 +91,9 @@ struct ChoiceAssembly {
 // `strip_thinking` moves <think> reasoning out of the text into `reasoning`, as
 // plain chat does for thinking models (a reply cut off mid-thought leaves no
 // text). `parsed_reasoning` is what the template's parser already extracted;
-// it comes first.
+// it comes first. With `parallel_tool_calls` false (the request's flag) only
+// the first complete call is emitted and the rest are dropped and logged, so
+// the wire carries at most one call even when a parser ignored the flag.
 ChoiceAssembly assemble_choice(const std::string& raw_text, const std::string& parsed_text,
                                const std::vector<IncomingCall>& calls, bool hit_cap,
                                bool strip_thinking = false,
@@ -99,6 +101,7 @@ ChoiceAssembly assemble_choice(const std::string& raw_text, const std::string& p
 ChoiceAssembly assemble_choice(const std::string& raw_text, const std::string& parsed_text,
                                const std::vector<IncomingCall>& calls, bool hit_cap,
                                bool strip_thinking, const std::string& parsed_reasoning,
-                               ThinkingMarkup markup, std::string_view prefill);
+                               ThinkingMarkup markup, std::string_view prefill,
+                               bool parallel_tool_calls = true);
 
 } // namespace xllama

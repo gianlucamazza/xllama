@@ -688,6 +688,14 @@ offered. Under `"auto"`, an LFM2/LFM2.5 model that calls a tool outside `tools`
 gets that call back as it made it, rather than forced onto a declared tool or
 dropped as text (`patches/0007`, #610): the client decides what to do with an
 unknown name, as it would with any tool error.
+`parallel_tool_calls: false` limits the reply to at most one tool call: the
+template's grammar and parser are built with the flag off, and if the parser
+still returns more than one complete call, only the first is sent. Absent,
+`null` and `true` allow several calls in one reply. Any other type is `400`
+`parallel_tool_calls must be a boolean`, with `error.code` `invalid_type` and
+`error.param` `parallel_tool_calls`. A plain-chat request that carries the
+field is accepted, and the field has no effect there. Native Ollama
+`/api/chat` has no such field.
 Whether the model reasons is decided as on plain chat (#655, #648): the
 template's `enable_thinking` is the request's effective reasoning
 (`decide_reasoning`, `reasoning_control.h`), which is `model_is_thinking(model)`

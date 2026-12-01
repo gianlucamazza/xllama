@@ -23,6 +23,14 @@ struct ToolRequest {
     std::vector<ToolSpec> tools;
     ToolChoice choice = ToolChoice::Auto;
     std::string forced_name;
+    // OpenAI's `parallel_tool_calls`: absent, null or true allow several calls
+    // in one reply; false allows at most one. Read on a proposal only; plain
+    // chat ignores the field.
+    bool parallel_tool_calls = true;
+    // OpenAI error `code` and `param` for an error that names one field
+    // (static strings; null when the error has none).
+    const char* error_code = nullptr;
+    const char* error_param = nullptr;
 };
 
 // `error` is set on a malformed body. Plain chat (`None`) does not parse

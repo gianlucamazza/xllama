@@ -1,0 +1,1 @@
+- **`parallel_tool_calls: false` now limits a tool proposal to one call.** Before, the field was ignored and a model could return several calls.
