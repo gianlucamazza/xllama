@@ -58,6 +58,8 @@ constexpr int kSelftestTimedRuns = 5;
 
 namespace d3d12_detail {
 
+// scripts/d3d12_selftest_contract.py reads this table and the next for the host
+// verifier: keep one case per line, in this form.
 // The selftest's matmul cases, in the order it runs them. Shapes of the D2 target
 // models; q6_k 2048x11008 has 2-byte-aligned rows. The first is also the init
 // queue probe's first_dispatch stage.
@@ -86,6 +88,13 @@ const SelftestCase kSelftestCases[] = {
     // 98-byte rows, 2-byte aligned. Correctness only: packed GB/s is not
     // a throughput signal (d3d12_selftest_speed_gated).
     {GGML_TYPE_IQ3_XXS, "iq3_xxs", 3, 256, 1},
+};
+
+// The selftest's GET_ROWS cases (Q6_K, six rows gathered): the tied token
+// embeddings of the two models that have one.
+const SelftestGetRowsCase kSelftestGetRowsCases[] = {
+    {151936, 2048}, // Coder-3B tied token_embd
+    {65536, 1024},  // LFM2.5-350M
 };
 
 } // namespace d3d12_detail
@@ -672,7 +681,7 @@ D3d12SelftestRow run_rope_case(ggml_backend_t backend, int mode, bool staged, in
     ggml_free(rc);
     const double nmse = den > 0.0 ? num / den : num;
     row.rel_err = nmse; // NMSE for the rope rows
-    row.ok = ref_ok && finite && nmse <= 1e-7;
+    row.ok = ref_ok && finite && nmse <= kD3d12SelftestRopeNmseTol;
     char note[96];
     std::snprintf(note, sizeof(note), "nmse=%.3g max_abs=%.3g bit_identical=%d", nmse, max_abs,
                   identical ? 1 : 0);
@@ -768,8 +777,8 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, false));
         out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, true));
     }
-    out->push_back(run_get_rows_case(backend, 151936, 2048)); // Coder-3B tied token_embd
-    out->push_back(run_get_rows_case(backend, 65536, 1024));  // LFM2.5-350M
+    for (const auto& gr : kSelftestGetRowsCases)
+        out->push_back(run_get_rows_case(backend, gr.n, gr.k));
     // ROPE (d3d12-rope.txt): head_dim 128, q (16 heads) and GQA k (2), decode and
     // a 512-token ubatch; NEOX (Qwen2.5) and NORMAL; in-place and staged input.
     for (const int mode : {kD3d12RopeModeNeox, kD3d12RopeModeNormal}) {

@@ -228,6 +228,9 @@ struct SelftestCase {
 };
 
 extern const SelftestCase kSelftestCases[];
+struct SelftestGetRowsCase {
+    int n, k;
+};
 D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc);
 
 } // namespace d3d12_detail

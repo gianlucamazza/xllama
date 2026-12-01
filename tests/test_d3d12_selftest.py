@@ -118,6 +118,7 @@ class SelftestGate(unittest.TestCase):
             driver = work / "bench-d3d12-selftest.sh"
             shutil.copy(ROOT / "scripts" / driver.name, driver)
             shutil.copy(SPEC.origin, work)
+            shutil.copy(ROOT / "scripts/d3d12_selftest_contract.py", work)
             shutil.copy(ROOT / "scripts/console_run_log.py", work)
             shutil.copy(ROOT / "scripts/console-app-state.sh", work)
             shutil.copy(ROOT / "scripts/console-headless-run.sh", work)
@@ -159,6 +160,7 @@ esac
             marker = "[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n"
             run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
+                       XLLAMA_SOURCE_ROOT=str(ROOT),
                        XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
                        LOG_FETCHED=str(work / "log-fetched"),
                        RUN_LOG=str(run_log), CAPS_FILE=str(caps_file), XLLAMA_EXPECTED_PFN="",

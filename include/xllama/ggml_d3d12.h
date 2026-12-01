@@ -87,7 +87,9 @@ inline bool d3d12_selftest_speed_gated(std::string_view type, int n, int k, int 
     return !(type == "iq3_xxs" && n == 3 && k == 256);
 }
 
-// Packed decode GB/s floors (scripts/bench-d3d12-selftest.sh, same numbers).
+// Packed decode GB/s floors. scripts/verify-d3d12-selftest.py reads them, the
+// tolerances below and d3d12_selftest_speed_gated from this header
+// (scripts/d3d12_selftest_contract.py): keep each constant on one line.
 // Q4 / Q5 / Q6 / IQ4_XS stay at the STREAM-class 100 GB/s kill. IQ3_XXS
 // decodes a 256-entry grid per nibble, so it is compute-bound: the 55 GB/s
 // floor is measured, not a target. It is derived from the committed Series S
@@ -550,6 +552,8 @@ struct D3d12SelftestRow {
 // Against the CPU backend (q8 activations + ggml vec_dot): only float
 // summation order may differ (#312, predeclared gate A).
 inline constexpr double kD3d12SelftestRelTol = 1e-5;
+// ROPE against ggml-cpu's ggml_rope_ext: normalised mean squared error (G2).
+inline constexpr double kD3d12SelftestRopeNmseTol = 1e-7;
 
 const char* d3d12_selftest_csv_header();
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label);

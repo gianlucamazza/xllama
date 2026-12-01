@@ -337,7 +337,12 @@ checks correctness only and reports `GATE=CORRECTNESS-PASS`.
 For the current gate, replay an off-profile receipt with
 `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`. The default profile
 requires all six matmul types at their declared shapes and both GET_ROWS
-shapes. Each case must occur exactly once and carry the console writer's
+shapes. The shapes, the tolerances and the throughput floors are not written in the
+verifier: `scripts/d3d12_selftest_contract.py` reads them from the selftest's
+own table (`kSelftestCases`, `kSelftestGetRowsCases` in
+`src/bridge/ggml_d3d12_selftest.cpp`) and from the constants in
+`include/xllama/ggml_d3d12.h`, and stops with an error when one no longer
+matches. Each case must occur exactly once and carry the console writer's
 `xbox-series-s` host label and a UTC timestamp in `YYYY-MM-DDTHH:MM:SSZ` format. Select `--require-bias-add` or
 `--require-rope` for the corresponding enabled knob and provide
 `--run-log LOG` when replaying. The console driver captures the current run's
