@@ -18,6 +18,12 @@
 # settings needs smollm2-360m-cpu-int4; gguf needs lfm25-350m; taesd needs
 # sd-turbo-fp16. Plus XBOX_IP/USER/PASS env. Seed with scripts/provision-models.sh.
 #
+# longchat and kvsnap run on lfm25-350m. XLLAMA_GATE_MODEL=<catalogue id> runs
+# them on another GGUF chat model instead (a candidate's context-shift and
+# snapshot checks before its catalogue entry, #525); the model must already be
+# in LocalState and in the catalogue the app reads (a LocalState override
+# counts).
+#
 # taesd waits until the app is idle before generate_image (launch preload of
 # the last chat model holds the compute slot and the busy guard rejects the
 # image). Override the wait with XLLAMA_TAESD_READY_TIMEOUT_S (default 120).
@@ -822,7 +828,7 @@ PY
 # --- #169 long-chat context shift ------------------------------------------
 
 validate_longchat() {
-	local model="${1:-lfm25-350m}" campaign="${2:-}" timeout=900 auto_rc=0
+	local model="${1:-${XLLAMA_GATE_MODEL:-lfm25-350m}}" campaign="${2:-}" timeout=900 auto_rc=0
 	echo "=== #169 long-chat context shift (${model}) ==="
 	# Inject a chat whose history exceeds kMaxPromptTokens (in ESTIMATED
 	# tokens; each single turn stays under budget or it would be dropped
@@ -970,7 +976,8 @@ print(json.dumps({k: d[k] for k in ("Platform", "OsVersion")}, indent=2))' >"$ou
 # --- #170b KV snapshots across a conversation switch -----------------------
 
 validate_kvsnap() {
-	echo "=== #170b KV snapshot across a conversation switch ==="
+	local model="${XLLAMA_GATE_MODEL:-lfm25-350m}"
+	echo "=== #170b KV snapshot across a conversation switch (${model}) ==="
 	# Leave a conversation, come back, and the history must NOT be re-read:
 	# the snapshot written on the way out is restored on the way back, and the
 	# #170a prefix diff turns it into a delta prefill. The measurable claim is
@@ -1021,7 +1028,7 @@ PY
 	marker=$(
 		run_autopilot 900 <<JSON
 {"total_timeout_s": 800, "actions": [
-  {"op": "set_model", "name": "lfm25-350m", "timeout_s": 300},
+  {"op": "set_model", "name": "${model}", "timeout_s": 300},
   {"op": "set_kv_reuse", "enabled": true},
   {"op": "set_sampling", "n_predict": 1, "temperature": 0.0},
   {"op": "load_chat", "id": "${cid}"},
