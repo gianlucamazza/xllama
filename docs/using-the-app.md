@@ -65,7 +65,7 @@ the LAN API is on, a panel on the right shows what the endpoint is doing:
 
 - `● LAN API  http://<console IP>:<port>/v1` — the base URL to give a client
   (green listening, amber starting, red bind error);
-- the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
+- the request being served (`▶ chat · granite42-3b · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
 - the last failed request in red, until a later request succeeds or for at
   most 10 minutes.
@@ -94,8 +94,8 @@ The catalogue is not one model in several sizes. Three kinds behave differently
 in ways you will notice, and the picker does not explain them:
 
 - **Chat** (the default, LFM2.5-350M, the larger LFM2.5-1.2B / LFM2-2.6B, and
-  heavier peers such as Llama-3.2-3B or Phi-4-mini, a ~2.5 GB download) — a
-  2048-token context (Phi-4-mini: 4096). This is what a first launch gives you.
+  heavier peers such as Llama-3.2-3B or Granite 4.2 3B, a ~2.2 GB download) — a
+  2048-token context (Granite 4.2 3B: 4096). This is what a first launch gives you.
 - **Coding** (`qwen25-coder-1.5b`, with `qwen25-coder-0.5b` as the fast tier)
   — the same UI, but the session opens a **4096-token** context, because the
   point of the tier is pasting real source. That is the only difference you
@@ -203,7 +203,9 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
 - **Debug dashboard** (default off) — shows a panel above the prompt with the
   resident model, LAN activity (requests, connected clients), and inference
-  timings. Every figure is a live reading; if a source is missing the row says
+  timings. `gpu layers` is what the loaded model placed on the GPU, with the
+  request next to it when the two differ, for example `0 (requested 99)` for a
+  model that asked for the GPU and loaded on the CPU. Every figure is a live reading; if a source is missing the row says
   `unavailable`. The chat UI is unchanged while this is off. Operators can also
   drop `debug-dashboard.flag` into `LocalState` (same persistence idea as
   `api.flag`). Original idea by

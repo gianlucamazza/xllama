@@ -1,0 +1,11 @@
+cell,model,n_ctx,target_tokens,load_status,prompt_status,prompt_tokens,first_content_ms,done_ms,max_private_ws_mb,detail
+qwen25-coder-1.5b-8192-7800,qwen25-coder-1.5b,8192,7800,200,400,,,,1240,stream: ValueError: HTTP 400; prompt too long: the final user message needs 9515 tokens plus 8 for the reply; but n_ctx is 8192
+qwen25-coder-1.5b-8192-6300,qwen25-coder-1.5b,8192,6300,200,200,7681,102542.2,102651.066,1306,
+granite40-h-tiny-4096-3150,granite40-h-tiny,4096,3150,200,200,3147,49401.002,49453.471,3174,
+granite40-h-tiny-8192-6300,granite40-h-tiny,8192,6300,200,200,6222,97552.053,97615.978,3211,
+granite40-h-tiny-4096-3850,granite40-h-tiny,4096,3850,200,200,3823,59426.843,59488.307,3175,
+granite40-h-tiny-8192-7750,granite40-h-tiny,8192,7750,200,200,7638,120886.86,120953.883,3211,
+lfm25-8b-a1b-2048-1500,lfm25-8b-a1b,2048,1500,200,200,1559,,22662.685,3565,stream: ValueError: no content delta before [DONE]
+lfm25-8b-a1b-3072-2700,lfm25-8b-a1b,3072,2700,200,200,2748,,40335.249,3580,stream: ValueError: no content delta before [DONE]
+lfm25-8b-a1b-6144-5800,lfm25-8b-a1b,6144,5800,200,200,5825,,88865.611,3621,stream: ValueError: no content delta before [DONE]
+lfm25-8b-a1b-8192-7800,lfm25-8b-a1b,8192,7800,200,200,7809,,122853.384,3646,stream: ValueError: no content delta before [DONE]
