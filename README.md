@@ -92,7 +92,7 @@ Each chat model carries its own sampling defaults (listed per model in `/v1/mode
 ## How it works
 
 Shared C++17 core, WinRT-free and host-testable, with two front ends (Linux CLI and the UWP app).
-Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); some catalogue models in ONNX format through the DirectML path, on DirectML or the CPU.
+Two runtimes, dispatched per model: GGUF through llama.cpp, on the CPU or on xllama's own `d3d12` GPU backend ([GGUF GPU decode](docs/gguf-gpu-decode.md)); some catalogue models in ONNX format, on DirectML or the CPU.
 One resident session in the process — two models do not fit the console budget.
 UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary paths); measured ceilings live in the constraints doc.
 
