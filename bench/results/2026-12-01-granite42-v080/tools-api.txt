@@ -1,0 +1,16 @@
+=== spike: LAN bind + HTTP 200 ===
+  Endpoint up after 0s.
+  GET / -> {"status":"ok","service":"xllama","version":"1.12.0.3248","api":1,"capabilities":{"tools":true,"tools_stream":true,"embeddings":true,"images":true,"pull":true,"preferences":true,"training_status":true,"reasoning_content":true,"reasoning_tokens":true,"cached_tokens":true,"model_sampling":true,"ollama_chat":true,"ollama_keep_alive":true,"chat_context":true,"reasoning_control":true,"catalog":true},"sampling":["temperature","top_p","top_k","repetition_penalty","seed"],"response_formats":["text"],"runtime":{"llama_cpp":"8642541","patches":["0001-uwp-appcontainer-guards","0004-recurrent-state-fill-zero","0005-required-tool-call-no-content-prefix","0006-peg-escape-control-chars-in-tool-args","0007-lfm2-undeclared-tool-calls-in-auto"]}}
+spike: PASS
+=== tools: client-side tool proposal (ADR 0004) ===
+  A ok: get_weather({"city":"Paris"})
+  B ok: tool result answered
+  C ok: tools+functions is 400
+  D ok: tool_choice none answered as plain chat
+  E skipped: set ORT_MODEL to check the ONNX 400
+  F ok: oversized tools are 400 context_length_exceeded param tools (stream=false)
+  F ok: oversized tools are 400 context_length_exceeded param tools (stream=true)
+  G0 ok: SSE tool proposal keeps usage on the finish chunk by default
+  G ok: SSE returned indexed get_weather and tool_calls finish
+  H ok: SSE answered the returned tool call ID and ended with DONE
+tools: PASS
