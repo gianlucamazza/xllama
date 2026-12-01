@@ -441,8 +441,13 @@ put unrelated infra in its own PR.
 
 `main` only changes through a squash-merged PR. Ruleset
 [ADR 0002](docs/adr/0002-main-branch-governance.md) requires `build (linux)`,
-both `build (…)` UWP variants and `analyze (c-cpp)` green on an up-to-date
-head. Renaming one of those jobs means updating the ruleset in the same PR.
+both `build (…)` UWP variants, `analyze (c-cpp)` and `readme charts` green on
+an up-to-date head. Renaming one of those jobs means updating the ruleset in
+the same PR. `readme charts` fails when the README charts or the model matrix
+are not the generator's output: a PR that changes the catalogue, the benchmark
+rows or policy, or `readme.release_ref` runs
+`python3 scripts/generate-readme-charts.py` (matplotlib and numpy at the pinned
+versions) and prettier in the same PR.
 
 Fill `.github/pull_request_template.md`: **What & why** and **How verified**.
 Before pushing, run the Linux test build, ctest, and the formatters that
