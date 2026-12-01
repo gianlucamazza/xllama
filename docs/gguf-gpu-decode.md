@@ -79,8 +79,9 @@ code — LFM2 short-conv, Qwen biases — and splits the sampler chain).
 These are the cases in `dev_supports_op` at [827c22a](https://github.com/gianlucamazza/xllama/commit/827c22af2d361a4b6e185e332a50ef9a3c335609).
 `D3D12_Weights` holds read-only weights. `D3D12_Host` lets both processors
 access activations. A requested layer count alone cannot establish which
-operators executed. The predicates, dispatch loop and HLSL are in the
-[backend](../src/bridge/ggml_d3d12.cpp) and [shaders](../shaders).
+operators executed. The predicates are in the
+[placement rules](../src/bridge/ggml_d3d12_rules.cpp), the dispatch loop in the
+[backend](../src/bridge/ggml_d3d12.cpp) and the HLSL in [shaders](../shaders).
 
 | ggml node                                         | When it can run on D3D12                                                                                                                                                                                                                                                                                               | Work performed                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
