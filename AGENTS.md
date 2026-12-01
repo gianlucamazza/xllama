@@ -180,6 +180,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_release_metadata.py tests/test_release_bundle.py \
   tests/test_make_shape_gguf.py tests/test_bench_run_status.py \
   tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_store_identity.py \
+  tests/test_uwp_assets.py \
   tests/test_console_run_log.py tests/test_console_hybrid_shifts.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py \
   tests/test_console_taesd_result.py tests/test_api_framing_status.py \
   tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py \
@@ -193,7 +194,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_d3d12_queues.py tests/test_compile_shaders.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
-  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py \
+  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_validate_logit_parity.py \
   tests/test_changelog.py tests/test_console_restart.py tests/test_bench_headline_remeasure.py \
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
@@ -349,7 +350,9 @@ Load-bearing headers agents usually touch:
 | `personalize.h`                      | In-app personalize helpers                                                                   |
 | `app_settings.h`                     | settings.json model: parse, format, ranges the dialog uses                                   |
 | `json_utils.h`                       | JSON escape / parse (header-only)                                                            |
-| `local_knob.h`                       | LocalState knob/input files: read, write, strict int parse                                   |
+| `local_knob.h`                       | LocalState knob/input files: read, write, strict int parse; probe receipt + `.done` marker   |
+| `receipt_format.h`                   | Receipt bodies of the WinRT-only probes (bench-kv, mic, diffuse, asr)                        |
+| `content_filter.h`                   | Basic Store SKU output filter (phrase list) and mature-content opt-in knob                   |
 | `diffusion/request.h`                | Image request contract: steps and seed on every surface                                      |
 | `stability_attribution.h`            | Image-dialog Stability §IV.a credit predicate                                                |
 | `catalog_trust.h`                    | UWP-only catalogue signature types                                                           |

@@ -239,14 +239,11 @@
   </ItemGroup>
 
   <!-- =====================================================================
-       Assets (placeholder PNGs required by AppxManifest)
+       Package logos and splash (MRT scale / targetsize siblings plus the
+       unscaled names the manifests reference). scripts/gen-uwp-assets.py.
        ===================================================================== -->
   <ItemGroup>
-    <Image Include="Assets\StoreLogo.png" />
-    <Image Include="Assets\Square150x150Logo.png" />
-    <Image Include="Assets\Square44x44Logo.png" />
-    <Image Include="Assets\Wide310x150Logo.png" />
-    <Image Include="Assets\SplashScreen.png" />
+    <Image Include="Assets\*.png" />
   </ItemGroup>
 
   <!-- =====================================================================
@@ -308,6 +305,12 @@
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>models\manifest.json</TargetPath>
     </None>
+    <!-- Basic Store SKU content filter (policy 11.11.3). Packaged for every
+         SKU; only the Store build turns it on. -->
+    <None Include="content-filter.txt">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>content-filter.txt</TargetPath>
+    </None>
   </ItemGroup>
 
   <!-- Redistributed runtime licence texts. TargetPath puts them in
@@ -341,6 +344,14 @@
     <None Include="..\LICENSES\DirectML-ThirdPartyNotices.txt">
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>licenses\DirectML-ThirdPartyNotices.txt</TargetPath>
+    </None>
+    <None Include="..\LICENSES\LiquidAI-LFM2.5-230M-LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\LiquidAI-LFM2.5-230M-LICENSE</TargetPath>
+    </None>
+    <None Include="..\LICENSES\LiquidAI-LFM2.5-350M-LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\LiquidAI-LFM2.5-350M-LICENSE</TargetPath>
     </None>
   </ItemGroup>
 
