@@ -142,6 +142,7 @@ add_library(xllama STATIC
     src/bridge/d3d12_capabilities.cpp
     src/bridge/d3d12_compute.cpp
     src/bridge/d3d12_fault_probe.cpp
+    src/bridge/d3d12_q8_quant.cpp
     src/bridge/d3d12_queue_probe.cpp
     src/bridge/ggml_d3d12_buffers.cpp
     src/bridge/ggml_d3d12_device.cpp
@@ -153,6 +154,11 @@ add_library(xllama STATIC
     src/bridge/ggml_d3d12_selftest.cpp
     src/bridge/ggml_d3d12_stub.cpp
 )
+
+# q8_K nearest_int is a separate fp32 product plus ggml's magic add. Contracting
+# that into an FMA is a different value; keep the two operations distinct.
+set_source_files_properties(src/bridge/d3d12_q8_quant.cpp PROPERTIES
+    COMPILE_OPTIONS "-ffp-contract=off")
 
 # Optional benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)
 if(XLLAMA_BUILD_PROBES)

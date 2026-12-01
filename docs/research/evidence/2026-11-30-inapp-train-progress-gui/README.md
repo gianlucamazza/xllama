@@ -31,6 +31,8 @@ One run each; the full runs differ because each trains on the reply the chat mod
 
 ## Screenshots
 
+The console address is redacted.
+
 | File                                 | Run | What it shows                                                                                                           |
 | ------------------------------------ | --- | ----------------------------------------------------------------------------------------------------------------------- |
 | `1-measuring-before-training.png`    | 1   | Retention base stage: "Measuring the model before training… · 0:23 elapsed", bar at 5 %, prompt box off with its notice |

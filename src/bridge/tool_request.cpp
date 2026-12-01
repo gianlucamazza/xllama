@@ -280,6 +280,17 @@ ToolRequest parse_tool_request(const std::string& body, bool replay_without_tool
         out.disposition = ApiToolDisposition::Proposal;
         out.choice = ToolChoice::None;
     } else {
+        if (root.contains("parallel_tool_calls") && !root.at("parallel_tool_calls").is_null()) {
+            const json& parallel = root.at("parallel_tool_calls");
+            if (!parallel.is_boolean()) {
+                out.disposition = ApiToolDisposition::Invalid;
+                out.error = "parallel_tool_calls must be a boolean";
+                out.error_code = "invalid_type";
+                out.error_param = "parallel_tool_calls";
+                return out;
+            }
+            out.parallel_tool_calls = parallel.get<bool>();
+        }
         const json& schemas = classified.disposition == ApiToolDisposition::Legacy
                                   ? root.at("functions")
                                   : root.at("tools");
