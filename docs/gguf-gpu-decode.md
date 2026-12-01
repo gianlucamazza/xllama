@@ -896,6 +896,85 @@ live device.
 other campaigns. The recorded runs of the first two campaigns are read as
 before: `copy_available` (schema 1) and `not_in_listed_state` (schema 2).
 
+#### Fourth experiment: the capture's own order on the backend's device
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_capture_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+It is the last experiment planned for
+[#941](https://github.com/gianlucamazza/xllama/issues/941).
+
+The question: does the old capability capture's own order of queue creations
+make the backend's device refuse the COPY queue. The third campaign ran the
+backend's init and the whole selftest on the backend's device and created the
+COPY queue alone after each stage. The one difference left from the recorded
+refusals is what the capture did on that device before its COPY create: it
+created a COMPUTE queue and released it. The first experiment ran that order
+(`default-order`) on an empty probe-owned device, where the COPY queue was
+created. This campaign runs it on the backend's device.
+
+Each launch runs the backend's own init through a stage, with the third
+campaign's `@<stage>` step and the same entry point, then the capture's queue
+steps on that device, then one COPY create, the observation. The init step is
+step 0 of the receipt, so a release names the queue it frees by that count.
+The three sequences are the capture campaign, `kD3d12QueueCaptureSequences`
+in the header:
+
+| Sequence                  | Steps, by receipt index                                                  | What it reproduces                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `capture-backend`         | 0 init through `backend`, 1 COMPUTE, 2 release step 1, 3 COPY            | the capture as it ran before #841: after the init, before any selftest case ([#829](https://github.com/gianlucamazza/xllama/issues/829)) |
+| `capture-selftest`        | 0 init through `selftest`, 1 COMPUTE, 2 release step 1, 3 COPY           | the capture as it ran in the recorded refusals: after the whole selftest                                                                 |
+| `capture-selftest-direct` | 0 init through `selftest`, 1 DIRECT, 2 COMPUTE, 3 release step 2, 4 COPY | the first experiment's `default-order` after the selftest: a probe DIRECT queue beside the backend's own, then the same order            |
+
+Receipts stay schema 3: the init step records `stage_reached` as in the third
+campaign, and the queue steps are the first campaign's `create` and `release`
+steps. The device's removal reason and local memory are read after every
+step.
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign capture --hardware
+xbox-series-s --out <record>`, one launch per sequence, on the Series S under
+the Game designation, the designation the refusals were recorded under, with
+no d3d12 knob file in LocalState. As for the third campaign, the verifier
+refuses a launch whose log shows a knob set. Under App, if the designation can
+be switched, the same campaign runs into a second directory.
+
+**Decision rule.** One observation per sequence: `Y` when the COPY queue was
+created, `N` when it was refused.
+
+| `capture-backend`, `capture-selftest`, `capture-selftest-direct` | Classification           | Reading                                                                                                                    | Next step                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Y Y Y`                                                          | `not_reproducible`       | the capture's order is granted on the backend's device too; with the first three campaigns, every known difference was run | [#941](https://github.com/gianlucamazza/xllama/issues/941) records the refusal as not reproducible on the current build and firmware; the [uwp-constraints.md](uwp-constraints.md) §15a queue cells cite all four campaigns; the issue can close as not determined |
+| at least one `N`                                                 | `reproduced:<sequences>` | the refusing sequences, listed in the table's order, name the trigger                                                      | see below; §15a then cites the trigger                                                                                                                                                                                                                             |
+| a set that cannot be read                                        | `inconclusive`           | see below                                                                                                                  | fix what the reason names and run the campaign again                                                                                                                                                                                                               |
+
+For `reproduced`, the refusing sequences say what the trigger needs, and the
+next step follows from them:
+
+- `capture-backend` among them: the order on the initialised device is
+  enough, without any selftest work. Next, the same order after each earlier
+  init stage, to find the first stage that admits the refusal.
+- `capture-selftest` among them and `capture-backend` not: the selftest's
+  work is part of the trigger. Next, the same order after
+  `first_dispatch`, to tell the first case from the whole selftest.
+- Only `capture-selftest-direct`: the probe's second DIRECT queue is part of
+  the trigger. Next, a DIRECT and a COPY create after the selftest without the
+  COMPUTE steps.
+
+The result is also `inconclusive`, before the table is read, for the same
+reasons as the other campaigns (a missing or duplicate sequence, different
+hosts or memory limits, a probe error, a device removed before the first step,
+steps that are not the sequence's), and for its own: an init that did not
+reach its stage, a COMPUTE or DIRECT create that was refused, a release that
+found no queue, and a device that reports a removal after any step before the
+COPY create. In each the COPY create did not follow the capture's order on a
+live device.
+
+`scripts/verify-d3d12-queues.py --campaign capture` applies the same rule and
+`tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
+other campaigns. The recorded runs of the first two campaigns are still read
+as before.
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's

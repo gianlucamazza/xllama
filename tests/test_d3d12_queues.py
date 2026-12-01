@@ -32,6 +32,8 @@ STATE_TABLE = gate.sequences(campaign="state")
 STATE_NAMES = list(STATE_TABLE)
 INIT_TABLE = gate.sequences(campaign="init")
 INIT_NAMES = list(INIT_TABLE)
+CAPTURE_TABLE = gate.sequences(campaign="capture")
+CAPTURE_NAMES = list(CAPTURE_TABLE)
 CPP_TEST = ROOT / "tests/test_d3d12_queue_probe.cpp"
 RECORDED = ROOT / "bench/results/2026-11-30-d3d12-queue-probe"
 RECORDED_STATE = ROOT / "bench/results/2026-12-01-d3d12-queue-state"
@@ -40,7 +42,7 @@ BACKEND = ROOT / "src/bridge/ggml_d3d12.cpp"
 
 def receipt(name, observed_created, **changes):
     """receipt() in tests/test_d3d12_queue_probe.cpp, as format_d3d12_queue_probe_json writes it."""
-    plan = {**TABLE, **STATE_TABLE, **INIT_TABLE}[name]
+    plan = {**TABLE, **STATE_TABLE, **INIT_TABLE, **CAPTURE_TABLE}[name]
     observed = gate.observed_step(plan)
     steps, removed = [], False
     for index, step in enumerate(plan):
@@ -78,6 +80,10 @@ def state_receipts(pattern):
 
 def init_receipts(pattern):
     return receipts(pattern, INIT_NAMES)
+
+
+def capture_receipts(pattern):
+    return receipts(pattern, CAPTURE_NAMES)
 
 
 def as_schema_2(r):
@@ -119,7 +125,7 @@ def cpp_cases(array="cases", kind="Case"):
     source = CPP_TEST.read_text()
     table = source[source.index(f"const {kind} {array}[] = {{"):
                    source.index(f"for (const auto& c : {array})")]
-    found = re.findall(r'\{"([YN-]+)",\s*"([\w:]+)",\s*((?:"[^"]*"\s*)+)\}', table)
+    found = re.findall(r'\{"([YN-]+)",\s*"([\w:,-]+)",\s*((?:"[^"]*"\s*)+)\}', table)
     return [(pattern, classification, "".join(re.findall(r'"([^"]*)"', reason)))
             for pattern, classification, reason in found]
 
@@ -468,6 +474,168 @@ class QueueProbe(unittest.TestCase):
                 gate.check_receipt(copy.deepcopy(built), table=INIT_TABLE,
                                    log=f"[xllama] d3d12: {knob}\n" + log)
 
+    def test_capture_sequences_come_from_the_header(self):
+        # The init step is step 0: a release names the COMPUTE create by its index from there.
+        expected = {
+            "capture-backend": [
+                {"kind": "init", "queue_type": "", "queue_step": 0, "state": "backend"},
+                {"kind": "create", "queue_type": "compute", "queue_step": 1},
+                {"kind": "release", "queue_type": "compute", "queue_step": 1},
+                {"kind": "create", "queue_type": "copy", "queue_step": 3}],
+            "capture-selftest": [
+                {"kind": "init", "queue_type": "", "queue_step": 0, "state": "selftest"},
+                {"kind": "create", "queue_type": "compute", "queue_step": 1},
+                {"kind": "release", "queue_type": "compute", "queue_step": 1},
+                {"kind": "create", "queue_type": "copy", "queue_step": 3}],
+            "capture-selftest-direct": [
+                {"kind": "init", "queue_type": "", "queue_step": 0, "state": "selftest"},
+                {"kind": "create", "queue_type": "direct", "queue_step": 1},
+                {"kind": "create", "queue_type": "compute", "queue_step": 2},
+                {"kind": "release", "queue_type": "compute", "queue_step": 2},
+                {"kind": "create", "queue_type": "copy", "queue_step": 4}]}
+        self.assertEqual(CAPTURE_TABLE, expected)
+        self.assertEqual(list(CAPTURE_TABLE), list(expected))
+        self.assertFalse(set(CAPTURE_TABLE) & (set(TABLE) | set(STATE_TABLE) | set(INIT_TABLE)))
+        text = gate.PROBE_HEADER.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            header = Path(tmp) / "probe.h"
+            row = '"@backend +compute -1 +copy"'
+            for broken, message in (
+                    # A release cannot name the init step, nor a step that does not exist yet.
+                    (text.replace(row, '"@backend +compute -0 +copy"'), "malformed step"),
+                    (text.replace(row, '"@backend +compute -2 +copy"'), "malformed step"),
+                    (text.replace(row, '"+compute @backend -0 +copy"'),
+                     "init step that is not the first"),
+                    (text.replace(row, '"@backend +compute -1"'), "no COPY create"),
+                    (text.replace("kD3d12QueueCaptureSequences[]", "kCaptureSequences[]"),
+                     "no kD3d12QueueCaptureSequences table")):
+                header.write_text(broken)
+                with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
+                    gate.sequences(header, campaign="capture")
+
+    def test_capture_truth_table_is_the_one_the_device_code_is_tested_against(self):
+        cases = cpp_cases("capture_cases", "CaptureCase")
+        self.assertGreaterEqual(len(cases), 9)
+        self.assertEqual({c.split(":")[0] for _, c, _ in cases},
+                         {"reproduced", "not_reproducible", "inconclusive"})
+        for pattern, classification, reason in cases:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(gate.classify(capture_receipts(pattern), campaign="capture"),
+                                 (classification, reason))
+
+    def test_every_capture_pattern_has_exactly_the_outcome_the_table_gives_it(self):
+        counts = {}
+        for marks in itertools.product("YN", repeat=len(CAPTURE_NAMES)):
+            pattern = "".join(marks)
+            classification, reason = gate.classify(capture_receipts(pattern), campaign="capture")
+            self.assertTrue(reason and "\n" not in reason)
+            refused = [name for name, mark in zip(CAPTURE_NAMES, pattern) if mark == "N"]
+            expected = "reproduced:" + ",".join(refused) if refused else "not_reproducible"
+            self.assertEqual(classification, expected, pattern)
+            kind = classification.split(":")[0]
+            counts[kind] = counts.get(kind, 0) + 1
+        self.assertEqual(counts, {"reproduced": 7, "not_reproducible": 1})
+
+    def test_capture_receipts_that_cannot_be_read_together_are_inconclusive(self):
+        # The same reasons, word for word, as the doctest.
+        source = re.sub(r'"\s*\n\s*"', "", CPP_TEST.read_text())
+
+        def step(sequence, index, **fields):
+            def apply(all_receipts):
+                of(all_receipts, sequence)["steps"][index].update(fields)
+            return apply
+
+        def change(sequence, **fields):
+            def apply(all_receipts):
+                of(all_receipts, sequence).update(fields)
+            return apply
+
+        def removed_after(sequence, index):
+            def apply(all_receipts):
+                of(all_receipts, sequence)["steps"][index]["after"][
+                    "device_removed_reason_hresult"] = DEVICE_HUNG
+            return apply
+
+        def removed_before(all_receipts):
+            of(all_receipts, "capture-backend")["before"]["device_removed_reason_hresult"] = (
+                DEVICE_HUNG)
+        for mutate, reason in (
+                (lambda a: a.append(receipt("init-selftest", True)),
+                 "receipt for unknown sequence 'init-selftest'"),
+                (lambda a: a.append(receipt("capture-backend", False)),
+                 "two receipts for capture-backend"),
+                (change("capture-selftest", host="xbox-series-x-declared"),
+                 "receipts declare different hosts: xbox-series-s-declared, xbox-series-x-declared"),
+                (change("capture-selftest-direct", app_memory_limit_mb=1024),
+                 "receipts record different app_memory_limit_mb: 5120, 1024"),
+                (change("capture-backend", steps=[],
+                        error="d3d12 backend init: D3D12CreateDevice hr=0x887a0004"),
+                 "capture-backend: probe error: d3d12 backend init: D3D12CreateDevice "
+                 "hr=0x887a0004"),
+                (change("capture-selftest",
+                        steps=receipt("capture-selftest-direct", True)["steps"]),
+                 "capture-selftest: steps differ from the sequence table"),
+                (change("capture-selftest", steps=receipt("init-selftest", True)["steps"]),
+                 "capture-selftest: steps differ from the sequence table"),
+                (step("capture-selftest", 0, created=False, create_hresult=0x80004005,
+                      failed_call="q4_0: graph_compute failed", stage_reached="first_dispatch"),
+                 "capture-selftest: init stopped after first_dispatch, before selftest "
+                 "(q4_0: graph_compute failed hr=0x80004005)"),
+                (step("capture-backend", 1, created=False, create_hresult=OUT_OF_MEMORY),
+                 "capture-backend: step 1 (create compute) was refused, before the COPY create"),
+                (step("capture-selftest-direct", 1, created=False, create_hresult=OUT_OF_MEMORY),
+                 "capture-selftest-direct: step 1 (create direct) was refused, before the COPY "
+                 "create"),
+                (step("capture-selftest-direct", 3, released=False),
+                 "capture-selftest-direct: step 3 (release compute) found no queue to release, "
+                 "before the COPY create"),
+                (removed_after("capture-selftest", 0),
+                 "capture-selftest: device removed after step 0 (init selftest, 0x887a0006), "
+                 "before the COPY create"),
+                (removed_after("capture-selftest-direct", 3),
+                 "capture-selftest-direct: device removed after step 3 (release compute, "
+                 "0x887a0006), before the COPY create"),
+                (removed_before,
+                 "capture-backend: device already removed before the first step (0x887a0006)")):
+            with self.subTest(reason=reason):
+                all_receipts = capture_receipts("YNY")
+                mutate(all_receipts)
+                self.assertEqual(gate.classify(all_receipts, campaign="capture"),
+                                 ("inconclusive", reason))
+                self.assertIn(reason, source)
+        # Each campaign reads only its own table.
+        for campaign in ("queues", "state", "init"):
+            self.assertEqual(gate.classify(capture_receipts("YNY"), campaign=campaign),
+                             ("inconclusive", "receipt for unknown sequence 'capture-backend'"))
+        self.assertEqual(gate.classify(list(reversed(capture_receipts("YNY"))),
+                                       campaign="capture")[0], "reproduced:capture-selftest")
+
+    def test_capture_receipts_are_records(self):
+        for name in CAPTURE_NAMES:
+            for created in (True, False):
+                r = receipt(name, created)
+                with self.subTest(name=name, created=created):
+                    self.assertEqual(gate.check_receipt(copy.deepcopy(r), table=CAPTURE_TABLE,
+                                                        log=run_log_of(r)), r)
+        built = receipt("capture-selftest-direct", True)
+        for change, message in (
+                (lambda r: r["steps"][3].update(released=False),
+                 "a release does not match the queue it releases"),
+                (lambda r: r["steps"][2].update(stage_reached="selftest"),
+                 "a create step reports a stage"),
+                (lambda r: r["steps"][0].update(stage_reached="backend"),
+                 "an init that reached its stage reports another"),
+                (lambda r: r["before"].update(memory_queried=True, local_budget_bytes=1),
+                 "an init sequence records a device before its init step")):
+            broken = copy.deepcopy(built)
+            change(broken)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                gate.check_receipt(broken, table=CAPTURE_TABLE)
+        # The capture runs the backend's init, so a knob set in its launch is refused.
+        with self.assertRaisesRegex(ValueError, "a d3d12 knob is set in this launch: rope=1"):
+            gate.check_receipt(copy.deepcopy(built), table=CAPTURE_TABLE,
+                               log="[xllama] d3d12: rope=1\n" + run_log_of(built))
+
     def test_the_backend_init_runs_the_stages_in_the_header_order(self):
         """The static check of init_gpu: one stop mark per stage, in kD3d12InitStages order,
         each followed by the same early return, and no stop unless the probe asks."""
@@ -804,7 +972,7 @@ class QueueProbe(unittest.TestCase):
         self.assertIn("d3d12queues.flag d3d12queues-result.json d3d12queues-result.json.done", driver)
         self.assertIn("--list-sequences", driver)
         # No sequence name is restated in the driver, and it leaves LocalState knobs alone.
-        for name in NAMES + STATE_NAMES + INIT_NAMES:
+        for name in NAMES + STATE_NAMES + INIT_NAMES + CAPTURE_NAMES:
             self.assertNotIn(name, driver)
         self.assertNotRegex(driver, r"\.txt")
 
@@ -819,6 +987,26 @@ class QueueProbe(unittest.TestCase):
             self.assertEqual(listed.stdout.split(), STATE_NAMES)
             listed = run("--list-sequences", "--campaign", "init")
             self.assertEqual(listed.stdout.split(), INIT_NAMES)
+            listed = run("--list-sequences", "--campaign", "capture")
+            self.assertEqual(listed.stdout.split(), CAPTURE_NAMES)
+            capture_dir = Path(tmp) / "capture"
+            capture_dir.mkdir()
+            write_set(capture_dir, capture_receipts("YNY"))
+            result = run(str(capture_dir), "--campaign", "capture", "--hardware",
+                         "xbox-series-s", "--write-classification")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("capture-selftest: app_memory_limit_mb=5120 init:selftest=0x00000000/"
+                          "removed=0x00000000 reached=selftest create:compute=0x00000000/"
+                          "removed=0x00000000 release:compute=released/removed=0x00000000 "
+                          "create:copy=0x8007000e/removed=0x887a0006", result.stdout)
+            self.assertIn("CLASSIFICATION=reproduced:capture-selftest (COPY was refused after the "
+                          "COMPUTE queue was created and released in capture-selftest",
+                          result.stdout)
+            self.assertEqual(run(str(capture_dir), "--campaign", "capture").returncode, 0)
+            # A capture directory is not an init campaign record.
+            result = run(str(capture_dir), "--campaign", "init")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("is not a receipt of a sequence in the table", result.stderr)
             init_dir = Path(tmp) / "init"
             init_dir.mkdir()
             write_set(init_dir, init_receipts("YYYYYYYYNNN"))
@@ -1117,6 +1305,29 @@ esac
             self.assertEqual(json.loads(recorded(gate.CLASSIFICATION_FILE))["classification"],
                              "never_refused")
             self.assertIn("TIMEOUT_S=600", driver.read_text())
+            # The capture campaign: three launches, each the backend's init then the
+            # capture's order, read by its own rule, with the same longer wait.
+            shutil.rmtree(out)
+            console_holds(capture_receipts("YYY"))
+            result, state = run("--campaign", "capture", "--hardware", "xbox-series-s",
+                                "--timeout", "1", HANG="capture-selftest")
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual((state / "started").read_text().split(), CAPTURE_NAMES[:2])
+            shutil.rmtree(out)
+            result, state = run("--campaign", "capture", "--hardware", "xbox-series-s")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((state / "started").read_text().split(), CAPTURE_NAMES)
+            self.assertEqual((state / "sent").read_text(),
+                             "".join(f"xbox-series-s\n{name}\n" for name in CAPTURE_NAMES))
+            self.assertIn("CLASSIFICATION=not_reproducible (COPY was created after the COMPUTE "
+                          "queue was created and released in every sequence", result.stdout)
+            self.assertEqual(json.loads(recorded(gate.CLASSIFICATION_FILE))["classification"],
+                             "not_reproducible")
+            self.assertEqual(sorted(p.name for p in out.glob("d3d12-queues-*.json")),
+                             sorted([gate.CLASSIFICATION_FILE]
+                                    + [gate.receipt_name(name) for name in CAPTURE_NAMES]))
+            # Without --out the campaign has its own directory beside the others.
+            self.assertIn("bench/results/d3d12-queue-capture", driver.read_text())
             self.assertEqual(subprocess.run([driver, "--campaign", "other"], env=env,
                                             capture_output=True).returncode, 2)
             self.assertEqual(subprocess.run([driver, "--hardware", "ps5"], env=env,

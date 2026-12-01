@@ -3,11 +3,13 @@
 # SPDX-License-Identifier: MIT
 """Verify a directory of d3d12queues receipts and classify them (#941).
 
-Three campaigns, each with its own sequence table and rule: `queues` (the
+Four campaigns, each with its own sequence table and rule: `queues` (the
 first experiment, classify_d3d12_queue_receipts), `state` (the second,
-classify_d3d12_queue_state_receipts) and `init` (the third, the backend's own
-init stopped after one stage per launch, classify_d3d12_queue_init_receipts). A
-directory holds one campaign.
+classify_d3d12_queue_state_receipts), `init` (the third, the backend's own
+init stopped after one stage per launch, classify_d3d12_queue_init_receipts)
+and `capture` (the fourth, the old capability capture's COMPUTE create and
+release before the COPY create on the backend's device,
+classify_d3d12_queue_capture_receipts). A directory holds one campaign.
 
 scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
@@ -17,7 +19,7 @@ scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
 This script checks every receipt against the schema and against the sequence
 table, recomputes the classification, and refuses a directory whose stated
-classification differs. The rules are the three classify_d3d12_queue_*
+classification differs. The rules are the four classify_d3d12_queue_*
 functions in src/bridge/d3d12_queue_probe.cpp, with their truth tables in the
 header; tests/test_d3d12_queues.py holds the two copies to the same answers.
 Nothing is restated here that the header owns:
@@ -26,6 +28,7 @@ Nothing is restated here that the header owns:
   sequences   kD3d12QueueSequences        include/xllama/d3d12_queue_probe.h
               kD3d12QueueStateSequences
               kD3d12QueueInitSequences
+              kD3d12QueueCaptureSequences
   states      kD3d12QueueStates
   stages      kD3d12InitStages, D3d12InitStage::staging (the last of init_gpu)
 
@@ -77,7 +80,7 @@ def receipt_schema(step):
 SCHEMAS = {1: receipt_schema(STEP_V1), 2: receipt_schema(STEP_V2), 3: receipt_schema(STEP)}
 SCHEMA = SCHEMAS[3]
 CAMPAIGNS = {"queues": "kD3d12QueueSequences", "state": "kD3d12QueueStateSequences",
-             "init": "kD3d12QueueInitSequences"}
+             "init": "kD3d12QueueInitSequences", "capture": "kD3d12QueueCaptureSequences"}
 STATED = {"schema_version": int, "classification": str, "reason": str, "observations": dict}
 CLASSIFICATIONS = ("H1_type", "H2_count", "H3_order", "H4_memory_or_other", "copy_available",
                    "inconclusive")
@@ -85,6 +88,10 @@ STATE_CLASSIFICATIONS = ("cause:<state>", "any_state", "combination", "not_in_li
                          "inconclusive")
 INIT_CLASSIFICATIONS = ("first_refusal_after:<stage>", "never_refused", "non_monotonic",
                         "inconclusive")
+CAPTURE_CLASSIFICATIONS = ("reproduced:<sequence>[,<sequence>...]", "not_reproducible",
+                           "inconclusive")
+# The campaigns whose first step runs the backend's own init.
+INIT_CAMPAIGNS = ("init", "capture")
 E_FAIL = 0x80004005
 CLASSIFICATION_FILE = "d3d12-queues-classification.json"
 # What the probe process logs (src/bridge/d3d12_queue_probe.cpp, uwp/inference-bridge.cpp).
@@ -144,7 +151,7 @@ def sequences(header=PROBE_HEADER, campaign="queues"):
     if not block:
         raise RuntimeError(f"{header}: no {array} table")
     known_states = states(header)
-    known_stages = init_stages(header) if campaign == "init" else ()
+    known_stages = init_stages(header) if campaign in INIT_CAMPAIGNS else ()
     table = {}
     for name, words in re.findall(r'\{\s*"([^"]+)"\s*,\s*"([^"]*)"\s*\}', block.group(1)):
         steps = []
@@ -346,13 +353,30 @@ def observe(name, receipt, table, campaign="queues"):
     if plan_of(steps) != table[name]:
         return None, f"{name}: steps differ from the sequence table"
     observed = observed_step(steps)
-    if campaign == "init":
+    if campaign in INIT_CAMPAIGNS:
         init = steps[0]
         if not init["created"]:
             return None, (f"{name}: init stopped after {init['stage_reached'] or 'no stage'}, "
                           f"before {init['state']} ({init['failed_call']} "
                           f"hr=0x{init['create_hresult']:08x})")
-        removed = init["after"]["device_removed_reason_hresult"]
+    if campaign == "capture":
+        # The COPY create reads the capture's order only if every step before it did what
+        # the table says on a device that was still there.
+        for index, step in enumerate(steps[:observed]):
+            if step["kind"] == "create" and not step["created"]:
+                return None, (f"{name}: step {index} (create {step['queue_type']}) was refused, "
+                              "before the COPY create")
+            if step["kind"] == "release" and not step["released"]:
+                return None, (f"{name}: step {index} (release {step['queue_type']}) found no "
+                              "queue to release, before the COPY create")
+            removed = step["after"]["device_removed_reason_hresult"]
+            if removed:
+                return None, (f"{name}: device removed after step {index} ({step['kind']} "
+                              f"{step.get('state') or step['queue_type']}, 0x{removed:08x}), "
+                              "before the COPY create")
+        return steps[observed]["created"], None
+    if campaign == "init":
+        removed = steps[0]["after"]["device_removed_reason_hresult"]
         if removed:
             return None, (f"{name}: device removed by the init (0x{removed:08x}), before the "
                           "COPY create")
@@ -376,8 +400,8 @@ def observe(name, receipt, table, campaign="queues"):
 
 
 def classify(receipts, table=None, campaign="queues"):
-    """classify_d3d12_queue_receipts, or classify_d3d12_queue_state_receipts for the state
-    campaign, branch for branch: (classification, reason)."""
+    """classify_d3d12_queue_receipts, or the state, init or capture campaign's
+    classify_d3d12_queue_*_receipts, branch for branch: (classification, reason)."""
     table = table or sequences(campaign=campaign)
     names = list(table)
     by_sequence = {}
@@ -407,6 +431,8 @@ def classify(receipts, table=None, campaign="queues"):
         return classify_state(names, created, table)
     if campaign == "init":
         return classify_init(names, created, table)
+    if campaign == "capture":
+        return classify_capture(names, created)
 
     def where(group, want):
         return ", ".join(name for name in group if created[name] == want)
@@ -486,6 +512,21 @@ def classify_init(names, created, table):
             f"from {refused[0]} on")
 
 
+def classify_capture(names, created):
+    """The capture campaign's rule, once every receipt has been read: any refused COPY
+    reproduces the refusal and names its sequences in table order."""
+    refused = [name for name in names if not created[name]]
+    kept = [name for name in names if created[name]]
+    if not refused:
+        return "not_reproducible", ("COPY was created after the COMPUTE queue was created and "
+                                    "released in every sequence: the refusal does not reproduce "
+                                    "on this build and firmware")
+    where = "every sequence" if not kept else (", ".join(refused) + " and created in "
+                                               + ", ".join(kept))
+    return ("reproduced:" + ",".join(refused),
+            f"COPY was refused after the COMPUTE queue was created and released in {where}")
+
+
 def verify_directory(directory, hardware=None, write=False, force=False, table=None,
                      campaign="queues"):
     """Check every receipt in `directory` and return the statement: classification, reason
@@ -558,7 +599,7 @@ def main():
     parser.add_argument("--campaign", choices=tuple(CAMPAIGNS), default="queues",
                         help="the sequence table and rule the directory is read by "
                              "(default: queues, the first experiment; state, the second; init, "
-                             "the third)")
+                             "the third; capture, the fourth)")
     args = parser.parse_args()
     table = sequences(campaign=args.campaign)
     if args.list_sequences:

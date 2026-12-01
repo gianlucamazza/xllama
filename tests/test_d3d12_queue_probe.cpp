@@ -86,6 +86,16 @@ std::vector<D3d12QueueProbeResult> init_receipts(const std::string& pattern) {
     return out;
 }
 
+// The same for the capture campaign's table.
+std::vector<D3d12QueueProbeResult> capture_receipts(const std::string& pattern) {
+    REQUIRE(pattern.size() == kD3d12QueueCaptureSequenceCount);
+    std::vector<D3d12QueueProbeResult> out;
+    for (std::size_t i = 0; i < pattern.size(); ++i)
+        if (pattern[i] != '-')
+            out.push_back(receipt(kD3d12QueueCaptureSequences[i].name, pattern[i] == 'Y'));
+    return out;
+}
+
 D3d12QueueProbeResult& of(std::vector<D3d12QueueProbeResult>& all, const std::string& sequence) {
     for (auto& r : all)
         if (r.sequence == sequence)
@@ -186,9 +196,11 @@ TEST_CASE("d3d12_queue_probe: the state sequence table") {
 }
 
 TEST_CASE("d3d12_queue_probe: an unknown sequence name is an error, never a default") {
-    for (const char* name : {"", "copy", "COPY-ONLY", "copy-only ", "default", "third", "state",
-                             "executed", "state-ALL", "=executed +copy", "init", "init-DEVICE",
-                             "device", "@device +copy", "init-pipelines"}) {
+    for (const char* name :
+         {"", "copy", "COPY-ONLY", "copy-only ", "default", "third", "state", "executed",
+          "state-ALL", "=executed +copy", "init", "init-DEVICE", "device", "@device +copy",
+          "init-pipelines", "capture", "capture-SELFTEST", "@selftest +compute -1 +copy",
+          "capture-selftest-direct "}) {
         CAPTURE(name);
         CHECK_FALSE(d3d12_queue_sequence_steps(name));
         const auto r = run_d3d12_queue_probe("xbox-series-s-declared", name);
@@ -907,6 +919,249 @@ TEST_CASE("d3d12_queue_probe: init receipts that cannot be read together are inc
         all = init_receipts("YYYYNNNNNNN");
         of(all, "init-device").before.device_removed_reason_hresult = kDeviceHung;
         inconclusive(all, "init-device: device already removed before the first step "
+                          "(0x887a0006)");
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: the capture sequence table") {
+    struct Step {
+        const char* kind;
+        const char* queue_type;
+        int queue_step;
+        const char* state;
+    };
+    struct Row {
+        const char* name;
+        std::vector<Step> steps;
+    };
+    // The init step is step 0, so a release names the COMPUTE create by its
+    // index counted from the init step: -1 after one create, -2 after two.
+    const Row rows[] = {
+        {"capture-backend",
+         {{"init", "", 0, "backend"},
+          {"create", "compute", 1, ""},
+          {"release", "compute", 1, ""},
+          {"create", "copy", 3, ""}}},
+        {"capture-selftest",
+         {{"init", "", 0, "selftest"},
+          {"create", "compute", 1, ""},
+          {"release", "compute", 1, ""},
+          {"create", "copy", 3, ""}}},
+        {"capture-selftest-direct",
+         {{"init", "", 0, "selftest"},
+          {"create", "direct", 1, ""},
+          {"create", "compute", 2, ""},
+          {"release", "compute", 2, ""},
+          {"create", "copy", 4, ""}}},
+    };
+    REQUIRE(kD3d12QueueCaptureSequenceCount == 3);
+    for (std::size_t i = 0; i < kD3d12QueueCaptureSequenceCount; ++i) {
+        CAPTURE(rows[i].name);
+        CHECK(std::string(kD3d12QueueCaptureSequences[i].name) == rows[i].name);
+        const auto steps = d3d12_queue_sequence_steps(rows[i].name);
+        REQUIRE(steps);
+        REQUIRE(steps->size() == rows[i].steps.size());
+        for (std::size_t s = 0; s < steps->size(); ++s) {
+            CAPTURE(s);
+            const auto& step = (*steps)[s];
+            CHECK(step.kind == rows[i].steps[s].kind);
+            CHECK(step.queue_type == rows[i].steps[s].queue_type);
+            CHECK(step.queue_step == rows[i].steps[s].queue_step);
+            CHECK(step.state == rows[i].steps[s].state);
+            CHECK_FALSE(step.created);
+            CHECK_FALSE(step.released);
+            CHECK(step.stage_reached.empty());
+        }
+        // Each release frees the COMPUTE queue its sequence created.
+        const auto& release = (*steps)[steps->size() - 2];
+        CHECK((*steps)[static_cast<std::size_t>(release.queue_step)].kind == "create");
+        CHECK((*steps)[static_cast<std::size_t>(release.queue_step)].queue_type == "compute");
+    }
+    // The four campaigns' names do not overlap.
+    for (const auto& capture : kD3d12QueueCaptureSequences) {
+        for (const auto& queue : kD3d12QueueSequences)
+            CHECK(std::string(queue.name) != capture.name);
+        for (const auto& state : kD3d12QueueStateSequences)
+            CHECK(std::string(state.name) != capture.name);
+        for (const auto& init : kD3d12QueueInitSequences)
+            CHECK(std::string(init.name) != capture.name);
+        // The flag holds the declaration and the name in 64 bytes.
+        std::istringstream flag("xbox-series-s\r\n" + std::string(capture.name) + "\r\n");
+        CHECK(read_d3d12_queue_flag(flag).sequence == capture.name);
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: the capture classification names") {
+    using C = D3d12QueueCaptureClassification;
+    CHECK(d3d12_queue_capture_verdict_text({C::reproduced, {"capture-backend"}, "r"}) ==
+          "reproduced:capture-backend");
+    CHECK(d3d12_queue_capture_verdict_text(
+              {C::reproduced, {"capture-backend", "capture-selftest-direct"}, "r"}) ==
+          "reproduced:capture-backend,capture-selftest-direct");
+    CHECK(d3d12_queue_capture_verdict_text({C::not_reproducible, {}, "r"}) == "not_reproducible");
+    CHECK(d3d12_queue_capture_verdict_text({C::inconclusive, {}, "r"}) == "inconclusive");
+}
+
+// tests/test_d3d12_queues.py reads this table too and requires the same
+// answers from scripts/verify-d3d12-queues.py --campaign capture.
+TEST_CASE("d3d12_queue_probe: the capture truth table, one row per outcome") {
+    struct CaptureCase {
+        // capture-backend capture-selftest capture-selftest-direct
+        const char* pattern;
+        const char* classification;
+        const char* reason;
+    };
+    const CaptureCase capture_cases[] = {
+        {"YYY", "not_reproducible",
+         "COPY was created after the COMPUTE queue was created and released in every sequence: "
+         "the refusal does not reproduce on this build and firmware"},
+        {"NYY", "reproduced:capture-backend",
+         "COPY was refused after the COMPUTE queue was created and released in capture-backend "
+         "and created in capture-selftest, capture-selftest-direct"},
+        {"YNY", "reproduced:capture-selftest",
+         "COPY was refused after the COMPUTE queue was created and released in capture-selftest "
+         "and created in capture-backend, capture-selftest-direct"},
+        {"YYN", "reproduced:capture-selftest-direct",
+         "COPY was refused after the COMPUTE queue was created and released in "
+         "capture-selftest-direct and created in capture-backend, capture-selftest"},
+        {"NNY", "reproduced:capture-backend,capture-selftest",
+         "COPY was refused after the COMPUTE queue was created and released in capture-backend, "
+         "capture-selftest and created in capture-selftest-direct"},
+        {"YNN", "reproduced:capture-selftest,capture-selftest-direct",
+         "COPY was refused after the COMPUTE queue was created and released in capture-selftest, "
+         "capture-selftest-direct and created in capture-backend"},
+        {"NNN", "reproduced:capture-backend,capture-selftest,capture-selftest-direct",
+         "COPY was refused after the COMPUTE queue was created and released in every sequence"},
+        {"---", "inconclusive",
+         "missing sequences: capture-backend, capture-selftest, capture-selftest-direct"},
+        {"YY-", "inconclusive", "missing sequences: capture-selftest-direct"},
+    };
+    for (const auto& c : capture_cases) {
+        CAPTURE(c.pattern);
+        const auto verdict = classify_d3d12_queue_capture_receipts(capture_receipts(c.pattern));
+        CHECK(d3d12_queue_capture_verdict_text(verdict) == c.classification);
+        CHECK(verdict.reason == c.reason);
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: every capture pattern has exactly the outcome the table gives it") {
+    using C = D3d12QueueCaptureClassification;
+    int counts[3] = {};
+    for (int bits = 0; bits < 8; ++bits) {
+        std::string pattern;
+        std::vector<std::string> refused;
+        for (std::size_t i = 0; i < kD3d12QueueCaptureSequenceCount; ++i) {
+            const bool created = (bits >> i) & 1;
+            pattern += created ? 'Y' : 'N';
+            if (!created)
+                refused.push_back(kD3d12QueueCaptureSequences[i].name);
+        }
+        CAPTURE(pattern);
+        const auto verdict = classify_d3d12_queue_capture_receipts(capture_receipts(pattern));
+        CHECK_FALSE(verdict.reason.empty());
+        CHECK(verdict.reason.find('\n') == std::string::npos);
+        ++counts[static_cast<int>(verdict.classification)];
+        CHECK((verdict.classification == C::not_reproducible) == refused.empty());
+        CHECK((verdict.classification == C::reproduced) == !refused.empty());
+        CHECK(verdict.sequences == refused);
+    }
+    CHECK(counts[static_cast<int>(C::reproduced)] == 7);
+    CHECK(counts[static_cast<int>(C::not_reproducible)] == 1);
+    CHECK(counts[static_cast<int>(C::inconclusive)] == 0);
+}
+
+TEST_CASE("d3d12_queue_probe: capture receipts that cannot be read together are inconclusive") {
+    using C = D3d12QueueCaptureClassification;
+    const auto inconclusive = [](const std::vector<D3d12QueueProbeResult>& all,
+                                 const std::string& reason) {
+        const auto verdict = classify_d3d12_queue_capture_receipts(all);
+        CHECK(verdict.classification == C::inconclusive);
+        CHECK(verdict.sequences.empty());
+        CHECK(verdict.reason == reason);
+    };
+    auto all = capture_receipts("YNY");
+    std::vector<D3d12QueueProbeResult> reversed(all.rbegin(), all.rend());
+    CHECK(d3d12_queue_capture_verdict_text(classify_d3d12_queue_capture_receipts(reversed)) ==
+          "reproduced:capture-selftest");
+    // Each campaign reads only its own table.
+    CHECK(classify_d3d12_queue_init_receipts(all).reason ==
+          "receipt for unknown sequence 'capture-backend'");
+    CHECK(classify_d3d12_queue_state_receipts(all).reason ==
+          "receipt for unknown sequence 'capture-backend'");
+    CHECK(classify_d3d12_queue_receipts(all).reason ==
+          "receipt for unknown sequence 'capture-backend'");
+
+    SUBCASE("a receipt of another campaign") {
+        all.push_back(receipt("init-selftest", true));
+        inconclusive(all, "receipt for unknown sequence 'init-selftest'");
+    }
+    SUBCASE("two receipts for one sequence") {
+        all.push_back(receipt("capture-backend", false));
+        inconclusive(all, "two receipts for capture-backend");
+    }
+    SUBCASE("different hosts and designations") {
+        of(all, "capture-selftest").host = "xbox-series-x-declared";
+        inconclusive(all, "receipts declare different hosts: xbox-series-s-declared, "
+                          "xbox-series-x-declared");
+        all = capture_receipts("YNY");
+        of(all, "capture-selftest-direct").app_memory_limit_mb = 1024;
+        inconclusive(all, "receipts record different app_memory_limit_mb: 5120, 1024");
+    }
+    SUBCASE("a probe error and steps that are not the sequence's") {
+        auto& r = of(all, "capture-backend");
+        r.steps.clear();
+        r.error = "d3d12 backend init: D3D12CreateDevice hr=0x887a0004";
+        inconclusive(all, "capture-backend: probe error: d3d12 backend init: D3D12CreateDevice "
+                          "hr=0x887a0004");
+        all = capture_receipts("YNY");
+        of(all, "capture-selftest").steps =
+            d3d12_queue_sequence_steps("capture-selftest-direct").value();
+        inconclusive(all, "capture-selftest: steps differ from the sequence table");
+        // The init campaign's selftest row is not the capture's.
+        all = capture_receipts("YNY");
+        of(all, "capture-selftest").steps = d3d12_queue_sequence_steps("init-selftest").value();
+        inconclusive(all, "capture-selftest: steps differ from the sequence table");
+    }
+    SUBCASE("an init that did not reach its stage") {
+        auto& init = of(all, "capture-selftest").steps[0];
+        init.created = false;
+        init.create_hresult = 0x80004005;
+        init.failed_call = "q4_0: graph_compute failed";
+        init.stage_reached = "first_dispatch";
+        inconclusive(all, "capture-selftest: init stopped after first_dispatch, before selftest "
+                          "(q4_0: graph_compute failed hr=0x80004005)");
+    }
+    SUBCASE("a COMPUTE or DIRECT create that was refused") {
+        auto& compute = of(all, "capture-backend").steps[1];
+        compute.created = false;
+        compute.create_hresult = kOutOfMemory;
+        inconclusive(all, "capture-backend: step 1 (create compute) was refused, before the COPY "
+                          "create");
+        all = capture_receipts("YNY");
+        auto& direct = of(all, "capture-selftest-direct").steps[1];
+        direct.created = false;
+        direct.create_hresult = kOutOfMemory;
+        inconclusive(all, "capture-selftest-direct: step 1 (create direct) was refused, before "
+                          "the COPY create");
+    }
+    SUBCASE("a COMPUTE queue that was not released") {
+        of(all, "capture-selftest-direct").steps[3].released = false;
+        inconclusive(all, "capture-selftest-direct: step 3 (release compute) found no queue to "
+                          "release, before the COPY create");
+    }
+    SUBCASE("a device removed before the COPY create") {
+        of(all, "capture-selftest").steps[0].after.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "capture-selftest: device removed after step 0 (init selftest, "
+                          "0x887a0006), before the COPY create");
+        all = capture_receipts("YNY");
+        of(all, "capture-selftest-direct").steps[3].after.device_removed_reason_hresult =
+            kDeviceHung;
+        inconclusive(all, "capture-selftest-direct: device removed after step 3 (release "
+                          "compute, 0x887a0006), before the COPY create");
+        // A removal recorded before the first step is read as for the other campaigns.
+        all = capture_receipts("YNY");
+        of(all, "capture-backend").before.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "capture-backend: device already removed before the first step "
                           "(0x887a0006)");
     }
 }

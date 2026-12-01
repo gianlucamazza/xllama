@@ -10,16 +10,20 @@
 // table at classify_d3d12_queue_receipts. Device removal is sticky for the
 // process, so a sequence never shares a launch with another.
 //
-// The probe loads no model. Only the init campaign touches the GGML backend.
+// The probe loads no model. Only the init and capture campaigns touch the GGML
+// backend.
 //
-// Three campaigns share the probe, each with its own sequence table and its
+// Four campaigns share the probe, each with its own sequence table and its
 // own classifier: the queue campaign (kD3d12QueueSequences, the first
 // experiment) varies only the queues; the state campaign
 // (kD3d12QueueStateSequences, the second) gives a probe-owned device
 // backend-like state before it creates the COPY queue, one kind of state per
 // launch; the init campaign (kD3d12QueueInitSequences, the third) runs the d3d12
 // backend's own init on the backend's own device up to one stage per launch,
-// then creates the COPY queue on that device.
+// then creates the COPY queue on that device; the capture campaign
+// (kD3d12QueueCaptureSequences, the fourth) runs that init, then the old
+// capability capture's order on the backend's device: a COMPUTE queue created
+// and released, then the COPY create.
 //
 // This header is D3D12-free: the sequence table, the receipt and the
 // classification are host-tested.
@@ -44,7 +48,8 @@ inline constexpr int kD3d12QueueProbeSchema = 3;
 // The sequence tables: their one home. `steps` is a space-separated list, run
 // left to right on one device:
 //   +direct | +compute | +copy   create a queue of that type and keep it
-//   -N                           release the queue step N created (0-based)
+//   -N                           release the queue step N created (0-based,
+//                                counting an @ step: it is step 0)
 //   =<state>                     build that state (kD3d12QueueStates) and keep it
 //   @<stage>                     run the d3d12 backend's init through that stage
 //                                (kD3d12InitStages); its device is the one the
@@ -172,6 +177,27 @@ inline constexpr D3d12QueueSequence kD3d12QueueInitSequences[] = {
 inline constexpr std::size_t kD3d12QueueInitSequenceCount =
     sizeof(kD3d12QueueInitSequences) / sizeof(kD3d12QueueInitSequences[0]);
 
+// The capture campaign (docs/gguf-gpu-decode.md, "Fourth experiment"): the
+// old capability capture's own order on the backend's device, after the
+// backend's init through a stage. The capture created a COMPUTE queue,
+// released it, then created the COPY queue, the observation. The init step is
+// step 0, so `-1` releases the COMPUTE queue step 1 created and `-2` the one
+// step 2 created.
+//   capture-backend          after the whole init, before any selftest case:
+//                            where the #829 capture ran
+//   capture-selftest         after the whole selftest: where the recorded
+//                            refusals happened
+//   capture-selftest-direct  after the whole selftest, the first experiment's
+//                            default-order shape: a DIRECT queue beside the
+//                            backend's own, then COMPUTE, released, then COPY
+inline constexpr D3d12QueueSequence kD3d12QueueCaptureSequences[] = {
+    {"capture-backend", "@backend +compute -1 +copy"},
+    {"capture-selftest", "@selftest +compute -1 +copy"},
+    {"capture-selftest-direct", "@selftest +direct +compute -2 +copy"},
+};
+inline constexpr std::size_t kD3d12QueueCaptureSequenceCount =
+    sizeof(kD3d12QueueCaptureSequences) / sizeof(kD3d12QueueCaptureSequences[0]);
+
 // What the device reports between steps.
 struct D3d12QueueDeviceState {
     std::uint32_t device_removed_reason_hresult = 0; // GetDeviceRemovedReason
@@ -223,7 +249,7 @@ struct D3d12QueueProbeResult {
     std::string error; // why no step ran: unknown sequence, no device
 };
 
-// The steps of a named sequence, from any of the three tables, with their result fields
+// The steps of a named sequence, from any of the four tables, with their result fields
 // unset; nullopt for a name neither table holds.
 std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std::string& name);
 
@@ -386,10 +412,58 @@ std::string d3d12_queue_init_verdict_text(const D3d12QueueInitVerdict& verdict);
 D3d12QueueInitVerdict
 classify_d3d12_queue_init_receipts(const std::vector<D3d12QueueProbeResult>& receipts);
 
+enum class D3d12QueueCaptureClassification {
+    reproduced,
+    not_reproducible,
+    inconclusive,
+};
+
+struct D3d12QueueCaptureVerdict {
+    D3d12QueueCaptureClassification classification = D3d12QueueCaptureClassification::inconclusive;
+    // reproduced: the sequences whose COPY create was refused, in table order;
+    // empty otherwise.
+    std::vector<std::string> sequences;
+    std::string reason; // one line
+};
+// "reproduced:<sequence>[,<sequence>...]", "not_reproducible", "inconclusive".
+std::string d3d12_queue_capture_verdict_text(const D3d12QueueCaptureVerdict& verdict);
+
+// The decision rule over the three receipts of the capture campaign, one
+// console, one designation. Preregistered in docs/gguf-gpu-decode.md ("Fourth
+// experiment") before any console run.
+//
+// One observation per sequence: Y the COPY queue was created on the backend's
+// device after the COMPUTE queue was created and released, N refused. Columns
+// are the kD3d12QueueCaptureSequences rows in order.
+//
+//   capture-  capture-  capture-
+//   backend   selftest  selftest-direct   classification
+//   Y         Y         Y                 not_reproducible
+//   any N in at least one column          reproduced:<the N sequences, in table order>
+//
+// reproduced: the capture's own order on the backend's device is enough for
+// the refusal; the refusing sequences name what it needs (after the init
+// alone, after the selftest, with or without a second DIRECT queue).
+// not_reproducible: with the first three campaigns, every difference between
+// the probe and the recorded refusals has been run without a refusal, so the
+// refusal does not reproduce on this build and firmware.
+//
+// Also inconclusive, before the table is read, as for the other campaigns: a
+// receipt for a name this table does not hold, two receipts for one sequence,
+// a missing sequence, receipts that declare different hosts or memory limits,
+// and a receipt that has an error, whose device was removed before its first
+// step, or whose steps differ from the table. And for this campaign, since the
+// COPY create then did not follow the capture's order on a live device: an
+// init that did not reach its stage, a COMPUTE (or DIRECT) create that was
+// refused, a release that found no queue, and a device removed after any step
+// before the COPY create.
+D3d12QueueCaptureVerdict
+classify_d3d12_queue_capture_receipts(const std::vector<D3d12QueueProbeResult>& receipts);
+
 // d3d12queues.flag, at most 64 bytes:
 //   line 1  the hardware declaration, as in d3d12fault.flag and d3d12be.flag:
 //           xbox-series-s, xbox-series-x, or empty
-//   line 2  the sequence name, from any of the three tables
+//   line 2  the sequence name, from any of the four tables
 // Line endings may be LF or CRLF and the last one is optional. An oversized
 // flag or a third line gives two empty strings, so the receipt records an
 // unknown sequence instead of running a default.
