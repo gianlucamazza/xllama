@@ -10,13 +10,16 @@
 // table at classify_d3d12_queue_receipts. Device removal is sticky for the
 // process, so a sequence never shares a launch with another.
 //
-// The probe registers no GGML backend and loads no model.
+// The probe loads no model. Only the init campaign touches the GGML backend.
 //
-// Two campaigns share the probe, each with its own sequence table and its own
-// classifier: the queue campaign (kD3d12QueueSequences, the first experiment)
-// varies only the queues; the state campaign (kD3d12QueueStateSequences, the
-// second) gives the device backend-like state before it creates the COPY
-// queue, one kind of state per launch.
+// Three campaigns share the probe, each with its own sequence table and its
+// own classifier: the queue campaign (kD3d12QueueSequences, the first
+// experiment) varies only the queues; the state campaign
+// (kD3d12QueueStateSequences, the second) gives a probe-owned device
+// backend-like state before it creates the COPY queue, one kind of state per
+// launch; the init campaign (kD3d12QueueInitSequences, the third) runs the d3d12
+// backend's own init on the backend's own device up to one stage per launch,
+// then creates the COPY queue on that device.
 //
 // This header is D3D12-free: the sequence table, the receipt and the
 // classification are host-tested.
@@ -33,15 +36,19 @@
 
 namespace xllama {
 
-// 2: every step has `state` and `failed_call` (state steps). Schema 1 receipts,
-// the first campaign's, have neither and are read as queue steps.
-inline constexpr int kD3d12QueueProbeSchema = 2;
+// 3: every step has `stage_reached` (init steps). Schema 2 receipts, the state
+// campaign's, lack it; schema 1 receipts, the first campaign's, also lack
+// `state` and `failed_call`. Both are still read.
+inline constexpr int kD3d12QueueProbeSchema = 3;
 
 // The sequence tables: their one home. `steps` is a space-separated list, run
 // left to right on one device:
 //   +direct | +compute | +copy   create a queue of that type and keep it
 //   -N                           release the queue step N created (0-based)
 //   =<state>                     build that state (kD3d12QueueStates) and keep it
+//   @<stage>                     run the d3d12 backend's init through that stage
+//                                (kD3d12InitStages); its device is the one the
+//                                later steps use. Only as the first step.
 // scripts/verify-d3d12-queues.py reads these rows from this file.
 struct D3d12QueueSequence {
     const char* name;
@@ -95,6 +102,76 @@ inline constexpr D3d12QueueSequence kD3d12QueueStateSequences[] = {
 inline constexpr std::size_t kD3d12QueueStateSequenceCount =
     sizeof(kD3d12QueueStateSequences) / sizeof(kD3d12QueueStateSequences[0]);
 
+// The d3d12 backend's init, in the order it runs (docs/gguf-gpu-decode.md,
+// "Third experiment"). Each stage includes every stage before it. The first
+// kD3d12InitGpuStageCount are init_gpu's in src/bridge/ggml_d3d12.cpp, which
+// marks the end of each with stop_after(g, D3d12InitStage::<stage>);
+// tests/test_d3d12_queues.py holds those marks to this order. The rest are the
+// calls the headless selftest makes once init_gpu has run.
+//   device          the backend's device (d3d12c::create_device), its LUID, the
+//                   shader-model and ARCHITECTURE1 queries, the cache-coherent
+//                   UMA and cs_6_4 checks
+//   queue           the DIRECT queue and its fence
+//   list            the DIRECT allocator and list, created and closed
+//   root            the root signature (with ROPE only when d3d12-rope.txt asks)
+//   pipelines_mmv   the twelve MMV pipelines: six weight types, 64 and 128 threads
+//   pipelines_other the Q6_K GET_ROWS pipeline, and the four-column prefill, bias
+//                   ADD and ROPE pipelines when their knobs ask (none without)
+//   timestamps      the 2-query timestamp heap and its 256-byte readback buffer
+//   staging         the 8 MiB UPLOAD staging and READBACK rings, mapped: init_gpu
+//                   is complete
+//   backend         ggml_d3d12_register and one ggml backend handle, freed again
+//                   as the selftest frees its own
+//   first_dispatch  a backend handle and the selftest's first matmul case
+//                   (q4_0 8192 x 2048, one column: warm-up, five timed runs,
+//                   readback)
+//   selftest        the whole selftest, run_d3d12_selftest: the work done before
+//                   the recorded refusals. It replaces first_dispatch, whose case
+//                   is its first matmul, rather than running that case twice.
+enum class D3d12InitStage : std::size_t {
+    device,
+    queue,
+    list,
+    root,
+    pipelines_mmv,
+    pipelines_other,
+    timestamps,
+    staging,
+    backend,
+    first_dispatch,
+    selftest,
+};
+inline constexpr const char* kD3d12InitStages[] = {
+    "device",     "queue",   "list",    "root",           "pipelines_mmv", "pipelines_other",
+    "timestamps", "staging", "backend", "first_dispatch", "selftest"};
+inline constexpr std::size_t kD3d12InitStageCount =
+    sizeof(kD3d12InitStages) / sizeof(kD3d12InitStages[0]);
+static_assert(kD3d12InitStageCount == static_cast<std::size_t>(D3d12InitStage::selftest) + 1,
+              "one name per D3d12InitStage");
+inline constexpr std::size_t kD3d12InitGpuStageCount =
+    static_cast<std::size_t>(D3d12InitStage::staging) + 1;
+
+// The stage a name gives, from kD3d12InitStages; nullopt for any other name.
+std::optional<D3d12InitStage> d3d12_init_stage(const std::string& name);
+
+// The init campaign: the backend's init through each stage, one per launch,
+// each followed by one COPY create on the backend's device, the observation.
+inline constexpr D3d12QueueSequence kD3d12QueueInitSequences[] = {
+    {"init-device", "@device +copy"},
+    {"init-queue", "@queue +copy"},
+    {"init-list", "@list +copy"},
+    {"init-root", "@root +copy"},
+    {"init-pipelines_mmv", "@pipelines_mmv +copy"},
+    {"init-pipelines_other", "@pipelines_other +copy"},
+    {"init-timestamps", "@timestamps +copy"},
+    {"init-staging", "@staging +copy"},
+    {"init-backend", "@backend +copy"},
+    {"init-first_dispatch", "@first_dispatch +copy"},
+    {"init-selftest", "@selftest +copy"},
+};
+inline constexpr std::size_t kD3d12QueueInitSequenceCount =
+    sizeof(kD3d12QueueInitSequences) / sizeof(kD3d12QueueInitSequences[0]);
+
 // What the device reports between steps.
 struct D3d12QueueDeviceState {
     std::uint32_t device_removed_reason_hresult = 0; // GetDeviceRemovedReason
@@ -106,23 +183,28 @@ struct D3d12QueueDeviceState {
 };
 
 struct D3d12QueueStep {
-    std::string kind; // "create" | "release" | "state"
+    std::string kind; // "create" | "release" | "state" | "init"
     // "direct" | "compute" | "copy": the queue created or released; empty for
-    // a state step.
+    // a state or an init step.
     std::string queue_type;
     // The step that creates the queue this step acts on: its own index for a
-    // create or a state step, the N of "-N" for a release.
+    // create, a state or an init step, the N of "-N" for a release.
     int queue_step = 0;
-    std::string state; // state step: the state it builds; empty otherwise
-    // create: CreateCommandQueue. state: the HRESULT of failed_call, or E_FAIL
-    // (0x80004005) when that failure has none (a fence that did not complete).
-    // 0 for a release.
+    // state step: the state it builds. init step: the last stage it asks the
+    // backend's init to run. Empty otherwise.
+    std::string state;
+    // create: CreateCommandQueue. state, init: the HRESULT of failed_call, or
+    // E_FAIL (0x80004005) when that failure has none (a fence that did not
+    // complete, a selftest case that did not run). 0 for a release.
     std::uint32_t create_hresult = 0;
     // create: the call succeeded and returned a queue. state: every object of
-    // the state was built.
+    // the state was built. init: the init reached `state`.
     bool created = false;
-    bool released = false;       // release: there was a queue to release
-    std::string failed_call;     // state: the first call that failed; empty when built
+    bool released = false;   // release: there was a queue to release
+    std::string failed_call; // state, init: the first call that failed; empty when built
+    // init: the last stage that completed, from kD3d12InitStages; empty when
+    // none did, and for every other kind of step.
+    std::string stage_reached;
     D3d12QueueDeviceState after; // right after the step
 };
 
@@ -131,7 +213,9 @@ struct D3d12QueueProbeResult {
     std::string sequence;
     // 1024 under App, 5120 under Game: the designation of this launch.
     std::uint64_t app_memory_limit_mb = 0;
-    D3d12QueueDeviceState before; // device created, no queue yet
+    // Device created, no queue yet. Empty (memory_queried false) for an init
+    // sequence: its device is the backend's, acquired by the init step.
+    D3d12QueueDeviceState before;
     // Every step of the sequence, in order. A step after a failed create or a
     // removed device is still attempted: its result is data. Empty when
     // `error` is set.
@@ -139,7 +223,7 @@ struct D3d12QueueProbeResult {
     std::string error; // why no step ran: unknown sequence, no device
 };
 
-// The steps of a named sequence, from either table, with their result fields
+// The steps of a named sequence, from any of the three tables, with their result fields
 // unset; nullopt for a name neither table holds.
 std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std::string& name);
 
@@ -254,10 +338,58 @@ std::string d3d12_queue_state_verdict_text(const D3d12QueueStateVerdict& verdict
 D3d12QueueStateVerdict
 classify_d3d12_queue_state_receipts(const std::vector<D3d12QueueProbeResult>& receipts);
 
+enum class D3d12QueueInitClassification {
+    first_refusal_after,
+    never_refused,
+    non_monotonic,
+    inconclusive,
+};
+
+struct D3d12QueueInitVerdict {
+    D3d12QueueInitClassification classification = D3d12QueueInitClassification::inconclusive;
+    std::string stage;  // first_refusal_after: the first stage refused; empty otherwise
+    std::string reason; // one line
+};
+// "first_refusal_after:<stage>", "never_refused", "non_monotonic", "inconclusive".
+std::string d3d12_queue_init_verdict_text(const D3d12QueueInitVerdict& verdict);
+
+// The decision rule over the eleven receipts of the init campaign, one
+// console, one designation. Preregistered in docs/gguf-gpu-decode.md ("Third
+// experiment") before any console run.
+//
+// One observation per sequence: Y the COPY queue was created on the backend's
+// device after its init through that stage, N refused. Columns are the
+// kD3d12QueueInitSequences rows, in stage order.
+//
+//   pattern                       classification
+//   Y ... Y  N ... N  (k Y, k<11) first_refusal_after:<stage k>
+//   Y ... Y           (all Y)     never_refused
+//   any N followed by a Y         non_monotonic
+//
+// first_refusal_after:<stage>: COPY is created through the stage before it and
+// refused from that stage on, so what that stage adds to the device is enough;
+// for device, the first stage, the backend's device refuses COPY from the
+// start. never_refused: COPY is created after the whole selftest, so the
+// refusal needs something neither the init nor the selftest does, such as the
+// capture's own COMPUTE create and release before the COPY. non_monotonic: a
+// refusal that a later stage does not keep, which no single cause explains;
+// the reason names where COPY was refused and where it was created again.
+//
+// Also inconclusive, before the table is read, as for the other campaigns: a
+// receipt for a name this table does not hold, two receipts for one sequence,
+// a missing sequence, receipts that declare different hosts or memory limits,
+// and a receipt that has an error, whose device was removed before its first
+// step, or whose steps differ from the table. And for this campaign: an init
+// that did not reach its stage, and a device removed by the init, before the
+// COPY create, since the create then did not follow that stage on a live
+// device.
+D3d12QueueInitVerdict
+classify_d3d12_queue_init_receipts(const std::vector<D3d12QueueProbeResult>& receipts);
+
 // d3d12queues.flag, at most 64 bytes:
 //   line 1  the hardware declaration, as in d3d12fault.flag and d3d12be.flag:
 //           xbox-series-s, xbox-series-x, or empty
-//   line 2  the sequence name, from either table
+//   line 2  the sequence name, from any of the three tables
 // Line endings may be LF or CRLF and the last one is optional. An oversized
 // flag or a third line gives two empty strings, so the receipt records an
 // unknown sequence instead of running a default.
@@ -281,7 +413,8 @@ inline D3d12QueueFlag read_d3d12_queue_flag(std::istream& flag) {
 
 // Run one sequence. `host` goes into the receipt unchanged. An unknown
 // `sequence` is the error "unknown sequence '<name>'" on every platform.
-// Windows: creates its own device and runs the steps. Non-Windows: error
+// Windows: creates its own device and runs the steps; an init sequence takes
+// the backend's device from its init step instead. Non-Windows: error
 // "d3d12 unavailable on this platform".
 D3d12QueueProbeResult run_d3d12_queue_probe(const std::string& host, const std::string& sequence);
 

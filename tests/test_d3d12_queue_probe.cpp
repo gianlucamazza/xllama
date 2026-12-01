@@ -34,6 +34,8 @@ D3d12QueueProbeResult receipt(const std::string& sequence, bool observed_created
     r.app_memory_limit_mb = 5120;
     r.before = {0, true, 8000000000ull, 1000000ull};
     r.steps = d3d12_queue_sequence_steps(sequence).value();
+    if (r.steps.front().kind == "init")
+        r.before = {}; // the backend's device does not exist before the init step
     const std::size_t observed = observed_step(r.steps);
     bool removed = false;
     for (std::size_t i = 0; i < r.steps.size(); ++i) {
@@ -45,7 +47,9 @@ D3d12QueueProbeResult receipt(const std::string& sequence, bool observed_created
         } else if (s.kind == "release") {
             s.released = true;
         } else {
-            s.created = true; // a state step: built
+            s.created = true; // a state step built, an init step that reached its stage
+            if (s.kind == "init")
+                s.stage_reached = s.state;
         }
         s.after = {removed ? kDeviceHung : 0, true, 8000000000ull, 1000000ull + 4096 * (i + 1)};
     }
@@ -69,6 +73,16 @@ std::vector<D3d12QueueProbeResult> state_receipts(const std::string& pattern) {
     for (std::size_t i = 0; i < pattern.size(); ++i)
         if (pattern[i] != '-')
             out.push_back(receipt(kD3d12QueueStateSequences[i].name, pattern[i] == 'Y'));
+    return out;
+}
+
+// The same for the init campaign's table.
+std::vector<D3d12QueueProbeResult> init_receipts(const std::string& pattern) {
+    REQUIRE(pattern.size() == kD3d12QueueInitSequenceCount);
+    std::vector<D3d12QueueProbeResult> out;
+    for (std::size_t i = 0; i < pattern.size(); ++i)
+        if (pattern[i] != '-')
+            out.push_back(receipt(kD3d12QueueInitSequences[i].name, pattern[i] == 'Y'));
     return out;
 }
 
@@ -127,7 +141,7 @@ TEST_CASE("d3d12_queue_probe: the sequence table") {
             CHECK_FALSE(step.after.memory_queried);
         }
     }
-    CHECK(kD3d12QueueProbeSchema == 2);
+    CHECK(kD3d12QueueProbeSchema == 3);
 }
 
 TEST_CASE("d3d12_queue_probe: the state sequence table") {
@@ -173,7 +187,8 @@ TEST_CASE("d3d12_queue_probe: the state sequence table") {
 
 TEST_CASE("d3d12_queue_probe: an unknown sequence name is an error, never a default") {
     for (const char* name : {"", "copy", "COPY-ONLY", "copy-only ", "default", "third", "state",
-                             "executed", "state-ALL", "=executed +copy"}) {
+                             "executed", "state-ALL", "=executed +copy", "init", "init-DEVICE",
+                             "device", "@device +copy", "init-pipelines"}) {
         CAPTURE(name);
         CHECK_FALSE(d3d12_queue_sequence_steps(name));
         const auto r = run_d3d12_queue_probe("xbox-series-s-declared", name);
@@ -236,14 +251,20 @@ TEST_CASE("d3d12_queue_probe: the receipt round-trips every field") {
     };
     const auto step = [](const char* kind, const char* type, int queue_step, std::uint32_t hr,
                          bool created, bool released, json after, const char* state = "",
-                         const char* failed_call = "") {
-        return json{
-            {"kind", kind},         {"queue_type", type},         {"queue_step", queue_step},
-            {"state", state},       {"create_hresult", hr},       {"created", created},
-            {"released", released}, {"failed_call", failed_call}, {"after", std::move(after)}};
+                         const char* failed_call = "", const char* stage_reached = "") {
+        return json{{"kind", kind},
+                    {"queue_type", type},
+                    {"queue_step", queue_step},
+                    {"state", state},
+                    {"create_hresult", hr},
+                    {"created", created},
+                    {"released", released},
+                    {"failed_call", failed_call},
+                    {"stage_reached", stage_reached},
+                    {"after", std::move(after)}};
     };
     const json expected = {
-        {"schema_version", 2},
+        {"schema_version", 3},
         {"host", "xbox-series-s-declared"},
         {"sequence", "default-order"},
         {"app_memory_limit_mb", 5120},
@@ -286,6 +307,20 @@ TEST_CASE("d3d12_queue_probe: the receipt round-trips every field") {
                                      "CreateComputePipelineState"));
     CHECK(all.at("steps")[5] == step("create", "copy", 5, kOutOfMemory, false, false,
                                      state(kDeviceHung, true, 8000000000ull, 1024576ull)));
+
+    // An init step records the stage it asked for and the last one reached.
+    auto init = receipt("init-selftest", true);
+    init.steps[0].created = false;
+    init.steps[0].create_hresult = 0x80004005;
+    init.steps[0].failed_call = "q4_0: graph_compute failed";
+    init.steps[0].stage_reached = "backend";
+    const json stopped = json::parse(format_d3d12_queue_probe_json(init));
+    CHECK(stopped.at("before") == state(0, false, 0, 0));
+    CHECK(stopped.at("steps")[0] == step("init", "", 0, 0x80004005, false, false,
+                                         state(0, true, 8000000000ull, 1004096ull), "selftest",
+                                         "q4_0: graph_compute failed", "backend"));
+    CHECK(stopped.at("steps")[1] ==
+          step("create", "copy", 1, 0, true, false, state(0, true, 8000000000ull, 1008192ull)));
 }
 
 TEST_CASE("d3d12_queue_probe: the classification names") {
@@ -665,5 +700,213 @@ TEST_CASE("d3d12_queue_probe: state receipts that cannot be read together are in
         of(all, "state-all").steps[1].after.device_removed_reason_hresult = kDeviceHung;
         inconclusive(all, "state-all: device removed while the state was built (0x887a0006), "
                           "before the COPY create");
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: the init stages and the init sequence table") {
+    const char* stages[] = {"device",        "queue",           "list",       "root",
+                            "pipelines_mmv", "pipelines_other", "timestamps", "staging",
+                            "backend",       "first_dispatch",  "selftest"};
+    REQUIRE(kD3d12InitStageCount == 11);
+    // init_gpu's stages end with staging; the rest follow it.
+    CHECK(kD3d12InitGpuStageCount == 8);
+    CHECK(std::string(kD3d12InitStages[kD3d12InitGpuStageCount - 1]) == "staging");
+    REQUIRE(kD3d12QueueInitSequenceCount == kD3d12InitStageCount);
+    for (std::size_t i = 0; i < kD3d12InitStageCount; ++i) {
+        CAPTURE(stages[i]);
+        CHECK(std::string(kD3d12InitStages[i]) == stages[i]);
+        const auto stage = d3d12_init_stage(stages[i]);
+        REQUIRE(stage);
+        CHECK(static_cast<std::size_t>(*stage) == i);
+        const std::string name = std::string("init-") + stages[i];
+        CHECK(std::string(kD3d12QueueInitSequences[i].name) == name);
+        const auto steps = d3d12_queue_sequence_steps(name);
+        REQUIRE(steps);
+        REQUIRE(steps->size() == 2);
+        const auto& init = (*steps)[0];
+        CHECK(init.kind == "init");
+        CHECK(init.state == stages[i]);
+        CHECK(init.queue_type.empty());
+        CHECK(init.queue_step == 0);
+        CHECK_FALSE(init.created);
+        CHECK(init.stage_reached.empty());
+        const auto& copy = (*steps)[1];
+        CHECK(copy.kind == "create");
+        CHECK(copy.queue_type == "copy");
+        CHECK(copy.queue_step == 1);
+    }
+    for (const char* name : {"", "Device", "init-device", "staging ", "selftests", "executed"}) {
+        CAPTURE(name);
+        CHECK_FALSE(d3d12_init_stage(name));
+    }
+    // The three campaigns' names do not overlap.
+    for (const auto& init : kD3d12QueueInitSequences) {
+        for (const auto& queue : kD3d12QueueSequences)
+            CHECK(std::string(queue.name) != init.name);
+        for (const auto& state : kD3d12QueueStateSequences)
+            CHECK(std::string(state.name) != init.name);
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: the init classification names") {
+    using C = D3d12QueueInitClassification;
+    CHECK(d3d12_queue_init_verdict_text({C::first_refusal_after, "root", "r"}) ==
+          "first_refusal_after:root");
+    CHECK(d3d12_queue_init_verdict_text({C::never_refused, "", "r"}) == "never_refused");
+    CHECK(d3d12_queue_init_verdict_text({C::non_monotonic, "", "r"}) == "non_monotonic");
+    CHECK(d3d12_queue_init_verdict_text({C::inconclusive, "", "r"}) == "inconclusive");
+}
+
+// tests/test_d3d12_queues.py reads this table too and requires the same
+// answers from scripts/verify-d3d12-queues.py --campaign init.
+TEST_CASE("d3d12_queue_probe: the init truth table, one row per outcome and per conflict") {
+    struct InitCase {
+        // device queue list root pipelines_mmv pipelines_other timestamps staging backend
+        // first_dispatch selftest
+        const char* pattern;
+        const char* classification;
+        const char* reason;
+    };
+    const InitCase init_cases[] = {
+        {"NNNNNNNNNNN", "first_refusal_after:device",
+         "COPY was refused after every stage, from device on"},
+        {"YNNNNNNNNNN", "first_refusal_after:queue",
+         "COPY was created after each stage through device and refused from queue on"},
+        {"YYYYNNNNNNN", "first_refusal_after:pipelines_mmv",
+         "COPY was created after each stage through root and refused from pipelines_mmv on"},
+        {"YYYYYYYYNNN", "first_refusal_after:backend",
+         "COPY was created after each stage through staging and refused from backend on"},
+        {"YYYYYYYYYNN", "first_refusal_after:first_dispatch",
+         "COPY was created after each stage through backend and refused from first_dispatch on"},
+        {"YYYYYYYYYYN", "first_refusal_after:selftest",
+         "COPY was created after each stage through first_dispatch and refused from selftest on"},
+        {"YYYYYYYYYYY", "never_refused",
+         "COPY was created after every stage through selftest: the refusal needs something the "
+         "init and the selftest do not do"},
+        {"YYYNYYYYYYY", "non_monotonic",
+         "COPY was refused after root and created after pipelines_mmv, pipelines_other, "
+         "timestamps, staging, backend, first_dispatch, selftest, a later stage: the refusal does "
+         "not persist"},
+        {"YYYYYYYNNYN", "non_monotonic",
+         "COPY was refused after staging, backend, selftest and created after first_dispatch, a "
+         "later stage: the refusal does not persist"},
+        {"NYNYNYNYNYN", "non_monotonic",
+         "COPY was refused after device, list, pipelines_mmv, timestamps, backend, selftest and "
+         "created after queue, root, pipelines_other, staging, first_dispatch, a later stage: the "
+         "refusal does not persist"},
+        {"-----------", "inconclusive",
+         "missing sequences: init-device, init-queue, init-list, init-root, init-pipelines_mmv, "
+         "init-pipelines_other, init-timestamps, init-staging, init-backend, init-first_dispatch, "
+         "init-selftest"},
+        {"YYYYYYYYYY-", "inconclusive", "missing sequences: init-selftest"},
+    };
+    for (const auto& c : init_cases) {
+        CAPTURE(c.pattern);
+        const auto verdict = classify_d3d12_queue_init_receipts(init_receipts(c.pattern));
+        CHECK(d3d12_queue_init_verdict_text(verdict) == c.classification);
+        CHECK(verdict.reason == c.reason);
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: every init pattern has exactly the outcome the table gives it") {
+    using C = D3d12QueueInitClassification;
+    int counts[4] = {};
+    for (int bits = 0; bits < 2048; ++bits) {
+        std::string pattern;
+        for (int i = 0; i < 11; ++i)
+            pattern += (bits >> i) & 1 ? 'Y' : 'N';
+        CAPTURE(pattern);
+        const auto verdict = classify_d3d12_queue_init_receipts(init_receipts(pattern));
+        CHECK_FALSE(verdict.reason.empty());
+        CHECK(verdict.reason.find('\n') == std::string::npos);
+        ++counts[static_cast<int>(verdict.classification)];
+        const std::size_t first_n = pattern.find('N');
+        const bool monotonic =
+            first_n == std::string::npos || pattern.find('Y', first_n) == std::string::npos;
+        CHECK((verdict.classification == C::never_refused) == (first_n == std::string::npos));
+        CHECK((verdict.classification == C::first_refusal_after) ==
+              (monotonic && first_n != std::string::npos));
+        CHECK((verdict.classification == C::non_monotonic) == !monotonic);
+        if (verdict.classification == C::first_refusal_after)
+            CHECK(verdict.stage == kD3d12InitStages[first_n]);
+        else
+            CHECK(verdict.stage.empty());
+    }
+    CHECK(counts[static_cast<int>(C::first_refusal_after)] == 11);
+    CHECK(counts[static_cast<int>(C::never_refused)] == 1);
+    CHECK(counts[static_cast<int>(C::non_monotonic)] == 2036);
+    CHECK(counts[static_cast<int>(C::inconclusive)] == 0);
+}
+
+TEST_CASE("d3d12_queue_probe: init receipts that cannot be read together are inconclusive") {
+    using C = D3d12QueueInitClassification;
+    const auto inconclusive = [](const std::vector<D3d12QueueProbeResult>& all,
+                                 const std::string& reason) {
+        const auto verdict = classify_d3d12_queue_init_receipts(all);
+        CHECK(verdict.classification == C::inconclusive);
+        CHECK(verdict.reason == reason);
+    };
+    auto all = init_receipts("YYYYNNNNNNN");
+    std::vector<D3d12QueueProbeResult> reversed(all.rbegin(), all.rend());
+    CHECK(d3d12_queue_init_verdict_text(classify_d3d12_queue_init_receipts(reversed)) ==
+          "first_refusal_after:pipelines_mmv");
+    // Each campaign reads only its own table.
+    CHECK(classify_d3d12_queue_state_receipts(all).reason ==
+          "receipt for unknown sequence 'init-device'");
+    CHECK(classify_d3d12_queue_receipts(all).reason ==
+          "receipt for unknown sequence 'init-device'");
+
+    SUBCASE("a receipt of another campaign") {
+        all.push_back(receipt("state-all", true));
+        inconclusive(all, "receipt for unknown sequence 'state-all'");
+    }
+    SUBCASE("two receipts for one sequence") {
+        all.push_back(receipt("init-root", false));
+        inconclusive(all, "two receipts for init-root");
+    }
+    SUBCASE("different hosts and designations") {
+        of(all, "init-selftest").host = "xbox-series-x-declared";
+        inconclusive(all, "receipts declare different hosts: xbox-series-s-declared, "
+                          "xbox-series-x-declared");
+        all = init_receipts("YYYYNNNNNNN");
+        of(all, "init-queue").app_memory_limit_mb = 1024;
+        inconclusive(all, "receipts record different app_memory_limit_mb: 5120, 1024");
+    }
+    SUBCASE("a probe error and steps that are not the sequence's") {
+        auto& r = of(all, "init-list");
+        r.steps.clear();
+        r.error = "d3d12 backend init: D3D12CreateDevice hr=0x887a0004";
+        inconclusive(all, "init-list: probe error: d3d12 backend init: D3D12CreateDevice "
+                          "hr=0x887a0004");
+        all = init_receipts("YYYYNNNNNNN");
+        of(all, "init-root").steps = d3d12_queue_sequence_steps("init-list").value();
+        inconclusive(all, "init-root: steps differ from the sequence table");
+    }
+    SUBCASE("an init that did not reach its stage") {
+        auto& init = of(all, "init-pipelines_mmv").steps[0];
+        init.created = false;
+        init.create_hresult = kOutOfMemory;
+        init.failed_call = "CreateComputePipelineState";
+        init.stage_reached = "root";
+        inconclusive(all, "init-pipelines_mmv: init stopped after root, before pipelines_mmv "
+                          "(CreateComputePipelineState hr=0x8007000e)");
+        all = init_receipts("YYYYYYYYYYY");
+        auto& first = of(all, "init-device").steps[0];
+        first.created = false;
+        first.create_hresult = 0x80004005;
+        first.failed_call = "adapter is not cache-coherent UMA";
+        first.stage_reached = "";
+        inconclusive(all, "init-device: init stopped after no stage, before device (adapter is "
+                          "not cache-coherent UMA hr=0x80004005)");
+    }
+    SUBCASE("a device removed by the init, before the COPY create") {
+        of(all, "init-selftest").steps[0].after.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "init-selftest: device removed by the init (0x887a0006), before the "
+                          "COPY create");
+        // A removal recorded before the first step is read as for the other campaigns.
+        all = init_receipts("YYYYNNNNNNN");
+        of(all, "init-device").before.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "init-device: device already removed before the first step "
+                          "(0x887a0006)");
     }
 }

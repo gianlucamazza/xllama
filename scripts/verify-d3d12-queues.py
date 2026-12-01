@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: MIT
 """Verify a directory of d3d12queues receipts and classify them (#941).
 
-Two campaigns, each with its own sequence table and rule: `queues` (the first
-experiment, classify_d3d12_queue_receipts) and `state` (the second,
-classify_d3d12_queue_state_receipts). A directory holds one campaign.
+Three campaigns, each with its own sequence table and rule: `queues` (the
+first experiment, classify_d3d12_queue_receipts), `state` (the second,
+classify_d3d12_queue_state_receipts) and `init` (the third, the backend's own
+init stopped after one stage per launch, classify_d3d12_queue_init_receipts). A
+directory holds one campaign.
 
 scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
@@ -15,18 +17,25 @@ scripts/bench-d3d12-queues.sh writes one receipt per sequence:
 
 This script checks every receipt against the schema and against the sequence
 table, recomputes the classification, and refuses a directory whose stated
-classification differs. The rules are classify_d3d12_queue_receipts and
-classify_d3d12_queue_state_receipts in src/bridge/d3d12_queue_probe.cpp, with
-their truth tables in the header; tests/test_d3d12_queues.py holds the two
-copies to the same answers. Nothing is restated here that the header owns:
+classification differs. The rules are the three classify_d3d12_queue_*
+functions in src/bridge/d3d12_queue_probe.cpp, with their truth tables in the
+header; tests/test_d3d12_queues.py holds the two copies to the same answers.
+Nothing is restated here that the header owns:
 
   schema      kD3d12QueueProbeSchema      include/xllama/d3d12_queue_probe.h
   sequences   kD3d12QueueSequences        include/xllama/d3d12_queue_probe.h
               kD3d12QueueStateSequences
+              kD3d12QueueInitSequences
   states      kD3d12QueueStates
+  stages      kD3d12InitStages, D3d12InitStage::staging (the last of init_gpu)
 
-Schema 1 receipts (the first campaign's, before state steps existed) are still
-read: their steps have no `state` or `failed_call`.
+Schema 2 receipts (the state campaign's) have no `stage_reached`; schema 1
+receipts (the first campaign's, before state steps existed) also have no
+`state` or `failed_call`. Both are still read.
+
+A launch whose log shows a d3d12 knob set (four-column prefill, bias ADD,
+ROPE, dispatch timing) is not a record of the init the refusals were recorded
+under, and is refused.
 
 A classification is a result, not a gate: H1_type and inconclusive both exit 0.
 The exit status is 1 only when the receipts cannot be trusted as a record.
@@ -48,7 +57,8 @@ STATE = {"device_removed_reason_hresult": int, "memory_queried": bool,
          "local_budget_bytes": int, "local_usage_bytes": int}
 STEP_V1 = {"kind": str, "queue_type": str, "queue_step": int, "create_hresult": int,
            "created": bool, "released": bool, "after": STATE}
-STEP = dict(STEP_V1, state=str, failed_call=str)
+STEP_V2 = dict(STEP_V1, state=str, failed_call=str)
+STEP = dict(STEP_V2, stage_reached=str)
 
 
 def receipt_schema(step):
@@ -64,19 +74,27 @@ def receipt_schema(step):
 
 
 # The receipt shape by schema_version; the newest is the header's.
-SCHEMAS = {1: receipt_schema(STEP_V1), 2: receipt_schema(STEP)}
-SCHEMA = SCHEMAS[2]
-CAMPAIGNS = {"queues": "kD3d12QueueSequences", "state": "kD3d12QueueStateSequences"}
+SCHEMAS = {1: receipt_schema(STEP_V1), 2: receipt_schema(STEP_V2), 3: receipt_schema(STEP)}
+SCHEMA = SCHEMAS[3]
+CAMPAIGNS = {"queues": "kD3d12QueueSequences", "state": "kD3d12QueueStateSequences",
+             "init": "kD3d12QueueInitSequences"}
 STATED = {"schema_version": int, "classification": str, "reason": str, "observations": dict}
 CLASSIFICATIONS = ("H1_type", "H2_count", "H3_order", "H4_memory_or_other", "copy_available",
                    "inconclusive")
 STATE_CLASSIFICATIONS = ("cause:<state>", "any_state", "combination", "not_in_listed_state",
                          "inconclusive")
+INIT_CLASSIFICATIONS = ("first_refusal_after:<stage>", "never_refused", "non_monotonic",
+                        "inconclusive")
 E_FAIL = 0x80004005
 CLASSIFICATION_FILE = "d3d12-queues-classification.json"
 # What the probe process logs (src/bridge/d3d12_queue_probe.cpp, uwp/inference-bridge.cpp).
 STEP_LINE = re.compile(r"^\[xllama\] d3d12queues: step (\d+) ", re.M)
 DONE_LINE = re.compile(r"^\[xllama\] d3d12queues: done sequence=(\S*) steps=(\d+) error=(.*)$", re.M)
+# What init_gpu logs for each knob it reads (src/bridge/ggml_d3d12.cpp), and the
+# value it logs when the knob file is absent.
+KNOB_LINE = re.compile(r"^\[xllama\] d3d12: (prefill_columns|bias_add|rope|dispatch_timing)=(\S+)$",
+                       re.M)
+KNOB_DEFAULTS = {"prefill_columns": "1", "bias_add": "0", "rope": "0", "dispatch_timing": "0"}
 
 
 def receipt_name(sequence):
@@ -98,9 +116,26 @@ def states(header=PROBE_HEADER):
     return re.findall(r'"([^"]+)"', block.group(1))
 
 
+def init_stages(header=PROBE_HEADER):
+    """The stage names an `@<stage>` step may run the backend's init through, in order."""
+    block = re.search(r"kD3d12InitStages\[\]\s*=\s*\{([^}]*)\}", header.read_text(encoding="utf-8"))
+    if not block or not re.findall(r'"([^"]+)"', block.group(1)):
+        raise RuntimeError(f"{header}: no kD3d12InitStages list")
+    return re.findall(r'"([^"]+)"', block.group(1))
+
+
+def init_gpu_stage_count(header=PROBE_HEADER):
+    """How many of the stages init_gpu runs: through staging, as the header defines it."""
+    text = header.read_text(encoding="utf-8")
+    if not re.search(r"kD3d12InitGpuStageCount\s*=\s*static_cast<std::size_t>\("
+                     r"D3d12InitStage::staging\)\s*\+\s*1;", text):
+        raise RuntimeError(f"{header}: kD3d12InitGpuStageCount does not end at staging")
+    return init_stages(header).index("staging") + 1
+
+
 def sequences(header=PROBE_HEADER, campaign="queues"):
     """A campaign's sequence table from the header, in order:
-    {name: [{kind, queue_type, queue_step} plus state for a state step]}."""
+    {name: [{kind, queue_type, queue_step} plus state for a state or an init step]}."""
     if campaign not in CAMPAIGNS:
         raise ValueError(f"unknown campaign {campaign!r}")
     array = CAMPAIGNS[campaign]
@@ -109,6 +144,7 @@ def sequences(header=PROBE_HEADER, campaign="queues"):
     if not block:
         raise RuntimeError(f"{header}: no {array} table")
     known_states = states(header)
+    known_stages = init_stages(header) if campaign == "init" else ()
     table = {}
     for name, words in re.findall(r'\{\s*"([^"]+)"\s*,\s*"([^"]*)"\s*\}', block.group(1)):
         steps = []
@@ -123,12 +159,22 @@ def sequences(header=PROBE_HEADER, campaign="queues"):
             elif word[0] == "=" and word[1:] in known_states:
                 steps.append({"kind": "state", "queue_type": "", "queue_step": len(steps),
                               "state": word[1:]})
+            elif word[0] == "@" and word[1:] in known_stages:
+                steps.append({"kind": "init", "queue_type": "", "queue_step": len(steps),
+                              "state": word[1:]})
             else:
                 raise RuntimeError(f"{header}: sequence {name!r} has a malformed step {word!r}")
         if not steps or name in table:
             raise RuntimeError(f"{header}: sequence {name!r} is empty or listed twice")
-        # A state is read by the COPY create that follows it, the last step.
-        if any(s["kind"] == "state" for s in steps) and (
+        kinds = [s["kind"] for s in steps]
+        # The init step acquires the device: it is the first step and the only one.
+        if "init" in kinds[1:]:
+            raise RuntimeError(f"{header}: sequence {name!r} has an init step that is not the "
+                               "first, or two")
+        if "init" in kinds and "state" in kinds:
+            raise RuntimeError(f"{header}: sequence {name!r} mixes an init step with state")
+        # A state or an init is read by the COPY create that follows it, the last step.
+        if ("state" in kinds or "init" in kinds) and (
                 steps[-1]["kind"], steps[-1]["queue_type"]) != ("create", "copy"):
             raise RuntimeError(f"{header}: sequence {name!r} has state but no COPY create "
                                "as its last step")
@@ -186,8 +232,8 @@ def check_receipt(receipt, table=None, hardware=None, log=None, sequence=None, s
     if not isinstance(receipt, dict):
         raise ValueError("receipt is not an object")
     version = receipt.get("schema_version")
-    check_shape(receipt, SCHEMAS[1] if version == 1 else SCHEMA)
-    if version not in (1, schema):
+    check_shape(receipt, SCHEMAS.get(version, SCHEMA))
+    if version not in (1, 2, schema):
         raise ValueError(f"unknown queue receipt schema {receipt['schema_version']}")
     if hardware and receipt["host"] != hardware + "-declared":
         raise ValueError(f"host {receipt['host']!r}, expected '{hardware}-declared'")
@@ -210,11 +256,23 @@ def check_receipt(receipt, table=None, hardware=None, log=None, sequence=None, s
             raise ValueError(f"unknown sequence {receipt['sequence']!r}")
         if plan_of(steps) != table[receipt["sequence"]]:
             raise ValueError(f"{receipt['sequence']}: steps differ from the sequence table")
+        if steps and steps[0]["kind"] == "init":
+            if version < 3:
+                raise ValueError(f"a schema {version} receipt has an init step")
+            before = receipt["before"]
+            if before["memory_queried"] or before["device_removed_reason_hresult"]:
+                raise ValueError("an init sequence records a device before its init step")
         for index, step in enumerate(steps):
             where = f"{receipt['sequence']} step {index}"
             if step["create_hresult"] > 0xFFFFFFFF:
                 raise ValueError(f"{where}: create_hresult is not a 32-bit value")
             failed_call = step.get("failed_call", "")
+            reached = step.get("stage_reached", "")
+            if step["kind"] == "init":
+                check_init_step(step, where, failed_call, reached)
+                continue
+            if reached:
+                raise ValueError(f"{where}: a {step['kind']} step reports a stage")
             if step["kind"] == "state":
                 if step["released"]:
                     raise ValueError(f"{where}: a state step is released")
@@ -239,7 +297,34 @@ def check_receipt(receipt, table=None, hardware=None, log=None, sequence=None, s
             raise ValueError("run log lacks exactly one 'd3d12queues: done' line for this receipt")
         if [int(i) for i in STEP_LINE.findall(log)] != list(range(len(steps))):
             raise ValueError("run log step lines differ from the receipt's steps")
+        for knob, value in KNOB_LINE.findall(log):
+            if value != KNOB_DEFAULTS[knob]:
+                raise ValueError(f"a d3d12 knob is set in this launch: {knob}={value}")
     return receipt
+
+
+def check_init_step(step, where, failed_call, reached):
+    """An init step: it reached its stage with nothing failed, or stopped earlier and names
+    the call that failed."""
+    if step["released"]:
+        raise ValueError(f"{where}: an init step is released")
+    stages = init_stages()
+    asked = stages.index(step["state"])
+    if step["created"]:
+        if reached != step["state"]:
+            raise ValueError(f"{where}: an init that reached its stage reports another "
+                             f"({reached!r})")
+        if failed_call:
+            raise ValueError(f"{where}: an init that reached its stage names a failed call")
+        if step["create_hresult"]:
+            raise ValueError(f"{where}: an init that reached its stage records a failure")
+        return
+    if not failed_call:
+        raise ValueError(f"{where}: an init that did not reach its stage names no failed call")
+    if reached == step["state"]:
+        raise ValueError(f"{where}: an init that did not reach its stage reports it as reached")
+    if reached and (reached not in stages or stages.index(reached) >= asked):
+        raise ValueError(f"{where}: stage_reached {reached!r} is not an earlier stage")
 
 
 def observed_step(steps):
@@ -261,6 +346,17 @@ def observe(name, receipt, table, campaign="queues"):
     if plan_of(steps) != table[name]:
         return None, f"{name}: steps differ from the sequence table"
     observed = observed_step(steps)
+    if campaign == "init":
+        init = steps[0]
+        if not init["created"]:
+            return None, (f"{name}: init stopped after {init['stage_reached'] or 'no stage'}, "
+                          f"before {init['state']} ({init['failed_call']} "
+                          f"hr=0x{init['create_hresult']:08x})")
+        removed = init["after"]["device_removed_reason_hresult"]
+        if removed:
+            return None, (f"{name}: device removed by the init (0x{removed:08x}), before the "
+                          "COPY create")
+        return steps[observed]["created"], None
     if campaign == "state":
         for step in steps[:observed]:
             if not step["created"]:
@@ -309,6 +405,8 @@ def classify(receipts, table=None, campaign="queues"):
             return "inconclusive", problem
     if campaign == "state":
         return classify_state(names, created, table)
+    if campaign == "init":
+        return classify_init(names, created, table)
 
     def where(group, want):
         return ", ".join(name for name in group if created[name] == want)
@@ -365,6 +463,27 @@ def classify_state(names, created, table):
                                        "states together, and created after each other state alone")
     return "any_state", (f"COPY was refused after each of {', '.join(refused)} alone and after all "
                          "states together: each of them suffices")
+
+
+def classify_init(names, created, table):
+    """The init campaign's table, once every receipt has been read: names are the stages in
+    order, each read by its COPY create."""
+    stage = {name: table[name][0]["state"] for name in names}
+    refused = [stage[name] for name in names if not created[name]]
+    if not refused:
+        return "never_refused", (f"COPY was created after every stage through {stage[names[-1]]}: "
+                                 "the refusal needs something the init and the selftest do not do")
+    first = next(i for i, name in enumerate(names) if not created[name])
+    later = [stage[name] for name in names[first:] if created[name]]
+    if later:
+        return "non_monotonic", (f"COPY was refused after {', '.join(refused)} and created after "
+                                 f"{', '.join(later)}, a later stage: the refusal does not persist")
+    if first == 0:
+        return ("first_refusal_after:" + refused[0],
+                f"COPY was refused after every stage, from {refused[0]} on")
+    return ("first_refusal_after:" + refused[0],
+            f"COPY was created after each stage through {stage[names[first - 1]]} and refused "
+            f"from {refused[0]} on")
 
 
 def verify_directory(directory, hardware=None, write=False, force=False, table=None,
@@ -438,7 +557,8 @@ def main():
                         help="print the sequence names of the campaign's table and exit")
     parser.add_argument("--campaign", choices=tuple(CAMPAIGNS), default="queues",
                         help="the sequence table and rule the directory is read by "
-                             "(default: queues, the first experiment)")
+                             "(default: queues, the first experiment; state, the second; init, "
+                             "the third)")
     args = parser.parse_args()
     table = sequences(campaign=args.campaign)
     if args.list_sequences:
@@ -464,6 +584,7 @@ def main():
             f"{step['kind']}:{step.get('state') or step['queue_type']}="
             + (f"0x{step['create_hresult']:08x}" if step["kind"] != "release" else "released")
             + f"/removed=0x{step['after']['device_removed_reason_hresult']:08x}"
+            + (f" reached={step['stage_reached'] or '-'}" if step["kind"] == "init" else "")
             for step in receipt["steps"])
         print(f"{name}: app_memory_limit_mb={receipt['app_memory_limit_mb']} "
               f"{steps or 'error=' + receipt['error']}")

@@ -803,7 +803,8 @@ void run_d3d12_queues(const std::string& hardware, const std::string& sequence) 
 #if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
     const std::string host = ::xllama::declared_benchmark_host(hardware);
     log_output("[xllama] d3d12queues: host=" + host + " sequence=" + sequence + "\n");
-    // The probe creates its own device and never touches the d3d12 backend.
+    // The probe creates its own device; only an init sequence runs the d3d12
+    // backend's init, on the backend's device (#941).
     const auto result = ::xllama::run_d3d12_queue_probe(host, sequence);
     // The headless path skips App.cpp's [resources] probe: this line puts the
     // designation (1024 MB App, 5120 MB Game) in the log as well.

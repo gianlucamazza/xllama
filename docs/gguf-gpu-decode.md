@@ -805,6 +805,97 @@ backend's own device needs something this list does not hold; the next step
 is bisecting the backend's own init. Receipts:
 [`bench/results/2026-12-01-d3d12-queue-state/`](../bench/results/2026-12-01-d3d12-queue-state/README.md).
 
+#### Third experiment: the backend's own init, one stage per launch
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_init_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+
+The question: after which step of its own init does the d3d12 backend's
+device refuse the COPY queue. The two campaigns above created the queue on a
+probe-owned device, empty and then holding backend-like state, and neither
+reproduced the refusal. This campaign uses the backend itself. Each launch
+runs the backend's real init on the backend's own device (the one `init_gpu`
+acquires with `d3d12c::create_device`), stops after one stage, then creates
+one COPY queue on that device, the observation. It is the one campaign of the
+probe that touches the GGML backend; it still loads no model.
+
+The stages are the backend's init in the order it runs, `kD3d12InitStages` in
+the header. Each stage includes every stage before it. The first eight end in
+`init_gpu` (`src/bridge/ggml_d3d12.cpp`), which marks the end of each with
+`stop_after`; the last three are the calls the headless selftest makes once
+`init_gpu` has run:
+
+| Sequence               | The backend has, before the COPY create                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `init-device`          | its device, LUID, shader-model and `ARCHITECTURE1` queries, the cache-coherent UMA and `cs_6_4` checks                     |
+| `init-queue`           | and its DIRECT queue with the fence                                                                                        |
+| `init-list`            | and its DIRECT allocator and list, created and closed                                                                      |
+| `init-root`            | and its root signature                                                                                                     |
+| `init-pipelines_mmv`   | and the twelve MMV pipelines (six weight types, 64 and 128 threads)                                                        |
+| `init-pipelines_other` | and the Q6_K `GET_ROWS` pipeline (the knob pipelines are not created: the run has no knob file)                            |
+| `init-timestamps`      | and the 2-query timestamp heap with its 256-byte readback buffer                                                           |
+| `init-staging`         | and the 8 MiB UPLOAD staging and READBACK rings, mapped: `init_gpu` is complete                                            |
+| `init-backend`         | and `ggml_d3d12_register` with one backend handle, freed as the selftest frees its own                                     |
+| `init-first_dispatch`  | and the selftest's first matmul case, q4_0 8192 × 2048 with one column: warm-up, five timed runs, readback                 |
+| `init-selftest`        | and the whole selftest, `run_d3d12_selftest`, in place of the first case alone: the work done before the recorded refusals |
+
+The stop exists only for this probe. `ggml_d3d12_init_through`
+([ggml_d3d12_internal.h](../src/bridge/ggml_d3d12_internal.h)) lowers the
+number of `init_gpu` stages to run before the backend's first use; by default
+it is all of them, so the product path runs the init it ran before, and a
+stopped init leaves the backend unavailable for that process.
+`tests/test_d3d12_queues.py` checks that `init_gpu` marks each stage once, in
+the header's order, and that only `ggml_d3d12_init_through` lowers the limit.
+
+The record behind the question is mixed. The recorded refusals came after the
+whole selftest (`init-selftest` reproduces that state). Before #841 the capture
+ran after the init and before any selftest case, and the COPY create was
+refused then too
+([#829](https://github.com/gianlucamazza/xllama/issues/829)), but that capture
+created and released a COMPUTE queue first, which this campaign does not.
+
+Each receipt's init step is an `init` step in schema 3: `state` names the stage
+it asked for, `stage_reached` the last stage that completed, `created` is true
+when the two are the same; otherwise `failed_call` holds the error that stopped
+the init and `create_hresult` its `HRESULT`, or `E_FAIL` when it has none (a
+selftest case that did not run). An init sequence has no device before its
+init step, so `before` is empty. The device's removal reason and local memory
+are read after the init step and after the COPY create.
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign init --hardware
+xbox-series-s --out <record>`, one launch per stage, on the Series S under the
+Game designation, the designation the refusals were recorded under, with no
+d3d12 knob file in LocalState, as in the recorded refusals. The init logs each
+knob it reads, and the verifier refuses a launch whose log shows one set. Under
+App, if the designation can be switched, the same campaign runs into a second
+directory.
+
+**Decision rule.** One observation per sequence, in stage order: `Y` when the
+COPY queue was created, `N` when it was refused.
+
+| Pattern over the eleven stages          | Classification                | Reading                                                                    | Next step                                                                                                                                                    |
+| --------------------------------------- | ----------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Y` up to a stage, `N` from it on       | `first_refusal_after:<stage>` | what that stage adds to the backend's device is enough for the refusal     | bisect inside that stage, its objects one at a time in init order; then build the same objects on a probe-owned device to tell whether the device matters    |
+| `N` from the first stage on             | `first_refusal_after:device`  | the backend's device refuses COPY before it holds any object               | compare how the backend and the first experiment acquire and query the device; repeat `copy-only` after the backend's queries                                |
+| `Y` everywhere                          | `never_refused`               | neither the init nor the selftest is enough                                | the capture's own order after the selftest: COMPUTE created and released, then COPY, on the backend's device, the one difference left from the recorded runs |
+| an `N` followed by a `Y` at later stage | `non_monotonic`               | a refusal that a later stage does not keep, which no single cause explains | run the campaign once more to see whether the refusal reproduces at all, before any further bisection                                                        |
+| a set that cannot be read               | `inconclusive`                | see below                                                                  | fix what the reason names and run the campaign again                                                                                                         |
+
+The result is also `inconclusive`, before the table is read, for the same
+reasons as the other campaigns (a missing or duplicate sequence, different
+hosts or memory limits, a probe error, a device removed before the first step,
+steps that are not the sequence's), and for two of its own: an init that did
+not reach its stage, and a device that reports a removal after the init step,
+before the COPY create. In both the COPY create did not follow that stage on a
+live device.
+
+`scripts/verify-d3d12-queues.py --campaign init` applies the same rule and
+`tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
+other campaigns. The recorded runs of the first two campaigns are read as
+before: `copy_available` (schema 1) and `not_in_listed_state` (schema 2).
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's
