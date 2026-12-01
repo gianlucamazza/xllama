@@ -327,7 +327,7 @@ path only.
 | LFM2.5-350M      | llama.cpp | ~219 MB          | ✅ `lfm25-350m` — default chat; QAD Q4_0                            |
 | LFM2.5-1.2B      | llama.cpp | ~696 MB          | ✅ `lfm25-1.2b-instruct` — balanced; QAD Q4_0                       |
 | LFM2-2.6B        | llama.cpp | ~1.56 GB         | ✅ `lfm2-2.6b` — quality                                            |
-| Phi-4-mini       | llama.cpp | ~2.49 GB         | ✅ `phi4-mini` — T3 PASS (#268)                                     |
+| Granite 4.2 3B   | llama.cpp | ~2.24 GB         | ✅ `granite42-3b`: replaced Phi-4-mini 2026-12-01 (#521)            |
 | MiniCPM5-1B      | llama.cpp | ~688 MB          | ⛔ rejected — measured: Series S H9 3/8 (#267)                      |
 | Qwen3-0.6B       | ORT GenAI | 969 MB merged    | ✅ builds; heavy (151k-vocab embedding dominates)                   |
 | Gemma-3-270M     | llama.cpp | 253 MB           | ✅ `gemma3-270m` — fast, tiny, fits easily                          |
