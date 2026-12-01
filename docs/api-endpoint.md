@@ -770,6 +770,8 @@ before the grammar in
 | `lfm25-1.2b-thinking`                                                                                                                                                                  | Still reasoning at the 128-token cap (`length`); needs a larger `max_tokens`                                                                                                             |
 | `gemma3-270m`, `gemma3-1b` (rejected, [model matrix §F](model-matrix.md#f-survey-rejected--deferred-desk-2026-07-27)), phi4-mini (retired 2026-12-01)                                  | `400` `model chat template does not render tools`                                                                                                                                        |
 
+`granite42-3b`, measured later with `validate-api.sh tools` on 1.12.0.3248 (named choice only), proposes `get_weather({"city":"Paris"})`, answers the tool result, and passes the SSE and limit checks ([receipt](../bench/results/2026-12-01-granite42-v080/tools-api.txt)).
+
 Generation follows the template's own grammar ([ADR 0005](adr/0005-tool-proposal-grammar.md)):
 lazy for `auto` (free text until the template's call marker, then only the call
 and end-of-generation), full for `required` or a named function. On the ten
