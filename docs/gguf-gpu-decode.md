@@ -339,8 +339,9 @@ For the current gate, replay an off-profile receipt with
 requires all six matmul types at their declared shapes and both GET_ROWS
 shapes. The shapes, the tolerances and the throughput floors are not written in the
 verifier: `scripts/d3d12_selftest_contract.py` reads them from the selftest's
-own table (`kSelftestCases`, `kSelftestGetRowsCases` in
-`src/bridge/ggml_d3d12_selftest.cpp`) and from the constants in
+own tables (`kSelftestCases`, `kSelftestGetRowsCases` and, for the opt-in
+knobs, `kSelftestRopeCases`, `kSelftestPrefillTailCases` and
+`kSelftestGpuQuantCases` in `src/bridge/ggml_d3d12_selftest.cpp`) and from the constants in
 `include/xllama/ggml_d3d12.h`, and stops with an error when one no longer
 matches. Each case must occur exactly once and carry the console writer's
 `xbox-series-s` host label and a UTC timestamp in `YYYY-MM-DDTHH:MM:SSZ` format. Select `--require-bias-add` or

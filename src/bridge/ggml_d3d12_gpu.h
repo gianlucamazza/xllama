@@ -231,6 +231,21 @@ extern const SelftestCase kSelftestCases[];
 struct SelftestGetRowsCase {
     int n, k;
 };
+// CSV row: type rope_neox / rope_norm (+ _staged), n = head_dim, k = heads,
+// ncols = tokens.
+struct SelftestRopeCase {
+    int mode; // kD3d12RopeModeNeox or kD3d12RopeModeNormal
+    bool staged;
+    int head_dim, heads, tokens, n_dims;
+};
+// CSV row: type = name, n, k, ncols. `name` must be the activation type the
+// weight quantizes against (run_quant_case checks it).
+struct SelftestQuantCase {
+    ggml_type weight;
+    bool staged;
+    const char* name;
+    int n, k, ncols;
+};
 D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc);
 
 } // namespace d3d12_detail
