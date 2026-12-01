@@ -879,14 +879,14 @@ For `q8_K` they reproduce the strict-`>` first-index max and `iscale = -127/max`
 
 ADR 0017 takes two caveats from this:
 
-1. Exactness depends on `-denorm preserve`. Main's #757 contract records that the Series S GPU flushes subnormals despite `fp32-denorm-mode=preserve` (`ggml_d3d12.cpp`, the DAZ+FTZ reference). Blocks whose maximum is subnormal can therefore differ, and the contract must state either exact or "exact or DAZ/FTZ-equivalent" as #757 does. No Series S receipt for the `quant_*` rows is stored.
+1. Exactness depends on `-denorm preserve`. Main's #757 contract records that the Series S GPU flushes subnormals despite `fp32-denorm-mode=preserve` (`src/bridge/ggml_d3d12*.cpp`, the DAZ+FTZ reference). Blocks whose maximum is subnormal can therefore differ, and the contract must state either exact or "exact or DAZ/FTZ-equivalent" as #757 does. No Series S receipt for the `quant_*` rows is stored.
 2. The reference depends on build flags. Removing `/arch:AVX2` (as Sco-a does) switches the CPU to `quantize_row_q8_0_ref` (`id = 1/d`, `roundf` ties away from zero). The ADR should name the reference function and build, not "ggml-cpu".
 
 Bearman's `CSQuantQ8K` is a tolerance contract (±1 quant, 1e-5 relative `d`), not an identity contract.
 
 ### Sco-a `feat/ones-gpu-vision-cols2`, update
 
-Since the [2026-11-29 entry](#sco-a-xbox-one-s-d3d12-ops-and-vision), which reviewed `182d740`, the branch has moved to [`ab06176`](https://github.com/Sco-a/xllama/commit/ab061765) (pushed 2026-12-01). It is 143 ahead and 164 behind `main` `1a57481`, changes 167 paths (73 under `shaders/`), and adds +2,991/−94 lines to `src/bridge/ggml_d3d12.cpp`. The verdict above stands. Each RESEARCH theme now has an owner:
+Since the [2026-11-29 entry](#sco-a-xbox-one-s-d3d12-ops-and-vision), which reviewed `182d740`, the branch has moved to [`ab06176`](https://github.com/Sco-a/xllama/commit/ab061765) (pushed 2026-12-01). It is 143 ahead and 164 behind `main` `1a57481`, changes 167 paths (73 under `shaders/`), and adds +2,991/−94 lines to `src/bridge/ggml_d3d12.cpp`. The verdict above stands. Each RESEARCH theme now has an owner. The branch has since moved to [`6db2f2d9`](https://github.com/Sco-a/xllama/commit/6db2f2d99b059e184825b58a03ddf91add71376e); its 10 commits after `ab06176` are not GPU work (Ministral reasoning split and `reasoning_effort` levels, a forced end of thinking when the budget is spent, the Mistral template and default system prompt, docs and formatting) and change no theme below:
 
 Themes of the new commits, with the issue each could inform:
 

@@ -5,8 +5,9 @@
 
 Reads the GGUF header and tensor index only, with a small pure-Python parser; no
 tensor data is read. Block sizes come from gguf-py's GGML_QUANT_SIZES at the pin. For each tensor it records the ggml type, shape and byte size, and
-classifies it against the MUL_MAT / GET_ROWS predicates of
-src/bridge/ggml_d3d12.cpp (d3d12_mm_supported, d3d12_get_rows_supported):
+classifies it against the MUL_MAT / GET_ROWS predicates of the d3d12 backend's
+placement rules in src/bridge/ggml_d3d12*.cpp (d3d12_mm_supported,
+d3d12_get_rows_supported):
 
   gpu_mul_mat   2-D weight used by MUL_MAT, type has a d3d12 kernel, ne0 % 256 == 0
   gpu_get_rows  token_embd in Q6_K, ne0 % 256 == 0 (tied embedding path)
@@ -29,7 +30,8 @@ import os
 import sys
 from collections import defaultdict
 
-# ggml_d3d12.cpp: required Q4_0/Q4_K/Q6_K, optional Q5_K/IQ4_XS/IQ3_XXS
+# d3d12 placement rules (src/bridge/ggml_d3d12*.cpp): required Q4_0/Q4_K/Q6_K,
+# optional Q5_K/IQ4_XS/IQ3_XXS
 D3D12_MM_TYPES = {"Q4_0", "Q4_K", "Q6_K", "Q5_K", "IQ4_XS", "IQ3_XXS"}
 EMBD_NAMES = ("token_embd.weight", "per_layer_token_embd.weight")
 

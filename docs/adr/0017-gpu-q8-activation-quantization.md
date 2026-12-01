@@ -4,7 +4,7 @@ Status: Accepted, 2026-12-01, under the maintainer's delegation in the #694 rese
 
 ## Context
 
-Before every d3d12 `MUL_MAT` the CPU packs the F32 activations into q8 blocks: Q8_0 for Q4_0 weights and Q8_K for the other five types (`d3d12_quantize_activations`, `src/bridge/ggml_d3d12.cpp`). This has two costs.
+Before every d3d12 `MUL_MAT` the CPU packs the F32 activations into q8 blocks: Q8_0 for Q4_0 weights and Q8_K for the other five types (`d3d12_quantize_activations` in the d3d12 backend, `src/bridge/ggml_d3d12*.cpp`). This has two costs.
 
 - **Time.** On Series S it costs 3.25 ms of a Qwen2.5-Coder-3B decode token and 26 ms of a 247-token LFM2.5-1.2B prefill. Both figures are in the [December 1 checkpoint](../research/gpu-acceleration-report.md#time-budget-per-token-from-committed-receipts).
 - **Segment boundaries.** A matmul whose input was produced on the GPU in the same submission cannot be packed by the CPU, so the backend ends the submission first. A contiguous GPU segment (`RMS_NORM` + `MUL` → q8 → matmul) is therefore impossible without a GPU quantizer. [gguf-gpu-decode.md](../gguf-gpu-decode.md#remaining-cuts-and-the-order-to-remove-them-proposal) already states that this change of arithmetic contract needs a decision first.
@@ -35,7 +35,7 @@ The CPU reference itself depends on the build. The console's MSVC `/arch:AVX2` g
 - **ADR 0010 tolerance only.** Accept any quantizer whose full-model logits pass ADR 0010. This is cheaper to implement, but the evidence would hold only for the models and prompts measured, and every later kernel change would need a full control.
 - **Keep the CPU quantize.** This keeps every segment boundary and the per-token cost measured above.
 
-Byte identity costs more shader work. Divisions and the fp16 conversion must be done exactly, and Chorss's integer `div_rn` and `f16_rn` show it is feasible at SM 6.4. In exchange, any GPU segment can be checked against the CPU at the block level, and no new reference spread is needed.
+Byte identity costs more shader work. Divisions and the fp16 conversion must be done exactly on integers. The in-tree host twin of experiment E1 ([#753](https://github.com/gianlucamazza/xllama/issues/753)), an independent implementation compared byte for byte with the named functions, shows this is feasible at SM 6.4; Chorss's fork quantizer (`6d8ad64`, `621985e`) is prior art only, and no fork code is taken. In exchange, any GPU segment can be checked against the CPU at the block level, and no new reference spread is needed.
 
 ## Exceptions and review
 
