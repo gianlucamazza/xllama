@@ -152,6 +152,13 @@ Priority definitions: **P0** correctness, baseline or critical dependency; **P1*
 
 [#522](https://github.com/gianlucamazza/xllama/issues/522) is owner-approved to happen after 1.8.1. The first step is a regression PR across the whole catalogue (including UWP/AppContainer patch work). This is **not** an automatic pin bump: no pin change lands without that explicit PR. Because a new pin changes the measurement baseline, **no M1 GPU work starts until #522 has landed or the owner explicitly defers it.** Host fixtures that do not claim a new pin result may be drafted, but they must be re-run against the post-bump pin before any GPU acceptance.
 
+**Full-logit gate, per checkpoint (owner decision 2026-12-01).** Each catalogue checkpoint is captured on the shipping pin twice: at the default batch, and with `--ubatch 1` (a legal reordering of the same computation, the checkpoint's noise floor). The new pin is then compared with `scripts/compare-pin-logits.py`.
+
+- The limits are the fixed thresholds (max abs 0.5, NMSE 1e-3), raised only to the floor where that floor is higher.
+- Top-1 and the top-10 overlap must hold on every row in every case.
+
+The floor exists because some checkpoints amplify a last-bit difference beyond the fixed thresholds. Qwen3.5-0.8B moves 0.674 under `--ubatch 1`, and 0.60–0.69 when one ULP of its gate softplus changes. So any correct change to op rounding failed the fixed gate there (#741, upstream #31086). Its floor is measured, never assumed: a checkpoint whose floor is below the fixed thresholds is judged by them unchanged, as LFM2.5-350M is (floor 3e-6).
+
 ### M1 — Resident selected-expert GPU path (P1; design notes only until #522, Granite quality, and a new owner approval)
 
 **Exit:** optional D3D12 execution is correct and attributable for supported shapes; product promotion occurs only if it passes #421/#422 and #273. A negative performance outcome is a valid research exit.
