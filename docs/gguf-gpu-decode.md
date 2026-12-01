@@ -417,6 +417,14 @@ ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
 column in `D3D12_Host`. That is the layout of the selftest's `MUL_MAT` cases,
 with the selftest's weight generator and CPU reference.
 
+The backend learns its opt-ins in one place. `init_gpu` starts from a
+`D3d12BackendOptions` value: the one `read_d3d12_backend_options` builds from the
+knob files in LocalState, or the one a caller that owns the run supplied with
+`ggml_d3d12_set_options` before anything touched the backend (the
+graph-ownership WARP harness does; the cache harness keeps the files).
+`d3d12_backend_options_from` is the one list of the knob files and of how each
+is parsed, and the host suite tests it.
+
 The flag can name a weight size
 ([#882](https://github.com/gianlucamazza/xllama/issues/882)).
 `d3d12fault.flag` is at most 64 bytes: the hardware declaration
