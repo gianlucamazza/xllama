@@ -1134,32 +1134,63 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
-    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    # --- package identity: Store placeholders, shared semantic version ---
     #
-    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
-    # Identity bumped in one file only ships two versions of one release.
-    def appx_identity(rel: str) -> tuple[str, str] | None:
+    # The Store SKU injects Identity Name / Publisher / PublisherDisplayName
+    # at build time (scripts/inject-store-identity.py). The committed Store
+    # file must stay placeholders. Major.Minor.Build still has to match the
+    # Dev manifest so one release is not two versions; Store revision stays 0.
+    def appx_version_parts(rel: str) -> tuple[str, str, str, str] | None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         block = re.search(r"<Identity\b([^>]*)/?>", text)
         if not block:
             return None
-        name = re.search(r'\bName="([^"]+)"', block.group(1))
-        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
-        if not name or not version:
+        version = re.search(r'\bVersion="(\d+)\.(\d+)\.(\d+)\.(\d+)"', block.group(1))
+        if not version:
             return None
-        return name.group(1), version.group(1)
+        return version.group(1), version.group(2), version.group(3), version.group(4)
 
-    dev_id = appx_identity("uwp/AppxManifest.xml")
-    store_id = appx_identity("uwp/AppxManifest.store.xml")
-    if dev_id is None or store_id is None:
-        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
-    elif dev_id != store_id:
+    store_check = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/inject-store-identity.py"),
+            "--check",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if store_check.returncode != 0:
+        first = (store_check.stderr or store_check.stdout).strip().splitlines()
         err(
-            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
-            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+            "Store manifest identity is not placeholders-only"
+            + (f": {first[0]}" if first else "")
         )
     else:
-        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+        good("Store manifest Identity is placeholders (injected at build time)")
+
+    dev_ver = appx_version_parts("uwp/AppxManifest.xml")
+    store_ver = appx_version_parts("uwp/AppxManifest.store.xml")
+    if dev_ver is None or store_ver is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Version")
+    else:
+        if store_ver[3] != "0":
+            err(
+                "Store Identity Version revision (fourth part) must be 0 "
+                f"(found {'.'.join(store_ver)})"
+            )
+        if store_ver[:3] != dev_ver[:3]:
+            err(
+                "Store manifest Major.Minor.Build "
+                f"{'.'.join(store_ver[:3])} differs from AppxManifest.xml "
+                f"{'.'.join(dev_ver[:3])} (bump both together)"
+            )
+        else:
+            good(
+                "Store and Dev manifests share Major.Minor.Build "
+                f"{'.'.join(dev_ver[:3])} (Store revision stays 0)"
+            )
 
     # --- version ---
     ver = re.search(
