@@ -220,3 +220,43 @@ TEST_CASE("models_list_json reports capabilities.reasoning_control from the poli
     for (size_t i = 0; i < models.size(); ++i)
         CHECK_FALSE(caps(i).value("reasoning_budget", true));
 }
+
+TEST_CASE("discovery reports a model's bare name and maker beside display, when known") {
+    // `display` carries packaging details ("… (GGUF · CPU · 3.57 GB, experimental)").
+    // A client that tells the model its own name needs the name alone (#961).
+    xllama::ModelInfo known;
+    known.id = "lfm25-8b-a1b";
+    known.display = "LFM2.5 8B-A1B MoE (GGUF · CPU · 3.57 GB, experimental)";
+    known.model_name = "LFM2.5 8B-A1B";
+    known.maker = "Liquid AI";
+    xllama::ModelInfo unknown;
+    unknown.id = "C:\\models\\x.gguf";
+    const json models = json::parse(xllama::models_list_json({known, unknown}, 1));
+    CHECK(models["data"][0]["display"] == known.display);
+    CHECK(models["data"][0]["model_name"] == "LFM2.5 8B-A1B");
+    CHECK(models["data"][0]["maker"] == "Liquid AI");
+    CHECK_FALSE(models["data"][1].contains("model_name"));
+    CHECK_FALSE(models["data"][1].contains("maker"));
+
+    xllama::CatalogEntryInfo entry;
+    entry.id = "gemma4-e2b";
+    entry.display = "Gemma 4 E2B (GGUF · CPU · 2.45 GB, advanced)";
+    entry.kind = "gguf";
+    entry.model_name = "Gemma 4 E2B";
+    entry.maker = "Google DeepMind";
+    xllama::CatalogEntryInfo bare;
+    bare.id = "x";
+    bare.display = "X";
+    bare.kind = "gguf";
+    const json catalog = json::parse(xllama::catalog_json({entry, bare}));
+    CHECK(catalog["data"][0]["display"] == entry.display);
+    CHECK(catalog["data"][0]["model_name"] == "Gemma 4 E2B");
+    CHECK(catalog["data"][0]["maker"] == "Google DeepMind");
+    CHECK_FALSE(catalog["data"][1].contains("model_name"));
+    CHECK_FALSE(catalog["data"][1].contains("maker"));
+    // One of the two alone is reported as it is.
+    known.maker.clear();
+    const json partial = json::parse(xllama::models_list_json({known}, 1));
+    CHECK(partial["data"][0]["model_name"] == "LFM2.5 8B-A1B");
+    CHECK_FALSE(partial["data"][0].contains("maker"));
+}

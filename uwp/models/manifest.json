@@ -4,6 +4,8 @@
     {
       "name": "smollm2-360m-cpu-int4",
       "display": "SmolLM2 360M (CPU int4)",
+      "model_name": "SmolLM2 360M",
+      "maker": "Hugging Face",
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -45,6 +47,8 @@
     {
       "name": "smollm2-360m-dml-fp16-v2",
       "display": "SmolLM2 360M (GPU fp16)",
+      "model_name": "SmolLM2 360M",
+      "maker": "Hugging Face",
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -90,6 +94,8 @@
     {
       "name": "smollm2-1.7b-cpu-int4",
       "display": "SmolLM2 1.7B (CPU int4)",
+      "model_name": "SmolLM2 1.7B",
+      "maker": "Hugging Face",
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -136,6 +142,8 @@
       "_comment": "GGUF chat models (llama.cpp backend, unified builds). Qwen3.5 quant: unsloth/Qwen3.5-0.8B-GGUF (Apache-2.0 — LICENSE + NOTICE downloaded alongside from models-v1). LFM2.5 quant: LiquidAI/LFM2.5-350M-GGUF (LFM Open License v1.0 — LICENSE.txt downloaded alongside per §4a).",
       "name": "qwen35-0.8b",
       "display": "Qwen3.5 0.8B (GGUF · CPU)",
+      "model_name": "Qwen3.5 0.8B",
+      "maker": "Alibaba Cloud",
       "kind": "gguf",
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
@@ -164,6 +172,8 @@
       "_comment": "Gemma-3-270M GGUF (llama.cpp gemma3 arch, verified loads on the pinned submodule). Downloaded directly from the original Hugging Face repo (hf_base_url → resolve/main) rather than re-hosted on our release: Gemma Terms of Use govern redistribution — verify before ever mirroring the weights onto models-v1. Uses the <start_of_turn>/<end_of_turn> template via chat_format_for (kind:gguf, CPU-only, KV-reuse enabled, routing disabled).",
       "name": "gemma3-270m",
       "display": "Gemma 3 270M (GGUF · CPU)",
+      "model_name": "Gemma 3 270M",
+      "maker": "Google DeepMind",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/unsloth/gemma-3-270m-it-GGUF/resolve/main",
       "files": [
@@ -178,6 +188,8 @@
       "_comment": "Gemma-4-E2B (llama.cpp gemma4 arch). Console-validated 2026-07-14 with Q3_K_S (2.45 GB); generates full responses on long prompts (266 tok). Upgraded from UD-IQ2_M (2.29 GB) — the 2-bit quant collapsed to an immediate EOG on ~512-token declarative prompts (0 decode tok); Q3_K_S fixes that and is faster. Measured figures: docs/benchmarks.md. Heavy/advanced: >2GB (fine on GGUF — the ~2GB Dev Mode per-file limit does not apply). Direct from HF (>2GB exceeds the GitHub release 2GB asset limit; Gemma Terms apply — verify before mirroring).",
       "name": "gemma4-e2b",
       "display": "Gemma 4 E2B (GGUF · CPU · 2.45 GB, advanced)",
+      "model_name": "Gemma 4 E2B",
+      "maker": "Google DeepMind",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main",
       "files": [
@@ -192,6 +204,8 @@
       "_comment": "Phase 16 H16.1c floor (2026-08-10) on Liquid Q4_K_M. 2026-09-30 QAD Q4_0 ripin (#270) after the #243 scorer fix: H9 1/8 = Q4_K_M 1/8 on the corrected scorer (bench/results/2026-09-30-catalogue-gates.csv, 2026-09-30-h9-rescore.jsonl). Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-230M-QAD-Q4_0 from HF; LICENSE travels with the weights. The unsloth Q4_K_M is a different artefact (bench/results/phase16-quantiser-ab.csv).",
       "name": "lfm25-230m",
       "display": "LFM2.5 230M (GGUF · CPU · floor · QAD)",
+      "model_name": "LFM2.5 230M",
+      "maker": "Liquid AI",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF/resolve/main",
       "files": [
@@ -212,6 +226,8 @@
       "_comment": "Default chat. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 4/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-350M-QAD-Q4_0 from HF; LFM Open License accompanies the weights.",
       "name": "lfm25-350m",
       "display": "LFM2.5 350M (GGUF · CPU · QAD)",
+      "model_name": "LFM2.5 350M",
+      "maker": "Liquid AI",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main",
       "files": [
@@ -232,6 +248,8 @@
       "_comment": "D3 2026-10-02: GPU default (gpu_layers 99) after D2-r2 PASS (docs/gguf-gpu-decode.md). Phase 7 H1 PASS (2026-07-17) on Q4_K_M. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 6/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. Direct from LiquidAI so the LFM Open License accompanies the weights. sampling: the model card's values, paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/.",
       "name": "lfm25-1.2b-instruct",
       "display": "LFM2.5 1.2B Instruct (GGUF · GPU · balanced · QAD)",
+      "model_name": "LFM2.5 1.2B Instruct",
+      "maker": "Liquid AI",
       "kind": "gguf",
       "gpu_layers": 99,
       "sampling": { "temperature": 0.1, "top_k": 50, "repetition_penalty": 1.05 },
@@ -254,6 +272,8 @@
       "_comment": "Phase 7 H1 PASS (2026-07-17) on Series S, H9 7/8 (above Gemma-4-E2B). Measured figures: docs/benchmarks.md. Quality chat; direct from LiquidAI so the LFM Open License accompanies the weights.",
       "name": "lfm2-2.6b",
       "display": "LFM2 2.6B (GGUF · CPU · quality)",
+      "model_name": "LFM2 2.6B",
+      "maker": "Liquid AI",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/resolve/main",
       "files": [
@@ -274,6 +294,8 @@
       "_comment": "Llama-3.2-3B-Instruct Q3_K_S — Phase 7 H4 PASS (2026-07-16) on Series S (phase7-scale.csv). Measured figures: docs/benchmarks.md. Optional heavy chat (not the shipping default — keep lfm25-350m). Direct from HF unsloth GGUF; Meta Llama Community License applies — do not mirror onto models-v1 without license review. Chat template: Llama-3 headers via chat_format_for (kind:gguf, CPU-only, KV-reuse, routing disabled).",
       "name": "llama32-3b",
       "display": "Llama 3.2 3B (GGUF · CPU · 1.54 GB, advanced)",
+      "model_name": "Llama 3.2 3B",
+      "maker": "Meta",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main",
       "files": [
@@ -288,6 +310,8 @@
       "_comment": "Qwen2.5-Coder-0.5B-Instruct Q4_K_M — coding fast tier (role:coding, n_ctx 4096). ChatML; no Qwen3 <think>. Apache-2.0 unsloth GGUF. Console phase14 PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md. H3 draft candidate.",
       "name": "qwen25-coder-0.5b",
       "display": "Qwen2.5 Coder 0.5B (GGUF · CPU · coding · fast)",
+      "model_name": "Qwen2.5 Coder 0.5B",
+      "maker": "Alibaba Cloud",
       "kind": "gguf",
       "role": "coding",
       "n_ctx": 4096,
@@ -304,6 +328,8 @@
       "_comment": "Qwen2.5-Coder-1.5B-Instruct Q4_K_M — the coding option (Apache-2.0), CPU. Console phase14 CPU PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md.",
       "name": "qwen25-coder-1.5b",
       "display": "Qwen2.5 Coder 1.5B (GGUF · CPU · coding)",
+      "model_name": "Qwen2.5 Coder 1.5B",
+      "maker": "Alibaba Cloud",
       "kind": "gguf",
       "role": "coding",
       "n_ctx": 4096,
@@ -320,6 +346,8 @@
       "_comment": "Phi-4-mini-instruct Q4_K_M (3.8B, MIT) — unsloth GGUF. Series S T3 PASS 2026-09-30 (#268): H9 6/8 vs llama32-3b 5/8 (bench/results/2026-09-30-catalogue-gates.csv). Measured figures: docs/benchmarks.md. >2GB is fine on GGUF but must download straight from HF (GitHub release asset cap). Phi-3 template via chat_format_for (id must keep 'phi' and avoid 'gemma'/'llama'). kind:gguf, CPU-only, KV-reuse, routing disabled. n_ctx 4096 (console 1.6.0.1163, 2026-10-12): a 3528-token prompt fits the working set; needle at 3547 tokens correct; agent-runtime 50-case eval 48/50 at both n_ctx. A full window costs about 2 min of prefill before the first token.",
       "name": "phi4-mini",
       "display": "Phi-4 mini (GGUF · CPU)",
+      "model_name": "Phi-4 mini",
+      "maker": "Microsoft",
       "kind": "gguf",
       "n_ctx": 4096,
       "hf_base_url": "https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main",
@@ -335,6 +363,8 @@
       "_comment": "Qwen3-1.7B Q4_K_M — chat upgrade over qwen35-0.8b. ChatML + model_is_qwen3 no-think prefill. Console phase14 PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md. Apache-2.0 unsloth. Context shift OK: arch qwen3 reports can_shift=1 (measured 2026-07-29 on host; the property is per-arch, not per-platform) — unlike qwen35, which is imrope and cannot shift.",
       "name": "qwen3-1.7b",
       "display": "Qwen3 1.7B (GGUF · CPU)",
+      "model_name": "Qwen3 1.7B",
+      "maker": "Alibaba Cloud",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main",
       "files": [
@@ -349,6 +379,8 @@
       "_comment": "LFM2.5-1.2B-Thinking Q4_K_M — hybrid CoT. ChatML; model_is_thinking strips <think>…</think> for display/persist. Catalogue n_predict=1024 (applied on model select, #223) so short CoT+answer fits more often than the UI default 512; hard multi-step prompts may still exhaust the budget (reasoning-only stand-in). Console phase14 PASS (phase14-console.csv); measured figures: docs/benchmarks.md. LFM Open License. No KV snapshot (#170b) — stripped history diverges from CoT tokens. Pinned to HF revision 9584426: LiquidAI reconverted this GGUF on 2026-10-29, so resolve/main no longer matches the SHA-256 or the console measurements above.",
       "name": "lfm25-1.2b-thinking",
       "display": "LFM2.5 1.2B Thinking (GGUF · CPU · reasoning · 1024 tok)",
+      "model_name": "LFM2.5 1.2B Thinking",
+      "maker": "Liquid AI",
       "kind": "gguf",
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking-GGUF/resolve/9584426effbfa44b677e925793a12188a36b44ce",
       "files": [
@@ -370,6 +402,8 @@
       "_comment": "BGE-M3 Q8_0 GGUF from gpustack/bge-m3-GGUF (MIT). Release embedding smoke 2026-09-23: bert/CLS, 1024 dimensions, 8192 context, unit norm, peak RSS 746 MiB. Passed the 3584 MiB host gate; Series S API validation passed 2026-09-28; see bench/results/2026-09-28-console-api-validation.json. Dedicated throughput/retrieval-quality benchmarks remain open.",
       "name": "embed-bge-m3",
       "display": "BGE-M3 (GGUF · embedding)",
+      "model_name": "BGE-M3",
+      "maker": "BAAI",
       "kind": "gguf",
       "role": "embedding",
       "n_ctx": 8192,
@@ -386,6 +420,8 @@
       "_comment": "Nomic Embed Text v2 MoE Q8_0 GGUF from ggml-org/Nomic-Embed-Text-V2-GGUF (Apache-2.0). Release embedding smoke 2026-09-23: nomic-bert-moe/mean, 768 dimensions, opened at 512 context, unit norm, peak RSS 632 MiB. Passed the 3584 MiB host gate; Series S API validation passed 2026-09-28; see bench/results/2026-09-28-console-api-validation.json. Dedicated throughput/retrieval-quality benchmarks remain open. Inputs require search_query: or search_document:.",
       "name": "embed-nomic-v2-moe",
       "display": "Nomic Embed Text v2 MoE (GGUF · embedding)",
+      "model_name": "Nomic Embed Text v2 MoE",
+      "maker": "Nomic AI",
       "kind": "gguf",
       "role": "embedding",
       "n_ctx": 512,
@@ -402,6 +438,8 @@
       "_comment": "SD-Turbo fp16 ONNX. Stability AI Community License — LICENSE + NOTICE downloaded alongside from models-v1 (§IV.a). TAESD overlay is not a catalogue entry: Image dialog downloads sd-turbo-fp16_taesd_vae_decoder_model.onnx and sd-turbo-fp16_taesd_LICENSE (MIT) into this tree. headroom_mb 3250: the largest working-set increase over a resident session, 3210 MB with lfm25-350m resident (bench/results/2026-11-25-diffusion-coexistence), rounded up.",
       "name": "sd-turbo-fp16",
       "display": "SD-Turbo (image, GPU fp16)",
+      "model_name": "SD-Turbo",
+      "maker": "Stability AI",
       "kind": "diffusion",
       "headroom_mb": 3250,
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
@@ -456,6 +494,8 @@
       "_comment": "LFM2.5-8B-A1B UD-IQ3_S — Phase 15 H2 candidate (MoE): 32 experts, 4 active per token (1/8), 24 blocks. Host gate 2026-07-29: loads on pin b10093 (lfm2moe), coherent at IQ3_S, peak 3502 MB — weights+2.8%, well under the 4 GB H2 gate and the 4864 MB measured console heap ceiling (phase15-ramceil.csv). THINKING MODEL: emits <think> every turn (template's preserve_thinking governs history replay only), so chat_format_for strips it and KV snapshots stay off — model_is_thinking() detects it by family, not by name. Direct from HF unsloth GGUF (>2 GB, not mirrored to models-v1); LFM Open License applies. kind:gguf, CPU-only, KV-reuse, routing disabled. sampling: the model card's values (also its generation_config.json), paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/. n_ctx 8192: Series S peak 3647 MB with a 7809-token prompt (heap ceiling 4864 MB), admission estimate 3771 MB — bench/results/2026-11-27-lfm25-8b-nctx/ (#649).",
       "name": "lfm25-8b-a1b",
       "display": "LFM2.5 8B-A1B MoE (GGUF · CPU · 3.57 GB, experimental)",
+      "model_name": "LFM2.5 8B-A1B",
+      "maker": "Liquid AI",
       "kind": "gguf",
       "n_ctx": 8192,
       "sampling": { "temperature": 0.2, "top_k": 80, "repetition_penalty": 1.05 },
@@ -472,6 +512,8 @@
       "_comment": "openai/whisper-base (Apache-2.0) exported by the onnxruntime-genai 0.14.1 model builder, CPU fp32, external data merged (#555, ADR 0016). Series S asr.flag probe on package 1.11.1.2822: median RTF 0.111, English WER 6.6 %, peak 551 MiB, load 1.6 s. Speech-to-text only: role transcription keeps it out of the chat picker and chat routes. headroom_mb 650: the asr.flag probe on 1.12.0.2913 peaked at 666 MiB over a 30 MiB process (+636), rounded up.",
       "name": "whisper-base-cpu-fp32",
       "display": "Whisper base (CPU · speech-to-text)",
+      "model_name": "Whisper base",
+      "maker": "OpenAI",
       "role": "transcription",
       "headroom_mb": 650,
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
