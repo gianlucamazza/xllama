@@ -40,7 +40,13 @@ sell models or apps.
 
 Type with the on-screen keyboard (or a USB keyboard) and send. When the pad
 moves focus into a text field (the prompt or a dialog field), the caret starts
-at the end of its text, so what you type is appended. The toolbar:
+at the end of its text, so what you type is appended.
+
+<img src="media/xllama-chat-multiturn.gif" alt="A multi-turn chat in xllama on the console: a question about the capital of France, two follow-up turns about a landmark and its Italian name, then the Settings dialog with the model picker. The LAN API address and the footer figures are redacted." width="720">
+
+Video: [`xllama-chat-multiturn.mp4`](media/xllama-chat-multiturn.mp4).
+
+The toolbar:
 
 - **History** — saved conversations, newest first; focus starts on the first
   row. With the pad: **A** on a row opens it, **X** on a row deletes it
