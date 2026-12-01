@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: MIT
 //
 // The d3d12 backend's seam for a caller that owns the device: the Windows test
-// harnesses (a WARP device, a queue they can block) and the headless fault
-// probe. Not part of the SDK surface in include/xllama/.
+// harnesses (a WARP device, a queue they can block), the headless fault probe
+// and the queue probe's init campaign. Not part of the SDK surface in
+// include/xllama/.
 #pragma once
 
 #if defined(_WIN32) && defined(XLLAMA_USE_LLAMA)
 
     #include "ggml-backend.h"
+    #include "xllama/d3d12_queue_probe.h"
 
     #include <cstddef>
     #include <cstdint>
     #include <d3d12.h>
     #include <random>
+    #include <string>
     #include <vector>
     #include <wrl/client.h>
 
@@ -51,6 +54,21 @@ std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> ggml_d3d12_pinned();
 
 // The committed resource behind a D3D12_Host or D3D12_Weights buffer.
 ID3D12Resource* ggml_d3d12_buffer_resource(ggml_backend_buffer_t buffer);
+
+// The init queue probe's one way into the backend (#941, the init campaign of
+// d3d12_queue_probe.h): run the backend's own init through `last` and hand back
+// the backend's device. Stages up to D3d12InitStage::staging stop init_gpu
+// after that stage; the backend then stays unavailable for the process
+// (ggml_d3d12_register is false). Later stages run the whole init and then the
+// selftest's calls: a registered backend handle (backend), the selftest's
+// first matmul case (first_dispatch), or run_d3d12_selftest (selftest). One
+// call per process, before anything else touches the backend.
+struct D3d12InitThrough {
+    Microsoft::WRL::ComPtr<ID3D12Device> device; // the backend's; null when none was acquired
+    std::size_t stages = 0;                      // stages completed, in kD3d12InitStages order
+    std::string error; // why stage `stages` did not complete; empty once `last` did
+};
+D3d12InitThrough ggml_d3d12_init_through(D3d12InitStage last);
 
 // The selftest's MUL_MAT inputs and reference, which the fault probe's control
 // graph uses too. Random weights in [-1, 1) quantized into `q`, sized
