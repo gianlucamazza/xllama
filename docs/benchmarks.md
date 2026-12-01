@@ -68,6 +68,7 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | 3B | Q4_K_M | llama.cpp · d3d12 GPU (D3) | 77.7 | **26.7** | 26.5–26.8 (n=3) | 2203 | `2026-10-02-fa-gguf-gpu` |
 | Qwen2.5-Coder-1.5B | 1.5B | Q4_K_M | llama.cpp CPU · t6 | 104.7 | **26.1** | 26.1–26.2 (n=3) | 1176 | `2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog` |
 | Qwen3-1.7B | 1.7B | Q4_K_M | llama.cpp CPU · t6 | 89.5 | **21.8** | 21.7–21.9 (n=2) | 1398 | `phase14-console` |
+| Granite-4.0-H-Tiny | 7B-A1B | Q3_K_S | llama.cpp CPU · t6 | 57.3 | **21.7** | 21.7–21.8 (n=3) | 3100 | `2026-11-24-granite40-h-tiny/t3-series-s` |
 | SmolLM2-1.7B | 1.7B | int4 | ORT-GenAI CPU | 61.1 | **21.0** | 20.8–21.7 (n=3) | 2324 | `2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4` |
 | LFM2-2.6B | 2.6B | Q4_K_M | llama.cpp CPU · t6 | 58.0 | **18.1** | 18.1–18.1 (n=3) | 1629 | `2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog` |
 | Gemma-4-E2B | ~5B raw (2B eff) | Q3_K_S | llama.cpp CPU · t6 | 51.1 | **15.3** | 15.2–15.3 (n=3) | 2731 | `2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6` |
@@ -509,6 +510,7 @@ The ratios are derived, not measured; field definitions and limits are in
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | Q4_K_M | llama.cpp · d3d12 GPU (D3) | Xbox Series S | 26.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Qwen2.5-Coder-1.5B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 26.1 | 986 | catalogue:qwen25-coder-1.5b 5ecd6f45 | 25.8 | — | 12% | CPU read ceiling not measured |
 | Qwen3-1.7B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 21.8 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| Granite-4.0-H-Tiny | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 21.7 | — | — | — | — | — | MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare |
 | SmolLM2-1.7B | int4 | ORT-GenAI CPU | Xbox Series S | 21.0 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | LFM2-2.6B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 18.1 | 1564 | catalogue:lfm2-2.6b 384bc877 | 28.3 | — | 13% | CPU read ceiling not measured |
 | Gemma-4-E2B | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 15.3 | — | — | — | — | — | ~2B effective of ~5B raw parameters (the row's params label): the file size overstates the bytes a token reads too far to compare |
