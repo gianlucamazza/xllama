@@ -68,6 +68,10 @@ recorded for chat, embeddings and image requests. A pad turn that finds the
 slot taken shows "Waiting for LAN API request to finish..." instead of
 stalling silently.
 
+<img src="media/xllama-lan-panel.png" alt="xllama on the TV during a LAN API chat request; the address and live token figures are redacted." width="720">
+
+<img src="media/xllama-lan-api.gif" alt="A terminal on the local network calling the xllama LAN API with curl and receiving a reply. The host is passed in $XLR_BASE_URL, not typed." width="720">
+
 For operator automation, `api.flag` and `api-port.txt` in `LocalState` remain the
 persistent contract. `api.flag` is not consumed: `App::OnLaunched` applies it,
 and the Settings toggle writes or removes it. The listener coexists with the

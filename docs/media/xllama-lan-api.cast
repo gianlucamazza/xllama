@@ -1,0 +1,5 @@
+{"version": 2, "width": 110, "height": 24, "timestamp": 1796119949, "idle_time_limit": 2.0, "env": {"SHELL": null, "TERM": "xterm-256color"}}
+[0.004633, "o", "\u001b[H\u001b[2J\u001b[3J"]
+[0.005337, "o", "$ curl -s \"$XLR_BASE_URL/chat/completions\" \\\r\n    -H \"Content-Type: application/json\" \\\r\n    -d '{\"messages\":[{\"role\":\"user\",\"content\":\"In one short sentence, what is a local network?\"}],\"stream\":false}'\r\n\r\n"]
+[0.579506, "o", "{\"id\":\"chatcmpl-xllama-1796119950-3\",\"object\":\"chat.completion\",\"created\":1796119950,\"model\":\"lfm25-350m\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"A local network refers to a small group of devices connected within the same geographic area, such as a home or office.\"},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":32,\"completion_tokens\":24,\"total_tokens\":56,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}}}"]
+[0.580854, "o", "\r\n"]
