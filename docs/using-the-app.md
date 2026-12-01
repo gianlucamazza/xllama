@@ -21,10 +21,11 @@ default LFM) with a progress bar, writes it to `LocalState\models\`, and opens
 the chat.
 
 The console needs internet access for this step. Prompts and replies are
-processed on this console. Downloading a model uses the internet. When the
-LAN API is on, other devices on your network can send it requests. The
-optional LAN API is off by default, accepts connections only from your local
-network, and has no authentication. If the download
+processed on the console. Downloading a model uses the internet. When the
+LAN API is on, other devices on your network can send prompts to xllama and
+get replies back over the network. It has no authentication. The optional
+LAN API is off by default and accepts connections only from your local
+network. If the download
 fails, the status line says why; press **Run** to try again (your prompt is
 kept). Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in

@@ -572,20 +572,34 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
     // Yield once so XamlRoot is attached after Window.Content/Activate.
     co_await winrt::resume_foreground(m_root.Dispatcher());
 
-    winrt::Windows::UI::Xaml::Controls::TextBlock body;
-    body.TextWrapping(winrt::Windows::UI::Xaml::TextWrapping::Wrap);
-    body.Text(L"Prompts and replies are processed on this console. "
-              L"Downloading a model uses the internet. "
-              L"When the LAN API is on, other devices on your network can send it requests. "
-              L"Generated text and images can be inaccurate, biased, or inappropriate. "
-              L"Independent project, not affiliated with or endorsed by Microsoft. "
-              L"Report inappropriate generated content from Settings.");
-    body.MaxWidth(520);
+    auto paragraph = [](wchar_t const* text) {
+        TextBlock block;
+        block.TextWrapping(TextWrapping::Wrap);
+        block.FontSize(18);
+        block.Text(text);
+        return block;
+    };
 
-    winrt::Windows::UI::Xaml::Controls::ContentDialog dlg;
+    StackPanel body;
+    body.MaxWidth(520);
+    body.Spacing(12);
+    body.Children().Append(paragraph(L"Prompts and replies are processed on this console. "
+                                     L"Downloading a model uses the internet."));
+    #ifndef XLLAMA_STORE_SKU
+    body.Children().Append(
+        paragraph(L"When the LAN API is on, other devices on your network can send prompts "
+                  L"to xllama and get replies back over the network. It has no authentication."));
+    #endif
+    body.Children().Append(
+        paragraph(L"Generated text and images can be inaccurate, biased, or inappropriate. "
+                  L"Independent project, not affiliated with or endorsed by Microsoft. "
+                  L"Report inappropriate generated content from Settings."));
+
+    ContentDialog dlg;
     dlg.Title(winrt::box_value(L"Before you start"));
     dlg.Content(body);
     dlg.PrimaryButtonText(L"I understand");
+    dlg.DefaultButton(ContentDialogButton::Primary);
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
     co_await dlg.ShowAsync();

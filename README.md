@@ -1,6 +1,6 @@
 # xllama
 
-xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S in Developer Mode. The main way to use it today is an app you sideload onto the console: chat, an OpenAI-compatible API on your local network, and image generation. Prompts and replies are processed on this console. Downloading a model uses the internet. When the LAN API is on, other devices on your network can send it requests. The first launch needs an internet connection.
+xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S in Developer Mode. The main way to use it today is an app you sideload onto the console: chat, an OpenAI-compatible API on your local network, and image generation. Prompts and replies are processed on the console. Downloading a model uses the internet. When the LAN API is on, other devices on your network can send prompts to xllama and get replies back over the network. It has no authentication. The first launch needs an internet connection.
 
 [![build-uwp](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml)
 [![build-linux](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml)
@@ -197,4 +197,4 @@ the patches in [`patches/`](patches/README.md), and pinned by SHA-256 in
 Microsoft Corporation. Their licence texts and third-party notices are in
 [LICENSES/](LICENSES/) and [NOTICE](NOTICE).
 
-xllama is an independent open-source project by Gianluca Mazza. Independent project, not affiliated with or endorsed by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta or with Ollama Inc. Other product names are trademarks of their respective owners and are used only to describe compatibility.
+xllama is an open-source project by Gianluca Mazza. Independent project, not affiliated with or endorsed by Microsoft, and not sponsored or approved by Microsoft. Xbox, Xbox Series S and Xbox Series X are trademarks of the Microsoft group of companies. Llama is a trademark of Meta; xllama is not affiliated with Meta or with Ollama Inc. Other product names are trademarks of their respective owners and are used only to describe compatibility.
