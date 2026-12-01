@@ -280,6 +280,15 @@ struct Session {
         return true;
     }
 
+    // GGUF layers this session placed on the d3d12 backend when it loaded: 0
+    // for a CPU load, which is also what a load gets when it asked for layers
+    // and no D3D12 device was available. SessionParams::n_gpu_layers is the
+    // request; this is what InferenceResult::gpu_layers reports for each turn.
+    // 0 on the ORT backend, whose DirectML routing is not a layer split.
+    virtual int gpu_layers() const {
+        return 0;
+    }
+
     virtual ~Session() = default;
 
   protected:

@@ -18,6 +18,7 @@ struct Session {
     virtual bool load_state(const std::string& path, std::string* err = nullptr);
     virtual const void* resident_llama_model() const;
     virtual bool usable() const;
+    virtual int gpu_layers() const;
     virtual ~Session() = default;
 };
 ```
@@ -31,6 +32,14 @@ run it, for example a d3d12 backend that disabled itself after a failed GPU
 submission. The session then refuses every request; its owner loads again
 instead of reusing it. `SessionHub` does this through `reusable_load`
 (`session_spec.h`, [ADR 0007](../adr/0007-session-spec.md)).
+
+`gpu_layers()` is the number of GGUF layers the session placed on the d3d12
+backend when it loaded. `SessionParams::n_gpu_layers` is the request. The two
+differ when the request found no D3D12 device: the model then loads on the CPU
+and `gpu_layers()` is 0. A load that does get the device reports the request as
+passed to llama.cpp, which caps it at the model's own layer count without
+reporting the cap. `InferenceResult::gpu_layers` carries the same value on every
+`generate()`. It is 0 on the ORT backend: DirectML routing is not a layer split.
 
 `backend_for()` resolves the backend that `create()` would use without loading
 the model.

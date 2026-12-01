@@ -62,7 +62,8 @@ struct DebugDashboardInputs {
     bool session_loaded = false;
     std::string resident_model_id;
     std::optional<int> n_ctx;
-    std::optional<int> n_gpu_layers;
+    std::optional<int> n_gpu_layers; // the request (SessionHub::params)
+    std::optional<int> gpu_layers;   // what the session placed (Session::gpu_layers)
     std::optional<std::string> lora_path;
     bool preloading = false;
 
@@ -89,7 +90,8 @@ struct DebugDashboardSnapshot {
     DebugMetric<std::string> resident_model;
     DebugMetric<bool> session_loaded;
     DebugMetric<int> n_ctx;
-    DebugMetric<int> n_gpu_layers;
+    DebugMetric<int> n_gpu_layers; // requested
+    DebugMetric<int> gpu_layers;   // applied
     DebugMetric<std::string> lora_path;
     DebugMetric<bool> preloading;
 
@@ -180,6 +182,8 @@ inline DebugDashboardSnapshot compose_debug_dashboard(const DebugDashboardInputs
                 s.n_ctx = {true, *in.n_ctx};
             if (in.n_gpu_layers)
                 s.n_gpu_layers = {true, *in.n_gpu_layers};
+            if (in.gpu_layers)
+                s.gpu_layers = {true, *in.gpu_layers};
             s.lora_path = {true, in.lora_path.value_or(std::string{})};
         } else {
             s.resident_model = {true, std::string{}};
@@ -269,6 +273,17 @@ inline std::string format_debug_fixed(const DebugMetric<double>& m, const char* 
     return buf;
 }
 
+// The layers on the GPU are the applied count. The request is shown next to it
+// only when it differs (a model that asked for the GPU and loaded on the CPU),
+// and never in its place.
+inline std::string format_debug_gpu_layers(const DebugMetric<int>& applied,
+                                           const DebugMetric<int>& requested) {
+    std::string out = format_debug_count(applied);
+    if (requested.available && !(applied.available && applied.value == requested.value))
+        out += " (requested " + std::to_string(requested.value) + ")";
+    return out;
+}
+
 // Multi-line UTF-8 for the optional UI panel. Labels stay stable so tests and
 // the console can grep the same strings.
 inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
@@ -277,7 +292,7 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     out << "  resident: " << format_debug_text(s.resident_model, "none") << "\n";
     out << "  loaded: " << format_debug_bool(s.session_loaded) << "\n";
     out << "  n_ctx: " << format_debug_count(s.n_ctx) << "\n";
-    out << "  n_gpu_layers: " << format_debug_count(s.n_gpu_layers) << "\n";
+    out << "  gpu layers: " << format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers) << "\n";
     out << "  lora: " << format_debug_text(s.lora_path, "none") << "\n";
     out << "  preloading: " << format_debug_bool(s.preloading) << "\n";
     out << "LAN\n";

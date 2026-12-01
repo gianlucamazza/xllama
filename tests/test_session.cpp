@@ -16,6 +16,7 @@
 #include <atomic>
 #include <climits>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -225,6 +226,47 @@ TEST_CASE("first_gguf_in_dir refuses a directory that does not name one model (#
     CHECK(fs::path(first_gguf_in_dir(ok.string(), "x.gguf", &err)).filename() ==
           "m-00001-of-00002.gguf");
     CHECK(err.empty());
+}
+
+namespace {
+// The smallest Session: what a backend that overrides nothing reports.
+struct DefaultsSession final : xllama::Session {
+    xllama::InferenceResult generate(const xllama::GenerateParams&) override {
+        return {};
+    }
+    int count_tokens(const std::string&) override {
+        return 0;
+    }
+};
+} // namespace
+
+TEST_CASE("Session::gpu_layers is 0 for a backend with no GGUF GPU layers") {
+    CHECK(DefaultsSession().gpu_layers() == 0);
+}
+
+TEST_CASE("Session reports the applied GPU layers, not the request (opt-in model)") {
+    const char* path = std::getenv("XLLAMA_TEST_MODEL");
+    if (!path) {
+        MESSAGE("Set XLLAMA_TEST_MODEL to a GGUF to run the applied GPU layer case");
+        return;
+    }
+    xllama::SessionParams sp;
+    sp.model_path = path;
+    sp.n_threads = 1;
+    sp.n_ctx = 128;
+    sp.n_gpu_layers = 99;
+    std::string err;
+    auto session = xllama::Session::create(sp, &err);
+    REQUIRE_MESSAGE(session, err);
+    // The host suite has no D3D12 device: the request stands at 99 and nothing
+    // was placed.
+    CHECK(session->gpu_layers() == 0);
+    xllama::GenerateParams gp;
+    gp.prompt = "abc";
+    gp.n_predict = 1;
+    const auto res = session->generate(gp);
+    REQUIRE_MESSAGE(res.success, res.error_msg);
+    CHECK(res.gpu_layers == session->gpu_layers());
 }
 
 TEST_CASE("Session::create fails when LoRA path is invalid (llama)") {

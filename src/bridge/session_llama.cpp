@@ -243,6 +243,10 @@ class LlamaSession final : public Session {
         return !(m_gpu_layers > 0 && ggml_d3d12_disabled());
     }
 
+    int gpu_layers() const override {
+        return m_gpu_layers;
+    }
+
     // Lazy context creation, shared by generate() and the state-file entry
     // points (#170b needs a context before the first turn). Returns false and
     // sets *err on failure; m_ctx stays null.
@@ -324,6 +328,7 @@ class LlamaSession final : public Session {
 
     InferenceResult generate(const GenerateParams& gp) override try {
         InferenceResult res;
+        res.gpu_layers = m_gpu_layers;
 
         if (!ensure_ctx(&res.error_msg))
             return res;
