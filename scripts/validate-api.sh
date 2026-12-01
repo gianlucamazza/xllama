@@ -224,7 +224,7 @@ validate_discovery() {
 	catalog=$(curl -fsS -m 10 "${API_URL}/api/catalog" || true)
 	echo "  GET /health -> ${health}"
 	if python3 -c '
-import json, sys
+import json, os, sys
 h = json.loads(sys.argv[1])
 assert h["status"] == "ok" and h["service"] == "xllama", h
 assert isinstance(h["version"], str) and h["version"].count(".") == 3, h["version"]
@@ -234,6 +234,10 @@ caps = h["capabilities"]
 for key in ("tools", "tools_stream", "embeddings", "images", "pull", "preferences",
             "training_status", "reasoning_content", "reasoning_tokens", "cached_tokens"):
     assert isinstance(caps[key], bool), (key, caps)
+# The roles that role_is_chat excludes on the server, read from
+# routing_policy.h by scripts/lan-api-defaults.sh and not restated here.
+non_chat = os.environ["XLLAMA_NON_CHAT_ROLES"].split()
+assert non_chat, "XLLAMA_NON_CHAT_ROLES is empty"
 def named(entry):
     # Optional (#961): the bare model name and its maker beside "display".
     for key in ("model_name", "maker"):
@@ -251,9 +255,9 @@ for entry in m["data"]:
     named(entry)
     if caps.get("reasoning_control"):
         assert isinstance(entry["capabilities"]["reasoning_control"], bool), entry
-    # A chat model carries sampling; an embedding or a transcription model
-    # (routing_policy.h role_is_chat) and a diffusion asset do not.
-    chat = entry["role"] not in ("embedding", "transcription") and entry.get("kind") != "diffusion"
+    # A chat model carries sampling; a role role_is_chat excludes and a
+    # diffusion asset do not.
+    chat = entry["role"] not in non_chat and entry.get("kind") != "diffusion"
     if caps.get("model_sampling") and chat:
         s = entry["sampling"]
         for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
@@ -282,7 +286,7 @@ if caps.get("catalog"):
         named(entry)
         if entry["installed"]:
             assert entry["id"] in served, ("installed but not in /v1/models", entry)
-        if entry["role"] not in ("embedding", "transcription"):
+        if entry["role"] not in non_chat:
             s = entry["sampling"]
             for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
                 assert isinstance(s[key], (int, float)), (key, entry)
