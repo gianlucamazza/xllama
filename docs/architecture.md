@@ -1141,6 +1141,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_d3d12_submission.cpp`        | `d3d12_submission.h` rejected and accepted markers, removal sentinel, wait expiry, campaign retention and admission                                   |
 | `test_d3d12_fault_probe.cpp`       | `d3d12_fault_probe.h` receipt JSON, the pass rule with one case per failed condition, the non-Windows stub                                            |
 | `test_d3d12_queue_probe.cpp`       | `d3d12_queue_probe.h` sequence table, flag parsing, receipt JSON, the classification truth table, unreadable receipt sets, the non-Windows stub       |
+| `test_d3d12_q8_quant.cpp`          | `d3d12_q8_quant.h` host twin of the GPU q8 quantizer equals ggml-cpu byte for byte (ADR 0017, E1); integer fp32 division and fp16 conversion          |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                             |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
