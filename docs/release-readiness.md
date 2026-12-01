@@ -124,14 +124,21 @@ the Before you start notice. No GGUF is in the MSIX. Default weight file:
 `kStoreAppPeakBudgetMiB` = **512 MiB** — App envelope 1024 MB minus
 `kSessionMemoryMarginMb` (192) minus ~320 MiB UI/process headroom, which is
 the measured App peak of `lfm25-350m`
-(`bench/results/store-app-vs-game-2026-08-21.csv`). Models without an App
-peak at or below that number stay off the list. `gemma3-270m` and
+(`bench/results/store-app-vs-game-2026-08-21.csv`). `lfm25-230m` is a
+Game-envelope desk estimate, not an App measurement; keep it as the floor
+pending an App console smoke and drop it if that peak is above 512 MiB.
+Models without an App peak at or below that number stay off the list.
+`gemma3-270m` and
 `gemma4-e2b` stay off because there is no in-app acceptance of the Gemma
 Prohibited Use Policy. `llama32-3b` stays off because there is no in-app
 Llama 3.2 AUP acceptance, no “Built with Llama” attribution, and no licence
 file in the catalogue entry or the MSIX. `qwen25-coder-0.5b` stays off
 (Apache LICENSE/NOTICE not in the MSIX; no App peak). Developer Mode still
 sees every catalogue entry.
+
+**TODO(legal):** LFM Open License v1.0 §5 (commercial / revenue restriction)
+for `lfm25-230m` and `lfm25-350m`, the Store allowlist. Confirm Partner
+Center and Store listing copy before a public cut. Catalogue matrix: §4.
 
 ### D4 — Generative AI bar (minimum)
 

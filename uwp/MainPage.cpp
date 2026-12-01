@@ -595,6 +595,8 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
     body.Text(L"xllama runs language models entirely on this device. "
               L"Generated text can be inaccurate, biased, or inappropriate. "
               L"Nothing leaves the console except model downloads you start. "
+              L"After this notice the default chat model downloads automatically. "
+              L"Other models download only when you choose them. "
               L"This project is not affiliated with Microsoft. "
               L"Report inappropriate generated content from Settings.");
     #else

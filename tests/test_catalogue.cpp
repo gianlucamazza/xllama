@@ -247,12 +247,21 @@ TEST_CASE("catalogue: Store SKU filter drops images and entries over the App bud
         {"name":"hidden","kind":"gguf"},
         {"name":"image","kind":"diffusion","store":true,"headroom_mb":3250},
         {"name":"gpu","kind":"gguf","gpu_layers":99,"store":true},
-        {"name":"smollm2-360m-cpu-int4","kind":"ort-genai","store":false}
+        {"name":"smollm2-360m-cpu-int4","kind":"ort-genai","store":true}
     ]})");
     REQUIRE(entries.size() == 5);
     xllama::filter_store_catalogue(entries);
     REQUIRE(entries.size() == 1);
     CHECK(entries[0].name == L"ok-cpu");
+}
+
+TEST_CASE("catalogue: Store App peak budget is 512 MiB") {
+    CHECK(xllama::kStoreAppPeakBudgetMiB == 512);
+    CHECK(xllama::store_app_peak_within_budget(320));
+    CHECK(xllama::store_app_peak_within_budget(512));
+    CHECK_FALSE(xllama::store_app_peak_within_budget(513));
+    CHECK_FALSE(xllama::store_app_peak_within_budget(0));
+    CHECK_FALSE(xllama::store_app_peak_within_budget(-1));
 }
 
 TEST_CASE("catalogue: shipped Store allowlist is App-budget CPU chat only") {
@@ -279,6 +288,7 @@ TEST_CASE("catalogue: shipped Store allowlist is App-budget CPU chat only") {
         ++store_n;
         CAPTURE(xllama::wstring_to_utf8(e.name));
         CHECK(e.kind != L"diffusion");
+        CHECK(e.kind != L"ort-genai");
         CHECK(e.gpu_layers == 0);
         CHECK(xllama::store_catalogue_entry_allowed(e));
         const std::string id = xllama::wstring_to_utf8(e.name);

@@ -87,9 +87,17 @@ struct ManifestEntry {
 // minus kSessionMemoryMarginMb 192 minus ~320 MiB UI/process headroom, which
 // is the measured App peak of the default chat model (lfm25-350m, 320 MiB,
 // bench/results/store-app-vs-game-2026-08-21.csv). 512 leaves that headroom
-// under the 1024 MB cap. Models without an App measurement at or below this
-// number stay off the Store allowlist.
+// under the 1024 MB cap. lfm25-230m is a Game-envelope desk estimate, not an
+// App measurement; keep it on the floor pending an App console smoke and drop
+// it if that peak is above this budget. Models without an App measurement at
+// or below this number stay off the Store allowlist (230m excepted as above).
 inline constexpr int kStoreAppPeakBudgetMiB = 512;
+
+// True when a recorded App peak (MiB) fits the Store App budget. 0 is "not
+// measured" and does not pass.
+inline bool store_app_peak_within_budget(int peak_mib) {
+    return peak_mib > 0 && peak_mib <= kStoreAppPeakBudgetMiB;
+}
 
 // Store SKU default chat model. Unified shipping and the Store SKU both use
 // this id. First launch downloads it from the catalogue hf_base_url (Hugging
@@ -97,11 +105,14 @@ inline constexpr int kStoreAppPeakBudgetMiB = 512;
 inline constexpr wchar_t kStoreDefaultChatModelId[] = L"lfm25-350m";
 
 // True when the Store SKU may show |e|: explicit `store: true`, not an image
-// model, and not a GPU-offload entry (DirectML / gpu_layers > 0).
+// model, not ORT/DirectML (ort-genai), and not a GPU-offload entry
+// (gpu_layers > 0).
 inline bool store_catalogue_entry_allowed(const ManifestEntry& e) {
     if (!e.store)
         return false;
     if (e.kind == L"diffusion")
+        return false;
+    if (e.kind == L"ort-genai")
         return false;
     if (e.gpu_layers > 0)
         return false;
