@@ -331,6 +331,7 @@ about whether a model ships.
 | Granite-4.0-H-1B (ibm-granite Q4_0)              | reject — measured        | #957, Series S 2026-12-01: H9 5/8 < 6/8 and decode 25.5 < 0.9 × 39.8 tok/s of `lfm25-1.2b-instruct` on CPU (`2026-12-01-ladder-series-s`)                                                                                                                                                                                                                                                            |
 | MiniCPM5-2B (`openbmb` Q8_0)                     | reject — measured        | #520, Series S 2026-12-01: H9 7/8 = `lfm2-2.6b` but decode 12.6 < 0.9 × 18.1 tok/s; Q4_K_M breaks on code in no-think mode on the host, so Q8_0 is its only usable quant (`2026-12-01-ladder-series-s`)                                                                                                                                                                                              |
 | LFM2.5-2.6B (`LiquidAI` QAD Q4_0, thinking)      | reject — measured        | #519, 2026-12-01: host GSM8K 45/100 at the product budget, the same as `lfm25-1.2b-thinking`, at half its Series S decode (18.4 vs 36.7 tok/s) and double the peak (1694 vs 811 MiB). The budget question is #981 (`2026-12-01-ladder-series-s`)                                                                                                                                                     |
+| K2-Horizon-3.7B (IFM Q4_K_M)                     | reject — measured        | #522, Series S 2026-12-01 on v0.8.0: peak 3451 MiB fits, but decode 9.85 tok/s is below 0.9× of every 3B-class entry (Granite 4.2 3B, `llama32-3b`, `lfm2-2.6b`), so no H9 can pass; its own-token template gets no renderer (`2026-12-01-v080-ladder-522`)                                                                                                                                          |
 | Gemma-3-1B (ggml-org)                            | reject — measured        | T3 2026-09-30 (#269): dominated by `lfm25-1.2b-instruct`: H9 5/8, decode 35.1, peak 929 MiB (all worse than the 1.2B's 6/8 / 40.0 / 783 on that date); early EOG on the 512-token bench prompt. Removed from the catalogue                                                                                                                                                                           |
 | SmolLM3-3B GGUF (ggml-org)                       | reject — cost not bought | WS-A's ≤4 slots allocated; loses the 4th head-to-head to MiniCPM5-1B; self-set PASS bar of H9 8/8 (catalogue best is 7/8)                                                                                                                                                                                                                                                                            |
 | EmbeddingGemma-300M (ggml-org)                   | reject — licence         | Origin repo `gated: manual` (anon HEAD 401), so a console download is impossible; the ungated mirror ships no licence/notice                                                                                                                                                                                                                                                                         |
@@ -625,17 +626,15 @@ gate (#525), not as a product reopen of #275. T3 is in §I1.
 
 November 2026 Series S tracking:
 [#523](https://github.com/gianlucamazza/xllama/issues/523)
-(Model candidates, Nov 2026 (Series S)). Per-candidate issues:
-[#519](https://github.com/gianlucamazza/xllama/issues/519) LFM2.5-2.6B,
-[#520](https://github.com/gianlucamazza/xllama/issues/520) MiniCPM5-2B,
-[#521](https://github.com/gianlucamazza/xllama/issues/521) Granite 4.2-3B,
-[#522](https://github.com/gianlucamazza/xllama/issues/522) (blocked on a llama.cpp pin bump),
-[#957](https://github.com/gianlucamazza/xllama/issues/957) Granite-4.0-H-1B / H-350M,
-[#903](https://github.com/gianlucamazza/xllama/issues/903) DeepSeek-R1-Distill-Qwen-1.5B,
+(Model candidates, Nov 2026 (Series S)). Open candidates:
+[#522](https://github.com/gianlucamazza/xllama/issues/522) LFM3-1.7B (thinking; T3 and GSM8K in
+[`2026-12-01-v080-ladder-522`](../bench/results/2026-12-01-v080-ladder-522/), decided with the reasoning tier in
+[#981](https://github.com/gianlucamazza/xllama/issues/981)) and EmbeddingGemma 2 (host PASS; no entry without a retrieval reason),
 [#907](https://github.com/gianlucamazza/xllama/issues/907) Phi-tiny-MoE (waits for an upstream fix),
 [#959](https://github.com/gianlucamazza/xllama/issues/959) Falcon-E (licence review first).
 These are not catalogue entries. This page records no reopen verdict for them.
-Granite-4.0-H-Tiny (#525) left this list for §A1 on 2026-12-01.
+Decided on 2026-12-01: Granite-4.0-H-Tiny (#525) and Granite 4.2-3B (#521) to §A1; DeepSeek-R1-Distill (#903),
+Granite-4.0-H-1B/350M (#957), MiniCPM5-2B (#520), LFM2.5-2.6B (#519) and K2-Horizon-3.7B (#522) to §F.
 
 The [streamed candidate matrix](research/moe-streaming-candidates.md#header-qualification-for-qwen-deepseek-and-ling-2026-11-28) tracks the separate low-bit Qwen and Qwen Coder study (#720), DeepSeek MLA layouts (#721) and Ling (#526). The resident decisions in §F and §I1 still apply to their measured configurations.
 
