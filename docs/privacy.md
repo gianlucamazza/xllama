@@ -1,6 +1,6 @@
 # xllama privacy policy
 
-**Last updated:** [DATE OF PUBLICATION]
+**Last updated:** 1 December 2026
 **Applies to:** the xllama app distributed through the Microsoft Store ("Store
 edition"), and the xllama builds published on GitHub.
 **Controller:** Gianluca Mazza, publisher of xllama (Italy).
