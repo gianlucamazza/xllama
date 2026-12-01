@@ -37,9 +37,9 @@ The following are stored only in the app's own storage on your device:
 - chat history and settings;
 - feedback you give on a reply: when you rate or comment on a reply, the app
   saves that prompt and reply together with your feedback, on the device only;
-- personalisation data: a trained copy of a language model and the training
-  files, derived from the prompts and replies you rated, that the app builds
-  on the device from your use, to adapt its replies;
+- personalisation data: if you start Personalize in Settings, the app builds
+  on the device a trained copy of a language model and the training files,
+  derived from the prompts and replies you rated, to adapt its replies;
 - the content filter setting: only your opt-in choice (on or off) and, where
   an age confirmation is required, the date of that confirmation. The filter
   does not store prompts, replies, logs or counts of filtered content, and
