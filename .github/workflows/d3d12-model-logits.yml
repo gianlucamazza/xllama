@@ -16,6 +16,16 @@ on:
       - "src/bridge/platform.cpp"
       - "src/bridge/path_utils.cpp"
       - "src/bridge/local_knob.cpp"
+      - "src/bridge/inference.cpp"
+      - "src/bridge/bench.cpp"
+      - "src/bridge/chat_prompt.cpp"
+      - "src/bridge/thinking_split.cpp"
+      - "src/bridge/prompt_budget.cpp"
+      - "src/bridge/decode_loop.h"
+      - "src/bridge/prompt_tokenize.h"
+      - "src/bridge/sampler_chain.h"
+      - "src/bridge/llama_transfer.h"
+      - "include/xllama/inference*.h"
       - "include/xllama/*d3d12*"
       - "include/xllama/logit_dump.h"
       - "include/xllama/llama_raii.h"
@@ -60,7 +70,7 @@ jobs:
           args=()
           if [[ "$RUNNER_OS" == Windows ]]; then args=(-A x64); fi
           cmake -S tests/windows/d3d12-model -B build/model "${args[@]}" -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/model --config Release --target model-logits --parallel 4
+          cmake --build build/model --config Release --target model-logits bench-row --parallel 4
       - name: Run the CPU reference and the eligible WARP arm
         run: |
           arms=(linux-cpu)
@@ -69,6 +79,8 @@ jobs:
             build/model/capture/model-logits build/fixture.gguf tests/windows/d3d12-model/declaration-v3.json \
               "$arm" "build/receipts/$arm"
           done
+      - name: Check the bench CSV D3D12 columns (#833)
+        run: build/model/capture/bench-row build/fixture.gguf build/bench-row
       - uses: actions/upload-artifact@v7
         if: always()
         with:
