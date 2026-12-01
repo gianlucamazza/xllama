@@ -3,6 +3,8 @@
 
 #include "xllama/autopilot.h"
 
+#include "xllama/benchmark_identity.h"
+
 #include <algorithm>
 #include <array>
 
@@ -127,6 +129,20 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
         if (a.op == "set_api" && store_sku) {
             err = where(i, a.op) + "LAN API not available in Store SKU";
             return false;
+        }
+
+        // The declaration labels the selftest rows (benchmark_identity.h). A
+        // value that is not a SKU name would label them xbox-unknown without a
+        // word, and on any other op nothing reads it: both are script errors.
+        if (a.has_hardware) {
+            if (a.op != "gpu_selftest") {
+                err = where(i, a.op) + "'hardware' is only read by gpu_selftest";
+                return false;
+            }
+            if (!is_benchmark_hardware(a.hardware)) {
+                err = where(i, a.op) + "'hardware' must be xbox-series-s or xbox-series-x";
+                return false;
+            }
         }
 
         if (a.op == "generate_image" && a.steps < 1) {

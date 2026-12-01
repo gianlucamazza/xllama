@@ -321,7 +321,10 @@ but does not implement the text harness's echo validation or manifest contract.
 The direct D3D12 selftest accepts the same optional hardware declaration and
 checks its echo in every CSV row. Its one-shot `d3d12be.flag` contains the
 declaration. The package consumes it before running the probe. An empty or
-invalid declaration yields `xbox-unknown`. Other probes keep their existing
+invalid declaration yields `xbox-unknown`. The autopilot `gpu_selftest` action,
+which runs the same selftest inside the UI process, takes the declaration as an
+optional `hardware` field; there an invalid value fails the script instead.
+Other probes keep their existing
 identity conventions. The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
 describes the selftest receipt and separate physical SKU evidence.
 

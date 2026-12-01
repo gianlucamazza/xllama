@@ -814,7 +814,12 @@ prompt. Writes:
 
 Autopilot's `gpu_selftest` and `dump_logits` actions run these diagnostics in
 the existing XAML process, after compute admission and releasing the resident
-chat session. `dump_logits` requires a nonempty raw `text` prompt. Their
+chat session. `dump_logits` requires a nonempty raw `text` prompt.
+`gpu_selftest` takes an optional `hardware` (`xbox-series-s` or
+`xbox-series-x`): the operator declaration that `d3d12be.flag` carries for the
+headless selftest, so the rows of both paths get the same `host` label. Without
+it the rows are labelled `xbox-unknown`; any other value, or `hardware` on
+another op, fails validation before the first action runs. Their
 completion logs establish execution only; acceptance still requires checking
 every fresh CSV row or comparing the fresh distributions. `logits_model.txt`
 can name an already provisioned operator research model without adding it to
