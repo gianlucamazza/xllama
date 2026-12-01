@@ -108,6 +108,21 @@ class MsixSbomTests(unittest.TestCase):
         subprocess.run(command, check=True, capture_output=True, env=env)
         self.assertEqual(output.read_bytes(), first)
 
+    def test_the_catalogue_ships_but_no_model_does(self):
+        self.members["models/manifest.json"] = b"{}"
+        self.pack()
+        msix_sbom.generate(self.path, CREATED)
+        for name in ("models/lfm25-350m/LFM2.5-350M-QAD-Q4_0.gguf", "x/model.onnx",
+                     "x/model.onnx.data", "MODEL.GGUF", "models/sd/vae.json"):
+            with self.subTest(name=name):
+                members = dict(self.members)
+                self.members[name] = b"weights"
+                self.pack()
+                with self.assertRaisesRegex(ValueError, "model files in the MSIX"):
+                    msix_sbom.generate(self.path, CREATED)
+                self.members = members
+                self.pack()
+
     def test_ambiguous_archive_paths_fail(self):
         for alias in ("A/helper.dll", "a/../b.dll", "a\\helper.dll", "c:helper.dll",
                       "/abs.dll", "a//x.dll", "a", "B/", "a/helper.dll/child"):
