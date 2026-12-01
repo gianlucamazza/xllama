@@ -494,6 +494,8 @@
       "_comment": "Granite-4.0-H-Tiny Q3_K_S (granitehybrid: Mamba2 + attention + routed experts), official IBM GGUF, Apache-2.0. The first resident MoE to clear the #273 gate; catalogue entry by owner decision 2026-12-01 (#525). Evidence: Series S T3 and H9 in bench/results/2026-11-24-granite40-h-tiny, Series S longchat and kvsnap PASS in bench/results/2026-12-01-granite40-h-tiny-console, verdict in docs/model-matrix.md \u00a7I1. Measured figures: docs/benchmarks.md. Template: Granite 4.0 (chat_format_for). Direct from HF (>2 GB). kind:gguf, CPU-only (routed experts, Mamba2 and Q3_K stay on the CPU, #421), KV-reuse, routing disabled.",
       "name": "granite40-h-tiny",
       "display": "Granite 4.0 H Tiny MoE (GGUF · CPU · 3.06 GB, experimental)",
+      "model_name": "Granite 4.0 H Tiny",
+      "maker": "IBM",
       "kind": "gguf",
       "n_ctx": 2048,
       "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.0-h-tiny-GGUF/resolve/main",

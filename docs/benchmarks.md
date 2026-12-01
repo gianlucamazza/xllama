@@ -72,7 +72,7 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
 | SmolLM2-1.7B | 1.7B | int4 | ORT-GenAI CPU | 61.1 | **21.0** | 20.8–21.7 (n=3) | 2324 | `2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4` |
 | LFM2-2.6B | 2.6B | Q4_K_M | llama.cpp CPU · t6 | 58.0 | **18.1** | 18.1–18.1 (n=3) | 1629 | `2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog` |
 | Gemma-4-E2B | ~5B raw (2B eff) | Q3_K_S | llama.cpp CPU · t6 | 51.1 | **15.3** | 15.2–15.3 (n=3) | 2731 | `2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6` |
-| LFM2.5-8B-A1B (tested, not shipping) | 8B-A1B | UD-IQ3_S | llama.cpp CPU · t6 | 19.0 | **14.5** | 14.5–14.6 (n=3) | 3553 | `phase15-moe-console` |
+| LFM2.5-8B-A1B (experimental) | 8B-A1B | UD-IQ3_S | llama.cpp CPU · t6 | 19.0 | **14.5** | 14.5–14.6 (n=3) | 3553 | `phase15-moe-console` |
 | Llama-3.2-3B | 3B | Q3_K_S | llama.cpp CPU · t6 | 21.2 | **14.1** | 14.1–14.1 (n=3) | 1827 | `2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6` |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | 3B | Q4_K_M | llama.cpp CPU · t6 | 46.2 | **14.0** | 13.9–14.1 (n=2) | 2116 | `phase14-console` |
 | Phi-3.5-mini | 3.8B | Q3_K_S | llama.cpp CPU · t6 | 15.3 | **11.3** | _single run_ | 2453 | `phase7-scale` |
@@ -514,7 +514,7 @@ The ratios are derived, not measured; field definitions and limits are in
 | SmolLM2-1.7B | int4 | ORT-GenAI CPU | Xbox Series S | 21.0 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | LFM2-2.6B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 18.1 | 1564 | catalogue:lfm2-2.6b 384bc877 | 28.3 | — | 13% | CPU read ceiling not measured |
 | Gemma-4-E2B | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 15.3 | — | — | — | — | — | ~2B effective of ~5B raw parameters (the row's params label): the file size overstates the bytes a token reads too far to compare |
-| LFM2.5-8B-A1B (tested, not shipping) | UD-IQ3_S | llama.cpp CPU · t6 | Xbox Series S | 14.5 | — | — | — | — | — | MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare |
+| LFM2.5-8B-A1B (experimental) | UD-IQ3_S | llama.cpp CPU · t6 | Xbox Series S | 14.5 | — | — | — | — | — | MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare |
 | Llama-3.2-3B | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 14.1 | 1543 | catalogue:llama32-3b 81bd392e | 21.8 | — | 10% | CPU read ceiling not measured |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 14.0 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Phi-3.5-mini | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 11.3 | — | — | — | — | — | no sidecar or catalogue weights binding |
