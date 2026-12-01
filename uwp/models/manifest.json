@@ -1,11 +1,17 @@
 {
-  "_comment": "Model catalogue for xllama. Bundled at InstalledPath\\models\\manifest.json; a LocalState\\manifest.json (uploadable via Device Portal, no reinstall) is merged per entry: same-name entries replace the bundled one, new names are appended, unmentioned bundled entries stay. Entries without hf_base_url are USB/Device-Portal-provisioned only. approx_bytes drives the download progress bar; files[].sha256 is the lowercase SHA-256 integrity pin checked before promotion. kind: 'ort-genai' (default, chat picker, ORT backend), 'diffusion' (image dialog), or 'gguf' (chat picker, llama.cpp backend — CPU-only, KV-reuse enabled via a persistent llama_context, routing disabled). role: '' (general chat, default) or 'coding' (denser token estimate, coding system prompt on LAN API) or 'embedding' (hidden from chat picker, llama.cpp, not a chat model — LAN API only). files[].filename is the local path under models\\<name> (subdirs allowed); files[].remote is the flat asset name in the release (defaults to filename). files[].role marks a pin as weight/data (counts for installed-model verification) or licence/notice/sidecar (fetched independently; adding or changing it must not invalidate matching weights). files[].role is not the entry-level role (coding / embedding). Omitted files[].role uses the documented filename default in model_file_plan.h. TAESD VAE (optional, Image dialog toggle): models-v1 asset sd-turbo-fp16_taesd_vae_decoder_model.onnx plus sd-turbo-fp16_taesd_LICENSE (MIT) — export via diffusion/export_taesd.py.",
+  "_comment": "Model catalogue for xllama. Bundled at InstalledPath\\models\\manifest.json; a LocalState\\manifest.json (uploadable via Device Portal, no reinstall) is merged per entry: same-name entries replace the bundled one, new names are appended, unmentioned bundled entries stay. Entries without hf_base_url are USB/Device-Portal-provisioned only. approx_bytes drives the download progress bar; files[].sha256 is the lowercase SHA-256 integrity pin checked before promotion. kind: 'ort-genai' (default, chat picker, ORT backend), 'diffusion' (image dialog), or 'gguf' (chat picker, llama.cpp backend — CPU-only, KV-reuse enabled via a persistent llama_context, routing disabled). role: '' (general chat, default) or 'coding' (denser token estimate, coding system prompt on LAN API) or 'embedding' (hidden from chat picker, llama.cpp, not a chat model — LAN API only). files[].filename is the local path under models\\<name> (subdirs allowed); files[].remote is the flat asset name in the release (defaults to filename). files[].role marks a pin as weight/data (counts for installed-model verification) or licence/notice/sidecar (fetched independently; adding or changing it must not invalidate matching weights). files[].role is not the entry-level role (coding / embedding). measured: Series S figures copied from the entry's row in bench/benchmark-summary.json (check-coherence.py keeps them equal). recommended: the one chat model the first-launch choice preselects; no model ships in the package and none downloads without the user. Omitted files[].role uses the documented filename default in model_file_plan.h. TAESD VAE (optional, Image dialog toggle): models-v1 asset sd-turbo-fp16_taesd_vae_decoder_model.onnx plus sd-turbo-fp16_taesd_LICENSE (MIT) — export via diffusion/export_taesd.py.",
   "models": [
     {
       "name": "smollm2-360m-cpu-int4",
       "display": "SmolLM2 360M (CPU int4)",
       "model_name": "SmolLM2 360M",
       "maker": "Hugging Face",
+      "measured": {
+        "decode_tps": 74.8,
+        "prefill_tps": 262.4,
+        "peak_mib": 708,
+        "source": "bench/results/t6-shipped-confirm.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -49,6 +55,12 @@
       "display": "SmolLM2 360M (GPU fp16)",
       "model_name": "SmolLM2 360M",
       "maker": "Hugging Face",
+      "measured": {
+        "decode_tps": 41.2,
+        "prefill_tps": 231.3,
+        "peak_mib": 1206,
+        "source": "bench/results/2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -96,6 +108,12 @@
       "display": "SmolLM2 1.7B (CPU int4)",
       "model_name": "SmolLM2 1.7B",
       "maker": "Hugging Face",
+      "measured": {
+        "decode_tps": 21.0,
+        "prefill_tps": 61.1,
+        "peak_mib": 2324,
+        "source": "bench/results/2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -145,6 +163,12 @@
       "model_name": "Qwen3.5 0.8B",
       "maker": "Alibaba Cloud",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 34.3,
+        "prefill_tps": 174.6,
+        "peak_mib": 715,
+        "source": "bench/results/2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6.csv"
+      },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -175,6 +199,12 @@
       "model_name": "Gemma 3 270M",
       "maker": "Google DeepMind",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 79.9,
+        "prefill_tps": 486.1,
+        "peak_mib": 366,
+        "source": "bench/results/2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/gemma-3-270m-it-GGUF/resolve/main",
       "files": [
         {
@@ -191,6 +221,12 @@
       "model_name": "Gemma 4 E2B",
       "maker": "Google DeepMind",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 15.3,
+        "prefill_tps": 51.1,
+        "peak_mib": 2731,
+        "source": "bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main",
       "files": [
         {
@@ -208,6 +244,12 @@
       "maker": "Liquid AI",
       "kind": "gguf",
       "store": true,
+      "measured": {
+        "decode_tps": 127.0,
+        "prefill_tps": 624.1,
+        "peak_mib": 234,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF/resolve/main",
       "files": [
         {
@@ -224,13 +266,20 @@
       ]
     },
     {
-      "_comment": "Default chat. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 4/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-350M-QAD-Q4_0 from HF; LFM Open License accompanies the weights.",
+      "_comment": "Recommended chat model (the first-launch choice preselects it; nothing downloads it on its own). 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 4/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. LiquidAI LFM2.5-350M-QAD-Q4_0 from HF; LFM Open License accompanies the weights.",
       "name": "lfm25-350m",
       "display": "LFM2.5 350M (GGUF · CPU · QAD)",
       "model_name": "LFM2.5 350M",
       "maker": "Liquid AI",
       "kind": "gguf",
       "store": true,
+      "measured": {
+        "decode_tps": 98.3,
+        "prefill_tps": 371.6,
+        "peak_mib": 311,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv"
+      },
+      "recommended": true,
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main",
       "files": [
         {
@@ -255,6 +304,12 @@
       "kind": "gguf",
       "gpu_layers": 99,
       "sampling": { "temperature": 0.1, "top_k": 50, "repetition_penalty": 1.05 },
+      "measured": {
+        "decode_tps": 74.4,
+        "prefill_tps": 256.2,
+        "peak_mib": 861,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -277,6 +332,12 @@
       "model_name": "LFM2 2.6B",
       "maker": "Liquid AI",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 18.1,
+        "prefill_tps": 58.0,
+        "peak_mib": 1629,
+        "source": "bench/results/2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/resolve/main",
       "files": [
         {
@@ -299,6 +360,12 @@
       "model_name": "Llama 3.2 3B",
       "maker": "Meta",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 14.1,
+        "prefill_tps": 21.2,
+        "peak_mib": 1827,
+        "source": "bench/results/2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Llama-3.2-3B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -317,6 +384,12 @@
       "kind": "gguf",
       "role": "coding",
       "n_ctx": 4096,
+      "measured": {
+        "decode_tps": 62.4,
+        "prefill_tps": 148.2,
+        "peak_mib": 533,
+        "source": "bench/results/phase14-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -335,6 +408,12 @@
       "kind": "gguf",
       "role": "coding",
       "n_ctx": 4096,
+      "measured": {
+        "decode_tps": 26.1,
+        "prefill_tps": 104.7,
+        "peak_mib": 1176,
+        "source": "bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main",
       "files": [
         {
@@ -352,6 +431,12 @@
       "maker": "IBM",
       "kind": "gguf",
       "n_ctx": 4096,
+      "measured": {
+        "decode_tps": 12.2,
+        "prefill_tps": 44.7,
+        "peak_mib": 2567,
+        "source": "bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv"
+      },
       "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/c40945d71cd90f249a56985e8155551a9188dc30",
       "files": [
         {
@@ -368,6 +453,12 @@
       "model_name": "Qwen3 1.7B",
       "maker": "Alibaba Cloud",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 21.8,
+        "prefill_tps": 89.5,
+        "peak_mib": 1398,
+        "source": "bench/results/phase14-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main",
       "files": [
         {
@@ -384,6 +475,12 @@
       "model_name": "LFM2.5 1.2B Thinking",
       "maker": "Liquid AI",
       "kind": "gguf",
+      "measured": {
+        "decode_tps": 36.7,
+        "prefill_tps": 130.4,
+        "peak_mib": 811,
+        "source": "bench/results/phase14-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking-GGUF/resolve/9584426effbfa44b677e925793a12188a36b44ce",
       "files": [
         {
@@ -500,6 +597,12 @@
       "maker": "IBM",
       "kind": "gguf",
       "n_ctx": 2048,
+      "measured": {
+        "decode_tps": 21.7,
+        "prefill_tps": 57.3,
+        "peak_mib": 3100,
+        "source": "bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv"
+      },
       "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.0-h-tiny-GGUF/resolve/main",
       "files": [
         {
@@ -517,6 +620,12 @@
       "maker": "Liquid AI",
       "kind": "gguf",
       "sampling": { "temperature": 0.2, "top_k": 80, "repetition_penalty": 1.05 },
+      "measured": {
+        "decode_tps": 14.5,
+        "prefill_tps": 19.0,
+        "peak_mib": 3553,
+        "source": "bench/results/phase15-moe-console.csv"
+      },
       "hf_base_url": "https://huggingface.co/unsloth/LFM2.5-8B-A1B-GGUF/resolve/main",
       "files": [
         {

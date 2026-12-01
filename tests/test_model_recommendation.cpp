@@ -1,0 +1,108 @@
+// Copyright (c) 2024 Gianluca Mazza
+// SPDX-License-Identifier: MIT
+// model_recommendation.h: the recommended entry and the model-choice label.
+
+#include "xllama/model_recommendation.h"
+
+#include <doctest/doctest.h>
+
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using xllama::ManifestEntry;
+using xllama::parse_catalogue;
+
+namespace {
+
+std::string shipped_manifest() {
+    std::ifstream in(MANIFEST_JSON_PATH, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+} // namespace
+
+TEST_CASE("model_recommendation: measured and recommended parse, malformed values skip the entry") {
+    const auto entries = parse_catalogue(R"({"models":[
+        {"name":"a","measured":{"decode_tps":98.3,"prefill_tps":371.6,"peak_mib":311,
+                                "source":"x.csv"},"recommended":true},
+        {"name":"b"}
+    ]})");
+    REQUIRE(entries.size() == 2);
+    CHECK(entries[0].measured.decode_tps == doctest::Approx(98.3));
+    CHECK(entries[0].measured.prefill_tps == doctest::Approx(371.6));
+    CHECK(entries[0].measured.peak_mib == 311);
+    CHECK(entries[0].measured.source == L"x.csv");
+    CHECK(entries[0].recommended);
+    CHECK(entries[1].measured.decode_tps == 0);
+    CHECK_FALSE(entries[1].recommended);
+
+    std::vector<std::string> skipped;
+    CHECK(parse_catalogue(R"({"models":[{"name":"c","recommended":"yes"},
+                                        {"name":"d","measured":[]},
+                                        {"name":"e","measured":{"decode_tps":0}},
+                                        {"name":"f","measured":{"decode_tps":-1}}]})",
+                          &skipped)
+              .empty());
+    REQUIRE(skipped.size() == 4);
+    CHECK(skipped[0] == "c: recommended must be a boolean");
+    CHECK(skipped[1] == "d: measured must be an object");
+    CHECK(skipped[2] == "e: measured.decode_tps must be above 0");
+    CHECK(skipped[3] == "f: decode_tps must be a number from 0");
+}
+
+TEST_CASE("model_recommendation: only a chat entry can be recommended") {
+    const auto entries = parse_catalogue(R"({"models":[
+        {"name":"img","kind":"diffusion","recommended":true},
+        {"name":"emb","kind":"gguf","role":"embedding","recommended":true},
+        {"name":"chat","kind":"gguf","recommended":true}
+    ]})");
+    const ManifestEntry* rec = xllama::recommended_chat_model(entries);
+    REQUIRE(rec != nullptr);
+    CHECK(rec->name == L"chat");
+    CHECK(xllama::recommended_chat_model({}) == nullptr);
+    CHECK(xllama::recommended_chat_model(parse_catalogue(R"({"models":[{"name":"x"}]})")) ==
+          nullptr);
+}
+
+TEST_CASE("model_recommendation: size and label") {
+    CHECK(xllama::format_download_size(0).empty());
+    CHECK(xllama::format_download_size(219312832) == L"~219 MB");
+    CHECK(xllama::format_download_size(2450000000ULL) == L"~2.45 GB");
+
+    const auto entries = parse_catalogue(R"j({"models":[
+        {"name":"m","display":"M (GGUF)","files":[{"filename":"a","approx_bytes":219312832}],
+         "measured":{"decode_tps":98.3,"peak_mib":311}},
+        {"name":"bare"}
+    ]})j");
+    REQUIRE(entries.size() == 2);
+    CHECK(xllama::catalogue_entry_bytes(entries[0]) == 219312832);
+    CHECK(xllama::format_model_choice_label(entries[0], true) ==
+          L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · Recommended");
+    CHECK(xllama::format_model_choice_label(entries[0], false) ==
+          L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S");
+    CHECK(xllama::format_model_choice_label(entries[1], false) == L"bare");
+}
+
+TEST_CASE("model_recommendation: the shipped catalogue recommends one Store chat model") {
+    std::vector<std::string> skipped;
+    auto entries = parse_catalogue(shipped_manifest(), &skipped);
+    REQUIRE(skipped.empty());
+    int flagged = 0;
+    for (const ManifestEntry& e : entries)
+        flagged += e.recommended ? 1 : 0;
+    CHECK(flagged == 1);
+    const ManifestEntry* rec = xllama::recommended_chat_model(entries);
+    REQUIRE(rec != nullptr);
+    CHECK(rec->measured.decode_tps > 0);
+    CHECK(rec->measured.peak_mib > 0);
+    // The Store SKU filters the catalogue; the recommendation must survive it.
+    const std::wstring id = rec->name; // filter_store_catalogue moves entries
+    xllama::filter_store_catalogue(entries);
+    const ManifestEntry* store_rec = xllama::recommended_chat_model(entries);
+    REQUIRE(store_rec != nullptr);
+    CHECK(store_rec->name == id);
+}
