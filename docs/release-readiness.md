@@ -459,6 +459,7 @@ What changes under the reduced SKU:
 | Surface                             | Dev SKU           | Reduced SKU                         |
 | ----------------------------------- | ----------------- | ----------------------------------- |
 | LAN API + Settings                  | yes               | compiled out                        |
+| Settings Personalize + LAN samples  | yes               | omitted (inert in the Store SKU)    |
 | Headless flags (`bench.flag`, …)    | yes               | compiled out                        |
 | USB model path + `removableStorage` | yes               | compiled out                        |
 | First-run AI disclaimer             | yes (both)        | yes                                 |

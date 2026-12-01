@@ -23,7 +23,9 @@ xllama::AppSettings MainPageController::CurrentSettings() const {
     s.routing = m_routing;
     s.gpu_model = m_gpu_model;
     s.diffuse_taesd_vae = m_diffuse_taesd;
+    #ifndef XLLAMA_STORE_SKU
     s.train_on_lan_samples = m_train_lan_samples;
+    #endif
     s.diffuse_seed = m_diffuse_seed;
     s.sampling = m_sampling;
     s.n_predict = m_n_predict;
@@ -46,7 +48,9 @@ void MainPageController::LoadSettings() {
         m_routing = s.routing;
         m_gpu_model = s.gpu_model;
         m_diffuse_taesd = s.diffuse_taesd_vae;
+    #ifndef XLLAMA_STORE_SKU
         m_train_lan_samples = s.train_on_lan_samples;
+    #endif
         m_diffuse_seed = s.diffuse_seed;
         m_sampling = s.sampling;
         m_n_predict = s.n_predict;
@@ -348,6 +352,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             }
         });
 
+    #ifndef XLLAMA_STORE_SKU
     // --- Phase 11 personalize (#116) ---
     const std::string samples_path =
         ::xllama::wstring_to_utf8(local_wpath(L"training\\samples.jsonl"));
@@ -381,14 +386,17 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     lanSamplesToggle.OnContent(winrt::box_value(L"On"));
     lanSamplesToggle.OffContent(winrt::box_value(L"Off — samples rated on the pad only"));
     lanSamplesToggle.IsOn(m_train_lan_samples);
+    #endif // !XLLAMA_STORE_SKU
 
     winrt::Windows::UI::Xaml::Controls::StackPanel panel;
     panel.Orientation(Orientation::Vertical);
     panel.Spacing(12);
     panel.Children().Append(modelBox);
     panel.Children().Append(loraStatus);
+    #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
+    #endif
     panel.Children().Append(sysPromptBox);
     panel.Children().Append(tempSlider);
     panel.Children().Append(topPSlider);
@@ -423,8 +431,9 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     dlg.Title(winrt::box_value(L"Settings"));
     dlg.Content(sv);
     dlg.PrimaryButtonText(L"Save");
-    dlg.SecondaryButtonText(L"Train on my feedback");
     dlg.CloseButtonText(L"Cancel");
+    #ifndef XLLAMA_STORE_SKU
+    dlg.SecondaryButtonText(L"Train on my feedback");
     const bool train_idle = !m_train_running.load();
     const auto can_train = [sample_counts, base_hint, train_idle](bool include_lan) {
         return sample_counts.usable(include_lan) > 0 && !base_hint.empty() && train_idle;
@@ -439,6 +448,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         if (auto dialog = weak_dlg.get())
             dialog.IsSecondaryButtonEnabled(can_train(on));
     });
+    #endif // !XLLAMA_STORE_SKU
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
     #ifndef XLLAMA_STORE_SKU
@@ -459,6 +469,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     #endif
 
     auto result = co_await dlg.ShowAsync();
+    #ifndef XLLAMA_STORE_SKU
     if (result == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Secondary) {
         // In-process train (#116); does not require Save of other settings. The
         // sample choice is the exception: the run must use what the dialog showed,
@@ -470,6 +481,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         self->StartPersonalizeTrain();
         co_return;
     }
+    #endif
     if (result != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
         co_return;
 
@@ -489,7 +501,9 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         self->SelectModel(new_model);
     }
     self->m_kv_reuse = kvToggle.IsOn();
+    #ifndef XLLAMA_STORE_SKU
     self->m_train_lan_samples = lanSamplesToggle.IsOn();
+    #endif
     self->ApplyDebugDashboard(debugToggle.IsOn());
     #ifndef XLLAMA_STORE_SKU
     int selected_api_port = api_port;

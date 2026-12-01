@@ -592,25 +592,41 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
     winrt::Windows::UI::Xaml::Controls::TextBlock body;
     body.TextWrapping(winrt::Windows::UI::Xaml::TextWrapping::Wrap);
     #ifdef XLLAMA_STORE_SKU
-    body.Text(L"xllama runs language models entirely on this device. "
-              L"Generated text can be inaccurate, biased, or inappropriate. "
-              L"Nothing leaves the console except model downloads. "
-              L"After this notice the default chat model downloads automatically. "
-              L"Other models download only when you choose them. "
-              L"This project is not affiliated with Microsoft. "
-              L"Report inappropriate generated content from Settings.");
+    body.Text(L"xllama runs language models on this device. Your prompts and replies "
+              L"are processed on the console and are not sent to the developer. The app "
+              L"connects to the internet to download model files from Hugging Face (the "
+              L"default chat model starts downloading after this notice; other models "
+              L"only when you choose them). The download request shows your IP address "
+              L"and the model you chose to the service that hosts the file. If you open "
+              L"\"Report inappropriate generated content\" in Settings, your browser "
+              L"opens a public GitHub page, and anything you submit there is visible on "
+              L"GitHub. Generated text can be inaccurate, biased, or inappropriate. "
+              L"Independent project, not affiliated with or endorsed by Microsoft.");
     #else
-    body.Text(L"xllama runs language and image models entirely on this device. "
-              L"Generated text and images can be inaccurate, biased, or inappropriate. "
-              L"Nothing leaves the console except model downloads you start. "
-              L"This project is not affiliated with Microsoft. "
-              L"Report inappropriate generated content from Settings.");
+    body.Text(L"xllama runs language models on this device. Your prompts and replies "
+              L"are processed on the console and are not sent to the developer. The app "
+              L"connects to the internet to download model files only when you start a "
+              L"download; the download request shows your IP address and the model you "
+              L"chose to the service that hosts the file. If you turn on the LAN API in "
+              L"Settings, other devices on your network can send prompts to this console "
+              L"and read the replies. If you open \"Report inappropriate generated "
+              L"content\" in Settings, your browser opens a public GitHub page, and "
+              L"anything you submit there is visible on GitHub. Generated text can be "
+              L"inaccurate, biased, or inappropriate. Independent project, not affiliated "
+              L"with or endorsed by Microsoft.");
     #endif
     body.MaxWidth(520);
 
+    // 720p TV-safe (~648 px high after 10 % overscan) leaves ~480 px after the
+    // title and I understand button. Scroll rather than clip or shorten.
+    winrt::Windows::UI::Xaml::Controls::ScrollViewer sv;
+    sv.Content(body);
+    sv.MaxHeight(400);
+    sv.VerticalScrollBarVisibility(winrt::Windows::UI::Xaml::Controls::ScrollBarVisibility::Auto);
+
     winrt::Windows::UI::Xaml::Controls::ContentDialog dlg;
     dlg.Title(winrt::box_value(L"Before you start"));
-    dlg.Content(body);
+    dlg.Content(sv);
     dlg.PrimaryButtonText(L"I understand");
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);

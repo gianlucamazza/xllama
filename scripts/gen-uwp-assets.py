@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Render UWP package logos and splash from docs/assets/social.svg.
+
+The committed PNGs under uwp/Assets/ are the packaged files. Re-run this
+script after editing the SVG. Linux CI checks the PNGs exist and are valid;
+it does not need this script's dependencies.
+
+Pins (install to run this script; the Linux test does not need them):
+    pip3 install 'cairosvg==2.8.2' 'Pillow==11.3.0'
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SVG = ROOT / "docs/assets/social.svg"
+DEFAULT_OUT = ROOT / "uwp/Assets"
+
+# #0E1116 — same as uap:VisualElements / SplashScreen BackgroundColor.
+BG = (0x0E, 0x11, 0x16, 255)
+WORDMARK = "xllama"
+WORDMARK_FILL = (0xF4, 0xF4, 0xF4, 255)
+MARGIN = 0.16
+MARK_RASTER_W = 1784
+
+SCALES = (100, 125, 150, 200, 400)
+TARGETSIZES = (16, 24, 32, 48, 256)
+
+# (stem, native_w, native_h, wordmark on Wide and Splash only)
+BASES: tuple[tuple[str, int, int, bool], ...] = (
+    ("Square44x44Logo", 44, 44, False),
+    ("Square71x71Logo", 71, 71, False),
+    ("Square150x150Logo", 150, 150, False),
+    ("Square310x310Logo", 310, 310, False),
+    ("Wide310x150Logo", 310, 150, True),
+    ("StoreLogo", 50, 50, False),
+    ("SplashScreen", 620, 300, True),
+)
+
+# Gold panel + teal dots from social.svg (stroke extends 1 CSS px outside the rect).
+MARK_VIEWBOX = "758 208 446 154"
+_MARK_GROUPS = re.compile(
+    r'(<g fill="none" stroke="#e0a15a".*?</g>)\s*(<g fill="#2f8f92">.*?</g>)',
+    re.DOTALL,
+)
+
+_FONT_CANDIDATES = (
+    Path("/usr/share/fonts/truetype/macos/Inter-Bold.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+)
+
+
+def scaled(native: int, scale: int) -> int:
+    return int(round(native * scale / 100.0))
+
+
+def expected_outputs() -> list[tuple[str, int, int]]:
+    """Relative PNG names under uwp/Assets with pixel size (w, h)."""
+    out: list[tuple[str, int, int]] = []
+    for stem, nw, nh, _word in BASES:
+        out.append((f"{stem}.png", nw, nh))
+        for scale in SCALES:
+            out.append((f"{stem}.scale-{scale}.png", scaled(nw, scale), scaled(nh, scale)))
+    for size in TARGETSIZES:
+        out.append((f"Square44x44Logo.targetsize-{size}.png", size, size))
+        out.append((f"Square44x44Logo.targetsize-{size}_altform-unplated.png", size, size))
+    return out
+
+
+def extract_mark_svg(svg_text: str) -> str:
+    match = _MARK_GROUPS.search(svg_text)
+    if not match:
+        raise SystemExit("social.svg: gold panel / teal-dot groups not found")
+    groups = match.group(1) + match.group(2)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{MARK_VIEWBOX}" '
+        f'width="446" height="154">\n{groups}\n</svg>\n'
+    )
+
+
+def _require_render_deps():
+    try:
+        import cairosvg  # noqa: F401
+        from PIL import Image, ImageDraw, ImageFont, PngImagePlugin  # noqa: F401
+    except ImportError as err:
+        raise SystemExit(
+            "gen-uwp-assets.py needs cairosvg==2.8.2 and Pillow==11.3.0\n"
+            f"import failed: {err}"
+        ) from err
+
+
+def _font_path() -> Path | None:
+    for path in _FONT_CANDIDATES:
+        if path.is_file():
+            return path
+    return None
+
+
+def rasterize_mark(mark_svg: str):
+    import cairosvg
+    from PIL import Image
+
+    png = cairosvg.svg2png(
+        bytestring=mark_svg.encode("utf-8"),
+        output_width=MARK_RASTER_W,
+        background_color=None,
+    )
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    # Trim fully transparent padding so the 16% canvas margin is the only inset.
+    bbox = im.getbbox()
+    if bbox is None:
+        raise SystemExit("mark raster is empty")
+    return im.crop(bbox)
+
+
+def fit_contain(im, box_w: float, box_h: float):
+    from PIL import Image
+
+    bw = max(1.0, box_w)
+    bh = max(1.0, box_h)
+    scale = min(bw / im.width, bh / im.height)
+    nw = max(1, int(round(im.width * scale)))
+    nh = max(1, int(round(im.height * scale)))
+    if (nw, nh) == im.size:
+        return im
+    return im.resize((nw, nh), Image.Resampling.LANCZOS)
+
+
+def compose(mark, width: int, height: int, wordmark: bool):
+    from PIL import Image, ImageDraw, ImageFont
+
+    canvas = Image.new("RGBA", (width, height), BG)
+    pad_x = width * MARGIN
+    pad_y = height * MARGIN
+    inner_w = max(1.0, width - 2 * pad_x)
+    inner_h = max(1.0, height - 2 * pad_y)
+
+    if not wordmark:
+        fitted = fit_contain(mark, inner_w, inner_h)
+        x = int(round((width - fitted.width) / 2))
+        y = int(round((height - fitted.height) / 2))
+        canvas.alpha_composite(fitted, (x, y))
+        return canvas
+
+    font_size = max(10, int(round(height * 0.14)))
+    font_file = _font_path()
+    if font_file is None:
+        font = ImageFont.load_default()
+    else:
+        font = ImageFont.truetype(str(font_file), font_size)
+    draw = ImageDraw.Draw(canvas)
+    bbox = draw.textbbox((0, 0), WORDMARK, font=font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+    gap = max(4, int(round(height * 0.04)))
+    mark_box_h = max(1.0, inner_h - text_h - gap)
+    fitted = fit_contain(mark, inner_w, mark_box_h)
+    total_h = fitted.height + gap + text_h
+    y0 = int(round((height - total_h) / 2))
+    x_mark = int(round((width - fitted.width) / 2))
+    canvas.alpha_composite(fitted, (x_mark, y0))
+    tx = int(round((width - text_w) / 2 - bbox[0]))
+    ty = y0 + fitted.height + gap - bbox[1]
+    draw.text((tx, ty), WORDMARK, font=font, fill=WORDMARK_FILL)
+    return canvas
+
+
+def write_png(im, path: Path) -> None:
+    from PIL.PngImagePlugin import PngInfo
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rgba = im.convert("RGBA")
+    rgba.save(
+        path,
+        format="PNG",
+        optimize=False,
+        compress_level=9,
+        pnginfo=PngInfo(),
+    )
+
+
+def generate(svg_path: Path, out_dir: Path) -> list[Path]:
+    _require_render_deps()
+    svg_text = svg_path.read_text(encoding="utf-8")
+    mark = rasterize_mark(extract_mark_svg(svg_text))
+    written: list[Path] = []
+    cache: dict[tuple[int, int, bool], object] = {}
+    for name, w, h in expected_outputs():
+        wordmark = name.startswith("Wide310x150Logo") or name.startswith("SplashScreen")
+        key = (w, h, wordmark)
+        if key not in cache:
+            cache[key] = compose(mark, w, h, wordmark)
+        dest = out_dir / name
+        write_png(cache[key], dest)
+        written.append(dest)
+    return written
+
+
+def write_contact_sheet(out_dir: Path, dest: Path) -> None:
+    from PIL import Image, ImageDraw, ImageFont
+
+    thumbs: list[tuple[str, object]] = []
+    for stem, nw, nh, _word in BASES:
+        path = out_dir / f"{stem}.png"
+        thumbs.append((f"{stem} {nw}x{nh}", Image.open(path).convert("RGBA")))
+    extras = [
+        "Square44x44Logo.scale-400.png",
+        "Square150x150Logo.scale-200.png",
+        "SplashScreen.scale-200.png",
+        "Square44x44Logo.targetsize-256.png",
+    ]
+    for name in extras:
+        path = out_dir / name
+        im = Image.open(path).convert("RGBA")
+        thumbs.append((name, im))
+
+    cell = 220
+    label_h = 28
+    cols = 4
+    rows = (len(thumbs) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * cell, rows * (cell + label_h)), (20, 22, 28))
+    draw = ImageDraw.Draw(sheet)
+    font_file = _font_path()
+    font = ImageFont.truetype(str(font_file), 12) if font_file else ImageFont.load_default()
+    for i, (label, im) in enumerate(thumbs):
+        col, row = i % cols, i // cols
+        x0, y0 = col * cell, row * (cell + label_h)
+        fitted = fit_contain(im, cell - 16, cell - 16)
+        px = x0 + (cell - fitted.width) // 2
+        py = y0 + (cell - fitted.height) // 2
+        bg = Image.new("RGBA", (cell, cell), BG)
+        bg.alpha_composite(fitted.convert("RGBA"), (px - x0, py - y0))
+        sheet.paste(bg.convert("RGB"), (x0, y0))
+        draw.text((x0 + 6, y0 + cell + 6), label, font=font, fill=(200, 200, 200))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    info = __import__("PIL.PngImagePlugin", fromlist=["PngInfo"]).PngInfo()
+    sheet.save(dest, format="PNG", optimize=False, compress_level=9, pnginfo=info)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--svg", type=Path, default=DEFAULT_SVG)
+    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--contact-sheet", type=Path, default=None)
+    args = parser.parse_args(argv)
+    written = generate(args.svg, args.out_dir)
+    print(f"wrote {len(written)} PNGs under {args.out_dir}")
+    if args.contact_sheet is not None:
+        write_contact_sheet(args.out_dir, args.contact_sheet)
+        print(f"contact sheet {args.contact_sheet}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
