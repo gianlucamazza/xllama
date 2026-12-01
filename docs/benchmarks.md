@@ -75,8 +75,9 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
 | LFM2.5-8B-A1B (experimental) | 8B-A1B | UD-IQ3_S | llama.cpp CPU · t6 | 19.0 | **14.5** | 14.5–14.6 (n=3) | 3553 | `phase15-moe-console` |
 | Llama-3.2-3B | 3B | Q3_K_S | llama.cpp CPU · t6 | 21.2 | **14.1** | 14.1–14.1 (n=3) | 1827 | `2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6` |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | 3B | Q4_K_M | llama.cpp CPU · t6 | 46.2 | **14.0** | 13.9–14.1 (n=2) | 2116 | `phase14-console` |
+| Granite 4.2 3B | 3B | Q4_K_M | llama.cpp CPU · t6 · protocol 2 | 44.7 | **12.2** | 12.2–12.2 (n=3) | 2567 | `2026-12-01-granite42-v080/t3-granite42-3b-ctx4096` |
 | Phi-3.5-mini | 3.8B | Q3_K_S | llama.cpp CPU · t6 | 15.3 | **11.3** | _single run_ | 2453 | `phase7-scale` |
-| Phi-4-mini | 3.8B | Q4_K_M | llama.cpp CPU · t6 | 33.1 | **11.2** | 11.2–11.2 (n=3) | 2765 | `2026-09-30-catalogue-gates` |
+| Phi-4-mini (retired) | 3.8B | Q4_K_M | llama.cpp CPU · t6 | 33.1 | **11.2** | 11.2–11.2 (n=3) | 2765 | `2026-09-30-catalogue-gates` |
 | Gemma-4-E2B | ~5B raw (2B eff) | IQ2_M | llama.cpp CPU · t6 | 13.5 | **9.9** | _single run_ | 2534 | `phase6-gemma` |
 | SmolLM2-360M | 360M | int4 | ORT DirectML int4 | — | **8.8** | _single run_ | 999 | `phase2-dml` |
 <!-- END GENERATED MODEL SUMMARY -->
@@ -517,8 +518,9 @@ The ratios are derived, not measured; field definitions and limits are in
 | LFM2.5-8B-A1B (experimental) | UD-IQ3_S | llama.cpp CPU · t6 | Xbox Series S | 14.5 | — | — | — | — | — | MoE: a token reads only the routed experts, so the file size overstates its traffic too far to compare |
 | Llama-3.2-3B | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 14.1 | 1543 | catalogue:llama32-3b 81bd392e | 21.8 | — | 10% | CPU read ceiling not measured |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 14.0 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| Granite 4.2 3B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 12.2 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Phi-3.5-mini | Q3_K_S | llama.cpp CPU · t6 | Xbox Series S | 11.3 | — | — | — | — | — | no sidecar or catalogue weights binding |
-| Phi-4-mini | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 11.2 | 2492 | catalogue:phi4-mini 88c00229 | 28.0 | — | 12% | CPU read ceiling not measured |
+| Phi-4-mini (retired) | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 11.2 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Gemma-4-E2B | IQ2_M | llama.cpp CPU · t6 | Xbox Series S | 9.9 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | SmolLM2-360M | int4 | ORT DirectML int4 | Xbox Series S | 8.8 | — | — | — | — | — | policy backend dml disagrees with CSV ['ort-genai-cpu'] |
 <!-- END GENERATED DECODE ROOFLINE -->
