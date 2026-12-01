@@ -32,12 +32,14 @@
 #include "xllama/utf8_utils.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef XLLAMA_UWP
@@ -873,7 +875,7 @@ void run_mic_probe() {
         if (!r.ok())
             return;
         rec.start();
-        ::Sleep(static_cast<DWORD>(capture_ms));
+        std::this_thread::sleep_for(std::chrono::milliseconds(capture_ms));
         rec.stop();
         out.samples = rec.samples();
         out.rms = rec.rms();
