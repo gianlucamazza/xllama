@@ -1,0 +1,16 @@
+GianlucaMazza.xllama_1.12.0.3111_x64__pj67f1fcj4n14 is not running.
+=== #169 long-chat context shift (granite40-h-tiny) ===
+GianlucaMazza.xllama_1.12.0.3111_x64__pj67f1fcj4n14 is not running.
+  injected: 24 messages, est ~1972 tok (budget 1800)
+GianlucaMazza.xllama_1.12.0.3111_x64__pj67f1fcj4n14 is not running.
+  Waiting for autopilot-done.txt (timeout 900s)...
+  Done after 136s.
+  autopilot: ok
+  ok: context shift fired (1x)
+  ok: no continuation fell back to a full prefill
+  ok: no context-full error
+GianlucaMazza.xllama_1.12.0.3111_x64__pj67f1fcj4n14 is not running.
+#169 long-chat: PASS
+  restoring the user's settings.json ...
+GianlucaMazza.xllama_1.12.0.3111_x64__pj67f1fcj4n14 is not running.
+  restored the user's settings.json
