@@ -833,6 +833,29 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is named in a workflow or registered with ctest.
+
+    The Python tests run as explicit lists in the workflows (one runs inside
+    ctest), so a module nobody adds to a list never runs: two sat unlisted
+    until 1 December 2026.
+    """
+    runners = [p for p in sorted((root / ".github/workflows").glob("*.yml"))]
+    ctest = root / "tests/CMakeLists.txt"
+    if ctest.is_file():
+        runners.append(ctest)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in runners)
+    missing = [
+        f"tests/{p.name}" for p in sorted((root / "tests").glob("test_*.py"))
+        if not re.search(rf"(?<![\w./-])tests/{re.escape(p.name)}(?![\w.])", text)
+    ]
+    for path in missing:
+        err(f"{path} is run by no workflow and not by ctest: add it to a unittest step "
+            "in .github/workflows/")
+    if not missing:
+        good("every tests/test_*.py is named in a workflow or in tests/CMakeLists.txt")
+
+
 def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
     """No build preset asks for unbounded parallelism.
 
@@ -2241,6 +2264,7 @@ def main() -> int:
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
     check_build_preset_jobs(err, good)
+    check_python_tests_in_ci(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)
