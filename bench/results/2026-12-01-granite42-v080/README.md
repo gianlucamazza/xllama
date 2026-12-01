@@ -37,7 +37,18 @@ These match the previous pin's rows (12.2 tok/s, 2405 MiB, 6/8). The 4096 peak i
 
 Against `phi4-mini` (2026-09-30, [`2026-09-30-catalogue-gates.csv`](../2026-09-30-catalogue-gates.csv), `n_ctx` 2048: H9 6/8, 11.2 tok/s, 2765 MiB), the generic rule in `docs/phase16-model-scouting.md` passes. At the same `n_ctx` 2048, Granite 4.2 has the same H9, decode at 1.08× (12.2 against 11.2 tok/s, means of three runs) and a peak of 2407 against 2765 MiB. Phi-4-mini has no Series S T3 receipt at 4096. The verdict and the swap are in [`docs/model-matrix.md`](../../../docs/model-matrix.md) §A1.
 
-**Not measured here:** tool proposals over the LAN API, and long-context recall at 4096.
+**Tool proposals over the LAN API: PASS** ([`tools-api.txt`](tools-api.txt)). `TOOLS_MODEL=granite42-3b ./scripts/validate-api.sh tools` ran the same day on 1.12.0.3248 (main plus #1008, v0.8.0), with the same GGUF and override, which were removed afterwards. It covered:
+
+- the forced `get_weather` proposal;
+- answering a returned tool result;
+- `tools` + `functions` refused with 400;
+- `tool_choice: none` answered as plain chat;
+- oversized tools refused with `context_length_exceeded` (stream and non-stream);
+- the SSE proposal and its follow-up.
+
+Check E is ORT-only and was skipped.
+
+**Not measured here:** long-context recall at 4096.
 
 ## Cleanup
 
