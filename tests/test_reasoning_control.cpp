@@ -501,3 +501,9 @@ TEST_CASE("reasoning control: Gemma 4 E2B GGUF generates both request modes") {
         CHECK((tokens.count(fmt.strip_thinking_content) > 0) == on);
     }
 }
+
+TEST_CASE("granite 4.2 supports per-request reasoning control") {
+    CHECK(xllama::model_supports_reasoning_control("granite42-3b"));
+    CHECK_FALSE(xllama::model_supports_reasoning_control("granite42-3b-thinking"));
+    CHECK_FALSE(xllama::model_supports_reasoning_control("granite40-h-tiny"));
+}

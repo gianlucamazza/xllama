@@ -41,6 +41,7 @@ struct ChatFormat {
     bool strip_thinking_content = false;
     bool reasoning_opened = false; // the prefill opens <think> (Qwen3.5, MiniCPM5 on)
     ThinkingMarkup thinking_markup = ThinkingMarkup::ThinkTags; // GemmaChannel for Gemma 4
+    std::string history_assistant_prefix; // then this, in every completed assistant turn
     std::string_view reasoning_prefill() const;
 
     std::string render_prompt(const std::string& system,
