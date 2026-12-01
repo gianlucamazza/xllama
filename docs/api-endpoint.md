@@ -299,6 +299,8 @@ and adds non-standard fields that clients may ignore:
 | `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                               |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                    |
 | `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below) |
+| `recommended`  | `true` on the one chat model the catalogue recommends (`recommended` in the manifest); the app preselects it in the model choice, and nothing downloads it on its own                      |
+| `measured`     | Series S figures copied from the entry's row in `docs/benchmarks.md` (`decode_tps`, `prefill_tps`, `peak_mib`); absent when the catalogue has none                                         |
 | `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                      |
 
 `tools` is read from the GGUF header's chat template without loading weights,
@@ -367,6 +369,7 @@ no suggestions and say the server is too old for them.
       "size_bytes": 695766084,
       "installed": false,
       "pullable": true,
+      "recommended": false,
       "sampling": {
         "temperature": 0.1,
         "top_p": 0.9,
@@ -378,6 +381,12 @@ no suggestions and say the server is too old for them.
           "top_k": "model",
           "repetition_penalty": "model"
         }
+      },
+      "measured": {
+        "hardware": "xbox-series-s",
+        "decode_tps": 74.4,
+        "prefill_tps": 256.2,
+        "peak_mib": 861
       },
       "capabilities": { "reasoning": false, "embedding": false }
     }

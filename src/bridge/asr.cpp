@@ -10,7 +10,10 @@
     #include "xllama/ort_raii.h"
 
     #include <chrono>
+    #include <condition_variable>
+    #include <mutex>
     #include <stdexcept>
+    #include <thread>
 #endif
 
 namespace xllama::asr {
@@ -154,6 +157,46 @@ std::optional<std::int32_t> token_id(const OgaTokenizer* tokenizer, const char* 
     return id;
 }
 
+// Ends a generator's run once |budget| passes: terminate_session sets ONNX
+// Runtime's RunOptions terminate flag, which the session checks between
+// kernels, so the GenAI call in progress (or the next one) throws. Destroying
+// the watchdog stops it before the generator it points at can go away, so it
+// must be declared after that generator.
+class RunWatchdog {
+  public:
+    RunWatchdog(OgaGenerator* gen, std::chrono::milliseconds budget)
+        : thread_([this, gen, budget] {
+              std::unique_lock<std::mutex> lk(mu_);
+              if (cv_.wait_for(lk, budget, [this] { return finished_; }))
+                  return;
+              fired_ = true;
+              if (OgaResult* r = OgaGenerator_SetRuntimeOption(gen, "terminate_session", "1"))
+                  OgaDestroyResult(r);
+          }) {}
+    ~RunWatchdog() {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            finished_ = true;
+        }
+        cv_.notify_one();
+        thread_.join();
+    }
+    RunWatchdog(const RunWatchdog&) = delete;
+    RunWatchdog& operator=(const RunWatchdog&) = delete;
+
+    bool fired() {
+        std::lock_guard<std::mutex> lk(mu_);
+        return fired_;
+    }
+
+  private:
+    std::mutex mu_;
+    std::condition_variable cv_;
+    bool finished_ = false;
+    bool fired_ = false;
+    std::thread thread_; // last: it starts once the state above exists
+};
+
 } // namespace
 
 struct Transcriber::Impl {
@@ -256,7 +299,7 @@ Transcriber::Transcriber(const std::string& model_dir) : impl_(std::make_unique<
 Transcriber::~Transcriber() = default;
 
 Transcript Transcriber::transcribe(const audio::AsrInput& input, std::string_view language,
-                                   std::string_view hint) {
+                                   std::string_view hint, std::chrono::milliseconds budget) {
     Transcript out;
     out.error = check_request(language, hint);
     if (out.error != RequestError::None)
@@ -293,34 +336,44 @@ Transcript Transcriber::transcribe(const audio::AsrInput& input, std::string_vie
     OgaGenerator* raw_gen = nullptr;
     oga_check(OgaCreateGenerator(impl_->model.get(), params.get(), &raw_gen), "OgaCreateGenerator");
     OgaGeneratorPtr gen(raw_gen);
-    oga_check(OgaGenerator_SetInputs(gen.get(), inputs.get()), "OgaGenerator_SetInputs");
-    bool first_step = true;
-    while (!OgaGenerator_IsDone(gen.get())) {
-        // GetLogits computes this step's logits; SetLogits makes the next
-        // GenerateNextToken sample from the suppressed copy.
-        OgaTensor* raw_logits = nullptr;
-        oga_check(OgaGenerator_GetLogits(gen.get(), &raw_logits), "OgaGenerator_GetLogits");
-        OgaTensorPtr logits(raw_logits);
-        OgaElementType type{};
-        oga_check(OgaTensorGetType(logits.get(), &type), "OgaTensorGetType");
-        if (type != OgaElementType_float32)
-            throw std::runtime_error("Whisper logits are not float32");
-        std::size_t rank = 0;
-        oga_check(OgaTensorGetShapeRank(logits.get(), &rank), "OgaTensorGetShapeRank");
-        std::vector<std::int64_t> shape(rank);
-        oga_check(OgaTensorGetShape(logits.get(), shape.data(), rank), "OgaTensorGetShape");
-        if (shape.empty() || shape.back() <= 0)
-            throw std::runtime_error("Whisper logits have no vocabulary dimension");
-        void* data = nullptr;
-        oga_check(OgaTensorGetData(logits.get(), &data), "OgaTensorGetData");
-        float* row = static_cast<float*>(data);
-        const std::size_t vocab = static_cast<std::size_t>(shape.back());
-        suppress_logits(row, vocab, impl_->suppress);
-        if (first_step)
-            suppress_logits(row, vocab, impl_->suppress_first);
-        first_step = false;
-        oga_check(OgaGenerator_SetLogits(gen.get(), logits.get()), "OgaGenerator_SetLogits");
-        oga_check(OgaGenerator_GenerateNextToken(gen.get()), "OgaGenerator_GenerateNextToken");
+    RunWatchdog watchdog(gen.get(), budget);
+    try {
+        oga_check(OgaGenerator_SetInputs(gen.get(), inputs.get()), "OgaGenerator_SetInputs");
+        bool first_step = true;
+        while (!OgaGenerator_IsDone(gen.get())) {
+            // GetLogits computes this step's logits; SetLogits makes the next
+            // GenerateNextToken sample from the suppressed copy.
+            OgaTensor* raw_logits = nullptr;
+            oga_check(OgaGenerator_GetLogits(gen.get(), &raw_logits), "OgaGenerator_GetLogits");
+            OgaTensorPtr logits(raw_logits);
+            OgaElementType type{};
+            oga_check(OgaTensorGetType(logits.get(), &type), "OgaTensorGetType");
+            if (type != OgaElementType_float32)
+                throw std::runtime_error("Whisper logits are not float32");
+            std::size_t rank = 0;
+            oga_check(OgaTensorGetShapeRank(logits.get(), &rank), "OgaTensorGetShapeRank");
+            std::vector<std::int64_t> shape(rank);
+            oga_check(OgaTensorGetShape(logits.get(), shape.data(), rank), "OgaTensorGetShape");
+            if (shape.empty() || shape.back() <= 0)
+                throw std::runtime_error("Whisper logits have no vocabulary dimension");
+            void* data = nullptr;
+            oga_check(OgaTensorGetData(logits.get(), &data), "OgaTensorGetData");
+            float* row = static_cast<float*>(data);
+            const std::size_t vocab = static_cast<std::size_t>(shape.back());
+            suppress_logits(row, vocab, impl_->suppress);
+            if (first_step)
+                suppress_logits(row, vocab, impl_->suppress_first);
+            first_step = false;
+            oga_check(OgaGenerator_SetLogits(gen.get(), logits.get()), "OgaGenerator_SetLogits");
+            oga_check(OgaGenerator_GenerateNextToken(gen.get()), "OgaGenerator_GenerateNextToken");
+        }
+    } catch (const std::exception&) {
+        if (!watchdog.fired())
+            throw;
+        // Ended by the budget: the caller gets a timeout, not a GenAI error.
+        out.timed_out = true;
+        out.timings.generate_ms = ms_since(t0);
+        return out;
     }
     out.timings.generate_ms = ms_since(t0);
 
