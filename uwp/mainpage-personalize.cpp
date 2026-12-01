@@ -156,8 +156,8 @@ void MainPageController::StartPersonalizeTrain() {
     });
     m_train_timer.Start();
 
-    const int samples = counts.usable(m_train_lan_samples);
-    std::thread([self, dispatcher, job, compute_permit, base_provenance, samples]() {
+    const int sample_count = counts.usable(m_train_lan_samples);
+    std::thread([self, dispatcher, job, compute_permit, base_provenance, sample_count]() {
         (void)compute_permit;
         // Every way out of the worker ends in FinishTrain on the UI thread.
         const auto finish = [self, dispatcher](const ::xllama::TrainOutcome& outcome) {
@@ -192,7 +192,7 @@ void MainPageController::StartPersonalizeTrain() {
             if (r.success) {
                 // What the run was trained from and how, kept with the model.
                 const ::xllama::TrainedModel meta = ::xllama::make_personalized_model(
-                    base_provenance, ::xllama::utc_timestamp_now(), samples,
+                    base_provenance, ::xllama::utc_timestamp_now(), sample_count,
                     ::xllama::make_train_outcome(r, true, {}, job.max_retention_loss_increase));
                 published = self->PublishPersonalizedModel(r.merged_gguf_path, meta, &pub_err);
                 // The status bar is the only other place this outcome appears.
