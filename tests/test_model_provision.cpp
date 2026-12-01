@@ -94,6 +94,16 @@ TEST_CASE("model_dir_files_ready: base GGUF counts, bare adapter does not") {
     CHECK_FALSE(model_dir_files_ready({"ADAPTER.GGUF"}));
 }
 
+TEST_CASE("model_dir_files_ready: a directory is servable exactly when it loads (#722)") {
+    CHECK(model_dir_files_ready({"m-00002-of-00002.gguf", "M-00001-OF-00002.GGUF"}));
+    CHECK_FALSE(model_dir_files_ready({"a-Q4_K_M.gguf", "b-Q4_K_M.gguf"}));
+    CHECK_FALSE(model_dir_files_ready({"m-00001-of-00003.gguf", "m-00003-of-00003.gguf"}));
+    CHECK_FALSE(
+        model_dir_files_ready({"whole.gguf", "s-00001-of-00002.gguf", "s-00002-of-00002.gguf"}));
+    // An ORT layout next to stray GGUF files is still the ORT model.
+    CHECK(model_dir_files_ready({"genai_config.json", "a.gguf", "b.gguf"}));
+}
+
 TEST_CASE("model_dir_files_ready: ORT layouts count") {
     CHECK(model_dir_files_ready({"genai_config.json", "model.onnx.data"}));
     CHECK(model_dir_files_ready({"model.onnx"}));

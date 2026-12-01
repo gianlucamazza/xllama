@@ -1443,10 +1443,13 @@ std::optional<LlamaLoadPlan> plan_llama_load(const SessionParams& sp, std::strin
     if (!sp.lora_path.empty())
         lora_base = std::filesystem::path(sp.lora_path).filename().string();
     LlamaLoadPlan plan;
-    plan.path = first_gguf_in_dir(resolve_model_path(sp.model_path), lora_base);
+    std::string pick_err;
+    plan.path = first_gguf_in_dir(resolve_model_path(sp.model_path), lora_base, &pick_err);
     if (plan.path.empty()) {
         if (err)
-            *err = "no .gguf file in model dir: " + resolve_model_path(sp.model_path);
+            *err = !pick_err.empty()
+                       ? pick_err
+                       : "no .gguf file in model dir: " + resolve_model_path(sp.model_path);
         return std::nullopt;
     }
     plan.mparams = llama_model_default_params();

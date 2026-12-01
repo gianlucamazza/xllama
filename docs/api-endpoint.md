@@ -612,7 +612,7 @@ curl -s http://<ip-xbox>:11434/api/pull \
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
 directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
 `adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
-opens shard 1, #883) or an ORT GenAI layout (`genai_config.json` / `model.onnx`) —
+opens shard 1, #883) or an ORT GenAI layout. A directory whose GGUF files are more than one model, or a split set with a shard missing, is not servable: discovery and the loader apply one rule (`pick_gguf`, `include/xllama/path_utils.h`), and a load names the files instead of picking one by name (#722) (`genai_config.json` / `model.onnx`) —
 predicate `model_dir_files_ready` in `include/xllama/model_provision.h`
 (host-tested). Any listed `id` is valid as the request `model`: the hub swaps
 the process-wide resident Session when the requested model differs from the

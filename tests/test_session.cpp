@@ -123,6 +123,7 @@ TEST_CASE("first_gguf_in_dir never returns a directory named like a GGUF") {
     // would win the tie by name; the caller needs a file to load.
     fs::create_directories(tmp.path / "aaa.gguf");
     std::ofstream(tmp.path / "zzz-00001-of-00002.gguf") << 1;
+    std::ofstream(tmp.path / "zzz-00002-of-00002.gguf") << 2;
     CHECK(fs::path(first_gguf_in_dir(tmp.path.string())).filename() == "zzz-00001-of-00002.gguf");
     const TestTmpDir only_dir;
     fs::create_directories(only_dir.path / "model-dir.gguf");
@@ -153,25 +154,59 @@ TEST_CASE("first_gguf_in_dir opens a split GGUF by its first shard, whatever the
         const std::string picked = fs::path(first_gguf_in_dir(dir.string())).filename().string();
         CHECK(picked == std::string(stem) + "-00001-of-00004.gguf");
     }
-    // An unsplit model next to stray later shards of another file is the model.
-    const fs::path mixed = root / "mixed";
-    fs::create_directories(mixed);
-    std::ofstream(mixed / "zzz-whole.gguf") << "whole";
-    std::ofstream(mixed / "aaa-00002-of-00003.gguf") << 2;
-    std::ofstream(mixed / "aaa-00003-of-00003.gguf") << 3;
-    CHECK(fs::path(first_gguf_in_dir(mixed.string())).filename() == "zzz-whole.gguf");
-    // Only later shards: the lowest one, every time, so llama.cpp's own error
-    // names the same file on every run.
-    const fs::path partial = root / "partial";
-    fs::create_directories(partial);
-    std::ofstream(partial / "m-00002-of-00003.gguf") << 2;
-    std::ofstream(partial / "m-00003-of-00003.gguf") << 3;
-    CHECK(fs::path(first_gguf_in_dir(partial.string())).filename() == "m-00002-of-00003.gguf");
     // A name that only looks numbered is an ordinary file.
     const fs::path plain = root / "plain";
     fs::create_directories(plain);
     std::ofstream(plain / "model-2-of-3.gguf") << "x";
     CHECK(fs::path(first_gguf_in_dir(plain.string())).filename() == "model-2-of-3.gguf");
+}
+
+TEST_CASE("first_gguf_in_dir refuses a directory that does not name one model (#722)") {
+    using xllama::first_gguf_in_dir;
+    namespace fs = std::filesystem;
+    const TestTmpDir tmp;
+    const auto refused = [&](const char* dir_name, std::initializer_list<const char*> files,
+                             const char* reason) {
+        const fs::path dir = tmp.path / dir_name;
+        fs::create_directories(dir);
+        for (const char* f : files)
+            std::ofstream(dir / f) << f;
+        std::string err;
+        CAPTURE(dir_name);
+        CHECK(first_gguf_in_dir(dir.string(), {}, &err).empty());
+        CHECK(err.find(reason) != std::string::npos);
+        // The caller that passes no error still gets nothing to load.
+        CHECK(first_gguf_in_dir(dir.string()).empty());
+    };
+    // Two models side by side: picking one by name loads the wrong one silently.
+    refused("two-whole", {"a-Q4_K_M.gguf", "b-Q4_K_M.gguf"}, "more than one model");
+    // A whole file next to the shards of another model.
+    refused("whole-and-split",
+            {"zzz-whole.gguf", "aaa-00001-of-00002.gguf", "aaa-00002-of-00002.gguf"},
+            "more than one model");
+    // Shards of two split models.
+    refused("two-splits",
+            {"a-00001-of-00002.gguf", "a-00002-of-00002.gguf", "b-00001-of-00002.gguf",
+             "b-00002-of-00002.gguf"},
+            "more than one model");
+    // The same prefix with two shard counts is two sets.
+    refused("two-counts",
+            {"m-00001-of-00002.gguf", "m-00002-of-00002.gguf", "m-00001-of-00003.gguf"},
+            "more than one model");
+    // A set with a shard missing: shard 1 alone or only later shards.
+    refused("missing-later", {"m-00001-of-00003.gguf", "m-00003-of-00003.gguf"}, "missing shard 2");
+    refused("missing-first", {"m-00002-of-00003.gguf", "m-00003-of-00003.gguf"}, "missing shard 1");
+
+    // A complete set next to an adapter and an excluded LoRA is one model.
+    const fs::path ok = tmp.path / "ok";
+    fs::create_directories(ok);
+    for (const char* f :
+         {"m-00002-of-00002.gguf", "m-00001-of-00002.gguf", "adapter.gguf", "x.gguf"})
+        std::ofstream(ok / f) << f;
+    std::string err = "stale";
+    CHECK(fs::path(first_gguf_in_dir(ok.string(), "x.gguf", &err)).filename() ==
+          "m-00001-of-00002.gguf");
+    CHECK(err.empty());
 }
 
 TEST_CASE("Session::create fails when LoRA path is invalid (llama)") {
