@@ -10,7 +10,7 @@
 - [ ] `clang-format --dry-run --Werror` clean (CI gate)
 - [ ] Linux CLI exercised (`xllama-cli …`)
 - [ ] On-console (Xbox Series S) validated — build deployed, `scripts/validate-console.sh`
-- [ ] Docs updated (README / ROADMAP / CHANGELOG / docs/)
+- [ ] Docs updated (README / ROADMAP / docs/), and a changelog fragment in `changelog.d/` for a change in behaviour
 
 ## Notes
 
