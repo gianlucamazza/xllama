@@ -35,6 +35,17 @@ struct ModelFile {
     std::wstring role;
 };
 
+// Series S figures for one catalogue entry, copied from the generated row of
+// bench/benchmark-summary.json named by `source` (scripts/check-coherence.py
+// fails when a copy drifts from that row). They let the app show measured
+// speed and memory before a download. decode_tps == 0 means not measured.
+struct ModelMeasurement {
+    double decode_tps = 0;  // decode tok/s, median of the recorded repeats
+    double prefill_tps = 0; // prompt tok/s; 0 when the row has none
+    int peak_mib = 0;       // peak working set, MiB
+    std::wstring source;    // bench/results path of the row, for provenance
+};
+
 // One entry of the model catalogue. An empty hf_base_url means the model cannot
 // be auto-downloaded (USB/Device-Portal provisioning only). kind selects the
 // consumer AND the backend: "ort-genai" (default, chat picker, ORT GenAI
@@ -80,6 +91,12 @@ struct ManifestEntry {
     // When true, the Store SKU may list this entry. Developer Mode ignores the
     // flag and shows the full catalogue. See filter_store_catalogue().
     bool store = false;
+    // Optional measured Series S figures (see ModelMeasurement).
+    ModelMeasurement measured;
+    // The catalogue recommends this chat model: the first-launch choice marks
+    // it and preselects it. A recommendation only; nothing downloads it
+    // without the user (model_recommendation.h). At most one entry sets it.
+    bool recommended = false;
 };
 
 // App-mode peak working-set budget (MiB) used to decide `store: true`.

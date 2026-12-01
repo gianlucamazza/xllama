@@ -8,6 +8,7 @@
 #include "xllama/withdrawn_models.h"
 
 #include <charconv>
+#include <cstdio>
 
 #ifdef XLLAMA_USE_LLAMA
     #include "build-info.h"
@@ -36,6 +37,12 @@ std::string sampling_json(const ResolvedSampling& s) {
            ",\"source\":{\"temperature\":" + source(s.temperature_source) +
            ",\"top_p\":" + source(s.top_p_source) + ",\"top_k\":" + source(s.top_k_source) +
            ",\"repetition_penalty\":" + source(s.repetition_penalty_source) + "}}";
+}
+
+std::string one_decimal(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1f", v);
+    return buf;
 }
 
 const char* boolean(bool b) {
@@ -167,9 +174,17 @@ std::string catalog_json(const std::vector<CatalogEntryInfo>& entries) {
         out += ",\"kind\":" + quoted(e.kind) + ",\"role\":" + quoted(e.role) +
                ",\"n_ctx\":" + std::to_string(e.n_ctx) +
                ",\"size_bytes\":" + std::to_string(e.size_bytes) +
-               ",\"installed\":" + boolean(e.installed) + ",\"pullable\":" + boolean(e.pullable);
+               ",\"installed\":" + boolean(e.installed) + ",\"pullable\":" + boolean(e.pullable) +
+               ",\"recommended\":" + boolean(e.recommended);
         if (e.has_sampling)
             out += ",\"sampling\":" + sampling_json(e.sampling);
+        if (e.decode_tps > 0) {
+            out += ",\"measured\":{\"hardware\":\"xbox-series-s\",\"decode_tps\":" +
+                   one_decimal(e.decode_tps);
+            if (e.prefill_tps > 0)
+                out += ",\"prefill_tps\":" + one_decimal(e.prefill_tps);
+            out += ",\"peak_mib\":" + std::to_string(e.peak_mib) + "}";
+        }
         out += ",\"capabilities\":{\"reasoning\":" + std::string(boolean(e.reasoning)) +
                ",\"embedding\":" + boolean(e.embedding) + "}}";
     }

@@ -24,6 +24,7 @@ tests/test_benchmark_sidecar.py              research
 tests/test_benchmark_summary_standard.py     research
 tests/test_capability_matrix.py              research
 tests/test_catalog_licenses.py               research
+tests/test_catalogue_recommendation.py       research
 tests/test_changelog.py                      console-drivers
 tests/test_check_matmul_reference.py         numeric
 tests/test_check_msix_runtime_dlls.py        research

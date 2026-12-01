@@ -88,6 +88,104 @@ def check_manifest_comments_carry_no_figures(cat: dict, err, good) -> None:
         good("manifest _comment fields carry no tok/s or peak figures")
 
 
+def benchmark_rows_with_hosts(root: Path = ROOT) -> list[dict]:
+    """The generated benchmark rows, each with the set of `host` values of the
+    CSV rows its selector matches."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "generate_benchmark_summary", root / "scripts/generate-benchmark-summary.py"
+    )
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    rows = gen.resolve_rows(policy)
+    for row in rows:
+        row["hosts"] = {
+            r.get("host", "")
+            for r in gen.load_csv(row["source"])
+            if all(r.get(k) == v for k, v in row["selector"].items())
+        }
+    return rows
+
+
+def check_catalogue_measurements(cat: dict, rows: list[dict], err, good) -> None:
+    """A catalogue `measured` block is a copy of one generated benchmark row
+    (bench/benchmark-summary.json) and the app shows it before a download as
+    a Series S figure. It must equal that row, and the row must come from a
+    Series S host. `recommended` marks one chat entry the Store SKU can list,
+    so the first-launch choice has the same recommendation on every SKU."""
+    measured = 0
+    for name, entry in sorted(cat.items()):
+        m = entry.get("measured")
+        if m is None:
+            continue
+        measured += 1
+        source = m.get("source", "")
+        if not source.startswith("bench/results/"):
+            err(f"{name}: measured.source must be a bench/results path, got {source!r}")
+            continue
+        matches = [
+            r
+            for r in rows
+            if r["selector"].get("model") == name
+            and r["source"] == source.removeprefix("bench/results/")
+        ]
+        if len(matches) != 1:
+            err(
+                f"{name}: measured.source {source} is not one row of "
+                "bench/benchmark-summary.json for this model"
+            )
+            continue
+        row = matches[0]
+        want = {"decode_tps": round(row["decode"], 1), "peak_mib": int(row["ram"])}
+        if row["prefill"] is not None:
+            want["prefill_tps"] = round(row["prefill"], 1)
+        got = {k: m.get(k) for k in want}
+        if got != want or set(m) - {"decode_tps", "prefill_tps", "peak_mib", "source"}:
+            err(f"{name}: measured {got} differs from its benchmark row {want}")
+        if not all(h.startswith("xbox-series-s") for h in row.get("hosts", ())) or not row.get(
+            "hosts"
+        ):
+            err(f"{name}: measured row {source} is not a Series S measurement")
+    recommended = sorted(n for n, e in cat.items() if e.get("recommended"))
+    if len(recommended) != 1:
+        err(f"catalogue must recommend exactly one chat model, found {recommended}")
+        return
+    rec = cat[recommended[0]]
+    problems = []
+    if rec.get("role", "") in ("embedding", "transcription") or rec.get("kind") == "diffusion":
+        problems.append("not a chat model")
+    if "measured" not in rec:
+        problems.append("no measured figures")
+    if not rec.get("store") or rec.get("kind", "ort-genai") == "ort-genai" or rec.get("gpu_layers", 0):
+        problems.append("not on the Store allowlist")
+    if problems:
+        err(f"recommended model {recommended[0]}: " + ", ".join(problems))
+    else:
+        good(
+            f"catalogue: {measured} measured entries match their benchmark rows; "
+            f"recommended {recommended[0]}"
+        )
+
+
+def check_no_models_in_package(err, good, root: Path = ROOT) -> None:
+    """No model ships in the MSIX (Developer Mode or Store): the project items
+    may package the catalogue, never a weight file or a model directory."""
+    text = (root / "uwp/xllama.vcxproj").read_text(encoding="utf-8")
+    bad = []
+    for include in re.findall(r'<(?:None|Content)\s+Include="([^"]+)"', text):
+        path = include.replace("\\", "/").casefold()
+        if re.search(r"\.(gguf|onnx|onnx\.data|safetensors|pt|pth|ckpt)$", path) or (
+            path.startswith("models/") and path != "models/manifest.json"
+        ):
+            bad.append(include)
+    if bad:
+        err("uwp/xllama.vcxproj packages model files (models download on demand): " + ", ".join(bad))
+    else:
+        good("uwp/xllama.vcxproj packages no model files")
+
+
 def check_wdp_base_url(err, good) -> None:
     """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
     scripts/wdp-curl-auth.sh. A console script that builds the URL itself
@@ -1029,6 +1127,8 @@ def main() -> int:
         )
     check_withdrawn_ids_not_live(bench_only_models, err, good)
     check_manifest_comments_carry_no_figures(cat, err, good)
+    check_catalogue_measurements(cat, benchmark_rows_with_hosts(), err, good)
+    check_no_models_in_package(err, good)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
