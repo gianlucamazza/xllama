@@ -16,6 +16,7 @@
 #   deploy.sh list-dumps                                 List user-mode crash dumps
 #   deploy.sh start-app [pfn]                            Launch xllama through WDP
 #   deploy.sh stop-app [pfn]                             Stop xllama through WDP
+#   deploy.sh restart-app [pfn]                          Stop, then start; fails if the stop is refused
 #   deploy.sh is-running [pfn]                           Exit 0 if an xllama process is running, 1 if not
 #   deploy.sh diagnose-startup [pfn]                     Start app and print startup diagnostics
 #
@@ -396,6 +397,16 @@ if [[ "${1:-}" == "stop-app" ]]; then
 	exit 0
 fi
 
+if [[ "${1:-}" == "restart-app" ]]; then
+	# Stop, then start. A stop the device refuses fails here and nothing is
+	# started: a caller that restarts to pick up a flag must not go on with the
+	# old process. An app that was not running is simply started.
+	stop_app "${2:-}"
+	sleep 2
+	start_app "${2:-}"
+	exit 0
+fi
+
 if [[ "${1:-}" == "is-running" ]]; then
 	if app_is_running; then
 		echo "running"
@@ -583,6 +594,7 @@ if [[ -z "$APPX" ]]; then
 	echo "  $0 list-dumps                                         (list user-mode crash dumps)" >&2
 	echo "  $0 start-app [pfn]                                    (launch xllama)" >&2
 	echo "  $0 stop-app [pfn]                                     (stop xllama)" >&2
+	echo "  $0 restart-app [pfn]                                  (stop, then start)" >&2
 	echo "  $0 diagnose-startup [pfn]                             (run startup diagnostics)" >&2
 	exit 1
 fi
