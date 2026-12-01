@@ -55,6 +55,7 @@ ApiCapabilities build_api_capabilities() {
 #endif
 #ifdef XLLAMA_USE_ORT
     caps.images = true;
+    caps.transcriptions = true; // Whisper through ORT GenAI (ADR 0016)
 #endif
     caps.pull = true;
     caps.preferences = true;
@@ -97,6 +98,7 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
     out += ",\"chat_context\":" + std::string(boolean(caps.chat_context));
     out += ",\"reasoning_control\":" + std::string(boolean(caps.reasoning_control));
     out += ",\"catalog\":" + std::string(boolean(caps.catalog));
+    out += ",\"transcriptions\":" + std::string(boolean(caps.transcriptions));
     // The sampling fields a chat request may set (api_sampling.h, #609); a
     // client sends only these instead of assuming them per version.
     out += "},\"sampling\":[";
