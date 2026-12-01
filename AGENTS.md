@@ -193,7 +193,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_d3d12_queues.py tests/test_compile_shaders.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
-  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py \
+  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_validate_logit_parity.py \
   tests/test_changelog.py tests/test_console_restart.py tests/test_bench_headline_remeasure.py \
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \

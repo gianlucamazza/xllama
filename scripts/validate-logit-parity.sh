@@ -64,7 +64,14 @@ PFN=$("${DEPLOY}" pfn 2>/dev/null)
 }
 
 TMPDIR_LOCAL=$(mktemp -d)
-trap 'rm -rf "$TMPDIR_LOCAL"; wdp_curl_auth_cleanup' EXIT
+
+# The headless dump replaces the UI process with one that exits, and this script
+# writes model.txt and prompt.txt, which the LAN API and the next launch read
+# too (#1042). Remember the app and both files before touching anything, and put
+# them back on every exit.
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+console_app_state_capture "$DEPLOY" "$PFN"
 
 WDP_FILE="${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState"
 
@@ -88,6 +95,40 @@ restart_app() {
 	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
+# "saved" (a copy is in TMPDIR_LOCAL/orig-<name>), "absent", or "" before the
+# script has looked.
+declare -A ORIGINAL=()
+remember_file() {
+	if download_file "$1" "${TMPDIR_LOCAL}/orig-$1"; then
+		ORIGINAL[$1]=saved
+	else
+		ORIGINAL[$1]=absent
+	fi
+}
+# shellcheck disable=SC2329 # called from cleanup, which the EXIT trap calls
+restore_file() {
+	case "${ORIGINAL[$1]:-}" in
+	saved)
+		cp "${TMPDIR_LOCAL}/orig-$1" "${TMPDIR_LOCAL}/$1"
+		upload_file "${TMPDIR_LOCAL}/$1" || echo "  Warning: could not restore $1 on the device" >&2
+		;;
+	absent) delete_file "$1" ;;
+	esac
+}
+# shellcheck disable=SC2329 # called from the EXIT trap
+cleanup() {
+	restore_file model.txt
+	restore_file prompt.txt
+	for f in logits.flag logits.done logits.bin logits.bin.json; do
+		delete_file "$f"
+	done
+	rm -rf "$TMPDIR_LOCAL"
+	wdp_curl_auth_cleanup
+}
+trap 'console_app_state_finish "$?" cleanup' EXIT
+remember_file model.txt
+remember_file prompt.txt
+
 echo "=== logit parity: ORT (device) vs llama.cpp golden ==="
 echo "  golden : $GOLDEN"
 echo "  model  : $MODEL"
@@ -95,11 +136,12 @@ echo "  prompt : ${PROMPT:0:60}"
 
 # Seed config + trigger the headless dump. Clear stale flags/markers first so a
 # leftover bench/diffuse flag can't preempt logits.flag, and the poll can't read
-# a previous run's marker.
+# a previous run's marker. api.flag stays: the app starts the LAN endpoint and
+# then still takes logits.flag, and removing it switched the API off for good.
 printf '%s' "$PROMPT" >"${TMPDIR_LOCAL}/prompt.txt"
 printf '%s' "$MODEL" >"${TMPDIR_LOCAL}/model.txt"
 printf 'go' >"${TMPDIR_LOCAL}/logits.flag"
-for f in bench.flag diffuse.flag api.flag logits.done logits.bin logits.bin.json; do
+for f in bench.flag diffuse.flag logits.done logits.bin logits.bin.json; do
 	delete_file "$f"
 done
 upload_file "${TMPDIR_LOCAL}/prompt.txt"
