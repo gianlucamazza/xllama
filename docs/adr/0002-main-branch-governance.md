@@ -169,3 +169,40 @@ required checks stay the four above. Reasons, for now:
 **Revisit** after a run of green `main` builds: making it required means adding
 `{ "context": "build (linux-ort)", "integration_id": 15368 }` to the ruleset. Renaming the job
 after that needs the same ruleset update in the same PR.
+
+## Amendment, 2026-12-02: `readme charts` is a required check
+
+**Context.** `readme charts` (#1013) verifies that the README charts and the model matrix in
+`README.md` and `docs/benchmarks.md` are the output of `scripts/generate-readme-charts.py`. On
+1 December #997 changed the catalogue while #1013 was open; both merged, and `main` failed the job
+on every push for several hours. Nothing blocked the merges, because the check was not required,
+and every pull request that merged `main` inherited a red check until #1041 regenerated the files.
+
+**Decision.** Add `{ "context": "readme charts", "integration_id": 15368 }` to the ruleset's
+required status checks. The required checks are then five. Unlike `build (linux-ort)` above, this
+job can be required without the risks named there:
+
+- It runs on every pull request: no `paths` filter and no job-level `if`, so it always reports and
+  cannot leave a pull request waiting for a check that never starts.
+- It is light: no submodule, no build, one Python environment with pinned packages
+  (`.github/tool-versions.conf`), a ten-minute timeout and about a minute in practice.
+- Its inputs are in the repository, apart from one shallow fetch of the release tag.
+
+**What it asks of a pull request.**
+
+- A change to the catalogue (`uwp/models/manifest.json`), to the benchmark rows or policy the
+  charts read (`bench/results/`, `bench/benchmark-summary.json`), or to the generator regenerates
+  the charts and the matrix in the same pull request: `python3 scripts/generate-readme-charts.py`,
+  then prettier. The output is never edited by hand.
+- The job reads `readme.release_ref` from `bench/benchmark-summary.json` and compares the catalogue
+  with that release's manifest. A release pull request that moves the ref regenerates too.
+- Two open pull requests that both change those inputs: the second one to merge regenerates after
+  merging `main`. Under `strict` it has to merge `main` anyway.
+
+**Rollout.** The ruleset is updated right after this amendment merges, with both merge sessions
+told first so their queues wait for five checks from that moment. Renaming the job needs the
+ruleset update in the same pull request, as for the other required jobs.
+
+**Rollback.** Remove the context from the ruleset
+(`gh api -X PUT repos/gianlucamazza/xllama/rulesets/24213666`); record the reason in the next
+pull request.

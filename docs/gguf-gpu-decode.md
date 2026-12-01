@@ -337,7 +337,12 @@ checks correctness only and reports `GATE=CORRECTNESS-PASS`.
 For the current gate, replay an off-profile receipt with
 `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`. The default profile
 requires all six matmul types at their declared shapes and both GET_ROWS
-shapes. Each case must occur exactly once and carry the console writer's
+shapes. The shapes, the tolerances and the throughput floors are not written in the
+verifier: `scripts/d3d12_selftest_contract.py` reads them from the selftest's
+own table (`kSelftestCases`, `kSelftestGetRowsCases` in
+`src/bridge/ggml_d3d12_selftest.cpp`) and from the constants in
+`include/xllama/ggml_d3d12.h`, and stops with an error when one no longer
+matches. Each case must occur exactly once and carry the console writer's
 `xbox-series-s` host label and a UTC timestamp in `YYYY-MM-DDTHH:MM:SSZ` format. Select `--require-bias-add` or
 `--require-rope` for the corresponding enabled knob and provide
 `--run-log LOG` when replaying. The console driver captures the current run's
@@ -462,7 +467,7 @@ weight has 256 rows, so its control still compares every row.
 5. Signals its fence and polls `ggml_d3d12_register()`, which retires the
    outstanding submission of a disabled backend, until nothing is pinned, and
    records memory (`after_retirement`).
-6. Calls `run_inference` on the default chat model with GPU layers requested.
+6. Calls `run_inference` on the chosen chat model (settings.json `model`, else `model.txt`) with GPU layers requested.
    The disabled backend offers none, so the load and the decode run on the CPU.
    It records memory once more (`after_cpu_request`).
 
@@ -559,7 +564,7 @@ the Series S?
 
 What is run, on the Series S under the Game designation, with the CI MSVC
 package of the commit that adds this mode, no backend knob file present, and
-the default chat model provisioned. Each run is its own launch:
+a chat model chosen and provisioned. Each run is its own launch:
 
 ```bash
 ./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --weight-mib 512 \

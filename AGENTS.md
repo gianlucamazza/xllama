@@ -393,8 +393,11 @@ source ~/.config/xllama/xbox-env
 ./scripts/install-latest-build.sh          # fresh install; uninstalls and wipes LocalState
 ```
 
-No model ships in the MSIX. First launch downloads the default chat model:
-`lfm25-350m` in the unified build, `smollm2-360m-cpu-int4` in an ORT-only build.
+No model ships in the MSIX and none is a default: `check-coherence.py` and the
+MSIX inventory (`scripts/msix_sbom.py`) refuse model files in the package. After
+the first-run notice the app opens **Choose a model**; the catalogue's
+`recommended` entry (`lfm25-350m`, `model_recommendation.h`) is preselected,
+and nothing downloads until the user picks one.
 Vendor DLL lifecycle: [docs/vendor-lifecycle-plan.md](docs/vendor-lifecycle-plan.md).
 Poll with `scripts/check-vendor-nuget-status.sh`.
 
@@ -441,8 +444,13 @@ put unrelated infra in its own PR.
 
 `main` only changes through a squash-merged PR. Ruleset
 [ADR 0002](docs/adr/0002-main-branch-governance.md) requires `build (linux)`,
-both `build (…)` UWP variants and `analyze (c-cpp)` green on an up-to-date
-head. Renaming one of those jobs means updating the ruleset in the same PR.
+both `build (…)` UWP variants, `analyze (c-cpp)` and `readme charts` green on
+an up-to-date head. Renaming one of those jobs means updating the ruleset in
+the same PR. `readme charts` fails when the README charts or the model matrix
+are not the generator's output: a PR that changes the catalogue, the benchmark
+rows or policy, or `readme.release_ref` runs
+`python3 scripts/generate-readme-charts.py` (matplotlib and numpy at the pinned
+versions) and prettier in the same PR.
 
 Fill `.github/pull_request_template.md`: **What & why** and **How verified**.
 Before pushing, run the Linux test build, ctest, and the formatters that

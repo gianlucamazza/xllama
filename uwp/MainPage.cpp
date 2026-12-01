@@ -8,23 +8,6 @@
 
 namespace xllama {
 
-// First-launch / empty-settings default. Shipping builds are `unified`
-// (XLLAMA_USE_LLAMA): default chat role is `lfm25-350m`. Fastest/lightest
-// floor is `lfm25-230m`. Numbers live in `docs/benchmarks.md`. ORT-only
-// builds keep the classic SmolLM2 CPU int4. The Store SKU is unified and
-// always uses kStoreDefaultChatModelId (no ORT-only smollm2 fallback).
-// bench/configs/settings-modern.json leaves the model unset, so it lands here
-// too (docs/recommended-config.md).
-std::wstring DefaultChatModelId() {
-    #ifdef XLLAMA_STORE_SKU
-    return ::xllama::kStoreDefaultChatModelId;
-    #elif defined(XLLAMA_USE_LLAMA)
-    return L"lfm25-350m";
-    #else
-    return L"smollm2-360m-cpu-int4";
-    #endif
-}
-
 // ---------------------------------------------------------------------------
 // BuildUI — assembles the UI tree programmatically.
 // Equivalent to MainPage.xaml without requiring MarkupCompilePass2 or
@@ -329,6 +312,11 @@ void MainPageController::Init() {
     auto self = weak_from_this();
     m_runButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
         if (auto s = self.lock()) {
+            if (s->m_model_filename.empty()) {
+                // No model chosen yet: Run is the way back to the choice.
+                s->ShowModelChoiceAsync();
+                return;
+            }
             if (s->m_model_setup_failed) {
                 // Retry the chat model's setup; the prompt stays in the box.
                 s->m_runButton.IsEnabled(false);
@@ -445,16 +433,14 @@ void MainPageController::Init() {
     LoadSettings();
     ApplyDebugDashboard(m_debug_dashboard, /*persist_flag=*/false);
 
-    #ifdef XLLAMA_STORE_SKU
-    // First launch: Before you start, then download the default from Hugging
-    // Face. Later launches skip the notice and provision immediately.
+    // First launch: Before you start, then the model choice. No model ships in
+    // the package and none is a default, so nothing downloads before the user
+    // picks one. Later launches skip the notice and set up the chosen model.
     if (std::filesystem::exists(local_wpath(L"disclaimer.accepted")))
-        EnsureModelAsync();
+        StartChosenModelOrAsk();
     else
         ShowDisclaimerIfNeeded();
-    #else
-    EnsureModelAsync();
-    ShowDisclaimerIfNeeded();
+    #ifndef XLLAMA_STORE_SKU
     StartApiPanel();
     #endif
 }
@@ -608,10 +594,10 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
     body.TextWrapping(winrt::Windows::UI::Xaml::TextWrapping::Wrap);
     #ifdef XLLAMA_STORE_SKU
     body.Text(L"xllama runs language models on this device. Your prompts and replies "
-              L"are processed on the console and are not sent to the developer. The app "
-              L"connects to the internet to download model files from Hugging Face (the "
-              L"default chat model starts downloading after this notice; other models "
-              L"only when you choose them). The download request shows your IP address "
+              L"are processed on the console and are not sent to the developer. No model "
+              L"comes with the app: after this notice you choose one, and the app "
+              L"connects to the internet to download model files from Hugging Face only "
+              L"when you choose a model. The download request shows your IP address "
               L"and the model you chose to the service that hosts the file. If you open "
               L"\"Report inappropriate generated content\" in Settings, your browser "
               L"opens a public GitHub page, and anything you submit there is visible on "
@@ -659,9 +645,7 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
     ApTrackDialog(dlg);
     co_await dlg.ShowAsync();
     ::xllama::write_local_text("disclaimer.accepted", "1\n");
-    #ifdef XLLAMA_STORE_SKU
-    EnsureModelAsync();
-    #endif
+    StartChosenModelOrAsk();
 }
 
 } // namespace xllama

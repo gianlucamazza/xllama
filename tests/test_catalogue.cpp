@@ -271,9 +271,11 @@ TEST_CASE("catalogue: shipped Store allowlist is App-budget CPU chat only") {
     const std::size_t all = entries.size();
     REQUIRE(all > 2);
     CHECK(xllama::kStoreAppPeakBudgetMiB == 512);
-    CHECK(std::wstring(xllama::kStoreDefaultChatModelId) == L"lfm25-350m");
-    const auto* def = xllama::FindManifestEntry(entries, xllama::kStoreDefaultChatModelId);
+    // The recommended model (model_recommendation.h) is a Store entry, so the
+    // first-launch choice recommends the same model on every SKU.
+    const auto* def = xllama::FindManifestEntry(entries, L"lfm25-350m");
     REQUIRE(def != nullptr);
+    CHECK(def->recommended);
     CHECK(def->store);
     CHECK(xllama::store_catalogue_entry_allowed(*def));
     CHECK(def->hf_base_url == L"https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main");
