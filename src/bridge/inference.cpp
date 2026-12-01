@@ -767,9 +767,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     InferenceWatchdog wd(params.progress(), params.abort_flag);
     // #421: bracket the backend counters by phase. Only a GPU-layer run
     // touches the D3D12 device; a CPU run reports nothing rather than zeros.
-    D3d12PhaseStats d3d12_phase;
-    if (gpu_layers > 0)
-        ggml_d3d12_take_stats(nullptr);
+    D3d12PhaseMeter d3d12_meter(gpu_layers);
     std::unique_ptr<LogitPositionsWriter> positions;
     if (params.dump_logits_stride > 0 && !params.dump_logits_path.empty()) {
         if (capture.writer) {
@@ -828,15 +826,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_prompt0)
             .count();
     wd.prefill_done(n_prompt_tokens, prompt_ms);
-    if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
-        res.d3d12_prefill = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
-        log_output(format_d3d12_phase("prefill", d3d12_phase));
-        const std::string per = format_d3d12_dispatch_profile("prefill", d3d12_phase.dispatch);
-        if (!per.empty())
-            log_output(per);
-        if (!d3d12_phase.layer.empty())
-            log_output(format_d3d12_layer_profile("prefill", d3d12_phase.layer));
-    }
+    res.d3d12_prefill = d3d12_meter.take("prefill");
 
     // Logit-parity dump: capture the last prefill-token logits (one deterministic
     // forward pass, no autoregressive drift) before any sampling touches them.
@@ -890,15 +880,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     dlp.watchdog = &wd;
     wd.enter_decode(params.n_predict);
     const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
-    if (gpu_layers > 0 && ggml_d3d12_take_stats(&d3d12_phase)) {
-        res.d3d12_decode = D3d12PhaseTotals{d3d12_phase.dispatches, d3d12_phase.submissions};
-        log_output(format_d3d12_phase("decode", d3d12_phase));
-        const std::string per = format_d3d12_dispatch_profile("decode", d3d12_phase.dispatch);
-        if (!per.empty())
-            log_output(per);
-        if (!d3d12_phase.layer.empty())
-            log_output(format_d3d12_layer_profile("decode", d3d12_phase.layer));
-    }
+    res.d3d12_decode = d3d12_meter.take("decode");
     if (params.echo_stdout)
         std::fputc('\n', stdout);
 
