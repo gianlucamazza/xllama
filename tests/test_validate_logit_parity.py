@@ -80,6 +80,9 @@ list-localstate)
         items="${items:+$items,}{\\"Name\\":\\"$(basename "$f")\\"}"
     done
     echo "{\\"Items\\":[$items]}" ;;
+fetch-file) [[ -e "$REMOTE/$3" ]] || exit 22; cp "$REMOTE/$3" "$4" ;;
+upload-file) cp "$2" "$REMOTE/$(basename "$2")" ;;
+delete-file) rm -f "${REMOTE:?}/${3:?}" ;;
 stop-app) rm -f "$STARTED" ;;
 start-app | restart-app)
     if [[ -e "$REMOTE/logits.flag" ]]; then
@@ -106,7 +109,11 @@ class ValidateLogitParity(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         scripts = self.tmp / "scripts"
         scripts.mkdir()
-        for name in ("validate-logit-parity.sh", "console-app-state.sh"):
+        for name in (
+            "validate-logit-parity.sh",
+            "console-app-state.sh",
+            "console-localstate-restore.sh",
+        ):
             shutil.copy(SCRIPTS / name, scripts / name)
         (scripts / "wdp-curl-auth.sh").write_text(
             textwrap.dedent(

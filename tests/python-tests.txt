@@ -1,0 +1,91 @@
+# Python test modules and the group each runs in, one module per line, sorted.
+# A group is one CI step (scripts/run-python-tests.py <group>); a module may be
+# in several. Add a module on its own line: no other pull request edits that
+# line (#1023). check-coherence.py proves that every test module under tests/
+# is here or in ctest (tests/CMakeLists.txt), and that a workflow runs every
+# group.
+#
+# `@requires <group> <package> ...`: the group needs these beyond the standard
+# library (versions in .github/tool-versions.conf). `--stdlib` skips it.
+
+@requires numeric numpy pyyaml
+@requires onnx-tools numpy onnx
+@requires readme-charts matplotlib numpy
+
+tests/test_adr0010_c4_q4_0_verify.py         numeric
+tests/test_adr0010_maincoder_declaration.py  numeric
+tests/test_api_framing_status.py             research
+tests/test_apply_llama_patches.py            dependencies
+tests/test_bench_headline_remeasure.py       console-drivers
+tests/test_bench_kv_driver.py                console-drivers
+tests/test_bench_roofline.py                 research
+tests/test_bench_run_status.py               research
+tests/test_benchmark_sidecar.py              research
+tests/test_benchmark_summary_standard.py     research
+tests/test_capability_matrix.py              research
+tests/test_catalog_licenses.py               research
+tests/test_changelog.py                      console-drivers
+tests/test_check_matmul_reference.py         numeric
+tests/test_check_msix_runtime_dlls.py        research
+tests/test_check_sanitizer_build.py          sanitizer-audit
+tests/test_ci_change_scope.py                ci-scope
+tests/test_cmake_presets.py                  dependencies
+tests/test_compare_logits.py                 numeric
+tests/test_compare_tensors.py                numeric
+tests/test_compile_shaders.py                shaders
+tests/test_console_app_state.py              console-drivers
+tests/test_console_headless_run.py           console-drivers
+tests/test_console_hybrid_shifts.py          research
+tests/test_console_localstate_restore.py     console-drivers
+tests/test_console_restart.py                console-drivers
+tests/test_console_run_log.py                research
+tests/test_console_settings_restore.py       research
+tests/test_console_taesd_result.py           research
+tests/test_console_temp_chats.py             research
+tests/test_control_parity.py                 numeric
+tests/test_cpu_smoke.py                      numeric
+tests/test_d3d12_fault.py                    d3d12-receipts
+tests/test_d3d12_layer_log.py                d3d12-receipts
+tests/test_d3d12_queues.py                   d3d12-receipts
+tests/test_d3d12_selftest.py                 d3d12-receipts
+tests/test_dependency_monitoring.py          dependencies
+tests/test_diffusion_export.py               research
+tests/test_distributed_inference_model.py    distributed
+tests/test_dml_mha_rewrite.py                onnx-tools
+tests/test_eval_standard.py                  research
+tests/test_eval_standard_generative.py       research
+tests/test_generate_readme_charts.py         readme-charts
+tests/test_hellaswag_token_mean.py           research
+tests/test_host_model_trust.py               host-training
+tests/test_host_training_env.py              host-training
+tests/test_lan_api_defaults.py               research
+tests/test_log_greps.py                      research
+tests/test_make_moe_fixture.py               numeric
+tests/test_make_shape_gguf.py                research
+tests/test_measure_api_ttfb.py               research
+tests/test_merge_onnx_external_data.py       onnx-tools
+tests/test_moe_cache_policies.py             moe-cache
+tests/test_msix_sbom.py                      research
+tests/test_ort_profile.py                    ort-profile
+tests/test_package_identity.py               research
+tests/test_package_notices.py                research
+tests/test_paired_bench_summary.py           numeric
+tests/test_phase16_coding.py                 research
+tests/test_prepare_genai_source.py           genai-source
+tests/test_prepare_ort_source.py             ort-source
+tests/test_readme_coherence.py               readme-sdk
+tests/test_redact_recorded_path.py           research
+tests/test_release_bundle.py                 research release
+tests/test_release_metadata.py               research release
+tests/test_replay_moe_cache.py               moe-cache
+tests/test_research_package.py               research release
+tests/test_run_python_tests.py               dependencies
+tests/test_score_asr_probe.py                research
+tests/test_sdk_reference.py                  readme-sdk
+tests/test_store_identity.py                 research
+tests/test_uwp_assets.py                     research
+tests/test_validate_benchmark.py             research
+tests/test_validate_logit_parity.py          console-drivers
+tests/test_verify_moe_parity.py              numeric
+tests/test_wdp_curl_auth.py                  research
+tests/test_xab_contract.py                   research release
