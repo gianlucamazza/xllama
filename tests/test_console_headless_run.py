@@ -238,6 +238,7 @@ launch() {
     for flag in "${REMOTE:?}"/*.flag; do
         [[ -e "$flag" ]] || continue
         name=$(basename "$flag" .flag)
+        [[ "$name" != api ]] || continue # the app does not consume api.flag
         rm -f "$flag"
         result="$name-result.csv"
         if [[ "$name" == bench && -e "$REMOTE/bench_turns.txt" ]]; then result=bench-kv-result.csv; fi
@@ -349,11 +350,12 @@ class DriverSmokeTests(unittest.TestCase):
     """Each driver against a stub console: the run, a marker left by the run
     before it, and a marker that never arrives. No console is involved."""
 
-    def run_driver(self, name, *args, stale=(), out=None, timeout_s=None, **env):
+    def run_driver(self, name, *args, stale=(), out=None, timeout_s=None, operator=None, **env):
         with tempfile.TemporaryDirectory() as tmp:
             scripts = Path(tmp) / "scripts"
             scripts.mkdir()
-            for helper in ("console-app-state.sh", "console-headless-run.sh", "wdp-curl-auth.sh",
+            for helper in ("console-app-state.sh", "console-headless-run.sh",
+                           "console-localstate-restore.sh", "wdp-curl-auth.sh",
                            "wdp-file-upload.sh", "lan-api-defaults.sh", "bench_run_status.py"):
                 shutil.copy(SCRIPTS / helper, scripts)
             header = Path(tmp) / "include/xllama/inference_params.h"
@@ -380,6 +382,9 @@ class DriverSmokeTests(unittest.TestCase):
                 (results / result).write_bytes(body.encode())
             for stale_name in stale:
                 (remote / stale_name).write_text(STALE)
+            # What the console's user had in LocalState before the driver ran.
+            for operator_name, operator_text in (operator or {}).items():
+                (remote / operator_name).write_text(operator_text)
             (Path(tmp) / "prompt.txt").write_text("prompt\n")
             calls, out_file = Path(tmp) / "calls", Path(tmp) / "out.csv"
             calls.touch()
@@ -395,9 +400,11 @@ class DriverSmokeTests(unittest.TestCase):
                          CALLS=str(calls), REMOTE=str(remote), RESULTS=str(results),
                          XLLAMA_CLI=str(scripts / "xllama-cli"), XLLAMA_BENCH_HARDWARE="",
                          **{k: str(v) for k, v in env.items()}))
-            return DriverRun(result, calls.read_text().splitlines(),
-                             out_file.read_text() if out_file.exists() else None,
-                             {p.name for p in remote.iterdir()})
+            run = DriverRun(result, calls.read_text().splitlines(),
+                            out_file.read_text() if out_file.exists() else None,
+                            {p.name for p in remote.iterdir()})
+            run.remote_text = {p.name: p.read_text() for p in remote.iterdir() if p.is_file()}
+            return run
 
     FLAG_DRIVERS = (
         # driver, the flags it launches in order, the artifact it writes
@@ -498,6 +505,36 @@ class DriverSmokeTests(unittest.TestCase):
 
     ORT = ("fixture-model", "--hardware", "xbox-series-s", "--prompt", "@/prompt.txt",
            "--out", "@/out.csv")
+
+    OPERATOR = {"model.txt": "operator-model", "prompt.txt": "operator prompt\n",
+                "bench_ctx.txt": "4096", "api.flag": "enabled"}
+    BENCH_KNOBS = {"bench_threads.txt", "bench_hardware.txt", "bench_gpu_layers.txt",
+                   "bench_run_index.txt", "bench_npredict.txt", "bench_maxlen.txt",
+                   "bench_ubatch.txt", "bench_kvq8.txt", "bench_flash_attn.txt",
+                   "bench_ignore_eog.txt", "bench_turns.txt"}
+
+    def assert_operator_files_are_back(self, run):
+        for name, text in self.OPERATOR.items():
+            self.assertEqual(run.remote_text.get(name), text, name)
+        self.assertEqual(run.remote & self.BENCH_KNOBS, set())
+
+    def test_the_bench_drivers_put_back_what_they_overwrite(self):
+        """model.txt and prompt.txt are read by the LAN API and the next launch,
+        api.flag switches the endpoint on: a driver leaves them as found, and
+        leaves none of its own knobs behind (#1042)."""
+        cases = (("bench-xbox-kv.sh", (*self.KV, "--out", "@/out.csv"), {"timeout_s": 1}),
+                 ("bench-xbox-ort.sh", self.ORT, {}),
+                 ("bench-xbox-ort.sh", (*self.ORT, "--timeout", "1"), {}))
+        for name, args, timeout in cases[:2]:
+            with self.subTest(driver=name, case="a run that completes"):
+                run = self.run_driver(name, *args, operator=self.OPERATOR)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assert_operator_files_are_back(run)
+        for name, args, timeout in (cases[0], cases[2]):
+            with self.subTest(driver=name, case="a run that times out"):
+                run = self.run_driver(name, *args, operator=self.OPERATOR, HANG="bench", **timeout)
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assert_operator_files_are_back(run)
 
     def test_ort(self):
         stale = ("bench-result.csv", "bench-result.csv.done", "inference-stall.txt")
