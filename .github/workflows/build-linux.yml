@@ -96,6 +96,11 @@ jobs:
       - name: Test ORT profile integrity
         run: python3 -m unittest tests/test_ort_profile.py
 
+      # No dxc here: the test and check-coherence.py compare each generated
+      # header's Source-SHA256 with its HLSL sources (scripts/compile-shaders.py).
+      - name: Test the shader generator and the stale-header check
+        run: python3 -m unittest tests/test_compile_shaders.py
+
       - name: Test D3D12 layer log, selftest receipt, fault probe receipt and queue probe receipts
         run: python3 -m unittest tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py tests/test_d3d12_queues.py
 

@@ -190,7 +190,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_prepare_ort_source.py \
   tests/test_prepare_genai_source.py \
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
-  tests/test_d3d12_queues.py \
+  tests/test_d3d12_queues.py tests/test_compile_shaders.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
   tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py \
@@ -296,7 +296,7 @@ training/           Job JSON, host PEFT, datasets
 tests/              doctest (test_*.cpp) plus a few unittest modules
 scripts/            Deploy, bench, validate, crossbuild, coherence
 docs/               SSOT map is docs/README.md
-shaders/            HLSL and generated DXIL for the GPU probes and the d3d12 backend
+shaders/            HLSL and generated DXIL for the GPU probes and the d3d12 backend (targets.json; scripts/compile-shaders.py)
 bench/              Raw results and comparison policy
 demo/               Capture scripts: what the demo video records, reviewable in a PR
 patches/            llama.cpp and vendor patches applied at UWP build time
