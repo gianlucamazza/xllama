@@ -25,9 +25,9 @@
 # XLLAMA_BENCH_HARDWARE. The receipt must echo the declaration.
 # XLLAMA_EXPECTED_PFN binds live collection to the verified installed package.
 # Prerequisites: CI MSVC Developer Mode package (unified or llamacpp) installed
-# on the console, a chat model chosen (settings.json model or model.txt) and
-# provisioned in LocalState\models: no model is a default, so the probe refuses
-# to run without one.
+# on the console, a chat model chosen in the app and provisioned in
+# LocalState\models: no model is a default, so the probe refuses to run
+# without one.
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/bench-d3d12-fault.sh [--hardware xbox-series-s|xbox-series-x]
