@@ -6,21 +6,29 @@
 // accepts it. The probe owns the queue it hands to the backend, blocks it
 // ahead of one small Q4_0 MUL_MAT, and records what the backend still holds after the
 // failure, after every GGML object is freed and after the queue is released,
-// then makes one CPU request in the same process (#714).
+// then makes one CPU request in the same process (#714). With a weight size on
+// the flag's second line the weight is model-sized, and every stage also
+// records the working set and DXGI local memory, from before the backend
+// exists, to measure what a stalled submission and the backend itself keep
+// resident (#882).
 //
 // This header is D3D12-free: the receipt and its verdict are host-tested.
 #pragma once
 
 #include "xllama/d3d12_submission.h"
 #include "xllama/ggml_d3d12.h"
+#include "xllama/local_knob.h"
 
 #include <chrono>
 #include <cstdint>
+#include <istream>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace xllama {
 
-inline constexpr int kD3d12FaultProbeSchema = 1;
+inline constexpr int kD3d12FaultProbeSchema = 2;
 
 // The blocked call returns once the backend's own wait gives up, so it cannot
 // take less than that limit.
@@ -38,6 +46,68 @@ inline constexpr std::uint64_t kD3d12FaultPinnedBuffers = 2;
 // Layers the CPU request asks the disabled backend for; it must be given none.
 inline constexpr int kD3d12FaultGpuLayersRequested = 99;
 
+// The weight. Without a size it is the 256x256 Q4_0 matrix of the first run
+// (36 KiB). With a size of N MiB (#882) it is kD3d12FaultLargeK columns and as
+// many rows as reach N MiB, the smallest Q4_0 matrix of that width not below
+// the size. Rows stay far below the dispatch limit (kD3d12MaxGroups groups of
+// kD3d12MmvRows) up to the maximum size.
+inline constexpr int kD3d12FaultSmallRows = 256;
+inline constexpr int kD3d12FaultSmallK = 256;
+inline constexpr int kD3d12FaultLargeK = 16384;
+inline constexpr std::uint64_t kD3d12FaultQ4_0BlockBytes = 18; // 32 weights
+inline constexpr std::uint64_t kD3d12FaultLargeRowBytes =
+    kD3d12FaultLargeK / 32 * kD3d12FaultQ4_0BlockBytes;
+inline constexpr int kD3d12FaultWeightMibMax = 1024;
+// Rows of the control output compared with the CPU reference: all of them in
+// the small weight, the first ones of a large weight. Only those rows keep a
+// host copy, so the probe holds no second copy of a large weight in its working
+// set, and the reference costs one small matrix on the console's CPU.
+inline constexpr int kD3d12FaultCheckedRows = 256;
+
+struct D3d12FaultWeightShape {
+    int rows = 0; // 0: not a size the probe accepts
+    int k = 0;
+};
+
+// 0 is the small weight; 1..kD3d12FaultWeightMibMax a large one; anything else {0, 0}.
+inline D3d12FaultWeightShape d3d12_fault_weight_shape(int weight_mib) {
+    if (weight_mib == 0)
+        return {kD3d12FaultSmallRows, kD3d12FaultSmallK};
+    if (weight_mib < 0 || weight_mib > kD3d12FaultWeightMibMax)
+        return {};
+    const std::uint64_t bytes = static_cast<std::uint64_t>(weight_mib) << 20;
+    const std::uint64_t rows = (bytes + kD3d12FaultLargeRowBytes - 1) / kD3d12FaultLargeRowBytes;
+    return {static_cast<int>(rows), kD3d12FaultLargeK};
+}
+
+// d3d12fault.flag, at most 64 bytes:
+//   line 1  the hardware declaration: xbox-series-s, xbox-series-x, or empty
+//   line 2  optional: the weight size in MiB, 1..kD3d12FaultWeightMibMax
+// Line endings may be LF or CRLF and the last one is optional. Without a second
+// line the probe runs the small weight, as before #882. A second line that is
+// not such a size, a third line or an oversized flag gives weight_mib -1, which
+// the probe records as its error instead of running a default.
+struct D3d12FaultFlag {
+    std::string hardware;
+    int weight_mib = 0;
+};
+inline D3d12FaultFlag read_d3d12_fault_flag(std::istream& flag) {
+    char bytes[64];
+    flag.read(bytes, sizeof(bytes));
+    if (!flag.eof() || flag.bad())
+        return {{}, -1};
+    const std::string text = normalize_knob_text({bytes, static_cast<std::size_t>(flag.gcount())});
+    const std::size_t split = text.find('\n');
+    if (split == std::string::npos)
+        return {text, 0};
+    if (text.find('\n', split + 1) != std::string::npos)
+        return {{}, -1};
+    const std::optional<int> mib = parse_knob_int(std::string_view(text).substr(split + 1));
+    if (!mib || *mib == 0 || d3d12_fault_weight_shape(*mib).rows == 0)
+        return {text.substr(0, split), -1};
+    return {text.substr(0, split), *mib};
+}
+
 // D3d12BackendSnapshot (src/bridge/ggml_d3d12_internal.h) without its knobs.
 struct D3d12FaultSnapshot {
     bool disabled = false;
@@ -50,9 +120,41 @@ struct D3d12FaultSnapshot {
     std::uint64_t pinned_bytes = 0;
 };
 
+// Memory at one stage. working_set_mb() is what admit_memory charges a load
+// against; DXGI local is IDXGIAdapter3::QueryVideoMemoryInfo (gpu_mem_info()).
+struct D3d12FaultMemory {
+    std::uint64_t working_set_mb = 0;
+    bool gpu_local_available = false;
+    std::uint64_t gpu_local_usage_mb = 0;
+    std::uint64_t gpu_local_budget_mb = 0;
+};
+
+// The stages, in order. before_init precedes the probe's device and the
+// backend's state, after_init follows the backend's registration and precedes
+// the weight, so after_init - before_init is what the backend state (device,
+// queue, pipelines, the mapped upload and readback rings) keeps resident; the
+// activation scratch first appears with the control. before_fault follows the
+// control.
+struct D3d12FaultMemoryTrace {
+    D3d12FaultMemory before_init;
+    D3d12FaultMemory after_init;
+    D3d12FaultMemory after_weights;
+    D3d12FaultMemory before_fault;
+    D3d12FaultMemory after_fault;
+    D3d12FaultMemory after_teardown;
+    D3d12FaultMemory after_retirement;
+    D3d12FaultMemory after_cpu_request;
+};
+
 struct D3d12FaultProbeResult {
     std::string host; // declared_benchmark_host(): an operator statement, not detection
     std::uint64_t app_memory_limit_mb = 0;
+
+    // The flag's size (0: the small weight) and the weight that was built.
+    int weight_mib = 0;
+    std::uint64_t weight_rows = 0;
+    std::uint64_t weight_k = 0;
+    std::uint64_t weight_bytes = 0; // ggml_nbytes of the weight tensor
 
     // The same graph on the free queue. `control_ok`: it ran and its output
     // was read. `control_rel_err`: max |gpu - cpu| / max |cpu| against the CPU
@@ -60,6 +162,7 @@ struct D3d12FaultProbeResult {
     // written as null when it is not finite.
     bool control_ok = false;
     double control_rel_err = 0.0;
+    int control_rows_checked = 0; // output rows compared with the reference
 
     // The blocked call's ggml_status: failed | success | alloc_failed | aborted.
     std::string blocked_status;
@@ -74,10 +177,10 @@ struct D3d12FaultProbeResult {
     // releases the buffers, and that is not the late completion being shown.
     std::uint32_t device_removed_reason_hresult = 0;
 
-    std::uint64_t ws_before_fault_mb = 0;
-    std::uint64_t ws_after_fault_mb = 0;
-    std::uint64_t ws_after_teardown_mb = 0;
-    std::uint64_t ws_after_retirement_mb = 0;
+    // Recordings. The rule requires DXGI local readings in the large mode, and
+    // sets no bound on any value: whether the pinned weight counts in the
+    // working set is what a run measures (#882), not a condition of it.
+    D3d12FaultMemoryTrace memory;
 
     // One short generation in the same process, GPU layers requested.
     std::string cpu_model;
@@ -97,8 +200,12 @@ bool d3d12_fault_probe_passes(const D3d12FaultProbeResult& result, std::string* 
 std::string format_d3d12_fault_probe_json(const D3d12FaultProbeResult& result);
 
 // Windows: run the probe. `host` goes into the receipt unchanged; `model` is
-// what run_inference loads for the CPU request. Call it before anything else
-// touches the d3d12 backend. Non-Windows: error "d3d12 unavailable on this platform".
-D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::string& model);
+// what run_inference loads for the CPU request; `weight_mib` is the flag's
+// size, 0 for the small weight. Call it before anything else touches the d3d12
+// backend. A size d3d12_fault_weight_shape refuses is the error
+// "d3d12fault.flag: weight size is not 1..1024 MiB" on every platform.
+// Non-Windows: otherwise error "d3d12 unavailable on this platform".
+D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::string& model,
+                                            int weight_mib);
 
 } // namespace xllama

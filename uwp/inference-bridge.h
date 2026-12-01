@@ -54,10 +54,12 @@ void run_gpustep(bool inproc);
 void run_d3d12_selftest(const std::string& hardware = {});
 
 // d3d12 backend fault probe (docs/gguf-gpu-decode.md, #714). Triggered by
-// LocalFolder\d3d12fault.flag, with optional operator-declared hardware name.
-// Stalls one submission on a queue the probe owns, then makes one CPU request
-// on `model`. Writes d3d12fault-result.json (+ .done). llama builds only.
-void run_d3d12_fault(const std::string& hardware, const std::string& model);
+// LocalFolder\d3d12fault.flag: the optional operator-declared hardware name,
+// then an optional weight size in MiB (#882; read_d3d12_fault_flag, 0 = the
+// small weight, -1 = a size the probe records as its error). Stalls one
+// submission on a queue the probe owns, then makes one CPU request on `model`.
+// Writes d3d12fault-result.json (+ .done). llama builds only.
+void run_d3d12_fault(const std::string& hardware, const std::string& model, int weight_mib);
 
 // d3d12 queue probe (docs/gguf-gpu-decode.md, #941). Triggered by
 // LocalFolder\d3d12queues.flag: the operator-declared hardware name on the
