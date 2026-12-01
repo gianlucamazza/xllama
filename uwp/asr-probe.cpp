@@ -138,6 +138,10 @@ void run_probe(ProbeResult& r) {
             clip.active_seconds = input->energy().active_seconds;
             clip.has_speech = input->energy().has_speech;
             const asr::Transcript tr = transcriber.transcribe(*input, r.language, r.hint);
+            if (tr.timed_out)
+                throw std::runtime_error(name + ": transcription ended after its " +
+                                         std::to_string(asr::kTranscribeBudget.count() / 1000) +
+                                         " s budget (timeout, #1059)");
             t.process_ms = tr.timings.process_ms;
             t.generate_ms = tr.timings.generate_ms;
             t.tokens = tr.timings.tokens;

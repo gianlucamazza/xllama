@@ -27,6 +27,10 @@
 //    model, because Whisper invents text on silence.
 //  - The Transcriber checks language and hint itself (check_request); a
 //    caller may check first to refuse a request before loading a model.
+//  - A transcription has a time budget (kTranscribeBudget by default). Past
+//    it, the run is ended through GenAI's terminate_session and comes back as
+//    Transcript::timed_out with no text, instead of hanging its caller (#1059).
+//    The model stays loaded and usable for the next call.
 //  - Every step suppresses what the reference decoder suppresses: non-speech
 //    symbols, the task and context special tokens and timestamps; the first
 //    step also suppresses a blank and end-of-text.
@@ -35,6 +39,7 @@
 #include "xllama/audio_pcm.h"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -102,6 +107,12 @@ std::vector<std::int32_t> whisper_non_speech_tokens(const TokenEncoder& encode);
 // ignored.
 void suppress_logits(float* logits, std::size_t vocab, const std::vector<std::int32_t>& ids);
 
+// The default budget of one transcription: encoder and decoding, after the
+// audio is prepared. The slowest measured case, a 30 s clip on whisper-small
+// DML at RTF 0.41, takes about 12 s; five times that leaves room for a loaded
+// console without letting a stalled run hang dictation or the LAN route.
+inline constexpr std::chrono::milliseconds kTranscribeBudget{60000};
+
 struct Timings {
     double process_ms = 0.0;  // audio decode + feature extraction
     double generate_ms = 0.0; // encoder + greedy decode
@@ -114,6 +125,7 @@ struct Transcript {
     bool ran_model = false; // false when the input had no speech or was refused
     RequestError error = RequestError::None;
     std::size_t hint_tokens = 0; // hint tokens the decoder was given
+    bool timed_out = false;      // the run passed its budget and was ended: no text
 };
 
 #ifdef XLLAMA_USE_ORT
@@ -130,9 +142,11 @@ class Transcriber {
 
     // Transcribe prepared audio in |language| with an optional vocabulary
     // |hint|. A refused language or hint comes back in Transcript::error
-    // without running the model. Throws std::runtime_error on a GenAI error.
+    // without running the model. A run past |budget| is ended and comes back
+    // as Transcript::timed_out. Throws std::runtime_error on a GenAI error.
     Transcript transcribe(const audio::AsrInput& input, std::string_view language,
-                          std::string_view hint = {});
+                          std::string_view hint = {},
+                          std::chrono::milliseconds budget = kTranscribeBudget);
 
   private:
     struct Impl;
