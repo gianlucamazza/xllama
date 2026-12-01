@@ -40,6 +40,11 @@ ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
 PREFILL_COLUMNS = {(quant, 5, k, cols) for quant in ("q4_0", "q4_k", "q6_k")
                    for k in (256, 4096, 4352) for cols in (2, 3, 5, 9)}
 PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
+# d3d12-gpu-quant.txt = 1 (ADR 0017): the q8 copy the GPU wrote for a real
+# MUL_MAT against the host twin, byte for byte (rel_err is the mismatch
+# fraction, so 0), in place and staged.
+GPU_QUANT = {(typ, 256, 4096, 3) for typ in ("quant_q8_0", "quant_q8_K", "quant_q8_K_staged")}
+GPU_QUANT_LOG = "[xllama] d3d12: gpu_quant=1"
 # The selftest producer logs the process memory limit; uwp-constraints.md §5
 # maps it to the App or Game designation. Throughput floors assume Game
 # (release-readiness.md D1), so under App only the correctness gates apply.
@@ -49,7 +54,7 @@ UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
                          r"t(?:64|128) pipeline unavailable: .+ — type stays on CPU$", re.M)
 
 
-def inventory(unavailable, bias, rope, prefill_columns=False):
+def inventory(unavailable, bias, rope, prefill_columns=False, gpu_quant=False):
     expected = {("get_rows_q6_k", 151936, 2048, 6), ("get_rows_q6_k", 65536, 1024, 6)}
     for quant, shapes in DECODE.items():
         if quant in unavailable:
@@ -63,6 +68,8 @@ def inventory(unavailable, bias, rope, prefill_columns=False):
         expected.update(ROPE)
     if prefill_columns:
         expected.update(PREFILL_COLUMNS)
+    if gpu_quant:
+        expected.update(GPU_QUANT)
     return expected
 
 
@@ -80,12 +87,12 @@ def designation(log):
 
 
 def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
-           prefill_columns=False, throughput=True):
+           prefill_columns=False, throughput=True, gpu_quant=False):
     if hardware is not None and hardware not in HARDWARE:
         raise ValueError(f"invalid hardware declaration {hardware!r}")
     expected_host = hardware + "-declared" if hardware else None
     unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
-    expected = inventory(unavailable, bias, rope, prefill_columns)
+    expected = inventory(unavailable, bias, rope, prefill_columns, gpu_quant)
     if bias and CACHE_LOG in log.splitlines():
         expected.add(CACHE)
     reader = csv.DictReader(stream, strict=True)
@@ -156,6 +163,8 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
         raise ValueError("ordered RoPE cases or cold scratch proof missing")
     if prefill_columns and PREFILL_COLUMNS_LOG not in log.splitlines():
         raise ValueError("four-column prefill pipelines were not created in this run")
+    if gpu_quant and GPU_QUANT_LOG not in log.splitlines():
+        raise ValueError("GPU quantize pipelines were not created in this run")
     return len(seen)
 
 
@@ -271,13 +280,16 @@ def main():
     parser.add_argument("--require-rope", action="store_true")
     parser.add_argument("--require-prefill-columns", action="store_true",
                         help="d3d12-prefill-columns.txt = 4: require the four-column tail cases")
+    parser.add_argument("--require-gpu-quant", action="store_true",
+                        help="d3d12-gpu-quant.txt = 1: require the byte-exact GPU quantize rows")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
     args = parser.parse_args()
     args.require_bias_add |= args.require_activation_cache
     try:
         if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
-                or args.require_prefill_columns or args.hardware) and not args.run_log:
+                or args.require_prefill_columns or args.require_gpu_quant
+                or args.hardware) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         run = designation(log)
@@ -288,7 +300,8 @@ def main():
         with args.csv.open(newline="") as stream:
             count = verify(stream, log, args.require_bias_add, args.require_rope,
                            args.allow_unavailable_mmv, args.hardware, args.require_prefill_columns,
-                           throughput=run is None or run[0] == "Game")
+                           throughput=run is None or run[0] == "Game",
+                           gpu_quant=args.require_gpu_quant)
         # A SKU-bound run must state its designation; older receipts replay without it.
         if args.hardware and run is None:
             raise ValueError("run log has no app_memory_limit_mb line; designation unknown")
