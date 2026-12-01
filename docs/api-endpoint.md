@@ -1119,17 +1119,17 @@ with `code` and `param` where the table lists them. Two codes are new on this
 route (`audio_too_long`, `unsupported_audio_format`); the others are the ones
 chat already sends.
 
-| Status | Body                                                          | When                                                                                                                                        |
-| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                                                                         |
-| 400    | `code: invalid_value`, `param`: the field                     | Missing `file`, `model` or `language`; a `language` that is not a Whisper language code; a `prompt` holding a special token; `stream: true` |
-| 400    | message naming the route, as for chat                         | The model is downloaded but its catalogue role is not `transcription`                                                                       |
-| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                                                                                |
-| 404    | message only, as for chat                                     | The model is not downloaded                                                                                                                 |
-| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                                                                            |
-| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                                                                          |
-| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                                                                                    |
-| 503    | `code: transcription_timeout`                                 | The run passed its 60 s budget (`asr::kTranscribeBudget`) and was ended (#1059); retry                                                      |
+| Status | Body                                                          | When                                                                                                                                                                     |
+| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                                                                                                      |
+| 400    | `code: invalid_value`, `param`: the field                     | Missing `file`, `model` or `language`; a `language` that is not a Whisper language code; a `prompt` holding a special token; `stream: true`                              |
+| 400    | message naming the route, as for chat                         | The model is downloaded but its catalogue role is not `transcription`                                                                                                    |
+| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                                                                                                             |
+| 404    | message only, as for chat                                     | The model is not downloaded                                                                                                                                              |
+| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                                                                                                         |
+| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                                                                                                       |
+| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                                                                                                                 |
+| 503    | `code: transcription_timeout`                                 | The run passed its 60 s budget (`asr::kTranscribeBudget`) and was ended (#1059); retry. A LocalState `asr_budget_ms.txt` (1–60000) shortens it, for a console check only |
 
 The body cap is the server's existing 8 MiB. It fits 30 s of PCM16 up to
 48 kHz stereo (5.76 MB); 30 s of 16 kHz mono PCM16 is 0.96 MB. Deeper or

@@ -47,6 +47,19 @@ TEST_CASE("asr: request check before any model loads") {
     CHECK(kTranscribeBudget >= std::chrono::seconds(30)); // above any measured run
 }
 
+TEST_CASE("asr: the budget knob can only shorten the budget (#1059)") {
+    using std::chrono::milliseconds;
+    CHECK(transcribe_budget("") == kTranscribeBudget);
+    CHECK(transcribe_budget("250") == milliseconds(250));
+    CHECK(transcribe_budget("250\r\n") == milliseconds(250));
+    CHECK(transcribe_budget("1") == milliseconds(1));
+    CHECK(transcribe_budget(std::to_string(kTranscribeBudget.count())) == kTranscribeBudget);
+    CHECK(transcribe_budget(std::to_string(kTranscribeBudget.count() + 1)) == kTranscribeBudget);
+    CHECK(transcribe_budget("0") == kTranscribeBudget);
+    CHECK(transcribe_budget("-5") == kTranscribeBudget);
+    CHECK(transcribe_budget("250ms") == kTranscribeBudget);
+}
+
 TEST_CASE("asr: forced decoder prompt") {
     CHECK(whisper_prompt("en") ==
           std::string("<|startoftranscript|><|en|><|transcribe|><|notimestamps|>"));

@@ -61,6 +61,11 @@ def main():
     parser.add_argument("--expect", nargs="*", default=[], help="words the transcript holds")
     parser.add_argument("--chat-model", help="a downloaded model with another role: 400")
     parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--expect-timeout",
+        action="store_true",
+        help="asr_budget_ms.txt is set tiny: the speech clip must be 503 transcription_timeout",
+    )
     args = parser.parse_args()
     records = []
     failures = []
@@ -109,6 +114,19 @@ def main():
 
     base = {"model": args.model, "language": args.language}
     clip = args.clip.read_bytes()
+
+    if args.expect_timeout:
+        _, _, raw = post("speech past a tiny budget", base, clip, 503)
+        print(f"     reply: {raw}")
+        error = json.loads(raw).get("error", {}) if raw.startswith("{") else {}
+        if error.get("code") != "transcription_timeout":
+            failures.append(f"tiny budget: code {error.get('code')!r}, expected transcription_timeout")
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps({"model": args.model, "records": records}, indent=2) + "\n")
+        for failure in failures:
+            print(f"  FAIL: {failure}")
+        return 1 if failures else 0
 
     _, media, raw = post("speech, json", base, clip, 200)
     text = json.loads(raw).get("text", "") if media.startswith("application/json") else ""

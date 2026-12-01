@@ -89,11 +89,11 @@ TranscriptionRefusal audio_too_long() {
     return r;
 }
 
-TranscriptionRefusal transcription_timeout() {
+TranscriptionRefusal transcription_timeout(std::chrono::milliseconds budget) {
     TranscriptionRefusal r;
     r.status = "503 Service Unavailable";
-    r.message = "transcription ended after its " +
-                std::to_string(asr::kTranscribeBudget.count() / 1000) + " s budget; retry";
+    r.message =
+        "transcription ended after its " + std::to_string(budget.count()) + " ms budget; retry";
     r.code = "transcription_timeout";
     return r;
 }

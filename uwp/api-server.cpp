@@ -2167,10 +2167,12 @@ TranscriptionResponse handle_transcription_locked(const HttpRequest& req) {
             ::xllama::log_output(
                 "[xllama] api: released the resident chat model to fit the transcription model\n");
         ::xllama::asr::Transcriber transcriber(::xllama::resolve_model_path(request->model));
+        const std::chrono::milliseconds budget = ::xllama::asr::transcribe_budget(
+            ::xllama::read_local_text(::xllama::asr::kTranscribeBudgetKnob));
         const ::xllama::asr::Transcript tr =
-            transcriber.transcribe(*input, request->language, request->prompt);
+            transcriber.transcribe(*input, request->language, request->prompt, budget);
         if (tr.timed_out)
-            return transcription_error(::xllama::transcription_timeout());
+            return transcription_error(::xllama::transcription_timeout(budget));
         text = tr.text;
     }
     const ::xllama::TranscriptionReply reply =

@@ -8,6 +8,7 @@
 
 #include "xllama/multipart.h"
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,9 +42,9 @@ std::optional<TranscriptionRequest>
 read_transcription_request(const std::vector<MultipartPart>& form, TranscriptionRefusal* refusal);
 
 // The refusals the route makes from the audio and the run.
-TranscriptionRefusal unsupported_audio_format(std::string_view why); // 415
-TranscriptionRefusal audio_too_long();                               // 400
-TranscriptionRefusal transcription_timeout();                        // 503, #1059
+TranscriptionRefusal unsupported_audio_format(std::string_view why);          // 415
+TranscriptionRefusal audio_too_long();                                        // 400
+TranscriptionRefusal transcription_timeout(std::chrono::milliseconds budget); // 503, #1059
 
 struct TranscriptionReply {
     std::string content_type; // application/json or text/plain; charset=utf-8

@@ -49,7 +49,10 @@
 #          with another role). TRANSCRIBE_CLIP must name a speech WAV on this
 #          host; TRANSCRIBE_MODEL (default whisper-base-cpu-fp32) must be on the
 #          console; TRANSCRIBE_LANGUAGE (default en) and TRANSCRIBE_EXPECT
-#          (words the transcript must hold) are optional. Not part of `all`,
+#          (words the transcript must hold) are optional. TRANSCRIBE_BUDGET_MS
+#          sets the asr_budget_ms.txt knob first: that run must be 503
+#          transcription_timeout, and the run after it, with the knob
+#          removed, must pass (#1059). Not part of `all`,
 #          which needs no speech clip.
 #   disconnect  a streamed client that leaves during a long prefill releases
 #          the session (#581): the keepalive write fails, the prefill aborts,
@@ -814,6 +817,18 @@ validate_transcribe() {
 	fi
 	if [[ -n "${XLLAMA_API_EVIDENCE_DIR:-}" ]]; then
 		args+=(--out "${XLLAMA_API_EVIDENCE_DIR}/transcribe-${model}.json")
+	fi
+	if [[ -n "${TRANSCRIBE_BUDGET_MS:-}" ]]; then
+		# #1059: a tiny asr_budget_ms.txt must end the run as 503
+		# transcription_timeout, and the next run without it must work.
+		local verdict=0
+		printf '%s' "$TRANSCRIBE_BUDGET_MS" >"${TMPDIR_LOCAL}/asr_budget_ms.txt"
+		upload_file "${TMPDIR_LOCAL}/asr_budget_ms.txt"
+		python3 "${SCRIPT_DIR}/validate-transcription.py" "$API_URL" "$model" "${args[@]}" \
+			--expect-timeout || verdict=1
+		delete_file "asr_budget_ms.txt"
+		python3 "${SCRIPT_DIR}/validate-transcription.py" "$API_URL" "$model" "${args[@]}" || verdict=1
+		return $verdict
 	fi
 	python3 "${SCRIPT_DIR}/validate-transcription.py" "$API_URL" "$model" "${args[@]}"
 }

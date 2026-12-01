@@ -83,8 +83,11 @@ TEST_CASE("transcription: audio and run refusals, and the reply bodies") {
     CHECK(unsupported_audio_format("not RIFF").code == "unsupported_audio_format");
     CHECK(audio_too_long().code == "audio_too_long");
     CHECK(std::string(audio_too_long().status) == "400 Bad Request");
-    CHECK(transcription_timeout().code == "transcription_timeout");
-    CHECK(std::string(transcription_timeout().status) == "503 Service Unavailable");
+    CHECK(transcription_timeout(std::chrono::milliseconds(250)).code == "transcription_timeout");
+    CHECK(std::string(transcription_timeout(std::chrono::milliseconds(250)).status) ==
+          "503 Service Unavailable");
+    CHECK(transcription_timeout(std::chrono::milliseconds(250)).message.find("250 ms") !=
+          std::string::npos);
 
     const auto json = transcription_reply("Ciao, \"mondo\"", false);
     CHECK(json.content_type == "application/json");
