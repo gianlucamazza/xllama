@@ -58,7 +58,7 @@ from the splat is committed. It also needs the `llama.cpp` submodule checkout
 (`LLAMA_CPP_DIR` points a worktree at another checkout of the same pin). It is not a build: no `uwp/`, MSVC
 stays the reference. It also covers the harnesses under `tests/windows/`. `scripts/check-win-link.sh` then links,
 with `clang-cl` and `lld-link`, the harnesses that need only the bridge sources, so an unresolved symbol shows up
-locally; the harnesses that link ggml or llama.cpp, and every run on WARP, stay CI's. CI runs both on pull requests
+locally; the harnesses that link ggml or llama.cpp, and every run on WARP, stay CI's (`d3d12-warp.yml`). CI runs both on pull requests
 that touch those sources (`win-syntax.yml`, not a required check). `cmake -DXLLAMA_TARGET=uwp`
 is a deliberate fatal error that points at `scripts/build-uwp.ps1`; CI checks
 that message.
@@ -371,6 +371,14 @@ set. It fails if a `session_ort` case runs without assertions, so the ORT cases
 cannot pass by skipping. It skips documentation-only pull requests (same
 allow-list) and is an additional check, not a required one: see
 [ADR 0002](docs/adr/0002-main-branch-governance.md) for why.
+
+The Windows WARP harnesses under `tests/windows/` run in one workflow,
+`.github/workflows/d3d12-warp.yml`, one job per harness. A pull request starts
+only the jobs whose own paths it touches: the `changes` job applies the
+`[section]` filters through `scripts/ci-change-scope.py --filters`, and
+`tests/test_ci_change_scope.py` checks that the trigger's `paths` are their
+union. A new harness is a job and a section there, not a new workflow. None of
+these jobs is a required check.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 
