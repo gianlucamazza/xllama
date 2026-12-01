@@ -162,29 +162,41 @@ struct Device {
     }
 };
 using xllama::D3d12PhaseStats;
+// The fields D3d12Transfer reads, grouped as in the backend's Gpu
+// (src/bridge/ggml_d3d12_gpu.h).
 struct Gpu {
     // `issued` is the fence value of the last submission before this state existed.
-    explicit Gpu(UINT64 issued = 0) : submission(issued) {}
+    explicit Gpu(UINT64 issued = 0) : lifetime(issued) {}
     ID3D12CommandQueue queue_state;
     Device device_state{queue_state};
     Handle<Device> device{&device_state};
     Fence copy_fence;
     Handle<Fence> submission_fence{&copy_fence};
-    std::vector<BoundResource> bound_resources;
-    xllama::d3d12c::Submission submission;
-    bool disabled = false, ok = true;
-    std::atomic<bool> removed_reason_logged{false};
-    D3d12PhaseStats phase;
+    struct Lifetime {
+        explicit Lifetime(UINT64 issued) : submission(issued) {}
+        std::vector<BoundResource> bound_resources;
+        xllama::d3d12c::Submission submission;
+        bool disabled = false;
+        std::atomic<bool> removed_reason_logged{false};
+    } lifetime;
+    struct Init {
+        bool ok = true;
+    } init;
+    struct Stats {
+        D3d12PhaseStats phase;
+        std::mutex mu;
+    } stats;
     Allocator allocator{queue_state.outstanding};
     ID3D12CommandList list;
     Handle<ID3D12CommandQueue> queue{&queue_state};
     Handle<Allocator> alloc{&allocator};
     Handle<ID3D12GraphicsCommandList> cl{&list};
-    Resource readback_store, staging_store;
-    Handle<Resource> readback{&readback_store}, staging{&staging_store};
-    unsigned char* readback_ptr = readback_store.bytes.data();
-    unsigned char* staging_ptr = staging_store.bytes.data();
-    std::mutex mu;
+    struct Scratch {
+        Resource readback_store, staging_store;
+        Handle<Resource> readback{&readback_store}, staging{&staging_store};
+        unsigned char* readback_ptr = readback_store.bytes.data();
+        unsigned char* staging_ptr = staging_store.bytes.data();
+    } scratch;
 };
 Gpu* current;
 

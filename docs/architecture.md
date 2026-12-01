@@ -181,7 +181,8 @@ supplied device), `ggml_d3d12_buffers.cpp` (`D3D12_Host` and `D3D12_Weights`
 buffers and buffer types), `ggml_d3d12_graph.cpp` (backend interface and graph
 compute), `ggml_d3d12_device.cpp` (device, registry, public entry points) and
 `ggml_d3d12_selftest.cpp` (selftest cases and runners, device capabilities),
-which share `ggml_d3d12_gpu.h` (`struct Gpu`, the PSO table and the helpers more
+which share `ggml_d3d12_gpu.h` (`struct Gpu`, its fields grouped as `init`, `options`,
+`pipelines`, `timing`, `scratch`, `lifetime` and `stats`; the PSO table and the helpers more
 than one of them uses, in `xllama::d3d12_detail`),
 `ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
 and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and
@@ -1187,6 +1188,8 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                           |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                      |
+| `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                               |
+| `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                               |
 | `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |
 | `test_json_utils.cpp`              | `json_utils.h`                                                                                                                                        |
 | `test_kv_store.cpp`                | `kv_store.h`                                                                                                                                          |

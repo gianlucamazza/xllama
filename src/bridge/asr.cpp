@@ -3,6 +3,8 @@
 
 #include "xllama/asr.h"
 
+#include "xllama/local_knob.h"
+
 #include <algorithm>
 #include <limits>
 
@@ -17,6 +19,13 @@
 #endif
 
 namespace xllama::asr {
+
+std::chrono::milliseconds transcribe_budget(std::string_view knob_text) {
+    const std::optional<int> ms = parse_knob_int(normalize_knob_text(knob_text));
+    if (!ms || *ms < 1 || *ms > kTranscribeBudget.count())
+        return kTranscribeBudget;
+    return std::chrono::milliseconds(*ms);
+}
 
 namespace {
 

@@ -36,13 +36,13 @@ namespace xllama {
 D3d12DeviceCapabilities ggml_d3d12_device_capabilities() {
     const Gpu& g = gpu();
     d3d12c::CapabilityBackendState state;
-    state.ready = g.ok;
-    state.architecture = g.architecture;
+    state.ready = g.init.ok;
+    state.architecture = g.init.architecture;
     if (g.device)
-        state.shader_model = g.shader_model; // init_gpu ran the one query (#796)
+        state.shader_model = g.init.shader_model; // init_gpu ran the one query (#796)
     state.direct_queue = g.queue.Get();
-    state.direct_queue_create_hr = g.direct_queue_create_hr;
-    state.timestamp_resources_ready = g.ts && g.ts_rb && g.ts_freq > 0;
+    state.direct_queue_create_hr = g.init.direct_queue_create_hr;
+    state.timestamp_resources_ready = g.timing.ts && g.timing.ts_rb && g.timing.ts_freq > 0;
     const D3d12DeviceCapabilities caps = d3d12c::collect_device_capabilities(g.device.Get(), state);
     // The probe creates temporary COMPUTE/COPY queues on this device (after the
     // selftest cases, #841). Report a removal it left behind.
@@ -203,7 +203,7 @@ D3d12SelftestRow run_case(ggml_backend_t backend, const SelftestCase& sc) {
     std::vector<double> ms;
     for (int i = 0; i < kSelftestTimedRuns && st == GGML_STATUS_SUCCESS; ++i) {
         st = ggml_backend_graph_compute(backend, gf);
-        ms.push_back(gpu().last_gpu_ms);
+        ms.push_back(gpu().stats.last_gpu_ms);
     }
     row.d3d12_ran = st == GGML_STATUS_SUCCESS;
     if (!row.d3d12_ran) {
@@ -287,7 +287,7 @@ D3d12SelftestRow run_get_rows_case(ggml_backend_t backend, int n, int k) {
         cleanup();
         return row;
     }
-    row.gpu_ms = gpu().last_gpu_ms;
+    row.gpu_ms = gpu().stats.last_gpu_ms;
     std::vector<float> got(static_cast<std::size_t>(k) * n_ids), ref(static_cast<std::size_t>(k));
     ggml_backend_tensor_get(y, got.data(), 0, got.size() * sizeof(float));
     double max_ref = 0.0, max_diff = 0.0;
@@ -376,11 +376,11 @@ D3d12SelftestRow run_quant_case(ggml_backend_t backend, ggml_type weight, bool s
         cleanup();
         return row;
     }
-    const std::uint64_t before = gpu().n_quant_dispatches;
+    const std::uint64_t before = gpu().stats.n_quant_dispatches;
     const bool computed = ggml_backend_graph_compute(backend, gf) == GGML_STATUS_SUCCESS;
-    const bool quantized = gpu().n_quant_dispatches > before;
+    const bool quantized = gpu().stats.n_quant_dispatches > before;
     row.d3d12_ran = computed && quantized;
-    row.gpu_ms = gpu().last_gpu_ms;
+    row.gpu_ms = gpu().stats.last_gpu_ms;
     if (!row.d3d12_ran) {
         row.error = !computed ? "graph_compute failed" : "no GPU quantize dispatch ran";
         cleanup();
@@ -399,9 +399,9 @@ D3d12SelftestRow run_quant_case(ggml_backend_t backend, ggml_type weight, bool s
     std::size_t mismatches = 0, first = want.size();
     {
         Gpu& g = gpu();
-        std::lock_guard<std::mutex> lock(g.mu);
+        std::lock_guard<std::mutex> lock(g.stats.mu);
         for (std::size_t i = 0; i < want.size(); ++i)
-            if (g.xq_ptr[i] != want[i]) {
+            if (g.scratch.xq_ptr[i] != want[i]) {
                 ++mismatches;
                 first = std::min(first, i);
             }
@@ -418,9 +418,9 @@ D3d12SelftestRow run_quant_case(ggml_backend_t backend, ggml_type weight, bool s
 // about to run is the first one to reach it, and bench-d3d12-selftest.sh gates on it.
 void log_cold_scratch(const char* what) {
     Gpu& g = gpu();
-    std::lock_guard<std::mutex> lock(g.mu);
-    log_output(std::string("[xllama] d3d12be: ") + what + " cold_scratch=" + (g.xq ? "0" : "1") +
-               "\n");
+    std::lock_guard<std::mutex> lock(g.stats.mu);
+    log_output(std::string("[xllama] d3d12be: ") + what +
+               " cold_scratch=" + (g.scratch.xq ? "0" : "1") + "\n");
 }
 
 // Run before the staged cases so a direct ADD cannot rely on an existing scratch buffer.
@@ -517,7 +517,7 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
         return row;
     }
 
-    row.gpu_ms = gpu().last_gpu_ms;
+    row.gpu_ms = gpu().stats.last_gpu_ms;
     float actual[stride * columns];
     ggml_backend_tensor_get(storage, actual, 0, sizeof(actual));
     // #757 contract: each float equals ggml-cpu, or the DAZ+FTZ reference
@@ -633,7 +633,7 @@ D3d12SelftestRow run_rope_case(ggml_backend_t backend, int mode, bool staged, in
         cleanup();
         return row;
     }
-    row.gpu_ms = gpu().last_gpu_ms;
+    row.gpu_ms = gpu().stats.last_gpu_ms;
     std::vector<float> got(count);
     ggml_backend_tensor_get(y, got.data(), 0, count * sizeof(float));
 
@@ -690,8 +690,8 @@ D3d12SelftestRow run_d3d12_cache_graphs(ggml_backend_t backend) {
     row.k = kD3d12CacheTestWidth;
     Gpu& g = gpu();
     const auto counts = [&]() {
-        std::lock_guard<std::mutex> lock(g.mu);
-        return std::make_pair(g.phase.submissions, g.phase.dispatches);
+        std::lock_guard<std::mutex> lock(g.stats.mu);
+        return std::make_pair(g.stats.phase.submissions, g.stats.phase.dispatches);
     };
     for (const auto& scenario : kD3d12CacheGraphs) {
         const auto start = counts();
@@ -732,24 +732,24 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     if (!backend) {
         D3d12SelftestRow r;
         r.type = "-";
-        r.error = gpu().error.empty() ? "d3d12 backend unavailable" : gpu().error;
+        r.error = gpu().init.error.empty() ? "d3d12 backend unavailable" : gpu().init.error;
         out->push_back(std::move(r));
         return;
     }
-    if (gpu().bias_add)
+    if (gpu().options.bias_add)
         out->push_back(run_bias_add_case(backend));
     // The first ROPE of the process, before any matmul has allocated the staging
     // buffer: its cos/sin table is the first thing staged there.
-    if (gpu().rope) {
+    if (gpu().options.rope) {
         log_cold_scratch("rope");
         out->push_back(run_rope_case(backend, kD3d12RopeModeNeox, false, 128, 16, 1, 128));
     }
     for (const auto& sc : kSelftestCases) {
-        if (!d3d12_optional_mmv_ready(sc.type, gpu().optional_mmv))
+        if (!d3d12_optional_mmv_ready(sc.type, gpu().pipelines.optional_mmv))
             continue;
         out->push_back(run_case(backend, sc));
     }
-    if (gpu().prefill_columns == 4) {
+    if (gpu().options.prefill_columns == 4) {
         // #778: row and column tails of the four-column kernels, each
         // quantizer, both thread widths (K 4096 and 4352 take 128 threads).
         // Same case names as the table above (lower-case "q4_k", not
@@ -763,7 +763,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
                     out->push_back(run_case(backend, tail));
                 }
     }
-    if (gpu().gpu_quant) {
+    if (gpu().options.gpu_quant) {
         out->push_back(run_quant_case(backend, GGML_TYPE_Q4_0, false));
         out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, false));
         out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, true));
@@ -773,7 +773,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     // ROPE (d3d12-rope.txt): head_dim 128, q (16 heads) and GQA k (2), decode and
     // a 512-token ubatch; NEOX (Qwen2.5) and NORMAL; in-place and staged input.
     for (const int mode : {kD3d12RopeModeNeox, kD3d12RopeModeNormal}) {
-        if (!gpu().rope)
+        if (!gpu().options.rope)
             break;
         if (mode != kD3d12RopeModeNeox) // the NEOX decode q row ran first, above
             out->push_back(run_rope_case(backend, mode, false, 128, 16, 1, 128));
@@ -782,7 +782,7 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
         out->push_back(run_rope_case(backend, mode, true, 128, 16, 7, 128));
         out->push_back(run_rope_case(backend, mode, false, 128, 4, 3, 64)); // n_dims < head_dim
     }
-    if (gpu().bias_add) {
+    if (gpu().options.bias_add) {
         log_output("[xllama] d3d12be: activation cache graph cases\n");
         out->push_back(run_d3d12_cache_graphs(backend));
     }
