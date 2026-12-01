@@ -1,8 +1,10 @@
 """The CI fast path runs a reduced job only for documentation-only changes."""
 
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -41,6 +43,32 @@ class DocsOnlyTests(unittest.TestCase):
              mock.patch("builtins.print") as printed:
             self.assertEqual(scope.main(["--base", "deadbeef"]), 0)
         printed.assert_any_call("docs_only=false")
+
+    def test_a_file_renamed_into_docs_is_not_docs_only(self):
+        # git diff reports a rename under its new path only; moving code into
+        # docs/ must still count as a change to the code path.
+        def git(*args):
+            subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                           check=True, capture_output=True)
+
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as repo:
+            try:
+                os.chdir(repo)
+                git("init", "-q")
+                os.makedirs("src/bridge")
+                Path("src/bridge/x.cpp").write_text("int x = 1;\n" * 20)
+                git("add", "-A")
+                git("commit", "-q", "-m", "base")
+                os.makedirs("docs")
+                git("mv", "src/bridge/x.cpp", "docs/x.cpp")
+                git("commit", "-q", "-m", "move")
+                self.assertIn("src/bridge/x.cpp", scope.changed_paths("HEAD^1"))
+                with mock.patch("builtins.print") as printed:
+                    self.assertEqual(scope.main(["--base", "HEAD^1"]), 0)
+                printed.assert_any_call("docs_only=false")
+            finally:
+                os.chdir(cwd)
 
 
 if __name__ == "__main__":
