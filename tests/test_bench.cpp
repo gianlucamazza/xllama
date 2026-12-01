@@ -11,6 +11,7 @@
 #include "xllama/platform.h"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -225,6 +226,18 @@ TEST_CASE("gpu_mem_info: unavailable on non-UWP builds") {
     CHECK_FALSE(gpu.available);
     CHECK(gpu.current_mb == 0);
     CHECK(gpu.budget_mb == 0);
+}
+
+TEST_CASE("gpu_mem_info_from_bytes: whole MiB, rounded down, and marked available") {
+    const std::uint64_t mib = 1024ull * 1024ull;
+    const auto gpu = xllama::gpu_mem_info_from_bytes(3801ull * mib + 17, 2ull * mib - 1);
+    CHECK(gpu.available);
+    CHECK(gpu.budget_mb == 3801);
+    CHECK(gpu.current_mb == 1);
+    // A budget above 4 GiB must not wrap in a 32-bit intermediate.
+    CHECK(xllama::gpu_mem_info_from_bytes(9000ull * mib, 0).budget_mb == 9000);
+    // A query that answered zero is still an answer, unlike a failed one.
+    CHECK(xllama::gpu_mem_info_from_bytes(0, 0).available);
 }
 
 TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {

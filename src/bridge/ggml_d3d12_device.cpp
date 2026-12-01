@@ -34,18 +34,12 @@ const char* dev_description(ggml_backend_dev_t) {
 void dev_memory(ggml_backend_dev_t, size_t* free, size_t* total) {
     *free = *total = 0;
     Gpu& g = gpu();
-    ComPtr<IDXGIFactory4> factory;
-    ComPtr<IDXGIAdapter3> adapter;
-    if (!g.ok || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
-        FAILED(factory->EnumAdapterByLuid(g.luid, IID_PPV_ARGS(&adapter))))
+    std::uint64_t budget = 0, usage = 0;
+    if (!g.ok ||
+        !d3d12c::query_local_video_memory(d3d12c::adapter_by_luid(g.luid).Get(), &budget, &usage))
         return;
-    DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
-    if (SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
-        *total = static_cast<size_t>(info.Budget);
-        *free = info.Budget > info.CurrentUsage
-                    ? static_cast<size_t>(info.Budget - info.CurrentUsage)
-                    : 0;
-    }
+    *total = static_cast<size_t>(budget);
+    *free = budget > usage ? static_cast<size_t>(budget - usage) : 0;
 }
 // An integrated GPU using host memory: init_gpu refuses an adapter that is not
 // cache-coherent UMA, so every D3D12 buffer lives in the process's system
