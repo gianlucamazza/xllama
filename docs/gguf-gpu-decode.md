@@ -2161,7 +2161,11 @@ Order of work, cheapest first:
    This is the D2-fused direction named under "#310 re-attribution", a new
    decision with its own gate, and it needs a GPU q8 quantize (the CPU
    quantize costs time per submission, see `quant_ms`). The arithmetic
-   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md).
+   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md). The host
+   twin is `include/xllama/d3d12_q8_quant.h` (#1015). The kernel,
+   `shaders/ggml_d3d12_quantize_q8.hlsl` (q8_0 and q8_K blobs), is checked byte
+   for byte against the twin on WARP by `tests/windows/d3d12-quant`; it is not
+   yet wired into the backend.
 3. **Attention and KV cache on the GPU.** The only way below 1 per layer. It conflicts
    with the RAM budget (`offload_kqv=false` is why FA AUTO needed the fix
    above) and is not proposed here.
