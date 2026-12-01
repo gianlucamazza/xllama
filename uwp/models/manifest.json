@@ -343,19 +343,19 @@
       ]
     },
     {
-      "_comment": "Phi-4-mini-instruct Q4_K_M (3.8B, MIT) — unsloth GGUF. Series S T3 PASS 2026-09-30 (#268): H9 6/8 vs llama32-3b 5/8 (bench/results/2026-09-30-catalogue-gates.csv). Measured figures: docs/benchmarks.md. >2GB is fine on GGUF but must download straight from HF (GitHub release asset cap). Phi-3 template via chat_format_for (id must keep 'phi' and avoid 'gemma'/'llama'). kind:gguf, CPU-only, KV-reuse, routing disabled. n_ctx 4096 (console 1.6.0.1163, 2026-10-12): a 3528-token prompt fits the working set; needle at 3547 tokens correct; agent-runtime 50-case eval 48/50 at both n_ctx. A full window costs about 2 min of prefill before the first token.",
-      "name": "phi4-mini",
-      "display": "Phi-4 mini (GGUF · CPU)",
-      "model_name": "Phi-4 mini",
-      "maker": "Microsoft",
+      "_comment": "Granite 4.2 3B Q4_K_M (dense granite, Apache-2.0), official IBM GGUF. Replaces phi4-mini by owner decision 2026-12-01 (#521): same H9, faster decode and a lower peak at the same n_ctx 4096, with per-request reasoning control. Evidence: Series S T3 and H9 on the v0.8.0 pin in bench/results/2026-12-01-granite42-v080 (n_ctx 2048 and 4096), the first run on d8123504 in bench/results/2026-12-01-ladder-series-s, verdict in docs/model-matrix.md. Measured figures: docs/benchmarks.md. Template: Granite 4.2 (ChatFormatKind::Granite42, ChatML with a thinking switch; the catalogue default is no-think). >2 GB, so it downloads straight from HF. kind:gguf, CPU-only, KV-reuse, routing disabled.",
+      "name": "granite42-3b",
+      "display": "Granite 4.2 3B (GGUF · CPU)",
+      "model_name": "Granite 4.2 3B",
+      "maker": "IBM",
       "kind": "gguf",
       "n_ctx": 4096,
-      "hf_base_url": "https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main",
+      "hf_base_url": "https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/c40945d71cd90f249a56985e8155551a9188dc30",
       "files": [
         {
-          "filename": "Phi-4-mini-instruct-Q4_K_M.gguf",
-          "approx_bytes": 2491874272,
-          "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+          "filename": "granite-4.2-3b-Q4_K_M.gguf",
+          "approx_bytes": 2244011552,
+          "sha256": "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5"
         }
       ]
     },

@@ -411,7 +411,7 @@ machine-checkable verdict for every task:
 source ~/.config/xllama/xbox-env
 ./scripts/validate-api.sh spike   # H9 needs the LAN API; bench mode never binds it
 ./scripts/eval-xbox-models.sh \
-  --models lfm25-350m,lfm25-1.2b-instruct,phi4-mini \
+  --models lfm25-350m,lfm25-1.2b-instruct,granite42-3b \
   --out bench/results/<date>-h9.jsonl
 ```
 

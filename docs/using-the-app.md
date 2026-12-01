@@ -57,7 +57,7 @@ the LAN API is on, a panel on the right shows what the endpoint is doing:
 
 - `● LAN API  http://<console IP>:<port>/v1` — the base URL to give a client
   (green listening, amber starting, red bind error);
-- the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
+- the request being served (`▶ chat · granite42-3b · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
 - the last failed request in red, until a later request succeeds or for at
   most 10 minutes.

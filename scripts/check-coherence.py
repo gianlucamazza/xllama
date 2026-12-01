@@ -2044,6 +2044,8 @@ def main() -> int:
         "gemma3-270m": (3, 8),
         # 2026-09-30 catalogue gates (#268): phi4-mini T3 H9.
         "phi4-mini": (6, 8),
+        # 2026-12-01 (#521): granite42-3b, which replaced phi4-mini, on v0.8.0.
+        "granite42-3b": (6, 8),
     }
     for model, (a, b) in expect_h9.items():
         s, n = sum(h9[model]), len(h9[model])
