@@ -37,9 +37,7 @@ The following are stored only in the app's own storage on your device:
 - chat history and settings;
 - feedback you give on a reply: when you rate or comment on a reply, the app
   saves that prompt and reply together with your feedback, on the device only;
-- personalisation data: if you start Personalize in Settings, the app builds
-  on the device a trained copy of a language model and the training files,
-  derived from the prompts and replies you rated, to adapt its replies;
+- personalisation data (Developer Mode builds only): if you start Personalize in Settings, the app builds on the device a trained copy of a language model and the training files, derived from the prompts and replies you rated, to adapt its replies;
 - the content filter setting: only your opt-in choice (on or off) and, where
   an age confirmation is required, the date of that confirmation. The filter
   does not store prompts, replies, logs or counts of filtered content, and
@@ -54,9 +52,10 @@ app's data or uninstalling the app.
 **Model downloads.** When you download a model, or when the app downloads the
 default model on first use, your device connects to GitHub (GitHub Releases) or
 Hugging Face to fetch the files. Like any download, this request reveals your
-IP address and basic technical details (such as the user agent) to that
-service. The service processes them as an independent controller under its own
-privacy policy:
+IP address and basic technical details (such as the user agent) and the name of
+the file you request, which shows the model you chose, to that service and any
+content delivery network these services use. The service processes them as an
+independent controller under its own privacy policy:
 
 - GitHub:
   https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement
