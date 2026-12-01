@@ -167,6 +167,9 @@ applied to the stateless path),
 helpers for the GPU probes and the d3d12 backend; `CommandContext` creates the
 queue, allocator, list and fence that the probes and the backend's `Gpu` both
 derive from; Windows-only, empty on Linux),
+`dxgi_video_memory.h` (the one DXGI adapter lookup and local video-memory
+query, used by `gpu_mem_info`, the backend's device memory, the capability
+receipt and the probes; Windows-only),
 the ggml backend `d3d12` (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS MUL_MAT with q8
 activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops behind LocalState
 knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE (`d3d12-rope.txt`,

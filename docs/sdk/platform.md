@@ -17,7 +17,8 @@ std::size_t peak_working_set_mb() noexcept;
 // Physical memory available to the process, in MB.
 std::size_t avail_phys_mb() noexcept;
 
-// GPU memory info (UWP only).
+// GPU memory info (UWP only): the local video memory of the first hardware
+// adapter, the one the d3d12 backend creates its device on.
 struct GpuMemInfo {
     std::size_t current_mb = 0;
     std::size_t budget_mb = 0;
