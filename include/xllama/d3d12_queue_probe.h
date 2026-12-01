@@ -112,7 +112,7 @@ inline constexpr std::size_t kD3d12QueueStateSequenceCount =
 
 // The d3d12 backend's init, in the order it runs (docs/gguf-gpu-decode.md,
 // "Third experiment"). Each stage includes every stage before it. The first
-// kD3d12InitGpuStageCount are init_gpu's in src/bridge/ggml_d3d12.cpp, which
+// kD3d12InitGpuStageCount are init_gpu's in src/bridge/ggml_d3d12_init.cpp, which
 // marks the end of each with stop_after(g, D3d12InitStage::<stage>);
 // tests/test_d3d12_queues.py holds those marks to this order. The rest are the
 // calls the headless selftest makes once init_gpu has run.

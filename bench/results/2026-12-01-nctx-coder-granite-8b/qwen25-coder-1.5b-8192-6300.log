@@ -1,0 +1,6 @@
+[gcprobe] session_present=1 item_present=1 viable=0 encoder=0 presence_error=0 duration_us=2391
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 320 MB
+[xllama] Session: memory estimate n_ctx=8192 (n_ctx_train 32768) host 1479 MB (weights 935, context 224, compute 320), device 0 MB, 126 MB in use
+[xllama] ws after model load: 1077 MB
+[xllama] ws after context: 1305 MB
