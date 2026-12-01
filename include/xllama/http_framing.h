@@ -29,7 +29,8 @@ struct HttpHead {
     std::string method;
     std::string path; // query string removed
     size_t content_length = 0;
-    size_t body_start = 0; // offset of the body in the bytes parsed
+    size_t body_start = 0;    // offset of the body in the bytes parsed
+    std::string content_type; // the Content-Type value as sent; empty when absent
 };
 
 // Offset just past "\r\n\r\n", or npos while the head is incomplete.
@@ -48,6 +49,11 @@ const char* http_framing_status(int code);
 // A complete JSON reply: head and body. `status` is the code and reason, for
 // example "200 OK"; Content-Length is the body's size in bytes.
 std::string http_json_response(std::string_view status, std::string_view json);
+
+// The same reply with any media type, for a route that can answer in plain
+// text (POST /v1/audio/transcriptions with response_format=text).
+std::string http_response(std::string_view status, std::string_view content_type,
+                          std::string_view body);
 
 // The 200 head of a native Ollama stream (pull progress, chat and generate):
 // NDJSON lines in chunked transfer.

@@ -51,3 +51,20 @@ TEST_CASE("Ollama pull admission allows only one model download at a time") {
     active.unlock();
     CHECK(gate.try_acquire().owns_lock());
 }
+
+TEST_CASE("Ollama pull admits a transcription model only on ORT GenAI (#912)") {
+    const std::vector<std::string> valid_pins{std::string(64, 'a')};
+    CHECK(xllama::api_pull_model_allowed({"whisper-small-dml-fp16", "ort-genai", "transcription",
+                                          "https://models.example/w", true, valid_pins}));
+    CHECK_FALSE(xllama::api_pull_model_allowed(
+        {"w", "gguf", "transcription", "https://models.example/w", true, valid_pins}));
+    CHECK_FALSE(xllama::api_pull_model_allowed(
+        {"w", "ort-genai", "transcription", "https://models.example/w", false, valid_pins}));
+}
+
+TEST_CASE("a pulled transcription model is not loaded as the resident session") {
+    CHECK(xllama::api_pull_loads_session(""));
+    CHECK(xllama::api_pull_loads_session("coding"));
+    CHECK(xllama::api_pull_loads_session("embedding"));
+    CHECK_FALSE(xllama::api_pull_loads_session("transcription"));
+}

@@ -194,24 +194,25 @@ failed` line with the cause. `malformed request body` (400) means only that a
 
 ## Protocol (v1)
 
-| Method    | Path                     | Behaviour                                                                                                                                                                           |
-| --------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`     | `/` or `/health`         | `200 {"status":"ok","service":"xllama",…}` plus build `version`, contract `api` and route `capabilities` ([Discovery](#discovery-health-and-v1models)).                             |
-| `GET`     | `/v1/models`             | OpenAI model discovery: every servable on-device model, with `active`, `kind`, `role`, `n_ctx` and `capabilities` ([Discovery](#discovery-health-and-v1models)).                    |
-| `GET`     | `/api/tags`              | Ollama model discovery — same list, Ollama shape.                                                                                                                                   |
-| `POST`    | `/api/chat`              | Native Ollama chat and tool proposals on GGUF models; NDJSON, or JSON with `stream: false` ([Native Ollama](#native-ollama-generation-apichat-apigenerate)).                        |
-| `POST`    | `/api/generate`          | Native Ollama prompt completion through the model's chat template; NDJSON or JSON as `/api/chat`.                                                                                   |
-| `GET`     | `/api/ps`                | Ollama resident-model discovery: zero or one model, its loaded context, who holds it, and the lease expiry ([Model residency](#model-residency-keep_alive-apips)).                  |
-| `GET`     | `/api/catalog`           | The downloadable catalogue: every trusted entry `/api/pull` may fetch, installed or not, with `size_bytes`, `installed` and `pullable` ([Catalogue](#catalogue-apicatalog)).        |
-| `POST`    | `/api/pull`              | Download a trusted chat or embedding model from the built-in model list (Ollama-style NDJSON progress), then load it.                                                               |
-| `POST`    | `/v1/chat/completions`   | OpenAI-compatible chat completion; one JSON body, or **SSE** chunk events when `stream: true`.                                                                                      |
-| `POST`    | `/api/embed`             | Ollama-style embeddings for one string or a batch, catalogue embedding GGUF/llama.cpp only.                                                                                         |
-| `POST`    | `/api/embeddings`        | Deprecated Ollama single-prompt embeddings adapter.                                                                                                                                 |
-| `POST`    | `/v1/embeddings`         | OpenAI embeddings shape; `encoding_format` accepts `float` or `base64`.                                                                                                             |
-| `POST`    | `/v1/preferences`        | Append a preference sample (`label` + `messages[]`) to `training/samples.jsonl` — same contract as the UI rate op (#118).                                                           |
-| `GET`     | `/v1/training/status`    | `result.done` / `progress.json` / last personalized `result.json` + usable sample count (#118).                                                                                     |
-| `POST`    | `/v1/images/generations` | SD-Turbo image gen (`prompt`, `steps` 1–4, `seed`); returns OpenAI-ish `{data:[{b64_json,path}]}` (#118). Shares process-wide compute admission with chat, embeddings and training. |
-| `OPTIONS` | _any_                    | CORS preflight (`204` + `Allow-Methods/Headers`) for browser clients.                                                                                                               |
+| Method    | Path                       | Behaviour                                                                                                                                                                                              |
+| --------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`     | `/` or `/health`           | `200 {"status":"ok","service":"xllama",…}` plus build `version`, contract `api` and route `capabilities` ([Discovery](#discovery-health-and-v1models)).                                                |
+| `GET`     | `/v1/models`               | OpenAI model discovery: every servable on-device model, with `active`, `kind`, `role`, `n_ctx` and `capabilities` ([Discovery](#discovery-health-and-v1models)).                                       |
+| `GET`     | `/api/tags`                | Ollama model discovery — same list, Ollama shape.                                                                                                                                                      |
+| `POST`    | `/api/chat`                | Native Ollama chat and tool proposals on GGUF models; NDJSON, or JSON with `stream: false` ([Native Ollama](#native-ollama-generation-apichat-apigenerate)).                                           |
+| `POST`    | `/api/generate`            | Native Ollama prompt completion through the model's chat template; NDJSON or JSON as `/api/chat`.                                                                                                      |
+| `GET`     | `/api/ps`                  | Ollama resident-model discovery: zero or one model, its loaded context, who holds it, and the lease expiry ([Model residency](#model-residency-keep_alive-apips)).                                     |
+| `GET`     | `/api/catalog`             | The downloadable catalogue: every trusted entry `/api/pull` may fetch, installed or not, with `size_bytes`, `installed` and `pullable` ([Catalogue](#catalogue-apicatalog)).                           |
+| `POST`    | `/api/pull`                | Download a trusted chat, embedding or transcription model from the built-in model list (Ollama-style NDJSON progress), then load it (a transcription model loads per request).                         |
+| `POST`    | `/v1/chat/completions`     | OpenAI-compatible chat completion; one JSON body, or **SSE** chunk events when `stream: true`.                                                                                                         |
+| `POST`    | `/api/embed`               | Ollama-style embeddings for one string or a batch, catalogue embedding GGUF/llama.cpp only.                                                                                                            |
+| `POST`    | `/api/embeddings`          | Deprecated Ollama single-prompt embeddings adapter.                                                                                                                                                    |
+| `POST`    | `/v1/embeddings`           | OpenAI embeddings shape; `encoding_format` accepts `float` or `base64`.                                                                                                                                |
+| `POST`    | `/v1/preferences`          | Append a preference sample (`label` + `messages[]`) to `training/samples.jsonl` — same contract as the UI rate op (#118).                                                                              |
+| `GET`     | `/v1/training/status`      | `result.done` / `progress.json` / last personalized `result.json` + usable sample count (#118).                                                                                                        |
+| `POST`    | `/v1/images/generations`   | SD-Turbo image gen (`prompt`, `steps` 1–4, `seed`); returns OpenAI-ish `{data:[{b64_json,path}]}` (#118). Shares process-wide compute admission with chat, embeddings and training.                    |
+| `POST`    | `/v1/audio/transcriptions` | Speech-to-text, OpenAI subset: a `multipart/form-data` WAV upload, `{"text":…}` or `text/plain` ([Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions)). Shares the compute permit. |
+| `OPTIONS` | _any_                      | CORS preflight (`204` + `Allow-Methods/Headers`) for browser clients.                                                                                                                                  |
 
 ### Discovery (`/health` and `/v1/models`)
 
@@ -276,9 +277,10 @@ request may reduce the context with `options.num_ctx`; `reasoning_control` means
 a chat request may switch reasoning where the model allows it
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)). `catalog` means the build
 serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
-`transcriptions` is **planned** ([ADR 0016](adr/0016-speech-to-text.md)): no
-build reports it yet; when one does, it serves
-[Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions). `runtime`
+`transcriptions` means the build serves
+[Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions)
+([ADR 0016](adr/0016-speech-to-text.md)); it needs ORT GenAI, so the
+llama.cpp-only bench lane reports `false`. `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -394,20 +396,20 @@ no suggestions and say the server is too old for them.
 }
 ```
 
-| Field          | Meaning                                                                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                        |
-| `display`      | Catalogue display name                                                                                                                           |
-| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                     |
-| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                |
-| `kind`         | `gguf` or `ort-genai`                                                                                                                            |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                     |
-| `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                      |
-| `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                        |
-| `installed`    | `true` when `/v1/models` lists the id                                                                                                            |
-| `pullable`     | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat or embedding, Store signature, no override    |
-| `sampling`     | Chat models only (absent for `embedding`): the `/v1/models` `sampling` object, from the bundled entry                                            |
-| `capabilities` | What is known without the file: `reasoning` and `embedding`. `tools` is not here: it reads the GGUF's chat template, so only `/v1/models` has it |
+| Field          | Meaning                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                                    |
+| `display`      | Catalogue display name                                                                                                                                       |
+| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                 |
+| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                            |
+| `kind`         | `gguf` or `ort-genai`                                                                                                                                        |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                 |
+| `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                                  |
+| `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                                    |
+| `installed`    | `true` when `/v1/models` lists the id                                                                                                                        |
+| `pullable`     | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat, embedding or transcription, Store signature, no override |
+| `sampling`     | Chat models only (absent for `embedding`): the `/v1/models` `sampling` object, from the bundled entry                                                        |
+| `capabilities` | What is known without the file: `reasoning` and `embedding`. `tools` is not here: it reads the GGUF's chat template, so only `/v1/models` has it             |
 
 `pullable` comes from the same descriptor and admission `POST /api/pull` builds
 (`api_pull_model_allowed` in `include/xllama/api_pull_policy.h`), so it is
@@ -593,6 +595,9 @@ true. Pulls use only HTTPS entries bundled in the installed package with valid S
 LocalState catalogue overrides, diffusion assets, arbitrary URLs, and unknown models are
 rejected. Ollama embedding aliases (`bge-m3`, `nomic-embed-text-v2-moe`,
 `qwen3-embedding:4b`) resolve to their catalogue IDs when those models are included.
+A transcription model (role `transcription`, ADR 0016) is downloaded and not
+loaded: its pull ends with `{"status":"success"}` after the download, without the
+`loading model` record, and the resident chat model stays loaded.
 
 Streaming returns chunked `application/x-ndjson`: status records report download bytes, then
 model loading, followed by `{"status":"success"}`. A failure after streaming starts is an
@@ -1087,12 +1092,16 @@ applies when the user opens Image; the API does not download the model for you).
 
 ### Audio transcriptions (`POST /v1/audio/transcriptions`)
 
-**Planned, not served by any package yet** ([ADR 0016](adr/0016-speech-to-text.md),
-#555). This is the contract clients build against. A build serves it only when
-`/health` reports `capabilities.transcriptions: true`; until then the route is
-404 like any unknown path.
+[ADR 0016](adr/0016-speech-to-text.md), #555. A build serves it when
+`/health` reports `capabilities.transcriptions: true`; a build without it
+answers 404 like any unknown path.
 
-It is the OpenAI subset below; the model is `whisper-base-cpu-fp32` (catalogue id) on the console CPU.
+It is the OpenAI subset below. The model is a catalogue id with role
+`transcription`: `whisper-base-cpu-fp32` on the console CPU, or
+`whisper-small-dml-fp16` on the GPU, which is the one inside the error bar
+for Italian ([model matrix](model-matrix.md)). Provision it with
+`POST /api/pull`; the pull ends at the download, and each transcription loads
+the model and frees it.
 
 | Field             | Rule                                                                                                                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1110,16 +1119,17 @@ with `code` and `param` where the table lists them. Two codes are new on this
 route (`audio_too_long`, `unsupported_audio_format`); the others are the ones
 chat already sends.
 
-| Status | Body                                                          | When                                                                                                                                        |
-| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                                                                         |
-| 400    | `code: invalid_value`, `param`: the field                     | Missing `file`, `model` or `language`; a `language` that is not a Whisper language code; a `prompt` holding a special token; `stream: true` |
-| 400    | message naming the route, as for chat                         | The model is downloaded but its catalogue role is not `transcription`                                                                       |
-| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                                                                                |
-| 404    | message only, as for chat                                     | The model is not downloaded                                                                                                                 |
-| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                                                                            |
-| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                                                                          |
-| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                                                                                    |
+| Status | Body                                                          | When                                                                                                                                                                     |
+| ------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `code: audio_too_long` (new)                                  | More than 30 s of audio (one Whisper window; no long-form chunking)                                                                                                      |
+| 400    | `code: invalid_value`, `param`: the field                     | Missing `file`, `model` or `language`; a `language` that is not a Whisper language code; a `prompt` holding a special token; `stream: true`                              |
+| 400    | message naming the route, as for chat                         | The model is downloaded but its catalogue role is not `transcription`                                                                                                    |
+| 400    | `code: unsupported_response_format`, `param: response_format` | `verbose_json`, `srt`, `vtt`                                                                                                                                             |
+| 404    | message only, as for chat                                     | The model is not downloaded                                                                                                                                              |
+| 413    | from the HTTP layer, as for every route                       | Body over 8 MiB (`kHttpMaxBody`)                                                                                                                                         |
+| 415    | `code: unsupported_audio_format` (new)                        | Not a supported WAV; the message names the problem                                                                                                                       |
+| 503    | message `busy`, as for chat                                   | The compute permit is held ([Concurrency](#concurrency))                                                                                                                 |
+| 503    | `code: transcription_timeout`                                 | The run passed its 60 s budget (`asr::kTranscribeBudget`) and was ended (#1059); retry. A LocalState `asr_budget_ms.txt` (1–60000) shortens it, for a console check only |
 
 The body cap is the server's existing 8 MiB. It fits 30 s of PCM16 up to
 48 kHz stereo (5.76 MB); 30 s of 16 kHz mono PCM16 is 0.96 MB. Deeper or
@@ -1147,7 +1157,7 @@ HTTP, so the trusted-LAN rule above applies.
 
 ```bash
 curl -s http://<ip-xbox>:11434/v1/audio/transcriptions \
-  -F model=whisper-base-cpu-fp32 -F language=it -F file=@clip-16k.wav
+  -F model=whisper-small-dml-fp16 -F language=it -F file=@clip-16k.wav
 # → {"text":"…"}
 ```
 

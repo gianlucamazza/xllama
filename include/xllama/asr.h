@@ -113,6 +113,15 @@ void suppress_logits(float* logits, std::size_t vocab, const std::vector<std::in
 // console without letting a stalled run hang dictation or the LAN route.
 inline constexpr std::chrono::milliseconds kTranscribeBudget{60000};
 
+// A LocalState diagnostic knob that can only shorten the budget, so a console
+// check can show a run being ended on the real device (#1059, #1063). Read by
+// the asr.flag probe and the LAN route alike; GUI dictation does not read it.
+inline constexpr const char* kTranscribeBudgetKnob = "asr_budget_ms.txt";
+
+// The budget for the knob's text: whole milliseconds in [1, kTranscribeBudget];
+// anything else (absent, empty, unparsable, out of range) is kTranscribeBudget.
+std::chrono::milliseconds transcribe_budget(std::string_view knob_text);
+
 struct Timings {
     double process_ms = 0.0;  // audio decode + feature extraction
     double generate_ms = 0.0; // encoder + greedy decode
