@@ -36,6 +36,8 @@ done
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
@@ -67,29 +69,11 @@ fi
 
 "${SCRIPT_DIR}/deploy.sh" stop-app || true
 sleep 1
-# A marker left by a previous run would end the wait loop immediately and
-# fetch that run's CSV. Delete both and verify the marker is gone before
-# launching.
-"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "gpubw-result.csv.done" 2>/dev/null || true
-"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "gpubw-result.csv" 2>/dev/null || true
-if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "gpubw-result.csv.done" "$TMP/stale-done" 2>/dev/null; then
-	echo "stale gpubw-result.csv.done still present on console — aborting" >&2
-	exit 1
-fi
+# A marker left by a previous run would end the wait at once and fetch that
+# run's CSV: both are deleted, and the launch is refused if either remains.
+console_headless_clear "gpubw result or completion marker" "gpubw-result.csv" "gpubw-result.csv.done"
 "${SCRIPT_DIR}/deploy.sh" start-app
-echo "Waiting for gpubw-result.csv.done (timeout ${TIMEOUT_S}s) ..."
-deadline=$((SECONDS + TIMEOUT_S))
-while ((SECONDS < deadline)); do
-	if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "gpubw-result.csv.done" "$TMP/done" 2>/dev/null; then
-		break
-	fi
-	sleep 2
-done
-[[ -f "$TMP/done" ]] || {
-	echo "timeout waiting for gpubw-result.csv.done" >&2
-	"${SCRIPT_DIR}/deploy.sh" get-log 2>&1 | tail -40 || true
-	exit 1
-}
+console_headless_wait "gpubw-result.csv.done" "$TMP/done" "$TIMEOUT_S" 2
 "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "gpubw-result.csv" "$TMP/gpubw-result.csv"
 mkdir -p "$(dirname "$OUT")"
 cp "$TMP/gpubw-result.csv" "$OUT"

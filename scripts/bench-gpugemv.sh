@@ -52,6 +52,8 @@ done
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
@@ -79,24 +81,13 @@ if ! upload_flag 2>/dev/null; then
 fi
 
 "${SCRIPT_DIR}/deploy.sh" stop-app || true
-# A .done left by the previous run would end the wait at once and fetch the CSV
-# while the app is rewriting it (an empty file).
-"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "gpugemv-result.csv.done" >/dev/null 2>&1 || true
 sleep 1
+# A .done left by the previous run would end the wait at once and fetch the CSV
+# while the app is rewriting it (an empty file), or that run's CSV: both are
+# deleted, and the launch is refused if either remains.
+console_headless_clear "gpugemv result or completion marker" "gpugemv-result.csv" "gpugemv-result.csv.done"
 "${SCRIPT_DIR}/deploy.sh" start-app
-echo "Waiting for gpugemv-result.csv.done (timeout ${TIMEOUT_S}s) ..."
-deadline=$((SECONDS + TIMEOUT_S))
-while ((SECONDS < deadline)); do
-	if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "gpugemv-result.csv.done" "$TMP/done" 2>/dev/null; then
-		break
-	fi
-	sleep 2
-done
-[[ -f "$TMP/done" ]] || {
-	echo "timeout waiting for gpugemv-result.csv.done" >&2
-	"${SCRIPT_DIR}/deploy.sh" get-log 2>&1 | tail -40 || true
-	exit 1
-}
+console_headless_wait "gpugemv-result.csv.done" "$TMP/done" "$TIMEOUT_S" 2
 "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "gpugemv-result.csv" "$TMP/gpugemv-result.csv"
 mkdir -p "$(dirname "$OUT")"
 cp "$TMP/gpugemv-result.csv" "$OUT"

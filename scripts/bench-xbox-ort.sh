@@ -211,7 +211,9 @@ source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/wdp-file-upload.sh"
-wdp_setup_curl_auth
+# Every Device Portal request of this script is time-limited (WDP_CURL_MAX_TIME,
+# scripts/wdp-curl-auth.sh); uploads keep the limit of wdp-file-upload.sh.
+wdp_setup_curl_auth "${WDP_CURL_TIME_LIMIT[@]}"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # The context a run gets when --ctx is 0, from the header the engine uses
 # (same read as validate-console.sh).
@@ -259,6 +261,8 @@ CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null
 PFN=$("${DEPLOY}" pfn 2>/dev/null)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${DEPLOY}" "$PFN"
 
 verify_expected_package() {
@@ -378,7 +382,8 @@ verify_deleted() {
 	return 1
 }
 
-# Stop the app via Device Portal (hung inference cannot exit itself).
+# Stop the app before a relaunch. A run that timed out or stalled is stopped
+# with console_headless_stop instead, which reports a stop that failed.
 stop_app() {
 	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \
 		"${BASE_URL}/api/taskmanager/app?package=${PFN}" >/dev/null 2>&1 || true
@@ -429,27 +434,27 @@ record_failed_run() {
 
 # Wait for bench-result.csv.done or inference-stall.txt (polling).
 # Returns 0 on .done, 2 on stall marker, 1 on harness timeout.
+# Not console_headless_wait: this loop watches a second file, the in-app stall
+# marker, and its three outcomes each become a recorded row before the next
+# run. Each fetch is the helper's, cut at the time left to the deadline; the
+# caller stops the app on 1 and 2.
 wait_for_done() {
-	local timeout_s="${1:-300}" elapsed=0
+	local timeout_s="${1:-300}" started=$SECONDS left
+	local deadline=$((SECONDS + timeout_s))
+	local done_file="${TMPDIR_LOCAL}/bench-result.done" stall_file="${TMPDIR_LOCAL}/inference-stall.txt"
 	echo "  Waiting for bench-result.csv.done (timeout ${timeout_s}s)..."
-	while ((elapsed < timeout_s)); do
-		local resp stall
-		resp=$(curl "${CURL_AUTH[@]}" \
-			"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState&filename=bench-result.csv.done" \
-			2>/dev/null) || true
-		if [[ -n "$resp" && "$resp" != *"404"* && "$resp" != *"error"* ]]; then
-			echo "  Done after ${elapsed}s."
+	while ((SECONDS < deadline)); do
+		if console_headless_fetch "bench-result.csv.done" "$done_file" "$((deadline - SECONDS))"; then
+			echo "  Done after $((SECONDS - started))s."
 			return 0
 		fi
-		stall=$(curl "${CURL_AUTH[@]}" \
-			"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState&filename=inference-stall.txt" \
-			2>/dev/null) || true
-		if [[ -n "$stall" && "$stall" != *"404"* && "$stall" != *"error"* ]]; then
-			echo "  In-app stall after ${elapsed}s: ${stall}" >&2
+		left=$((deadline - SECONDS))
+		if ((left > 0)) && console_headless_fetch "inference-stall.txt" "$stall_file" "$left"; then
+			echo "  In-app stall after $((SECONDS - started))s: $(tr -d '\r' <"$stall_file")" >&2
 			return 2
 		fi
-		sleep 10
-		((elapsed += 10))
+		left=$((deadline - SECONDS))
+		((left <= 0)) || sleep "$((left < 10 ? left : 10))"
 	done
 	echo "  Timeout waiting for bench-result.csv.done" >&2
 	return 1
@@ -568,13 +573,11 @@ for ((run = 1; run <= N_RUNS; run++)); do
 	echo ""
 	echo "--- Run $run / $N_RUNS ---"
 
-	delete_from_localstate "bench-result.csv"
-	delete_from_localstate "bench-result.csv.done"
-	delete_from_localstate "inference-stall.txt"
-	# Confirm the marker is actually gone before starting the app, so wait_for_done
-	# can't return off a stale bench-result.csv.done from the previous run.
-	verify_deleted "bench-result.csv.done"
-	verify_deleted "inference-stall.txt" 5 || true
+	# Confirm the markers are actually gone before starting the app, so
+	# wait_for_done can't return off a stale bench-result.csv.done, or record a
+	# stall off a stale inference-stall.txt, from the previous run.
+	console_headless_clear "bench result, completion marker or stall marker" \
+		"bench-result.csv" "bench-result.csv.done" "inference-stall.txt"
 	# Remove any leftover bench_turns.txt: main_loop treats its presence as the
 	# KV-reuse bench trigger, which would hijack this standard bench into kv-bench
 	# mode (writes bench-kv-result.csv, never bench-result.csv → this run times out).
@@ -633,7 +636,7 @@ for ((run = 1; run <= N_RUNS; run++)); do
 		reason=timeout
 		((wait_rc == 2)) && reason=stall
 		echo "  Run $run ${reason} — recording failed row and stopping the app." >&2
-		stop_app
+		console_headless_stop || true
 		record_failed_run "$run" "$reason"
 		continue
 	fi

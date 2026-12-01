@@ -29,6 +29,15 @@ a different installed package before writing test files; the benchmark runner
 also checks it before every run. Keep the expected value fixed until the next
 intentional deployment.
 
+### Host side
+
+A console driver runs on the host for as long as the console works, and a host
+that kills it leaves the console half-configured: a host out-of-memory once
+ended a console run mid-way, with the flag consumed, the knobs still in
+LocalState and the app stopped. Before a driver starts, check `free -g` on the
+host. While a driver runs, do not start a host job that needs more than 4 GB
+(an evaluation server, a model conversion, a full parallel build).
+
 ## Run-scoped log evidence
 
 The drivers that run a headless flag share `scripts/console-app-state.sh`. Such a
@@ -37,6 +46,23 @@ whether the app was running, and whether `api.flag` was present, before the
 driver stops anything; on any exit it starts the app again and, with the API
 on, waits for `/health`. A console that was serving a LAN client is serving it
 again when the driver returns; one that was idle stays idle.
+
+The drivers that wait for a completion marker share
+`scripts/console-headless-run.sh` (#930). Before a launch the helper deletes the
+previous run's result and marker, lists LocalState, and refuses to launch while
+one is still there: a marker left behind ends the wait at once on the previous
+run's result. During the wait each fetch is cut at the time left to the
+deadline. On a timeout the helper prints the last 40 log lines and stops the
+app, because the headless process has not exited and nothing else ends it; a
+stop that fails is reported. A driver with a `--force` rule writes its
+artifacts through the helper, which keeps a file that appeared during the wait
+unless `--force` was given. `bench-xbox-ort.sh` keeps its own loop, which also
+watches the in-app stall marker, and builds it from the helper's bounded fetch
+and stop.
+
+Each Device Portal request of `deploy.sh` has a time limit, `WDP_CURL_MAX_TIME`
+seconds (default 120), so a console that stops answering cannot hold a driver
+with no bound. Raise it to fetch a very large file. Uploads are exempt.
 
 The UI and training harnesses share `scripts/console-run-log.sh`. Each attempt
 invalidates the preceding run's snapshot, including attempts that fail to stop

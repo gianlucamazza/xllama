@@ -35,7 +35,9 @@ DEPLOY="${SCRIPT_DIR}/deploy.sh"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 BASE_URL="$(wdp_base_url)"
-wdp_setup_curl_auth
+# Every Device Portal request of this script is time-limited (WDP_CURL_MAX_TIME,
+# scripts/wdp-curl-auth.sh): the uploads here are small files.
+wdp_setup_curl_auth "${WDP_CURL_TIME_LIMIT[@]}"
 
 OUT="${REPO_ROOT}/bench/results/phase15-ramceil.csv"
 while [[ $# -gt 0 ]]; do
@@ -59,6 +61,8 @@ CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null
 PFN=$("${DEPLOY}" pfn 2>/dev/null)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${DEPLOY}" "$PFN"
 [[ -z "$PFN" ]] && {
 	echo "Error: xllama not installed on the console" >&2
@@ -107,8 +111,9 @@ restart_app() {
 
 echo "Probing the heap ceiling on ${XBOX_IP} (no model, no install)..."
 
-remove "ramceil-result.csv"
-remove "ramceil-result.csv.done"
+# A marker left by a previous run would end the wait at once on that run's CSV:
+# both are deleted, and the launch is refused if either remains.
+console_headless_clear "ramceil result or completion marker" "ramceil-result.csv" "ramceil-result.csv.done"
 # Append-only across restarts: clear it so the log below reflects only this run.
 remove "xllama.log"
 
@@ -119,20 +124,15 @@ restart_app
 # The probe walks up to 8 GB in 128 MB steps; page-faulting dominates, and the
 # tail slows as the OS starts reclaiming. Poll for the .done marker, but keep
 # the partial CSV if it never arrives — a kill mid-probe is itself a result.
+# The shared wait stops the app when the marker does not arrive: a probe the
+# OS killed is already gone, one that hung is not.
 csv="${TMPDIR_LOCAL}/ramceil.csv"
 done_marker="${TMPDIR_LOCAL}/ramceil.done"
-elapsed=0
+WAIT_S=300
 ok=0
-while ((elapsed < 300)); do
-	: >"$done_marker"
-	fetch "ramceil-result.csv.done" "$done_marker"
-	if [[ -s "$done_marker" ]] && ! grep -qi 'html\|error' "$done_marker"; then
-		ok=1
-		break
-	fi
-	sleep 10
-	((elapsed += 10))
-done
+if console_headless_wait "ramceil-result.csv.done" "$done_marker" "$WAIT_S" 10; then
+	ok=1
+fi
 
 : >"$csv"
 fetch "ramceil-result.csv" "$csv"
@@ -147,7 +147,7 @@ rows=$(($(wc -l <"$csv") - 1))
 if ((ok == 1)); then
 	printf 'stop reason: %s\n' "$(tr -d '\r\n' <"$done_marker")"
 else
-	echo "WARNING: no .done marker after ${elapsed}s — the probe was likely killed."
+	echo "WARNING: no .done marker after ${WAIT_S}s — the probe was likely killed."
 	echo "The rows below are the surviving evidence; the last one is a lower bound."
 fi
 
