@@ -1328,3 +1328,62 @@ TEST_CASE("d3d12 quant cache: ggml allocator reuses a projected tensor for anoth
     CHECK_FALSE(cache.find(key(activation), 1));
     CHECK_FALSE(cache.needs_flush(activation));
 }
+
+namespace {
+struct FakeD3d12Counters {
+    static inline int resets = 0;
+    static inline int takes = 0;
+    static bool take(xllama::D3d12PhaseStats* out) {
+        if (!out) {
+            ++resets;
+            return true;
+        }
+        ++takes;
+        *out = {};
+        out->dispatches = 100u * static_cast<unsigned>(takes);
+        out->submissions = static_cast<unsigned>(takes);
+        return true;
+    }
+    static bool unavailable(xllama::D3d12PhaseStats* out) {
+        if (out)
+            *out = {};
+        return false;
+    }
+};
+} // namespace
+
+TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session (#833)") {
+    using xllama::D3d12PhaseMeter;
+    FakeD3d12Counters::resets = FakeD3d12Counters::takes = 0;
+    {
+        // A CPU run never asks the backend and reports nothing, not zeros.
+        D3d12PhaseMeter cpu(0, &FakeD3d12Counters::take);
+        CHECK_FALSE(cpu.take("prefill").has_value());
+        CHECK_FALSE(cpu.take("decode").has_value());
+        CHECK(FakeD3d12Counters::resets == 0);
+        CHECK(FakeD3d12Counters::takes == 0);
+    }
+    {
+        // A GPU run drops what was counted before it, then reads each phase once.
+        D3d12PhaseMeter gpu(4, &FakeD3d12Counters::take);
+        CHECK(FakeD3d12Counters::resets == 1);
+        CHECK(FakeD3d12Counters::takes == 0);
+        const auto prefill = gpu.take("prefill");
+        REQUIRE(prefill.has_value());
+        CHECK(prefill->dispatches == 100);
+        CHECK(prefill->submissions == 1);
+        const auto decode = gpu.take("decode");
+        REQUIRE(decode.has_value());
+        CHECK(decode->dispatches == 200);
+        CHECK(decode->submissions == 2);
+        CHECK(FakeD3d12Counters::resets == 1);
+    }
+    {
+        // A backend that cannot report leaves the phase unset.
+        D3d12PhaseMeter lost(4, &FakeD3d12Counters::unavailable);
+        CHECK_FALSE(lost.take("prefill").has_value());
+    }
+    // The real counters on this host: no D3D12 backend, so nothing is reported.
+    D3d12PhaseMeter host(4);
+    CHECK_FALSE(host.take("prefill").has_value());
+}

@@ -203,7 +203,11 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
 - **Debug dashboard** (default off) — shows a panel above the prompt with the
   resident model, LAN activity (requests, connected clients), and inference
-  timings. Every figure is a live reading; if a source is missing the row says
+  timings. `gpu layers` is what the loaded model placed on the GPU, with the
+  request next to it when the two differ, for example `0 (requested 99)` for a
+  model that asked for the GPU and loaded on the CPU. `d3d12 prefill` and
+  `d3d12 decode` are the GPU dispatches and submissions of the last chat turn;
+  they read `unavailable` after a turn that ran on the CPU. Every figure is a live reading; if a source is missing the row says
   `unavailable`. The chat UI is unchanged while this is off. Operators can also
   drop `debug-dashboard.flag` into `LocalState` (same persistence idea as
   `api.flag`). Original idea by

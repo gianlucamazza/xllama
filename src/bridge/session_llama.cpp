@@ -243,6 +243,10 @@ class LlamaSession final : public Session {
         return !(m_gpu_layers > 0 && ggml_d3d12_disabled());
     }
 
+    int gpu_layers() const override {
+        return m_gpu_layers;
+    }
+
     // Lazy context creation, shared by generate() and the state-file entry
     // points (#170b needs a context before the first turn). Returns false and
     // sets *err on failure; m_ctx stays null.
@@ -324,6 +328,7 @@ class LlamaSession final : public Session {
 
     InferenceResult generate(const GenerateParams& gp) override try {
         InferenceResult res;
+        res.gpu_layers = m_gpu_layers;
 
         if (!ensure_ctx(&res.error_msg))
             return res;
@@ -665,6 +670,10 @@ class LlamaSession final : public Session {
         const bool split_snapshot = !capture_points.empty();
 
         InferenceWatchdog wd(gp.progress(), gp.abort_flag);
+        // Same bracket as run_inference_llama (llama_gpu.h). Backend work since
+        // the previous turn (the load, a KV snapshot, an embedding) is dropped
+        // here instead of being counted as this turn's prefill.
+        D3d12PhaseMeter d3d12_meter(m_gpu_layers);
         const auto t_prefill0 = std::chrono::steady_clock::now();
         int n_prefilled = 0;
         bool captured_head = false;
@@ -720,6 +729,7 @@ class LlamaSession final : public Session {
                                   .count();
             wd.prefill_done(n_prefilled, res.t_p_eval_ms);
         }
+        res.d3d12_prefill = d3d12_meter.take("prefill");
         res.n_p_eval = n_prefilled;
         res.n_prompt = static_cast<int>(tokens.size());
 
@@ -808,6 +818,7 @@ class LlamaSession final : public Session {
         dlp.watchdog = &wd;
         wd.enter_decode(n_predict_eff);
         DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
+        res.d3d12_decode = d3d12_meter.take("decode");
         const int n_generated = dlr.n_generated;
 
         res.t_eval_ms =

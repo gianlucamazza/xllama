@@ -1786,7 +1786,8 @@ weight decode, which the tile shares, costs more than their activation reads.
 #778 rebuilds the Q4_0 shader with the activation work hoisted out of the row
 loop. Each output still adds the same terms in the same order, so the result
 should stay byte-identical to the single-column kernel. In the compiled DXIL
-(dxc 1.9.2609, which reproduces the committed blobs byte for byte), the inner
+(dxc 1.9.2609, the release `scripts/compile-shaders.py` requires, which
+reproduces the committed blobs byte for byte), the inner
 loop has 56 buffer loads and 80 packed dot products, against 104 and 128 in
 the #414 shader and 116 and 80 for four single-column dispatches. The Q4_K and
 Q6_K four-column blobs are the measured #414 ones, unchanged.
@@ -1834,6 +1835,19 @@ timestamp pair (`ts_valid`/`ts_missing`). These are CPU-side intervals around
 each step plus GPU timestamps. Wall minus GPU time is not CPU compute time,
 and none of these fields is a throughput result until it comes from a bound
 console package. A CPU run prints no line.
+
+One bracket takes the counters for both paths: `D3d12PhaseMeter` in
+`src/bridge/llama_gpu.h`, used by `run_inference_llama` (CLI, headless bench)
+and by `LlamaSession::generate` (chat UI, LAN API). A session turn therefore
+logs the same two lines and returns the dispatch and submission totals in
+`InferenceResult::d3d12_prefill` and `d3d12_decode`; the debug dashboard shows
+them for the last chat turn. The LAN API does not put them on the wire.
+
+The counters are process-wide. The bracket discards what was counted before
+the prefill starts (the model load, a KV snapshot, an embedding), so that work
+is not reported as the turn's. It relies on no other graph running on the
+backend during the turn: the app holds `SessionHub::mtx` across every
+`Session` call, the KV snapshot save and the startup pre-load included.
 
 **Per-dispatch timing (opt-in).** With `LocalState\d3d12-dispatch-timing.txt`
 containing `1` when the backend starts (the boot log says
@@ -2148,7 +2162,11 @@ Order of work, cheapest first:
    This is the D2-fused direction named under "#310 re-attribution", a new
    decision with its own gate, and it needs a GPU q8 quantize (the CPU
    quantize costs time per submission, see `quant_ms`). The arithmetic
-   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md).
+   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md). The host
+   twin is `include/xllama/d3d12_q8_quant.h` (#1015). The kernel,
+   `shaders/ggml_d3d12_quantize_q8.hlsl` (q8_0 and q8_K blobs), is checked byte
+   for byte against the twin on WARP by `tests/windows/d3d12-quant`; it is not
+   yet wired into the backend.
 3. **Attention and KV cache on the GPU.** The only way below 1 per layer. It conflicts
    with the RAM budget (`offload_kqv=false` is why FA AUTO needed the fix
    above) and is not proposed here.
