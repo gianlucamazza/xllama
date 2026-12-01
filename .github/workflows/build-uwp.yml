@@ -98,9 +98,18 @@ jobs:
 
   # Store SKU: separate job so the gate can use inputs.* (matrix.* is illegal
   # in job-level if). Only on workflow_dispatch with store_sku=true.
+  # Identity secrets live on the `store` GitHub Environment (names in
+  # docs/release-readiness.md). Values are mapped into the job environment
+  # so build-uwp.ps1 / inject-store-identity.py never take them on argv.
+  # Missing secrets fail closed: no test-identity package.
   store:
     if: github.event_name == 'workflow_dispatch' && inputs.store_sku == true
     runs-on: windows-2022
+    environment: store
+    env:
+      XLLAMA_STORE_IDENTITY_NAME: ${{ secrets.XLLAMA_STORE_IDENTITY_NAME }}
+      XLLAMA_STORE_PUBLISHER: ${{ secrets.XLLAMA_STORE_PUBLISHER }}
+      XLLAMA_STORE_PUBLISHER_DISPLAY_NAME: ${{ secrets.XLLAMA_STORE_PUBLISHER_DISPLAY_NAME }}
     steps:
       - uses: actions/checkout@v7
         with:

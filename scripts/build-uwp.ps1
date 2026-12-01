@@ -44,7 +44,8 @@ param(
     [int]$BuildRevision     = $(if ($env:GITHUB_RUN_NUMBER) { [int]$env:GITHUB_RUN_NUMBER } else { 0 }),
     # Store SKU: XLLAMA_STORE_SKU — no LAN API, no USB models, no headless flags;
     # AppxManifest.store.xml (internetClient only). Dev Mode remains the default.
-    # See docs/release-readiness.md. Still test-signed.
+    # Identity is injected from the environment (see docs/release-readiness.md).
+    # The package is unsigned: the test cert cannot sign a Store publisher.
     [switch]$StoreSku       = $false,
     # Directory holding ccache.exe copied as cl.exe (CI only). Passed to all
     # three MSBuild calls as XllamaCompilerCache; uwp/Directory.Build.props and
@@ -72,38 +73,70 @@ if (-not (Test-Path $SlnPath)) {
 }
 
 # ---------------------------------------------------------------------------
-# Certificate handling: reuse existing cert unless -ForceNewCert is passed.
-# This avoids reinstalling the trust cert on the console every build.
+# Store SKU identity. Placeholders in AppxManifest.store.xml are replaced from
+# the process environment (XLLAMA_STORE_IDENTITY_NAME / _PUBLISHER /
+# _PUBLISHER_DISPLAY_NAME). Values stay in env; this script does not print
+# them or put them on argv. Missing secrets fail closed — no test-identity
+# fallback. See docs/release-readiness.md.
 # ---------------------------------------------------------------------------
-$cert = $null
-if ((-not $ForceNewCert) -and (Test-Path $PfxPath) -and (Test-Path $CerPath)) {
-    Write-Host "Reusing existing test certificate ..."
-    $cert = Get-PfxCertificate -FilePath $PfxPath -Password (ConvertTo-SecureString -String $CertPwd -Force -AsPlainText) -ErrorAction SilentlyContinue
-    if (-not $cert) {
-        Write-Warning "Failed to load existing PFX; generating a new certificate."
+if ($StoreSku) {
+    Write-Host "Store SKU: injecting package identity from the environment (values not logged)"
+    $PythonExe = $null
+    foreach ($name in @("python", "python3")) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($cmd) { $PythonExe = $cmd.Source; break }
+    }
+    if (-not $PythonExe) {
+        Write-Error "Store SKU: python is required to inject package identity. Refusing to package with the test identity."
+        exit 1
+    }
+    $InjectScript = Join-Path $RepoRoot "scripts\inject-store-identity.py"
+    $StoreManifest = Join-Path $RepoRoot "uwp\AppxManifest.store.xml"
+    & $PythonExe $InjectScript $StoreManifest
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Store SKU: identity injection failed. Set XLLAMA_STORE_IDENTITY_NAME, XLLAMA_STORE_PUBLISHER, and XLLAMA_STORE_PUBLISHER_DISPLAY_NAME (Partner Center → Product identity). The test publisher is not a fallback."
+        exit 1
     }
 }
 
-if (-not $cert) {
-    Write-Host "Generating self-signed test certificate ..."
-    $cert = New-SelfSignedCertificate `
-        -Type Custom `
-        -Subject "CN=xllama-dev" `
-        -KeyUsage DigitalSignature `
-        -FriendlyName "xllama test cert" `
-        -CertStoreLocation "Cert:\CurrentUser\My" `
-        -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+# ---------------------------------------------------------------------------
+# Certificate handling: reuse existing cert unless -ForceNewCert is passed.
+# This avoids reinstalling the trust cert on the console every build.
+# Store SKU packages are unsigned: CN=xllama-dev cannot sign a Store publisher.
+# ---------------------------------------------------------------------------
+$cert = $null
+if (-not $StoreSku) {
+    if ((-not $ForceNewCert) -and (Test-Path $PfxPath) -and (Test-Path $CerPath)) {
+        Write-Host "Reusing existing test certificate ..."
+        $cert = Get-PfxCertificate -FilePath $PfxPath -Password (ConvertTo-SecureString -String $CertPwd -Force -AsPlainText) -ErrorAction SilentlyContinue
+        if (-not $cert) {
+            Write-Warning "Failed to load existing PFX; generating a new certificate."
+        }
+    }
 
-    $pwd = ConvertTo-SecureString -String $CertPwd -Force -AsPlainText
-    Export-PfxCertificate -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
-        -FilePath $PfxPath -Password $pwd | Out-Null
-    Export-Certificate -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
-        -FilePath $CerPath | Out-Null
+    if (-not $cert) {
+        Write-Host "Generating self-signed test certificate ..."
+        $cert = New-SelfSignedCertificate `
+            -Type Custom `
+            -Subject "CN=xllama-dev" `
+            -KeyUsage DigitalSignature `
+            -FriendlyName "xllama test cert" `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+
+        $pwd = ConvertTo-SecureString -String $CertPwd -Force -AsPlainText
+        Export-PfxCertificate -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
+            -FilePath $PfxPath -Password $pwd | Out-Null
+        Export-Certificate -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
+            -FilePath $CerPath | Out-Null
+    }
+
+    Write-Host "Certificate thumbprint: $($cert.Thumbprint)"
+    Write-Host "PFX: $PfxPath"
+    Write-Host "CER: $CerPath"
+} else {
+    Write-Host "Store SKU: skipping test certificate (package is unsigned)"
 }
-
-Write-Host "Certificate thumbprint: $($cert.Thumbprint)"
-Write-Host "PFX: $PfxPath"
-Write-Host "CER: $CerPath"
 
 # ---------------------------------------------------------------------------
 # Locate MSBuild
@@ -200,7 +233,9 @@ if ($PatchedOrt -and $Backend -ne "llamacpp") {
 # only the first (Identity) Version is rewritten.
 # ---------------------------------------------------------------------------
 $ManifestName = if ($StoreSku) { "AppxManifest.store.xml" } else { "AppxManifest.xml" }
-if ($BuildRevision -gt 0) {
+# Store packages must keep the Identity Version revision (fourth part) at 0.
+# Developer Mode CI still stamps AppxManifest.xml with the run number.
+if ($BuildRevision -gt 0 -and -not $StoreSku) {
     $ManifestPath = Join-Path $UwpDir $ManifestName
     $manifestText = Get-Content -Raw $ManifestPath
     $rx = [regex]'(?<!\w)Version="(\d+)\.(\d+)\.(\d+)\.\d+"'
@@ -212,10 +247,13 @@ if ($BuildRevision -gt 0) {
     $stamped = ([regex]::Match($newText, '(?<!\w)Version="(\d+\.\d+\.\d+\.\d+)"')).Groups[1].Value
     Write-Host "Version stamped ($ManifestName): $stamped (revision = build $BuildRevision)"
 }
+if ($StoreSku -and $BuildRevision -gt 0) {
+    Write-Host "Store SKU: Identity Version revision stays 0 (Store requirement); Developer Mode stamping is unchanged"
+}
 
 Write-Host "Building $Configuration|$Platform ..."
 if ($StoreSku) {
-    Write-Host "Store SKU: XLLAMA_STORE_SKU=1, manifest=$ManifestName"
+    Write-Host "Store SKU: XLLAMA_STORE_SKU=1, manifest=$ManifestName, unsigned"
 }
 
 # ---------------------------------------------------------------------------
@@ -238,15 +276,17 @@ $MsBuildArgs = @(
     $SlnPath,
     "/p:Configuration=$Configuration",
     "/p:Platform=$Platform",
-    "/p:AppxPackageSigningEnabled=true",
-    "/p:PackageCertificateKeyFile=$PfxPath",
-    "/p:PackageCertificatePassword=$CertPwd",
-    "/p:PackageCertificateThumbprint=$($cert.Thumbprint)",
     "/m",
     "/nologo"
 ) + $CacheArgs
 if ($StoreSku) {
+    $MsBuildArgs += "/p:AppxPackageSigningEnabled=false"
     $MsBuildArgs += "/p:XllamaStoreSku=true"
+} else {
+    $MsBuildArgs += "/p:AppxPackageSigningEnabled=true"
+    $MsBuildArgs += "/p:PackageCertificateKeyFile=$PfxPath"
+    $MsBuildArgs += "/p:PackageCertificatePassword=$CertPwd"
+    $MsBuildArgs += "/p:PackageCertificateThumbprint=$($cert.Thumbprint)"
 }
 if ($Backend -ne "ort") {
     Write-Host "Backend: $Backend (links the static ggml/llama lib)"

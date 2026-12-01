@@ -142,6 +142,8 @@ runs:
       run: '& $env:CCACHE_EXE --zero-stats'
 
     - name: Build UWP package
+      # Store identity secrets (XLLAMA_STORE_*) stay in the job environment
+      # from build-uwp.yml; this step does not put them on argv or log them.
       shell: pwsh
       run: |
         $buildArgs = @{
