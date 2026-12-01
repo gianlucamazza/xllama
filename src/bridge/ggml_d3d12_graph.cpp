@@ -87,16 +87,11 @@ bool ensure_dts(Gpu& g, UINT count) {
     g.dts.Reset();
     g.dts_rb.Reset();
     g.dts_cap = 0;
-    D3D12_QUERY_HEAP_DESC qhd = {};
-    qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    qhd.Count = want;
     std::string err;
-    if (FAILED(g.device->CreateQueryHeap(&qhd, IID_PPV_ARGS(&g.dts))))
+    g.dts = d3d12c::create_timestamp_heap(g.device.Get(), want);
+    if (!g.dts)
         return false;
-    g.dts_rb =
-        d3d12c::create_buffer(g.device.Get(), ((std::size_t(want) * 8) + 255) & ~std::size_t(255),
-                              D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE,
-                              D3D12_RESOURCE_STATE_COPY_DEST, "dts_rb", &err);
+    g.dts_rb = d3d12c::create_timestamp_readback(g.device.Get(), want, "dts_rb", &err);
     if (!g.dts_rb) {
         g.dts.Reset();
         return false;
@@ -344,11 +339,10 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
         void* p = nullptr;
         if (SUCCEEDED(g.ts_rb->Map(0, nullptr, &p))) {
             const auto* t = static_cast<const std::uint64_t*>(p);
-            const double ms = t[1] > t[0] ? 1000.0 * static_cast<double>(t[1] - t[0]) /
-                                                static_cast<double>(g.ts_freq)
-                                          : 0.0;
+            const std::optional<double> elapsed = d3d12c::timestamp_ms(t[0], t[1], g.ts_freq);
+            const double ms = elapsed.value_or(0.0);
             g.last_gpu_ms += ms;
-            ts_ok = t[1] > t[0];
+            ts_ok = elapsed.has_value();
             if (ts_ok) {
                 g.phase.gpu_ms += ms;
                 submission_gpu_ms = ms;

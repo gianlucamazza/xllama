@@ -427,3 +427,33 @@ TEST_CASE("D3D12 submission: the target never reaches the removal sentinel") {
     CHECK_FALSE(submission.submit([&] { ++executed; }));
     CHECK(executed == 1);
 }
+
+TEST_CASE("D3D12 timestamps: a pair of ticks is a time only when it increases") {
+    using namespace xllama::d3d12c;
+    // 10 MHz, the frequency the Series S queue reports.
+    const std::uint64_t hz = 10'000'000;
+    REQUIRE(timestamp_seconds(1'000, 26'000, hz).has_value());
+    CHECK(*timestamp_seconds(1'000, 26'000, hz) == doctest::Approx(0.0025));
+    CHECK(*timestamp_ms(1'000, 26'000, hz) == doctest::Approx(2.5));
+    // The expressions the callers used, bit for bit.
+    CHECK(*timestamp_seconds(7, 1'000'003, hz) ==
+          static_cast<double>(1'000'003 - 7) / static_cast<double>(hz));
+    CHECK(*timestamp_ms(7, 1'000'003, hz) ==
+          1000.0 * static_cast<double>(1'000'003 - 7) / static_cast<double>(hz));
+    // Not a time: equal ticks, ticks that went back, an unknown frequency.
+    CHECK_FALSE(timestamp_seconds(5, 5, hz).has_value());
+    CHECK_FALSE(timestamp_ms(9, 5, hz).has_value());
+    CHECK_FALSE(timestamp_seconds(1, 2, 0).has_value());
+    CHECK_FALSE(timestamp_ms(1, 2, 0).has_value());
+    // A difference above 2^53 ticks still converts without wrapping.
+    CHECK(*timestamp_seconds(0, 1ull << 60, 1ull << 30) == doctest::Approx(1073741824.0));
+}
+
+TEST_CASE("D3D12 timestamps: the resolve buffer holds 8 bytes a query, in 256-byte steps") {
+    using namespace xllama::d3d12c;
+    CHECK(timestamp_readback_bytes(2) == 256);
+    CHECK(timestamp_readback_bytes(32) == 256);
+    CHECK(timestamp_readback_bytes(33) == 512);
+    CHECK(timestamp_readback_bytes(256) == 2048);
+    CHECK(timestamp_readback_bytes(0) == 256); // never a zero-sized buffer
+}

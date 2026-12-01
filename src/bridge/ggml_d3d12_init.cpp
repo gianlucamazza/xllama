@@ -286,13 +286,8 @@ bool init_gpu(Gpu& g) {
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;
     if (SUCCEEDED(g.queue->GetTimestampFrequency(&g.ts_freq)) && g.ts_freq > 0) {
-        D3D12_QUERY_HEAP_DESC qhd = {};
-        qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-        qhd.Count = 2;
-        g.device->CreateQueryHeap(&qhd, IID_PPV_ARGS(&g.ts));
-        g.ts_rb = d3d12c::create_buffer(g.device.Get(), 256, D3D12_HEAP_TYPE_READBACK,
-                                        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
-                                        "ts_rb", &err);
+        g.ts = d3d12c::create_timestamp_heap(g.device.Get(), 2);
+        g.ts_rb = d3d12c::create_timestamp_readback(g.device.Get(), 2, "ts_rb", &err);
         if (!g.ts || !g.ts_rb) {
             g.ts.Reset();
             g.ts_rb.Reset();
