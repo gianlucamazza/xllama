@@ -66,7 +66,8 @@ TEST_CASE("device_train_build_corpus renders chat JSONL with the template") {
         R"({"ts":"2026-07-17T04:01:08Z","label":"like","messages":[{"role":"user","content":"Say hi."},{"role":"assistant","content":"Hello"}]})"
         "\n");
     std::string err;
-    const std::string corpus = device_train_build_corpus(path, "smollm2-360m-instruct", &err);
+    const std::string corpus =
+        device_train_build_corpus(path, "smollm2-360m-instruct", false, &err);
     REQUIRE_FALSE(corpus.empty());
     CHECK(err.empty());
     // SmolLM2 is ChatML: rendered docs carry the role headers and both targets.
@@ -85,7 +86,7 @@ TEST_CASE("device_train_build_corpus skips dislike samples") {
         R"({"label":"like","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"GOOD-ANSWER"}]})"
         "\n");
     std::string err;
-    const std::string corpus = device_train_build_corpus(path, "smollm2", &err);
+    const std::string corpus = device_train_build_corpus(path, "smollm2", false, &err);
     REQUIRE_FALSE(corpus.empty());
     CHECK(corpus.find("GOOD-ANSWER") != std::string::npos);
     CHECK(corpus.find("BAD-ANSWER") == std::string::npos);
@@ -98,10 +99,46 @@ TEST_CASE("device_train_build_corpus uses corrected assistant target") {
         R"({"label":"correction","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"REJECTED-ANSWER"}],"preferred_assistant":"CORRECTED-ANSWER"})"
         "\n");
     std::string err;
-    const std::string corpus = device_train_build_corpus(path, "smollm2", &err);
+    const std::string corpus = device_train_build_corpus(path, "smollm2", false, &err);
     REQUIRE_FALSE(corpus.empty());
     CHECK(corpus.find("CORRECTED-ANSWER") != std::string::npos);
     CHECK(corpus.find("REJECTED-ANSWER") == std::string::npos);
+}
+
+TEST_CASE("device_train_build_corpus: gui_samples_only keeps pad samples and nothing else") {
+    const TestTmpDir tmp;
+    const std::string path = write_temp(
+        tmp, "samples.jsonl",
+        R"({"origin":"gui","label":"like","messages":[{"role":"user","content":"pad question"},{"role":"assistant","content":"pad answer"}]})"
+        "\n"
+        R"({"origin":"lan","label":"correction","messages":[{"role":"user","content":"lan question"},{"role":"assistant","content":"x"}],"preferred_assistant":"lan target"})"
+        "\n"
+        R"({"label":"like","messages":[{"role":"user","content":"old question"},{"role":"assistant","content":"old answer"}]})"
+        "\n");
+    std::string err;
+    const std::string all = device_train_build_corpus(path, "smollm2", false, &err);
+    CHECK(all.find("pad answer") != std::string::npos);
+    CHECK(all.find("lan target") != std::string::npos);
+    CHECK(all.find("old answer") != std::string::npos);
+
+    const std::string pad = device_train_build_corpus(path, "smollm2", true, &err);
+    CHECK(pad.find("pad answer") != std::string::npos);
+    CHECK(pad.find("lan target") == std::string::npos);
+    CHECK(pad.find("lan question") == std::string::npos);
+    CHECK(pad.find("old answer") == std::string::npos);
+
+    // Nothing rated on the pad: the job fails and says why.
+    const std::string lan_only = write_temp(
+        tmp, "lan.jsonl",
+        R"({"origin":"lan","label":"like","messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}]})"
+        "\n");
+    CHECK(device_train_build_corpus(lan_only, "smollm2", true, &err).empty());
+    CHECK(err.find("rated on the pad") != std::string::npos);
+
+    // A plain-text dataset has no origin either.
+    const std::string plain = write_temp(tmp, "plain.txt", "some text\n");
+    CHECK(device_train_build_corpus(plain, "smollm2", true, &err).empty());
+    CHECK_FALSE(device_train_build_corpus(plain, "smollm2", false, &err).empty());
 }
 
 TEST_CASE("device_train_build_corpus passes plain text through") {
@@ -109,7 +146,7 @@ TEST_CASE("device_train_build_corpus passes plain text through") {
     const std::string path =
         write_temp(tmp, "corpus.txt", "some plain training text\nsecond line\n");
     std::string err;
-    const std::string corpus = device_train_build_corpus(path, "smollm2", &err);
+    const std::string corpus = device_train_build_corpus(path, "smollm2", false, &err);
     CHECK(corpus == "some plain training text\nsecond line\n");
 }
 
@@ -120,7 +157,7 @@ TEST_CASE("device_train_build_corpus rejects malformed or mixed JSONL") {
         R"({"label":"like","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A"}]})"
         "\nnot-json\n");
     std::string err;
-    CHECK(device_train_build_corpus(path, "smollm2", &err).empty());
+    CHECK(device_train_build_corpus(path, "smollm2", false, &err).empty());
     CHECK(err.find("malformed") != std::string::npos);
 }
 

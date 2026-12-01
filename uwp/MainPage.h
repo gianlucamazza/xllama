@@ -279,6 +279,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Image generation: TAESD tiny VAE replaces the full VAE decoder in-place
     // under models\sd-turbo-fp16\vae_decoder\ (same UNet/text_encoder).
     bool m_diffuse_taesd{false};
+    // Train on my feedback also takes samples sent over the LAN API (settings.json
+    // train_on_lan_samples). Only Settings changes it; no LAN route does.
+    bool m_train_lan_samples{false};
     uint32_t m_diffuse_seed{0};      // persisted UI value; 0 = choose a random seed
     uint32_t m_last_diffuse_seed{0}; // concrete seed used by the active/last run
 
