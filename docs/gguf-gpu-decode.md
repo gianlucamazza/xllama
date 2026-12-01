@@ -589,6 +589,21 @@ as in the first run; the receipts measure the pinned bytes, not a reload
 overlapping them. Whichever outcome holds, `docs/gguf-gpu-decode.md` then
 states what a request gets while the queue is still stalled.
 
+**Result (2026-12-01, run once as written): in the working set.** On package
+1.12.0.3201 under Game, both runs passed the gate. 512 MiB: P 512.2 MiB, W
++509 MB, R +512 MB. 128 MiB: P 128.1 MiB, W +125 MB, R +128 MB. The backend
+state's footprint is +43 MB of working set and +17 MB of DXGI local usage.
+Receipts:
+[`bench/results/2026-12-01-d3d12-fault-large/`](../bench/results/2026-12-01-d3d12-fault-large/README.md).
+
+**What a request gets while the queue is still stalled.** The backend is
+disabled and the next request loads the model again on the CPU. Memory
+admission charges that load against a working set that already holds the
+pinned weights, so the request is served on the CPU when the model fits next
+to them, and is refused with the usual admission message when it does not.
+Once the fence settles, the pinned buffers leave the working set and the next
+request is admitted against what remains.
+
 ### Console queue probe (`d3d12queues.flag`)
 
 The selftest's capability capture created a temporary COMPUTE queue and a
@@ -782,6 +797,13 @@ listed state on a live device.
 `tests/test_d3d12_queues.py` holds it to the doctest's truth table, as for the
 first campaign. The first campaign's receipts are read as before: the
 recorded run still classifies as `copy_available`.
+
+**Result (2026-12-01, run once as written): `not_in_listed_state`.** On
+package 1.12.0.3201 under Game, the COPY queue was created after each of the
+five states alone and after all of them together. The refusal on the
+backend's own device needs something this list does not hold; the next step
+is bisecting the backend's own init. Receipts:
+[`bench/results/2026-12-01-d3d12-queue-state/`](../bench/results/2026-12-01-d3d12-queue-state/README.md).
 
 ### D2a result (2026-10-01/02, three console runs)
 
