@@ -168,8 +168,14 @@ derive from; Windows-only, empty on Linux),
 `ggml_d3d12.cpp` (ggml backend `d3d12`: Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS
 MUL_MAT with q8 activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops
 behind LocalState knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE
-(`d3d12-rope.txt`, CPU-computed cos/sin table); llama builds only, the pure
-rules and kernel emulation also build on Linux),
+(`d3d12-rope.txt`, CPU-computed cos/sin table); llama builds only,
+Windows-only, empty on Linux),
+`ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
+and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and
+GET_ROWS shaders), `ggml_d3d12_report.cpp` (selftest CSV, dispatch, layer and
+phase log lines, knob parsing) and `ggml_d3d12_stub.cpp` (the backend's entry
+points where there is no D3D12); these four build on Linux too, in llama builds
+([stage 3 split](superpowers/plans/2026-12-01-d3d12-stage3-split.md)),
 `ggml_d3d12_transfer.h` (the backend's weight-transfer, fence and
 graph-binding code as templates over a backend description, so the Linux test
 instantiates the same code against a queue double),
