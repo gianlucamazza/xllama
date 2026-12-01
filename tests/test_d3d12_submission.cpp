@@ -430,8 +430,7 @@ TEST_CASE("D3D12 submission: the target never reaches the removal sentinel") {
 
 TEST_CASE("D3D12 timestamps: a pair of ticks is a time only when it increases") {
     using namespace xllama::d3d12c;
-    // 10 MHz, the frequency the Series S queue reports.
-    const std::uint64_t hz = 10'000'000;
+    const std::uint64_t hz = 10'000'000; // a round frequency; the Series S queue reports 99.75 MHz
     REQUIRE(timestamp_seconds(1'000, 26'000, hz).has_value());
     CHECK(*timestamp_seconds(1'000, 26'000, hz) == doctest::Approx(0.0025));
     CHECK(*timestamp_ms(1'000, 26'000, hz) == doctest::Approx(2.5));
@@ -445,6 +444,8 @@ TEST_CASE("D3D12 timestamps: a pair of ticks is a time only when it increases") 
     CHECK_FALSE(timestamp_ms(9, 5, hz).has_value());
     CHECK_FALSE(timestamp_seconds(1, 2, 0).has_value());
     CHECK_FALSE(timestamp_ms(1, 2, 0).has_value());
+    // At the console's measured frequency (capability receipt, 1 December 2026).
+    CHECK(*timestamp_ms(0, 99'750'000, 99'750'000) == 1000.0);
     // A difference above 2^53 ticks still converts without wrapping.
     CHECK(*timestamp_seconds(0, 1ull << 60, 1ull << 30) == doctest::Approx(1073741824.0));
 }
