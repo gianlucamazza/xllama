@@ -13,9 +13,11 @@ ids, templates, licenses, and campaign notes** — not runtime contracts.
 | Catalogue data                                                 | [`../uwp/models/manifest.json`](../uwp/models/manifest.json) |
 | Tok/s tables                                                   | [benchmarks.md](./benchmarks.md) only                        |
 
-Last updated: **2026-11-25**. H9 same-quality bar for Granite-4.0-H-Tiny
-(#525) is PASS in §I1 (no catalogue id; #273 pending owner decision).
-F0 desk and T3 receipts remain in §I1. The #275 new fact is in §I3.
+Last updated: **2026-12-01**. Granite-4.0-H-Tiny (#525) is the first
+resident MoE to clear the #273 gate. It is in the catalogue as
+`granite40-h-tiny` (§A1), by the owner's decision of 2026-12-01, after the
+Series S context-shift and KV-snapshot gates passed. T3, H9 and F0 are in
+§I1. The #275 new fact is in §I3.
 `qwen25-coder-3b` is withdrawn from the
 downloadable catalogue
 ([Qwen Research License (non-commercial)](https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct/blob/main/LICENSE));
@@ -57,24 +59,25 @@ are published only in the generated table in [benchmarks.md](./benchmarks.md);
 this file keeps no copy of them. The Evidence column names the campaign that
 validated the row on the console.
 
-| Model                 |                  Catalogue |  Params | Quant    | Backend   | H9      | Template          | Role | n_ctx | Evidence                                                               |
-| --------------------- | -------------------------: | ------: | -------- | --------- | ------- | ----------------- | ---- | ----: | ---------------------------------------------------------------------- |
-| LFM2.5-230M           |               `lfm25-230m` |    230M | Q4_0 QAD | llama.cpp | 1/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · floor                                    |
-| LFM2.5-350M           |               `lfm25-350m` |    350M | Q4_0 QAD | llama.cpp | 4/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · **default chat**                         |
-| Gemma-3-270M          |              `gemma3-270m` |    270M | Q4_K_M   | llama.cpp | 3/8     | Gemma             | —    |  2048 | `2026-10-11-remeasure-1163` · H9 `2026-09-30-h9-rescore.jsonl`         |
-| SmolLM2-360M          |    `smollm2-360m-cpu-int4` |    360M | int4     | ORT CPU   | —       | ChatML            | —    |  2048 | `t6-shipped-confirm`                                                   |
-| SmolLM2-360M          |              (same family) |    360M | Q4_K_M   | llama.cpp | —       | ChatML            | —    |  2048 | `phase35-llamacpp-scaling`                                             |
-| SmolLM2-360M DML v2   | `smollm2-360m-dml-fp16-v2` |    360M | fp16     | ORT DML   | —       | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · #91 parity OK                            |
-| LFM2.5-1.2B Instruct  |      `lfm25-1.2b-instruct` |    1.2B | Q4_0 QAD | llama.cpp | **6/8** | ChatML            | —    |  2048 | `2026-09-30-catalogue-gates` · H1 PASS balanced · **GPU default (D3)** |
-| Qwen3.5-0.8B          |              `qwen35-0.8b` |    0.8B | Q4_K_M   | llama.cpp | —       | ChatML + no-think | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
-| SmolLM2-1.7B          |    `smollm2-1.7b-cpu-int4` |    1.7B | int4     | ORT CPU   | —       | ChatML            | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
-| LFM2-2.6B             |                `lfm2-2.6b` |    2.6B | Q4_K_M   | llama.cpp | **7/8** | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · H1 PASS quality (`-rerun` CSV)           |
-| Gemma-4-E2B           |               `gemma4-e2b` | ~2B eff | Q3_K_S   | llama.cpp | 6/8     | Gemma             | —    |  2048 | `2026-11-15-remeasure-1533`                                            |
-| Llama-3.2-3B Instruct |               `llama32-3b` |      3B | Q3_K_S   | llama.cpp | 5/8     | Llama-3           | —    |  2048 | `2026-10-11-remeasure-1163` · H4 preferred                             |
-| Phi-3.5-mini          |                          — |    3.8B | Q3_K_S   | llama.cpp | —       | Phi-3             | —    |  2048 | `phase7-scale` · H4 PASS, loses A/B                                    |
-| Phi-4-mini            |                `phi4-mini` |    3.8B | Q4_K_M   | llama.cpp | **6/8** | Phi-3             | —    |  4096 | `2026-09-30-catalogue-gates` · **T3 PASS** peer · n_ctx 4096           |
-| Gemma-4-E2B IQ2       |            (upgraded away) | ~2B eff | IQ2_M    | llama.cpp | —       | Gemma             | —    |  2048 | historical; EOG on long prompts                                        |
-| SmolLM2-360M DML int4 |                          — |    360M | int4     | ORT DML   | —       | ChatML            | —    |  2048 | **rejected** wrong logits / slow                                       |
+| Model                 |                  Catalogue |             Params | Quant    | Backend   | H9      | Template          | Role | n_ctx | Evidence                                                                               |
+| --------------------- | -------------------------: | -----------------: | -------- | --------- | ------- | ----------------- | ---- | ----: | -------------------------------------------------------------------------------------- |
+| LFM2.5-230M           |               `lfm25-230m` |               230M | Q4_0 QAD | llama.cpp | 1/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · floor                                                    |
+| LFM2.5-350M           |               `lfm25-350m` |               350M | Q4_0 QAD | llama.cpp | 4/8     | ChatML            | —    |  2048 | `2026-11-15-remeasure-1563` · **default chat**                                         |
+| Gemma-3-270M          |              `gemma3-270m` |               270M | Q4_K_M   | llama.cpp | 3/8     | Gemma             | —    |  2048 | `2026-10-11-remeasure-1163` · H9 `2026-09-30-h9-rescore.jsonl`                         |
+| SmolLM2-360M          |    `smollm2-360m-cpu-int4` |               360M | int4     | ORT CPU   | —       | ChatML            | —    |  2048 | `t6-shipped-confirm`                                                                   |
+| SmolLM2-360M          |              (same family) |               360M | Q4_K_M   | llama.cpp | —       | ChatML            | —    |  2048 | `phase35-llamacpp-scaling`                                                             |
+| SmolLM2-360M DML v2   | `smollm2-360m-dml-fp16-v2` |               360M | fp16     | ORT DML   | —       | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · #91 parity OK                                            |
+| LFM2.5-1.2B Instruct  |      `lfm25-1.2b-instruct` |               1.2B | Q4_0 QAD | llama.cpp | **6/8** | ChatML            | —    |  2048 | `2026-09-30-catalogue-gates` · H1 PASS balanced · **GPU default (D3)**                 |
+| Qwen3.5-0.8B          |              `qwen35-0.8b` |               0.8B | Q4_K_M   | llama.cpp | —       | ChatML + no-think | —    |  2048 | `2026-11-15-remeasure-1533`                                                            |
+| SmolLM2-1.7B          |    `smollm2-1.7b-cpu-int4` |               1.7B | int4     | ORT CPU   | —       | ChatML            | —    |  2048 | `2026-11-15-remeasure-1533`                                                            |
+| LFM2-2.6B             |                `lfm2-2.6b` |               2.6B | Q4_K_M   | llama.cpp | **7/8** | ChatML            | —    |  2048 | `2026-10-11-remeasure-1163` · H1 PASS quality (`-rerun` CSV)                           |
+| Gemma-4-E2B           |               `gemma4-e2b` |            ~2B eff | Q3_K_S   | llama.cpp | 6/8     | Gemma             | —    |  2048 | `2026-11-15-remeasure-1533`                                                            |
+| Llama-3.2-3B Instruct |               `llama32-3b` |                 3B | Q3_K_S   | llama.cpp | 5/8     | Llama-3           | —    |  2048 | `2026-10-11-remeasure-1163` · H4 preferred                                             |
+| Phi-3.5-mini          |                          — |               3.8B | Q3_K_S   | llama.cpp | —       | Phi-3             | —    |  2048 | `phase7-scale` · H4 PASS, loses A/B                                                    |
+| Phi-4-mini            |                `phi4-mini` |               3.8B | Q4_K_M   | llama.cpp | **6/8** | Phi-3             | —    |  4096 | `2026-09-30-catalogue-gates` · **T3 PASS** peer · n_ctx 4096                           |
+| Granite-4.0-H-Tiny    |         `granite40-h-tiny` | 7B (1B active) MoE | Q3_K_S   | llama.cpp | **7/8** | Granite           | —    |  2048 | `2026-11-24-granite40-h-tiny` · #273 gate PASS · `2026-12-01-granite40-h-tiny-console` |
+| Gemma-4-E2B IQ2       |            (upgraded away) |            ~2B eff | IQ2_M    | llama.cpp | —       | Gemma             | —    |  2048 | historical; EOG on long prompts                                                        |
+| SmolLM2-360M DML int4 |                          — |               360M | int4     | ORT DML   | —       | ChatML            | —    |  2048 | **rejected** wrong logits / slow                                                       |
 
 Notes:
 
@@ -479,10 +482,23 @@ Every Granite run `peak_ws_mb` 3100 ≤ 3584 (**PASS**). Decode 21.73 > 14.06
 and TTFT 5442.3 ms is not several× worse than 7950.9 ms: **speed+memory gate
 PASS**. H9 same-quality bar: **PASS** (receipts:
 [`h9-20261125/`](../bench/results/2026-11-24-granite40-h-tiny/h9-20261125/),
-paired granite40-h-tiny 7/8 vs llama32-3b 6/8). Overall #273 reopen is
-pending owner decision. Do not add a catalogue id from this row. Host T1
-and the #512 snapshot receipt sit in the same directory; LocalState
-override: `manifest.override.json`.
+paired granite40-h-tiny 7/8 vs llama32-3b 6/8). Host T1 and the #512
+snapshot receipt sit in the same directory; LocalState override:
+`manifest.override.json`.
+
+**Catalogue, 2026-12-01.** The owner decided that a model clearing the #273
+gate ships, after the two console checks still open. On Series S
+1.12.0.3111 both passed:
+
+- `validate-console.sh longchat`: the context shift fired, with no
+  full-prefill fallback.
+- `kvsnap`: the returning turn prefilled 19 of 510 tokens.
+
+Receipt: [`2026-12-01-granite40-h-tiny-console`](../bench/results/2026-12-01-granite40-h-tiny-console/).
+The host cold continuation after a real shift matched
+([`2026-11-28-hybrid-shifts`](research/evidence/2026-11-28-hybrid-shifts/)).
+`granite40-h-tiny` is now a catalogue entry (§A1). Tool calls and Series X
+remain unmeasured.
 
 ### I2. BitNet 1.58 (post H5 NO-GO)
 
@@ -563,10 +579,12 @@ November 2026 Series S tracking:
 [#520](https://github.com/gianlucamazza/xllama/issues/520) MiniCPM5-2B,
 [#521](https://github.com/gianlucamazza/xllama/issues/521) Granite 4.2-3B,
 [#522](https://github.com/gianlucamazza/xllama/issues/522) (blocked on a llama.cpp pin bump),
-[#525](https://github.com/gianlucamazza/xllama/issues/525) Granite-4.0-H-Tiny
-(resident MoE vs #273; T3 and H9 PASS in §I1; no catalogue id; #273
-pending owner decision).
+[#957](https://github.com/gianlucamazza/xllama/issues/957) Granite-4.0-H-1B / H-350M,
+[#903](https://github.com/gianlucamazza/xllama/issues/903) DeepSeek-R1-Distill-Qwen-1.5B,
+[#907](https://github.com/gianlucamazza/xllama/issues/907) Phi-tiny-MoE (waits for an upstream fix),
+[#959](https://github.com/gianlucamazza/xllama/issues/959) Falcon-E (licence review first).
 These are not catalogue entries. This page records no reopen verdict for them.
+Granite-4.0-H-Tiny (#525) left this list for §A1 on 2026-12-01.
 
 The [streamed candidate matrix](research/moe-streaming-candidates.md#header-qualification-for-qwen-deepseek-and-ling-2026-11-28) tracks the separate low-bit Qwen and Qwen Coder study (#720), DeepSeek MLA layouts (#721) and Ling (#526). The resident decisions in §F and §I1 still apply to their measured configurations.
 
