@@ -277,6 +277,9 @@ jobs:
       - name: Run unit tests with the GGUF fixture
         env:
           XLLAMA_TEST_DECODE_FAULT_MODEL: ${{ github.workspace }}/build/cpu-smoke/model.gguf
+          # Byte-identity of the q8 host twin must run on this x86 AVX2+F16C
+          # job; a skip is a failure (tests/test_d3d12_q8_quant.cpp).
+          XLLAMA_REQUIRE_Q8_QUANT_TWIN: 1
         run: |
           test -s "$XLLAMA_TEST_DECODE_FAULT_MODEL"
           ctest --test-dir build/linux-test --output-on-failure --no-tests=error
