@@ -1,0 +1,4 @@
+model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions
+granite42-3b,Q4_K_M,cpu,4096,6,44.67,12.19,2567,4146,0,0,275,96,0,xbox-series-s-declared-noeog-proto2,2026-12-01T09:22:25Z,2,6155.7,6156.6,81.90,82.31,97.48,,,,
+granite42-3b,Q4_K_M,cpu,4096,6,44.65,12.18,2567,4180,0,0,275,96,0,xbox-series-s-declared-noeog-proto2,2026-12-01T09:22:52Z,3,6158.9,6159.9,81.97,82.78,94.96,,,,
+granite42-3b,Q4_K_M,cpu,4096,6,44.69,12.18,2567,4178,0,0,275,96,0,xbox-series-s-declared-noeog-proto2,2026-12-01T09:23:20Z,4,6153.5,6154.6,81.99,82.30,95.90,,,,

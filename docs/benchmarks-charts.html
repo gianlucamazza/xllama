@@ -638,7 +638,25 @@
     "src": "2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6"
   },
   {
-    "model": "Phi-4-mini",
+    "model": "Granite 4.2 3B",
+    "quant": "Q4_K_M",
+    "be": "llama",
+    "backend": "llama.cpp CPU \u00b7 t6 \u00b7 protocol 2",
+    "prefill": 44.67,
+    "decode": 12.18,
+    "lo": 12.18,
+    "hi": 12.19,
+    "n": 3,
+    "ram": 2567,
+    "date": "2026-12-01",
+    "catalogue": {
+      "id": "granite42-3b",
+      "mib": 2140
+    },
+    "src": "2026-12-01-granite42-v080/t3-granite42-3b-ctx4096"
+  },
+  {
+    "model": "Phi-4-mini (retired)",
     "quant": "Q4_K_M",
     "be": "llama",
     "backend": "llama.cpp CPU \u00b7 t6",
@@ -649,11 +667,9 @@
     "n": 3,
     "ram": 2765,
     "date": "2026-09-29",
-    "catalogue": {
-      "id": "phi4-mini",
-      "mib": 2376
-    },
-    "src": "2026-09-30-catalogue-gates"
+    "catalogue": null,
+    "src": "2026-09-30-catalogue-gates",
+    "tag": "replaced by granite42-3b, 2026-12-01"
   },
   {
     "model": "Phi-3.5-mini",
@@ -757,10 +773,16 @@
     "score": 6,
     "total": 8,
     "src": "2026-09-30-h9-rescore"
+  },
+  {
+    "model": "Granite 4.2 3B",
+    "score": 6,
+    "total": 8,
+    "src": "2026-09-30-h9-rescore"
   }
 ];
   const KV_REUSE = {"speedup": 20.02, "label": "llama.cpp · LFM2-2.6B", "date": "2026-07-16"};
-  const RUNS = {"oldest": "2026-07-07", "latest": "2026-11-30", "on_latest": 6};
+  const RUNS = {"oldest": "2026-07-07", "latest": "2026-12-01", "on_latest": 1};
   const SPOTLIGHT = [
   {
     "catalogue": "gemma3-270m",
