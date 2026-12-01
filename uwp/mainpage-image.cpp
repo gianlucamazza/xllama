@@ -17,6 +17,9 @@ namespace xllama {
 // ---------------------------------------------------------------------------
 
 winrt::fire_and_forget MainPageController::ShowImageDialog() {
+    #ifdef XLLAMA_STORE_SKU
+    co_return;
+    #else
     auto self = shared_from_this();
     if (m_is_running.load())
         co_return;
@@ -379,6 +382,7 @@ void MainPageController::FinishDiffusion(bool published) {
         SetStatus(L"Image generation failed — see xllama.log", StatusKind::Error);
     }
     SetRunning(false);
+    #endif // !XLLAMA_STORE_SKU
 }
 
 } // namespace xllama

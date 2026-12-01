@@ -55,6 +55,9 @@
          Default false keeps the Dev Mode package. See docs/release-readiness.md. -->
     <XllamaStoreSku Condition="'$(XllamaStoreSku)' == ''">false</XllamaStoreSku>
     <XllamaStoreSkuDefine Condition="'$(XllamaStoreSku)' == 'true'">XLLAMA_STORE_SKU=1;</XllamaStoreSkuDefine>
+    <!-- Injected copy from scripts/inject-store-identity.py (output path). Default is
+         the committed placeholder file (store-compile / a local compile). -->
+    <XllamaStoreManifest Condition="'$(XllamaStoreManifest)' == ''">AppxManifest.store.xml</XllamaStoreManifest>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -227,21 +230,20 @@
     <AppxManifest Include="AppxManifest.xml" Condition="'$(XllamaStoreSku)' != 'true'">
       <SubType>Designer</SubType>
     </AppxManifest>
-    <!-- Store SKU: internetClient only (docs/release-readiness.md). -->
-    <AppxManifest Include="AppxManifest.store.xml" Condition="'$(XllamaStoreSku)' == 'true'">
+    <!-- Store SKU: internetClient only (docs/release-readiness.md).
+         XllamaStoreManifest is the committed placeholder file, or a temp
+         copy after identity injection. -->
+    <AppxManifest Include="$(XllamaStoreManifest)" Condition="'$(XllamaStoreSku)' == 'true'">
       <SubType>Designer</SubType>
     </AppxManifest>
   </ItemGroup>
 
   <!-- =====================================================================
-       Assets (placeholder PNGs required by AppxManifest)
+       Package logos and splash (MRT scale / targetsize siblings plus the
+       unscaled names the manifests reference). scripts/gen-uwp-assets.py.
        ===================================================================== -->
   <ItemGroup>
-    <Image Include="Assets\StoreLogo.png" />
-    <Image Include="Assets\Square150x150Logo.png" />
-    <Image Include="Assets\Square44x44Logo.png" />
-    <Image Include="Assets\Wide310x150Logo.png" />
-    <Image Include="Assets\SplashScreen.png" />
+    <Image Include="Assets\*.png" />
   </ItemGroup>
 
   <!-- =====================================================================
@@ -303,6 +305,12 @@
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>models\manifest.json</TargetPath>
     </None>
+    <!-- Basic Store SKU content filter (policy 11.11.3). Packaged for every
+         SKU; only the Store build turns it on. -->
+    <None Include="content-filter.txt">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>content-filter.txt</TargetPath>
+    </None>
   </ItemGroup>
 
   <!-- Redistributed runtime licence texts. TargetPath puts them in
@@ -336,6 +344,14 @@
     <None Include="..\LICENSES\DirectML-ThirdPartyNotices.txt">
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>licenses\DirectML-ThirdPartyNotices.txt</TargetPath>
+    </None>
+    <None Include="..\LICENSES\LiquidAI-LFM2.5-230M-LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\LiquidAI-LFM2.5-230M-LICENSE</TargetPath>
+    </None>
+    <None Include="..\LICENSES\LiquidAI-LFM2.5-350M-LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\LiquidAI-LFM2.5-350M-LICENSE</TargetPath>
     </None>
   </ItemGroup>
 

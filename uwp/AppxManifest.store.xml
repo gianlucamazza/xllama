@@ -11,17 +11,17 @@
        Research surfaces stay on AppxManifest.xml (dev / Dev Mode):
          - privateNetworkClientServer (LAN API)
          - removableStorage (USB models)
-       Identity remains the local test identity until Partner Center reserves
-       a Store publisher; do not point shipping Dev Mode users at this file.
-       SSOT: docs/release-readiness.md -->
-  <!-- Version: Major.Minor.Build is the semantic version (bump manually per
-       release, alongside CHANGELOG). The Revision (the trailing .0) is stamped
-       automatically in CI to the workflow run number (build-uwp.ps1
-       -BuildRevision) so every build is uniquely, monotonically versioned and
-       the console always accepts an in-place update. Local builds keep .0. -->
+       Identity Name, Publisher and PublisherDisplayName are placeholders.
+       The store_sku CI lane and a local -StoreSku build write an injected
+       copy (scripts/inject-store-identity.py output path); they do not rewrite
+       this file in place. Secret names are in docs/release-readiness.md.
+       Do not point shipping Developer Mode users at this file. -->
+  <!-- Version: Major.Minor.Build is the semantic version (bump with the Dev
+       manifest, alongside CHANGELOG). The Revision (the trailing .0) stays 0
+       on Store packages. Developer Mode CI still stamps AppxManifest.xml. -->
   <Identity
-    Name="GianlucaMazza.xllama"
-    Publisher="CN=xllama-dev"
+    Name="__XLLAMA_STORE_IDENTITY_NAME__"
+    Publisher="__XLLAMA_STORE_PUBLISHER__"
     Version="1.12.0.0"
     ProcessorArchitecture="x64" />
 
@@ -31,13 +31,20 @@
 
   <Properties>
     <DisplayName>xllama</DisplayName>
-    <PublisherDisplayName>Gianluca Mazza</PublisherDisplayName>
+    <PublisherDisplayName>__XLLAMA_STORE_PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Xbox"    MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
+    <!-- Store edition is designed and measured for Xbox only. A PC listing
+         is a separate product decision (Developer Mode still lists Desktop). -->
+    <TargetDeviceFamily Name="Windows.Xbox" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
+    <!-- Required by the /MD APP CRT (VCRUNTIME140_APP). Device Portal installs
+         without it and then fails launch as 0x80070002. The Store installs the
+         framework from this declaration. Desktop CRT DLLs for ORT are still
+         copied into the package by build-uwp.ps1. -->
+    <PackageDependency Name="Microsoft.VCLibs.140.00" MinVersion="14.0.0.0"
+        Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
   </Dependencies>
 
   <Resources>
@@ -52,7 +59,10 @@
         BackgroundColor="#0E1116"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
-        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="xllama" />
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png"
+                         Square71x71Logo="Assets\Square71x71Logo.png"
+                         Square310x310Logo="Assets\Square310x310Logo.png"
+                         ShortName="xllama" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#0E1116" />
         <uap:InitialRotationPreference>
           <uap:Rotation Preference="landscape" />

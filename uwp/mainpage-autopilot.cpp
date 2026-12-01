@@ -68,6 +68,11 @@ bool MainPageController::ApParseScript(const std::string& json_utf8, std::vector
             obj.GetNamedNumber(L"steps", ::xllama::diffusion::kDefaultSteps));
         a.seed = ::xllama::diffusion::request_seed(
             obj.GetNamedNumber(L"seed", ::xllama::diffusion::kDefaultSeed));
+        // gpu_selftest: the operator's hardware declaration, validated with the
+        // rest of the script (autopilot.h).
+        a.has_hardware = obj.HasKey(L"hardware");
+        a.hardware =
+            ::xllama::wstring_to_utf8(std::wstring(obj.GetNamedString(L"hardware", L"").c_str()));
         a.has_enabled = obj.HasKey(L"enabled");
         a.has_text = obj.HasKey(L"text");
         a.enabled = obj.GetNamedBoolean(L"enabled", false);
@@ -394,6 +399,10 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (idle_streak < kIdlePolls)
                 throw std::runtime_error("action " + std::to_string(i) + " wait_idle: timeout");
         } else if (a.op == "generate_image") {
+    #ifdef XLLAMA_STORE_SKU
+            throw std::runtime_error("action " + std::to_string(i) +
+                                     " generate_image: not available in Store SKU");
+    #else
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " generate_image: busy");
             auto compute_permit = ::xllama::try_acquire_compute_job();
@@ -422,6 +431,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (stage != "done")
                 throw std::runtime_error("action " + std::to_string(i) +
                                          " generate_image: stage=" + stage);
+    #endif // !XLLAMA_STORE_SKU
         } else if (a.op == "gpu_selftest" || a.op == "dump_logits") {
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " " + a.op + ": busy");
@@ -446,7 +456,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                 if (a.op == "gpu_selftest") {
                     _wremove(local_wpath(L"d3d12be-result.csv.done").c_str());
                     _wremove(local_wpath(L"d3d12be-result.csv").c_str());
-                    ::xllama::bridge::run_d3d12_selftest();
+                    ::xllama::bridge::run_d3d12_selftest(a.hardware);
                 } else {
                     ::xllama::write_local_text("model.txt", probe_model);
                     ::xllama::write_local_text("prompt.txt", ::xllama::wstring_to_utf8(a.arg));
@@ -553,8 +563,10 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                     ShowSettings();
                 else if (pane == "history")
                     ShowHistory();
+    #ifndef XLLAMA_STORE_SKU
                 else
                     ShowImageDialog();
+    #endif
             });
             // Fence on the Opened event, NOT on ApDispatchSync returning.
             // ApDispatchSync unblocks at the coroutine's first suspension point,

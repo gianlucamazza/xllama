@@ -24,7 +24,9 @@ sampler chain) merged since the last remeasure, run
 
 Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 
-The package is still test-signed (`CN=xllama-dev`). Privacy URL:
+Developer Mode packages are test-signed (`CN=xllama-dev`). Store SKU
+identity is injected at build time from the `store` GitHub Environment
+(§9); the committed Store manifest has placeholders only. Privacy URL:
 <https://gianlucamazza.github.io/xllama/privacy.html>.
 
 **Audience:** hobbyist local-LLM users with an Xbox Series S in Developer Mode.
@@ -41,8 +43,8 @@ Contributors keep the Developer Mode sideload path.
 | Area               | Current                                           | Reduced SKU                                             |
 | ------------------ | ------------------------------------------------- | ------------------------------------------------------- |
 | Distribution       | Device Portal sideload + CI / GitHub Release      | Not distributed; CI artifact only (`workflow_dispatch`) |
-| Signing            | `Publisher="CN=xllama-dev"`, self-signed test PFX | Same test identity                                      |
-| Package identity   | `GianlucaMazza.xllama`                            | Same (`GianlucaMazza.xllama`)                           |
+| Signing            | `Publisher="CN=xllama-dev"`, self-signed test PFX | Unsigned CI artifact; Partner Center signs a submission |
+| Package identity   | `GianlucaMazza.xllama`                            | Injected at build time from `store` environment secrets |
 | LAN API            | Opt-in, unauthenticated                           | **Absent**                                              |
 | USB models         | `removableStorage` + `E:\xllama\models`           | Prefer **absent**                                       |
 | Content / AI       | No age gate, no generative-AI disclaimer          | Age note + first-run disclosure                         |
@@ -97,19 +99,50 @@ App's CPU, so it cannot show the App slowdown: measure App in the UI process
 
 Compile-time flag: `XLLAMA_STORE_SKU`. Dev package identity
 (`GianlucaMazza.xllama` / `CN=xllama-dev`) must **not** be broken for existing
-Developer Mode installs.
+Developer Mode installs. The Store SKU uses a distinct identity injected at
+build time (§9); it does not replace a Developer Mode install.
 
 ### D3 — Reduced-SKU surface cuts
 
-| Feature                                | Reduced SKU action                                           |
-| -------------------------------------- | ------------------------------------------------------------ |
-| LAN OpenAI endpoint                    | Remove (code + capability + Settings)                        |
-| Headless `bench.flag` / operator flags | Remove or strip                                              |
-| USB model path + `removableStorage`    | Remove                                                       |
-| On-device training (Lane B)            | Allowed behind advanced UI if privacy-local; optional v1 cut |
-| In-app model download                  | Keep (`internetClient` + licence matrix)                     |
-| Stable Diffusion                       | Riskiest for review — text-only v1 is an accepted fallback   |
-| Patched ORT/GenAI in-package           | Keep; pin lifecycle stays in `vendor-lifecycle-plan.md`      |
+| Feature                                | Reduced SKU action                                            |
+| -------------------------------------- | ------------------------------------------------------------- |
+| LAN OpenAI endpoint                    | Remove (code + capability + Settings)                         |
+| Headless `bench.flag` / operator flags | Remove or strip                                               |
+| USB model path + `removableStorage`    | Remove                                                        |
+| On-device training (Lane B)            | Allowed behind advanced UI if privacy-local; optional v1 cut  |
+| In-app model download                  | Keep (`internetClient` + licence matrix)                      |
+| Catalogue                              | Signed full catalogue, then `store: true` filter (App budget) |
+| Stable Diffusion                       | Absent from the Store catalogue (image entries filtered out)  |
+| Patched ORT/GenAI in-package           | Keep; pin lifecycle stays in `vendor-lifecycle-plan.md`       |
+
+The Store SKU still loads the **signed** bundled catalogue (RSA `release-v1`,
+no LocalState override). After verification it keeps only entries with
+`store: true` that are not image models and do not request GPU offload
+(`filter_store_catalogue` in `catalogue.h`). The allowlist is `lfm25-230m`
+and `lfm25-350m`. The default is `lfm25-350m` (`kStoreDefaultChatModelId`):
+LFM2.5-350M from Liquid AI, fetched from Hugging Face on first launch after
+the Before you start notice. No GGUF is in the MSIX. Default weight file:
+`LFM2.5-350M-QAD-Q4_0.gguf`, `approx_bytes` **219312832**
+(`uwp/models/manifest.json` line of that field). Threshold:
+`kStoreAppPeakBudgetMiB` = **512 MiB** — App envelope 1024 MB minus
+`kSessionMemoryMarginMb` (192) minus ~320 MiB UI/process headroom, which is
+the measured App peak of `lfm25-350m`
+(`bench/results/store-app-vs-game-2026-08-21.csv`). `lfm25-230m` is a
+Game-envelope desk estimate, not an App measurement; keep it as the floor
+pending an App console smoke and drop it if that peak is above 512 MiB.
+Models without an App peak at or below that number stay off the list
+(230m excepted).
+`gemma3-270m` and
+`gemma4-e2b` stay off because there is no in-app acceptance of the Gemma
+Prohibited Use Policy. `llama32-3b` stays off because there is no in-app
+Llama 3.2 AUP acceptance, no “Built with Llama” attribution, and no licence
+file in the catalogue entry or the MSIX. `qwen25-coder-0.5b` stays off
+(Apache LICENSE/NOTICE not in the MSIX; no App peak). Developer Mode still
+sees every catalogue entry.
+
+**TODO(legal):** LFM Open License v1.0 §5 (commercial / revenue restriction)
+for `lfm25-230m` and `lfm25-350m`, the Store allowlist. Confirm Partner
+Center and Store listing copy before a public cut. Catalogue matrix: §4.
 
 ### D4 — Generative AI bar (minimum)
 
@@ -121,6 +154,12 @@ Developer Mode installs.
 5. **Privacy policy** URL (what stays on device; outbound = model downloads only
    unless opt-in telemetry is added later — default off).
 6. **Support:** GitHub Issues and/or email.
+7. **Basic content filter (policy 11.11.3):** on by default in the Store SKU.
+   A packaged phrase list, not a classifier. The user can turn it off in
+   Settings only after confirming they are 18 or older. The choice is
+   `LocalState\mature-content.opt-in`. A blocked reply names Settings →
+   Report inappropriate generated content. Developer Mode does not turn the
+   filter on.
 
 ---
 
@@ -185,8 +224,9 @@ allowlist draft** — not legal advice; re-verify before shipping.
 ### Engineering
 
 - [x] `XLLAMA_STORE_SKU` / `XllamaStoreSku=true` strips LAN / USB / headless flags
-- [x] `uwp/AppxManifest.store.xml` (`internetClient` only); identity still
-      test `CN=xllama-dev`
+- [x] `uwp/AppxManifest.store.xml` (`internetClient` only); Identity Name,
+      Publisher and PublisherDisplayName are placeholders; the `store_sku`
+      lane injects them from the `store` environment secrets (fail closed)
 - [x] `build-uwp.ps1 -StoreSku` (+ `/p:XllamaStoreSku=true`)
 - [x] CI reduced-SKU lane via `workflow_dispatch` `store_sku=true` → artifact
       `xllama-appx-store` (no VM; not on every PR)
@@ -196,8 +236,14 @@ allowlist draft** — not legal advice; re-verify before shipping.
       catalogue before packaging and fails closed when the secret is absent.
       Verified in CI run `32963270335` and by the reduced-SKU console smoke on
       2026-08-26.
+- [x] Store SKU catalogue filter: `store: true` on App-budget CPU chat only
+      (`lfm25-230m`, `lfm25-350m`); image and over-budget entries dropped;
+      signed catalogue still required; no smollm2 fallback.
 - [x] `install-latest-build.sh --store` (Linux → Device Portal)
 - [x] First-run generative-AI disclaimer (`LocalState\disclaimer.accepted`)
+- [x] Store SKU basic content filter on by default (`content_filter.h`,
+      packaged `content-filter.txt`); opt-out is Settings + age confirmation
+      (`LocalState\mature-content.opt-in`). Developer Mode leaves it off.
 - [x] Privacy draft [`privacy.md`](./privacy.md)
 - [x] NOTICE / runtime attributions draft (`NOTICE` at repo root; MSIX copies under `licenses/`)
 - [x] App vs Game spike results filed under `bench/results/`
@@ -348,7 +394,10 @@ downloaded on Linux as `xllama_1.5.1.771_x64.msix` (~19 MB) + `xllama-test.cer`.
 
 ### Install on Xbox Series S in Developer Mode (from Linux)
 
-Same identity as dev today → **replaces** the Developer Mode package on the console.
+A Store-identity package does **not** replace the Developer Mode install
+(distinct Identity Name / Publisher). Sideloading the unsigned CI artifact
+needs a publisher cert that matches the injected identity (owner). The
+historical same-identity Store SKU did replace Dev; that path is gone.
 
 ```bash
 source ~/.config/xllama/xbox-env
@@ -366,15 +415,65 @@ source ~/.config/xllama/xbox-env
 
 MSBuild: `/p:XllamaStoreSku=true` → `XLLAMA_STORE_SKU=1` + `AppxManifest.store.xml`.
 
+### Store package identity (build-time injection)
+
+The committed `uwp/AppxManifest.store.xml` does not contain a publisher
+identity. Name, Publisher and PublisherDisplayName are placeholders
+(`__XLLAMA_STORE_IDENTITY_NAME__`, `__XLLAMA_STORE_PUBLISHER__`,
+`__XLLAMA_STORE_PUBLISHER_DISPLAY_NAME__`). `scripts/inject-store-identity.py`
+replaces them from the process environment. Values travel via env (or a file
+the script reads as env), never on argv of a visible command, and are not
+logged. `python3 scripts/inject-store-identity.py --check` fails CI if a real
+Publisher CN or Identity Name is committed.
+
+DisplayName / tile title is **xllama** (no extra words). Store
+`TargetDeviceFamily` is **Windows.Xbox** only; the Developer Mode manifest
+still lists Windows.Desktop. A PC Store listing is a separate product
+decision.
+
+Create a GitHub Actions Environment named `store` and add these secrets.
+Values come from Partner Center → the product → **Product identity**. Do not
+put the values in the repo, in logs, or in a pull request.
+
+| Secret name                           | Source (Partner Center → Product identity) |
+| ------------------------------------- | ------------------------------------------ |
+| `XLLAMA_STORE_IDENTITY_NAME`          | Package / Identity name                    |
+| `XLLAMA_STORE_PUBLISHER`              | Publisher (`CN=…`)                         |
+| `XLLAMA_STORE_PUBLISHER_DISPLAY_NAME` | Publisher display name                     |
+
+The `store` job in `.github/workflows/build-uwp.yml` selects that environment
+and maps the secrets into those variable names on the inject/build step only
+(not the whole job). If any is missing, the lane fails closed and does **not**
+produce a package with the Developer Mode test identity. A local `-StoreSku`
+build uses the same variables and writes an injected copy (`--output`); it
+does not rewrite `uwp/AppxManifest.store.xml`. There is no `--store` local
+build flag.
+
+A `store-compile` job on pull requests and pushes compiles the Store SKU
+against the committed placeholder manifest. It does not use the `store`
+environment, identity secrets, injection, or produce an MSIX.
+
+Store packages keep the Identity Version revision (fourth part) at **0**.
+Developer Mode CI still stamps `AppxManifest.xml` with the workflow run
+number. The store_sku CI artifact is **unsigned**: the test cert subject
+cannot sign a different Publisher. Partner Center signs a Store submission.
+
+Local sideload smoke of that unsigned MSIX (not a Store submission): create a
+temporary self-signed certificate whose Subject matches the injected
+Publisher, sign the MSIX with it, sideload, then delete the cert. Do not
+commit the cert or put Publisher values in this file.
+
 What changes under the reduced SKU:
 
 | Surface                             | Dev SKU           | Reduced SKU                         |
 | ----------------------------------- | ----------------- | ----------------------------------- |
 | LAN API + Settings                  | yes               | compiled out                        |
+| Settings Personalize + LAN samples  | yes               | omitted (inert in the Store SKU)    |
 | Headless flags (`bench.flag`, …)    | yes               | compiled out                        |
 | USB model path + `removableStorage` | yes               | compiled out                        |
 | First-run AI disclaimer             | yes (both)        | yes                                 |
-| Publisher CN                        | `xllama-dev` test | same test identity                  |
+| Publisher CN                        | `xllama-dev` test | injected at build time; unsigned CI |
+| Identity Version revision           | CI run number     | **0** (Store requirement)           |
 | CI artifact                         | `xllama-appx`     | `xllama-appx-store` (dispatch only) |
 
 ### Privacy policy
@@ -406,7 +505,7 @@ measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 | Screenshots            | **5 captured** 2026-10-12 on 1.6.0.1202 as in the reduced SKU (`docs/screenshots/store/`, 1920×1080) via `scripts/capture-store-screenshots.sh`. Trailer: **none** for v1 (optional).                                                                                                                                                                                                                                                                                                                                           |
 | Support                | GitHub Issues: https://github.com/gianlucamazza/xllama/issues                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Privacy                | https://gianlucamazza.github.io/xllama/privacy.html                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Notes for a public cut | Reduced SKU (`XLLAMA_STORE_SKU`): capability `internetClient` only. First-run disclaimer. Default chat model downloads from Hugging Face. Generative text is local; the report path is Settings → GitHub Issues. Use the **App** resource envelope only. No Xbox network / ID@Xbox (no multiplayer). No login. First launch needs network for the default model download.                                                                                                                                                       |
+| Notes for a public cut | Reduced SKU (`XLLAMA_STORE_SKU`): capability `internetClient` only. First-run disclaimer. Default chat model downloads from Hugging Face. Generative text is local; the report path is Settings → GitHub Issues. Use the **App** resource envelope only. No Xbox network / ID@Xbox (no multiplayer). No login. First launch needs network for the default model download. Package identity is injected at build time from the `store` environment (secret names in this file); the CI MSIX is unsigned.                         |
 
 ## 10. Next steps (no VM)
 

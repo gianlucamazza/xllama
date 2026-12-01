@@ -162,6 +162,22 @@ def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
         good("host tests: temporary paths only through tests/test_tmpdir.h")
 
 
+def check_shader_headers(err, good) -> None:
+    """shaders/generated/*_dxil.h against shaders/targets.json and the HLSL
+    sources: scripts/compile-shaders.py --check, which needs no dxc."""
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/compile-shaders.py"), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if r.returncode:
+        for line in r.stderr.strip().splitlines() or [f"exit {r.returncode}"]:
+            err(line)
+    else:
+        good(r.stdout.strip())
+
+
 def check_tool_pins(err, good) -> None:
     """Tool and dependency pins have one home: .github/tool-versions.conf, with
     the interpreter in .python-version. Workflows must read them instead of
@@ -181,6 +197,7 @@ def check_tool_pins(err, good) -> None:
         "PYYAML_VERSION",
         "OPENAI_PYTHON_VERSION",
         "OPENAI_NODE_VERSION",
+        "DXC_VERSION",
         "MATPLOTLIB_VERSION",
     )
     missing = [k for k in required if k not in pins]
@@ -222,11 +239,13 @@ def check_tool_pins(err, good) -> None:
         ),
         "OPENAI_PYTHON_VERSION": re.compile(r"\bopenai==(\d+\.\d+\.\d+)"),
         "OPENAI_NODE_VERSION": re.compile(r"\bopenai@(\d+\.\d+\.\d+)"),
+        "DXC_VERSION": re.compile(r"\bdxc v?(\d+\.\d+\.\d+)"),
     }
     must_state = {
         "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
         "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
         "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+        "docs/architecture.md": ("DXC_VERSION",),
     }
     docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
         str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")
@@ -1134,32 +1153,63 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
-    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    # --- package identity: Store placeholders, shared semantic version ---
     #
-    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
-    # Identity bumped in one file only ships two versions of one release.
-    def appx_identity(rel: str) -> tuple[str, str] | None:
+    # The Store SKU injects Identity Name / Publisher / PublisherDisplayName
+    # at build time (scripts/inject-store-identity.py). The committed Store
+    # file must stay placeholders. Major.Minor.Build still has to match the
+    # Dev manifest so one release is not two versions; Store revision stays 0.
+    def appx_version_parts(rel: str) -> tuple[str, str, str, str] | None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         block = re.search(r"<Identity\b([^>]*)/?>", text)
         if not block:
             return None
-        name = re.search(r'\bName="([^"]+)"', block.group(1))
-        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
-        if not name or not version:
+        version = re.search(r'\bVersion="(\d+)\.(\d+)\.(\d+)\.(\d+)"', block.group(1))
+        if not version:
             return None
-        return name.group(1), version.group(1)
+        return version.group(1), version.group(2), version.group(3), version.group(4)
 
-    dev_id = appx_identity("uwp/AppxManifest.xml")
-    store_id = appx_identity("uwp/AppxManifest.store.xml")
-    if dev_id is None or store_id is None:
-        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
-    elif dev_id != store_id:
+    store_check = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/inject-store-identity.py"),
+            "--check",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if store_check.returncode != 0:
+        first = (store_check.stderr or store_check.stdout).strip().splitlines()
         err(
-            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
-            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+            "Store manifest identity is not placeholders-only"
+            + (f": {first[0]}" if first else "")
         )
     else:
-        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+        good("Store manifest Identity is placeholders (injected at build time)")
+
+    dev_ver = appx_version_parts("uwp/AppxManifest.xml")
+    store_ver = appx_version_parts("uwp/AppxManifest.store.xml")
+    if dev_ver is None or store_ver is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Version")
+    else:
+        if store_ver[3] != "0":
+            err(
+                "Store Identity Version revision (fourth part) must be 0 "
+                f"(found {'.'.join(store_ver)})"
+            )
+        if store_ver[:3] != dev_ver[:3]:
+            err(
+                "Store manifest Major.Minor.Build "
+                f"{'.'.join(store_ver[:3])} differs from AppxManifest.xml "
+                f"{'.'.join(dev_ver[:3])} (bump both together)"
+            )
+        else:
+            good(
+                "Store and Dev manifests share Major.Minor.Build "
+                f"{'.'.join(dev_ver[:3])} (Store revision stays 0)"
+            )
 
     # --- version ---
     ver = re.search(
@@ -2278,6 +2328,7 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_shader_headers(err, good)
     check_test_temp_paths(err, good)
     check_changelog_fragments(err, good)
     check_hardware_peaks(err, good)

@@ -162,6 +162,28 @@ licence.
 - **Licence-file commit:** `f38b7ed32dd0aa17cb8ead2f830ec5f9ecf3475b` (2023-04-16)
 - **HF model-card revision:** `614f76814bbe30edbe2e627ace1c2234c81a2c0e` (2024-11-07)
 
+## LFM2.5 — LFM Open License v1.0
+
+Store catalogue models (`lfm25-230m`, `lfm25-350m`). LICENSE is fetched from
+the upstream Hugging Face GGUF repos. Neither repo ships a NOTICE file
+(listed siblings: LICENSE and qad/LICENSE only).
+
+- **Local file:** `LICENSES/LiquidAI-LFM2.5-230M-LICENSE`
+- **Upstream file:** https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF/resolve/main/LICENSE
+- **Repo revision:** `03502067c64ce32ac4fe87b0cec0310a1a13d3e9` (Hugging Face
+  `LiquidAI/LFM2.5-230M-GGUF`, last updated 2026-09-22)
+- **Blob oid:** `2a513f17eb4b8008fb100349fd2b7551d009fed0` (10,574 bytes,
+  sha256 `30adf9d6478191fb87f2424f63ba0728598335aaf99cd2848ef17e8e545fe94b`)
+- No upstream `NOTICE` file.
+
+- **Local file:** `LICENSES/LiquidAI-LFM2.5-350M-LICENSE`
+- **Upstream file:** https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LICENSE
+- **Repo revision:** `657e078c94084481950a2d555a941481f715536b` (Hugging Face
+  `LiquidAI/LFM2.5-350M-GGUF`, last updated 2026-09-22)
+- **Blob oid:** `d24c9208b10e63d317589bc8d6fc34967c3068d3` (10,596 bytes,
+  sha256 `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`)
+- No upstream `NOTICE` file.
+
 ## ONNX Runtime — MIT
 
 Patched `onnxruntime.dll` pin (`vendor/onnxruntime-patched/`), not a

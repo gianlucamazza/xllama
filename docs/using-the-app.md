@@ -9,9 +9,16 @@ inference stack (games and assistants), not this chat surface — see
 
 ## First launch — model download
 
-On a first launch the app shows a **Before you start** dialog (generated-text
-limits and "not affiliated with Microsoft"). After you accept it, the download
-below starts.
+On a first launch the app shows a **Before you start** dialog. Store edition
+text (verbatim):
+
+> xllama runs language models on this device. Your prompts and replies are processed on the console and are not sent to the developer. The app connects to the internet to download model files from Hugging Face (the default chat model starts downloading after this notice; other models only when you choose them). The download request shows your IP address and the model you chose to the service that hosts the file. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
+
+Developer Mode text (verbatim):
+
+> xllama runs language and image models on this device. Your prompts and replies are processed on the console and are not sent to the developer. The app connects to the internet to download model files only when you start a download; the download request shows your IP address and the model you chose to the service that hosts the file. If you turn on the LAN API in Settings, other devices on your network can send prompts to this console and read the replies. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text and images can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
+
+After you accept it, the download below starts.
 
 The MSIX ships no model (~20.5 MB). On first launch the app downloads the default
 chat model (**LFM2.5-350M** QAD Q4_0, ~219 MB download, on unified shipping
@@ -156,9 +163,10 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   appears — a GGUF merged from your preference samples.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
   scale, or `none`; adapter configuration remains part of the catalogue manifest.
-- **Personalize** — the status line shows how many preference samples a
-  training run would use, how many it leaves out, and which base GGUF will be
-  used. The samples are in `LocalState\training\samples.jsonl`; Like and Correct
+- **Personalize** — Developer Mode only: the Store SKU Settings dialog omits
+  this block, the LAN-samples toggle, and **Train on my feedback**. The status
+  line shows how many preference samples a training run would use, how many it
+  leaves out, and which base GGUF will be used. The samples are in `LocalState\training\samples.jsonl`; Like and Correct
   count, Dislike is stored but not used for training. By default a run uses only
   the replies you rated on the pad. Samples sent to the console over the LAN
   API, and samples saved before the app recorded where a sample came from, are
@@ -205,7 +213,9 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   resident model, LAN activity (requests, connected clients), and inference
   timings. `gpu layers` is what the loaded model placed on the GPU, with the
   request next to it when the two differ, for example `0 (requested 99)` for a
-  model that asked for the GPU and loaded on the CPU. Every figure is a live reading; if a source is missing the row says
+  model that asked for the GPU and loaded on the CPU. `d3d12 prefill` and
+  `d3d12 decode` are the GPU dispatches and submissions of the last chat turn;
+  they read `unavailable` after a turn that ran on the CPU. Every figure is a live reading; if a source is missing the row says
   `unavailable`. The chat UI is unchanged while this is off. Operators can also
   drop `debug-dashboard.flag` into `LocalState` (same persistence idea as
   `api.flag`). Original idea by

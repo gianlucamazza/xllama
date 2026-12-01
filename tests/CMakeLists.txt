@@ -73,6 +73,7 @@ add_executable(xllama-tests
     test_decode_loop.cpp
     test_inference_progress.cpp
     test_local_knob.cpp
+    test_receipt_format.cpp
     test_chat_prompt.cpp
     test_prompt_budget.cpp
     test_session_spec.cpp
@@ -134,6 +135,7 @@ add_executable(xllama-tests
     test_speculative.cpp
     test_capture_probe.cpp
     test_catalogue.cpp
+    test_content_filter.cpp
 )
 
 if(XLLAMA_BUILD_PROBES)
@@ -165,6 +167,10 @@ target_compile_definitions(xllama-tests PRIVATE
     LLAMA_VOCAB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models"
     LLAMA_PATCHES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../patches"
     MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json"
+    CONTENT_FILTER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/content-filter.txt"
+    CONTENT_FILTER_HEADER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../include/xllama/content_filter.h"
+    MAINPAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/MainPage.cpp"
+    MAINPAGE_IMAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/mainpage-image.cpp"
     SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json"
     XLLAMA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
