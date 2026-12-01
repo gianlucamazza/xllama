@@ -149,7 +149,7 @@ jobs:
         run: python3 -m unittest tests/test_distributed_inference_model.py
 
       - name: Test research package tooling
-        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py tests/test_msix_sbom.py tests/test_check_msix_runtime_dlls.py tests/test_console_hybrid_shifts.py tests/test_score_asr_probe.py tests/test_bench_roofline.py tests/test_capability_matrix.py tests/test_log_greps.py
+        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_store_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py tests/test_msix_sbom.py tests/test_check_msix_runtime_dlls.py tests/test_console_hybrid_shifts.py tests/test_score_asr_probe.py tests/test_bench_roofline.py tests/test_capability_matrix.py tests/test_log_greps.py
 
       - name: Verify release metadata synchronization
         run: python3 scripts/check-release-metadata.py
@@ -174,6 +174,9 @@ jobs:
 
       - name: Test the CI change-scope classifier
         run: python3 -m unittest tests/test_ci_change_scope.py
+
+      - name: Test the README and SDK reference checks
+        run: python3 -m unittest tests/test_readme_coherence.py tests/test_sdk_reference.py
 
       - name: Verify code/project/doc coherence (SSOT audit)
         run: python3 scripts/check-coherence.py
@@ -334,6 +337,42 @@ jobs:
           name: xllama-cli-linux
           path: build/linux-test/bin/xllama-cli
           retention-days: 14
+
+  # README charts and model matrix: scripts/generate-readme-charts.py
+  # regenerates the three SVGs under docs/media/ and the generated matrix
+  # blocks in README.md and docs/benchmarks.md, and fails on any difference.
+  # Light job: no submodules, no build.
+  readme-charts:
+    name: readme charts
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # The matrix marks catalogue entries missing from the latest release;
+      # the tag it compares against is readme.release_ref in the policy.
+      - name: Fetch the release tag the matrix compares against
+        run: |
+          ref="$(python3 -c 'import json; print(json.load(open("bench/benchmark-summary.json"))["readme"]["release_ref"])')"
+          git fetch --quiet --no-tags --depth=1 origin "refs/tags/${ref}:refs/tags/${ref}"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
+
+      - name: Install matplotlib
+        run: python3 -m pip install --quiet "matplotlib==$MATPLOTLIB_VERSION" "numpy==$NUMPY_VERSION"
+
+      - name: Test the README chart generator
+        run: python3 -m unittest tests/test_generate_readme_charts.py
+
+      - name: Verify README charts and model matrix
+        run: python3 scripts/generate-readme-charts.py --check
 
   # The ORT GenAI backend on the CPU (the unified composition of the UWP
   # package: llama.cpp plus ONNX Runtime GenAI), with test_session_ort.cpp on

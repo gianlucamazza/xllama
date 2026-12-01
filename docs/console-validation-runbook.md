@@ -258,6 +258,20 @@ before any gate. A restore that fails fails the run and keeps the copy in the
 retained recovery directory and says how to put it back. `cleanup` does
 not touch settings and does not relaunch.
 
+Before a slot holder tells the console queue "done", the app must be running
+and, with the LAN API on, answering `/health`. `deploy.sh is-running` alone
+cannot say that: it counts any xllama process, so a headless probe that is
+still exiting reads as running. Run the one shared step instead:
+
+```bash
+./scripts/console-ensure-running.sh
+```
+
+It waits for a headless process to exit (up to `CONSOLE_APP_EXIT_WAIT_S`,
+default 60 s), starts the app if none remains, and waits for `/health` when
+`api.flag` is present (`console_app_ensure_running` in
+`scripts/console-app-state.sh`).
+
 ### When a gate fails, look at the screen
 
 Verdicts come from grepping `xllama.log`, which cannot describe a failure that

@@ -394,6 +394,10 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (idle_streak < kIdlePolls)
                 throw std::runtime_error("action " + std::to_string(i) + " wait_idle: timeout");
         } else if (a.op == "generate_image") {
+    #ifdef XLLAMA_STORE_SKU
+            throw std::runtime_error("action " + std::to_string(i) +
+                                     " generate_image: not available in Store SKU");
+    #else
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " generate_image: busy");
             auto compute_permit = ::xllama::try_acquire_compute_job();
@@ -422,6 +426,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (stage != "done")
                 throw std::runtime_error("action " + std::to_string(i) +
                                          " generate_image: stage=" + stage);
+    #endif // !XLLAMA_STORE_SKU
         } else if (a.op == "gpu_selftest" || a.op == "dump_logits") {
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " " + a.op + ": busy");
@@ -553,8 +558,10 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                     ShowSettings();
                 else if (pane == "history")
                     ShowHistory();
+    #ifndef XLLAMA_STORE_SKU
                 else
                     ShowImageDialog();
+    #endif
             });
             // Fence on the Opened event, NOT on ApDispatchSync returning.
             // ApDispatchSync unblocks at the coroutine's first suspension point,
