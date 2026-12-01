@@ -587,6 +587,68 @@
           "sha256": "e80364b87e63fe25fd99d52d3210c7f116c43a673b1d01c79e974989cedfcb2f"
         }
       ]
+    },
+    {
+      "_comment": "openai/whisper-small (Apache-2.0, revision 973afd24) exported by the onnxruntime-genai 0.14.1 model builder for DirectML fp16 with enable_graph_capture 0 (needs the vendor-dlls-v2 GenAI DLL, #859), the decoder attention rewritten for the DML MultiHeadAttention kernel and its logits cast to fp32 (#899), external data merged. Speech-to-text only (role transcription): the dictation model for Italian, where whisper-base misses the WER bar (ADR 0016, #555). Evidence: bench/results/2026-12-01-whisper-small-dml (Series S asr.flag probe, both layouts) and docs/model-matrix.md G2. headroom_mb 1150: the merged layout peaked at 1166 MiB over a 30 MiB process (+1136) on 1.12.0.3389, rounded up.",
+      "name": "whisper-small-dml-fp16",
+      "display": "Whisper small (GPU · speech-to-text)",
+      "model_name": "Whisper small",
+      "maker": "OpenAI",
+      "role": "transcription",
+      "headroom_mb": 1150,
+      "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
+      "files": [
+        {
+          "filename": "LICENSE",
+          "role": "licence",
+          "remote": "whisper-small-dml-fp16_LICENSE",
+          "approx_bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "filename": "NOTICE",
+          "role": "notice",
+          "remote": "whisper-small-dml-fp16_NOTICE",
+          "approx_bytes": 536,
+          "sha256": "9fb2a99c7ff0742045748b08c3d9cf023f96086ce750965711296e5dde038530"
+        },
+        {
+          "filename": "genai_config.json",
+          "remote": "whisper-small-dml-fp16_genai_config.json",
+          "approx_bytes": 2601,
+          "sha256": "47e11248524576e6cbdc349b4b83399f5ec020beb412941f3dd6671dea177072"
+        },
+        {
+          "filename": "audio_processor_config.json",
+          "remote": "whisper-small-dml-fp16_audio_processor_config.json",
+          "approx_bytes": 20303,
+          "sha256": "44094327d832dcb81bd11a324df584de271fb4eeddb70b3ed498d37d4f8be53d"
+        },
+        {
+          "filename": "tokenizer.json",
+          "remote": "whisper-small-dml-fp16_tokenizer.json",
+          "approx_bytes": 3930494,
+          "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3"
+        },
+        {
+          "filename": "tokenizer_config.json",
+          "remote": "whisper-small-dml-fp16_tokenizer_config.json",
+          "approx_bytes": 2110,
+          "sha256": "b2a2040aa2a2151020b735bfd5248e1e12fb682688d6bd63d0ddddf2fe485690"
+        },
+        {
+          "filename": "encoder.onnx",
+          "remote": "whisper-small-dml-fp16_encoder.onnx",
+          "approx_bytes": 204741844,
+          "sha256": "30d502d3acfcd8c8c21896f2add97e73fe3840e951a30d00974360184cf7aaf9"
+        },
+        {
+          "filename": "decoder.onnx",
+          "remote": "whisper-small-dml-fp16_decoder.onnx",
+          "approx_bytes": 358689301,
+          "sha256": "df97e130a0b1bb6e8eaa2c14f52f7178e9a77061dfaa58881766db05269a28c7"
+        }
+      ]
     }
   ]
 }
