@@ -412,7 +412,7 @@ bool init_ctx(Ctx& c, std::string* err) {
         return false;
     if (FAILED(c.queue->GetTimestampFrequency(&c.ts_freq)))
         c.ts_freq = 0;
-    c.root = d3d12c::create_gemv_root_sig(c.device.Get(), err);
+    c.root = d3d12c::create_table_root_sig(c.device.Get(), 2, err);
     if (!c.root)
         return false;
     D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
