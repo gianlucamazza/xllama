@@ -23,10 +23,16 @@ DEFAULT_OUT = ROOT / "uwp/Assets"
 
 # #0E1116 — same as uap:VisualElements / SplashScreen BackgroundColor.
 BG = (0x0E, 0x11, 0x16, 255)
+GOLD = (0xE0, 0xA1, 0x5A, 255)
 WORDMARK = "xllama"
 WORDMARK_FILL = (0xF4, 0xF4, 0xF4, 255)
 MARGIN = 0.16
 MARK_RASTER_W = 1784
+# Below this, 1 px SVG strokes vanish; draw a pixel-snapped panel instead.
+SMALL_PX = 100
+PANEL_ASPECT = 280 / 150
+PANEL_RX_RATIO = 8 / 150
+PANEL_BAR_RATIO = 38 / 150
 
 SCALES = (100, 125, 150, 200, 400)
 TARGETSIZES = (16, 24, 32, 48, 256)
@@ -57,7 +63,9 @@ _FONT_CANDIDATES = (
 
 
 def scaled(native: int, scale: int) -> int:
-    return int(round(native * scale / 100.0))
+    # UWP APPX1619 uses round-half-up (71@150 → 107, 50@125 → 63). Python
+    # round() is banker's rounding and yields 106 / 62.
+    return (native * scale + 50) // 100
 
 
 def expected_outputs() -> list[tuple[str, int, int]]:
@@ -71,6 +79,11 @@ def expected_outputs() -> list[tuple[str, int, int]]:
         out.append((f"Square44x44Logo.targetsize-{size}.png", size, size))
         out.append((f"Square44x44Logo.targetsize-{size}_altform-unplated.png", size, size))
     return out
+
+
+def is_small(width: int, height: int) -> bool:
+    """Native sizes <=71 and their scale variants below 100 px."""
+    return min(width, height) < SMALL_PX
 
 
 def extract_mark_svg(svg_text: str) -> str:
@@ -132,8 +145,55 @@ def fit_contain(im, box_w: float, box_h: float):
     return im.resize((nw, nh), Image.Resampling.LANCZOS)
 
 
+def compose_small(width: int, height: int):
+    """Pixel-snapped gold panel; 2 px stroke; no scatter dots that become noise."""
+    from PIL import Image, ImageDraw
+
+    canvas = Image.new("RGBA", (width, height), BG)
+    draw = ImageDraw.Draw(canvas)
+    stroke = 2
+    pad = max(stroke + 1, int(round(min(width, height) * MARGIN)))
+    inner_w = max(stroke * 6, width - 2 * pad)
+    inner_h = max(stroke * 5, height - 2 * pad)
+    if inner_w / inner_h > PANEL_ASPECT:
+        ph = inner_h
+        pw = max(stroke * 6, int(round(ph * PANEL_ASPECT)))
+        if pw > inner_w:
+            pw = inner_w
+            ph = max(stroke * 5, int(round(pw / PANEL_ASPECT)))
+    else:
+        pw = inner_w
+        ph = max(stroke * 5, int(round(pw / PANEL_ASPECT)))
+        if ph > inner_h:
+            ph = inner_h
+            pw = max(stroke * 6, int(round(ph * PANEL_ASPECT)))
+    x0 = (width - pw) // 2
+    y0 = (height - ph) // 2
+    inset = stroke // 2
+    x1 = x0 + pw - 1
+    y1 = y0 + ph - 1
+    rx = max(1, int(round(ph * PANEL_RX_RATIO)))
+    draw.rounded_rectangle(
+        [x0 + inset, y0 + inset, x1 - inset, y1 - inset],
+        radius=rx,
+        outline=GOLD,
+        width=stroke,
+    )
+    ly = y0 + int(round(ph * PANEL_BAR_RATIO))
+    ly = min(max(ly, y0 + stroke + inset + 1), y1 - stroke - inset - 1)
+    draw.line(
+        [(x0 + stroke, ly), (x1 - stroke, ly)],
+        fill=GOLD,
+        width=stroke,
+    )
+    return canvas
+
+
 def compose(mark, width: int, height: int, wordmark: bool):
     from PIL import Image, ImageDraw, ImageFont
+
+    if is_small(width, height) and not wordmark:
+        return compose_small(width, height)
 
     canvas = Image.new("RGBA", (width, height), BG)
     pad_x = width * MARGIN
@@ -143,12 +203,12 @@ def compose(mark, width: int, height: int, wordmark: bool):
 
     if not wordmark:
         fitted = fit_contain(mark, inner_w, inner_h)
-        x = int(round((width - fitted.width) / 2))
-        y = int(round((height - fitted.height) / 2))
+        x = (width - fitted.width) // 2
+        y = (height - fitted.height) // 2
         canvas.alpha_composite(fitted, (x, y))
         return canvas
 
-    font_size = max(10, int(round(height * 0.14)))
+    font_size = max(10, int(round(height * 0.12)))
     font_file = _font_path()
     if font_file is None:
         font = ImageFont.load_default()
@@ -158,14 +218,15 @@ def compose(mark, width: int, height: int, wordmark: bool):
     bbox = draw.textbbox((0, 0), WORDMARK, font=font)
     text_w = bbox[2] - bbox[0]
     text_h = bbox[3] - bbox[1]
-    gap = max(4, int(round(height * 0.04)))
+    # Keep a clear gap under the panel (the 4 % gap sat on the splash edge).
+    gap = max(12, int(round(height * 0.10)))
     mark_box_h = max(1.0, inner_h - text_h - gap)
     fitted = fit_contain(mark, inner_w, mark_box_h)
     total_h = fitted.height + gap + text_h
-    y0 = int(round((height - total_h) / 2))
-    x_mark = int(round((width - fitted.width) / 2))
+    y0 = (height - total_h) // 2
+    x_mark = (width - fitted.width) // 2
     canvas.alpha_composite(fitted, (x_mark, y0))
-    tx = int(round((width - text_w) / 2 - bbox[0]))
+    tx = (width - text_w) // 2 - bbox[0]
     ty = y0 + fitted.height + gap - bbox[1]
     draw.text((tx, ty), WORDMARK, font=font, fill=WORDMARK_FILL)
     return canvas
@@ -210,6 +271,7 @@ def write_contact_sheet(out_dir: Path, dest: Path) -> None:
         path = out_dir / f"{stem}.png"
         thumbs.append((f"{stem} {nw}x{nh}", Image.open(path).convert("RGBA")))
     extras = [
+        "Square44x44Logo.scale-200.png",
         "Square44x44Logo.scale-400.png",
         "Square150x150Logo.scale-200.png",
         "SplashScreen.scale-200.png",

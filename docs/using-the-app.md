@@ -16,7 +16,7 @@ text (verbatim):
 
 Developer Mode text (verbatim):
 
-> xllama runs language models on this device. Your prompts and replies are processed on the console and are not sent to the developer. The app connects to the internet to download model files only when you start a download; the download request shows your IP address and the model you chose to the service that hosts the file. If you turn on the LAN API in Settings, other devices on your network can send prompts to this console and read the replies. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
+> xllama runs language and image models on this device. Your prompts and replies are processed on the console and are not sent to the developer. The app connects to the internet to download model files only when you start a download; the download request shows your IP address and the model you chose to the service that hosts the file. If you turn on the LAN API in Settings, other devices on your network can send prompts to this console and read the replies. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text and images can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
 
 After you accept it, the download below starts.
 

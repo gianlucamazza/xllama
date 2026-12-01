@@ -24,6 +24,7 @@ DEV_MANIFEST = ROOT / "uwp/AppxManifest.xml"
 STORE_MANIFEST = ROOT / "uwp/AppxManifest.store.xml"
 VCXPROJ = ROOT / "uwp/xllama.vcxproj"
 MAINPAGE = ROOT / "uwp/MainPage.cpp"
+SETTINGS = ROOT / "uwp/mainpage-settings.cpp"
 USING_THE_APP = ROOT / "docs/using-the-app.md"
 LICENSES = ROOT / "LICENSES"
 MANIFEST_JSON = ROOT / "uwp/models/manifest.json"
@@ -49,16 +50,17 @@ STORE_DISCLAIMER = (
     "endorsed by Microsoft."
 )
 DEV_DISCLAIMER = (
-    "xllama runs language models on this device. Your prompts and replies are "
-    "processed on the console and are not sent to the developer. The app connects "
-    "to the internet to download model files only when you start a download; the "
-    "download request shows your IP address and the model you chose to the service "
-    "that hosts the file. If you turn on the LAN API in Settings, other devices on "
-    "your network can send prompts to this console and read the replies. If you "
-    "open \"Report inappropriate generated content\" in Settings, your browser "
-    "opens a public GitHub page, and anything you submit there is visible on "
-    "GitHub. Generated text can be inaccurate, biased, or inappropriate. "
-    "Independent project, not affiliated with or endorsed by Microsoft."
+    "xllama runs language and image models on this device. Your prompts and "
+    "replies are processed on the console and are not sent to the developer. The "
+    "app connects to the internet to download model files only when you start a "
+    "download; the download request shows your IP address and the model you chose "
+    "to the service that hosts the file. If you turn on the LAN API in Settings, "
+    "other devices on your network can send prompts to this console and read the "
+    "replies. If you open \"Report inappropriate generated content\" in Settings, "
+    "your browser opens a public GitHub page, and anything you submit there is "
+    "visible on GitHub. Generated text and images can be inaccurate, biased, or "
+    "inappropriate. Independent project, not affiliated with or endorsed by "
+    "Microsoft."
 )
 
 LFM_PACKAGE_LICENSES = (
@@ -156,7 +158,7 @@ def _png_ihdr(path: Path) -> tuple[int, int, int, int]:
         for x in range(0, stride, 4):
             unique.add(bytes(scan[x : x + 4]))
         prev = bytes(scan)
-    return width, height, len(data), len(unique)
+    return width, height, len(data), unique
 
 
 def _uap(tag: str) -> str:
@@ -185,14 +187,76 @@ class UwpAssetTests(unittest.TestCase):
             with self.subTest(file=name):
                 path = ASSETS / name
                 self.assertTrue(path.is_file(), f"missing {path}")
-                width, height, nbytes, ncolors = _png_ihdr(path)
+                width, height, nbytes, unique = _png_ihdr(path)
                 self.assertEqual((width, height), (want_w, want_h), name)
                 self.assertGreater(nbytes, 0, name)
+                # Pixel-snapped small tiles are background + gold only; larger
+                # rasters keep antialiased SVG colour.
+                min_colors = 2 if GEN_MOD.is_small(want_w, want_h) else MIN_UNIQUE_RGBA
                 self.assertGreaterEqual(
-                    ncolors,
-                    MIN_UNIQUE_RGBA,
-                    f"{name} has {ncolors} RGBA values (near-blank)",
+                    len(unique),
+                    min_colors,
+                    f"{name} has {len(unique)} RGBA values (near-blank)",
                 )
+
+    def test_unqualified_matches_scale_100(self) -> None:
+        # MakePRI on run 46720589874 did not warn about these pairs; keep both.
+        for stem, _nw, _nh, _word in GEN_MOD.BASES:
+            with self.subTest(stem=stem):
+                raw = ASSETS / f"{stem}.png"
+                scale100 = ASSETS / f"{stem}.scale-100.png"
+                self.assertTrue(raw.is_file(), stem)
+                self.assertTrue(scale100.is_file(), stem)
+                self.assertEqual(raw.read_bytes(), scale100.read_bytes(), stem)
+
+    def test_uwp_scale_sizes_round_half_up(self) -> None:
+        self.assertEqual(GEN_MOD.scaled(71, 150), 107)
+        self.assertEqual(GEN_MOD.scaled(50, 125), 63)
+        self.assertEqual(GEN_MOD.scaled(44, 125), 55)
+        self.assertEqual(GEN_MOD.scaled(150, 125), 188)
+
+    def test_small_icons_drop_scatter_dots_and_keep_gold_panel(self) -> None:
+        teal = (0x2F, 0x8F, 0x92)
+        gold = (0xE0, 0xA1, 0x5A)
+        for name, w, h in GEN_MOD.expected_outputs():
+            if min(w, h) >= GEN_MOD.SMALL_PX:
+                continue
+            with self.subTest(file=name):
+                _width, _height, _nbytes, unique = _png_ihdr(ASSETS / name)
+                has_gold = any(
+                    abs(px[0] - gold[0]) + abs(px[1] - gold[1]) + abs(px[2] - gold[2]) < 40
+                    and px[3] > 128
+                    for px in unique
+                )
+                has_teal = any(
+                    abs(px[0] - teal[0]) + abs(px[1] - teal[1]) + abs(px[2] - teal[2]) < 40
+                    and px[3] > 128
+                    for px in unique
+                )
+                self.assertTrue(has_gold, name)
+                self.assertFalse(has_teal, name)
+
+    def test_store_settings_hide_lora_status(self) -> None:
+        src = SETTINGS.read_text(encoding="utf-8")
+        self.assertIn("loraStatus", src)
+        depth = 0
+        store_hidden = 0
+        i = 0
+        while i < len(src):
+            if src.startswith("#ifndef XLLAMA_STORE_SKU", i):
+                depth += 1
+                i += len("#ifndef XLLAMA_STORE_SKU")
+                continue
+            if src.startswith("#endif", i) and depth:
+                depth -= 1
+                i += len("#endif")
+                continue
+            if src.startswith("loraStatus", i):
+                if depth == 0:
+                    raise AssertionError("loraStatus is visible in the Store SKU")
+                store_hidden += 1
+            i += 1
+        self.assertGreater(store_hidden, 0)
 
     def test_generator_twice_is_byte_identical(self) -> None:
         try:
@@ -268,6 +332,9 @@ class UwpAssetTests(unittest.TestCase):
         self.assertIn(STORE_DISCLAIMER, collapsed)
         self.assertIn(DEV_DISCLAIMER, collapsed)
         self.assertIn("sv.MaxHeight(400)", src)
+        self.assertIn("sv.IsTabStop(true)", src)
+        self.assertIn("sv.UseSystemFocusVisuals(true)", src)
+        self.assertIn("ContentDialogButton::Primary", src)
         for path in (ROOT / "docs").rglob("*.md"):
             self.assertNotIn(
                 "Nothing leaves the console",

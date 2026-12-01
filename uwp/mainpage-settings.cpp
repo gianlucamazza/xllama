@@ -95,8 +95,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     // selection is always representable.
     auto manifest = ::xllama::LoadModelManifest();
     std::vector<std::wstring> model_keys;
-    std::vector<bool> model_is_gguf;             // parallel to model_keys; gates the KV/routing UI
-    std::vector<std::wstring> model_lora_status; // read-only adapter status per entry
+    std::vector<bool> model_is_gguf; // parallel to model_keys; gates the KV/routing UI
+    #ifndef XLLAMA_STORE_SKU
+    std::vector<std::wstring> model_lora_status; // Personalize / runtime LoRA only
+    #endif
     int model_sel = 0;
     for (auto const& e : manifest) {
         if (e.kind == L"diffusion")
@@ -108,27 +110,33 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             model_sel = (int)model_keys.size();
         model_keys.push_back(e.name);
         model_is_gguf.push_back(e.kind == L"gguf");
+    #ifndef XLLAMA_STORE_SKU
         if (e.lora.empty()) {
             model_lora_status.push_back(L"Runtime LoRA: none");
         } else {
             model_lora_status.push_back(L"Runtime LoRA: " + e.lora + L" (scale " +
                                         std::to_wstring(e.lora_scale) + L")");
         }
+    #endif
     }
     if (!m_model_filename.empty() && !::xllama::FindManifestEntry(manifest, m_model_filename)) {
         modelBox.Items().Append(winrt::box_value(winrt::hstring(m_model_filename + L" (custom)")));
         model_sel = (int)model_keys.size();
         model_keys.push_back(m_model_filename);
         model_is_gguf.push_back(false);
+    #ifndef XLLAMA_STORE_SKU
         model_lora_status.push_back(L"Runtime LoRA: unknown (custom model)");
+    #endif
     }
     modelBox.SelectedIndex(model_sel);
 
+    #ifndef XLLAMA_STORE_SKU
     winrt::Windows::UI::Xaml::Controls::TextBlock loraStatus;
     loraStatus.TextWrapping(TextWrapping::Wrap);
     loraStatus.Opacity(0.7);
     if (model_sel >= 0 && model_sel < static_cast<int>(model_lora_status.size()))
         loraStatus.Text(model_lora_status[static_cast<size_t>(model_sel)]);
+    #endif
 
     // --- System prompt TextBox ---
     winrt::Windows::UI::Xaml::Controls::TextBox sysPromptBox;
@@ -324,19 +332,25 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     }
     #endif // !XLLAMA_STORE_SKU
 
-    // GGUF models run stateless on CPU-only llama.cpp: KV-reuse and EP routing do
-    // not apply, so grey them out whenever a GGUF entry is selected (and restore
-    // them for ORT entries). Wired live on the model ComboBox.
+    // GGUF models: KV reuse works on a persistent llama_context; only EP routing
+    // stays ORT-only (the llama.cpp UWP build is CPU-only). Wired live on the
+    // model ComboBox.
+    #ifndef XLLAMA_STORE_SKU
     auto sync_backend_toggles = [kvToggle, routingBox, loraStatus, model_is_gguf,
                                  model_lora_status](int idx) {
         bool gguf = idx >= 0 && idx < (int)model_is_gguf.size() && model_is_gguf[idx];
-        // KV reuse works on GGUF now (persistent llama_context); only EP routing
-        // stays ORT-only (the llama.cpp UWP build is CPU-only).
         kvToggle.IsEnabled(true);
         routingBox.IsEnabled(!gguf);
         if (idx >= 0 && idx < static_cast<int>(model_lora_status.size()))
             loraStatus.Text(model_lora_status[static_cast<size_t>(idx)]);
     };
+    #else
+    auto sync_backend_toggles = [kvToggle, routingBox, model_is_gguf](int idx) {
+        bool gguf = idx >= 0 && idx < (int)model_is_gguf.size() && model_is_gguf[idx];
+        kvToggle.IsEnabled(true);
+        routingBox.IsEnabled(!gguf);
+    };
+    #endif
     sync_backend_toggles(model_sel);
     modelBox.SelectionChanged(
         [sync_backend_toggles, edit, refresh_sampling, model_values,
@@ -392,8 +406,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Orientation(Orientation::Vertical);
     panel.Spacing(12);
     panel.Children().Append(modelBox);
-    panel.Children().Append(loraStatus);
     #ifndef XLLAMA_STORE_SKU
+    panel.Children().Append(loraStatus);
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
     #endif

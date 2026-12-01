@@ -603,31 +603,43 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
               L"GitHub. Generated text can be inaccurate, biased, or inappropriate. "
               L"Independent project, not affiliated with or endorsed by Microsoft.");
     #else
-    body.Text(L"xllama runs language models on this device. Your prompts and replies "
-              L"are processed on the console and are not sent to the developer. The app "
-              L"connects to the internet to download model files only when you start a "
-              L"download; the download request shows your IP address and the model you "
-              L"chose to the service that hosts the file. If you turn on the LAN API in "
-              L"Settings, other devices on your network can send prompts to this console "
-              L"and read the replies. If you open \"Report inappropriate generated "
-              L"content\" in Settings, your browser opens a public GitHub page, and "
-              L"anything you submit there is visible on GitHub. Generated text can be "
-              L"inaccurate, biased, or inappropriate. Independent project, not affiliated "
-              L"with or endorsed by Microsoft.");
+    body.Text(L"xllama runs language and image models on this device. Your prompts and "
+              L"replies are processed on the console and are not sent to the developer. "
+              L"The app connects to the internet to download model files only when you "
+              L"start a download; the download request shows your IP address and the "
+              L"model you chose to the service that hosts the file. If you turn on the "
+              L"LAN API in Settings, other devices on your network can send prompts to "
+              L"this console and read the replies. If you open \"Report inappropriate "
+              L"generated content\" in Settings, your browser opens a public GitHub "
+              L"page, and anything you submit there is visible on GitHub. Generated "
+              L"text and images can be inaccurate, biased, or inappropriate. Independent "
+              L"project, not affiliated with or endorsed by Microsoft.");
     #endif
     body.MaxWidth(520);
 
     // 720p TV-safe (~648 px high after 10 % overscan) leaves ~480 px after the
-    // title and I understand button. Scroll rather than clip or shorten.
+    // title and I understand button. Scroll rather than clip or shorten. The
+    // TextBlock is not a tab stop, so the ScrollViewer itself must be; otherwise
+    // the pad cannot move focus onto it and the end of the notice is unreachable.
+    // ContentDialog still opens on the Primary button (DefaultButton); D-pad up
+    // or the right stick then scrolls the text.
     winrt::Windows::UI::Xaml::Controls::ScrollViewer sv;
     sv.Content(body);
     sv.MaxHeight(400);
     sv.VerticalScrollBarVisibility(winrt::Windows::UI::Xaml::Controls::ScrollBarVisibility::Auto);
+    sv.HorizontalScrollBarVisibility(
+        winrt::Windows::UI::Xaml::Controls::ScrollBarVisibility::Disabled);
+    sv.ZoomMode(winrt::Windows::UI::Xaml::Controls::ZoomMode::Disabled);
+    sv.IsTabStop(true);
+    sv.UseSystemFocusVisuals(true);
+    sv.XYFocusKeyboardNavigation(
+        winrt::Windows::UI::Xaml::Input::XYFocusKeyboardNavigationMode::Enabled);
 
     winrt::Windows::UI::Xaml::Controls::ContentDialog dlg;
     dlg.Title(winrt::box_value(L"Before you start"));
     dlg.Content(sv);
     dlg.PrimaryButtonText(L"I understand");
+    dlg.DefaultButton(winrt::Windows::UI::Xaml::Controls::ContentDialogButton::Primary);
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
     co_await dlg.ShowAsync();
