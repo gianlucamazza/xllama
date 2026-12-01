@@ -65,6 +65,12 @@ bool model_is_granite(const std::string& model_id);
 // assistant turn in the history starts with "<think></think>".
 bool model_is_granite42(const std::string& model_id);
 
+// True for LFM3 ids or filenames ("lfm3", case-insensitive, basename only;
+// never an LFM2 or LFM2.5 id). Its template (#522) has Granite 4.2's thinking
+// switch on ChatML, except that thinking on opens "<think>" with no newline,
+// and the GGUF does not add BOS: the template writes <|startoftext|>.
+bool model_is_lfm3(const std::string& model_id);
+
 // True for OLMoE ids or filenames containing "olmoe", "olmo-e", or
 // "olmo_e", case-insensitive and basename only.
 bool model_is_olmoe(const std::string& model_id);
@@ -159,7 +165,8 @@ enum class ChatFormatKind {
     Granite42,
     Olmoe,
     SmolLM3,
-    DeepSeekR1
+    DeepSeekR1,
+    Lfm3
 };
 
 // How the system prompt is emitted.
