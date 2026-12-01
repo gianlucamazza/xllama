@@ -375,7 +375,7 @@ and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/
 
 ### Windows WARP full-model logit control
 
-The [model-logit workflow](../.github/workflows/d3d12-model-logits.yml) loads a
+The `model-capture` and `model-compare` jobs of the [WARP workflow](../.github/workflows/d3d12-warp.yml) load a
 2.1 MiB, one-layer GGUF through llama.cpp. The 256-wide model has Q4_0 weights
 for the FFN gate and output projection. All three arms read the same model
 bytes. The Windows CPU and WARP arms use the same executable, and Linux
