@@ -71,6 +71,8 @@ TMPDIR_LOCAL=$(mktemp -d)
 # them back on every exit.
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
 console_app_state_capture "$DEPLOY" "$PFN"
 
 WDP_FILE="${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState"
@@ -95,30 +97,9 @@ restart_app() {
 	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
-# "saved" (a copy is in TMPDIR_LOCAL/orig-<name>), "absent", or "" before the
-# script has looked.
-declare -A ORIGINAL=()
-remember_file() {
-	if download_file "$1" "${TMPDIR_LOCAL}/orig-$1"; then
-		ORIGINAL[$1]=saved
-	else
-		ORIGINAL[$1]=absent
-	fi
-}
-# shellcheck disable=SC2329 # called from cleanup, which the EXIT trap calls
-restore_file() {
-	case "${ORIGINAL[$1]:-}" in
-	saved)
-		cp "${TMPDIR_LOCAL}/orig-$1" "${TMPDIR_LOCAL}/$1"
-		upload_file "${TMPDIR_LOCAL}/$1" || echo "  Warning: could not restore $1 on the device" >&2
-		;;
-	absent) delete_file "$1" ;;
-	esac
-}
 # shellcheck disable=SC2329 # called from the EXIT trap
 cleanup() {
-	restore_file model.txt
-	restore_file prompt.txt
+	localstate_restore || true
 	for f in logits.flag logits.done logits.bin logits.bin.json; do
 		delete_file "$f"
 	done
@@ -126,8 +107,7 @@ cleanup() {
 	wdp_curl_auth_cleanup
 }
 trap 'console_app_state_finish "$?" cleanup' EXIT
-remember_file model.txt
-remember_file prompt.txt
+localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" model.txt prompt.txt
 
 echo "=== logit parity: ORT (device) vs llama.cpp golden ==="
 echo "  golden : $GOLDEN"
