@@ -1,1 +1,5 @@
-- **Granite 4.2 3B replaces Phi-4-mini in the catalogue (#521).** `granite42-3b` (official IBM GGUF, Apache-2.0) matches Phi-4-mini's H9 (6/8) on Series S, with faster decode and a lower peak at the same `n_ctx` 4096, measured on llama.cpp v0.8.0. Reasoning can be switched on per request (`reasoning_effort`, `enable_thinking`), which Phi-4-mini could not do. `phi4-mini` leaves the catalogue.
+- **Granite 4.2 3B replaces Phi-4-mini in the catalogue (#521).** `granite42-3b` (official IBM GGUF, Apache-2.0) matches Phi-4-mini's H9 (6/8) on Series S, with faster decode and a lower peak at the same `n_ctx` 4096, measured on llama.cpp v0.8.0. Reasoning can be switched on per request (`reasoning_effort`, `enable_thinking`), which Phi-4-mini could not do. `phi4-mini` is retired, not withdrawn, so a console that already has it keeps a working non-catalogue model:
+  - The LAN API still lists and serves it (`/v1/models` scans the downloaded models).
+  - The chat picker drops it, unless it is the active model, which shows as "phi4-mini (custom)".
+  - It runs at the default context of 2048 instead of 4096.
+  - It can no longer be downloaded. Delete it from `LocalState\models\phi4-mini` to reclaim its 2.49 GB.
