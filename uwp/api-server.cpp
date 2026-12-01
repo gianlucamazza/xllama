@@ -43,6 +43,7 @@
     #include "xllama/http_framing.h"
     #include "xllama/local_knob.h"
     #include "xllama/model_provision.h"
+    #include "xllama/model_recommendation.h"
     #include "xllama/multipart.h"
     #include "xllama/path_utils.h"
     #include "xllama/personalize.h"
@@ -2240,6 +2241,7 @@ std::string catalog_list_json() {
     const auto effective_manifest = ::xllama::LoadModelManifest();
     const std::vector<std::string> servable = servable_model_ids();
     std::vector<::xllama::CatalogEntryInfo> entries;
+    const ::xllama::ManifestEntry* recommended = ::xllama::recommended_chat_model(manifest);
     for (const ::xllama::ManifestEntry& entry : manifest) {
         ::xllama::CatalogEntryInfo e;
         e.id = ::xllama::wstring_to_utf8(entry.name);
@@ -2251,8 +2253,11 @@ std::string catalog_list_json() {
         e.maker = ::xllama::wstring_to_utf8(entry.maker);
         e.role = ::xllama::wstring_to_utf8(entry.role);
         e.n_ctx = ::xllama::catalogue_n_ctx(entry.n_ctx, entry.kind == L"gguf");
-        for (const auto& file : entry.files)
-            e.size_bytes += file.approx_bytes;
+        e.size_bytes = ::xllama::catalogue_entry_bytes(entry);
+        e.recommended = &entry == recommended;
+        e.decode_tps = entry.measured.decode_tps;
+        e.prefill_tps = entry.measured.prefill_tps;
+        e.peak_mib = entry.measured.peak_mib;
         e.installed = std::find(servable.begin(), servable.end(), e.id) != servable.end();
         e.pullable = ::xllama::api_pull_model_allowed(pull_descriptor(entry, trust)) &&
                      pull_entry_loads_as_bundled(entry, effective_manifest);

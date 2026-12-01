@@ -137,6 +137,7 @@ add_executable(xllama-tests
     test_speculative.cpp
     test_capture_probe.cpp
     test_catalogue.cpp
+    test_model_recommendation.cpp
     test_content_filter.cpp
 )
 

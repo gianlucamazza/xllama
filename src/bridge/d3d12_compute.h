@@ -53,6 +53,21 @@ inline ComPtr<IDXGIAdapter1> device_adapter(ID3D12Device* device) {
     return adapter_by_luid(device->GetAdapterLuid());
 }
 
+// A TIMESTAMP query heap of `count` queries. Null on failure, with the HRESULT
+// in *hr when given.
+ComPtr<ID3D12QueryHeap> create_timestamp_heap(ID3D12Device* device, UINT count,
+                                              HRESULT* hr = nullptr);
+
+// The readback buffer ResolveQueryData fills for `count` timestamps
+// (timestamp_readback_bytes). On failure returns null and sets *err.
+ComPtr<ID3D12Resource> create_timestamp_readback(ID3D12Device* device, UINT count, const char* name,
+                                                 std::string* err);
+
+// A shader-visible CBV/SRV/UAV descriptor heap of `count` descriptors. Null on
+// failure, with the HRESULT in *hr when given.
+ComPtr<ID3D12DescriptorHeap> create_shader_visible_heap(ID3D12Device* device, UINT count,
+                                                        HRESULT* hr = nullptr);
+
 // D3D12_FEATURE_SHADER_MODEL through d3d12_query_shader_model (6.9 down on
 // E_INVALIDARG). Callers decide with d3d12_shader_model_meets_6_4.
 D3d12ShaderModelResult query_shader_model(ID3D12Device* device);

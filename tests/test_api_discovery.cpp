@@ -98,6 +98,10 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     chat.installed = true;
     chat.pullable = true;
     chat.reasoning = true;
+    chat.recommended = true;
+    chat.decode_tps = 36.74;
+    chat.prefill_tps = 130.4;
+    chat.peak_mib = 811;
     xllama::SamplingOverrides card;
     card.temperature = 0.05f;
     chat.has_sampling = true;
@@ -123,6 +127,12 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(a["size_bytes"].get<std::uint64_t>() == 5000000000ULL);
     CHECK(a["installed"] == true);
     CHECK(a["pullable"] == true);
+    CHECK(a["recommended"] == true);
+    CHECK(body.find("\"decode_tps\":36.7,") != std::string::npos);
+    CHECK(a["measured"] == json({{"hardware", "xbox-series-s"},
+                                 {"decode_tps", 36.7},
+                                 {"prefill_tps", 130.4},
+                                 {"peak_mib", 811}}));
     CHECK(a["capabilities"] == json({{"reasoning", true}, {"embedding", false}}));
     // The same sampling object /v1/models reports, sources included.
     CHECK(a["sampling"]["temperature"].get<double>() == doctest::Approx(0.05));
@@ -135,6 +145,8 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(b["size_bytes"] == 0);
     CHECK(b["installed"] == false);
     CHECK(b["pullable"] == false);
+    CHECK(b["recommended"] == false);
+    CHECK_FALSE(b.contains("measured"));
     CHECK_FALSE(b.contains("sampling"));
     CHECK(b["capabilities"]["embedding"] == true);
     CHECK(json::parse(xllama::catalog_json({})) ==
