@@ -77,9 +77,8 @@ std::vector<CaptureDevice> list_capture_devices() {
     std::vector<CaptureDevice> out;
     try {
         const std::wstring def(MediaDevice::GetDefaultAudioCaptureId(AudioDeviceRole::Default));
-        const auto found = DeviceInformation::FindAllAsync(MediaDevice::GetAudioCaptureSelector(),
-                                                           nullptr, DeviceClass::AudioCapture)
-                               .get();
+        const auto found =
+            DeviceInformation::FindAllAsync(MediaDevice::GetAudioCaptureSelector()).get();
         for (const auto& d : found) {
             CaptureDevice c;
             c.id = wstring_to_utf8(std::wstring(d.Id()));
