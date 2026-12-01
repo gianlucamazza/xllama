@@ -49,10 +49,13 @@ bool MainPageController::SelectModel(const std::wstring& name) {
     // B with it) for that long. The release runs on its own thread and drops
     // only a model that is not the one just selected, so it cannot undo the
     // preload EnsureModelNamedAsync starts below if that wins the lock first.
-    std::thread([selected = ::xllama::wstring_to_utf8(name)]() {
+    // A newer selection made while this one waits decides instead (#987).
+    const std::uint64_t selection = ::xllama::session_hub().model_selection.begin();
+    std::thread([selected = ::xllama::wstring_to_utf8(name), selection]() {
         auto& hub = ::xllama::session_hub();
         std::lock_guard<std::mutex> lock(hub.mtx);
-        if (hub.session && hub.model != selected)
+        if (::xllama::release_switched_away(hub.session != nullptr, hub.model, selected,
+                                            hub.model_selection.latest(selection)))
             hub.reset_locked();
     }).detach();
     m_kv_valid = false;
