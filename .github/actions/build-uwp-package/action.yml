@@ -14,9 +14,14 @@ inputs:
     description: "XLLAMA_STORE_SKU / AppxManifest.store.xml (true/false)"
     required: false
     default: "false"
+  compile_only:
+    description: "Compile the Store SKU; no identity injection, no MSIX (true/false)"
+    required: false
+    default: "false"
   artifact:
     description: "actions/upload-artifact name"
-    required: true
+    required: false
+    default: ""
   build_revision:
     description: "MSIX version Revision (usually github.run_number)"
     required: true
@@ -38,7 +43,7 @@ runs:
       run: nuget restore packages.config -PackagesDirectory packages -NonInteractive
 
     - name: Download pinned patched runtime DLLs (vendor-dlls-v2)
-      if: inputs.patched == 'true'
+      if: inputs.patched == 'true' && inputs.compile_only != 'true'
       env:
         GH_TOKEN: ${{ github.token }}
       shell: bash
@@ -52,17 +57,17 @@ runs:
           vendor/onnxruntime-genai-patched/SHA256SUMS
 
     - name: Install patched onnxruntime-genai.dll over NuGet
-      if: inputs.patched == 'true'
+      if: inputs.patched == 'true' && inputs.compile_only != 'true'
       shell: pwsh
       run: ./scripts/vendor-genai-dml-patch.ps1
 
     - name: Install patched onnxruntime.dll over NuGet
-      if: inputs.patched == 'true'
+      if: inputs.patched == 'true' && inputs.compile_only != 'true'
       shell: pwsh
       run: ./scripts/vendor-ort-extdata-patch.ps1
 
     - name: Verify both patched DLLs replaced the NuGet copies
-      if: inputs.patched == 'true'
+      if: inputs.patched == 'true' && inputs.compile_only != 'true'
       shell: pwsh
       run: |
         $pkgs = ([xml](Get-Content uwp/packages.config)).packages.package
@@ -125,7 +130,7 @@ runs:
         "CCACHE_EXE=$exe" >> $env:GITHUB_ENV
         "dir=$dir" >> $env:GITHUB_OUTPUT
         "shim=$shim" >> $env:GITHUB_OUTPUT
-        "prefix=ccache-uwp-${{ inputs.variant }}-store${{ inputs.store_sku }}-$pin-${{ hashFiles('patches/**') }}-msvc$msvc-" >> $env:GITHUB_OUTPUT
+        "prefix=ccache-uwp-${{ inputs.variant }}-store${{ inputs.store_sku }}-co${{ inputs.compile_only }}-$pin-${{ hashFiles('patches/**') }}-msvc$msvc-" >> $env:GITHUB_OUTPUT
         Write-Host "MSVC toolset $msvc, llama.cpp $pin"
 
     - name: Restore the compiler cache
@@ -142,8 +147,9 @@ runs:
       run: '& $env:CCACHE_EXE --zero-stats'
 
     - name: Build UWP package
-      # Store identity secrets (XLLAMA_STORE_*) stay in the job environment
-      # from build-uwp.yml; this step does not put them on argv or log them.
+      # Store identity secrets, when present, come from the calling step env
+      # (build-uwp.yml store job). This step does not put them on argv or log
+      # them. compile_only never injects identity.
       shell: pwsh
       run: |
         $buildArgs = @{
@@ -152,18 +158,21 @@ runs:
           Backend       = $('${{ inputs.variant }}' -eq 'unified' ? 'unified' : '${{ inputs.variant }}')
           BuildRevision = [int]'${{ inputs.build_revision }}'
         }
-        if ('${{ inputs.patched }}' -eq 'true') {
+        if ('${{ inputs.patched }}' -eq 'true' -and '${{ inputs.compile_only }}' -ne 'true') {
           $buildArgs.PatchedGenAI = $true
           $buildArgs.PatchedOrt   = $true
         }
         if ('${{ inputs.store_sku }}' -eq 'true') {
           $buildArgs.StoreSku = $true
         }
+        if ('${{ inputs.compile_only }}' -eq 'true') {
+          $buildArgs.CompileOnly = $true
+        }
         $buildArgs.CompilerCache = '${{ steps.ccache.outputs.shim }}'
         ./scripts/build-uwp.ps1 @buildArgs
 
     - name: Inventory the signed Developer Mode MSIX
-      if: inputs.variant == 'unified' && inputs.store_sku == 'false'
+      if: inputs.variant == 'unified' && inputs.store_sku == 'false' && inputs.compile_only != 'true'
       shell: pwsh
       run: |
         $packages = @(Get-ChildItem uwp/AppPackages -Filter *.msix -File -Recurse)
@@ -187,6 +196,7 @@ runs:
         key: ${{ steps.ccache.outputs.prefix }}${{ github.sha }}
 
     - uses: actions/upload-artifact@v7
+      if: inputs.compile_only != 'true'
       with:
         name: ${{ inputs.artifact }}
         path: |

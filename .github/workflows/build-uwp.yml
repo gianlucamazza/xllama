@@ -99,17 +99,13 @@ jobs:
   # Store SKU: separate job so the gate can use inputs.* (matrix.* is illegal
   # in job-level if). Only on workflow_dispatch with store_sku=true.
   # Identity secrets live on the `store` GitHub Environment (names in
-  # docs/release-readiness.md). Values are mapped into the job environment
-  # so build-uwp.ps1 / inject-store-identity.py never take them on argv.
-  # Missing secrets fail closed: no test-identity package.
+  # docs/release-readiness.md). Values are mapped into the inject/build step
+  # only, not the whole job, so catalogue signing never sees them. Missing
+  # secrets fail closed: no test-identity package.
   store:
     if: github.event_name == 'workflow_dispatch' && inputs.store_sku == true
     runs-on: windows-2022
     environment: store
-    env:
-      XLLAMA_STORE_IDENTITY_NAME: ${{ secrets.XLLAMA_STORE_IDENTITY_NAME }}
-      XLLAMA_STORE_PUBLISHER: ${{ secrets.XLLAMA_STORE_PUBLISHER }}
-      XLLAMA_STORE_PUBLISHER_DISPLAY_NAME: ${{ secrets.XLLAMA_STORE_PUBLISHER_DISPLAY_NAME }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -140,12 +136,48 @@ jobs:
           mv "${signed_file}" uwp/models/manifest.json
 
       - uses: ./.github/actions/build-uwp-package
+        env:
+          XLLAMA_STORE_IDENTITY_NAME: ${{ secrets.XLLAMA_STORE_IDENTITY_NAME }}
+          XLLAMA_STORE_PUBLISHER: ${{ secrets.XLLAMA_STORE_PUBLISHER }}
+          XLLAMA_STORE_PUBLISHER_DISPLAY_NAME: ${{ secrets.XLLAMA_STORE_PUBLISHER_DISPLAY_NAME }}
         with:
           variant: unified
           patched: "true"
           store_sku: "true"
           artifact: xllama-appx-store
           build_revision: ${{ github.run_number }}
+
+  # Store SKU compile on every PR and push: XLLAMA_STORE_SKU against the
+  # committed placeholder manifest. No store environment, no identity secrets,
+  # no injection, no MSIX. Skips documentation-only pull requests like the
+  # other UWP jobs.
+  store-compile:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.genai_lane) }}
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 2
+
+      - name: Classify the change scope
+        id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            python scripts/ci-change-scope.py --base HEAD^1 >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./.github/actions/build-uwp-package
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          variant: unified
+          patched: "false"
+          store_sku: "true"
+          compile_only: "true"
+          build_revision: "0"
 
   attest-unified:
     needs: build

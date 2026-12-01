@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """Inject Store package identity at build time, or check the committed file.
 
-The committed Store manifest uses placeholders. CI (and a local -StoreSku /
---store build) replaces them from environment variables. Values travel via
-the environment, never on argv of this process's children, and this script
-does not print them.
+The committed Store manifest uses placeholders. CI (and a local -StoreSku
+build) writes an injected copy to --output; it never rewrites the committed
+file in place. Values travel via the environment, never on argv of this
+process's children, and this script does not print them.
 
 Usage:
-  python3 scripts/inject-store-identity.py --check [uwp/AppxManifest.store.xml]
+    python3 scripts/inject-store-identity.py --check [uwp/AppxManifest.store.xml]
       Fail if the committed Store manifest contains a real Identity Name,
       Publisher CN, or PublisherDisplayName (including the test identity).
-  python3 scripts/inject-store-identity.py [uwp/AppxManifest.store.xml]
-      Replace placeholders from:
+    python3 scripts/inject-store-identity.py --output DEST [uwp/AppxManifest.store.xml]
+      Write DEST with placeholders replaced from:
         XLLAMA_STORE_IDENTITY_NAME
         XLLAMA_STORE_PUBLISHER
         XLLAMA_STORE_PUBLISHER_DISPLAY_NAME
       Fail closed if any is missing, empty, the test identity, or a placeholder.
+      Refuses to overwrite the committed Store manifest in place.
 """
 
 from __future__ import annotations
@@ -164,24 +165,48 @@ def inject_store_identity(text: str, name: str, publisher: str, display: str) ->
     return out
 
 
-def inject_file(path: Path) -> None:
+def inject_file(src: Path, dest: Path | None = None) -> None:
     name = _require_value(ENV_NAME)
     publisher = _require_value(ENV_PUBLISHER)
     display = _require_value(ENV_DISPLAY)
-    text = path.read_text(encoding="utf-8")
+    text = src.read_text(encoding="utf-8")
     new_text = inject_store_identity(text, name, publisher, display)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    out = dest if dest is not None else src
+    committed = DEFAULT_MANIFEST.resolve()
+    if out.resolve() == committed:
+        raise StoreIdentityError(
+            "refusing to rewrite the committed Store manifest in place; pass --output PATH"
+        )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(out.suffix + ".tmp")
     tmp.write_text(new_text, encoding="utf-8")
-    tmp.replace(path)
+    tmp.replace(out)
 
 
 def main(argv: list[str]) -> int:
     args = argv[1:]
     check = False
-    if args and args[0] == "--check":
-        check = True
-        args = args[1:]
-    path = Path(args[0]) if args else DEFAULT_MANIFEST
+    output: Path | None = None
+    rest: list[str] = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--check":
+            check = True
+            i += 1
+            continue
+        if args[i] == "--output":
+            if i + 1 >= len(args):
+                print("error: --output needs a path", file=sys.stderr)
+                return 2
+            output = Path(args[i + 1])
+            i += 2
+            continue
+        rest.append(args[i])
+        i += 1
+    if len(rest) > 1:
+        print("error: too many path arguments", file=sys.stderr)
+        return 2
+    path = Path(rest[0]) if rest else DEFAULT_MANIFEST
     if not path.is_file():
         print(f"error: Store manifest not found: {path}", file=sys.stderr)
         return 2
@@ -194,7 +219,7 @@ def main(argv: list[str]) -> int:
                     print(f"error: {item}", file=sys.stderr)
                 return 1
             return 0
-        inject_file(path)
+        inject_file(path, output)
         # Success: say that injection ran, never the values.
         print("Store identity injected from environment (values not logged)")
         return 0

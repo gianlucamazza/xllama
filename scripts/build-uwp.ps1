@@ -47,6 +47,9 @@ param(
     # Identity is injected from the environment (see docs/release-readiness.md).
     # The package is unsigned: the test cert cannot sign a Store publisher.
     [switch]$StoreSku       = $false,
+    # Compile the Store SKU against the committed placeholder manifest. No
+    # identity injection, no MSIX, no secrets. Used by the store-compile CI job.
+    [switch]$CompileOnly    = $false,
     # Directory holding ccache.exe copied as cl.exe (CI only). Passed to all
     # three MSBuild calls as XllamaCompilerCache; uwp/Directory.Build.props and
     # .targets turn it into CLToolPath, UseMultiToolTask, a per-file
@@ -73,13 +76,16 @@ if (-not (Test-Path $SlnPath)) {
 }
 
 # ---------------------------------------------------------------------------
-# Store SKU identity. Placeholders in AppxManifest.store.xml are replaced from
-# the process environment (XLLAMA_STORE_IDENTITY_NAME / _PUBLISHER /
-# _PUBLISHER_DISPLAY_NAME). Values stay in env; this script does not print
-# them or put them on argv. Missing secrets fail closed — no test-identity
-# fallback. See docs/release-readiness.md.
+# Store SKU identity. Placeholders in AppxManifest.store.xml are copied to a
+# temp file and replaced from the process environment
+# (XLLAMA_STORE_IDENTITY_NAME / _PUBLISHER / _PUBLISHER_DISPLAY_NAME). Values
+# stay in env; this script does not print them or put them on argv. The
+# committed Store manifest is never rewritten. Missing secrets fail closed —
+# no test-identity fallback. CompileOnly skips injection and uses the
+# placeholder file. See docs/release-readiness.md.
 # ---------------------------------------------------------------------------
-if ($StoreSku) {
+$InjectedStoreManifest = $null
+if ($StoreSku -and -not $CompileOnly) {
     Write-Host "Store SKU: injecting package identity from the environment (values not logged)"
     $PythonExe = $null
     foreach ($name in @("python", "python3")) {
@@ -92,11 +98,14 @@ if ($StoreSku) {
     }
     $InjectScript = Join-Path $RepoRoot "scripts\inject-store-identity.py"
     $StoreManifest = Join-Path $RepoRoot "uwp\AppxManifest.store.xml"
-    & $PythonExe $InjectScript $StoreManifest
+    $InjectedStoreManifest = Join-Path $env:TEMP "xllama-AppxManifest.store.xml"
+    & $PythonExe $InjectScript --output $InjectedStoreManifest $StoreManifest
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Store SKU: identity injection failed. Set XLLAMA_STORE_IDENTITY_NAME, XLLAMA_STORE_PUBLISHER, and XLLAMA_STORE_PUBLISHER_DISPLAY_NAME (Partner Center → Product identity). The test publisher is not a fallback."
         exit 1
     }
+} elseif ($StoreSku -and $CompileOnly) {
+    Write-Host "Store SKU: compile-only (placeholder manifest, no identity injection)"
 }
 
 # ---------------------------------------------------------------------------
@@ -105,7 +114,7 @@ if ($StoreSku) {
 # Store SKU packages are unsigned: CN=xllama-dev cannot sign a Store publisher.
 # ---------------------------------------------------------------------------
 $cert = $null
-if (-not $StoreSku) {
+if (-not $StoreSku -and -not $CompileOnly) {
     if ((-not $ForceNewCert) -and (Test-Path $PfxPath) -and (Test-Path $CerPath)) {
         Write-Host "Reusing existing test certificate ..."
         $cert = Get-PfxCertificate -FilePath $PfxPath -Password (ConvertTo-SecureString -String $CertPwd -Force -AsPlainText) -ErrorAction SilentlyContinue
@@ -282,7 +291,16 @@ $MsBuildArgs = @(
 if ($StoreSku) {
     $MsBuildArgs += "/p:AppxPackageSigningEnabled=false"
     $MsBuildArgs += "/p:XllamaStoreSku=true"
-} else {
+    if ($InjectedStoreManifest) {
+        $MsBuildArgs += "/p:XllamaStoreManifest=$InjectedStoreManifest"
+    }
+}
+if ($CompileOnly) {
+    $MsBuildArgs += "/p:AppxPackage=false"
+    $MsBuildArgs += "/p:GenerateAppxPackageOnBuild=false"
+    $MsBuildArgs += "/p:AppxPackageSigningEnabled=false"
+}
+if (-not $StoreSku -and -not $CompileOnly) {
     $MsBuildArgs += "/p:AppxPackageSigningEnabled=true"
     $MsBuildArgs += "/p:PackageCertificateKeyFile=$PfxPath"
     $MsBuildArgs += "/p:PackageCertificatePassword=$CertPwd"

@@ -55,6 +55,9 @@
          Default false keeps the Dev Mode package. See docs/release-readiness.md. -->
     <XllamaStoreSku Condition="'$(XllamaStoreSku)' == ''">false</XllamaStoreSku>
     <XllamaStoreSkuDefine Condition="'$(XllamaStoreSku)' == 'true'">XLLAMA_STORE_SKU=1;</XllamaStoreSkuDefine>
+    <!-- Injected copy from scripts/inject-store-identity.py --output. Default is
+         the committed placeholder file (store-compile / a local compile). -->
+    <XllamaStoreManifest Condition="'$(XllamaStoreManifest)' == ''">AppxManifest.store.xml</XllamaStoreManifest>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -227,8 +230,10 @@
     <AppxManifest Include="AppxManifest.xml" Condition="'$(XllamaStoreSku)' != 'true'">
       <SubType>Designer</SubType>
     </AppxManifest>
-    <!-- Store SKU: internetClient only (docs/release-readiness.md). -->
-    <AppxManifest Include="AppxManifest.store.xml" Condition="'$(XllamaStoreSku)' == 'true'">
+    <!-- Store SKU: internetClient only (docs/release-readiness.md).
+         XllamaStoreManifest is the committed placeholder file, or a temp
+         copy after identity injection. -->
+    <AppxManifest Include="$(XllamaStoreManifest)" Condition="'$(XllamaStoreSku)' == 'true'">
       <SubType>Designer</SubType>
     </AppxManifest>
   </ItemGroup>

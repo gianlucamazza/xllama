@@ -150,6 +150,45 @@ class StoreIdentityTests(unittest.TestCase):
         self.assertNotIn(FAKE_NAME, argv)
         self.assertNotIn(FAKE_PUBLISHER, argv)
 
+    def test_injection_refuses_to_rewrite_the_committed_manifest(self) -> None:
+        before = STORE_MANIFEST.read_text(encoding="utf-8")
+        result = _run(
+            STORE_MANIFEST,
+            {
+                MODULE.ENV_NAME: FAKE_NAME,
+                MODULE.ENV_PUBLISHER: FAKE_PUBLISHER,
+                MODULE.ENV_DISPLAY: FAKE_DISPLAY,
+            },
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("in place", result.stderr.lower())
+        self.assertEqual(STORE_MANIFEST.read_text(encoding="utf-8"), before)
+        self.assertIn(MODULE.PLACEHOLDER_NAME, before)
+
+    def test_injection_writes_output_and_leaves_the_source(self) -> None:
+        path = self._write(
+            MODULE.PLACEHOLDER_NAME, MODULE.PLACEHOLDER_PUBLISHER, MODULE.PLACEHOLDER_DISPLAY
+        )
+        dest = self.dir / "injected.xml"
+        before = path.read_text(encoding="utf-8")
+        result = _run(
+            path,
+            {
+                MODULE.ENV_NAME: FAKE_NAME,
+                MODULE.ENV_PUBLISHER: FAKE_PUBLISHER,
+                MODULE.ENV_DISPLAY: FAKE_DISPLAY,
+            },
+            extra_args=["--output", str(dest)],
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+        text = dest.read_text(encoding="utf-8")
+        self.assertIn(f'Name="{FAKE_NAME}"', text)
+        self.assertIn(f'Publisher="{FAKE_PUBLISHER}"', text)
+        combined = result.stdout + result.stderr
+        self.assertNotIn(FAKE_NAME, combined)
+        self.assertNotIn(FAKE_PUBLISHER, combined)
+
     def test_injection_is_idempotent_when_values_already_match(self) -> None:
         path = self._write(FAKE_NAME, FAKE_PUBLISHER, FAKE_DISPLAY)
         result = _run(

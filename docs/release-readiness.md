@@ -400,14 +400,26 @@ put the values in the repo, in logs, or in a pull request.
 | `XLLAMA_STORE_PUBLISHER_DISPLAY_NAME` | Publisher display name                     |
 
 The `store` job in `.github/workflows/build-uwp.yml` selects that environment
-and maps the secrets into those variable names. If any is missing, the lane
-fails closed and does **not** produce a package with the Developer Mode test
-identity. A local `-StoreSku` / `--store` build uses the same variables.
+and maps the secrets into those variable names on the inject/build step only
+(not the whole job). If any is missing, the lane fails closed and does **not**
+produce a package with the Developer Mode test identity. A local `-StoreSku`
+build uses the same variables and writes an injected copy (`--output`); it
+does not rewrite `uwp/AppxManifest.store.xml`. There is no `--store` local
+build flag.
+
+A `store-compile` job on pull requests and pushes compiles the Store SKU
+against the committed placeholder manifest. It does not use the `store`
+environment, identity secrets, injection, or produce an MSIX.
 
 Store packages keep the Identity Version revision (fourth part) at **0**.
 Developer Mode CI still stamps `AppxManifest.xml` with the workflow run
 number. The store_sku CI artifact is **unsigned**: the test cert subject
 cannot sign a different Publisher. Partner Center signs a Store submission.
+
+Local sideload smoke of that unsigned MSIX (not a Store submission): create a
+temporary self-signed certificate whose Subject matches the injected
+Publisher, sign the MSIX with it, sideload, then delete the cert. Do not
+commit the cert or put Publisher values in this file.
 
 What changes under the reduced SKU:
 
@@ -445,7 +457,7 @@ Limits below are measured Game-envelope Series S figures in `bench/results`, for
 | Screenshots            | **5 captured** 2026-10-12 on 1.6.0.1202 with the LAN API off, as in the reduced SKU (`docs/screenshots/store/`, 1920×1080) via `scripts/capture-store-screenshots.sh`. Trailer: **none** for v1 (optional).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Support                | GitHub Issues: https://github.com/gianlucamazza/xllama/issues                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Privacy                | https://gianlucamazza.github.io/xllama/privacy.html                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Notes for a public cut | Reduced SKU (`XLLAMA_STORE_SKU`): no LAN, no USB, no headless flags; capability `internetClient` only. First-run disclaimer. Most models download from Hugging Face; a few converted builds from `models-v1`. Generative AI is local; the report path is Settings → GitHub Issues. Use the **App** resource envelope only; label App-mode figures separately from Game-mode / Developer Mode figures. No Xbox network / ID@Xbox (no multiplayer). No login. First launch needs network for the default model download. Package identity is injected at build time from the `store` environment (secret names in this file); the CI MSIX is unsigned.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |     |
+| Notes for a public cut | Reduced SKU (`XLLAMA_STORE_SKU`): no LAN, no USB, no headless flags; capability `internetClient` only. First-run disclaimer. Most models download from Hugging Face; a few converted builds from `models-v1`. Generative AI is local; the report path is Settings → GitHub Issues. Use the **App** resource envelope only; label App-mode figures separately from Game-mode / Developer Mode figures. No Xbox network / ID@Xbox (no multiplayer). No login. First launch needs network for the default model download. Package identity is injected at build time from the `store` environment (secret names in this file); the CI MSIX is unsigned.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## 10. Next steps (no VM)
 
