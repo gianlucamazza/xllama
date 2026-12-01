@@ -314,6 +314,7 @@ Run an individual gate while debugging:
 ./scripts/validate-console-training.sh rate-stale   # negative control (F04)
 ./scripts/validate-console-training.sh device-train   # headless Lane B, retention gate set
 ./scripts/validate-console-training.sh inapp-train   # Phase 11 flow through autopilot
+./scripts/validate-console-training.sh inapp-train-cancel   # the same flow stopped mid-training
 ```
 
 ### Ollama residency with the console app
@@ -345,7 +346,11 @@ drives the Settings flow through autopilot (`rate`, `start_train`,
 `train_status`) on the one sample it rates: it sets the user's `samples.jsonl`
 and LocalState `manifest.json` aside and puts them back, removes the
 `personalized` model it published, and refuses to start when one is already
-published or the portal cannot list the folder. Each chat gate pins its starting settings
+published or the portal cannot list the folder. It also requires the
+run's `outcome` to be `published`. `inapp-train-cancel` stops the same flow 60 s
+in (the autopilot `start_train` timeout asks for the stop that Cancel asks for)
+and passes when the outcome is `cancelled`, `result.json` says `aborted`, and no
+model or manifest entry was published. Each chat gate pins its starting settings
 (system prompt, greedy sampling) and restores `settings.json` afterwards; a
 failed upload (the portal answers a full disk with 500) stops the gate. `serve`
 removes the model and manifest override it uploaded and puts back any

@@ -14,14 +14,19 @@
 //  - A vocabulary hint goes before <|startoftranscript|> as Whisper's
 //    previous-text context (<|startofprev|>). It cannot carry special tokens,
 //    so a client cannot switch the task to <|translate|> or turn timestamps
-//    on through it.
+//    on through it. Only its last kWhisperHintTokens tokens are used, as in
+//    the reference decoder, so a long hint cannot take the transcript's room
+//    in max_length.
 //  - The returned text holds the generated tokens only. The forced prompt,
 //    hint included, is decoded out (it would otherwise lead the transcript).
 //    Outer whitespace is trimmed: Whisper's first token carries a leading
 //    space.
-//  - Audio enters only as audio::AsrInput (audio_pcm.h): 16 kHz mono, already
-//    measured for energy. Input without speech returns empty text without
-//    running the model, because Whisper invents text on silence.
+//  - Audio enters only as audio::AsrInput (audio_pcm.h), which only
+//    audio::prepare_asr_input makes: 16 kHz mono, at most 30 s, measured for
+//    energy. Input without speech returns empty text without running the
+//    model, because Whisper invents text on silence.
+//  - The Transcriber checks language and hint itself (check_request); a
+//    caller may check first to refuse a request before loading a model.
 //  - Every step suppresses what the reference decoder suppresses: non-speech
 //    symbols, the task and context special tokens and timestamps; the first
 //    step also suppresses a blank and end-of-text.
@@ -44,6 +49,9 @@ namespace xllama::asr {
 inline constexpr int kWhisperMaxLength = 448;
 // The token that ends the forced prompt; generated text starts after it.
 inline constexpr std::string_view kForcedPromptEnd = "<|notimestamps|>";
+// Whisper's previous-text window: n_text_ctx / 2 - 1 (openai/whisper
+// decoding.py), the most hint tokens the decoder is given.
+inline constexpr std::size_t kWhisperHintTokens = kWhisperMaxLength / 2 - 1;
 
 // The 99 language codes of the multilingual Whisper tokenizer, in its order
 // (ISO 639-1 plus Whisper's "haw" and "jw"). Kept here so a request can be
@@ -54,10 +62,19 @@ const std::array<std::string_view, 99>& whisper_languages();
 // True for a code in whisper_languages().
 bool is_whisper_language(std::string_view code);
 
+// Why a request cannot be transcribed, known before any model loads.
+enum class RequestError {
+    None,
+    InvalidLanguage,    // not in whisper_languages()
+    SpecialTokenInHint, // the hint contains "<|"
+};
+
+RequestError check_request(std::string_view language, std::string_view hint = {});
+
 // The forced decoder prompt for |language| with an optional |hint|, e.g.
 // "<|startofprev|> Quilter<|startoftranscript|><|it|><|transcribe|><|notimestamps|>".
-// nullopt when the language is not a Whisper language or the hint contains
-// "<|" (a special token).
+// nullopt when check_request refuses them. The hint is used as given: the
+// Transcriber applies the token window before calling this.
 std::optional<std::string> whisper_prompt(std::string_view language, std::string_view hint = {});
 
 // Index of the first generated token in a full sequence: one past the last
@@ -94,7 +111,9 @@ struct Timings {
 struct Transcript {
     std::string text;
     Timings timings;
-    bool ran_model = false; // false when the input had no speech
+    bool ran_model = false; // false when the input had no speech or was refused
+    RequestError error = RequestError::None;
+    std::size_t hint_tokens = 0; // hint tokens the decoder was given
 };
 
 #ifdef XLLAMA_USE_ORT
@@ -109,10 +128,11 @@ class Transcriber {
     Transcriber(const Transcriber&) = delete;
     Transcriber& operator=(const Transcriber&) = delete;
 
-    // Transcribe prepared audio (audio::prepare_asr_input) with the given
-    // forced prompt (whisper_prompt). Throws std::runtime_error on a GenAI
-    // error.
-    Transcript transcribe(const audio::AsrInput& input, const std::string& prompt);
+    // Transcribe prepared audio in |language| with an optional vocabulary
+    // |hint|. A refused language or hint comes back in Transcript::error
+    // without running the model. Throws std::runtime_error on a GenAI error.
+    Transcript transcribe(const audio::AsrInput& input, std::string_view language,
+                          std::string_view hint = {});
 
   private:
     struct Impl;

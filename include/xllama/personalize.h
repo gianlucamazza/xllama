@@ -78,9 +78,9 @@ bool publish_personalized_model(const std::filesystem::path& local,
 // Dislike rows are skipped by the engine; they do not count toward preflight.
 int count_usable_preference_samples(const std::string& samples_path);
 
-// Progress snapshot as one JSON object (for training/progress.json).
-std::string format_train_progress_json(const std::string& stage, int epoch, int epochs,
-                                       int64_t ibatch, int64_t ibatch_max, double loss);
+// Progress snapshot as one JSON object (for training/progress.json): stage,
+// epoch, epochs, ibatch, ibatch_max, loss, fraction and elapsed_s.
+std::string format_train_progress_json(const DeviceTrainProgress& p);
 
 // --- What a run shows while it runs and when it ends (GUI and LAN) ---
 
@@ -122,6 +122,10 @@ TrainOutcome make_train_outcome(const TrainingResult& result, bool published,
 
 // The sentence the user reads when the run ends.
 std::string format_train_outcome(const TrainOutcome& outcome);
+
+// The outcome as one JSON object (for training/outcome.json): outcome (the
+// stable id) and message (the sentence).
+std::string format_train_outcome_json(const TrainOutcome& outcome);
 
 // Parse training/result.done content ("ok" / "fail" with optional trailing junk).
 // Returns "ok", "fail", or "" if empty/unknown.
