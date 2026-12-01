@@ -18,7 +18,9 @@ add_subdirectory("${ggml_root}" ggml)
 # graph.cpp hands the backend a WARP device and a queue it can block, then reads
 # what the backend still holds through ggml_d3d12_internal.h.
 add_executable(graph-ownership-test graph.cpp ../common/warp_device.cpp
-    "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
+    "${bridge}/ggml_d3d12_init.cpp" "${bridge}/ggml_d3d12_buffers.cpp"
+    "${bridge}/ggml_d3d12_graph.cpp" "${bridge}/ggml_d3d12_device.cpp"
+    "${bridge}/ggml_d3d12_selftest.cpp" "${bridge}/d3d12_compute.cpp"
     "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
     "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")

@@ -165,11 +165,17 @@ applied to the stateless path),
 helpers for the GPU probes and the d3d12 backend; `CommandContext` creates the
 queue, allocator, list and fence that the probes and the backend's `Gpu` both
 derive from; Windows-only, empty on Linux),
-`ggml_d3d12.cpp` (ggml backend `d3d12`: Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS
-MUL_MAT with q8 activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops
-behind LocalState knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE
-(`d3d12-rope.txt`, CPU-computed cos/sin table); llama builds only,
-Windows-only, empty on Linux),
+the ggml backend `d3d12` (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS MUL_MAT with q8
+activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops behind LocalState
+knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE (`d3d12-rope.txt`,
+CPU-computed cos/sin table; llama builds only, Windows-only, empty on Linux) in
+`ggml_d3d12_init.cpp` (`init_gpu` and its stages, the `Gpu` singleton, the
+supplied device), `ggml_d3d12_buffers.cpp` (`D3D12_Host` and `D3D12_Weights`
+buffers and buffer types), `ggml_d3d12_graph.cpp` (backend interface and graph
+compute), `ggml_d3d12_device.cpp` (device, registry, public entry points) and
+`ggml_d3d12_selftest.cpp` (selftest cases and runners, device capabilities),
+which share `ggml_d3d12_gpu.h` (`struct Gpu`, the PSO table and the helpers more
+than one of them uses, in `xllama::d3d12_detail`),
 `ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
 and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and
 GET_ROWS shaders), `ggml_d3d12_report.cpp` (selftest CSV, dispatch, layer and
