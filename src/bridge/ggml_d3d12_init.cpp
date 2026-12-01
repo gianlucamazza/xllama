@@ -33,12 +33,12 @@
         #include "ggml_d3d12_quantize_q8_0_dxil.h"
         #include "ggml_d3d12_quantize_q8_k_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
-        #include "xllama/local_knob.h"
 
         #include <algorithm>
         #include <atomic>
         #include <mutex>
         #include <new>
+        #include <optional>
         #include <string>
         #include <utility>
         #include <vector>
@@ -61,6 +61,9 @@ D3d12BackendDevice supplied_device;
 // unless ggml_d3d12_init_through asks for fewer. Guarded by
 // supplied_device_mu and read once by init_gpu, like supplied_device.
 std::size_t init_stage_limit = kD3d12InitGpuStageCount;
+// Options supplied through ggml_d3d12_set_options before the first use. Without
+// them init_gpu reads the knob files. Guarded and read like supplied_device.
+std::optional<D3d12BackendOptions> supplied_options;
 
 // Records that init_gpu completed `stage` and says whether it stops there:
 // only when ggml_d3d12_init_through lowered the limit, never on the normal
@@ -76,13 +79,18 @@ bool stop_after(Gpu& g, D3d12InitStage stage) {
 
 bool init_gpu(Gpu& g) {
     std::string& err = g.error;
+    std::optional<D3d12BackendOptions> supplied;
     {
         std::lock_guard<std::mutex> lock(supplied_device_mu);
         g.device = supplied_device.device;
         g.queue = supplied_device.queue;
         supplied_device = {};
         g.init_stage_limit = init_stage_limit;
+        supplied = supplied_options;
     }
+    // The one place the backend learns its opt-ins: the caller's options, or
+    // the knob files in LocalState. Each stage below uses the field it needs.
+    const D3d12BackendOptions options = supplied ? *supplied : read_d3d12_backend_options();
     if (!g.device) {
         g.queue.Reset(); // a queue belongs to the device it came with
         g.device = d3d12c::create_device(&err);
@@ -128,7 +136,7 @@ bool init_gpu(Gpu& g) {
     }
     if (stop_after(g, D3d12InitStage::list))
         return false;
-    g.rope = d3d12_flag_enabled(read_local_text("d3d12-rope.txt"));
+    g.rope = options.rope;
     g.root = d3d12c::create_backend_root_sig(g.device.Get(), g.rope, &err);
     if (!g.root && g.rope) {
         // The opt-in must not take the backend down: fall back to the
@@ -200,7 +208,7 @@ bool init_gpu(Gpu& g) {
             return false;
         }
     }
-    g.prefill_columns = d3d12_prefill_columns(read_local_text("d3d12-prefill-columns.txt"));
+    g.prefill_columns = options.prefill_columns;
     if (g.prefill_columns == 4) {
         const void* c4_blobs[kPsoRequiredCount][2] = {
             {kGgmlD3d12MmvQ40C4T64Dxil, kGgmlD3d12MmvQ40C4T128Dxil},
@@ -233,7 +241,7 @@ bool init_gpu(Gpu& g) {
                     p.Reset();
     }
     log_output("[xllama] d3d12: prefill_columns=" + std::to_string(g.prefill_columns) + "\n");
-    g.bias_add = d3d12_flag_enabled(read_local_text("d3d12-bias-add.txt"));
+    g.bias_add = options.bias_add;
     if (g.bias_add) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
         pd.pRootSignature = g.root.Get();
@@ -262,7 +270,7 @@ bool init_gpu(Gpu& g) {
     log_output(std::string("[xllama] d3d12: rope=") + (g.rope ? "1" : "0") + "\n");
     // GPU q8 activation quantize (ADR 0017): both blobs or neither, so a
     // missing pipeline keeps every matmul on the CPU quantize.
-    g.gpu_quant = d3d12_flag_enabled(read_local_text("d3d12-gpu-quant.txt"));
+    g.gpu_quant = options.gpu_quant;
     if (g.gpu_quant) {
         const D3D12_SHADER_BYTECODE blobs[2] = {
             {kGgmlD3d12QuantizeQ80Dxil, kGgmlD3d12QuantizeQ80DxilSize},
@@ -286,13 +294,8 @@ bool init_gpu(Gpu& g) {
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;
     if (SUCCEEDED(g.queue->GetTimestampFrequency(&g.ts_freq)) && g.ts_freq > 0) {
-        D3D12_QUERY_HEAP_DESC qhd = {};
-        qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-        qhd.Count = 2;
-        g.device->CreateQueryHeap(&qhd, IID_PPV_ARGS(&g.ts));
-        g.ts_rb = d3d12c::create_buffer(g.device.Get(), 256, D3D12_HEAP_TYPE_READBACK,
-                                        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
-                                        "ts_rb", &err);
+        g.ts = d3d12c::create_timestamp_heap(g.device.Get(), 2);
+        g.ts_rb = d3d12c::create_timestamp_readback(g.device.Get(), 2, "ts_rb", &err);
         if (!g.ts || !g.ts_rb) {
             g.ts.Reset();
             g.ts_rb.Reset();
@@ -301,7 +304,7 @@ bool init_gpu(Gpu& g) {
     }
     if (stop_after(g, D3d12InitStage::timestamps))
         return false;
-    g.dispatch_timing = d3d12_flag_enabled(read_local_text("d3d12-dispatch-timing.txt"));
+    g.dispatch_timing = options.dispatch_timing;
     log_output(std::string("[xllama] d3d12: dispatch_timing=") + (g.dispatch_timing ? "1" : "0") +
                "\n");
     g.staging = d3d12c::create_buffer(g.device.Get(), kStagingBytes, D3D12_HEAP_TYPE_UPLOAD,
@@ -355,6 +358,14 @@ Gpu& gpu() {
 }
 
 } // namespace d3d12_detail
+
+bool ggml_d3d12_set_options(const D3d12BackendOptions& options) {
+    std::lock_guard<std::mutex> lock(supplied_device_mu);
+    if (ready_gpu.load(std::memory_order_acquire))
+        return false;
+    supplied_options = options;
+    return true;
+}
 
 bool ggml_d3d12_set_device(D3d12BackendDevice device) {
     std::lock_guard<std::mutex> lock(supplied_device_mu);

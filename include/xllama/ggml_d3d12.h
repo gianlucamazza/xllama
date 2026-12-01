@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +32,7 @@
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "xllama/d3d12_capabilities.h"
+#include "xllama/d3d12_submission.h"
 
 namespace xllama {
 
@@ -132,6 +134,28 @@ D3d12Dispatch d3d12_mm_dispatch(std::int64_t n, std::int64_t ncols, int columns_
 // d3d12-prefill-columns.txt: only an explicit "4" (surrounding whitespace
 // allowed) enables the four-column prefill experiment. Anything else is 1.
 int d3d12_prefill_columns(std::string_view config);
+
+// What the backend is asked to enable beyond its shipping kernels. Each field
+// is one opt-in; the default is the shipping configuration.
+struct D3d12BackendOptions {
+    bool rope = false;            // d3d12-rope.txt = 1
+    bool bias_add = false;        // d3d12-bias-add.txt = 1
+    bool gpu_quant = false;       // d3d12-gpu-quant.txt = 1 (ADR 0017)
+    bool dispatch_timing = false; // d3d12-dispatch-timing.txt = 1 (#421)
+    int prefill_columns = 1;      // d3d12-prefill-columns.txt = 4 (#778)
+};
+
+// The options a set of knob files asks for: `read(name)` returns the text of
+// one LocalState knob file, empty when it is absent. This is the one list of
+// the backend's knob files and of how each is parsed; it asks for each name
+// once.
+D3d12BackendOptions
+d3d12_backend_options_from(const std::function<std::string(const char* name)>& read);
+
+// The same, from LocalState (local_knob.h). What the backend starts with unless
+// a caller that owns the device supplies options (ggml_d3d12_set_options in
+// src/bridge/ggml_d3d12_internal.h).
+D3d12BackendOptions read_d3d12_backend_options();
 
 // Tile width of one MUL_MAT: 4 only with the experiment on, a prefill batch
 // (ncols > 1) and a weight type that has a four-column kernel (Q4_0, Q4_K,
@@ -461,11 +485,7 @@ bool d3d12_read_dispatch_times(bool requested, bool queries_recorded, std::size_
         return false;
     const std::uint64_t* ticks = queries_recorded ? map() : nullptr;
     for (std::size_t i = 0; i < count; ++i) {
-        std::optional<double> ms;
-        if (ticks && frequency && ticks[i + 1] > ticks[i])
-            ms = 1000.0 * static_cast<double>(ticks[i + 1] - ticks[i]) /
-                 static_cast<double>(frequency);
-        record(i, ms);
+        record(i, ticks ? d3d12c::timestamp_ms(ticks[i], ticks[i + 1], frequency) : std::nullopt);
     }
     return ticks != nullptr; // caller must unmap the successful readback
 }
