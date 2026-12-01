@@ -1100,6 +1100,19 @@ same rule and `tests/test_d3d12_queues.py` holds it to the doctest's truth
 table, as for the other campaigns. The recorded runs of the earlier campaigns
 keep their verdicts.
 
+**Result (2026-12-01, run once as written): `compute_release`.** On package
+1.12.0.3219 (#994) under Game, 18 launches, no launch timeout. Sequences
+that release a COMPUTE queue removed the device in 4 of 6 launches
+(`isolate-compute-release` 1/3, `isolate-direct-compute-release` 3/3), each
+time right after the release, with `0x887A0006`. COMPUTE kept: 0 of 6. DIRECT
+only, created or released: 0 of 6. One console, one firmware, Game only. The
+device hang follows a COMPUTE release on the backend's device after the
+selftest; the mechanism is not known. The shipping backend never releases a
+COMPUTE queue, so this is recorded in
+[`uwp-constraints.md` §15a](uwp-constraints.md#15a--xbox-series-s) and #941
+closes as determined. Receipts:
+[`bench/results/2026-12-01-d3d12-queue-isolate/`](../bench/results/2026-12-01-d3d12-queue-isolate/README.md).
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's
