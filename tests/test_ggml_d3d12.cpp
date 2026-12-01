@@ -193,6 +193,44 @@ TEST_CASE("ggml_d3d12: IQ3_XXS uses a measured 55 GB/s floor; other types stay a
     CHECK(kD3d12SelftestIq3XxsDecodeMinGbs == 55.0);
 }
 
+TEST_CASE("ggml_d3d12: GPU activation quantize dispatch (ADR 0017)") {
+    // q8_0: one thread per pair of 32-blocks, 64 threads per group.
+    auto d = d3d12_quant_dispatch(GGML_TYPE_Q8_0, 2048, 3);
+    CHECK(d.ok);
+    CHECK(d.nblocks == 64);
+    CHECK(d.units == 32);
+    CHECK(d.groups_x == 1);
+    CHECK(d.groups_y == 3);
+    d = d3d12_quant_dispatch(GGML_TYPE_Q8_0, 11008, 1); // 344 blocks, 172 pairs
+    CHECK(d.ok);
+    CHECK(d.units == 172);
+    CHECK(d.groups_x == 3);
+    // q8_K: one 32-thread group per 256-block.
+    d = d3d12_quant_dispatch(GGML_TYPE_Q8_K, 11008, 512);
+    CHECK(d.ok);
+    CHECK(d.nblocks == 43);
+    CHECK(d.units == 43);
+    CHECK(d.groups_x == 43);
+    CHECK(d.groups_y == 512);
+    // No columns: nothing to run, still a valid shape.
+    d = d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256, 0);
+    CHECK(d.ok);
+    CHECK(d.groups_y == 0);
+    // Shapes and types the kernel does not take.
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_0, 32, 1).ok); // a single block has no pair
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_0, 96, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 128, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 0, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256, -1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_F32, 256, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256, 65536).ok); // group limit
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256LL * 65536, 1).ok);
+    // Every K a d3d12 MUL_MAT accepts (K % 256 == 0) is a valid q8_0 and q8_K shape.
+    for (const std::int64_t k : {256, 512, 1536, 2048, 4096, 8960, 11008})
+        CHECK((d3d12_quant_dispatch(GGML_TYPE_Q8_0, k, 1).ok &&
+               d3d12_quant_dispatch(GGML_TYPE_Q8_K, k, 1).ok) == (k % 256 == 0));
+}
+
 TEST_CASE("ggml_d3d12: dispatch planner") {
     D3d12Dispatch d = d3d12_mm_dispatch(2048, 1);
     CHECK(d.ok);
