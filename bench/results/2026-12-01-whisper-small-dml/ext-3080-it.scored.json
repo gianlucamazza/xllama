@@ -1,0 +1,77 @@
+{
+ "model": "asr-probe",
+ "status": "ok",
+ "load_ms": 3090.6,
+ "peak_ws_mb": 1140,
+ "gpu_current_mb": 1027,
+ "median_rtf": 0.4084,
+ "max_rtf": 0.4717,
+ "clips": [
+  {
+   "file": "asr-clip0.wav",
+   "audio_s": 17.83,
+   "measured_runs": 1,
+   "median_wall_s": 7.281,
+   "rtf": 0.4084,
+   "text": "Ciascuno avrebbe voluto tutto per s\u00e9 per la sua lite il signor avvocato, ma prevedeva che questi, dovendo dare audience a tanti nella mattinata, gli avrebbe accordato pochissimo tempo, e che stanco e s'austo dalla troppa fatica con quella temperatura di 40 gradi.",
+   "median_convert_ms": 26.2,
+   "source_seconds": 17.83,
+   "active_seconds": 13.96,
+   "has_speech": true,
+   "wer": 0.0952
+  },
+  {
+   "file": "asr-clip1.wav",
+   "audio_s": 12.55,
+   "measured_runs": 1,
+   "median_wall_s": 5.247,
+   "rtf": 0.4181,
+   "text": "Perch\u00e9 da alcuna di queste visite, se non si ingannava, Ella era stata presente, giovinetta allora, ma non tanto piccolina, se gi\u00e0, ma sicuro, se gi\u00e0 faceva da segretaria al babbo.",
+   "median_convert_ms": 18.1,
+   "source_seconds": 12.55,
+   "active_seconds": 9.92,
+   "has_speech": true,
+   "wer": 0.1333
+  },
+  {
+   "file": "asr-clip2.wav",
+   "audio_s": 10.9,
+   "measured_runs": 1,
+   "median_wall_s": 5.142,
+   "rtf": 0.4717,
+   "text": "tre bali in pochi giorni, se vedessi uno scheletrino non so pi\u00f9 che fare mi sono dimostrati tutti d'un cuor duro, d'un cuor nero i parenti di lei?",
+   "median_convert_ms": 15.7,
+   "source_seconds": 10.9,
+   "active_seconds": 7.38,
+   "has_speech": true,
+   "wer": 0.0357
+  },
+  {
+   "file": "asr-clip3.wav",
+   "audio_s": 15.79,
+   "measured_runs": 1,
+   "median_wall_s": 6.206,
+   "rtf": 0.3931,
+   "text": "Si interrupi, infiriatto e spuffante, si caccia una mano sotto la manica del soppravito, afferr\u00f2 la manica della Marsina e con uno strappo violento se la tir\u00f2 fuori e la lanci\u00f2 per aria.",
+   "median_convert_ms": 22.7,
+   "source_seconds": 15.79,
+   "active_seconds": 12.98,
+   "has_speech": true,
+   "wer": 0.1875
+  },
+  {
+   "file": "asr-clip4.wav",
+   "audio_s": 13.87,
+   "measured_runs": 1,
+   "median_wall_s": 4.984,
+   "rtf": 0.3593,
+   "text": "San bel dire. Fa bene ai morti pensare che un vivo veli sul loro sonno e stia infaccende sopra la terra che li copre. Sonno sopra, sonno sotto, troppo sonno.",
+   "median_convert_ms": 20.0,
+   "source_seconds": 13.87,
+   "active_seconds": 9.5,
+   "has_speech": true,
+   "wer": 0.2188
+  }
+ ],
+ "corpus_wer": 0.1341
+}

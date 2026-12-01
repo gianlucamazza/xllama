@@ -151,6 +151,22 @@ verified by downloading the six release assets; no mismatch):
   CPU fp32, external data merged by `scripts/merge_onnx_external_data.py`;
   #555).
 
+## Whisper small — Apache-2.0
+
+- **Local file:** `LICENSES/openai-whisper-small-LICENSE` (the same Apache
+  License 2.0 text as Whisper base, 11,358 bytes, sha256
+  `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
+  `openai/whisper-small` has no licence file; its model card declares
+  `license: apache-2.0`.
+- **Model revision:** `973afd24965f72e36ca33b3055d56a652f456b4d` (Hugging Face
+  `openai/whisper-small`), the snapshot the export was built from.
+- **Conversion:** `LICENSES/openai-whisper-small-dml-fp16-NOTICE` →
+  `whisper-small-dml-fp16_NOTICE`. It was built with the onnxruntime-genai
+  0.14.1 model builder for DirectML fp16 with `enable_graph_capture` 0. The
+  decoder attention was rewritten (`scripts/dml_mha_rewrite.py`) and its
+  logits cast to fp32 (`scripts/fp32_logits.py`). External data was merged by
+  `scripts/merge_onnx_external_data.py` (#555, #899).
+
 ## TAESD — MIT
 
 The Hugging Face model card `madebyollin/taesd` declares `license: mit` and
