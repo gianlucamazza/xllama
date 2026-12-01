@@ -502,7 +502,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             }
             auto t = a.timeout.count() > 0 ? a.timeout : std::chrono::seconds{7200};
             if (!ApWaitAtomic(m_train_running, false, t)) {
-                m_train_abort.store(true);
+                ApDispatchSync([this]() { RequestTrainStop(); });
                 ApWaitAtomic(m_train_running, false, kGrace);
                 throw std::runtime_error("action " + std::to_string(i) + " start_train: timeout");
             }

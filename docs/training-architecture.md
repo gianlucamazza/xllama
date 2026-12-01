@@ -430,13 +430,26 @@ harness path.
    engine corpus builder).
 2. **Settings → Train on my feedback** (enabled when usable samples ≥ 1 and a
    base GGUF is resolved).
-3. Status bar shows stage/epoch/loss; Cancel requests cooperative abort between
-   epochs (`DeviceTrainCallbacks::abort_flag`).
-4. A run whose retention loss rose above the limit (§10 Retention gate) fails
-   and publishes nothing; the previous `personalized` model, if any, stays.
-5. On success, `merged.gguf` is copied to
-   `LocalState\models\personalized\model.gguf`, a LocalState `manifest.json`
-   override registers catalogue id **`personalized`**, and Settings selects it.
+3. The progress bar follows `train_progress_fraction` and the status bar shows
+   `format_train_status` (`personalize.h`): the stage, and in the train stage
+   epoch, batch, loss, time elapsed and time left. A one-second timer keeps the
+   clock moving between optimizer batches. The prompt box and the feedback
+   buttons are off during a run. Cancel requests a cooperative abort between
+   epochs (`DeviceTrainCallbacks::abort_flag`) and says so.
+4. The run ends through `format_train_outcome`: published, retention rejected,
+   cancelled, publish failed or failed. A run whose retention loss rose above
+   the limit (§10 Retention gate) publishes nothing and the previous
+   `personalized` model, if any, stays; like a cancelled run, it is shown as
+   information, not as an error. The same outcome goes to
+   `training\outcome.json` and to `GET /v1/training/status`. After a published
+   run the app loads the new model at once; that load ends on the outcome
+   sentence, not on a bare "Ready".
+
+Console screenshots of the phases, a cancelled run and the LAN status
+(2026-11-30, MSIX 1.12.0.3100 and 1.12.0.3111):
+[evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, `merged.gguf` is copied to
+`LocalState\models\personalized\model.gguf`, a LocalState `manifest.json`
+override registers catalogue id **`personalized`**, and Settings selects it.
 
 Publication preserves unrelated LocalState catalogue overrides. It stages the merged weights,
 manifest and completion marker under the model writer permit. Startup rolls an interrupted

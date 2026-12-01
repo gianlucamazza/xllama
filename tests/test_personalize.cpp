@@ -127,7 +127,19 @@ TEST_CASE("parse_train_result_done") {
 }
 
 TEST_CASE("format_train_progress_json: stable keys") {
-    const std::string j = format_train_progress_json("train", 2, 8, 1, 10, 1.5);
+    DeviceTrainProgress p;
+    p.stage = TrainStage::Train;
+    p.epoch = 2;
+    p.epochs = 8;
+    p.ibatch = 10;
+    p.ibatch_max = 10;
+    p.loss = 1.5;
+    p.elapsed_s = 61.26;
+    const std::string j = format_train_progress_json(p);
+    CHECK(j.find("\"fraction\":0.3250") != std::string::npos); // 0.15 + 0.70 * 2 / 8
+    CHECK(j.find("\"elapsed_s\":61.3") != std::string::npos);
+    p.stage = TrainStage::RetentionCheck;
+    CHECK(format_train_progress_json(p).find("\"stage\":\"retention_check\"") != std::string::npos);
     CHECK(j.find("\"stage\":\"train\"") != std::string::npos);
     CHECK(j.find("\"epoch\":2") != std::string::npos);
     CHECK(j.find("\"epochs\":8") != std::string::npos);
@@ -258,6 +270,8 @@ TEST_CASE("make_train_outcome and format_train_outcome: the five ways a run ends
     CHECK(cancelled.kind == TrainOutcomeKind::Cancelled);
     CHECK(std::string(train_outcome_name(cancelled.kind)) == "cancelled");
     CHECK(format_train_outcome(cancelled) == "Training cancelled. Nothing was changed.");
+    CHECK(format_train_outcome_json(cancelled) ==
+          "{\"outcome\":\"cancelled\",\"message\":\"Training cancelled. Nothing was changed.\"}");
 
     // A failure after the gate passed keeps its own reason: the two readings
     // are within the limit, so it is not a rejection.

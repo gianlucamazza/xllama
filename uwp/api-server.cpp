@@ -1997,6 +1997,17 @@ std::string handle_training_status() {
         if (JsonObject::TryParse(winrt::to_hstring(result_body), res) && res)
             root.Insert(L"result", res);
     }
+    // What the last in-app run ended as, in the words the GUI showed. A run in
+    // progress has none: the file is removed when a run starts.
+    const std::string outcome_body = ::xllama::read_local_text("training/outcome.json");
+    if (!outcome_body.empty() && state != "running") {
+        JsonObject outcome{nullptr};
+        if (JsonObject::TryParse(winrt::to_hstring(outcome_body), outcome) && outcome &&
+            outcome.HasKey(L"outcome") && outcome.HasKey(L"message")) {
+            root.Insert(L"outcome", outcome.Lookup(L"outcome"));
+            root.Insert(L"outcome_message", outcome.Lookup(L"message"));
+        }
+    }
     const int samples = ::xllama::count_usable_preference_samples(
         ::xllama::resolve_local_path(::xllama::kPreferenceSamplesRelPath));
     root.Insert(L"usable_samples", JsonValue::CreateNumberValue(samples));

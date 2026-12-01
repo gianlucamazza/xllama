@@ -151,7 +151,7 @@ void MainPageController::BuildUI() {
     bodyStack.Children().Append(m_debugDashboardPanel);
 
     m_promptInput = TextBox();
-    m_promptInput.PlaceholderText(L"Type your prompt here (gamepad A → opens keyboard)...");
+    m_promptInput.PlaceholderText(kPromptPlaceholder);
     m_promptInput.AcceptsReturn(true);
     m_promptInput.TextWrapping(TextWrapping::Wrap);
     m_promptInput.MinHeight(120);

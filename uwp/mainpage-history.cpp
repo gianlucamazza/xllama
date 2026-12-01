@@ -39,6 +39,7 @@ void MainPageController::AppendFeedbackControls(
         Button button;
         button.Content(winrt::box_value(text));
         button.MinWidth(96);
+        button.IsEnabled(!m_train_running.load()); // a sample now would only count next time
         button.Click(
             [weak_self, assistant_index, label](IInspectable const&, RoutedEventArgs const&) {
                 if (auto self = weak_self.lock()) {
@@ -60,6 +61,7 @@ void MainPageController::AppendFeedbackControls(
     Button correct;
     correct.Content(winrt::box_value(L"Correct"));
     correct.MinWidth(96);
+    correct.IsEnabled(!m_train_running.load());
     correct.Click([weak_self, assistant_index](IInspectable const&, RoutedEventArgs const&) {
         if (auto self = weak_self.lock())
             self->ShowCorrectionDialog(assistant_index);
@@ -78,6 +80,8 @@ bool MainPageController::SubmitFeedback(size_t assistant_index, const std::strin
             *err = message;
         return false;
     };
+    if (m_train_running.load())
+        return fail("training in progress");
     if (!::xllama::preference_label_valid(label))
         return fail("invalid label");
     if (assistant_index >= m_current.messages.size())

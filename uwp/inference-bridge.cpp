@@ -1143,14 +1143,16 @@ xllama::TrainingResult run_train_job_localized(const xllama::TrainingJob& job_in
             prev_status(line);
     };
     cb.on_progress = [prev_progress](const xllama::DeviceTrainProgress& p) {
-        const char* stage = xllama::training_stage_name(p.stage);
         char lb[160];
-        snprintf(lb, sizeof(lb), "[xllama] train: epoch %d/%d batch %lld/%lld loss=%.4f\n", p.epoch,
-                 p.epochs, static_cast<long long>(p.ibatch), static_cast<long long>(p.ibatch_max),
-                 p.loss);
+        if (p.stage == xllama::TrainStage::Train && p.epoch > 0)
+            snprintf(lb, sizeof(lb), "[xllama] train: epoch %d/%d batch %lld/%lld loss=%.4f\n",
+                     p.epoch, p.epochs, static_cast<long long>(p.ibatch),
+                     static_cast<long long>(p.ibatch_max), p.loss);
+        else
+            snprintf(lb, sizeof(lb), "[xllama] train: stage %s at %.1f s\n",
+                     xllama::training_stage_name(p.stage), p.elapsed_s);
         log_output(lb);
-        const std::string json = xllama::format_train_progress_json(
-            stage ? stage : "train", p.epoch, p.epochs, p.ibatch, p.ibatch_max, p.loss);
+        const std::string json = xllama::format_train_progress_json(p);
         const std::string prog_path = resolve_local_path("training/progress.json");
         FILE* fp = _wfopen(utf8_to_wstring(prog_path).c_str(), L"w");
         if (fp) {
