@@ -1545,6 +1545,9 @@ single-column kernels; the four-column experiment stays on #414.
 
 For the preregistered UI-process gates, use an autopilot script containing
 `wait_idle`, then `gpu_selftest` or `dump_logits` with a raw `text` prompt.
+Give `gpu_selftest` a `"hardware": "xbox-series-s"` (or `xbox-series-x`)
+declaration so its rows carry the same `host` label as the headless selftest;
+without it they are labelled `xbox-unknown`.
 These release the resident chat model under compute admission and retain the
 XAML/compositor process. Require fresh result files, the UI-process start and
 completion markers, and numerical acceptance; an autopilot completion alone is
@@ -1786,7 +1789,8 @@ weight decode, which the tile shares, costs more than their activation reads.
 #778 rebuilds the Q4_0 shader with the activation work hoisted out of the row
 loop. Each output still adds the same terms in the same order, so the result
 should stay byte-identical to the single-column kernel. In the compiled DXIL
-(dxc 1.9.2609, which reproduces the committed blobs byte for byte), the inner
+(dxc 1.9.2609, the release `scripts/compile-shaders.py` requires, which
+reproduces the committed blobs byte for byte), the inner
 loop has 56 buffer loads and 80 packed dot products, against 104 and 128 in
 the #414 shader and 116 and 80 for four single-column dispatches. The Q4_K and
 Q6_K four-column blobs are the measured #414 ones, unchanged.
@@ -1834,6 +1838,19 @@ timestamp pair (`ts_valid`/`ts_missing`). These are CPU-side intervals around
 each step plus GPU timestamps. Wall minus GPU time is not CPU compute time,
 and none of these fields is a throughput result until it comes from a bound
 console package. A CPU run prints no line.
+
+One bracket takes the counters for both paths: `D3d12PhaseMeter` in
+`src/bridge/llama_gpu.h`, used by `run_inference_llama` (CLI, headless bench)
+and by `LlamaSession::generate` (chat UI, LAN API). A session turn therefore
+logs the same two lines and returns the dispatch and submission totals in
+`InferenceResult::d3d12_prefill` and `d3d12_decode`; the debug dashboard shows
+them for the last chat turn. The LAN API does not put them on the wire.
+
+The counters are process-wide. The bracket discards what was counted before
+the prefill starts (the model load, a KV snapshot, an embedding), so that work
+is not reported as the turn's. It relies on no other graph running on the
+backend during the turn: the app holds `SessionHub::mtx` across every
+`Session` call, the KV snapshot save and the startup pre-load included.
 
 **Per-dispatch timing (opt-in).** With `LocalState\d3d12-dispatch-timing.txt`
 containing `1` when the backend starts (the boot log says

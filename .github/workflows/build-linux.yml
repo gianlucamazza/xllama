@@ -96,6 +96,11 @@ jobs:
       - name: Test ORT profile integrity
         run: python3 -m unittest tests/test_ort_profile.py
 
+      # No dxc here: the test and check-coherence.py compare each generated
+      # header's Source-SHA256 with its HLSL sources (scripts/compile-shaders.py).
+      - name: Test the shader generator and the stale-header check
+        run: python3 -m unittest tests/test_compile_shaders.py
+
       - name: Test D3D12 layer log, selftest receipt, fault probe receipt and queue probe receipts
         run: python3 -m unittest tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py tests/test_d3d12_queues.py
 
@@ -161,7 +166,7 @@ jobs:
         run: python3 -m unittest tests/test_prepare_ort_source.py
 
       - name: Verify KV and headline benchmark driver arguments
-        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_console_restart.py tests/test_changelog.py tests/test_bench_headline_remeasure.py
+        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_validate_logit_parity.py tests/test_console_restart.py tests/test_changelog.py tests/test_bench_headline_remeasure.py
 
       - name: Verify Python dependency monitoring coverage
         run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py tests/test_cmake_presets.py
@@ -235,7 +240,7 @@ jobs:
         run: cmake --preset linux-test
 
       - name: Build
-        run: cmake --build build/linux-test -j$(nproc)
+        run: cmake --build build/linux-test -j"$(nproc)"
 
       - name: Compiler cache statistics
         run: ccache --show-stats
@@ -492,7 +497,7 @@ jobs:
 
       - name: Build
         if: steps.scope.outputs.docs_only != 'true'
-        run: cmake --build build/linux-ort -j$(nproc)
+        run: cmake --build build/linux-ort -j"$(nproc)"
 
       - name: Compiler cache statistics
         if: steps.scope.outputs.docs_only != 'true'
