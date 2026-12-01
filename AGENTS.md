@@ -321,6 +321,7 @@ Load-bearing headers agents usually touch:
 | `session_preload.h`                  | Session pre-load: skip log and retry when the permit frees                                   |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
 | `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
+| `api_route.h`                        | LAN API route table: method and path to handler                                              |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
 | `session_residency.h`                | Who holds the resident session; what an Ollama `keep_alive` may do (the app keeps its model) |
