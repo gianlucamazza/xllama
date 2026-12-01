@@ -1,0 +1,18 @@
+{
+  "schema_version": 3,
+  "classification": "never_refused",
+  "reason": "COPY was created after every stage through selftest: the refusal needs something the init and the selftest do not do",
+  "observations": {
+    "init-device": true,
+    "init-queue": true,
+    "init-list": true,
+    "init-root": true,
+    "init-pipelines_mmv": true,
+    "init-pipelines_other": true,
+    "init-timestamps": true,
+    "init-staging": true,
+    "init-backend": true,
+    "init-first_dispatch": true,
+    "init-selftest": true
+  }
+}

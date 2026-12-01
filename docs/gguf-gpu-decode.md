@@ -896,6 +896,15 @@ live device.
 other campaigns. The recorded runs of the first two campaigns are read as
 before: `copy_available` (schema 1) and `not_in_listed_state` (schema 2).
 
+**Result (2026-12-01, run once as written): `never_refused`.** On package
+1.12.0.3207 (#989) under Game, every stage was reached with HRESULT 0 and the
+COPY queue was created after each, on the backend's own device, with no
+device removed. The `selftest` stage was reached with HRESULT 0; the
+selftest's per-case gate is not recorded in this receipt. Next, as
+preregistered: the capture's own order after the selftest, a COMPUTE queue
+created and released before the COPY one. Receipts:
+[`bench/results/2026-12-01-d3d12-queue-init/`](../bench/results/2026-12-01-d3d12-queue-init/README.md).
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's
