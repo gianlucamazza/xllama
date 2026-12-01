@@ -23,7 +23,7 @@ source ~/.config/xllama/xbox-env
 ./scripts/eval-xbox-models.sh --models granite42-3b --out h9-granite42-3b.jsonl
 ```
 
-`--runs 4` drops the first run as warmup and records three. The prompt is `bench/prompts/standard-512.txt` (312 tokens), and `--ignore-eog` decodes exactly 96 tokens. H9 runs through the LAN API with the app's default (no-think) chat format.
+`--runs 4` drops the first run as warmup and records three. The prompt is `bench/prompts/standard-512.txt` (275 tokens with this model's tokenizer, `n_prompt_tok` in the CSVs), and `--ignore-eog` decodes exactly 96 tokens. H9 runs through the LAN API with the app's default (no-think) chat format.
 
 ## Results
 
@@ -35,7 +35,7 @@ source ~/.config/xllama/xbox-env
 
 These match the previous pin's rows (12.2 tok/s, 2405 MiB, 6/8). The 4096 peak includes the whole KV cache, which llama.cpp allocates up front.
 
-Against `phi4-mini` (2026-09-30, `n_ctx` 4096: H9 6/8, 11.2 tok/s, 2765 MiB), the generic rule in `docs/phase16-model-scouting.md` passes: the same H9, with decode at 1.09×. The verdict and the swap are in [`docs/model-matrix.md`](../../../docs/model-matrix.md) §A1.
+Against `phi4-mini` (2026-09-30, [`2026-09-30-catalogue-gates.csv`](../2026-09-30-catalogue-gates.csv), `n_ctx` 2048: H9 6/8, 11.2 tok/s, 2765 MiB), the generic rule in `docs/phase16-model-scouting.md` passes. At the same `n_ctx` 2048, Granite 4.2 has the same H9, decode at 1.08× (12.2 against 11.2 tok/s, means of three runs) and a peak of 2407 against 2765 MiB. Phi-4-mini has no Series S T3 receipt at 4096. The verdict and the swap are in [`docs/model-matrix.md`](../../../docs/model-matrix.md) §A1.
 
 **Not measured here:** tool proposals over the LAN API, and long-context recall at 4096.
 

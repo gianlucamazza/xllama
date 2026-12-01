@@ -343,7 +343,7 @@
       ]
     },
     {
-      "_comment": "Granite 4.2 3B Q4_K_M (dense granite, Apache-2.0), official IBM GGUF. Replaces phi4-mini by owner decision 2026-12-01 (#521): same H9, faster decode and a lower peak at the same n_ctx 4096, with per-request reasoning control. Evidence: Series S T3 and H9 on the v0.8.0 pin in bench/results/2026-12-01-granite42-v080 (n_ctx 2048 and 4096), the first run on d8123504 in bench/results/2026-12-01-ladder-series-s, verdict in docs/model-matrix.md. Measured figures: docs/benchmarks.md. Template: Granite 4.2 (ChatFormatKind::Granite42, ChatML with a thinking switch; the catalogue default is no-think). >2 GB, so it downloads straight from HF. kind:gguf, CPU-only, KV-reuse, routing disabled.",
+      "_comment": "Granite 4.2 3B Q4_K_M (dense granite, Apache-2.0), IBM's GGUF from the ibm-granite Hugging Face org. Replaces phi4-mini by owner decision 2026-12-01 (#521): same H9, faster decode and a lower peak at the same n_ctx 2048 (phi4-mini's 2026-09-30 receipt has no 4096 run), with per-request reasoning control. Evidence: Series S T3 and H9 on the v0.8.0 pin in bench/results/2026-12-01-granite42-v080 (n_ctx 2048 and 4096), the first run on d8123504 in bench/results/2026-12-01-ladder-series-s, verdict in docs/model-matrix.md. Measured figures: docs/benchmarks.md. Template: Granite 4.2 (ChatFormatKind::Granite42, ChatML with a thinking switch; the catalogue default is no-think). >2 GB, so it downloads straight from HF. kind:gguf, CPU-only, KV-reuse, routing disabled.",
       "name": "granite42-3b",
       "display": "Granite 4.2 3B (GGUF · CPU)",
       "model_name": "Granite 4.2 3B",
