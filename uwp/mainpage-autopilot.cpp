@@ -194,8 +194,12 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
     const auto total_deadline = std::chrono::steady_clock::now() + total_cap;
     const std::chrono::seconds kGrace{30};
 
-    // Gate on the model being ready (first-launch download may be in flight).
-    if (!ApWaitAtomic(m_model_ready, true, std::chrono::seconds{600}))
+    // Gate on the chosen model being ready (its download may be in flight). With
+    // no model chosen there is nothing to wait for: no model is a default, and a
+    // fresh install's script picks one with set_model.
+    bool model_chosen = false;
+    ApDispatchSync([this, &model_chosen]() { model_chosen = !m_model_filename.empty(); });
+    if (model_chosen && !ApWaitAtomic(m_model_ready, true, std::chrono::seconds{600}))
         throw std::runtime_error("model not ready after 600s");
 
     auto not_running = [&]() {
@@ -249,6 +253,11 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " send: busy");
             std::wstring text = a.arg;
+            bool chosen = false;
+            ApDispatchSync([this, &chosen]() { chosen = !m_model_filename.empty(); });
+            if (!chosen)
+                throw std::runtime_error("action " + std::to_string(i) +
+                                         " send: no model chosen (run set_model first)");
             bool started = false;
             ApDispatchSync([this, text, &started]() { started = StartInference(text); });
             if (!started)
