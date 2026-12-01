@@ -28,24 +28,29 @@ MARKER = "[xllama] d3d12queues.flag detected -> headless d3d12 queue probe\n"
 OUT_OF_MEMORY, DEVICE_HUNG = 0x8007000E, 0x887A0006
 TABLE = gate.sequences()
 NAMES = list(TABLE)
+STATE_TABLE = gate.sequences(campaign="state")
+STATE_NAMES = list(STATE_TABLE)
 CPP_TEST = ROOT / "tests/test_d3d12_queue_probe.cpp"
+RECORDED = ROOT / "bench/results/2026-11-30-d3d12-queue-probe"
 
 
 def receipt(name, observed_created, **changes):
     """receipt() in tests/test_d3d12_queue_probe.cpp, as format_d3d12_queue_probe_json writes it."""
-    plan = TABLE[name]
+    plan = {**TABLE, **STATE_TABLE}[name]
     observed = gate.observed_step(plan)
     steps, removed = [], False
     for index, step in enumerate(plan):
-        created = step["kind"] == "create" and (index != observed or observed_created)
+        created = (step["kind"] == "state"
+                   or step["kind"] == "create" and (index != observed or observed_created))
         removed = removed or (step["kind"] == "create" and not created)
         steps.append(dict(
-            step, create_hresult=OUT_OF_MEMORY if step["kind"] == "create" and not created else 0,
-            created=created, released=step["kind"] == "release",
+            step, state=step.get("state", ""),
+            create_hresult=OUT_OF_MEMORY if step["kind"] == "create" and not created else 0,
+            created=created, released=step["kind"] == "release", failed_call="",
             after={"device_removed_reason_hresult": DEVICE_HUNG if removed else 0,
                    "memory_queried": True, "local_budget_bytes": 8000000000,
                    "local_usage_bytes": 1000000 + 4096 * (index + 1)}))
-    out = {"schema_version": 1, "host": "xbox-series-s-declared", "sequence": name,
+    out = {"schema_version": 2, "host": "xbox-series-s-declared", "sequence": name,
            "app_memory_limit_mb": 5120,
            "before": {"device_removed_reason_hresult": 0, "memory_queried": True,
                       "local_budget_bytes": 8000000000, "local_usage_bytes": 1000000},
@@ -54,10 +59,23 @@ def receipt(name, observed_created, **changes):
     return out
 
 
-def receipts(pattern):
+def receipts(pattern, names=NAMES):
     """One character per sequence, in table order: Y created, N refused, - no receipt."""
-    assert len(pattern) == len(NAMES)
-    return [receipt(name, mark == "Y") for name, mark in zip(NAMES, pattern) if mark != "-"]
+    assert len(pattern) == len(names)
+    return [receipt(name, mark == "Y") for name, mark in zip(names, pattern) if mark != "-"]
+
+
+def state_receipts(pattern):
+    return receipts(pattern, STATE_NAMES)
+
+
+def as_schema_1(r):
+    """A receipt as the first campaign's probe wrote it: no state fields."""
+    old = copy.deepcopy(r)
+    old["schema_version"] = 1
+    for step in old["steps"]:
+        del step["state"], step["failed_call"]
+    return old
 
 
 def of(all_receipts, sequence):
@@ -69,18 +87,19 @@ def run_log_of(r):
     """What the probe process logs for a receipt."""
     lines = [MARKER, "[xllama] headless d3d12queues: starting\n",
              f"[xllama] d3d12queues: host={r['host']} sequence={r['sequence']}\n"]
-    lines += [f"[xllama] d3d12queues: step {i} {s['kind']} {s['queue_type']}\n"
+    lines += [f"[xllama] d3d12queues: step {i} {s['kind']} {s.get('state') or s['queue_type']}\n"
               for i, s in enumerate(r["steps"])]
     lines.append(f"[xllama] d3d12queues: done sequence={r['sequence']} steps={len(r['steps'])} "
                  f"error={r['error'] or '-'}\n")
     return "".join(lines)
 
 
-def cpp_cases():
+def cpp_cases(array="cases", kind="Case"):
     """The truth-table cases of the C++ doctest: (pattern, classification, reason)."""
     source = CPP_TEST.read_text()
-    table = source[source.index("const Case cases[] = {"):source.index("for (const auto& c : cases)")]
-    found = re.findall(r'\{"([YN-]{6})",\s*"(\w+)",\s*((?:"[^"]*"\s*)+)\}', table)
+    table = source[source.index(f"const {kind} {array}[] = {{"):
+                   source.index(f"for (const auto& c : {array})")]
+    found = re.findall(r'\{"([YN-]{6})",\s*"([\w:]+)",\s*((?:"[^"]*"\s*)+)\}', table)
     return [(pattern, classification, "".join(re.findall(r'"([^"]*)"', reason)))
             for pattern, classification, reason in found]
 
@@ -112,13 +131,13 @@ class QueueProbe(unittest.TestCase):
         })
         self.assertEqual(NAMES[:gate.COPY_SEQUENCES],
                          ["copy-only", "copy-first", "default-order", "compute-held"])
-        self.assertEqual(gate.schema_version(), 1)
+        self.assertEqual(gate.schema_version(), 2)
         text = gate.PROBE_HEADER.read_text()
         with tempfile.TemporaryDirectory() as tmp:
             header = Path(tmp) / "probe.h"
             header.write_text(text.replace('{"copy-only", "+copy"}', '{"copy-twice", "+copy +copy -0"}')
-                              .replace("kD3d12QueueProbeSchema = 1", "kD3d12QueueProbeSchema = 2"))
-            self.assertEqual(gate.schema_version(header), 2)
+                              .replace("kD3d12QueueProbeSchema = 2", "kD3d12QueueProbeSchema = 3"))
+            self.assertEqual(gate.schema_version(header), 3)
             changed = gate.sequences(header)
             self.assertEqual(list(changed)[0], "copy-twice")
             self.assertEqual(changed["copy-twice"], [step("create", "copy", 0), step("create", "copy", 1),
@@ -130,10 +149,137 @@ class QueueProbe(unittest.TestCase):
                                      "malformed step"),
                                     (text.replace('{"copy-first"', '{"copy-only"'), "listed twice"),
                                     (text.replace("kD3d12QueueSequences[]", "kSequences[]"),
-                                     "no kD3d12QueueSequences table")):
+                                     "no kD3d12QueueSequences table"),
+                                    (text.replace('"+copy"}', '"=executed"}'), "no COPY create"),
+                                    (text.replace('"+copy"}', '"+copy =executed"}'),
+                                     "no COPY create")):
                 header.write_text(broken)
                 with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
                     gate.sequences(header)
+
+    def test_state_sequences_come_from_the_header(self):
+        def state(name, index):
+            return {"kind": "state", "queue_type": "", "queue_step": index, "state": name}
+
+        def copy_at(index):
+            return {"kind": "create", "queue_type": "copy", "queue_step": index}
+        states = ["executed", "timestamps", "pipeline", "commands", "buffers"]
+        self.assertEqual(gate.states(), states)
+        expected = {f"state-{name}": [state(name, 0), copy_at(1)] for name in states}
+        expected["state-all"] = [state(name, i) for i, name in enumerate(states)] + [copy_at(5)]
+        self.assertEqual(STATE_TABLE, expected)
+        self.assertEqual(list(STATE_TABLE), list(expected))
+        self.assertFalse(set(STATE_TABLE) & set(TABLE))
+        text = gate.PROBE_HEADER.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            header = Path(tmp) / "probe.h"
+            for broken, message in (
+                    (text.replace('"=executed +copy"', '"=blit +copy"'), "malformed step"),
+                    (text.replace('"=executed +copy"', '"=executed -0 +copy"'), "malformed step"),
+                    (text.replace("kD3d12QueueStateSequences[]", "kStateSequences[]"),
+                     "no kD3d12QueueStateSequences table"),
+                    (text.replace("kD3d12QueueStates[]", "kStates[]"), "no kD3d12QueueStates")):
+                header.write_text(broken)
+                with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
+                    gate.sequences(header, campaign="state")
+        with self.assertRaisesRegex(ValueError, "unknown campaign"):
+            gate.sequences(campaign="other")
+
+    def test_state_truth_table_is_the_one_the_device_code_is_tested_against(self):
+        cases = cpp_cases("state_cases", "StateCase")
+        self.assertGreaterEqual(len(cases), 15)
+        self.assertEqual({c.split(":")[0] for _, c, _ in cases},
+                         {"cause", "any_state", "combination", "not_in_listed_state",
+                          "inconclusive"})
+        for pattern, classification, reason in cases:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(gate.classify(state_receipts(pattern), campaign="state"),
+                                 (classification, reason))
+
+    def test_every_state_pattern_has_exactly_the_outcome_the_table_gives_it(self):
+        counts = {}
+        for marks in itertools.product("YN", repeat=6):
+            pattern = "".join(marks)
+            classification, reason = gate.classify(state_receipts(pattern), campaign="state")
+            self.assertTrue(reason and "\n" not in reason)
+            refused, all_refused = pattern[:5].count("N"), pattern[5] == "N"
+            if all_refused and refused == 1:
+                self.assertEqual(classification, "cause:" + gate.states()[pattern.index("N")])
+            kind = classification.split(":")[0]
+            counts[kind] = counts.get(kind, 0) + 1
+            self.assertEqual(kind == "any_state", all_refused and refused >= 2, pattern)
+            self.assertEqual(kind == "combination", all_refused and refused == 0, pattern)
+            self.assertEqual(kind == "not_in_listed_state", pattern == "YYYYYY", pattern)
+        self.assertEqual(counts, {"cause": 5, "any_state": 26, "combination": 1,
+                                  "not_in_listed_state": 1, "inconclusive": 31})
+
+    def test_state_receipts_that_cannot_be_read_together_are_inconclusive(self):
+        # The same reasons, word for word, as the doctest.
+        source = re.sub(r'"\s*\n\s*"', "", CPP_TEST.read_text())
+
+        def state_step(sequence, index, **fields):
+            def apply(all_receipts):
+                of(all_receipts, sequence)["steps"][index].update(fields)
+            return apply
+
+        def removed(sequence, index):
+            def apply(all_receipts):
+                of(all_receipts, sequence)["steps"][index]["after"][
+                    "device_removed_reason_hresult"] = DEVICE_HUNG
+            return apply
+
+        def change(sequence, **fields):
+            def apply(all_receipts):
+                of(all_receipts, sequence).update(fields)
+            return apply
+        for pattern, mutate, reason in (
+                ("YNYYYN", lambda a: a.append(receipt("copy-only", True)),
+                 "receipt for unknown sequence 'copy-only'"),
+                ("YNYYYN", lambda a: a.append(receipt("state-pipeline", True)),
+                 "two receipts for state-pipeline"),
+                ("YNYYYN", change("state-all", host="xbox-series-x-declared"),
+                 "receipts declare different hosts: xbox-series-s-declared, xbox-series-x-declared"),
+                ("YNYYYN", change("state-buffers", app_memory_limit_mb=1024),
+                 "receipts record different app_memory_limit_mb: 5120, 1024"),
+                ("YNYYYN", change("state-commands", steps=[], error="D3D12CreateDevice hr=0x887a0004"),
+                 "state-commands: probe error: D3D12CreateDevice hr=0x887a0004"),
+                ("YNYYYN", change("state-all", steps=receipt("state-buffers", True)["steps"]),
+                 "state-all: steps differ from the sequence table"),
+                ("YNYYYN", state_step("state-executed", 0, state="buffers"),
+                 "state-executed: steps differ from the sequence table"),
+                ("YNYYYN", state_step("state-pipeline", 0, created=False,
+                                      create_hresult=OUT_OF_MEMORY,
+                                      failed_call="CreateComputePipelineState"),
+                 "state-pipeline: state pipeline was not built "
+                 "(CreateComputePipelineState hr=0x8007000e)"),
+                ("YYYYYY", state_step("state-all", 0, created=False, create_hresult=0x80004005,
+                                      failed_call="fence wait"),
+                 "state-all: state executed was not built (fence wait hr=0x80004005)"),
+                ("YNYYYN", removed("state-executed", 0),
+                 "state-executed: device removed while the state was built (0x887a0006), "
+                 "before the COPY create"),
+                ("YYYYYY", removed("state-all", 1),
+                 "state-all: device removed while the state was built (0x887a0006), "
+                 "before the COPY create")):
+            with self.subTest(reason=reason):
+                all_receipts = state_receipts(pattern)
+                mutate(all_receipts)
+                self.assertEqual(gate.classify(all_receipts, campaign="state"),
+                                 ("inconclusive", reason))
+                self.assertIn(reason, source)
+        # Each campaign reads only its own table.
+        self.assertEqual(gate.classify(state_receipts("YNYYYN")),
+                         ("inconclusive", "receipt for unknown sequence 'state-executed'"))
+        self.assertEqual(gate.classify(list(reversed(state_receipts("YNYYYN"))),
+                                       campaign="state")[0], "cause:timestamps")
+
+    def test_the_recorded_first_run_still_reads_as_it_did(self):
+        # Schema 1 receipts of the queue campaign keep their verdict.
+        statement, found = gate.verify_directory(RECORDED)
+        self.assertEqual(statement["classification"], "copy_available")
+        self.assertEqual(statement["schema_version"], 1)
+        self.assertEqual(list(found), NAMES)
+        self.assertTrue(all(r["schema_version"] == 1 for r in found.values()))
 
     def test_truth_table_is_the_one_the_device_code_is_tested_against(self):
         cases = cpp_cases()
@@ -228,7 +374,12 @@ class QueueProbe(unittest.TestCase):
         gate.check_receipt(early, log=run_log_of(early))
         gate.check_receipt(receipt("copy-only", True, steps=[], error="D3D12CreateDevice hr=0x887a0004"))
         for change, message in (
-                (lambda r: r.update(schema_version=2), "unknown queue receipt schema 2"),
+                (lambda r: r.update(schema_version=3), "unknown queue receipt schema 3"),
+                (lambda r: r["steps"][0].pop("state"), r"steps\[0\] fields differ.*state"),
+                (lambda r: r["steps"][0].update(state="executed"),
+                 "steps differ from the sequence table"),
+                (lambda r: r["steps"][3].update(failed_call="CreateCommandQueue"),
+                 "a queue step names a failed call"),
                 (lambda r: r.pop("before"), "fields differ from the schema: before"),
                 (lambda r: r.update(extra=1), "fields differ from the schema: extra"),
                 (lambda r: r.update(steps={}), "steps is not a list"),
@@ -259,6 +410,43 @@ class QueueProbe(unittest.TestCase):
             change(broken)
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 gate.check_receipt(broken)
+        # The first campaign's schema 1 receipts, without the state fields.
+        self.assertEqual(gate.check_receipt(as_schema_1(good), log=run_log_of(good)),
+                         as_schema_1(good))
+        mixed = as_schema_1(good)
+        mixed["steps"][0]["state"] = ""
+        with self.assertRaisesRegex(ValueError, r"steps\[0\] fields differ from the schema: state"):
+            gate.check_receipt(mixed)
+        with self.assertRaisesRegex(ValueError, "steps differ from the sequence table"):
+            gate.check_receipt(as_schema_1(receipt("state-buffers", True)),
+                               table=gate.sequences(campaign="state"))
+        # State steps.
+        built = receipt("state-all", False)
+        state_table = gate.sequences(campaign="state")
+        self.assertEqual(gate.check_receipt(copy.deepcopy(built), table=state_table,
+                                            log=run_log_of(built)), built)
+        for change, message in (
+                (lambda r: r["steps"][2].update(created=False, create_hresult=OUT_OF_MEMORY,
+                                                failed_call="CreateComputePipelineState"), None),
+                (lambda r: r["steps"][2].update(created=False, create_hresult=OUT_OF_MEMORY),
+                 "a state that was not built names no failed call"),
+                (lambda r: r["steps"][2].update(failed_call="CreateRootSignature"),
+                 "a built state names a failed call"),
+                (lambda r: r["steps"][2].update(create_hresult=OUT_OF_MEMORY),
+                 "a built state records a failure"),
+                (lambda r: r["steps"][2].update(released=True), "a state step is released"),
+                (lambda r: r["steps"][2].update(queue_type="copy"),
+                 "steps differ from the sequence table"),
+                (lambda r: r["steps"][2].update(state="buffers"),
+                 "steps differ from the sequence table")):
+            broken = copy.deepcopy(built)
+            change(broken)
+            with self.subTest(message=message):
+                if message is None:
+                    gate.check_receipt(broken, table=state_table)
+                else:
+                    with self.assertRaisesRegex(ValueError, message):
+                        gate.check_receipt(broken, table=state_table)
         with self.assertRaisesRegex(ValueError, "receipt is not an object"):
             gate.check_receipt([])
         with self.assertRaisesRegex(ValueError, "expected 'xbox-series-x-declared'"):
@@ -301,7 +489,7 @@ class QueueProbe(unittest.TestCase):
                     ("reason", "because", r"stated classification H3_order \(because\) differs"),
                     ("observations", dict(statement["observations"], **{"copy-only": False}),
                      "stated observations or schema differ"),
-                    ("schema_version", 2, "stated observations or schema differ")):
+                    ("schema_version", 1, "stated observations or schema differ")):
                 stated_path.write_text(json.dumps(dict(statement, **{field: value})))
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
                     gate.verify_directory(tmp)
@@ -373,14 +561,16 @@ class QueueProbe(unittest.TestCase):
         self.assertEqual(gate.DONE_LINE.findall("[xllama] d3d12queues: done sequence=copy-only "
                                                 "steps=0 error=D3D12CreateDevice hr=0x887a0004"),
                          [("copy-only", "0", "D3D12CreateDevice hr=0x887a0004")])
-        # The probe never touches the GGML backend and loads no model.
-        for forbidden in ("ggml", "run_inference", "xllama/inference.h"):
+        # The probe never touches the GGML backend and loads no model. Its one use of
+        # the backend's files is a compiled kernel blob for the pipeline state.
+        self.assertEqual(set(re.findall(r"ggml\w*", probe)), {"ggml_d3d12_mmv_q4_0_t64_dxil"})
+        for forbidden in ("gpu()", "run_inference", "xllama/inference.h"):
             self.assertNotIn(forbidden, probe)
         driver = (ROOT / "scripts/bench-d3d12-queues.sh").read_text()
         self.assertIn("d3d12queues.flag d3d12queues-result.json d3d12queues-result.json.done", driver)
         self.assertIn("--list-sequences", driver)
         # No sequence name is restated in the driver, and it leaves LocalState knobs alone.
-        for name in NAMES:
+        for name in NAMES + STATE_NAMES:
             self.assertNotIn(name, driver)
         self.assertNotRegex(driver, r"\.txt")
 
@@ -391,6 +581,25 @@ class QueueProbe(unittest.TestCase):
                                       capture_output=True, text=True)
             listed = run("--list-sequences")
             self.assertEqual(listed.stdout.split(), NAMES)
+            listed = run("--list-sequences", "--campaign", "state")
+            self.assertEqual(listed.stdout.split(), STATE_NAMES)
+            self.assertNotEqual(run("--list-sequences", "--campaign", "other").returncode, 0)
+            state_dir = Path(tmp) / "state"
+            state_dir.mkdir()
+            write_set(state_dir, state_receipts("YYNYYN"))
+            result = run(str(state_dir), "--campaign", "state", "--hardware", "xbox-series-s",
+                         "--write-classification")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("state-pipeline: app_memory_limit_mb=5120 state:pipeline=0x00000000/"
+                          "removed=0x00000000 create:copy=0x8007000e/removed=0x887a0006",
+                          result.stdout)
+            self.assertIn("CLASSIFICATION=cause:pipeline (COPY was refused after pipeline alone",
+                          result.stdout)
+            self.assertEqual(run(str(state_dir), "--campaign", "state").returncode, 0)
+            # A state directory is not a queue campaign record.
+            result = run(str(state_dir))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("is not a receipt of a sequence in the table", result.stderr)
             self.assertNotEqual(run().returncode, 0)
             write_set(tmp, receipts("NNNNYY"))
             (Path(tmp) / "d3d12-queues-copy-only.log").write_text(
@@ -626,6 +835,29 @@ esac
             result, _ = run("--hardware", "xbox-series-s")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("CLASSIFICATION=H1_type", result.stdout)
+            # The state campaign: its six sequences, one launch each, read by its own rule.
+            shutil.rmtree(out)
+            console_holds(state_receipts("YNYYYN"))
+            result, state = run("--campaign", "state", "--hardware", "xbox-series-s")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((state / "started").read_text().split(), STATE_NAMES)
+            self.assertEqual((state / "sent").read_text(),
+                             "".join(f"xbox-series-s\n{name}\n" for name in STATE_NAMES))
+            self.assertIn("CLASSIFICATION=cause:timestamps (COPY was refused after timestamps "
+                          "alone", result.stdout)
+            self.assertEqual(json.loads(recorded(gate.CLASSIFICATION_FILE))["classification"],
+                             "cause:timestamps")
+            self.assertEqual(sorted(p.name for p in out.glob("d3d12-queues-state-*.json")),
+                             sorted(gate.receipt_name(name) for name in STATE_NAMES))
+            # A state campaign receipt for a queue sequence is refused by the verifier.
+            shutil.rmtree(out)
+            console_holds([receipt("copy-only", True, sequence="state-buffers")])
+            result, _ = run("--campaign", "state")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("d3d12-queues-state-buffers.json: state-buffers: steps differ from the "
+                          "sequence table", result.stderr)
+            self.assertEqual(subprocess.run([driver, "--campaign", "other"], env=env,
+                                            capture_output=True).returncode, 2)
             self.assertEqual(subprocess.run([driver, "--hardware", "ps5"], env=env,
                                             capture_output=True).returncode, 2)
             self.assertEqual(subprocess.run([driver, "--timeout", "soon"], env=env,

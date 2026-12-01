@@ -5,6 +5,7 @@
     #include "xllama/d3d12_queue_probe.h"
 
     #include <cstdio>
+    #include <functional>
     #include <nlohmann/json.hpp>
     #include <sstream>
     #include <utility>
@@ -30,7 +31,7 @@ bool same_plan(const std::vector<D3d12QueueStep>& steps, const std::vector<D3d12
         return false;
     for (std::size_t i = 0; i < steps.size(); ++i)
         if (steps[i].kind != plan[i].kind || steps[i].queue_type != plan[i].queue_type ||
-            steps[i].queue_step != plan[i].queue_step)
+            steps[i].queue_step != plan[i].queue_step || steps[i].state != plan[i].state)
             return false;
     return true;
 }
@@ -42,14 +43,101 @@ std::string join(const std::vector<std::string>& items) {
     return out;
 }
 
+std::string hex(std::uint32_t value) {
+    char text[16];
+    std::snprintf(text, sizeof(text), "0x%08x", static_cast<unsigned>(value));
+    return text;
+}
+
+bool known_state(const std::string& name) {
+    for (const char* state : kD3d12QueueStates)
+        if (name == state)
+            return true;
+    return false;
+}
+
+template <std::size_t N>
+const D3d12QueueSequence* find(const D3d12QueueSequence (&table)[N], const std::string& name) {
+    for (const auto& sequence : table)
+        if (name == sequence.name)
+            return &sequence;
+    return nullptr;
+}
+
+// What the receipts of one campaign must be before its rule is read: one per
+// sequence of the table, one host, one designation, and per receipt no error,
+// a device present before the first step and the table's steps. `check` adds
+// the campaign's own per-receipt reading and returns why it cannot be read, or
+// an empty string. On success `created` holds each sequence's observation in
+// table order and the result is empty; otherwise it is the inconclusive reason.
+using ReceiptCheck = std::function<std::string(
+    const std::string& name, const D3d12QueueProbeResult& receipt, std::size_t observed)>;
+template <std::size_t N>
+std::string read_campaign(const std::vector<D3d12QueueProbeResult>& receipts,
+                          const D3d12QueueSequence (&table)[N], const ReceiptCheck& check,
+                          bool (&created)[N]) {
+    const D3d12QueueProbeResult* by_sequence[N] = {};
+    for (const auto& r : receipts) {
+        std::size_t i = 0;
+        while (i < N && r.sequence != table[i].name)
+            ++i;
+        if (i == N)
+            return "receipt for unknown sequence '" + r.sequence + "'";
+        if (by_sequence[i])
+            return "two receipts for " + r.sequence;
+        by_sequence[i] = &r;
+    }
+    std::vector<std::string> missing, hosts, limits;
+    const auto add_once = [](std::vector<std::string>& seen, std::string value) {
+        for (const auto& other : seen)
+            if (other == value)
+                return;
+        seen.push_back(std::move(value));
+    };
+    for (std::size_t i = 0; i < N; ++i) {
+        if (!by_sequence[i]) {
+            missing.push_back(table[i].name);
+            continue;
+        }
+        add_once(hosts, by_sequence[i]->host);
+        add_once(limits, std::to_string(by_sequence[i]->app_memory_limit_mb));
+    }
+    if (!missing.empty())
+        return "missing sequences: " + join(missing);
+    if (hosts.size() > 1)
+        return "receipts declare different hosts: " + join(hosts);
+    if (limits.size() > 1)
+        return "receipts record different app_memory_limit_mb: " + join(limits);
+
+    for (std::size_t i = 0; i < N; ++i) {
+        const auto& r = *by_sequence[i];
+        const std::string name = table[i].name;
+        if (!r.error.empty())
+            return name + ": probe error: " + r.error;
+        if (r.before.device_removed_reason_hresult != 0)
+            return name + ": device already removed before the first step (" +
+                   hex(r.before.device_removed_reason_hresult) + ")";
+        const auto plan = d3d12_queue_sequence_steps(name);
+        if (!plan || plan->empty() || !same_plan(r.steps, *plan))
+            return name + ": steps differ from the sequence table";
+        const std::size_t observed = observed_step(r.steps);
+        const std::string problem = check(name, r, observed);
+        if (!problem.empty())
+            return problem;
+        created[i] = r.steps[observed].created;
+    }
+    return {};
+}
+
 } // namespace
 
 std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std::string& name) {
-    for (const auto& sequence : kD3d12QueueSequences) {
-        if (name != sequence.name)
-            continue;
+    const D3d12QueueSequence* sequence = find(kD3d12QueueSequences, name);
+    if (!sequence)
+        sequence = find(kD3d12QueueStateSequences, name);
+    if (sequence) {
         std::vector<D3d12QueueStep> steps;
-        std::istringstream words(sequence.steps);
+        std::istringstream words(sequence->steps);
         for (std::string word; words >> word;) {
             D3d12QueueStep step;
             const std::string what = word.substr(1);
@@ -63,11 +151,21 @@ std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std:
                 step.kind = "release";
                 step.queue_step = what[0] - '0';
                 step.queue_type = steps[step.queue_step].queue_type;
+            } else if (word[0] == '=' && known_state(what)) {
+                step.kind = "state";
+                step.state = what;
+                step.queue_step = static_cast<int>(steps.size());
             } else {
                 return std::nullopt; // a malformed row is not a sequence
             }
             steps.push_back(std::move(step));
         }
+        // A state is read by the COPY create that follows it, the last step.
+        bool has_state = false;
+        for (const auto& step : steps)
+            has_state = has_state || step.kind == "state";
+        if (has_state && (steps.back().kind != "create" || steps.back().queue_type != "copy"))
+            return std::nullopt;
         return steps;
     }
     return std::nullopt;
@@ -85,9 +183,11 @@ std::string format_d3d12_queue_probe_json(const D3d12QueueProbeResult& r) {
         steps.push_back({{"kind", s.kind},
                          {"queue_type", s.queue_type},
                          {"queue_step", s.queue_step},
+                         {"state", s.state},
                          {"create_hresult", s.create_hresult},
                          {"created", s.created},
                          {"released", s.released},
+                         {"failed_call", s.failed_call},
                          {"after", state(s.after)}});
     return nlohmann::json{{"schema_version", kD3d12QueueProbeSchema},
                           {"host", r.host},
@@ -127,63 +227,19 @@ classify_d3d12_queue_receipts(const std::vector<D3d12QueueProbeResult>& receipts
         return D3d12QueueVerdict{C::inconclusive, std::move(reason)};
     };
 
-    const D3d12QueueProbeResult* by_sequence[kD3d12QueueSequenceCount] = {};
-    for (const auto& r : receipts) {
-        std::size_t i = 0;
-        while (i < kD3d12QueueSequenceCount && r.sequence != kD3d12QueueSequences[i].name)
-            ++i;
-        if (i == kD3d12QueueSequenceCount)
-            return inconclusive("receipt for unknown sequence '" + r.sequence + "'");
-        if (by_sequence[i])
-            return inconclusive("two receipts for " + r.sequence);
-        by_sequence[i] = &r;
-    }
-    std::vector<std::string> missing, hosts, limits;
-    const auto add_once = [](std::vector<std::string>& seen, std::string value) {
-        for (const auto& other : seen)
-            if (other == value)
-                return;
-        seen.push_back(std::move(value));
-    };
-    for (std::size_t i = 0; i < kD3d12QueueSequenceCount; ++i) {
-        if (!by_sequence[i]) {
-            missing.push_back(kD3d12QueueSequences[i].name);
-            continue;
-        }
-        add_once(hosts, by_sequence[i]->host);
-        add_once(limits, std::to_string(by_sequence[i]->app_memory_limit_mb));
-    }
-    if (!missing.empty())
-        return inconclusive("missing sequences: " + join(missing));
-    if (hosts.size() > 1)
-        return inconclusive("receipts declare different hosts: " + join(hosts));
-    if (limits.size() > 1)
-        return inconclusive("receipts record different app_memory_limit_mb: " + join(limits));
-
     bool created[kD3d12QueueSequenceCount] = {};
-    for (std::size_t i = 0; i < kD3d12QueueSequenceCount; ++i) {
-        const auto& r = *by_sequence[i];
-        const std::string name = kD3d12QueueSequences[i].name;
-        if (!r.error.empty())
-            return inconclusive(name + ": probe error: " + r.error);
-        if (r.before.device_removed_reason_hresult != 0) {
-            char hr[16];
-            std::snprintf(hr, sizeof(hr), "0x%08x",
-                          static_cast<unsigned>(r.before.device_removed_reason_hresult));
-            return inconclusive(name + ": device already removed before the first step (" + hr +
-                                ")");
-        }
-        const auto plan = d3d12_queue_sequence_steps(name);
-        if (!plan || plan->empty() || !same_plan(r.steps, *plan))
-            return inconclusive(name + ": steps differ from the sequence table");
-        const std::size_t observed = observed_step(r.steps);
-        for (std::size_t s = 0; s < r.steps.size(); ++s)
-            if (s != observed && r.steps[s].kind == "create" && !r.steps[s].created)
-                return inconclusive(name + ": step " + std::to_string(s) + " (create " +
-                                    r.steps[s].queue_type +
-                                    ") was refused, which no hypothesis predicts");
-        created[i] = r.steps[observed].created;
-    }
+    const std::string problem = read_campaign(
+        receipts, kD3d12QueueSequences,
+        [](const std::string& name, const D3d12QueueProbeResult& r, std::size_t observed) {
+            for (std::size_t s = 0; s < r.steps.size(); ++s)
+                if (s != observed && r.steps[s].kind == "create" && !r.steps[s].created)
+                    return name + ": step " + std::to_string(s) + " (create " +
+                           r.steps[s].queue_type + ") was refused, which no hypothesis predicts";
+            return std::string();
+        },
+        created);
+    if (!problem.empty())
+        return inconclusive(problem);
 
     // Sequence names in [first, last) whose observed queue was created, or was not.
     const auto where = [&created](std::size_t first, std::size_t last, bool want) {
@@ -235,6 +291,82 @@ classify_d3d12_queue_receipts(const std::vector<D3d12QueueProbeResult>& receipts
                                        ", which neither H2 nor H3 predicts"};
 }
 
+std::string d3d12_queue_state_verdict_text(const D3d12QueueStateVerdict& verdict) {
+    switch (verdict.classification) {
+    case D3d12QueueStateClassification::cause:
+        return "cause:" + verdict.state;
+    case D3d12QueueStateClassification::any_state:
+        return "any_state";
+    case D3d12QueueStateClassification::combination:
+        return "combination";
+    case D3d12QueueStateClassification::not_in_listed_state:
+        return "not_in_listed_state";
+    case D3d12QueueStateClassification::inconclusive:
+        break;
+    }
+    return "inconclusive";
+}
+
+// The truth table is in the header. scripts/verify-d3d12-queues.py applies the
+// same rule (--campaign state); tests/test_d3d12_queues.py holds the two to
+// the same answers.
+D3d12QueueStateVerdict
+classify_d3d12_queue_state_receipts(const std::vector<D3d12QueueProbeResult>& receipts) {
+    using C = D3d12QueueStateClassification;
+    constexpr std::size_t kAlone = kD3d12QueueStateSequenceCount - 1; // the last row: all
+    bool created[kD3d12QueueStateSequenceCount] = {};
+    const std::string problem = read_campaign(
+        receipts, kD3d12QueueStateSequences,
+        [](const std::string& name, const D3d12QueueProbeResult& r, std::size_t observed) {
+            // The COPY create reads the state only if all of it was built on a
+            // device that was still there.
+            for (std::size_t s = 0; s < observed; ++s)
+                if (!r.steps[s].created)
+                    return name + ": state " + r.steps[s].state + " was not built (" +
+                           r.steps[s].failed_call + " hr=" + hex(r.steps[s].create_hresult) + ")";
+            for (std::size_t s = 0; s < observed; ++s)
+                if (r.steps[s].after.device_removed_reason_hresult != 0)
+                    return name + ": device removed while the state was built (" +
+                           hex(r.steps[s].after.device_removed_reason_hresult) +
+                           "), before the COPY create";
+            return std::string();
+        },
+        created);
+    if (!problem.empty())
+        return {C::inconclusive, {}, problem};
+
+    // Rows 0..kAlone-1 build one state each, in kD3d12QueueStates order.
+    std::vector<std::string> refused;
+    for (std::size_t i = 0; i < kAlone; ++i)
+        if (!created[i])
+            refused.push_back(kD3d12QueueStates[i]);
+    if (created[kAlone]) {
+        if (refused.empty())
+            return {C::not_in_listed_state,
+                    {},
+                    "COPY was created after each state alone and after all states together: the "
+                    "cause is not in the listed state"};
+        return {C::inconclusive,
+                {},
+                "COPY was refused after " + join(refused) +
+                    " alone but created after all states together, which no prediction covers"};
+    }
+    if (refused.empty())
+        return {C::combination,
+                {},
+                "COPY was created after each state alone and refused after all states together: "
+                "the combination is needed"};
+    if (refused.size() == 1)
+        return {C::cause, refused[0],
+                "COPY was refused after " + refused[0] +
+                    " alone and after all states together, and created after each other state "
+                    "alone"};
+    return {C::any_state,
+            {},
+            "COPY was refused after each of " + join(refused) +
+                " alone and after all states together: each of them suffices"};
+}
+
 D3d12QueueProbeResult run_d3d12_queue_probe(const std::string& host, const std::string& sequence) {
     D3d12QueueProbeResult r;
     r.host = host;
@@ -264,13 +396,140 @@ void run_steps(D3d12QueueProbeResult& r, std::vector<D3d12QueueStep>) {
 
     #else // _WIN32 — the probe itself
 
+        #include <cstdlib>
+        #include <memory>
+
         #include "d3d12_compute.h"
+  // The backend's first compute kernel, for the pipeline state. Only the
+        // compiled bytes: the probe registers no backend.
+        #include "ggml_d3d12_mmv_q4_0_t64_dxil.h"
         #include "xllama/platform.h"
 
 namespace xllama {
 namespace {
 
 using Microsoft::WRL::ComPtr;
+
+// The backend's timestamp query heaps and their resolve buffers: the one it
+// creates at init (2 queries, 256 bytes), and the dispatch timing's at its
+// smallest (256 queries, 8 bytes each rounded up to 256).
+constexpr UINT kTimestampQueries = 2;
+constexpr UINT64 kTimestampResolveBytes = 256;
+constexpr UINT kDispatchTimestampQueries = 256;
+constexpr UINT64 kDispatchTimestampResolveBytes = 2048;
+
+// Everything the state steps built. It outlives the COPY create and is
+// released when the sequence ends, or kept until the process exits if the
+// executed list's fence never completed.
+struct HeldState {
+    d3d12c::ProbeCommands executed; // DIRECT queue, fence, allocator and list
+    ComPtr<ID3D12QueryHeap> timestamps;
+    ComPtr<ID3D12Resource> timestamps_resolve;
+    ComPtr<ID3D12QueryHeap> dispatch_timestamps;
+    ComPtr<ID3D12Resource> dispatch_timestamps_resolve;
+    ComPtr<ID3D12RootSignature> root;
+    ComPtr<ID3D12PipelineState> pipeline;
+    d3d12c::ProbeCommands commands; // allocator and list only, no queue
+    ComPtr<ID3D12Resource> weights;
+    ComPtr<ID3D12Resource> staging;
+};
+
+// Records a state that was not built: the call and its HRESULT.
+bool not_built(D3d12QueueStep& step, const std::string& call, HRESULT hr) {
+    step.created = false;
+    step.failed_call = call;
+    step.create_hresult = static_cast<std::uint32_t>(hr);
+    return false;
+}
+
+// The same from a d3d12_compute error, "<call> hr=0x…", or a message with no
+// HRESULT (a fence that did not complete), recorded as E_FAIL.
+bool not_built(D3d12QueueStep& step, const std::string& error) {
+    const std::size_t at = error.rfind(" hr=0x");
+    if (at == std::string::npos)
+        return not_built(step, error, E_FAIL);
+    return not_built(step, error.substr(0, at),
+                     static_cast<HRESULT>(std::strtoul(error.c_str() + at + 6, nullptr, 16)));
+}
+
+// One kind of state from kD3d12QueueStates on `device`, kept in `held`.
+// Returns step.created.
+bool build_state(ID3D12Device* device, HeldState& held, D3d12QueueStep& step) {
+    std::string error;
+    HRESULT hr = S_OK;
+    step.created = true;
+    if (step.state == "executed") {
+        // The CommandContext the backend derives from: a DIRECT queue with its
+        // fence, one allocator and list. One UAV barrier, executed and waited
+        // on through the shared Submission fence rules.
+        d3d12c::ProbeCommands& c = held.executed;
+        c.device = device;
+        if (!c.init_queue(&error) || !c.init_list(&error))
+            return not_built(step, error);
+        D3D12_RESOURCE_BARRIER barrier = {};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; // null resource: every UAV access
+        c.cl->ResourceBarrier(1, &barrier);
+        if (!c.close_list(error) || !c.execute(error))
+            return not_built(step, error);
+    } else if (step.state == "timestamps") {
+        D3D12_QUERY_HEAP_DESC desc = {};
+        desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+        desc.Count = kTimestampQueries;
+        hr = device->CreateQueryHeap(&desc, IID_PPV_ARGS(&held.timestamps));
+        if (FAILED(hr))
+            return not_built(step, "CreateQueryHeap(2)", hr);
+        held.timestamps_resolve = d3d12c::create_buffer(
+            device, kTimestampResolveBytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE,
+            D3D12_RESOURCE_STATE_COPY_DEST, "ts_rb", &error);
+        if (!held.timestamps_resolve)
+            return not_built(step, error);
+        desc.Count = kDispatchTimestampQueries;
+        hr = device->CreateQueryHeap(&desc, IID_PPV_ARGS(&held.dispatch_timestamps));
+        if (FAILED(hr))
+            return not_built(step, "CreateQueryHeap(256)", hr);
+        held.dispatch_timestamps_resolve = d3d12c::create_buffer(
+            device, kDispatchTimestampResolveBytes, D3D12_HEAP_TYPE_READBACK,
+            D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, "dts_rb", &error);
+        if (!held.dispatch_timestamps_resolve)
+            return not_built(step, error);
+    } else if (step.state == "pipeline") {
+        held.root = d3d12c::create_backend_root_sig(device, false, &error);
+        if (!held.root)
+            return not_built(step, error);
+        D3D12_COMPUTE_PIPELINE_STATE_DESC desc = {};
+        desc.pRootSignature = held.root.Get();
+        desc.CS.pShaderBytecode = kGgmlD3d12MmvQ40T64Dxil;
+        desc.CS.BytecodeLength = kGgmlD3d12MmvQ40T64DxilSize;
+        hr = device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&held.pipeline));
+        if (FAILED(hr))
+            return not_built(step, "CreateComputePipelineState", hr);
+    } else if (step.state == "commands") {
+        // As the backend holds its allocator and list while it records: created
+        // open, closed at init, then both reset for the next list, left open.
+        d3d12c::ProbeCommands& c = held.commands;
+        c.device = device;
+        if (!c.init_list(&error) || !c.close_list(error) || !c.reset_list(nullptr, error))
+            return not_built(step, error);
+    } else if (step.state == "buffers") {
+        held.weights = d3d12c::create_buffer(device, kD3d12QueueStateDefaultBytes,
+                                             D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE,
+                                             D3D12_RESOURCE_STATE_COMMON, "D3D12_Weights", &error);
+        if (!held.weights)
+            return not_built(step, error);
+        held.staging = d3d12c::create_buffer(device, kD3d12QueueStateUploadBytes,
+                                             D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
+                                             D3D12_RESOURCE_STATE_GENERIC_READ, "staging", &error);
+        if (!held.staging)
+            return not_built(step, error);
+        void* mapped = nullptr; // mapped for its lifetime, as the backend's ring is
+        hr = held.staging->Map(0, nullptr, &mapped);
+        if (FAILED(hr))
+            return not_built(step, "Map staging", hr);
+    } else {
+        return not_built(step, "unknown state " + step.state, E_INVALIDARG);
+    }
+    return true;
+}
 
 // One line per step as it ends, so an interrupted run still says how far it got.
 void note(const std::string& line) {
@@ -316,16 +575,24 @@ void run_steps(D3d12QueueProbeResult& r, std::vector<D3d12QueueStep> plan) {
     r.before = state();
     note("before " + describe(r.before));
 
-    // The queues receive no commands. queues[i] is what step i created. A
-    // step after a refused create or a removed device still runs:
-    // CreateCommandQueue on a removed device returns an HRESULT, and that
-    // result is part of the record.
+    // The queues receive no commands. queues[i] is what step i created; a
+    // state step builds into `held`. A step after a refused create, a state
+    // not built or a removed device still runs: CreateCommandQueue on a
+    // removed device returns an HRESULT, and that result is part of the record.
     r.steps = std::move(plan);
     std::vector<ComPtr<ID3D12CommandQueue>> queues(r.steps.size());
+    auto held = std::make_unique<HeldState>();
     for (std::size_t i = 0; i < r.steps.size(); ++i) {
         D3d12QueueStep& step = r.steps[i];
-        std::string line = "step " + std::to_string(i) + " " + step.kind + " " + step.queue_type;
-        if (step.kind == "create") {
+        std::string line = "step " + std::to_string(i) + " " + step.kind + " " +
+                           (step.kind == "state" ? step.state : step.queue_type);
+        if (step.kind == "state") {
+            build_state(device.Get(), *held, step);
+            line += " built=" + std::to_string(step.created);
+            if (!step.created)
+                line += " " + d3d12c::hr_message(step.failed_call.c_str(),
+                                                 static_cast<HRESULT>(step.create_hresult));
+        } else if (step.kind == "create") {
             D3D12_COMMAND_QUEUE_DESC desc = {};
             desc.Type = list_type(step.queue_type);
             const HRESULT hr = device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queues[i]));
@@ -343,6 +610,10 @@ void run_steps(D3d12QueueProbeResult& r, std::vector<D3d12QueueStep> plan) {
         step.after = state();
         note(line + " " + describe(step.after));
     }
+    // A list whose fence never completed may still be in flight: its queue
+    // and objects stay owned until the process exits.
+    if (held->executed.pending())
+        static_cast<void>(held.release());
 }
 
 } // namespace

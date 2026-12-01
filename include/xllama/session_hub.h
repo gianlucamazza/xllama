@@ -33,6 +33,7 @@
 #pragma once
 
 #include "xllama/session.h"
+#include "xllama/session_preload.h"
 #include "xllama/session_residency.h"
 #include "xllama/session_spec.h" // same_load
 
@@ -60,6 +61,8 @@ struct SessionHub {
     // "warming up, wait briefly" from "another job is active, report busy"
     // before they attempt mtx (observed on-console during Phase C validation).
     std::atomic<bool> preloading{false};
+    // The retry of a pre-load that found |preloading| taken (session_preload.h).
+    PreloadFollowUp preload_follow_up;
 
     SessionResidency residency; // guarded by mtx
 
