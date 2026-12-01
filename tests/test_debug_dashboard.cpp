@@ -164,6 +164,42 @@ TEST_CASE("debug dashboard derives tok/s only from measured inference timings") 
     CHECK(snap.n_prompt.value == 80);
 }
 
+TEST_CASE("debug dashboard shows D3D12 phase totals only when the turn measured them") {
+    // A CPU turn measured nothing: the rows say so instead of showing zeros.
+    InferenceResult cpu;
+    cpu.success = true;
+    DebugDashboardInputs in;
+    in.last_inference = cpu;
+    auto snap = compose_debug_dashboard(in);
+    CHECK_FALSE(snap.d3d12_prefill.available);
+    CHECK_FALSE(snap.d3d12_decode.available);
+    std::string text = format_debug_dashboard(snap);
+    CHECK(text.find("  d3d12 prefill: unavailable\n") != std::string::npos);
+    CHECK(text.find("  d3d12 decode: unavailable\n") != std::string::npos);
+
+    InferenceResult gpu = cpu;
+    gpu.gpu_layers = 99;
+    gpu.d3d12_prefill = xllama::D3d12PhaseTotals{1280, 16};
+    gpu.d3d12_decode = xllama::D3d12PhaseTotals{0, 0}; // measured, no GPU work
+    in.last_inference = gpu;
+    snap = compose_debug_dashboard(in);
+    REQUIRE(snap.d3d12_prefill.available);
+    CHECK(snap.d3d12_prefill.value.dispatches == 1280);
+    CHECK(snap.d3d12_prefill.value.submissions == 16);
+    REQUIRE(snap.d3d12_decode.available);
+    text = format_debug_dashboard(snap);
+    CHECK(text.find("  d3d12 prefill: 1280 dispatches, 16 submissions\n") != std::string::npos);
+    CHECK(text.find("  d3d12 decode: 0 dispatches, 0 submissions\n") != std::string::npos);
+
+    // A turn that failed during decode still shows the prefill it measured.
+    InferenceResult failed;
+    failed.d3d12_prefill = xllama::D3d12PhaseTotals{64, 2};
+    in.last_inference = failed;
+    snap = compose_debug_dashboard(in);
+    CHECK(snap.d3d12_prefill.available);
+    CHECK_FALSE(snap.d3d12_decode.available);
+}
+
 TEST_CASE("debug dashboard leaves tok/s unavailable without timings") {
     InferenceResult missing;
     missing.success = true;

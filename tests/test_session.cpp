@@ -267,6 +267,9 @@ TEST_CASE("Session reports the applied GPU layers, not the request (opt-in model
     const auto res = session->generate(gp);
     REQUIRE_MESSAGE(res.success, res.error_msg);
     CHECK(res.gpu_layers == session->gpu_layers());
+    // A CPU session measured no D3D12 phase: unset, not zero.
+    CHECK_FALSE(res.d3d12_prefill.has_value());
+    CHECK_FALSE(res.d3d12_decode.has_value());
 }
 
 TEST_CASE("Session::create fails when LoRA path is invalid (llama)") {

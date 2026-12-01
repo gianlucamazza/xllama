@@ -115,6 +115,10 @@ struct DebugDashboardSnapshot {
     DebugMetric<int> n_eval;
     DebugMetric<int> live_tokens;
     DebugMetric<double> live_decode_tok_s;
+    // D3D12 backend work of the last turn, by phase. Unavailable for a turn
+    // that did not measure the phase (a CPU turn); never zeros in its place.
+    DebugMetric<D3d12PhaseTotals> d3d12_prefill;
+    DebugMetric<D3d12PhaseTotals> d3d12_decode;
 
     DebugMetric<DebugAdmissionState> admission;
     DebugMetric<uint64_t> queue_depth;
@@ -234,6 +238,10 @@ inline DebugDashboardSnapshot compose_debug_dashboard(const DebugDashboardInputs
             s.n_p_eval = {true, r.n_p_eval};
         if (r.n_eval > 0)
             s.n_eval = {true, r.n_eval};
+        if (r.d3d12_prefill)
+            s.d3d12_prefill = {true, *r.d3d12_prefill};
+        if (r.d3d12_decode)
+            s.d3d12_decode = {true, *r.d3d12_decode};
     }
 
     if (in.live_decode_tok_s)
@@ -271,6 +279,13 @@ inline std::string format_debug_fixed(const DebugMetric<double>& m, const char* 
     char buf[64];
     std::snprintf(buf, sizeof(buf), fmt, m.value);
     return buf;
+}
+
+inline std::string format_debug_d3d12_phase(const DebugMetric<D3d12PhaseTotals>& m) {
+    if (!m.available)
+        return kDebugUnavailable;
+    return std::to_string(m.value.dispatches) + " dispatches, " +
+           std::to_string(m.value.submissions) + " submissions";
 }
 
 // The layers on the GPU are the applied count. The request is shown next to it
@@ -317,6 +332,8 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     out << "  decode tokens: " << format_debug_count(s.n_eval) << "\n";
     out << "  live decode tok/s: " << format_debug_fixed(s.live_decode_tok_s, "%.1f") << "\n";
     out << "  live tokens: " << format_debug_count(s.live_tokens) << "\n";
+    out << "  d3d12 prefill: " << format_debug_d3d12_phase(s.d3d12_prefill) << "\n";
+    out << "  d3d12 decode: " << format_debug_d3d12_phase(s.d3d12_decode) << "\n";
     out << "Admission\n";
     out << "  state: "
         << (s.admission.available ? admission_state_label(s.admission.value) : kDebugUnavailable)
