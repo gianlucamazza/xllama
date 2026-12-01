@@ -565,7 +565,7 @@ void throw_if_failed(HRESULT hr, const char* what, GpugemvResult& r) {
 }
 
 ComPtr<ID3D12RootSignature> create_root_sig(ID3D12Device* device, GpugemvResult& r) {
-    return d3d12c::create_gemv_root_sig(device, &r.error_msg);
+    return d3d12c::create_table_root_sig(device, 2, &r.error_msg);
 }
 
 ComPtr<ID3D12Resource> create_buffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heap,

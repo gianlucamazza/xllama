@@ -104,19 +104,71 @@ TEST_CASE("personalized_manifest_override_json: shape for LocalState merge") {
     CHECK(j.find("400000000") != std::string::npos);
 }
 
-TEST_CASE("count_usable_preference_samples: skips dislike and empty") {
+TEST_CASE("count_preference_samples: by origin, skipping dislike, empty and unlabelled lines") {
     const TestTmpDir tmp;
     const std::string path = (tmp.path / "samples.jsonl").string();
     {
         std::ofstream out(path);
-        out << "{\"label\":\"like\",\"messages\":[{\"role\":\"user\",\"content\":\"a\"}]}\n";
-        out << "{\"label\":\"dislike\",\"messages\":[{\"role\":\"user\",\"content\":\"b\"}]}\n";
-        out << "{\"label\":\"correction\",\"messages\":[{\"role\":\"user\",\"content\":\"c\"}]}\n";
+        out << R"({"origin":"gui","label":"like","messages":[{"role":"user","content":"a"}]})"
+            << "\n";
+        out << R"({"origin":"gui","label":"dislike","messages":[{"role":"user","content":"b"}]})"
+            << "\n";
+        out << R"({"origin":"lan","label":"correction","messages":[{"role":"user","content":"c"}]})"
+            << "\n";
+        // Written before origins were recorded: the less trusted origin.
+        out << R"({"label":"like","messages":[{"role":"user","content":"d"}]})"
+            << "\n";
         out << "\n";
         out << "not-json\n";
     }
-    CHECK(count_usable_preference_samples(path) == 2);
-    CHECK(count_usable_preference_samples("no-such-file.jsonl") == 0);
+    const PreferenceSampleCounts counts = count_preference_samples(path);
+    CHECK(counts.gui == 1);
+    CHECK(counts.lan == 2);
+    CHECK(counts.usable(false) == 1);
+    CHECK(counts.usable(true) == 3);
+    const PreferenceSampleCounts none = count_preference_samples("no-such-file.jsonl");
+    CHECK(none.gui == 0);
+    CHECK(none.lan == 0);
+}
+
+TEST_CASE("format_sample_counts: what a run uses, and what it leaves out") {
+    PreferenceSampleCounts counts;
+    CHECK(format_sample_counts(counts, false) == "0 samples rated on the pad");
+    counts.gui = 1;
+    CHECK(format_sample_counts(counts, false) == "1 sample rated on the pad");
+    CHECK(format_sample_counts(counts, true) == "1 sample rated on the pad");
+    counts.lan = 1;
+    CHECK(format_sample_counts(counts, false) ==
+          "1 sample rated on the pad; 1 more, sent over the LAN or saved before origins were "
+          "recorded, is not used");
+    counts.gui = 3;
+    counts.lan = 5;
+    CHECK(format_sample_counts(counts, false) ==
+          "3 samples rated on the pad; 5 more, sent over the LAN or saved before origins were "
+          "recorded, are not used");
+    CHECK(format_sample_counts(counts, true) ==
+          "8 samples: 3 rated on the pad, 5 from the LAN or older");
+}
+
+TEST_CASE("build_personalize_job: pad samples only unless the user opted in to LAN ones") {
+    PersonalizeSpec spec;
+    spec.base_model = "training/base-f16.gguf";
+    TrainingJob job;
+    std::string err;
+    REQUIRE_MESSAGE(build_personalize_job(spec, job, &err), err);
+    CHECK(job.gui_samples_only);
+    CHECK(format_personalize_job_json(job).find("\"gui_samples_only\": true") != std::string::npos);
+
+    spec.include_lan_samples = true;
+    REQUIRE_MESSAGE(build_personalize_job(spec, job, &err), err);
+    CHECK_FALSE(job.gui_samples_only);
+    const std::string written = format_personalize_job_json(job);
+    CHECK(written.find("\"gui_samples_only\": false") != std::string::npos);
+
+    // The file the app writes is the job the engine reads back.
+    TrainingJob parsed;
+    REQUIRE_MESSAGE(parse_training_job_json(written, parsed, &err), err);
+    CHECK_FALSE(parsed.gui_samples_only);
 }
 
 TEST_CASE("parse_train_result_done") {
@@ -127,7 +179,19 @@ TEST_CASE("parse_train_result_done") {
 }
 
 TEST_CASE("format_train_progress_json: stable keys") {
-    const std::string j = format_train_progress_json("train", 2, 8, 1, 10, 1.5);
+    DeviceTrainProgress p;
+    p.stage = TrainStage::Train;
+    p.epoch = 2;
+    p.epochs = 8;
+    p.ibatch = 10;
+    p.ibatch_max = 10;
+    p.loss = 1.5;
+    p.elapsed_s = 61.26;
+    const std::string j = format_train_progress_json(p);
+    CHECK(j.find("\"fraction\":0.3250") != std::string::npos); // 0.15 + 0.70 * 2 / 8
+    CHECK(j.find("\"elapsed_s\":61.3") != std::string::npos);
+    p.stage = TrainStage::RetentionCheck;
+    CHECK(format_train_progress_json(p).find("\"stage\":\"retention_check\"") != std::string::npos);
     CHECK(j.find("\"stage\":\"train\"") != std::string::npos);
     CHECK(j.find("\"epoch\":2") != std::string::npos);
     CHECK(j.find("\"epochs\":8") != std::string::npos);
@@ -258,6 +322,8 @@ TEST_CASE("make_train_outcome and format_train_outcome: the five ways a run ends
     CHECK(cancelled.kind == TrainOutcomeKind::Cancelled);
     CHECK(std::string(train_outcome_name(cancelled.kind)) == "cancelled");
     CHECK(format_train_outcome(cancelled) == "Training cancelled. Nothing was changed.");
+    CHECK(format_train_outcome_json(cancelled) ==
+          "{\"outcome\":\"cancelled\",\"message\":\"Training cancelled. Nothing was changed.\"}");
 
     // A failure after the gate passed keeps its own reason: the two readings
     // are within the limit, so it is not a rejection.

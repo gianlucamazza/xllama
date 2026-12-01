@@ -8,6 +8,9 @@ completes, and that the process serves a request afterwards. Refs
 
 **Result: `GATE=PASS`**, verified by
 `scripts/verify-d3d12-fault.py --hardware xbox-series-s --run-log d3d12-fault.log d3d12-fault.json`.
+The receipt is schema 1; the verifier that reads it is the one of `7c4c1dff` (PR #908).
+Later verifiers read schema 2, which adds the weight size and the memory
+records of [#882](https://github.com/gianlucamazza/xllama/issues/882).
 
 Package: `xllama_1.12.0.2983_x64.msix`, CI `build-uwp` run 46473604540 on
 `f7b2694c` (PR #908), SHA-256

@@ -26,6 +26,7 @@
     #include "xllama/d3d12_shader_model.h"
 
     #include <chrono>
+    #include <cstdint>
     #include <initializer_list>
     #include <string>
     #include <thread>
@@ -43,6 +44,34 @@ std::string hr_message(const char* what, HRESULT hr);
 // adapter. On failure returns null and sets *err.
 ComPtr<ID3D12Device> create_device(std::string* err);
 
+// The DXGI adapter `device` was created on. Null when the factory or the
+// lookup by LUID fails.
+// Defined here, like the next one: the capability receipt's WARP harness
+// links d3d12_capabilities.cpp without d3d12_compute.cpp.
+inline ComPtr<IDXGIAdapter1> device_adapter(ID3D12Device* device) {
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    if (!device || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
+        FAILED(factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))))
+        return {};
+    return adapter;
+}
+
+// Budget and current usage of the adapter's local memory segment
+// (QueryVideoMemoryInfo, node 0). False, with the outputs untouched, when
+// `adapter` is null or the query fails.
+inline bool query_local_video_memory(IDXGIAdapter1* adapter, std::uint64_t* budget_bytes,
+                                     std::uint64_t* usage_bytes) {
+    ComPtr<IDXGIAdapter3> memory_adapter;
+    DXGI_QUERY_VIDEO_MEMORY_INFO mem = {};
+    if (!adapter || FAILED(adapter->QueryInterface(IID_PPV_ARGS(&memory_adapter))) ||
+        FAILED(memory_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mem)))
+        return false;
+    *budget_bytes = mem.Budget;
+    *usage_bytes = mem.CurrentUsage;
+    return true;
+}
+
 // D3D12_FEATURE_SHADER_MODEL through d3d12_query_shader_model (6.9 down on
 // E_INVALIDARG). Callers decide with d3d12_shader_model_meets_6_4.
 D3d12ShaderModelResult query_shader_model(ID3D12Device* device);
@@ -59,8 +88,19 @@ ComPtr<ID3D12Resource> create_buffer_props(ID3D12Device* device, UINT64 bytes,
                                            D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,
                                            const char* name, std::string* err);
 
-// Root signature of the GEMV shaders: one table with b0 CBV, t0 + t1 SRV, u0 UAV.
-ComPtr<ID3D12RootSignature> create_gemv_root_sig(ID3D12Device* device, std::string* err);
+// Root signature of the probe shaders: one table with b0 CBV, t0..t(srv_count-1)
+// SRVs and u0 UAV, at table offsets 0..srv_count+1. gpubw takes one SRV, the
+// GEMV shaders (gpugemv, gpustep) two. srv_count is 1..kMaxTableSrvs.
+constexpr UINT kMaxTableSrvs = 2;
+ComPtr<ID3D12RootSignature> create_table_root_sig(ID3D12Device* device, UINT srv_count,
+                                                  std::string* err);
+
+// Root signature of the d3d12 backend's kernels (ggml_d3d12_init.cpp), root
+// descriptors only: b0 eight 32-bit constants, t0 weights SRV, u0 output and
+// u1 activations UAVs, and with `with_rope` u2, the ROPE cos/sin table. Here so
+// the queue probe can build the backend's signature without the backend.
+ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool with_rope,
+                                                    std::string* err);
 
 struct FenceEvent {
     HANDLE h = nullptr;

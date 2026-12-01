@@ -4,7 +4,7 @@
 
 **Baseline.** `origin/main` at `12770124` (30 November 2026). Line numbers below are from that revision, and "today" under Intent describes that revision.
 
-**Progress (30 November 2026).** Merged: S1-1 [#877](https://github.com/gianlucamazza/xllama/pull/877), S1-2 [#887](https://github.com/gianlucamazza/xllama/pull/887), S1-3 [#888](https://github.com/gianlucamazza/xllama/pull/888), S1-4 [#889](https://github.com/gianlucamazza/xllama/pull/889), S1-5 [#891](https://github.com/gianlucamazza/xllama/pull/891), S1-6 [#897](https://github.com/gianlucamazza/xllama/pull/897), S1-7 [#908](https://github.com/gianlucamazza/xllama/pull/908) and S1-8 [#900](https://github.com/gianlucamazza/xllama/pull/900): every row of stage 1. The fault probe's Series S receipt passed (`GATE=PASS`, [2026-11-30-d3d12-fault](../../../bench/results/2026-11-30-d3d12-fault/README.md)); closing #714 against it is the remaining step. The slicer, the `#include "ggml_d3d12.cpp"` in `graph.cpp` and the `create_device=` definitions described under Intent are gone.
+**Progress (30 November 2026).** Merged: S1-1 [#877](https://github.com/gianlucamazza/xllama/pull/877), S1-2 [#887](https://github.com/gianlucamazza/xllama/pull/887), S1-3 [#888](https://github.com/gianlucamazza/xllama/pull/888), S1-4 [#889](https://github.com/gianlucamazza/xllama/pull/889), S1-5 [#891](https://github.com/gianlucamazza/xllama/pull/891), S1-6 [#897](https://github.com/gianlucamazza/xllama/pull/897), S1-7 [#908](https://github.com/gianlucamazza/xllama/pull/908) and S1-8 [#900](https://github.com/gianlucamazza/xllama/pull/900): every row of stage 1. The fault probe's Series S receipt passed (`GATE=PASS`, [2026-11-30-d3d12-fault](../../../bench/results/2026-11-30-d3d12-fault/README.md)); the ADR 0010 control of LFM2.5-1.2B was rerun byte-identical ([evidence](../../research/evidence/2026-11-30-adr0010-control-lfm25-1.2b-rerun/README.md)), and #714 is closed. Follow-ups: #882 (memory next to a CPU reload) and #941 (why the console refuses a COPY queue). The slicer, the `#include "ggml_d3d12.cpp"` in `graph.cpp` and the `create_device=` definitions described under Intent are gone.
 
 ## Intent
 
@@ -13,7 +13,7 @@ Every D3D12 submission in this repository answers the same question after `Execu
 Two implementations answer it today and share no code:
 
 - The probes (`gpubw`, `gpugemv`, `gpustep`) use `ProbeMarker`, `ProbeSlot` and `QueueFence::retire_probe` in [d3d12_compute.h](../../../src/bridge/d3d12_compute.h) and [d3d12_compute.cpp](../../../src/bridge/d3d12_compute.cpp).
-- The GGML backend uses `poll_submission`, `wait_submission` and `run_now` in [ggml_d3d12.cpp](../../../src/bridge/ggml_d3d12.cpp) (lines 1345-1457), with its own fence, target counter and `marker_accepted` flag on `struct Gpu`.
+- The GGML backend uses `poll_submission`, `wait_submission` and `run_now` in [ggml_d3d12.cpp](https://github.com/gianlucamazza/xllama/blob/127701240ad4d5443f6e3708189869375e754105/src/bridge/ggml_d3d12.cpp#L1345-L1457) (lines 1345-1457), with its own fence, target counter and `marker_accepted` flag on `struct Gpu`.
 
 They already disagree. When `Signal` is rejected, the backend calls `GetDeviceRemovedReason()` to tell a live queue from a removed device; `ProbeMarker::retire` only looks for a fence value of `UINT64_MAX`.
 

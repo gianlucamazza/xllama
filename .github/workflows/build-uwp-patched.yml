@@ -1,12 +1,12 @@
 name: build-uwp-patched
 
-# Manual lane: build the #2280-patched onnxruntime-genai.dll from source
+# Manual lane: build the patched onnxruntime-genai.dll from source
 # (scripts/vendor-genai-dml-patch.ps1 -Build: the nuspec-pinned rel-0.14.1 commit,
-# verified by scripts/prepare_genai_source.py, +
-# patches/onnxruntime-genai-2280-dml-fallback.patch) and package the unified MSIX
+# verified by scripts/prepare_genai_source.py, + the reviewed patches it lists,
+# #2280 then #2300) and package the unified MSIX
 # with it, without a local Windows machine. The package equals the shipping one
 # except for the GenAI DLL under test: it carries the same pinned patched
-# onnxruntime.dll from vendor-dlls-v1 (-PatchedOrt), and a final step checks
+# onnxruntime.dll from vendor-dlls-v2 (-PatchedOrt), and a final step checks
 # both runtime DLLs inside the MSIX (#885). Reusable only: start it with
 #   gh workflow run build-uwp.yml -f genai_lane=true -f genai_source_url=<git url>
 # so the package takes build-uwp's run number as its revision (#938): unique,
@@ -14,7 +14,7 @@ name: build-uwp-patched
 # with no hand-picked revision. The source build is slow and this lane exists
 # only to REFRESH the pin. The shipping lane in
 # build-uwp.yml already installs the patched DLL (matrix entry `patched: true`,
-# downloaded from the vendor-dlls-v1 release and SHA256-verified) — it does not
+# downloaded from the vendor-dlls-v2 release and SHA256-verified) — it does not
 # ship a vanilla DLL. Drop conditions for the pin: see docs/vendor-lifecycle-plan.md
 # and issue #84.
 on:
@@ -58,7 +58,7 @@ jobs:
 
       # The shipping ORT, so the lane package differs from shipping only in the
       # GenAI DLL under test (#885).
-      - name: Download the pinned patched onnxruntime.dll (vendor-dlls-v1)
+      - name: Download the pinned patched onnxruntime.dll (vendor-dlls-v2)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,7 +67,7 @@ jobs:
           vendor/onnxruntime-patched/win-x64
           vendor/onnxruntime-patched/SHA256SUMS
 
-      - name: Build patched onnxruntime-genai.dll (#2280) from source
+      - name: Build patched onnxruntime-genai.dll (#2280, #2300) from source
         shell: pwsh
         env:
           GENAI_SOURCE_URL: ${{ inputs.source_url }}

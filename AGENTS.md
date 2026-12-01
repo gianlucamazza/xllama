@@ -55,9 +55,11 @@ code): a local xwin splat of the MSVC CRT + Windows SDK lets
 `build-uwp` round trip. The one-time `xwin splat` command is in the script
 header; accepting the Microsoft licence is the developer's call, and nothing
 from the splat is committed. It also needs the `llama.cpp` submodule checkout
-(`LLAMA_CPP_DIR` points a worktree at another checkout of the same pin). It is not a build: no linking, no `uwp/`, MSVC
-stays the reference. It also covers the harnesses under `tests/windows/`, and CI runs it on pull requests that touch
-those sources (`win-syntax.yml`, not a required check). `cmake -DXLLAMA_TARGET=uwp`
+(`LLAMA_CPP_DIR` points a worktree at another checkout of the same pin). It is not a build: no `uwp/`, MSVC
+stays the reference. It also covers the harnesses under `tests/windows/`. `scripts/check-win-link.sh` then links,
+with `clang-cl` and `lld-link`, the harnesses that need only the bridge sources, so an unresolved symbol shows up
+locally; the harnesses that link ggml or llama.cpp, and every run on WARP, stay CI's (`d3d12-warp.yml`). CI runs both on pull requests
+that touch those sources (`win-syntax.yml`, not a required check). `cmake -DXLLAMA_TARGET=uwp`
 is a deliberate fatal error that points at `scripts/build-uwp.ps1`; CI checks
 that message.
 
@@ -188,13 +190,15 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_prepare_ort_source.py \
   tests/test_prepare_genai_source.py \
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
+  tests/test_d3d12_queues.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
-  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_bench_headline_remeasure.py \
+  tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py \
+  tests/test_changelog.py tests/test_console_restart.py tests/test_bench_headline_remeasure.py \
   tests/test_eval_standard.py tests/test_hellaswag_token_mean.py \
   tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py \
   tests/test_bench_roofline.py tests/test_capability_matrix.py \
-  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py \
+  tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py tests/test_cmake_presets.py \
   tests/test_ci_change_scope.py tests/test_score_asr_probe.py \
   tests/test_log_greps.py tests/test_sdk_reference.py
 ```
@@ -240,7 +244,7 @@ source ~/.config/xllama/xbox-env
 # gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
 # (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
-# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|all
+# modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|inapp-train-cancel|all
 ./scripts/validate-console-training.sh <mode>
 ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>
 ```
@@ -346,6 +350,7 @@ Load-bearing headers agents usually touch:
 | `diffusion/request.h`                | Image request contract: steps and seed on every surface                                      |
 | `stability_attribution.h`            | Image-dialog Stability §IV.a credit predicate                                                |
 | `catalog_trust.h`                    | UWP-only catalogue signature types                                                           |
+| `d3d12_queue_probe.h`                | `d3d12queues.flag`: queue sequence table, receipt, six-receipt classification (#941)         |
 
 Sampler chains are not headers under `include/`: `src/bridge/sampler_chain.h`
 (llama.cpp) and `src/bridge/ort_sampling.h` (ORT). Decode loops are
@@ -367,6 +372,14 @@ set. It fails if a `session_ort` case runs without assertions, so the ORT cases
 cannot pass by skipping. It skips documentation-only pull requests (same
 allow-list) and is an additional check, not a required one: see
 [ADR 0002](docs/adr/0002-main-branch-governance.md) for why.
+
+The Windows WARP harnesses under `tests/windows/` run in one workflow,
+`.github/workflows/d3d12-warp.yml`, one job per harness. A pull request starts
+only the jobs whose own paths it touches: the `changes` job applies the
+`[section]` filters through `scripts/ci-change-scope.py --filters`, and
+`tests/test_ci_change_scope.py` checks that the trigger's `paths` are their
+union. A new harness is a job and a section there, not a new workflow. None of
+these jobs is a required check.
 
 UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 
@@ -412,7 +425,9 @@ and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 ## Versioning
 
 `Major.Minor.Build` in `uwp/AppxManifest.xml` (`Identity` `Version`) is the
-semantic version. Bump it by hand on a release, together with `CHANGELOG.md`.
+semantic version. Bump it by hand on a release; the same pull request runs
+`scripts/changelog.py --release <version>`, which moves the fragments of
+`changelog.d/` into `CHANGELOG.md`.
 CI stamps the fourth component (revision) to `github.run_number` via
 `build-uwp.ps1 -BuildRevision`, so each CI package is a unique in-place
 update. Local builds leave `.0`. The GenAI rebuild lane runs inside a
@@ -454,7 +469,7 @@ touch your files. If you changed evidence or summary policy, run
 pins, or docs that `check-coherence.py` watches, run that script.
 
 UWP edits compile on `build-uwp` only. For Windows-only code in `src/bridge/`, run
-`scripts/check-win-syntax.sh` first when a splat is available. Note in the PR when you could not
+`scripts/check-win-syntax.sh` and `scripts/check-win-link.sh` first when a splat is available. Note in the PR when you could not
 build them locally.
 
 If you change a contract, update the owning doc in the same PR
@@ -471,7 +486,7 @@ If you change a contract, update the owning doc in the same PR
 | User-facing UI steps                              | `docs/using-the-app.md`                                                                            |
 | LAN routes                                        | `docs/api-endpoint.md`                                                                             |
 | Bench CSV schema or numbers                       | `bench/README.md`, then regenerate `docs/benchmarks.md`                                            |
-| Release behaviour                                 | `CHANGELOG.md` (and `ROADMAP.md` when a phase closes)                                              |
+| Release behaviour                                 | a fragment in `changelog.d/` (and `ROADMAP.md` when a phase closes)                                |
 | Package identity                                  | `docs/install-release.md` and this file's Versioning section                                       |
 | Repo layout agents rely on                        | this file                                                                                          |
 

@@ -12,6 +12,7 @@
 #include "xllama/gpustep.h"
 #ifdef XLLAMA_USE_LLAMA
     #include "xllama/d3d12_fault_probe.h"
+    #include "xllama/d3d12_queue_probe.h"
     #include "xllama/ggml_d3d12.h"
 #endif
 #include "xllama/inference.h"
@@ -761,13 +762,14 @@ void run_d3d12_selftest(const std::string& hardware) {
 // run_d3d12_fault (d3d12fault.flag, headless)
 // ---------------------------------------------------------------------------
 
-void run_d3d12_fault(const std::string& hardware, const std::string& model) {
+void run_d3d12_fault(const std::string& hardware, const std::string& model, int weight_mib) {
 #if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
     const std::string host = ::xllama::declared_benchmark_host(hardware);
-    log_output("[xllama] d3d12fault: host=" + host + " model=" + model + "\n");
+    log_output("[xllama] d3d12fault: host=" + host + " model=" + model +
+               " weight_mib=" + std::to_string(weight_mib) + "\n");
     // The probe is the first and only user of the d3d12 backend in this
     // process: it hands the backend the queue it is about to block.
-    const auto result = ::xllama::run_d3d12_fault_probe(host, model);
+    const auto result = ::xllama::run_d3d12_fault_probe(host, model, weight_mib);
     // Logged before the completion marker: the driver reads the log as soon
     // as the marker exists, and the verifier requires this line.
     std::string why;
@@ -786,8 +788,47 @@ void run_d3d12_fault(const std::string& hardware, const std::string& model) {
 #else
     (void)hardware;
     (void)model;
+    (void)weight_mib;
     #ifdef XLLAMA_UWP
     log_output("[xllama] d3d12fault: this package has no llama.cpp backend\n");
+    #endif
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// run_d3d12_queues (d3d12queues.flag, headless)
+// ---------------------------------------------------------------------------
+
+void run_d3d12_queues(const std::string& hardware, const std::string& sequence) {
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_LLAMA)
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
+    log_output("[xllama] d3d12queues: host=" + host + " sequence=" + sequence + "\n");
+    // The probe creates its own device; only an init sequence runs the d3d12
+    // backend's init, on the backend's device (#941).
+    const auto result = ::xllama::run_d3d12_queue_probe(host, sequence);
+    // The headless path skips App.cpp's [resources] probe: this line puts the
+    // designation (1024 MB App, 5120 MB Game) in the log as well.
+    log_output("[xllama] d3d12queues: app_memory_limit_mb=" +
+               std::to_string(result.app_memory_limit_mb) + "\n");
+    // Logged before the completion marker: the driver reads the log as soon
+    // as the marker exists, and the verifier requires this line.
+    log_output("[xllama] d3d12queues: done sequence=" + sequence +
+               " steps=" + std::to_string(result.steps.size()) +
+               " error=" + (result.error.empty() ? "-" : result.error) + "\n");
+    if (!write_local_text("d3d12queues-result.json",
+                          ::xllama::format_d3d12_queue_probe_json(result) + "\n"))
+        log_output("[xllama] d3d12queues: failed to write d3d12queues-result.json\n");
+    FILE* done =
+        _wfopen(utf8_to_wstring(resolve_local_path("d3d12queues-result.json.done")).c_str(), L"w");
+    if (done) {
+        fputs("done\n", done);
+        fclose(done);
+    }
+#else
+    (void)hardware;
+    (void)sequence;
+    #ifdef XLLAMA_UWP
+    log_output("[xllama] d3d12queues: this package has no llama.cpp backend\n");
     #endif
 #endif
 }
@@ -1105,14 +1146,16 @@ xllama::TrainingResult run_train_job_localized(const xllama::TrainingJob& job_in
             prev_status(line);
     };
     cb.on_progress = [prev_progress](const xllama::DeviceTrainProgress& p) {
-        const char* stage = xllama::training_stage_name(p.stage);
         char lb[160];
-        snprintf(lb, sizeof(lb), "[xllama] train: epoch %d/%d batch %lld/%lld loss=%.4f\n", p.epoch,
-                 p.epochs, static_cast<long long>(p.ibatch), static_cast<long long>(p.ibatch_max),
-                 p.loss);
+        if (p.stage == xllama::TrainStage::Train && p.epoch > 0)
+            snprintf(lb, sizeof(lb), "[xllama] train: epoch %d/%d batch %lld/%lld loss=%.4f\n",
+                     p.epoch, p.epochs, static_cast<long long>(p.ibatch),
+                     static_cast<long long>(p.ibatch_max), p.loss);
+        else
+            snprintf(lb, sizeof(lb), "[xllama] train: stage %s at %.1f s\n",
+                     xllama::training_stage_name(p.stage), p.elapsed_s);
         log_output(lb);
-        const std::string json = xllama::format_train_progress_json(
-            stage ? stage : "train", p.epoch, p.epochs, p.ibatch, p.ibatch_max, p.loss);
+        const std::string json = xllama::format_train_progress_json(p);
         const std::string prog_path = resolve_local_path("training/progress.json");
         FILE* fp = _wfopen(utf8_to_wstring(prog_path).c_str(), L"w");
         if (fp) {

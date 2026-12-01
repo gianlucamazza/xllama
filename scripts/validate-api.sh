@@ -51,7 +51,8 @@
 #          once for a streamed tool proposal (#594). DISCONNECT_MODEL (default
 #          llama32-3b) must be slow enough for that and a GGUF with a tool
 #          template. Not part of `all`.
-#   prefs  POST /v1/preferences -> appends a like sample (#118).
+#   prefs  POST /v1/preferences -> appends a dislike sample, which no training
+#          run uses, so the probe leaves nothing to train on (#118, #929).
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
 #   compat native Ollama /api/chat and /api/generate (validate-api-compat.py):
 #          NDJSON and JSON framing, refused options and fields, think,
@@ -149,15 +150,8 @@ delete_file() {
 }
 
 restart_app() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \
-		"${BASE_URL}/api/taskmanager/app?package=${PFN}" >/dev/null 2>&1 || true
-	sleep 2
-	local pfamily aumid
-	# shellcheck disable=SC2001
-	pfamily=$(echo "$PFN" | sed 's/_[0-9][0-9.]*_[^_]*__/_/')
-	aumid=$(printf '%s!xllama' "$pfamily" | base64 | tr -d '\n')
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST -d "" \
-		"${BASE_URL}/api/taskmanager/app?appid=${aumid}" >/dev/null 2>&1 || true
+	# One stop and one start for every script: scripts/deploy.sh (#964).
+	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
 # Deploy api.flag + model.txt and (re)launch so the endpoint comes up.
@@ -224,7 +218,7 @@ validate_discovery() {
 	catalog=$(curl -fsS -m 10 "${API_URL}/api/catalog" || true)
 	echo "  GET /health -> ${health}"
 	if python3 -c '
-import json, sys
+import json, os, sys
 h = json.loads(sys.argv[1])
 assert h["status"] == "ok" and h["service"] == "xllama", h
 assert isinstance(h["version"], str) and h["version"].count(".") == 3, h["version"]
@@ -234,6 +228,17 @@ caps = h["capabilities"]
 for key in ("tools", "tools_stream", "embeddings", "images", "pull", "preferences",
             "training_status", "reasoning_content", "reasoning_tokens", "cached_tokens"):
     assert isinstance(caps[key], bool), (key, caps)
+# The roles that role_is_chat excludes on the server, read from
+# routing_policy.h by scripts/lan-api-defaults.sh and not restated here.
+non_chat = os.environ["XLLAMA_NON_CHAT_ROLES"].split()
+assert non_chat, "XLLAMA_NON_CHAT_ROLES is empty"
+def named(entry):
+    # Optional (#961): the bare model name and its maker beside "display".
+    for key in ("model_name", "maker"):
+        assert key not in entry or (isinstance(entry[key], str) and entry[key]), (key, entry)
+    if "model_name" in entry:
+        assert "(" not in entry["model_name"], entry
+        assert entry["display"].startswith(entry["model_name"]), entry
 m = json.loads(sys.argv[2])
 assert m["object"] == "list" and m["data"], m
 for entry in m["data"]:
@@ -241,9 +246,12 @@ for entry in m["data"]:
         assert key in entry, (key, entry)
     for key in ("tools", "reasoning", "embedding"):
         assert isinstance(entry["capabilities"][key], bool), entry
+    named(entry)
     if caps.get("reasoning_control"):
         assert isinstance(entry["capabilities"]["reasoning_control"], bool), entry
-    chat = entry["role"] != "embedding" and entry.get("kind") != "diffusion"
+    # A chat model carries sampling; a role role_is_chat excludes and a
+    # diffusion asset do not.
+    chat = entry["role"] not in non_chat and entry.get("kind") != "diffusion"
     if caps.get("model_sampling") and chat:
         s = entry["sampling"]
         for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
@@ -269,9 +277,10 @@ if caps.get("catalog"):
             assert isinstance(entry[key], bool), (key, entry)
         for key in ("reasoning", "embedding"):
             assert isinstance(entry["capabilities"][key], bool), entry
+        named(entry)
         if entry["installed"]:
             assert entry["id"] in served, ("installed but not in /v1/models", entry)
-        if entry["role"] != "embedding":
+        if entry["role"] not in non_chat:
             s = entry["sampling"]
             for key in ("temperature", "top_p", "top_k", "repetition_penalty"):
                 assert isinstance(s[key], (int, float)), (key, entry)
@@ -853,7 +862,8 @@ assert any(e.get("status") == "pulling model" for e in events)
 validate_prefs() {
 	echo "=== prefs: POST /v1/preferences ==="
 	local req resp code
-	req='{"label":"like","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}'
+	# A dislike: the route appends it like any sample, and training skips it.
+	req='{"label":"dislike","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}'
 	code=$(curl -sS -m 30 -o "${TMPDIR_LOCAL}/prefs.json" -w "%{http_code}" \
 		-H 'Content-Type: application/json' -d "$req" \
 		"${API_URL}/v1/preferences" || echo "000")
@@ -874,7 +884,9 @@ validate_train() {
 		"${API_URL}/v1/training/status" || echo "000")
 	resp=$(cat "${TMPDIR_LOCAL}/train.json" 2>/dev/null || true)
 	echo "  HTTP ${code}: ${resp:0:160}"
-	if [[ "$code" == "200" ]] && grep -q '"state"' <<<"$resp"; then
+	# The counts by origin, and whether the next in-app run takes LAN samples.
+	if [[ "$code" == "200" ]] && grep -q '"state"' <<<"$resp" &&
+		grep -q '"samples"' <<<"$resp" && grep -q '"lan_samples_used"' <<<"$resp"; then
 		echo "train: PASS"
 		return 0
 	fi
@@ -917,7 +929,9 @@ def samples():
     status, _, body = exchange(b"GET /v1/training/status HTTP/1.1\r\nHost: x\r\n\r\n")
     try:
         # Parse the complete response, not the bounded diagnostic preview.
-        count = json.loads(body).get("usable_samples")
+        # A sample this route writes is a LAN sample; usable_samples leaves
+        # those out unless the user opted in, so it cannot show a side effect.
+        count = json.loads(body).get("samples", {}).get("lan")
         return count if status == "200" and type(count) is int and count >= 0 else None
     except (ValueError, AttributeError):
         return None
@@ -941,13 +955,13 @@ for name, raw, close_write, want in cases:
     print(f"  {'ok' if ok else 'FAIL'}: {name} -> {status} in {secs:.1f}s (want {want}) {body[:120]}")
 after = samples()
 if before is None or after is None:
-    print("  FAIL: training status lacks a valid usable_samples counter; side effects unverified")
+    print("  FAIL: training status lacks a valid samples.lan counter; side effects unverified")
     fail = 1
 elif after != before:
-    print(f"  FAIL: usable_samples {before} -> {after}: a refused request had a side effect")
+    print(f"  FAIL: samples.lan {before} -> {after}: a refused request had a side effect")
     fail = 1
 else:
-    print(f"  ok: usable_samples unchanged ({after})")
+    print(f"  ok: samples.lan unchanged ({after})")
 print("framing: " + ("FAIL" if fail else "PASS"))
 raise SystemExit(fail)
 PYFRAME

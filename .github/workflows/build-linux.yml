@@ -83,7 +83,7 @@ jobs:
       - name: Verify logit parity and tensor comparator negative controls
         run: |
           python3 -m pip install "numpy==$NUMPY_VERSION" "pyyaml==$PYYAML_VERSION"
-          python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py tests/test_control_parity.py tests/test_check_matmul_reference.py tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py tests/test_adr0010_maincoder_declaration.py
+          python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py tests/test_control_parity.py tests/test_check_matmul_reference.py tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py tests/test_adr0010_maincoder_declaration.py tests/test_adr0010_c4_q4_0_verify.py
 
       - name: Test the ONNX model packaging tools
         run: |
@@ -96,8 +96,8 @@ jobs:
       - name: Test ORT profile integrity
         run: python3 -m unittest tests/test_ort_profile.py
 
-      - name: Test D3D12 layer log, selftest receipt and fault probe receipt
-        run: python3 -m unittest tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py
+      - name: Test D3D12 layer log, selftest receipt, fault probe receipt and queue probe receipts
+        run: python3 -m unittest tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py tests/test_d3d12_queues.py
 
       - name: Smoke test debug tooling (profile analyzer + GPU sampler parser)
         run: |
@@ -161,10 +161,10 @@ jobs:
         run: python3 -m unittest tests/test_prepare_ort_source.py
 
       - name: Verify KV and headline benchmark driver arguments
-        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_bench_headline_remeasure.py
+        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_console_restart.py tests/test_changelog.py tests/test_bench_headline_remeasure.py
 
       - name: Verify Python dependency monitoring coverage
-        run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py
+        run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py tests/test_cmake_presets.py
 
       - name: Verify GenAI vendor source preparation
         run: python3 -m unittest tests/test_prepare_genai_source.py
@@ -226,7 +226,7 @@ jobs:
           "$minimum" --list-presets=all
           "$minimum" --preset linux-test -B "$RUNNER_TEMP/build-min-test"
           "$minimum" --preset linux-debug
-          "$minimum" --build --preset linux-debug
+          "$minimum" --build --preset linux-debug --parallel "$(nproc)"
 
       - name: Configure (with tests)
         run: cmake --preset linux-test
@@ -277,6 +277,9 @@ jobs:
       - name: Run unit tests with the GGUF fixture
         env:
           XLLAMA_TEST_DECODE_FAULT_MODEL: ${{ github.workspace }}/build/cpu-smoke/model.gguf
+          # Byte-identity of the q8 host twin must run on this x86 AVX2+F16C
+          # job; a skip is a failure (tests/test_d3d12_q8_quant.cpp).
+          XLLAMA_REQUIRE_Q8_QUANT_TWIN: 1
         run: |
           test -s "$XLLAMA_TEST_DECODE_FAULT_MODEL"
           ctest --test-dir build/linux-test --output-on-failure --no-tests=error

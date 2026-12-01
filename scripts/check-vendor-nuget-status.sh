@@ -65,7 +65,7 @@ echo "=== Vendor pin status ==="
 # (0.14.1 / a30f479 predates #2280 merge on main).
 if [[ "$genai_latest" == "$genai_pin" ]]; then
   echo "  PatchedGenAI: STILL REQUIRED (NuGet latest == pin $genai_pin; #2280 not released)"
-  echo "                keep vendor-dlls-v1 onnxruntime-genai.dll + -PatchedGenAI"
+  echo "                keep vendor-dlls-v2 onnxruntime-genai.dll + -PatchedGenAI"
   echo "                tracker: https://github.com/gianlucamazza/xllama/issues/85"
 else
   echo "  PatchedGenAI: CANDIDATE TO DROP — NuGet latest is $genai_latest (pin $genai_pin)"
@@ -76,7 +76,7 @@ fi
 # ORT: pin 1.24.4 lacks #28509 (main) and ReadFile 16 MB (PR #29732).
 if [[ "$ort_latest" == "$ort_pin" ]]; then
   echo "  PatchedOrt:   STILL REQUIRED (NuGet latest == pin $ort_pin)"
-  echo "                keep vendor-dlls-v1 onnxruntime.dll + -PatchedOrt"
+  echo "                keep vendor-dlls-v2 onnxruntime.dll + -PatchedOrt"
   echo "                trackers: https://github.com/gianlucamazza/xllama/issues/85"
   echo "                          https://github.com/microsoft/onnxruntime/pull/29732"
 else

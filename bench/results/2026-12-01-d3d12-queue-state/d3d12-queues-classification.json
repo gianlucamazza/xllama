@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "classification": "not_in_listed_state",
+  "reason": "COPY was created after each state alone and after all states together: the cause is not in the listed state",
+  "observations": {
+    "state-executed": true,
+    "state-timestamps": true,
+    "state-pipeline": true,
+    "state-commands": true,
+    "state-buffers": true,
+    "state-all": true
+  }
+}

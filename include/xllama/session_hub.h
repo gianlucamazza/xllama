@@ -33,6 +33,7 @@
 #pragma once
 
 #include "xllama/session.h"
+#include "xllama/session_preload.h"
 #include "xllama/session_residency.h"
 #include "xllama/session_spec.h" // same_load
 
@@ -48,6 +49,31 @@ namespace xllama {
 // It is a plain, constructible struct — no singleton pattern.
 // The global session_hub() function provides a static instance for
 // backward compatibility; SDK users may create their own instance.
+// A GUI model selection frees the model switched away from on its own thread,
+// which waits for SessionHub::mtx (a pre-load holds it for the whole load).
+// By the time it runs the user may have selected again, so a release decides
+// against the latest selection, not the one that started it (#987).
+class ModelSelection {
+  public:
+    // A new selection; returns its number.
+    std::uint64_t begin() {
+        return ++latest_;
+    }
+    bool latest(std::uint64_t selection) const {
+        return latest_.load(std::memory_order_acquire) == selection;
+    }
+
+  private:
+    std::atomic<std::uint64_t> latest_{0};
+};
+
+// Whether a selection's release frees the resident model: only the latest
+// selection decides, and only a model other than the one it selected.
+inline bool release_switched_away(bool has_session, const std::string& resident,
+                                  const std::string& selected, bool latest) {
+    return latest && has_session && resident != selected;
+}
+
 struct SessionHub {
     std::mutex mtx;
     std::unique_ptr<Session> session; // guarded by mtx
@@ -60,6 +86,10 @@ struct SessionHub {
     // "warming up, wait briefly" from "another job is active, report busy"
     // before they attempt mtx (observed on-console during Phase C validation).
     std::atomic<bool> preloading{false};
+    // The retry of a pre-load that found |preloading| taken (session_preload.h).
+    PreloadFollowUp preload_follow_up;
+    // The GUI's model selections, for the release that follows each (#987).
+    ModelSelection model_selection;
 
     SessionResidency residency; // guarded by mtx
 
