@@ -853,28 +853,26 @@ def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
 
 
 def check_upstream_table(err, good, root: Path = ROOT) -> None:
-    """The README keeps a copy of docs/upstream.md's pull-request table.
+    """docs/upstream.md owns the upstream pull-request table; the README links it.
 
-    docs/upstream.md owns the statuses; the README repeats the table so a
-    first-time visitor sees it. The two copies must not drift apart.
+    The README carried a second copy of the table until December 2026. A copy
+    drifts, so the README now keeps no upstream rows at all, only a link.
     """
     readme = (root / "README.md").read_text(encoding="utf-8")
     owner = (root / "docs/upstream.md").read_text(encoding="utf-8")
-    marker = "## Upstream contributions"
-    if marker not in readme:
-        err("README has no '## Upstream contributions' section")
-        return
-    readme_rows = upstream_pr_rows(readme[readme.index(marker):])
     owner_rows = upstream_pr_rows(owner)
+    readme_rows = upstream_pr_rows(readme)
     if not owner_rows:
         err("docs/upstream.md has no upstream pull-request table")
-    elif readme_rows != owner_rows:
+    elif readme_rows:
         err(
-            "README upstream pull-request table differs from docs/upstream.md "
-            "(docs/upstream.md owns it; copy its rows)"
+            f"README repeats {len(readme_rows)} upstream pull-request row(s); "
+            "docs/upstream.md owns them, so link it instead of copying"
         )
+    elif "](docs/upstream.md)" not in readme:
+        err("README does not link docs/upstream.md")
     else:
-        good(f"README upstream table matches docs/upstream.md ({len(owner_rows)} PRs)")
+        good(f"upstream table lives only in docs/upstream.md ({len(owner_rows)} PRs), README links it")
 
 
 def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
