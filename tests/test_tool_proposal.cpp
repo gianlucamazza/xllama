@@ -595,6 +595,99 @@ TEST_CASE("GGUF jinja template renders a tool name and parses a call") {
     CHECK(choice.tool_calls[0].arguments_json.find("pong") != std::string::npos);
 }
 
+TEST_CASE("parallel_tool_calls: absent, null and true keep parallel calls; false is read") {
+    const std::string head =
+        R"({"messages":[{"role":"user","content":"q"}],"tools":[{"type":"function",)"
+        R"("function":{"name":"ping","parameters":{"type":"object"}}}])";
+    const auto parse = [&](const std::string& field) {
+        return xllama::parse_tool_request(head + field + "}");
+    };
+    for (const std::string field :
+         {"", R"(,"parallel_tool_calls":null)", R"(,"parallel_tool_calls":true)"}) {
+        const xllama::ToolRequest request = parse(field);
+        CHECK_MESSAGE(request.error.empty(), field);
+        CHECK(request.disposition == xllama::ApiToolDisposition::Proposal);
+        CHECK(request.parallel_tool_calls);
+    }
+    const xllama::ToolRequest off = parse(R"(,"parallel_tool_calls":false)");
+    CHECK(off.error.empty());
+    CHECK(off.disposition == xllama::ApiToolDisposition::Proposal);
+    CHECK_FALSE(off.parallel_tool_calls);
+
+    for (const std::string field :
+         {R"(,"parallel_tool_calls":"no")", R"(,"parallel_tool_calls":0)",
+          R"(,"parallel_tool_calls":[])", R"(,"parallel_tool_calls":{})"}) {
+        const xllama::ToolRequest bad = parse(field);
+        CHECK(bad.disposition == xllama::ApiToolDisposition::Invalid);
+        CHECK(bad.error == "parallel_tool_calls must be a boolean");
+        REQUIRE(bad.error_code != nullptr);
+        CHECK(std::string(bad.error_code) == "invalid_type");
+        REQUIRE(bad.error_param != nullptr);
+        CHECK(std::string(bad.error_param) == "parallel_tool_calls");
+    }
+
+    // Plain chat ignores the field, whatever its type.
+    const xllama::ToolRequest plain = xllama::parse_tool_request(
+        R"({"messages":[{"role":"user","content":"q"}],"parallel_tool_calls":"no"})");
+    CHECK(plain.error.empty());
+    CHECK(plain.disposition == xllama::ApiToolDisposition::None);
+}
+
+TEST_CASE("parallel_tool_calls false renders a template grammar for one call") {
+    xllama::ChatMessage user = message(xllama::ChatRole::User, "ping twice");
+    const std::vector<xllama::ToolSpec> tools{ping_tool()};
+    const xllama::ToolTemplateResult parallel = xllama::render_tool_prompt(
+        nullptr, false, kToolTemplate, {user}, tools, xllama::ToolChoice::Auto, "", true);
+    const xllama::ToolTemplateResult single = xllama::render_tool_prompt(
+        nullptr, false, kToolTemplate, {user}, tools, xllama::ToolChoice::Auto, "", false);
+    REQUIRE_MESSAGE(parallel.ok, parallel.error);
+    REQUIRE_MESSAGE(single.ok, single.error);
+    CHECK_FALSE(parallel.grammar.gbnf.empty());
+    CHECK_FALSE(single.grammar.gbnf.empty());
+    CHECK(parallel.grammar.gbnf != single.grammar.gbnf);
+
+    const std::string output =
+        "<tool_call>\n{\"name\": \"ping\", \"arguments\": {\"text\": \"a\"}}\n</tool_call>\n"
+        "<tool_call>\n{\"name\": \"ping\", \"arguments\": {\"text\": \"b\"}}\n</tool_call>";
+    const xllama::ToolParseResult two =
+        xllama::parse_tool_generation(nullptr, false, kToolTemplate, {user}, tools,
+                                      xllama::ToolChoice::Auto, "", output, false, true);
+    REQUIRE_FALSE(two.parser_threw);
+    CHECK(two.calls.size() == 2);
+    // The pinned autoparser repeats a per-call `<tool_call>` block whatever the
+    // flag (chat-auto-parser-generator.cpp, one_or_more), so its parse can still
+    // hold two calls; assemble_choice keeps the wire at one.
+    const xllama::ToolParseResult one =
+        xllama::parse_tool_generation(nullptr, false, kToolTemplate, {user}, tools,
+                                      xllama::ToolChoice::Auto, "", output, false, false);
+    REQUIRE_FALSE(one.parser_threw);
+    const xllama::ChoiceAssembly wire =
+        xllama::assemble_choice(output, one.content, one.calls, false, false, "",
+                                xllama::ThinkingMarkup::ThinkTags, {}, false);
+    CHECK(wire.finish_reason == "tool_calls");
+    REQUIRE(wire.tool_calls.size() == 1);
+    CHECK(wire.tool_calls[0].arguments_json.find("\"a\"") != std::string::npos);
+}
+
+TEST_CASE("assemble_choice keeps one call when parallel tool calls are off") {
+    xllama::IncomingCall first;
+    first.name = "ping";
+    first.arguments = R"({"text":"a"})";
+    xllama::IncomingCall second;
+    second.name = "ping";
+    second.arguments = R"({"text":"b"})";
+    const xllama::ChoiceAssembly kept = xllama::assemble_choice(
+        "", "", {first, second}, false, false, "", xllama::ThinkingMarkup::ThinkTags, {}, false);
+    CHECK(kept.finish_reason == "tool_calls");
+    REQUIRE(kept.tool_calls.size() == 1);
+    CHECK(kept.tool_calls[0].id == "call_1");
+    CHECK(kept.tool_calls[0].arguments_json == R"({"text":"a"})");
+
+    const xllama::ChoiceAssembly both = xllama::assemble_choice(
+        "", "", {first, second}, false, false, "", xllama::ThinkingMarkup::ThinkTags, {}, true);
+    CHECK(both.tool_calls.size() == 2);
+}
+
 TEST_CASE("LFM2.5 tool calls need their special-token markers in the decoded text") {
     // Console regression (1.6.0.1208): lfm25-350m emitted a correct call, but the
     // decode dropped <|tool_call_start|> as a special token, so the parser saw
@@ -948,6 +1041,62 @@ TEST_CASE("a required or named tool choice admits no text before the call (opt-i
         llama_sampler_apply(grammar, &arr);
         CHECK_MESSAGE(std::isinf(cand[0].logit), "text token admitted before the call");
         CHECK_FALSE(std::isinf(cand[1].logit));
+        llama_sampler_free(grammar);
+    }
+    llama_model_free(vocab_model);
+}
+
+// parallel_tool_calls false: the LFM2.5 template's grammar ends the reply after
+// one call, so a second <|tool_call_start|> is rejected once the first call has
+// closed; with true the grammar admits it. Vocabulary only, no weights.
+TEST_CASE("parallel_tool_calls false admits no second LFM2.5 call (opt-in: XLLAMA_TOOL_MODEL)") {
+    const char* model_env = std::getenv("XLLAMA_TOOL_MODEL");
+    if (!model_env)
+        return;
+    llama_model_params mp = llama_model_default_params();
+    mp.vocab_only = true;
+    llama_model* vocab_model = llama_model_load_from_file(model_env, mp);
+    REQUIRE(vocab_model);
+    const llama_vocab* vocab = llama_model_get_vocab(vocab_model);
+    const char* tmpl = llama_model_chat_template(vocab_model, nullptr);
+    REQUIRE(tmpl);
+    const std::string jinja = tmpl;
+    const auto tokens_of = [&](const std::string& text) {
+        std::vector<llama_token> toks(text.size() + 8);
+        const int n = llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()),
+                                     toks.data(), static_cast<int32_t>(toks.size()), false, true);
+        REQUIRE(n >= 0);
+        toks.resize(static_cast<size_t>(n));
+        return toks;
+    };
+    const std::vector<xllama::ChatMessage> msgs{
+        message(xllama::ChatRole::User, "Call ping with the text pong.")};
+    const std::vector<xllama::ToolSpec> tools{ping_tool()};
+    for (const bool parallel : {false, true}) {
+        CAPTURE(parallel);
+        const auto rendered = xllama::render_tool_prompt(
+            nullptr, false, jinja, msgs, tools, xllama::ToolChoice::Required, "", parallel);
+        REQUIRE_MESSAGE(rendered.ok, rendered.error);
+        REQUIRE_FALSE(rendered.grammar.lazy);
+        REQUIRE(rendered.preserved_tokens.size() >= 1);
+        const std::string& start = rendered.preserved_tokens.front();
+        REQUIRE(start == "<|tool_call_start|>");
+        llama_sampler* grammar =
+            llama_sampler_init_grammar(vocab, rendered.grammar.gbnf.c_str(), "root");
+        REQUIRE(grammar);
+        const std::string first =
+            rendered.grammar.generation_prompt + start + "[ping(text=\"pong\")]<|tool_call_end|>";
+        for (const llama_token token : tokens_of(first))
+            llama_sampler_accept(grammar, token);
+        const std::vector<llama_token> again = tokens_of(start);
+        REQUIRE(again.size() == 1);
+        std::vector<llama_token_data> cand{{again[0], 1.0f, 0.0f}};
+        llama_token_data_array arr{cand.data(), cand.size(), -1, false};
+        llama_sampler_apply(grammar, &arr);
+        if (parallel)
+            CHECK_FALSE(std::isinf(cand[0].logit));
+        else
+            CHECK_MESSAGE(std::isinf(cand[0].logit), "second call admitted with parallel off");
         llama_sampler_free(grammar);
     }
     llama_model_free(vocab_model);
