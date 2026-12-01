@@ -18,6 +18,7 @@
 #include "xllama/audio_pcm.h"
 #include "xllama/mic_select.h"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -25,13 +26,21 @@
 
 namespace xllama::bridge {
 
+// The longest wait on one WinRT call while opening or listing a device. A
+// call that waits on a consent prompt nobody can answer (a headless process
+// shows no UI) comes back as status "Timeout" instead of hanging the caller.
+inline constexpr std::chrono::milliseconds kMicCallLimit{10000};
+
 // Every capture device the system lists, with the current default marked.
-// Empty when enumeration fails or nothing is attached.
-std::vector<CaptureDevice> list_capture_devices();
+// Empty when enumeration fails, times out or nothing is attached; |status|,
+// when given, says which: "ok", "Timeout" or "error".
+std::vector<CaptureDevice> list_capture_devices(std::string* status = nullptr);
 
 struct MicOpenResult {
-    std::string graph_status = "not-attempted"; // AudioGraphCreationStatus, by name
-    std::string input_status = "not-attempted"; // AudioDeviceNodeCreationStatus, by name
+    // AudioGraphCreationStatus and AudioDeviceNodeCreationStatus by name, or
+    // "Timeout" when the call did not finish within kMicCallLimit.
+    std::string graph_status = "not-attempted";
+    std::string input_status = "not-attempted";
     std::uint32_t sample_rate = 0;
     std::uint32_t channels = 0;
     bool ok() const {
@@ -49,6 +58,7 @@ class MicRecorder {
     // Opens the graph and an input node on |device_id| (empty: the system
     // default endpoint). Statuses come back by name: AccessDenied (the sandbox
     // refused) and DeviceNotAvailable (nothing attached) are different answers.
+    // A call past kMicCallLimit is cancelled and reported as "Timeout".
     // Throws winrt::hresult_error on an unexpected WinRT failure.
     MicOpenResult open(const std::string& device_id);
 

@@ -24,6 +24,7 @@
     #include <algorithm>
     #include <cmath>
     #include <mutex>
+    #include <optional>
 
 namespace xllama::bridge {
 
@@ -35,6 +36,22 @@ struct __declspec(uuid("5b0d3235-4dba-4d44-865e-8f1d0e4fd04d")) __declspec(novta
 IMemoryBufferByteAccessXll : ::IUnknown {
     virtual HRESULT __stdcall GetBuffer(uint8_t** value, uint32_t* capacity) = 0;
 };
+
+// The result of |op| if it completes within |limit|; nullopt after cancelling
+// it otherwise. An operation that failed or was cancelled throws from
+// GetResults, as .get() would.
+template <typename Op>
+auto finish_within(Op const& op, std::chrono::milliseconds limit)
+    -> std::optional<decltype(op.GetResults())> {
+    using winrt::Windows::Foundation::AsyncStatus;
+    const auto status =
+        op.wait_for(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(limit));
+    if (status == AsyncStatus::Started) {
+        op.Cancel();
+        return std::nullopt;
+    }
+    return op.GetResults();
+}
 
 const char* graph_status_name(winrt::Windows::Media::Audio::AudioGraphCreationStatus s) {
     using S = winrt::Windows::Media::Audio::AudioGraphCreationStatus;
@@ -70,16 +87,23 @@ const char* input_status_name(winrt::Windows::Media::Audio::AudioDeviceNodeCreat
 
 } // namespace
 
-std::vector<CaptureDevice> list_capture_devices() {
+std::vector<CaptureDevice> list_capture_devices(std::string* status) {
     using namespace winrt::Windows::Devices::Enumeration;
     using winrt::Windows::Media::Devices::AudioDeviceRole;
     using winrt::Windows::Media::Devices::MediaDevice;
     std::vector<CaptureDevice> out;
+    if (status)
+        *status = "ok";
     try {
         const std::wstring def(MediaDevice::GetDefaultAudioCaptureId(AudioDeviceRole::Default));
-        const auto found =
-            DeviceInformation::FindAllAsync(MediaDevice::GetAudioCaptureSelector()).get();
-        for (const auto& d : found) {
+        const auto found = finish_within(
+            DeviceInformation::FindAllAsync(MediaDevice::GetAudioCaptureSelector()), kMicCallLimit);
+        if (!found) {
+            if (status)
+                *status = "Timeout";
+            return out;
+        }
+        for (const auto& d : *found) {
             CaptureDevice c;
             c.id = wstring_to_utf8(std::wstring(d.Id()));
             c.name = wstring_to_utf8(std::wstring(d.Name()));
@@ -90,6 +114,8 @@ std::vector<CaptureDevice> list_capture_devices() {
         // An enumeration failure lists nothing; the default endpoint still
         // opens without a device id.
         out.clear();
+        if (status)
+            *status = "error";
     }
     return out;
 }
@@ -175,7 +201,12 @@ MicOpenResult MicRecorder::open(const std::string& device_id) {
     impl_->close();
     MicOpenResult r;
     AudioGraphSettings settings(AudioRenderCategory::Speech);
-    auto graph_result = AudioGraph::CreateAsync(settings).get();
+    const auto created = finish_within(AudioGraph::CreateAsync(settings), kMicCallLimit);
+    if (!created) {
+        r.graph_status = "Timeout";
+        return r;
+    }
+    const auto& graph_result = *created;
     r.graph_status = graph_status_name(graph_result.Status());
     if (graph_result.Status() != AudioGraphCreationStatus::Success)
         return r;
@@ -184,15 +215,25 @@ MicOpenResult MicRecorder::open(const std::string& device_id) {
     r.sample_rate = props.SampleRate();
     r.channels = props.ChannelCount();
 
-    CreateAudioDeviceInputNodeResult in_result{nullptr};
+    // The input node is where a microphone consent prompt would wait.
+    std::optional<CreateAudioDeviceInputNodeResult> node;
     if (device_id.empty()) {
-        in_result = impl_->graph.CreateDeviceInputNodeAsync(MediaCategory::Speech).get();
+        node = finish_within(impl_->graph.CreateDeviceInputNodeAsync(MediaCategory::Speech),
+                             kMicCallLimit);
     } else {
-        const auto device =
-            DeviceInformation::CreateFromIdAsync(winrt::to_hstring(device_id)).get();
-        in_result =
-            impl_->graph.CreateDeviceInputNodeAsync(MediaCategory::Speech, props, device).get();
+        const auto device = finish_within(
+            DeviceInformation::CreateFromIdAsync(winrt::to_hstring(device_id)), kMicCallLimit);
+        if (device)
+            node = finish_within(
+                impl_->graph.CreateDeviceInputNodeAsync(MediaCategory::Speech, props, *device),
+                kMicCallLimit);
     }
+    if (!node) {
+        r.input_status = "Timeout";
+        impl_->close();
+        return r;
+    }
+    const auto& in_result = *node;
     r.input_status = input_status_name(in_result.Status());
     if (in_result.Status() != AudioDeviceNodeCreationStatus::Success) {
         impl_->close();

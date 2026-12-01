@@ -901,7 +901,13 @@ void run_mic_probe() {
             receipt.peak = def.peak;
             // Then every listed device on its own: a headset and a USB
             // microphone are separate devices the speech settings choose from.
-            for (const auto& d : list_capture_devices()) {
+            std::string listing;
+            const auto devices = list_capture_devices(&listing);
+            if (listing != "ok") {
+                error = "capture device enumeration: " + listing;
+                log_output("[mic] device enumeration " + listing + "\n");
+            }
+            for (const auto& d : devices) {
                 ::xllama::MicDeviceCapture c;
                 c.id = d.id;
                 c.name = d.name;

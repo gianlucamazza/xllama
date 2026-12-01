@@ -851,7 +851,15 @@ device `MediaDevice::GetAudioCaptureSelector()` lists, opened by its
 `DeviceInformation`. `mic-result.json` gains a `devices` array with each
 device's id, name, default flag, input-node status, RMS and peak. A headset
 and a USB microphone attached together are measured separately; the speech
-settings choose between them (`mic_select.h`).
+settings choose between them (`mic_select.h`). Each WinRT call that opens or
+lists a device waits at most `kMicCallLimit` (10 s). A call still pending
+then is cancelled and reported as `Timeout` (in `graph_status`,
+`input_node_status` or the enumeration), instead of leaving the headless
+process running with no receipt. On 1.12.0.3453, with a headset attached, the
+unbounded probe reached `mic: probing` and never wrote its receipt. A desk USB
+microphone (USB audio class, working on a Linux host) was never listed on
+Series S, by the old or the new probe; the owner has dropped it from
+validation, and the headset is the device under test.
 
 Generalising §10b's rule one step further: `IsTypePresent` tells you the
 contract exists, an activation status tells you why it did not activate, and

@@ -56,6 +56,15 @@ upload_flag() {
 	"${SCRIPT_DIR}/deploy.sh" upload-file "$TMP/mic.flag" "$PFN" "" "mic.flag"
 }
 
+# A receipt left by an earlier run must not be read as this run's answer: clear
+# it first, and stop if it is still there.
+"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "mic-result.json.done" >/dev/null 2>&1 || true
+"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "mic-result.json" >/dev/null 2>&1 || true
+if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "mic-result.json.done" "$TMP/stale" 2>/dev/null; then
+	echo "a previous mic-result.json.done could not be removed; not starting the probe" >&2
+	exit 1
+fi
+
 echo "Uploading mic.flag to $PFN ..."
 if ! upload_flag 2>/dev/null; then
 	echo "  (upload failed — seeding LocalState via one UI launch...)"
