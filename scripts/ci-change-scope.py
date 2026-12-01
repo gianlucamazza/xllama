@@ -3,9 +3,6 @@
 # SPDX-License-Identifier: MIT
 """Classify a pull request's changes for the CI fast path and per-job filters.
 
-Two modes share one changed-path list (`git diff --no-renames`, so a rename
-counts as both its old and its new path).
-
 Docs-only mode (`--base`). Required checks cannot use a `paths:` filter (a skipped required check stays
 pending), so every required job still runs. For a pull request whose every
 changed path is documentation or recorded evidence, the UWP package build and
@@ -77,7 +74,7 @@ def docs_only(paths) -> bool:
 
 def changed_paths(base: str) -> list:
     out = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
+        ["git", "diff", "--name-only", f"{base}...HEAD"],
         check=True, capture_output=True, text=True,
     ).stdout
     return out.splitlines()

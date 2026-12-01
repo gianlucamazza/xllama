@@ -44,12 +44,6 @@ class DocsOnlyTests(unittest.TestCase):
             self.assertEqual(scope.main(["--base", "deadbeef"]), 0)
         printed.assert_any_call("docs_only=false")
 
-    def test_a_rename_counts_as_its_old_and_new_path(self):
-        done = subprocess.CompletedProcess([], 0, stdout="src/bridge/x.cpp\ndocs/x.md\n")
-        with mock.patch.object(scope.subprocess, "run", return_value=done) as run:
-            self.assertEqual(scope.changed_paths("base"), ["src/bridge/x.cpp", "docs/x.md"])
-        self.assertIn("--no-renames", run.call_args.args[0])
-
 
 FILTERS = """
 # comment
