@@ -732,9 +732,7 @@ void MainPageController::OnCancelClick(IInspectable const&, RoutedEventArgs cons
         m_cancelButton.IsEnabled(false);
         return;
     case ::xllama::CancelTarget::Training:
-        m_train_abort.store(true);
-        SetStatus(L"Cancelling training (between epochs)...");
-        m_cancelButton.IsEnabled(false);
+        RequestTrainStop();
         return;
     case ::xllama::CancelTarget::Text:
         m_abort.store(true);

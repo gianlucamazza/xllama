@@ -399,10 +399,11 @@
       ]
     },
     {
-      "_comment": "SD-Turbo fp16 ONNX. Stability AI Community License — LICENSE + NOTICE downloaded alongside from models-v1 (§IV.a). TAESD overlay is not a catalogue entry: Image dialog downloads sd-turbo-fp16_taesd_vae_decoder_model.onnx and sd-turbo-fp16_taesd_LICENSE (MIT) into this tree.",
+      "_comment": "SD-Turbo fp16 ONNX. Stability AI Community License — LICENSE + NOTICE downloaded alongside from models-v1 (§IV.a). TAESD overlay is not a catalogue entry: Image dialog downloads sd-turbo-fp16_taesd_vae_decoder_model.onnx and sd-turbo-fp16_taesd_LICENSE (MIT) into this tree. headroom_mb 3250: the largest working-set increase over a resident session, 3210 MB with lfm25-350m resident (bench/results/2026-11-25-diffusion-coexistence), rounded up.",
       "name": "sd-turbo-fp16",
       "display": "SD-Turbo (image, GPU fp16)",
       "kind": "diffusion",
+      "headroom_mb": 3250,
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {
@@ -483,10 +484,11 @@
       ]
     },
     {
-      "_comment": "openai/whisper-base (Apache-2.0) exported by the onnxruntime-genai 0.14.1 model builder, CPU fp32, external data merged (#555, ADR 0016). Series S asr.flag probe on package 1.11.1.2822: median RTF 0.111, English WER 6.6 %, peak 551 MiB, load 1.6 s. Speech-to-text only: role transcription keeps it out of the chat picker and chat routes.",
+      "_comment": "openai/whisper-base (Apache-2.0) exported by the onnxruntime-genai 0.14.1 model builder, CPU fp32, external data merged (#555, ADR 0016). Series S asr.flag probe on package 1.11.1.2822: median RTF 0.111, English WER 6.6 %, peak 551 MiB, load 1.6 s. Speech-to-text only: role transcription keeps it out of the chat picker and chat routes. headroom_mb 650: the asr.flag probe on 1.12.0.2913 peaked at 666 MiB over a 30 MiB process (+636), rounded up.",
       "name": "whisper-base-cpu-fp32",
       "display": "Whisper base (CPU · speech-to-text)",
       "role": "transcription",
+      "headroom_mb": 650,
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
         {

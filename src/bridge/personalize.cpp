@@ -373,17 +373,6 @@ int count_usable_preference_samples(const std::string& samples_path) {
     return n;
 }
 
-std::string format_train_progress_json(const std::string& stage, int epoch, int epochs,
-                                       int64_t ibatch, int64_t ibatch_max, double loss) {
-    char buf[320];
-    std::snprintf(buf, sizeof(buf),
-                  "{\"stage\":\"%s\",\"epoch\":%d,\"epochs\":%d,\"ibatch\":%lld,"
-                  "\"ibatch_max\":%lld,\"loss\":%.6f}",
-                  json_escape(stage).c_str(), epoch, epochs, static_cast<long long>(ibatch),
-                  static_cast<long long>(ibatch_max), loss);
-    return std::string(buf);
-}
-
 namespace {
 
 constexpr double kPrepareShare = 0.05;
@@ -568,6 +557,23 @@ std::string format_train_outcome(const TrainOutcome& outcome) {
         return "Training failed: " + outcome.reason;
     }
     return "Training failed: " + outcome.reason;
+}
+
+std::string format_train_progress_json(const DeviceTrainProgress& p) {
+    const char* stage = training_stage_name(p.stage);
+    char buf[400];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"stage\":\"%s\",\"epoch\":%d,\"epochs\":%d,\"ibatch\":%lld,"
+                  "\"ibatch_max\":%lld,\"loss\":%.6f,\"fraction\":%.4f,\"elapsed_s\":%.1f}",
+                  stage, p.epoch, p.epochs, static_cast<long long>(p.ibatch),
+                  static_cast<long long>(p.ibatch_max), std::isfinite(p.loss) ? p.loss : 0.0,
+                  train_progress_fraction(p), p.elapsed_s);
+    return std::string(buf);
+}
+
+std::string format_train_outcome_json(const TrainOutcome& outcome) {
+    return std::string("{\"outcome\":\"") + train_outcome_name(outcome.kind) + "\",\"message\":\"" +
+           json_escape(format_train_outcome(outcome)) + "\"}";
 }
 
 std::string parse_train_result_done(const std::string& content) {

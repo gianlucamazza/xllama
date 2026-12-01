@@ -406,7 +406,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             ::xllama::write_local_text("prompt.txt", ::xllama::wstring_to_utf8(a.arg));
             ::xllama::write_local_text("diffuse-steps.txt", std::to_string(a.steps));
             ::xllama::write_local_text("diffuse-seed.txt", std::to_string(a.seed));
-            ::xllama::write_local_text("diffuse-model.txt", "sd-turbo-fp16");
+            ::xllama::write_local_text("diffuse-model.txt", ::xllama::diffusion::kDiffusionModel);
             ApDispatchSync([this, seed = a.seed, compute_permit]() {
                 m_last_diffuse_seed = seed;
                 StartDiffusion(compute_permit);
@@ -502,7 +502,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             }
             auto t = a.timeout.count() > 0 ? a.timeout : std::chrono::seconds{7200};
             if (!ApWaitAtomic(m_train_running, false, t)) {
-                m_train_abort.store(true);
+                ApDispatchSync([this]() { RequestTrainStop(); });
                 ApWaitAtomic(m_train_running, false, kGrace);
                 throw std::runtime_error("action " + std::to_string(i) + " start_train: timeout");
             }
