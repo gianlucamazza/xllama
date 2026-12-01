@@ -84,6 +84,7 @@ tests/test_run_python_tests.py               dependencies
 tests/test_score_asr_probe.py                research
 tests/test_sdk_reference.py                  readme-sdk
 tests/test_store_identity.py                 research
+tests/test_trained_provenance.py             research
 tests/test_uwp_assets.py                     research
 tests/test_validate_benchmark.py             research
 tests/test_validate_logit_parity.py          console-drivers

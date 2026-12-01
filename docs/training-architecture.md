@@ -182,8 +182,12 @@ console peak_ws 1195 MiB, wall 446 s).
 
 Stages (`TrainStage`): `prepare` → `train` → `export_adapter` → `merge` →
 `evaluate` → `publish`. After a successful merge/evaluation, the host runner
-emits `manifest.override.json`; copying the GGUF and uploading/merging that
-override into `LocalState` remains an explicit operator action.
+writes `<out>/trained/<id>/provenance.json` (`training/host/trained_provenance.py`,
+the console's schema 1) and `base-f16.json` next to the base it converted, which
+says where that base came from. Uploading `model.gguf`, `provenance.json` and
+`.complete` to `LocalState\trained\<id>\` remains an explicit operator action;
+the operator's `manifest.json` override is not involved (§11, trained models
+are kept apart).
 
 Job JSON (schema_version 1) — examples:
 `training/jobs/smollm2-360m-marker.json` (Lane A, `lora_peft`) and
@@ -228,11 +232,11 @@ and `from-console-samples` job live in
 
 ## 7. Lane C — serve trained weights
 
-| Path                                                 | Status                                                                    |
-| ---------------------------------------------------- | ------------------------------------------------------------------------- |
-| Load **merged GGUF** as catalogue / LocalState model | **Works today** (`Backend::Auto`)                                         |
-| Runtime LoRA on llama.cpp without merge              | **Available** — `SessionParams.lora_path` + CLI `--lora` / `--lora-scale` |
-| Runtime adapter on ORT GenAI                         | Designed — blocked for DML; CPU-only investigation later                  |
+| Path                                    | Status                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| Load **merged GGUF** as a trained model | **Works today**: `LocalState\trained\<id>\` with its provenance           |
+| Runtime LoRA on llama.cpp without merge | **Available** — `SessionParams.lora_path` + CLI `--lora` / `--lora-scale` |
+| Runtime adapter on ORT GenAI            | Designed — blocked for DML; CPU-only investigation later                  |
 
 ## 8. Decision log
 
@@ -271,7 +275,7 @@ frozen at its original type.
 | train          | `llama_opt_epoch` over `n_ctx_train`-token windows (stride ½), AdamW, constant LR, KV cache forced f32 (no f16 `OUT_PROD`). Progress callback per batch; cooperative abort between epochs; optional `checkpoint_every` GGUF snapshots.                                                                                                                                |
 | export / merge | `llama_model_save_to_file` → `merged.gguf` (trained f32 subset + frozen originals; loadable by `Session`/catalogue as-is).                                                                                                                                                                                                                                            |
 | evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                  |
-| publish        | Operator action (manifest override + move under `models\`), same doctrine as Lane A.                                                                                                                                                                                                                                                                                  |
+| publish        | Operator action (upload to `trained\<id>\` with `provenance.json`), same doctrine as Lane A.                                                                                                                                                                                                                                                                          |
 
 ### Retention gate
 
