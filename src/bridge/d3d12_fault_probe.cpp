@@ -4,11 +4,36 @@
 
     #include "xllama/d3d12_fault_probe.h"
 
+    #include <algorithm>
     #include <cstdio>
     #include <nlohmann/json.hpp>
     #include <utility>
 
 namespace xllama {
+
+namespace {
+
+// The memory stages in the order the probe records them, with their receipt names.
+template <typename Fn> void for_each_stage(const D3d12FaultMemoryTrace& m, Fn&& fn) {
+    fn("before_init", m.before_init);
+    fn("after_init", m.after_init);
+    fn("after_weights", m.after_weights);
+    fn("before_fault", m.before_fault);
+    fn("after_fault", m.after_fault);
+    fn("after_teardown", m.after_teardown);
+    fn("after_retirement", m.after_retirement);
+    fn("after_cpu_request", m.after_cpu_request);
+}
+
+// Null when the flag's size is one the probe runs, else its error.
+const char* invalid_weight_mib(int weight_mib) {
+    return d3d12_fault_weight_shape(weight_mib).rows == 0
+               ? "d3d12fault.flag: weight size is not 1..1024 MiB"
+               : nullptr;
+}
+static_assert(kD3d12FaultWeightMibMax == 1024, "the error text names the maximum");
+
+} // namespace
 
 bool d3d12_fault_probe_passes(const D3d12FaultProbeResult& r, std::string* why) {
     const auto fail = [why](std::string reason) {
@@ -19,10 +44,19 @@ bool d3d12_fault_probe_passes(const D3d12FaultProbeResult& r, std::string* why) 
     const auto ms = [](std::int64_t v) { return std::to_string(v) + " ms"; };
     if (!r.error.empty())
         return fail("probe error: " + r.error);
+    if (r.weight_mib > 0 && r.weight_bytes < (static_cast<std::uint64_t>(r.weight_mib) << 20))
+        return fail("weight of " + std::to_string(r.weight_bytes) +
+                    " bytes is below the requested " + std::to_string(r.weight_mib) + " MiB");
     if (!r.control_ok)
         return fail("control graph failed");
     if (!(r.control_rel_err <= kD3d12SelftestRelTol)) // also a NaN
         return fail("control result exceeds the selftest tolerance");
+    const std::uint64_t want_rows =
+        std::min<std::uint64_t>(r.weight_rows, static_cast<std::uint64_t>(kD3d12FaultCheckedRows));
+    if (r.control_rows_checked < 0 ||
+        static_cast<std::uint64_t>(r.control_rows_checked) != want_rows)
+        return fail("control compared " + std::to_string(r.control_rows_checked) + " of " +
+                    std::to_string(want_rows) + " rows");
     if (r.blocked_status != "failed")
         return fail("blocked graph did not fail: status " + r.blocked_status);
     if (r.blocked_elapsed_ms < kD3d12FaultStallMinMs)
@@ -45,6 +79,11 @@ bool d3d12_fault_probe_passes(const D3d12FaultProbeResult& r, std::string* why) 
         return fail(std::to_string(r.after_fault.pinned) +
                     " buffers pinned after the fault, expected " +
                     std::to_string(kD3d12FaultPinnedBuffers));
+    // The weight's buffer is one of the two: the pin holds at least its bytes.
+    if (r.after_fault.pinned_bytes < r.weight_bytes)
+        return fail(std::to_string(r.after_fault.pinned_bytes) +
+                    " bytes pinned after the fault, below the " + std::to_string(r.weight_bytes) +
+                    "-byte weight");
     if (r.after_teardown.pinned != r.after_fault.pinned)
         return fail(
             "pinned buffers changed across GGML teardown: " + std::to_string(r.after_fault.pinned) +
@@ -76,6 +115,17 @@ bool d3d12_fault_probe_passes(const D3d12FaultProbeResult& r, std::string* why) 
         return fail("CPU request generated no token");
     if (r.cpu_gpu_layers != 0)
         return fail("CPU request ran with " + std::to_string(r.cpu_gpu_layers) + " GPU layers");
+    // A large-weight run exists to measure memory (#882): it must have every
+    // DXGI reading. The values themselves decide nothing.
+    if (r.weight_mib > 0) {
+        const char* missing = nullptr;
+        for_each_stage(r.memory, [&missing](const char* stage, const D3d12FaultMemory& m) {
+            if (!missing && !m.gpu_local_available)
+                missing = stage;
+        });
+        if (missing)
+            return fail(std::string("no DXGI local reading at ") + missing);
+    }
     if (why)
         why->clear();
     return true;
@@ -88,24 +138,35 @@ std::string format_d3d12_fault_probe_json(const D3d12FaultProbeResult& r) {
                               {"target", s.target},     {"completed", s.completed},
                               {"pinned", s.pinned},     {"pinned_bytes", s.pinned_bytes}};
     };
+    nlohmann::json memory = nlohmann::json::object();
+    for_each_stage(r.memory, [&memory](const char* stage, const D3d12FaultMemory& m) {
+        memory[stage] = {{"working_set_mb", m.working_set_mb},
+                         {"gpu_local_available", m.gpu_local_available},
+                         {"gpu_local_usage_mb", m.gpu_local_usage_mb},
+                         {"gpu_local_budget_mb", m.gpu_local_budget_mb}};
+    });
     std::string why;
     const bool pass = d3d12_fault_probe_passes(r, &why);
     return nlohmann::json{
         {"schema_version", kD3d12FaultProbeSchema},
         {"host", r.host},
         {"app_memory_limit_mb", r.app_memory_limit_mb},
-        {"control", {{"ok", r.control_ok}, {"rel_err", r.control_rel_err}}},
+        {"weight",
+         {{"mib_requested", r.weight_mib},
+          {"rows", r.weight_rows},
+          {"k", r.weight_k},
+          {"bytes", r.weight_bytes}}},
+        {"control",
+         {{"ok", r.control_ok},
+          {"rel_err", r.control_rel_err},
+          {"rows_checked", r.control_rows_checked}}},
         {"blocked", {{"status", r.blocked_status}, {"elapsed_ms", r.blocked_elapsed_ms}}},
         {"after_fault", snapshot(r.after_fault)},
         {"after_teardown", snapshot(r.after_teardown)},
         {"final", snapshot(r.final_state)},
         {"retire_ms", r.retire_ms},
         {"device_removed_reason_hresult", r.device_removed_reason_hresult},
-        {"working_set_mb",
-         {{"before_fault", r.ws_before_fault_mb},
-          {"after_fault", r.ws_after_fault_mb},
-          {"after_teardown", r.ws_after_teardown_mb},
-          {"after_retirement", r.ws_after_retirement_mb}}},
+        {"memory", memory},
         {"cpu_request",
          {{"model", r.cpu_model},
           {"success", r.cpu_success},
@@ -125,10 +186,16 @@ std::string format_d3d12_fault_probe_json(const D3d12FaultProbeResult& r) {
 
 namespace xllama {
 
-D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::string& model) {
+D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::string& model,
+                                            int weight_mib) {
     D3d12FaultProbeResult r;
     r.host = host;
     r.cpu_model = model;
+    if (const char* invalid = invalid_weight_mib(weight_mib)) {
+        r.error = invalid;
+        return r;
+    }
+    r.weight_mib = weight_mib;
     r.error = "d3d12 unavailable on this platform";
     return r;
 }
@@ -170,11 +237,14 @@ struct Gate {
 
 // One MUL_MAT the backend runs with no knob: a Q4_0 weight in D3D12_Weights
 // times one F32 column in D3D12_Host, the layout of the selftest's MUL_MAT
-// cases, with the selftest's weights and reference. 36 KiB of weights.
+// cases, with the selftest's weight generator and reference. The shape is
+// d3d12_fault_weight_shape: 36 KiB without a size, else the flag's size.
 struct MatmulGraph {
-    static constexpr int kRows = 256;
-    static constexpr int kK = 256; // one 256-element chunk
     static constexpr ggml_type kType = GGML_TYPE_Q4_0;
+    // Weights are generated and uploaded this many floats at a time (8 MiB):
+    // the small weight in one call, as before #882; a large one in slices, so
+    // the probe never holds the whole matrix in its own memory.
+    static constexpr std::size_t kSliceFloats = std::size_t{2} << 20;
 
     // Declared in the order free_all() must undo: members are destroyed in reverse.
     std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend{nullptr, ggml_backend_free};
@@ -189,11 +259,18 @@ struct MatmulGraph {
     ggml_tensor* w = nullptr;
     ggml_tensor* y = nullptr;
     ggml_cgraph* gf = nullptr;
-    std::vector<std::uint8_t> q; // the quantized weight, for the reference
+    int rows = 0;
+    int k = 0;
+    int checked = 0;             // leading rows the reference covers
+    std::vector<std::uint8_t> q; // those rows of the quantized weight
     std::vector<float> xf;       // the activation, for the reference
 
     // After ggml_d3d12_register() succeeded. Null on success, else the step that failed.
-    const char* build() {
+    const char* build(int weight_mib) {
+        const D3d12FaultWeightShape shape = d3d12_fault_weight_shape(weight_mib);
+        rows = shape.rows;
+        k = shape.k;
+        checked = std::min(rows, kD3d12FaultCheckedRows);
         backend.reset(ggml_backend_init_by_name("D3D12", nullptr));
         if (!backend)
             return "D3D12 backend init";
@@ -206,23 +283,41 @@ struct MatmulGraph {
         if (!ctx_w || !ctx_x || !ctx_g)
             return "GGML contexts";
         const ggml_backend_buffer_type_t host = ggml_backend_get_default_buffer_type(backend.get());
-        w = ggml_new_tensor_2d(ctx_w.get(), kType, kK, kRows);
-        ggml_tensor* x = ggml_new_tensor_2d(ctx_x.get(), GGML_TYPE_F32, kK, 1);
+        w = ggml_new_tensor_2d(ctx_w.get(), kType, k, rows);
+        ggml_tensor* x = ggml_new_tensor_2d(ctx_x.get(), GGML_TYPE_F32, k, 1);
+        if (weight_mib > 0 && w->nb[1] != kD3d12FaultLargeRowBytes)
+            return "large weight row size";
         wbuf.reset(
             ggml_backend_alloc_ctx_tensors_from_buft(ctx_w.get(), ggml_d3d12_weights_buft()));
         xbuf.reset(ggml_backend_alloc_ctx_tensors_from_buft(ctx_x.get(), host));
         if (!wbuf || !xbuf)
             return "GGML buffers";
 
+        // The rng stream is the weights row by row, then the activation, so
+        // the small weight has the bytes of the first run.
         std::mt19937 rng(714u);
         std::uniform_real_distribution<float> uni(-1.f, 1.f);
-        q.resize(ggml_nbytes(w));
-        d3d12_fill_quantized_uniform(kType, kRows, kK, rng, q);
-        xf.resize(kK);
+        const std::size_t row_bytes = w->nb[1];
+        const int slice_rows =
+            static_cast<int>(std::max<std::size_t>(1, kSliceFloats / static_cast<std::size_t>(k)));
+        std::vector<std::uint8_t> slice(static_cast<std::size_t>(std::min(slice_rows, rows)) *
+                                        row_bytes);
+        q.resize(static_cast<std::size_t>(checked) * row_bytes);
+        const GgmlTransferCheck transfers;
+        for (int r0 = 0; r0 < rows && !transfers.failed(); r0 += slice_rows) {
+            const int n = std::min(slice_rows, rows - r0);
+            const std::size_t bytes = static_cast<std::size_t>(n) * row_bytes;
+            d3d12_fill_quantized_uniform(kType, n, k, rng, slice);
+            ggml_backend_tensor_set(w, slice.data(), static_cast<std::size_t>(r0) * row_bytes,
+                                    bytes);
+            if (r0 < checked)
+                std::copy_n(slice.begin(),
+                            static_cast<std::size_t>(std::min(n, checked - r0)) * row_bytes,
+                            q.begin() + static_cast<std::ptrdiff_t>(r0 * row_bytes));
+        }
+        xf.resize(static_cast<std::size_t>(k));
         for (float& v : xf)
             v = uni(rng);
-        const GgmlTransferCheck transfers;
-        ggml_backend_tensor_set(w, q.data(), 0, q.size());
         ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * sizeof(float));
         if (transfers.failed())
             return "weight upload";
@@ -242,14 +337,15 @@ struct MatmulGraph {
         return ggml_backend_graph_compute(backend.get(), gf);
     }
 
-    // The output against the CPU backend's q8 vec_dot. False when the read was refused.
+    // The output's leading `checked` rows against the CPU backend's q8
+    // vec_dot. False when the read was refused.
     bool rel_err(double* out) {
-        std::vector<float> yf(kRows);
+        std::vector<float> yf(static_cast<std::size_t>(checked));
         const GgmlTransferCheck transfers;
         ggml_backend_tensor_get(y, yf.data(), 0, yf.size() * sizeof(float));
         if (transfers.failed())
             return false;
-        *out = d3d12_reference_rel_err(kType, q, w->nb[1], xf, yf, kRows, kK, 1);
+        *out = d3d12_reference_rel_err(kType, q, w->nb[1], xf, yf, checked, k, 1);
         return true;
     }
 
@@ -301,12 +397,37 @@ void note(const std::string& line) {
     log_output("[xllama] d3d12fault: " + line + "\n");
 }
 
-std::string describe(const D3d12FaultSnapshot& s, std::uint64_t ws_mb) {
+// DXGI first: its first call opens the adapter it keeps for the process, so
+// that cost is inside the before_init working set and not in a later stage.
+D3d12FaultMemory memory_now() {
+    const GpuMemInfo gpu = gpu_mem_info();
+    D3d12FaultMemory m;
+    m.gpu_local_available = gpu.available;
+    m.gpu_local_usage_mb = gpu.current_mb;
+    m.gpu_local_budget_mb = gpu.budget_mb;
+    m.working_set_mb = working_set_mb();
+    return m;
+}
+
+std::string describe(const D3d12FaultMemory& m) {
+    return "ws_mb=" + std::to_string(m.working_set_mb) + " gpu_local_mb=" +
+           (m.gpu_local_available
+                ? std::to_string(m.gpu_local_usage_mb) + "/" + std::to_string(m.gpu_local_budget_mb)
+                : std::string("unavailable"));
+}
+
+D3d12FaultMemory record(const char* stage) {
+    const D3d12FaultMemory m = memory_now();
+    note(std::string("memory ") + stage + " " + describe(m));
+    return m;
+}
+
+std::string describe(const D3d12FaultSnapshot& s) {
     return "disabled=" + std::to_string(s.disabled) + " pending=" + std::to_string(s.pending) +
            " accepted=" + std::to_string(s.accepted) +
            " unresolved=" + std::to_string(s.unresolved) + " target=" + std::to_string(s.target) +
            " completed=" + std::to_string(s.completed) + " pinned=" + std::to_string(s.pinned) +
-           " pinned_bytes=" + std::to_string(s.pinned_bytes) + " ws_mb=" + std::to_string(ws_mb);
+           " pinned_bytes=" + std::to_string(s.pinned_bytes);
 }
 
 std::int64_t ms_since(std::chrono::steady_clock::time_point start) {
@@ -317,12 +438,20 @@ std::int64_t ms_since(std::chrono::steady_clock::time_point start) {
 
 } // namespace
 
-D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::string& model) {
+D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::string& model,
+                                            int weight_mib) {
     using clock = std::chrono::steady_clock;
     D3d12FaultProbeResult r;
     r.host = host;
     r.cpu_model = model;
     r.app_memory_limit_mb = app_memory_limit_mb();
+    if (const char* invalid = invalid_weight_mib(weight_mib)) {
+        r.error = invalid;
+        return r;
+    }
+    r.weight_mib = weight_mib;
+    // Before the probe's device and the backend's state exist.
+    r.memory.before_init = record("before_init");
 
     // The probe owns the queue, so it can hold it; the backend gets both
     // before its state exists.
@@ -348,23 +477,37 @@ D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::
         r.error = "d3d12 backend unavailable";
         return r;
     }
+    // The backend state exists (pipelines, mapped upload and readback rings);
+    // no tensor buffer does yet.
+    r.memory.after_init = record("after_init");
 
     // Declared before the gate: an early return releases the queue first and
     // frees the graph after.
     MatmulGraph graph;
-    if (const char* failed = graph.build()) {
+    const char* failed = graph.build(weight_mib);
+    if (graph.w) {
+        r.weight_rows = static_cast<std::uint64_t>(graph.rows);
+        r.weight_k = static_cast<std::uint64_t>(graph.k);
+        r.weight_bytes = ggml_nbytes(graph.w);
+    }
+    if (failed) {
         r.error = failed;
         return r;
     }
+    r.memory.after_weights = record("after_weights");
+    note("weight rows=" + std::to_string(r.weight_rows) + " k=" + std::to_string(r.weight_k) +
+         " bytes=" + std::to_string(r.weight_bytes));
     r.control_ok = graph.compute() == GGML_STATUS_SUCCESS && graph.rel_err(&r.control_rel_err);
-    note("control ok=" + std::to_string(r.control_ok) +
-         " rel_err=" + std::to_string(r.control_rel_err));
+    if (r.control_ok)
+        r.control_rows_checked = graph.checked;
+    note("control ok=" + std::to_string(r.control_ok) + " rel_err=" +
+         std::to_string(r.control_rel_err) + " rows=" + std::to_string(r.control_rows_checked));
     if (!r.control_ok || !(r.control_rel_err <= kD3d12SelftestRelTol)) {
         r.error =
             r.control_ok ? "control result exceeds the selftest tolerance" : "control graph failed";
         return r;
     }
-    r.ws_before_fault_mb = working_set_mb();
+    r.memory.before_fault = record("before_fault");
 
     Gate gate;
     hr = device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence));
@@ -377,16 +520,16 @@ D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::
         r.error = d3d12c::hr_message("ID3D12CommandQueue::Wait", hr);
         return r;
     }
-    note("queue blocked ws_mb=" + std::to_string(r.ws_before_fault_mb));
+    note("queue blocked");
     const auto started = clock::now();
     const ggml_status blocked = graph.compute();
     r.blocked_elapsed_ms = ms_since(started);
     r.blocked_status = status_text(blocked);
     r.after_fault = snapshot();
-    r.ws_after_fault_mb = working_set_mb();
     note("blocked status=" + r.blocked_status +
          " elapsed_ms=" + std::to_string(r.blocked_elapsed_ms));
-    note("after_fault " + describe(r.after_fault, r.ws_after_fault_mb));
+    note("after_fault " + describe(r.after_fault));
+    r.memory.after_fault = record("after_fault");
     if (blocked != GGML_STATUS_FAILED || !r.after_fault.disabled) {
         // Nothing to retire, and a CPU request would not be a fallback.
         r.error = "the blocked queue did not stall the graph";
@@ -395,8 +538,8 @@ D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::
 
     graph.free_all();
     r.after_teardown = snapshot();
-    r.ws_after_teardown_mb = working_set_mb();
-    note("after_teardown " + describe(r.after_teardown, r.ws_after_teardown_mb));
+    note("after_teardown " + describe(r.after_teardown));
+    r.memory.after_teardown = record("after_teardown");
 
     hr = gate.fence->Signal(1);
     if (FAILED(hr)) {
@@ -414,12 +557,11 @@ D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::
             break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    r.ws_after_retirement_mb = working_set_mb();
     r.device_removed_reason_hresult = static_cast<std::uint32_t>(device->GetDeviceRemovedReason());
-    note("final " + describe(r.final_state, r.ws_after_retirement_mb) +
-         " retire_ms=" + std::to_string(r.retire_ms) + " " +
+    note("final " + describe(r.final_state) + " retire_ms=" + std::to_string(r.retire_ms) + " " +
          d3d12c::hr_message("device_removed_reason",
                             static_cast<HRESULT>(r.device_removed_reason_hresult)));
+    r.memory.after_retirement = record("after_retirement");
 
     // The fresh request: GPU layers are asked for and the disabled backend
     // must give none, so the shared one-shot path loads and decodes on the CPU.
@@ -436,6 +578,7 @@ D3d12FaultProbeResult run_d3d12_fault_probe(const std::string& host, const std::
     r.cpu_tokens = cpu.n_eval;
     r.cpu_gpu_layers = cpu.gpu_layers;
     r.cpu_error = cpu.error_msg;
+    r.memory.after_cpu_request = record("after_cpu_request");
     note("cpu success=" + std::to_string(r.cpu_success) +
          " tokens=" + std::to_string(r.cpu_tokens) +
          " gpu_layers_requested=" + std::to_string(r.cpu_gpu_layers_requested) + " gpu_layers=" +

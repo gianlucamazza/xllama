@@ -14,6 +14,12 @@ limits are read from the C++ headers, never restated here:
   retire_limit_ms    kD3d12FaultRetireLimitMs   include/xllama/d3d12_fault_probe.h
   pinned             kD3d12FaultPinnedBuffers   include/xllama/d3d12_fault_probe.h
   rel_tol            kD3d12SelftestRelTol       include/xllama/ggml_d3d12.h
+  weight_mib_max     kD3d12FaultWeightMibMax    include/xllama/d3d12_fault_probe.h
+  checked_rows       kD3d12FaultCheckedRows     include/xllama/d3d12_fault_probe.h
+
+The memory fields are recordings (#882). The rule requires a DXGI local reading
+at every stage of a large-weight run and sets no bound on any value; this file
+prints the differences a reader compares.
 """
 
 import argparse
@@ -31,19 +37,24 @@ FALLBACK_SOURCE = ROOT / "src/bridge/llama_gpu.h"
 HARDWARE = ("xbox-series-s", "xbox-series-x")
 SNAPSHOT = {"disabled": bool, "pending": bool, "accepted": bool, "unresolved": bool,
             "target": int, "completed": int, "pinned": int, "pinned_bytes": int}
+# The memory stages, in the order the probe records them.
+STAGES = ("before_init", "after_init", "after_weights", "before_fault", "after_fault",
+          "after_teardown", "after_retirement", "after_cpu_request")
+MEMORY = {"working_set_mb": int, "gpu_local_available": bool, "gpu_local_usage_mb": int,
+          "gpu_local_budget_mb": int}
 SCHEMA = {
     "schema_version": int,
     "host": str,
     "app_memory_limit_mb": int,
-    "control": {"ok": bool, "rel_err": (float, type(None))},  # null: not finite
+    "weight": {"mib_requested": int, "rows": int, "k": int, "bytes": int},
+    "control": {"ok": bool, "rel_err": (float, type(None)), "rows_checked": int},  # null: not finite
     "blocked": {"status": str, "elapsed_ms": int},
     "after_fault": SNAPSHOT,
     "after_teardown": SNAPSHOT,
     "final": SNAPSHOT,
     "retire_ms": int,
     "device_removed_reason_hresult": int,
-    "working_set_mb": {"before_fault": int, "after_fault": int, "after_teardown": int,
-                       "after_retirement": int},
+    "memory": {stage: MEMORY for stage in STAGES},
     "cpu_request": {"model": str, "success": bool, "tokens": int, "gpu_layers_requested": int,
                     "gpu_layers": int, "error": str},
     "error": str,
@@ -88,6 +99,8 @@ def limits(probe_header=PROBE_HEADER, submission_header=SUBMISSION_HEADER,
         "pinned": _read_int(probe_header, r"kD3d12FaultPinnedBuffers\s*=\s*(\d+)\s*;"),
         "rel_tol": _read_float(backend_header,
                                r"double\s+kD3d12SelftestRelTol\s*=\s*([0-9.]+e-?[0-9]+)\s*;"),
+        "weight_mib_max": _read_int(probe_header, r"kD3d12FaultWeightMibMax\s*=\s*(\d+)\s*;"),
+        "checked_rows": _read_int(probe_header, r"kD3d12FaultCheckedRows\s*=\s*(\d+)\s*;"),
     }
 
 
@@ -121,11 +134,18 @@ def why_failed(r, lim):
     """d3d12_fault_probe_passes, condition for condition. None when it passes."""
     fault, teardown, final, cpu = r["after_fault"], r["after_teardown"], r["final"], r["cpu_request"]
     elapsed, rel_err = r["blocked"]["elapsed_ms"], r["control"]["rel_err"]
+    weight, mib = r["weight"], r["weight"]["mib_requested"]
+    want_rows = min(weight["rows"], lim["checked_rows"])
+    missing = [stage for stage in STAGES if not r["memory"][stage]["gpu_local_available"]]
     checks = (
         (not r["error"], f"probe error: {r['error']}"),
+        (mib == 0 or weight["bytes"] >= mib << 20,
+         f"weight of {weight['bytes']} bytes is below the requested {mib} MiB"),
         (r["control"]["ok"], "control graph failed"),
         (rel_err is not None and rel_err <= lim["rel_tol"],
          "control result exceeds the selftest tolerance"),
+        (r["control"]["rows_checked"] == want_rows,
+         f"control compared {r['control']['rows_checked']} of {want_rows} rows"),
         (r["blocked"]["status"] == "failed",
          f"blocked graph did not fail: status {r['blocked']['status']}"),
         (elapsed >= lim["stall_min_ms"],
@@ -140,6 +160,8 @@ def why_failed(r, lim):
          "fence already at the marker after the fault: the queue was not held"),
         (fault["pinned"] == lim["pinned"],
          f"{fault['pinned']} buffers pinned after the fault, expected {lim['pinned']}"),
+        (fault["pinned_bytes"] >= weight["bytes"],
+         f"{fault['pinned_bytes']} bytes pinned after the fault, below the {weight['bytes']}-byte weight"),
         (teardown["pinned"] == fault["pinned"],
          f"pinned buffers changed across GGML teardown: {fault['pinned']} then {teardown['pinned']}"),
         (final["pinned"] == 0, f"{final['pinned']} buffers still pinned after the release"),
@@ -156,18 +178,24 @@ def why_failed(r, lim):
         (cpu["success"], f"CPU request failed: {cpu['error']}"),
         (cpu["tokens"] >= 1, "CPU request generated no token"),
         (cpu["gpu_layers"] == 0, f"CPU request ran with {cpu['gpu_layers']} GPU layers"),
+        (mib == 0 or not missing, f"no DXGI local reading at {(missing or [''])[0]}"),
     )
     return next((why for ok, why in checks if not ok), None)
 
 
-def verify(receipt, hardware=None, log=None, lim=None):
-    """Raise ValueError unless the receipt passes. Returns the receipt."""
+def verify(receipt, hardware=None, log=None, lim=None, weight_mib=None):
+    """Raise ValueError unless the receipt passes. Returns the receipt.
+
+    weight_mib: the size the run asked for (0: the small weight); None checks none."""
     lim = lim or limits()
     check_shape(receipt, SCHEMA)
     if receipt["schema_version"] != lim["schema"]:
         raise ValueError(f"unknown fault receipt schema {receipt['schema_version']}")
     if hardware and receipt["host"] != hardware + "-declared":
         raise ValueError(f"host {receipt['host']!r}, expected '{hardware}-declared'")
+    got_mib = receipt["weight"]["mib_requested"]
+    if weight_mib is not None and got_mib != weight_mib:
+        raise ValueError(f"weight size {got_mib} MiB, expected {weight_mib} MiB")
     why = why_failed(receipt, lim)
     # The device applied the same rule. Disagreement means the two copies drifted.
     if receipt["pass"] != (why is None) or receipt["why"] != (why or ""):
@@ -190,26 +218,43 @@ def main():
     parser.add_argument("--hardware", choices=HARDWARE,
                         help="require this exact operator declaration in the receipt")
     parser.add_argument("--run-log", type=Path, help="console log slice for this run")
+    parser.add_argument("--weight-mib", type=int,
+                        help="require this weight size in MiB in the receipt (0: the small weight)")
     args = parser.parse_args()
     try:
         if args.hardware and not args.run_log:
             raise ValueError("--hardware requires --run-log")
         log = args.run_log.read_text(errors="replace").replace("\r\n", "\n") if args.run_log else None
         receipt = verify(json.loads(args.receipt.read_text(), object_pairs_hook=unique_fields),
-                         args.hardware, log)
+                         args.hardware, log, weight_mib=args.weight_mib)
     except (ValueError, OSError) as exc:
         print(f"GATE=FAIL ({exc})", file=sys.stderr)
         return 1
-    fault, ws = receipt["after_fault"], receipt["working_set_mb"]
+    fault, weight, memory = receipt["after_fault"], receipt["weight"], receipt["memory"]
     print(f"Hardware declaration matched: {args.hardware}" if args.hardware
           else "Hardware declaration was not requested")
-    print(f"Control matched the CPU reference: rel_err={receipt['control']['rel_err']:.3g}")
+    size = f"{weight['mib_requested']} MiB requested" if weight["mib_requested"] else "small"
+    print(f"Weight: {weight['rows']} x {weight['k']} Q4_0, {weight['bytes']} bytes ({size})")
+    print(f"Control matched the CPU reference on {receipt['control']['rows_checked']} rows: "
+          f"rel_err={receipt['control']['rel_err']:.3g}")
     print(f"Blocked graph failed after {receipt['blocked']['elapsed_ms']} ms; "
           f"{fault['pinned']} buffers ({fault['pinned_bytes']} bytes) held across GGML teardown, "
           f"released {receipt['retire_ms']} ms after the queue")
-    print(f"Working set MB: {ws['before_fault']} before, {ws['after_fault']} after the fault, "
-          f"{ws['after_teardown']} after teardown, {ws['after_retirement']} after the release "
-          f"(app_memory_limit_mb={receipt['app_memory_limit_mb']})")
+    print(f"Memory (app_memory_limit_mb={receipt['app_memory_limit_mb']}): "
+          "stage, working set MB, DXGI local usage/budget MB")
+    for stage in STAGES:
+        m = memory[stage]
+        gpu = (f"{m['gpu_local_usage_mb']}/{m['gpu_local_budget_mb']}"
+               if m["gpu_local_available"] else "unavailable")
+        print(f"  {stage}: {m['working_set_mb']}, {gpu}")
+    # The differences #882 reads; recordings, not conditions.
+    for later, earlier in (("after_init", "before_init"), ("after_weights", "after_init"),
+                           ("after_teardown", "after_retirement")):
+        a, b = memory[later], memory[earlier]
+        gpu = (f"{a['gpu_local_usage_mb'] - b['gpu_local_usage_mb']:+d} MB"
+               if a["gpu_local_available"] and b["gpu_local_available"] else "unavailable")
+        print(f"  {later} - {earlier}: working set "
+              f"{a['working_set_mb'] - b['working_set_mb']:+d} MB, DXGI local {gpu}")
     print(f"CPU request on {receipt['cpu_request']['model']}: "
           f"{receipt['cpu_request']['tokens']} tokens, 0 GPU layers")
     print("GATE=PASS")
