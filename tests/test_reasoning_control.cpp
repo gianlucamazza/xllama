@@ -507,3 +507,9 @@ TEST_CASE("granite 4.2 supports per-request reasoning control") {
     CHECK_FALSE(xllama::model_supports_reasoning_control("granite42-3b-thinking"));
     CHECK_FALSE(xllama::model_supports_reasoning_control("granite40-h-tiny"));
 }
+
+TEST_CASE("lfm3 supports per-request reasoning control") {
+    CHECK(xllama::model_supports_reasoning_control("lfm3-1.7b"));
+    CHECK_FALSE(xllama::model_supports_reasoning_control("lfm3-1.7b-thinking"));
+    CHECK_FALSE(xllama::model_supports_reasoning_control("lfm25-1.2b-instruct"));
+}
