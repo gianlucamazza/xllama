@@ -12,18 +12,26 @@ register_temp_chat() {
 	printf '%s\n' "$cid"
 }
 
-_chat_request() {
-	local method="$1" name="$2" out="$3"
+# One LocalState file through the Device Portal: <folder> <method> <name> <out> [upload].
+_portal_file_request() {
+	local folder="$1" method="$2" name="$3" out="$4"
 	local args=(--connect-timeout 5 --max-time 20 -X "$method" -o "$out" -w "%{http_code}")
 	if [[ "$method" != GET ]]; then
 		args+=(-H "X-CSRF-Token:${CSRF_TOKEN}")
 	fi
 	if [[ "$method" == POST ]]; then
-		args+=(-F "file=@${4};filename=${name};type=application/octet-stream")
+		args+=(-F "file=@${5};filename=${name};type=application/octet-stream")
 	fi
 	curl "${CURL_AUTH[@]}" "${args[@]}" \
-		"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Cchats&filename=${name}" 2>/dev/null
+		"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5C${folder}&filename=${name}" 2>/dev/null
 }
+
+_chat_request() { _portal_file_request chats "$@"; }
+
+# A fixture chat's KV snapshot (LocalState\kv\<chat id>.kv, KvStore::path_for):
+# the app writes one when the gate switches conversations, and it outlives the
+# chat unless the cleanup removes it.
+_kv_request() { _portal_file_request kv "$@"; }
 
 fetch_chat_index() {
 	local dest="$1" code
@@ -82,6 +90,10 @@ PY
 	[[ "$code" == 200 || "$code" == 404 ]] || return 1
 	# A DELETE success is not proof of absence (same WDP defect as #347).
 	code=$(_chat_request GET "${cid}.json" "$check") || return 1
+	[[ "$code" == 404 ]] || return 1
+	code=$(_kv_request DELETE "${cid}.kv" "$reply") || return 1
+	[[ "$code" == 200 || "$code" == 404 ]] || return 1
+	code=$(_kv_request GET "${cid}.kv" "$check") || return 1
 	[[ "$code" == 404 ]] || return 1
 	if [[ "$(cat "$changed")" == 1 ]]; then
 		# Detect an intervening writer before upload. This is not atomic: the

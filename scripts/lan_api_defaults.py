@@ -9,6 +9,8 @@ the header reaches every harness without a second literal to forget:
   DEFAULT_API_PORT   kDefaultApiPort           include/xllama/api_port.h
   RECOVERY_LIMIT_S   kClientGoneRecoveryLimit  include/xllama/sse.h
                      (kClientGoneRecoveryIntervals * kSseKeepaliveInterval)
+  NON_CHAT_ROLES     the roles role_is_chat    include/xllama/routing_policy.h
+                     excludes ("embedding", "transcription")
 
 API_PORT in the environment overrides the port, as validate-api.sh documents;
 the harness that starts the endpoint writes it to LocalState\\api-port.txt.
@@ -26,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 API_PORT_HEADER = ROOT / "include/xllama/api_port.h"
 SSE_HEADER = ROOT / "include/xllama/sse.h"
+ROUTING_HEADER = ROOT / "include/xllama/routing_policy.h"
 
 
 def _read_int(path, pattern):
@@ -48,8 +51,35 @@ def recovery_limit_s(header=SSE_HEADER):
     return total_ms // 1000
 
 
+def non_chat_roles(header=ROUTING_HEADER):
+    """The catalogue roles that are not chat roles, read from role_is_chat.
+
+    role_is_chat is `return !role_is_<a>(role) && !role_is_<b>(role);` and each
+    role_is_<x> compares with one literal. A gate that asks "is this a chat
+    model" uses this list, so a role added to the predicate reaches it.
+    """
+    text = header.read_text(encoding="utf-8")
+    body = re.search(r"inline bool role_is_chat\(std::string_view role\) \{\s*return ([^;]+);", text)
+    if not body:
+        raise RuntimeError(f"{header}: role_is_chat not found")
+    terms = [t.strip() for t in body.group(1).split("&&")]
+    roles = []
+    for term in terms:
+        name = re.fullmatch(r"!(role_is_\w+)\(role\)", term)
+        if not name:
+            raise RuntimeError(f"{header}: role_is_chat has a term this parser does not read: {term!r}")
+        literal = re.search(
+            rf"inline bool {name.group(1)}\(std::string_view role\) \{{\s*"
+            r'return role_equals\(role, "([^"]+)"\);', text)
+        if not literal:
+            raise RuntimeError(f"{header}: {name.group(1)} is not one role_equals literal")
+        roles.append(literal.group(1))
+    return tuple(roles)
+
+
 DEFAULT_API_PORT = default_api_port()
 RECOVERY_LIMIT_S = recovery_limit_s()
+NON_CHAT_ROLES = non_chat_roles()
 
 
 def api_port(environ=None):
@@ -71,6 +101,7 @@ def api_origin(host=None, environ=None):
 def main():
     print(f"XLLAMA_DEFAULT_API_PORT={DEFAULT_API_PORT}")
     print(f"XLLAMA_CLIENT_GONE_LIMIT_S={RECOVERY_LIMIT_S}")
+    print(f"XLLAMA_NON_CHAT_ROLES={' '.join(NON_CHAT_ROLES)}")
     return 0
 
 
