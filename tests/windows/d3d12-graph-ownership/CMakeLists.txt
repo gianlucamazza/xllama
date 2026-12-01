@@ -19,6 +19,8 @@ add_subdirectory("${ggml_root}" ggml)
 # what the backend still holds through ggml_d3d12_internal.h.
 add_executable(graph-ownership-test graph.cpp ../common/warp_device.cpp
     "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
+    "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
+    "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
 if(EXISTS "${bridge}/d3d12_capabilities.cpp")
     target_sources(graph-ownership-test PRIVATE "${bridge}/d3d12_capabilities.cpp")

@@ -18,7 +18,7 @@ spec = importlib.util.spec_from_file_location("parse_d3d12_layer_log", SCRIPT)
 parser = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(parser)
 
-# Golden strings match format_d3d12_layer_profile in src/bridge/ggml_d3d12.cpp.
+# Golden strings match format_d3d12_layer_profile in src/bridge/ggml_d3d12_report.cpp.
 ROW = ("[xllama] d3d12-layer phase=prefill layer=3 op=mul_mat count=2 gpu_ms=3.000 "
        "wait_ms=0.100 gpu_missing=0 wait_missing=0")
 UNATTR = ("[xllama] d3d12-layer phase=prefill layer=unattributed op=get_rows count=1 "

@@ -22,6 +22,8 @@ target_link_libraries(model-logits PRIVATE llama ggml-cpu)
 if(WIN32)
     target_sources(model-logits PRIVATE ../common/warp_device.cpp
         "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
+        "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
+        "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
         "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
     if(EXISTS "${bridge}/d3d12_capabilities.cpp")
         target_sources(model-logits PRIVATE "${bridge}/d3d12_capabilities.cpp")
@@ -41,6 +43,8 @@ set_target_properties(model-logits PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_
 add_executable(bench-row bench-row.cpp
     "${bridge}/inference.cpp" "${bridge}/bench.cpp" "${bridge}/chat_prompt.cpp"
     "${bridge}/thinking_split.cpp" "${bridge}/prompt_budget.cpp" "${bridge}/ggml_d3d12.cpp"
+    "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
+    "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
 target_compile_features(bench-row PRIVATE cxx_std_17)
 target_compile_definitions(bench-row PRIVATE XLLAMA_USE_LLAMA=1)
