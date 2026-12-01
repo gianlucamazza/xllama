@@ -144,6 +144,10 @@ add_library(xllama STATIC
     src/bridge/d3d12_fault_probe.cpp
     src/bridge/d3d12_queue_probe.cpp
     src/bridge/ggml_d3d12.cpp
+    src/bridge/ggml_d3d12_emulation.cpp
+    src/bridge/ggml_d3d12_report.cpp
+    src/bridge/ggml_d3d12_rules.cpp
+    src/bridge/ggml_d3d12_stub.cpp
 )
 
 # Optional benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)
