@@ -1836,6 +1836,19 @@ each step plus GPU timestamps. Wall minus GPU time is not CPU compute time,
 and none of these fields is a throughput result until it comes from a bound
 console package. A CPU run prints no line.
 
+One bracket takes the counters for both paths: `D3d12PhaseMeter` in
+`src/bridge/llama_gpu.h`, used by `run_inference_llama` (CLI, headless bench)
+and by `LlamaSession::generate` (chat UI, LAN API). A session turn therefore
+logs the same two lines and returns the dispatch and submission totals in
+`InferenceResult::d3d12_prefill` and `d3d12_decode`; the debug dashboard shows
+them for the last chat turn. The LAN API does not put them on the wire.
+
+The counters are process-wide. The bracket discards what was counted before
+the prefill starts (the model load, a KV snapshot, an embedding), so that work
+is not reported as the turn's. It relies on no other graph running on the
+backend during the turn: the app holds `SessionHub::mtx` across every
+`Session` call, the KV snapshot save and the startup pre-load included.
+
 **Per-dispatch timing (opt-in).** With `LocalState\d3d12-dispatch-timing.txt`
 containing `1` when the backend starts (the boot log says
 `d3d12: dispatch_timing=1`), every dispatch is followed by a UAV barrier and a
