@@ -13,7 +13,7 @@ Every D3D12 submission in this repository answers the same question after `Execu
 Two implementations answer it today and share no code:
 
 - The probes (`gpubw`, `gpugemv`, `gpustep`) use `ProbeMarker`, `ProbeSlot` and `QueueFence::retire_probe` in [d3d12_compute.h](../../../src/bridge/d3d12_compute.h) and [d3d12_compute.cpp](../../../src/bridge/d3d12_compute.cpp).
-- The GGML backend uses `poll_submission`, `wait_submission` and `run_now` in [ggml_d3d12.cpp](../../../src/bridge/ggml_d3d12.cpp) (lines 1345-1457), with its own fence, target counter and `marker_accepted` flag on `struct Gpu`.
+- The GGML backend uses `poll_submission`, `wait_submission` and `run_now` in [ggml_d3d12.cpp](https://github.com/gianlucamazza/xllama/blob/127701240ad4d5443f6e3708189869375e754105/src/bridge/ggml_d3d12.cpp#L1345-L1457) (lines 1345-1457), with its own fence, target counter and `marker_accepted` flag on `struct Gpu`.
 
 They already disagree. When `Signal` is rejected, the backend calls `GetDeviceRemovedReason()` to tell a live queue from a removed device; `ProbeMarker::retire` only looks for a fence value of `UINT64_MAX`.
 

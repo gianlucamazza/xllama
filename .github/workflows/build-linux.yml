@@ -277,6 +277,9 @@ jobs:
       - name: Run unit tests with the GGUF fixture
         env:
           XLLAMA_TEST_DECODE_FAULT_MODEL: ${{ github.workspace }}/build/cpu-smoke/model.gguf
+          # Byte-identity of the q8 host twin must run on this x86 AVX2+F16C
+          # job; a skip is a failure (tests/test_d3d12_q8_quant.cpp).
+          XLLAMA_REQUIRE_Q8_QUANT_TWIN: 1
         run: |
           test -s "$XLLAMA_TEST_DECODE_FAULT_MODEL"
           ctest --test-dir build/linux-test --output-on-failure --no-tests=error
@@ -331,6 +334,42 @@ jobs:
           name: xllama-cli-linux
           path: build/linux-test/bin/xllama-cli
           retention-days: 14
+
+  # README charts and model matrix: scripts/generate-readme-charts.py
+  # regenerates the three SVGs under docs/media/ and the generated matrix
+  # blocks in README.md and docs/benchmarks.md, and fails on any difference.
+  # Light job: no submodules, no build.
+  readme-charts:
+    name: readme charts
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # The matrix marks catalogue entries missing from the latest release;
+      # the tag it compares against is readme.release_ref in the policy.
+      - name: Fetch the release tag the matrix compares against
+        run: |
+          ref="$(python3 -c 'import json; print(json.load(open("bench/benchmark-summary.json"))["readme"]["release_ref"])')"
+          git fetch --quiet --no-tags --depth=1 origin "refs/tags/${ref}:refs/tags/${ref}"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
+
+      - name: Install matplotlib
+        run: python3 -m pip install --quiet "matplotlib==$MATPLOTLIB_VERSION" "numpy==$NUMPY_VERSION"
+
+      - name: Test the README chart generator
+        run: python3 -m unittest tests/test_generate_readme_charts.py
+
+      - name: Verify README charts and model matrix
+        run: python3 scripts/generate-readme-charts.py --check
 
   # The ORT GenAI backend on the CPU (the unified composition of the UWP
   # package: llama.cpp plus ONNX Runtime GenAI), with test_session_ort.cpp on
