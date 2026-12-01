@@ -179,7 +179,7 @@ themselves are documented in
   columns has 22 fields, and `bench-xbox-ort.sh` refuses it as above.
   `scripts/validate-benchmark.py` accepts this schema (v4) and the three
   older ones. CI guards the four cells with `tests/windows/d3d12-model/bench-row.cpp`
-  in `d3d12-model-logits.yml`: on WARP it runs `run_inference` and
+  in the `model-capture` job of `d3d12-warp.yml`: on WARP it runs `run_inference` and
   `write_bench_csv` and fails unless each cell is positive and equal to the
   run's totals, and on Linux it fails unless a CPU row leaves them empty.
 
