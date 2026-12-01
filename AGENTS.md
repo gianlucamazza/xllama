@@ -188,6 +188,7 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_prepare_ort_source.py \
   tests/test_prepare_genai_source.py \
   tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py \
+  tests/test_d3d12_queues.py \
   tests/test_ort_profile.py \
   tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py \
   tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_bench_headline_remeasure.py \
@@ -345,6 +346,7 @@ Load-bearing headers agents usually touch:
 | `diffusion/request.h`                | Image request contract: steps and seed on every surface                                      |
 | `stability_attribution.h`            | Image-dialog Stability §IV.a credit predicate                                                |
 | `catalog_trust.h`                    | UWP-only catalogue signature types                                                           |
+| `d3d12_queue_probe.h`                | `d3d12queues.flag`: queue sequence table, receipt, six-receipt classification (#941)         |
 
 Sampler chains are not headers under `include/`: `src/bridge/sampler_chain.h`
 (llama.cpp) and `src/bridge/ort_sampling.h` (ORT). Decode loops are

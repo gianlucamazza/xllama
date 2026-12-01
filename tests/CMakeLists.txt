@@ -90,6 +90,7 @@ add_executable(xllama-tests
     test_d3d12_shader_model.cpp
     test_d3d12_submission.cpp
     test_d3d12_fault_probe.cpp
+    test_d3d12_queue_probe.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
     test_moe_resident_operator.cpp
@@ -99,6 +100,7 @@ add_executable(xllama-tests
     test_logit_parity.cpp
     test_tensor_capture.cpp
     test_training.cpp
+    test_transient_job.cpp
     test_device_train.cpp
     test_json_utils.cpp
     test_app_settings.cpp
