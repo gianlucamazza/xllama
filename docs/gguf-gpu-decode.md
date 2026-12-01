@@ -1545,6 +1545,9 @@ single-column kernels; the four-column experiment stays on #414.
 
 For the preregistered UI-process gates, use an autopilot script containing
 `wait_idle`, then `gpu_selftest` or `dump_logits` with a raw `text` prompt.
+Give `gpu_selftest` a `"hardware": "xbox-series-s"` (or `xbox-series-x`)
+declaration so its rows carry the same `host` label as the headless selftest;
+without it they are labelled `xbox-unknown`.
 These release the resident chat model under compute admission and retain the
 XAML/compositor process. Require fresh result files, the UI-process start and
 completion markers, and numerical acceptance; an autopilot completion alone is

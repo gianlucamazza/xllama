@@ -32,7 +32,13 @@ struct AutopilotAction {
     // "name" ahead of "label" — so sharing would have dropped the label in
     // silence and left the host waiting for a mark that never matched.
     std::wstring label; // mark / show_pane
-    int steps{1};       // generate_image (diffusion/request.h contract)
+    // gpu_selftest: the operator's hardware declaration, the one d3d12be.flag
+    // carries for the headless selftest (benchmark_identity.h). Absent, the
+    // rows are labelled xbox-unknown.
+    std::string hardware;
+    bool has_hardware{false}; // 'hardware' was present: a value that is not a
+                              // SKU name is refused, not read as "undeclared"
+    int steps{1};             // generate_image (diffusion/request.h contract)
     std::uint32_t seed{42};
     bool enabled{false};            // set_api / set_kv_reuse / set_taesd
     bool has_enabled{false};        // 'enabled' was present (set_kv_reuse and set_taesd
