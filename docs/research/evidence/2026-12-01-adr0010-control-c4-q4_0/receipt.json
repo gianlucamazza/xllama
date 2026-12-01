@@ -1,0 +1,189 @@
+{
+ "experiment": "E3 part 1 (#778): ADR 0010 control of the rebuilt four-column Q4_0 kernel by identity",
+ "model": "lfm25-1.2b-instruct (QAD Q4_0)",
+ "knob": "d3d12-prefill-columns.txt = 4",
+ "gpu_layers": 99,
+ "reference": "docs/research/evidence/2026-11-30-adr0010-control-lfm25-1.2b-rerun/dump-hashes.json (console-gpu)",
+ "package": "GianlucaMazza.xllama_1.12.0.3230_x64__pj67f1fcj4n14",
+ "rows": [
+  {
+   "prompt": "t01",
+   "ref_sha256": "5487c33dfcc5d7d474faa7e12e5a3ff230440edae4e676621d74e28e6b6b6cb5",
+   "expected_bytes": 100663296,
+   "sha256": "5487c33dfcc5d7d474faa7e12e5a3ff230440edae4e676621d74e28e6b6b6cb5",
+   "bytes": 100663296,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t02",
+   "ref_sha256": "001d16bbc9dc3614a88cc94a75aa035775e5229ebd1a9252c291960413ae55ea",
+   "expected_bytes": 84672512,
+   "sha256": "001d16bbc9dc3614a88cc94a75aa035775e5229ebd1a9252c291960413ae55ea",
+   "bytes": 84672512,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t03",
+   "ref_sha256": "a1972a07fe20344077a8b6d2cd1948bea0500cf426b33ae083745459de45aeea",
+   "expected_bytes": 76808192,
+   "sha256": "a1972a07fe20344077a8b6d2cd1948bea0500cf426b33ae083745459de45aeea",
+   "bytes": 76808192,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t04",
+   "ref_sha256": "86b5a82facd45833008ba19ee5381ce057a6896de0ad0858b412c8f4eb5d5f15",
+   "expected_bytes": 70516736,
+   "sha256": "86b5a82facd45833008ba19ee5381ce057a6896de0ad0858b412c8f4eb5d5f15",
+   "bytes": 70516736,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t05",
+   "ref_sha256": "3265d219fdc3c9a43ff9d9ff314bd7096dd7d13c6cbb852017950d7c3a26da65",
+   "expected_bytes": 70778880,
+   "sha256": "3265d219fdc3c9a43ff9d9ff314bd7096dd7d13c6cbb852017950d7c3a26da65",
+   "bytes": 70778880,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t06",
+   "ref_sha256": "442a032c76261a589e358ee560c5a84e7cf036b5e5a46bd63d122da455a64562",
+   "expected_bytes": 108003328,
+   "sha256": "442a032c76261a589e358ee560c5a84e7cf036b5e5a46bd63d122da455a64562",
+   "bytes": 108003328,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t07",
+   "ref_sha256": "787fb63c08ff1ab9f0f9e347ae91159c7c98f29373afc1a2b4eb9f0aa483b39d",
+   "expected_bytes": 79167488,
+   "sha256": "787fb63c08ff1ab9f0f9e347ae91159c7c98f29373afc1a2b4eb9f0aa483b39d",
+   "bytes": 79167488,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t08",
+   "ref_sha256": "0af2a8bab1b51c9edc88339df83987e9626672b3d498074875774563fd51178e",
+   "expected_bytes": 92274688,
+   "sha256": "0af2a8bab1b51c9edc88339df83987e9626672b3d498074875774563fd51178e",
+   "bytes": 92274688,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t09",
+   "ref_sha256": "060a83431e887837a8183d2e26fe3bfb687a99d8b987001d3cc4092b1b8415a9",
+   "expected_bytes": 87031808,
+   "sha256": "060a83431e887837a8183d2e26fe3bfb687a99d8b987001d3cc4092b1b8415a9",
+   "bytes": 87031808,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t10",
+   "ref_sha256": "76da9320173c847fae9bf3052d0ae517751deb533da091fdc654aa19b04dd477",
+   "expected_bytes": 85983232,
+   "sha256": "76da9320173c847fae9bf3052d0ae517751deb533da091fdc654aa19b04dd477",
+   "bytes": 85983232,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t11",
+   "ref_sha256": "fb0c066c0933485b5e924e4955a4e32f1218ac0a2bf92040050d6d363078030b",
+   "expected_bytes": 100663296,
+   "sha256": "fb0c066c0933485b5e924e4955a4e32f1218ac0a2bf92040050d6d363078030b",
+   "bytes": 100663296,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t12",
+   "ref_sha256": "a007ae2d16841042662513d2c06e949f31dfa3749103dffc4bb7ad6a46411d6e",
+   "expected_bytes": 96993280,
+   "sha256": "a007ae2d16841042662513d2c06e949f31dfa3749103dffc4bb7ad6a46411d6e",
+   "bytes": 96993280,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t13",
+   "ref_sha256": "e1b081033a444ea7188ae63e001cdfad03479e3c80ea48df3d3bb1d0021f021a",
+   "expected_bytes": 85196800,
+   "sha256": "e1b081033a444ea7188ae63e001cdfad03479e3c80ea48df3d3bb1d0021f021a",
+   "bytes": 85196800,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t14",
+   "ref_sha256": "34df6550a168df534631796bce1d3c049483b95c7e3a8b54a2a3df34e478c6e4",
+   "expected_bytes": 77070336,
+   "sha256": "34df6550a168df534631796bce1d3c049483b95c7e3a8b54a2a3df34e478c6e4",
+   "bytes": 77070336,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t15",
+   "ref_sha256": "0707eaf1a00c7f96bafaded5e8a55659fb94932d6927dd5d7a456b48b68d136c",
+   "expected_bytes": 71041024,
+   "sha256": "0707eaf1a00c7f96bafaded5e8a55659fb94932d6927dd5d7a456b48b68d136c",
+   "bytes": 71041024,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  },
+  {
+   "prompt": "t16",
+   "ref_sha256": "4693eefb8469cfd45d19a343ef88b562bdfaba8e049520f3058b4c35469ba860",
+   "expected_bytes": 98304000,
+   "sha256": "4693eefb8469cfd45d19a343ef88b562bdfaba8e049520f3058b4c35469ba860",
+   "bytes": 98304000,
+   "identical": true,
+   "prefill_columns": "4",
+   "four_column_dispatches": 186,
+   "kernel_ran": true
+  }
+ ],
+ "identical": 16,
+ "kernel_ran": 16,
+ "verdict": "PASS"
+}

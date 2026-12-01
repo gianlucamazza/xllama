@@ -1,0 +1,6 @@
+[xllama] d3d12: prefill_columns=4
+[llama] load_tensors: offloaded 17/17 layers to GPU
+[xllama] prompt tokens: 603
+[xllama] logit positions: 302 stride=2
+[xllama] d3d12: 216 graph_compute calls, 282 dispatches, 1441.6 ms wall (1350.6 ms GPU), 186 c4 dispatches
+[xllama] logits: requested_gpu_layers=99 resolved_gpu_layers=99
