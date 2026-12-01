@@ -4,6 +4,7 @@
 
     #include "xllama/d3d12_queue_probe.h"
 
+    #include <algorithm>
     #include <cstdio>
     #include <functional>
     #include <nlohmann/json.hpp>
@@ -135,6 +136,8 @@ std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std:
     const D3d12QueueSequence* sequence = find(kD3d12QueueSequences, name);
     if (!sequence)
         sequence = find(kD3d12QueueStateSequences, name);
+    if (!sequence)
+        sequence = find(kD3d12QueueInitSequences, name);
     if (sequence) {
         std::vector<D3d12QueueStep> steps;
         std::istringstream words(sequence->steps);
@@ -155,16 +158,26 @@ std::optional<std::vector<D3d12QueueStep>> d3d12_queue_sequence_steps(const std:
                 step.kind = "state";
                 step.state = what;
                 step.queue_step = static_cast<int>(steps.size());
+            } else if (word[0] == '@' && steps.empty() && d3d12_init_stage(what)) {
+                // The init acquires the device: only as the first step.
+                step.kind = "init";
+                step.state = what;
+                step.queue_step = 0;
             } else {
                 return std::nullopt; // a malformed row is not a sequence
             }
             steps.push_back(std::move(step));
         }
-        // A state is read by the COPY create that follows it, the last step.
-        bool has_state = false;
-        for (const auto& step : steps)
+        // A state or an init is read by the COPY create that follows it, the
+        // last step; an init's device holds no probe-built state.
+        bool has_state = false, has_init = false;
+        for (const auto& step : steps) {
             has_state = has_state || step.kind == "state";
-        if (has_state && (steps.back().kind != "create" || steps.back().queue_type != "copy"))
+            has_init = has_init || step.kind == "init";
+        }
+        if ((has_state && has_init) ||
+            ((has_state || has_init) &&
+             (steps.back().kind != "create" || steps.back().queue_type != "copy")))
             return std::nullopt;
         return steps;
     }
@@ -188,6 +201,7 @@ std::string format_d3d12_queue_probe_json(const D3d12QueueProbeResult& r) {
                          {"created", s.created},
                          {"released", s.released},
                          {"failed_call", s.failed_call},
+                         {"stage_reached", s.stage_reached},
                          {"after", state(s.after)}});
     return nlohmann::json{{"schema_version", kD3d12QueueProbeSchema},
                           {"host", r.host},
@@ -367,6 +381,84 @@ classify_d3d12_queue_state_receipts(const std::vector<D3d12QueueProbeResult>& re
                 " alone and after all states together: each of them suffices"};
 }
 
+std::optional<D3d12InitStage> d3d12_init_stage(const std::string& name) {
+    for (std::size_t i = 0; i < kD3d12InitStageCount; ++i)
+        if (name == kD3d12InitStages[i])
+            return static_cast<D3d12InitStage>(i);
+    return std::nullopt;
+}
+
+std::string d3d12_queue_init_verdict_text(const D3d12QueueInitVerdict& verdict) {
+    switch (verdict.classification) {
+    case D3d12QueueInitClassification::first_refusal_after:
+        return "first_refusal_after:" + verdict.stage;
+    case D3d12QueueInitClassification::never_refused:
+        return "never_refused";
+    case D3d12QueueInitClassification::non_monotonic:
+        return "non_monotonic";
+    case D3d12QueueInitClassification::inconclusive:
+        break;
+    }
+    return "inconclusive";
+}
+
+// The truth table is in the header. scripts/verify-d3d12-queues.py applies the
+// same rule (--campaign init); tests/test_d3d12_queues.py holds the two to the
+// same answers.
+D3d12QueueInitVerdict
+classify_d3d12_queue_init_receipts(const std::vector<D3d12QueueProbeResult>& receipts) {
+    using C = D3d12QueueInitClassification;
+    bool created[kD3d12QueueInitSequenceCount] = {};
+    const std::string problem = read_campaign(
+        receipts, kD3d12QueueInitSequences,
+        [](const std::string& name, const D3d12QueueProbeResult& r, std::size_t) {
+            // The COPY create reads the stage only if the init reached it on a
+            // device that was still there.
+            const D3d12QueueStep& init = r.steps.front();
+            if (!init.created)
+                return name + ": init stopped after " +
+                       (init.stage_reached.empty() ? std::string("no stage") : init.stage_reached) +
+                       ", before " + init.state + " (" + init.failed_call +
+                       " hr=" + hex(init.create_hresult) + ")";
+            if (init.after.device_removed_reason_hresult != 0)
+                return name + ": device removed by the init (" +
+                       hex(init.after.device_removed_reason_hresult) + "), before the COPY create";
+            return std::string();
+        },
+        created);
+    if (!problem.empty())
+        return {C::inconclusive, {}, problem};
+
+    // Row i of the table is stage i.
+    std::vector<std::string> refused, later;
+    std::size_t first = kD3d12QueueInitSequenceCount;
+    for (std::size_t i = 0; i < kD3d12QueueInitSequenceCount; ++i) {
+        if (!created[i]) {
+            refused.push_back(kD3d12InitStages[i]);
+            first = std::min(first, i);
+        } else if (first < i) {
+            later.push_back(kD3d12InitStages[i]);
+        }
+    }
+    if (refused.empty())
+        return {C::never_refused,
+                {},
+                std::string("COPY was created after every stage through ") +
+                    kD3d12InitStages[kD3d12InitStageCount - 1] +
+                    ": the refusal needs something the init and the selftest do not do"};
+    if (!later.empty())
+        return {C::non_monotonic,
+                {},
+                "COPY was refused after " + join(refused) + " and created after " + join(later) +
+                    ", a later stage: the refusal does not persist"};
+    if (first == 0)
+        return {C::first_refusal_after, refused[0],
+                "COPY was refused after every stage, from " + refused[0] + " on"};
+    return {C::first_refusal_after, refused[0],
+            std::string("COPY was created after each stage through ") +
+                kD3d12InitStages[first - 1] + " and refused from " + refused[0] + " on"};
+}
+
 D3d12QueueProbeResult run_d3d12_queue_probe(const std::string& host, const std::string& sequence) {
     D3d12QueueProbeResult r;
     r.host = host;
@@ -400,6 +492,7 @@ void run_steps(D3d12QueueProbeResult& r, std::vector<D3d12QueueStep>) {
         #include <memory>
 
         #include "d3d12_compute.h"
+        #include "ggml_d3d12_internal.h" // the init campaign's ggml_d3d12_init_through
   // The backend's first compute kernel, for the pipeline state. Only the
         // compiled bytes: the probe registers no backend.
         #include "ggml_d3d12_mmv_q4_0_t64_dxil.h"
@@ -555,13 +648,28 @@ D3D12_COMMAND_LIST_TYPE list_type(const std::string& queue_type) {
 void run_steps(D3d12QueueProbeResult& r, std::vector<D3d12QueueStep> plan) {
     r.app_memory_limit_mb = app_memory_limit_mb();
 
-    // The probe's own device, from the helper every probe uses. No GGML
-    // backend is registered in this process, so no other queue exists on it.
-    std::string device_error;
-    const ComPtr<ID3D12Device> device = d3d12c::create_device(&device_error);
-    if (!device) {
-        r.error = device_error;
-        return;
+    // An init sequence's device is the backend's: its init step runs the
+    // backend's own init through the stage it names and hands that device back.
+    // Every other sequence creates the probe's own device with the helper every
+    // probe uses; no GGML backend is registered then, so no other queue exists.
+    const bool init_sequence = plan.front().kind == "init";
+    D3d12InitThrough through;
+    ComPtr<ID3D12Device> device;
+    if (init_sequence) {
+        through = ggml_d3d12_init_through(*d3d12_init_stage(plan.front().state));
+        device = through.device;
+        if (!device) {
+            r.error = "d3d12 backend init: " +
+                      (through.error.empty() ? std::string("no device") : through.error);
+            return;
+        }
+    } else {
+        std::string device_error;
+        device = d3d12c::create_device(&device_error);
+        if (!device) {
+            r.error = device_error;
+            return;
+        }
     }
     const ComPtr<IDXGIAdapter1> adapter = d3d12c::device_adapter(device.Get());
     const auto state = [&device, &adapter] {
@@ -572,8 +680,10 @@ void run_steps(D3d12QueueProbeResult& r, std::vector<D3d12QueueStep> plan) {
                                                             &s.local_usage_bytes);
         return s;
     };
-    r.before = state();
-    note("before " + describe(r.before));
+    if (!init_sequence) {
+        r.before = state();
+        note("before " + describe(r.before));
+    }
 
     // The queues receive no commands. queues[i] is what step i created; a
     // state step builds into `held`. A step after a refused create, a state
@@ -584,9 +694,21 @@ void run_steps(D3d12QueueProbeResult& r, std::vector<D3d12QueueStep> plan) {
     auto held = std::make_unique<HeldState>();
     for (std::size_t i = 0; i < r.steps.size(); ++i) {
         D3d12QueueStep& step = r.steps[i];
-        std::string line = "step " + std::to_string(i) + " " + step.kind + " " +
-                           (step.kind == "state" ? step.state : step.queue_type);
-        if (step.kind == "state") {
+        std::string line =
+            "step " + std::to_string(i) + " " + step.kind + " " +
+            (step.kind == "create" || step.kind == "release" ? step.queue_type : step.state);
+        if (step.kind == "init") {
+            // Already run, before the device existed for the probe.
+            const std::size_t asked = static_cast<std::size_t>(*d3d12_init_stage(step.state)) + 1;
+            step.stage_reached = through.stages ? kD3d12InitStages[through.stages - 1] : "";
+            step.created = through.stages == asked;
+            if (!step.created)
+                not_built(step, through.error.empty() ? "init stopped" : through.error);
+            line += " reached=" + (step.stage_reached.empty() ? "-" : step.stage_reached);
+            if (!step.created)
+                line += " " + d3d12c::hr_message(step.failed_call.c_str(),
+                                                 static_cast<HRESULT>(step.create_hresult));
+        } else if (step.kind == "state") {
             build_state(device.Get(), *held, step);
             line += " built=" + std::to_string(step.created);
             if (!step.created)

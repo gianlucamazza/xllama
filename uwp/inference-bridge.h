@@ -64,9 +64,9 @@ void run_d3d12_fault(const std::string& hardware, const std::string& model, int 
 // d3d12 queue probe (docs/gguf-gpu-decode.md, #941). Triggered by
 // LocalFolder\d3d12queues.flag: the operator-declared hardware name on the
 // first line, the sequence name on the second. Creates and releases command
-// queues in that sequence's order on a device of its own; registers no GGML
-// backend and loads no model. Writes d3d12queues-result.json (+ .done).
-// llama builds only.
+// queues in that sequence's order on a device of its own, or, for an init
+// sequence, on the d3d12 backend's device after its init through one stage.
+// Loads no model. Writes d3d12queues-result.json (+ .done). llama builds only.
 void run_d3d12_queues(const std::string& hardware, const std::string& sequence);
 
 // Operator override for GGUF GPU layers in interactive sessions (GUI and LAN
