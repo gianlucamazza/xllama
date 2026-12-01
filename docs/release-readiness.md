@@ -121,6 +121,12 @@ Developer Mode installs.
 5. **Privacy policy** URL (what stays on device; outbound = model downloads only
    unless opt-in telemetry is added later — default off).
 6. **Support:** GitHub Issues and/or email.
+7. **Basic content filter (policy 11.11.3):** on by default in the Store SKU.
+   A packaged phrase list, not a classifier. The user can turn it off in
+   Settings only after confirming they are 18 or older. The choice is
+   `LocalState\mature-content.opt-in`. A blocked reply names Settings →
+   Report inappropriate generated content. Developer Mode does not turn the
+   filter on.
 
 ---
 
@@ -198,6 +204,9 @@ allowlist draft** — not legal advice; re-verify before shipping.
       2026-08-26.
 - [x] `install-latest-build.sh --store` (Linux → Device Portal)
 - [x] First-run generative-AI disclaimer (`LocalState\disclaimer.accepted`)
+- [x] Store SKU basic content filter on by default (`content_filter.h`,
+      packaged `content-filter.txt`); opt-out is Settings + age confirmation
+      (`LocalState\mature-content.opt-in`). Developer Mode leaves it off.
 - [x] Privacy draft [`privacy.md`](./privacy.md)
 - [x] NOTICE / runtime attributions draft (`NOTICE` at repo root; MSIX copies under `licenses/`)
 - [x] App vs Game spike results filed under `bench/results/`

@@ -137,3 +137,30 @@ inline const char* kPreferenceSamplesRelPath = "training/samples.jsonl";
 `preference_sample_origin` returns `Gui` only for a JSON object whose top-level
 `origin` is `"gui"`. A line with no origin, an unknown value or a line that does
 not parse is `Lan`, the less trusted origin.
+
+## Basic content filter (Store SKU)
+
+A packaged phrase list, not a classifier. The Store SKU turns it on by default;
+Developer Mode leaves it off. The user can turn it off after an age/consent
+confirmation. That choice is the LocalState knob `mature-content.opt-in`.
+
+```cpp
+struct ContentFilter {
+    std::vector<std::string> phrases;
+};
+
+ContentFilter parse_content_filter_list(std::string_view text);
+ContentFilter default_content_filter();
+bool content_filter_blocks(std::string_view text, const ContentFilter& filter);
+struct MatureContentOptIn {
+    bool enabled = false;
+    std::string confirmed_on;
+};
+
+MatureContentOptIn parse_mature_content_opt_in(std::string_view knob_text);
+std::string format_mature_content_opt_in(bool enabled, std::string_view iso_date);
+bool mature_content_opt_in_enabled(std::string_view knob_text);
+bool store_content_filter_enabled(bool store_sku, std::string_view knob_text);
+std::string apply_output_content_filter(std::string_view output, bool enabled,
+                                        const ContentFilter& filter);
+```

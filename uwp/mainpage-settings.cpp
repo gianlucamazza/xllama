@@ -7,6 +7,7 @@
 #include "mainpage-internal.h"
 
 #include <charconv>
+#include <cstdio>
 
 #ifdef XLLAMA_UWP
 
@@ -406,6 +407,19 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(apiStatus);
     #endif
 
+    #ifdef XLLAMA_STORE_SKU
+    // Policy 11.11.3: basic output filter on by default; off only after an
+    // explicit age/consent opt-in persisted in LocalState.
+    winrt::Windows::UI::Xaml::Controls::ToggleSwitch filterToggle;
+    filterToggle.Header(
+        winrt::box_value(L"Filter generated content (basic phrase list, not a classifier)"));
+    filterToggle.OnContent(winrt::box_value(L"On"));
+    filterToggle.OffContent(winrt::box_value(L"Off"));
+    filterToggle.IsOn(::xllama::store_content_filter_enabled(
+        true, ::xllama::read_local_text(std::string(::xllama::kMatureContentOptInFile))));
+    panel.Children().Append(filterToggle);
+    #endif
+
     // Store policy 11.16: a path to report inappropriate generative-AI output.
     // Opens the GitHub Issues form; internetClient is declared on both SKUs.
     winrt::Windows::UI::Xaml::Controls::HyperlinkButton reportLink;
@@ -510,6 +524,40 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     self->SaveSettings();
     #ifndef XLLAMA_STORE_SKU
     self->ApplyApiSettings(apiToggle.IsOn(), selected_api_port);
+    #endif
+    #ifdef XLLAMA_STORE_SKU
+    bool unfiltered = !filterToggle.IsOn();
+    if (unfiltered && !::xllama::mature_content_opt_in_enabled(::xllama::read_local_text(
+                          std::string(::xllama::kMatureContentOptInFile)))) {
+        winrt::Windows::UI::Xaml::Controls::ContentDialog confirm;
+        confirm.Title(winrt::box_value(L"Turn off the content filter?"));
+        winrt::Windows::UI::Xaml::Controls::TextBlock body;
+        body.TextWrapping(winrt::Windows::UI::Xaml::TextWrapping::Wrap);
+        body.MaxWidth(480);
+        body.Text(L"The basic generated-content filter will be off. Confirm you "
+                  L"are 18 or older and consent to unfiltered replies. You can "
+                  L"turn the filter back on at any time. Report inappropriate "
+                  L"generated content from Settings.");
+        confirm.Content(body);
+        confirm.PrimaryButtonText(L"I am 18 or older");
+        confirm.CloseButtonText(L"Keep the filter on");
+        confirm.XamlRoot(self->m_root.XamlRoot());
+        ApTrackDialog(confirm);
+        const auto choice = co_await confirm.ShowAsync();
+        if (choice != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
+            unfiltered = false;
+    }
+    std::string iso_day;
+    if (unfiltered) {
+        SYSTEMTIME st{};
+        GetSystemTime(&st);
+        char buf[11];
+        std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u", static_cast<unsigned>(st.wYear),
+                      static_cast<unsigned>(st.wMonth), static_cast<unsigned>(st.wDay));
+        iso_day = buf;
+    }
+    ::xllama::write_local_text(std::string(::xllama::kMatureContentOptInFile),
+                               ::xllama::format_mature_content_opt_in(unfiltered, iso_day));
     #endif
 }
 

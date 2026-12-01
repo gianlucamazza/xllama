@@ -303,6 +303,12 @@
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>models\manifest.json</TargetPath>
     </None>
+    <!-- Basic Store SKU content filter (policy 11.11.3). Packaged for every
+         SKU; only the Store build turns it on. -->
+    <None Include="content-filter.txt">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>content-filter.txt</TargetPath>
+    </None>
   </ItemGroup>
 
   <!-- Redistributed runtime licence texts. TargetPath puts them in

@@ -636,6 +636,33 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                 ::xllama::log_output(
                     "[xllama] postprocess left no answer (truncated reasoning block)\n");
             }
+    #ifdef XLLAMA_STORE_SKU
+            {
+                const std::string knob =
+                    ::xllama::read_local_text(std::string(::xllama::kMatureContentOptInFile));
+                if (::xllama::store_content_filter_enabled(true, knob)) {
+                    ::xllama::ContentFilter filter = ::xllama::default_content_filter();
+                    try {
+                        const auto pkg = winrt::Windows::ApplicationModel::Package::Current();
+                        const std::wstring path =
+                            std::wstring(pkg.InstalledPath().c_str()) + L"\\content-filter.txt";
+                        if (FILE* fp = _wfopen(path.c_str(), L"rb")) {
+                            std::string bytes;
+                            char buf[4096];
+                            size_t n = 0;
+                            while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+                                bytes.append(buf, n);
+                            fclose(fp);
+                            const auto packed = ::xllama::parse_content_filter_list(bytes);
+                            if (!packed.phrases.empty())
+                                filter = packed;
+                        }
+                    } catch (...) {
+                    }
+                    output_text = ::xllama::apply_output_content_filter(output_text, true, filter);
+                }
+            }
+    #endif
             dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, metrics, res, output_text,
                                                                  was_aborted, ep_kv_ok,
                                                                  thinking_only, prompt_w]() {
