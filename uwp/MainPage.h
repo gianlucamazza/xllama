@@ -173,8 +173,11 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     void SetTrainInputLocked(bool locked);
     static constexpr const wchar_t* kPromptPlaceholder =
         L"Type your prompt here (gamepad A → opens keyboard)...";
-    bool PublishPersonalizedModel(const std::string& merged_gguf_path, std::string* err = nullptr);
-    std::string ResolvePersonalizeBase() const; // LocalState-relative path or empty
+    bool PublishPersonalizedModel(const std::string& merged_gguf_path,
+                                  const ::xllama::TrainedModel& meta, std::string* err = nullptr);
+    // LocalState-relative path of the base a run trains from, or empty; its
+    // provenance goes in |provenance| (trained_model.h).
+    std::string ResolvePersonalizeBase(::xllama::TrainedBase* provenance = nullptr) const;
     // Image generation UX: shows the last diffuse-out.png and runs SD-Turbo
     // in-process (plain ORT DML coexists with the XAML compositor).
     winrt::fire_and_forget ShowImageDialog();

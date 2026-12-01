@@ -46,6 +46,15 @@ struct ModelMeasurement {
     std::wstring source;    // bench/results path of the row, for provenance
 };
 
+// Where a catalogue entry comes from. Catalogue: the signed catalogue in the
+// package. Override: the operator's LocalState\manifest.json (Developer Mode),
+// which may replace a catalogue entry or add one. Trained: a model trained on
+// this device (trained_model.h), kept apart from the downloads.
+enum class ModelOrigin { Catalogue, Override, Trained };
+
+// "catalogue" | "override" | "trained".
+const char* model_origin_name(ModelOrigin origin);
+
 // One entry of the model catalogue. An empty hf_base_url means the model cannot
 // be auto-downloaded (USB/Device-Portal provisioning only). kind selects the
 // consumer AND the backend: "ort-genai" (default, chat picker, ORT GenAI
@@ -97,6 +106,12 @@ struct ManifestEntry {
     // it and preselects it. A recommendation only; nothing downloads it
     // without the user (model_recommendation.h). At most one entry sets it.
     bool recommended = false;
+    // Set by whoever assembles the catalogue (LoadModelManifest), never read
+    // from the JSON: a document cannot claim to be the signed catalogue.
+    ModelOrigin origin = ModelOrigin::Catalogue;
+    // Trained entries: the catalogue id of the model they were trained from,
+    // empty when the base was an uploaded file (trained_model.h).
+    std::wstring base;
 };
 
 // App-mode peak working-set budget (MiB) used to decide `store: true`.

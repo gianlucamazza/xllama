@@ -15,35 +15,41 @@ namespace xllama {
 // Phase 11 personalize (#116) — train on samples.jsonl, publish merged GGUF
 // ---------------------------------------------------------------------------
 
-std::string MainPageController::ResolvePersonalizeBase() const {
-    // Prefer the operator-uploaded Lane B base (same path as device-train harness).
-    const std::wstring base_w = local_wpath(L"training\\base-f16.gguf");
-    if (GetFileAttributesW(base_w.c_str()) != INVALID_FILE_ATTRIBUTES)
-        return ::xllama::kPersonalizeDefaultBase;
-
-    // Else: if the current catalogue model is GGUF and provisioned, use it.
+std::string MainPageController::ResolvePersonalizeBase(::xllama::TrainedBase* provenance) const {
     auto manifest = ::xllama::LoadModelManifest();
-    if (const auto* e = ::xllama::FindManifestEntry(manifest, m_model_filename)) {
-        if (e->kind == L"gguf" && ::xllama::IsModelProvisioned(m_model_filename)) {
-            const std::string id = ::xllama::wstring_to_utf8(m_model_filename);
-            if (::xllama::guess_last_block_from_model_id(id) >= 0)
-                return std::string("models/") + id;
-        }
+    // Prefer the operator-uploaded Lane B base (same path as device-train harness).
+    // Its sidecar says where it came from (training/host/run_job.sh writes it).
+    const std::wstring base_w = local_wpath(L"training\\base-f16.gguf");
+    if (GetFileAttributesW(base_w.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        if (provenance)
+            *provenance = ::xllama::personalize_base_provenance(
+                ::xllama::kPersonalizeDefaultBase, nullptr,
+                ::xllama::read_local_text(::xllama::kPersonalizeBaseSidecar));
+        return ::xllama::kPersonalizeDefaultBase;
     }
-    // Any provisioned smollm2 GGUF in the catalogue (last-block known).
-    for (const auto& e : manifest) {
-        if (e.kind != L"gguf")
-            continue;
-        const std::string id = ::xllama::wstring_to_utf8(e.name);
-        if (::xllama::guess_last_block_from_model_id(id) < 0)
-            continue;
-        if (::xllama::IsModelProvisioned(e.name))
-            return std::string("models/") + id;
-    }
-    return {};
+    // Else a downloaded catalogue GGUF of a known shape, never a trained model
+    // or an operator entry: training on those would hide where a model came from.
+    auto usable = [](const ::xllama::ManifestEntry& e) {
+        return e.origin == ::xllama::ModelOrigin::Catalogue && e.kind == L"gguf" &&
+               ::xllama::guess_last_block_from_model_id(::xllama::wstring_to_utf8(e.name)) >= 0 &&
+               ::xllama::IsModelProvisioned(e.name);
+    };
+    const ::xllama::ManifestEntry* pick = nullptr;
+    if (const auto* e = ::xllama::FindManifestEntry(manifest, m_model_filename); e && usable(*e))
+        pick = e;
+    for (const auto& e : manifest)
+        if (!pick && usable(e))
+            pick = &e;
+    if (!pick)
+        return {};
+    const std::string path = std::string("models/") + ::xllama::wstring_to_utf8(pick->name);
+    if (provenance)
+        *provenance = ::xllama::personalize_base_provenance(path, pick, {});
+    return path;
 }
 
 bool MainPageController::PublishPersonalizedModel(const std::string& merged_gguf_path,
+                                                  const ::xllama::TrainedModel& meta,
                                                   std::string* err) {
     auto permit = ModelDownloader::WriterGate().try_acquire();
     if (!permit.owns_lock()) {
@@ -52,7 +58,7 @@ bool MainPageController::PublishPersonalizedModel(const std::string& merged_gguf
         return false;
     }
     const auto root = winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
-    if (!publish_personalized_model(std::filesystem::path(root.c_str()),
+    if (!publish_personalized_model(std::filesystem::path(root.c_str()), meta,
                                     std::filesystem::u8path(merged_gguf_path), err))
         return false;
     InvalidateManifestCache(); // catalogue changed — StartInference reads the cache
@@ -79,7 +85,8 @@ void MainPageController::StartPersonalizeTrain() {
                   StatusKind::Error);
         return;
     }
-    const std::string base = ResolvePersonalizeBase();
+    ::xllama::TrainedBase base_provenance;
+    const std::string base = ResolvePersonalizeBase(&base_provenance);
     if (base.empty()) {
         SetStatus(L"No base GGUF — place training\\base-f16.gguf first", StatusKind::Error);
         return;
@@ -149,7 +156,8 @@ void MainPageController::StartPersonalizeTrain() {
     });
     m_train_timer.Start();
 
-    std::thread([self, dispatcher, job, compute_permit]() {
+    const int samples = counts.usable(m_train_lan_samples);
+    std::thread([self, dispatcher, job, compute_permit, base_provenance, samples]() {
         (void)compute_permit;
         // Every way out of the worker ends in FinishTrain on the UI thread.
         const auto finish = [self, dispatcher](const ::xllama::TrainOutcome& outcome) {
@@ -182,7 +190,11 @@ void MainPageController::StartPersonalizeTrain() {
             bool published = false;
             std::string pub_err;
             if (r.success) {
-                published = self->PublishPersonalizedModel(r.merged_gguf_path, &pub_err);
+                // What the run was trained from and how, kept with the model.
+                const ::xllama::TrainedModel meta = ::xllama::make_personalized_model(
+                    base_provenance, ::xllama::utc_timestamp_now(), samples,
+                    ::xllama::make_train_outcome(r, true, {}, job.max_retention_loss_increase));
+                published = self->PublishPersonalizedModel(r.merged_gguf_path, meta, &pub_err);
                 // The status bar is the only other place this outcome appears.
                 ::xllama::log_output(
                     published ? std::string("[xllama] personalize: published\n")

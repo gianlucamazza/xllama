@@ -136,6 +136,7 @@ add_library(xllama STATIC
     src/bridge/device_train.cpp
     src/bridge/preference_capture.cpp
     src/bridge/personalize.cpp
+    src/bridge/trained_model.cpp
     src/bridge/autopilot.cpp
     src/bridge/capture_probe.cpp
     src/bridge/catalogue.cpp

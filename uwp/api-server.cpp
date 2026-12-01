@@ -58,6 +58,7 @@
     #include "xllama/tool_request.h"
     #include "xllama/tool_template.h"
     #include "xllama/tool_transcript.h"
+    #include "xllama/trained_model.h"
     #include "xllama/transient_job.h"
     #include "xllama/utf8_utils.h"
 
@@ -1473,6 +1474,12 @@ std::string current_model_id() {
     return ::xllama::read_local_text("model.txt");
 }
 
+// LocalState, the root of models\ and trained\.
+std::filesystem::path local_root() {
+    return std::filesystem::path(
+        winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
+}
+
 // Catalogue ids ready to serve: every LocalState\models\<id> whose files make
 // it loadable (model_dir_files_ready — base GGUF or ORT layout). The active /
 // hinted model is appended if it is not already in the list (model.txt may
@@ -1491,6 +1498,11 @@ std::vector<std::string> servable_model_ids() {
         if (::xllama::model_dir_files_ready(files))
             ids.push_back(entry.path().filename().string());
     }
+    // Models trained on this console live apart, in LocalState\trained.
+    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(
+             std::filesystem::path(::xllama::resolve_local_path("")).parent_path()))
+        if (std::find(ids.begin(), ids.end(), t.id) == ids.end())
+            ids.push_back(t.id);
     std::sort(ids.begin(), ids.end());
     const std::string current = current_model_id();
     if (!current.empty() && !::xllama::usb_import_pending(root / current) &&
@@ -1560,6 +1572,7 @@ std::string models_json() {
     }
     if (active.empty())
         active = current_model_id();
+    const std::vector<::xllama::TrainedModel> trained = ::xllama::list_trained_models(local_root());
     std::vector<::xllama::ModelInfo> models;
     for (const std::string& id : servable_model_ids()) {
         ::xllama::ModelInfo m;
@@ -1568,6 +1581,11 @@ std::string models_json() {
         const ::xllama::ManifestEntry* entry =
             ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(id));
         if (entry) {
+            m.origin = ::xllama::model_origin_name(entry->origin);
+            if (entry->origin == ::xllama::ModelOrigin::Trained)
+                for (const ::xllama::TrainedModel& t : trained)
+                    if (t.id == id)
+                        m.trained = t;
             m.display = ::xllama::wstring_to_utf8(entry->display);
             m.model_name = ::xllama::wstring_to_utf8(entry->model_name);
             m.maker = ::xllama::wstring_to_utf8(entry->maker);
@@ -1985,6 +2003,22 @@ std::string handle_training_status() {
         JsonObject res{nullptr};
         if (JsonObject::TryParse(winrt::to_hstring(result_body), res) && res)
             root.Insert(L"result", res);
+    }
+    // The model the in-app runs publish, with what it was trained from.
+    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(local_root())) {
+        if (t.id != ::xllama::kPersonalizedModelId)
+            continue;
+        JsonObject model;
+        model.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(t.id)));
+        model.Insert(L"display", JsonValue::CreateStringValue(winrt::to_hstring(t.display)));
+        model.Insert(L"base", t.base.id.empty()
+                                  ? JsonValue::CreateNullValue()
+                                  : JsonValue::CreateStringValue(winrt::to_hstring(t.base.id)));
+        model.Insert(L"base_source",
+                     JsonValue::CreateStringValue(winrt::to_hstring(t.base.source)));
+        model.Insert(L"created", JsonValue::CreateStringValue(winrt::to_hstring(t.created)));
+        model.Insert(L"samples", JsonValue::CreateNumberValue(t.samples));
+        root.Insert(L"model", model);
     }
     // What the last in-app run ended as, in the words the GUI showed. A run in
     // progress has none: the file is removed when a run starts.

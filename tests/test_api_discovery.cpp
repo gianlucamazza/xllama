@@ -205,6 +205,40 @@ TEST_CASE("models_list_json is an OpenAI list with xllama's per-model fields") {
     CHECK_FALSE(b.contains("sampling"));
     CHECK(b["capabilities"]["tools"] == false);
     CHECK(b["capabilities"]["ollama_chat"] == false);
+    CHECK(b["origin"] == "custom");
+    CHECK_FALSE(b.contains("trained"));
+}
+
+TEST_CASE("models_list_json says where each model comes from, and what a trained one is from") {
+    xllama::ModelInfo cat;
+    cat.id = "lfm25-350m";
+    cat.origin = "catalogue";
+    xllama::ModelInfo mine;
+    mine.id = "personalized";
+    mine.origin = "trained";
+    xllama::TrainedModel t;
+    t.id = "personalized";
+    t.base.id = "lfm25-350m";
+    t.base.source = "catalogue";
+    t.method = "partial_ft";
+    t.created = "2026-12-01T21:00:00Z";
+    t.samples = 12;
+    mine.trained = t;
+    xllama::ModelInfo uploaded_base = mine;
+    uploaded_base.id = "from-file";
+    uploaded_base.trained->base.id.clear();
+    uploaded_base.trained->base.source = "hf:HuggingFaceTB/SmolLM2-360M-Instruct";
+    const json j = json::parse(xllama::models_list_json({cat, mine, uploaded_base}, 1700000000));
+    CHECK(j["data"][0]["origin"] == "catalogue");
+    CHECK_FALSE(j["data"][0].contains("trained"));
+    CHECK(j["data"][1]["origin"] == "trained");
+    CHECK(j["data"][1]["trained"] == json({{"base", "lfm25-350m"},
+                                           {"base_source", "catalogue"},
+                                           {"method", "partial_ft"},
+                                           {"created", "2026-12-01T21:00:00Z"},
+                                           {"samples", 12}}));
+    CHECK(j["data"][2]["trained"]["base"].is_null());
+    CHECK(j["data"][2]["trained"]["base_source"] == "hf:HuggingFaceTB/SmolLM2-360M-Instruct");
 }
 
 // #648: each chat model says whether a request may switch its reasoning; the

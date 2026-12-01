@@ -145,6 +145,14 @@ std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t 
             out += ",\"n_ctx\":" + std::to_string(m.n_ctx);
         if (m.has_sampling)
             out += ",\"sampling\":" + sampling_json(m.sampling);
+        out += ",\"origin\":" + quoted(m.origin);
+        if (m.trained) {
+            const TrainedModel& t = *m.trained;
+            out += ",\"trained\":{\"base\":" + (t.base.id.empty() ? "null" : quoted(t.base.id)) +
+                   ",\"base_source\":" + quoted(t.base.source) + ",\"method\":" + quoted(t.method) +
+                   ",\"created\":" + quoted(t.created) +
+                   ",\"samples\":" + std::to_string(t.samples) + "}";
+        }
 
         out += ",\"capabilities\":{\"tools\":" + std::string(boolean(m.tools)) +
                ",\"reasoning\":" + boolean(m.reasoning) +
