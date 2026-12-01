@@ -3,6 +3,7 @@
 
 #include "xllama/d3d12_queue_probe.h"
 
+#include <algorithm>
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 #include <sstream>
@@ -41,8 +42,10 @@ D3d12QueueProbeResult receipt(const std::string& sequence, bool observed_created
             s.created = i != observed || observed_created;
             s.create_hresult = s.created ? 0 : kOutOfMemory;
             removed = removed || !s.created;
-        } else {
+        } else if (s.kind == "release") {
             s.released = true;
+        } else {
+            s.created = true; // a state step: built
         }
         s.after = {removed ? kDeviceHung : 0, true, 8000000000ull, 1000000ull + 4096 * (i + 1)};
     }
@@ -56,6 +59,16 @@ std::vector<D3d12QueueProbeResult> receipts(const std::string& pattern) {
     for (std::size_t i = 0; i < pattern.size(); ++i)
         if (pattern[i] != '-')
             out.push_back(receipt(kD3d12QueueSequences[i].name, pattern[i] == 'Y'));
+    return out;
+}
+
+// The same for the state campaign's table.
+std::vector<D3d12QueueProbeResult> state_receipts(const std::string& pattern) {
+    REQUIRE(pattern.size() == kD3d12QueueStateSequenceCount);
+    std::vector<D3d12QueueProbeResult> out;
+    for (std::size_t i = 0; i < pattern.size(); ++i)
+        if (pattern[i] != '-')
+            out.push_back(receipt(kD3d12QueueStateSequences[i].name, pattern[i] == 'Y'));
     return out;
 }
 
@@ -114,11 +127,53 @@ TEST_CASE("d3d12_queue_probe: the sequence table") {
             CHECK_FALSE(step.after.memory_queried);
         }
     }
-    CHECK(kD3d12QueueProbeSchema == 1);
+    CHECK(kD3d12QueueProbeSchema == 2);
+}
+
+TEST_CASE("d3d12_queue_probe: the state sequence table") {
+    REQUIRE(kD3d12QueueStateCount == 5);
+    const char* states[] = {"executed", "timestamps", "pipeline", "commands", "buffers"};
+    for (std::size_t i = 0; i < kD3d12QueueStateCount; ++i)
+        CHECK(std::string(kD3d12QueueStates[i]) == states[i]);
+    const char* names[] = {"state-executed", "state-timestamps", "state-pipeline",
+                           "state-commands", "state-buffers",    "state-all"};
+    REQUIRE(kD3d12QueueStateSequenceCount == 6);
+    for (std::size_t i = 0; i < kD3d12QueueStateSequenceCount; ++i) {
+        CAPTURE(names[i]);
+        CHECK(std::string(kD3d12QueueStateSequences[i].name) == names[i]);
+        const auto steps = d3d12_queue_sequence_steps(names[i]);
+        REQUIRE(steps);
+        // One state step per kind (all five for state-all), then the COPY create.
+        const std::size_t built = i < 5 ? 1 : 5;
+        REQUIRE(steps->size() == built + 1);
+        for (std::size_t s = 0; s < built; ++s) {
+            CAPTURE(s);
+            const auto& step = (*steps)[s];
+            CHECK(step.kind == "state");
+            CHECK(step.state == states[i < 5 ? i : s]);
+            CHECK(step.queue_type.empty());
+            CHECK(step.queue_step == static_cast<int>(s));
+            CHECK_FALSE(step.created);
+            CHECK(step.failed_call.empty());
+        }
+        const auto& copy = steps->back();
+        CHECK(copy.kind == "create");
+        CHECK(copy.queue_type == "copy");
+        CHECK(copy.queue_step == static_cast<int>(built));
+        CHECK(copy.state.empty());
+    }
+    // The first campaign's table is unchanged and the names do not overlap.
+    for (const auto& queue : kD3d12QueueSequences)
+        for (const auto& state : kD3d12QueueStateSequences)
+            CHECK(std::string(queue.name) != state.name);
+    // A state token names a listed state and cannot be released like a queue.
+    CHECK(kD3d12QueueStateDefaultBytes == 524288ull * 18);
+    CHECK(kD3d12QueueStateUploadBytes == 8ull << 20);
 }
 
 TEST_CASE("d3d12_queue_probe: an unknown sequence name is an error, never a default") {
-    for (const char* name : {"", "copy", "COPY-ONLY", "copy-only ", "default", "third"}) {
+    for (const char* name : {"", "copy", "COPY-ONLY", "copy-only ", "default", "third", "state",
+                             "executed", "state-ALL", "=executed +copy"}) {
         CAPTURE(name);
         CHECK_FALSE(d3d12_queue_sequence_steps(name));
         const auto r = run_d3d12_queue_probe("xbox-series-s-declared", name);
@@ -180,17 +235,15 @@ TEST_CASE("d3d12_queue_probe: the receipt round-trips every field") {
                     {"local_usage_bytes", usage}};
     };
     const auto step = [](const char* kind, const char* type, int queue_step, std::uint32_t hr,
-                         bool created, bool released, json after) {
-        return json{{"kind", kind},
-                    {"queue_type", type},
-                    {"queue_step", queue_step},
-                    {"create_hresult", hr},
-                    {"created", created},
-                    {"released", released},
-                    {"after", std::move(after)}};
+                         bool created, bool released, json after, const char* state = "",
+                         const char* failed_call = "") {
+        return json{
+            {"kind", kind},         {"queue_type", type},         {"queue_step", queue_step},
+            {"state", state},       {"create_hresult", hr},       {"created", created},
+            {"released", released}, {"failed_call", failed_call}, {"after", std::move(after)}};
     };
     const json expected = {
-        {"schema_version", 1},
+        {"schema_version", 2},
         {"host", "xbox-series-s-declared"},
         {"sequence", "default-order"},
         {"app_memory_limit_mb", 5120},
@@ -217,6 +270,22 @@ TEST_CASE("d3d12_queue_probe: the receipt round-trips every field") {
     CHECK(early.at("steps") == json::array());
     CHECK(early.at("before") == state(0, false, 0, 0));
     CHECK(early.at("app_memory_limit_mb") == 0);
+
+    // A state step that was not built names the call and its HRESULT.
+    auto built = receipt("state-all", false);
+    built.steps[2].created = false;
+    built.steps[2].create_hresult = kOutOfMemory;
+    built.steps[2].failed_call = "CreateComputePipelineState";
+    const json all = json::parse(format_d3d12_queue_probe_json(built));
+    CHECK(all.at("sequence") == "state-all");
+    CHECK(all.at("steps").size() == 6);
+    CHECK(all.at("steps")[0] == step("state", "", 0, 0, true, false,
+                                     state(0, true, 8000000000ull, 1004096ull), "executed"));
+    CHECK(all.at("steps")[2] == step("state", "", 2, kOutOfMemory, false, false,
+                                     state(0, true, 8000000000ull, 1012288ull), "pipeline",
+                                     "CreateComputePipelineState"));
+    CHECK(all.at("steps")[5] == step("create", "copy", 5, kOutOfMemory, false, false,
+                                     state(kDeviceHung, true, 8000000000ull, 1024576ull)));
 }
 
 TEST_CASE("d3d12_queue_probe: the classification names") {
@@ -418,5 +487,183 @@ TEST_CASE("d3d12_queue_probe: receipts that cannot be read together are inconclu
         all = receipts("YYYYYY");
         of(all, "copy-only").steps[0].after.device_removed_reason_hresult = kDeviceHung;
         CHECK(classify_d3d12_queue_receipts(all).classification == C::copy_available);
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: the state classification names") {
+    using C = D3d12QueueStateClassification;
+    CHECK(d3d12_queue_state_verdict_text({C::cause, "timestamps", "r"}) == "cause:timestamps");
+    CHECK(d3d12_queue_state_verdict_text({C::any_state, "", "r"}) == "any_state");
+    CHECK(d3d12_queue_state_verdict_text({C::combination, "", "r"}) == "combination");
+    CHECK(d3d12_queue_state_verdict_text({C::not_in_listed_state, "", "r"}) ==
+          "not_in_listed_state");
+    CHECK(d3d12_queue_state_verdict_text({C::inconclusive, "", "r"}) == "inconclusive");
+}
+
+// tests/test_d3d12_queues.py reads this table too and requires the same
+// answers from scripts/verify-d3d12-queues.py --campaign state.
+TEST_CASE("d3d12_queue_probe: the state truth table, one row per outcome and per conflict") {
+    struct StateCase {
+        // state-executed state-timestamps state-pipeline state-commands state-buffers state-all
+        const char* pattern;
+        const char* classification;
+        const char* reason;
+    };
+    const StateCase state_cases[] = {
+        {"NYYYYN", "cause:executed",
+         "COPY was refused after executed alone and after all states together, and created after "
+         "each other state alone"},
+        {"YNYYYN", "cause:timestamps",
+         "COPY was refused after timestamps alone and after all states together, and created "
+         "after each other state alone"},
+        {"YYNYYN", "cause:pipeline",
+         "COPY was refused after pipeline alone and after all states together, and created after "
+         "each other state alone"},
+        {"YYYNYN", "cause:commands",
+         "COPY was refused after commands alone and after all states together, and created after "
+         "each other state alone"},
+        {"YYYYNN", "cause:buffers",
+         "COPY was refused after buffers alone and after all states together, and created after "
+         "each other state alone"},
+        {"NNYYYN", "any_state",
+         "COPY was refused after each of executed, timestamps alone and after all states "
+         "together: each of them suffices"},
+        {"YYNYNN", "any_state",
+         "COPY was refused after each of pipeline, buffers alone and after all states together: "
+         "each of them suffices"},
+        {"NNNNNN", "any_state",
+         "COPY was refused after each of executed, timestamps, pipeline, commands, buffers alone "
+         "and after all states together: each of them suffices"},
+        {"YYYYYN", "combination",
+         "COPY was created after each state alone and refused after all states together: the "
+         "combination is needed"},
+        {"YYYYYY", "not_in_listed_state",
+         "COPY was created after each state alone and after all states together: the cause is "
+         "not in the listed state"},
+        {"NYYYYY", "inconclusive",
+         "COPY was refused after executed alone but created after all states together, which no "
+         "prediction covers"},
+        {"YNNYYY", "inconclusive",
+         "COPY was refused after timestamps, pipeline alone but created after all states "
+         "together, which no prediction covers"},
+        {"NNNNNY", "inconclusive",
+         "COPY was refused after executed, timestamps, pipeline, commands, buffers alone but "
+         "created after all states together, which no prediction covers"},
+        {"------", "inconclusive",
+         "missing sequences: state-executed, state-timestamps, state-pipeline, state-commands, "
+         "state-buffers, state-all"},
+        {"YYYYY-", "inconclusive", "missing sequences: state-all"},
+    };
+    for (const auto& c : state_cases) {
+        CAPTURE(c.pattern);
+        const auto verdict = classify_d3d12_queue_state_receipts(state_receipts(c.pattern));
+        CHECK(d3d12_queue_state_verdict_text(verdict) == c.classification);
+        CHECK(verdict.reason == c.reason);
+    }
+}
+
+TEST_CASE("d3d12_queue_probe: every state pattern has exactly the outcome the table gives it") {
+    using C = D3d12QueueStateClassification;
+    int counts[5] = {};
+    for (int bits = 0; bits < 64; ++bits) {
+        std::string pattern;
+        for (int i = 0; i < 6; ++i)
+            pattern += (bits >> i) & 1 ? 'Y' : 'N';
+        CAPTURE(pattern);
+        const auto verdict = classify_d3d12_queue_state_receipts(state_receipts(pattern));
+        CHECK_FALSE(verdict.reason.empty());
+        CHECK(verdict.reason.find('\n') == std::string::npos);
+        ++counts[static_cast<int>(verdict.classification)];
+        const std::string alone = pattern.substr(0, 5);
+        const auto refused = static_cast<int>(std::count(alone.begin(), alone.end(), 'N'));
+        const bool all_refused = pattern[5] == 'N';
+        CHECK((verdict.classification == C::cause) == (all_refused && refused == 1));
+        CHECK((verdict.classification == C::any_state) == (all_refused && refused >= 2));
+        CHECK((verdict.classification == C::combination) == (all_refused && refused == 0));
+        CHECK((verdict.classification == C::not_in_listed_state) == (pattern == "YYYYYY"));
+        if (verdict.classification == C::cause)
+            CHECK(verdict.state == kD3d12QueueStates[alone.find('N')]);
+        else
+            CHECK(verdict.state.empty());
+    }
+    CHECK(counts[static_cast<int>(C::cause)] == 5);
+    CHECK(counts[static_cast<int>(C::any_state)] == 26);
+    CHECK(counts[static_cast<int>(C::combination)] == 1);
+    CHECK(counts[static_cast<int>(C::not_in_listed_state)] == 1);
+    CHECK(counts[static_cast<int>(C::inconclusive)] == 31);
+}
+
+TEST_CASE("d3d12_queue_probe: state receipts that cannot be read together are inconclusive") {
+    using C = D3d12QueueStateClassification;
+    const auto inconclusive = [](const std::vector<D3d12QueueProbeResult>& all,
+                                 const std::string& reason) {
+        const auto verdict = classify_d3d12_queue_state_receipts(all);
+        CHECK(verdict.classification == C::inconclusive);
+        CHECK(verdict.reason == reason);
+    };
+    auto all = state_receipts("YNYYYN");
+    std::vector<D3d12QueueProbeResult> reversed(all.rbegin(), all.rend());
+    CHECK(d3d12_queue_state_verdict_text(classify_d3d12_queue_state_receipts(reversed)) ==
+          "cause:timestamps");
+    // Each campaign reads only its own table.
+    CHECK(classify_d3d12_queue_receipts(all).reason ==
+          "receipt for unknown sequence 'state-executed'");
+
+    SUBCASE("a receipt of the queue campaign") {
+        all.push_back(receipt("copy-only", true));
+        inconclusive(all, "receipt for unknown sequence 'copy-only'");
+    }
+    SUBCASE("two receipts for one sequence") {
+        all.push_back(receipt("state-pipeline", true));
+        inconclusive(all, "two receipts for state-pipeline");
+    }
+    SUBCASE("different hosts and designations") {
+        of(all, "state-all").host = "xbox-series-x-declared";
+        inconclusive(all, "receipts declare different hosts: xbox-series-s-declared, "
+                          "xbox-series-x-declared");
+        all = state_receipts("YNYYYN");
+        of(all, "state-buffers").app_memory_limit_mb = 1024;
+        inconclusive(all, "receipts record different app_memory_limit_mb: 5120, 1024");
+    }
+    SUBCASE("a probe error and a device removed before the first step") {
+        auto& r = of(all, "state-commands");
+        r.steps.clear();
+        r.error = "D3D12CreateDevice hr=0x887a0004";
+        inconclusive(all, "state-commands: probe error: D3D12CreateDevice hr=0x887a0004");
+        all = state_receipts("YNYYYN");
+        of(all, "state-executed").before.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "state-executed: device already removed before the first step "
+                          "(0x887a0006)");
+    }
+    SUBCASE("steps that are not the sequence's") {
+        of(all, "state-all").steps = d3d12_queue_sequence_steps("state-buffers").value();
+        inconclusive(all, "state-all: steps differ from the sequence table");
+        all = state_receipts("YNYYYN");
+        of(all, "state-executed").steps[0].state = "buffers";
+        inconclusive(all, "state-executed: steps differ from the sequence table");
+    }
+    SUBCASE("a state that was not built") {
+        auto& pipeline = of(all, "state-pipeline").steps[0];
+        pipeline.created = false;
+        pipeline.create_hresult = kOutOfMemory;
+        pipeline.failed_call = "CreateComputePipelineState";
+        inconclusive(all, "state-pipeline: state pipeline was not built "
+                          "(CreateComputePipelineState hr=0x8007000e)");
+        all = state_receipts("YYYYYY");
+        auto& executed = of(all, "state-all").steps[0];
+        executed.created = false;
+        executed.create_hresult = 0x80004005;
+        executed.failed_call = "fence wait";
+        inconclusive(all, "state-all: state executed was not built (fence wait hr=0x80004005)");
+    }
+    SUBCASE("a device removed before the COPY create") {
+        of(all, "state-executed").steps[0].after.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "state-executed: device removed while the state was built "
+                          "(0x887a0006), before the COPY create");
+        // Any state step that reports a removal, not only the last one.
+        all = state_receipts("YYYYYY");
+        of(all, "state-all").steps[1].after.device_removed_reason_hresult = kDeviceHung;
+        inconclusive(all, "state-all: device removed while the state was built (0x887a0006), "
+                          "before the COPY create");
     }
 }

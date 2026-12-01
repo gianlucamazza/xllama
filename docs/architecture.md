@@ -109,7 +109,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `d3d12_quant_cache.h`              | Identity-keyed cache of CPU-quantized activations shared by matmuls in one d3d12 graph submission                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `d3d12_submission.h`               | D3D12 submission protocol without D3D12 types: `Submission` (the one place that decides complete, removed or pending after `ExecuteCommandLists`), `WaitPolicy`, `kSubmissionWaitLimit` (5 s), the marker a queue must accept, and the probe campaign slot                                                                                                                                                                                                                                            |
 | `d3d12_fault_probe.h`              | Console fault probe (`d3d12fault.flag`, #714): the flag reader (optional weight size, #882), receipt of one stalled d3d12 `MUL_MAT` submission with memory at each stage, its JSON, and the pass rule `d3d12_fault_probe_passes` ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-fault-probe-d3d12faultflag))                                                                                                                                                                                        |
-| `d3d12_queue_probe.h`              | Console queue probe (`d3d12queues.flag`, #941): the sequence table, the receipt of one sequence of command-queue creations on the probe's own device, its JSON, the flag format, and `classify_d3d12_queue_receipts` over the six receipts ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag))                                                                                                                                                                             |
+| `d3d12_queue_probe.h`              | Console queue probe (`d3d12queues.flag`, #941): the two campaigns' sequence tables (queues; backend-like state before a COPY create), the receipt of one sequence run on the probe's own device, its JSON, the flag format, `classify_d3d12_queue_receipts` and `classify_d3d12_queue_state_receipts` over each campaign's six receipts ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag))                                                                                |
 | `cli.h`                            | `parse_cli_args` — Linux command-line parsing                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `platform.h`                       | `log_output`, `detect_threads(_llama)`, `peak_working_set_mb`, `gpu_mem_info`                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `path_utils.h`                     | `resolve_model_path`, `first_gguf_in_dir`, `model_uses_llama_backend`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -1200,29 +1200,29 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 or XAML compositor, giving D3D12-clean hosts for DirectML work. The following
 flags are supported:
 
-| Flag                   | Entry point              | Purpose                                                              |
-| ---------------------- | ------------------------ | -------------------------------------------------------------------- |
-| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                               |
-| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                               |
-| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process               |
-| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                           |
-| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                  |
-| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                              |
-| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                       |
-| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))  |
-| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                          |
-| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)     |
-| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714) |
-| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue-creation sequence per launch (#941)     |
-| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                 |
-| `mic.flag`             | `run_mic_probe`          | Microphone / AudioGraph probe                                        |
-| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)               |
-| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                           |
-| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)        |
-| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                       |
-| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                               |
-| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)               |
-| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat   |
+| Flag                   | Entry point              | Purpose                                                                 |
+| ---------------------- | ------------------------ | ----------------------------------------------------------------------- |
+| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                                  |
+| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                                  |
+| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process                  |
+| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                              |
+| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                     |
+| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                                 |
+| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                          |
+| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))     |
+| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                             |
+| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)        |
+| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714)    |
+| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue or device-state sequence per launch (#941) |
+| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                    |
+| `mic.flag`             | `run_mic_probe`          | Microphone / AudioGraph probe                                           |
+| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)                  |
+| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                              |
+| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)           |
+| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                          |
+| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                                  |
+| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)                  |
+| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat      |
 
 ## UWP front-end summary
 
