@@ -94,15 +94,11 @@ put_text() { # <remote-name> <content>
 	upload_file "${TMP}/$1"
 }
 stop_app() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \
-		"${BASE_URL}/api/taskmanager/app?package=${PFN}" >/dev/null 2>&1 || true
+	"${DEPLOY}" stop-app "$PFN" >/dev/null
 	sleep 3
 }
 start_app() {
-	local aumid
-	aumid=$(printf '%s!xllama' "$PACKAGE_FAMILY" | base64 | tr -d '\n')
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST -d "" \
-		"${BASE_URL}/api/taskmanager/app?appid=${aumid}" >/dev/null 2>&1 || true
+	"${DEPLOY}" start-app "$PFN" >/dev/null
 }
 log_lines() { "${DEPLOY}" get-log "$PFN" 2>/dev/null | wc -l; }
 start_sampler() { # max PrivateWorkingSet (MB) of the app process -> $1

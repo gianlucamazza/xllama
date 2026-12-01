@@ -144,7 +144,7 @@ delete_local() { # <remote-name>
 	"$DEPLOY" delete-file "$PFN" "$1" >/dev/null 2>&1 || true
 }
 
-"$DEPLOY" stop-app >/dev/null 2>&1 || true
+"$DEPLOY" stop-app >/dev/null || true
 sleep 1
 
 # WDP cannot upload into an empty LocalState after a fresh install; seed it by
@@ -225,7 +225,7 @@ result["model"] = sys.argv[2]
 json.dump(result, open(sys.argv[3], "w"), indent=1)' "$TMP/asr-result.json" "$MODEL_ID" "$OUT"
 echo "Wrote $OUT ($(cat "$TMP/done"))"
 
-"$DEPLOY" stop-app >/dev/null 2>&1 || true
+"$DEPLOY" stop-app >/dev/null || true
 sleep 1
 for i in "${!CLIPS[@]}"; do
 	delete_local "asr-clip$i.wav"

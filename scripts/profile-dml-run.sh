@@ -151,16 +151,8 @@ for item in doc.get("Items", []):
 }
 
 restart_app() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \
-		"${BASE_URL}/api/taskmanager/app?package=${PFN}" >/dev/null 2>&1 || true
-	sleep 2
-	local pfamily
-	# shellcheck disable=SC2001
-	pfamily=$(echo "$PFN" | sed 's/_[0-9][0-9.]*_[^_]*__/_/')
-	local aumid
-	aumid=$(printf '%s!xllama' "$pfamily" | base64 | tr -d '\n')
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST -d "" \
-		"${BASE_URL}/api/taskmanager/app?appid=${aumid}" >/dev/null 2>&1 || true
+	# One stop and one start for every script: scripts/deploy.sh (#964).
+	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
 wait_for_done() {

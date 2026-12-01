@@ -382,24 +382,10 @@ verify_deleted() {
 	return 1
 }
 
-# Stop the app before a relaunch. A run that timed out or stalled is stopped
-# with console_headless_stop instead, which reports a stop that failed.
-stop_app() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X DELETE \
-		"${BASE_URL}/api/taskmanager/app?package=${PFN}" >/dev/null 2>&1 || true
-}
-
-# Restart app via Device Portal
+# Stop, then start, through deploy.sh; a refused stop fails the run (#964). A
+# run that timed out or stalled is stopped with console_headless_stop.
 restart_app() {
-	stop_app
-	sleep 2
-	local pfamily
-	# shellcheck disable=SC2001
-	pfamily=$(echo "$PFN" | sed 's/_[0-9][0-9.]*_[^_]*__/_/')
-	local aumid
-	aumid=$(printf '%s!xllama' "$pfamily" | base64 | tr -d '\n')
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST -d "" \
-		"${BASE_URL}/api/taskmanager/app?appid=${aumid}" >/dev/null 2>&1 || true
+	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
 # Host label the device would have written, used for harness-authored fail rows.
