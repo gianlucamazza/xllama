@@ -1654,8 +1654,7 @@ Order of work, cheapest first:
    This is the D2-fused direction named under "#310 re-attribution", a new
    decision with its own gate, and it needs a GPU q8 quantize (the CPU
    quantize costs time per submission, see `quant_ms`). The arithmetic
-   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md)
-   (proposed).
+   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md).
 3. **Attention and KV cache on the GPU.** The only way below 1 per layer. It conflicts
    with the RAM budget (`offload_kqv=false` is why FA AUTO needed the fix
    above) and is not proposed here.

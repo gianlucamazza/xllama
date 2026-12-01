@@ -1,6 +1,6 @@
 # ADR 0017: Arithmetic contract for GPU q8 activation quantization
 
-Status: Proposed for maintainer review, 2026-12-01. Applies to the d3d12 GGML backend ([#753](https://github.com/gianlucamazza/xllama/issues/753)). It changes no code, default or gate by itself.
+Status: Accepted, 2026-12-01, under the maintainer's delegation in the #694 research phase. Applies to the d3d12 GGML backend ([#753](https://github.com/gianlucamazza/xllama/issues/753)). It changes no code, default or gate by itself: each implementation still passes the verification order below.
 
 ## Context
 
