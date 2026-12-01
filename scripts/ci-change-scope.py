@@ -13,6 +13,9 @@ This file is the single home of that allow-list. It is an allow-list, not a
 deny-list: any path it does not name — code, scripts, workflows, the catalogue,
 CMake files, LICENSES/ (packaged into the MSIX) — means a full run.
 
+The diff runs with --no-renames: git otherwise reports a rename under its new
+path only, and a file moved from code into docs/ would pass as docs-only.
+
 Usage (in a workflow step):
     python3 scripts/ci-change-scope.py --base "$BASE_SHA" >> "$GITHUB_OUTPUT"
 prints `docs_only=true` or `docs_only=false`. Any error prints false.
@@ -58,7 +61,7 @@ def docs_only(paths) -> bool:
 
 def changed_paths(base: str) -> list:
     out = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...HEAD"],
+        ["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
         check=True, capture_output=True, text=True,
     ).stdout
     return out.splitlines()
