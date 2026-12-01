@@ -17,6 +17,15 @@
       "max_samples": 60
     }
   },
+  "readme": {
+    "description": "scripts/generate-readme-charts.py: the README charts and model matrix read the rows above plus these context-sweep campaigns (bench/results/<name>/cells.csv, build and console stated in the run notes). release_ref is the latest release tag; catalogue entries missing from its manifest are marked as main-only. The release pull request bumps it.",
+    "release_ref": "v1.12.0.0",
+    "context_sweeps": [
+      "2026-11-25-nctx-train-bound",
+      "2026-11-27-lfm25-8b-nctx",
+      "2026-12-01-nctx-coder-granite-8b"
+    ]
+  },
   "rows": [
     {
       "label": "LFM2.5-230M",
