@@ -834,6 +834,29 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is named in a workflow or registered with ctest.
+
+    The Python tests run as explicit lists in the workflows (one runs inside
+    ctest), so a module nobody adds to a list never runs: two sat unlisted
+    until 1 December 2026.
+    """
+    runners = [p for p in sorted((root / ".github/workflows").glob("*.yml"))]
+    ctest = root / "tests/CMakeLists.txt"
+    if ctest.is_file():
+        runners.append(ctest)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in runners)
+    missing = [
+        f"tests/{p.name}" for p in sorted((root / "tests").glob("test_*.py"))
+        if not re.search(rf"(?<![\w./-])tests/{re.escape(p.name)}(?![\w.])", text)
+    ]
+    for path in missing:
+        err(f"{path} is run by no workflow and not by ctest: add it to a unittest step "
+            "in .github/workflows/")
+    if not missing:
+        good("every tests/test_*.py is named in a workflow or in tests/CMakeLists.txt")
+
+
 def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
     """No build preset asks for unbounded parallelism.
 
@@ -1272,21 +1295,45 @@ def main() -> int:
             good(f"{label} has {needle}")
 
     # --- API routes ---
-    api = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    # The route table is api_route.h; api-server.cpp switches on its result.
+    # The table and the routes table of api-endpoint.md hold the same method
+    # and path pairs, in both directions, and every ApiRoute value that names a
+    # handler has an entry (a value without one would be unreachable).
+    route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
     api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
-    for path in (
-        "/v1/chat/completions",
-        "/v1/preferences",
-        "/v1/training/status",
-        "/v1/images/generations",
-        "/v1/models",
-        "/api/tags",
-        "/api/catalog",
+    route_rows = re.findall(
+        r'\{"(GET|POST)", "([^"]+)", ApiRoute::(\w+)\}', route_h
+    )
+    if not route_rows:
+        err("api_route.h: no kApiRoutes entry found")
+    table_pairs = {(method, path) for method, path, _ in route_rows}
+    doc_pairs: set[tuple[str, str]] = set()
+    for method, cell in re.findall(
+        r"^\| `(GET|POST)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
     ):
-        if path not in api:
-            err(f"api-server missing {path}")
-        if path not in api_doc:
-            err(f"api-endpoint.md missing {path}")
+        for path in re.findall(r"`(/[^`]*)`", cell):
+            doc_pairs.add((method, path))
+    for method, path in sorted(table_pairs - doc_pairs):
+        err(f"api-endpoint.md routes table missing {method} {path} (api_route.h has it)")
+    for method, path in sorted(doc_pairs - table_pairs):
+        err(f"api_route.h missing {method} {path} (api-endpoint.md documents it as served)")
+    enum_body = re.search(r"enum class ApiRoute \{(.*?)\};", route_h, flags=re.DOTALL)
+    enum_values = (
+        re.findall(r"^\s*(\w+),", enum_body.group(1), flags=re.MULTILINE)
+        if enum_body
+        else []
+    )
+    if not enum_values:
+        err("api_route.h: enum class ApiRoute not found")
+    routed = {route for _, _, route in route_rows}
+    for value in enum_values:
+        if value not in ("NotFound", "Preflight") and value not in routed:
+            err(f"ApiRoute::{value} has no kApiRoutes entry: its handler is unreachable")
+    # A tripwire, not a proof: it sees the spelling the dispatcher used before
+    # the table (req.path ==), not every way to compare a path.
+    api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
+        err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
     good("API routes code↔docs")
 
     vas = (ROOT / "scripts/validate-api.sh").read_text(encoding="utf-8")
@@ -2239,6 +2286,7 @@ def main() -> int:
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
     check_build_preset_jobs(err, good)
+    check_python_tests_in_ci(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)

@@ -200,11 +200,14 @@ python3 -m unittest tests/test_validate_benchmark.py tests/test_benchmark_sideca
   tests/test_bench_roofline.py tests/test_capability_matrix.py \
   tests/test_apply_llama_patches.py tests/test_distributed_inference_model.py tests/test_cmake_presets.py \
   tests/test_ci_change_scope.py tests/test_score_asr_probe.py \
-  tests/test_log_greps.py tests/test_sdk_reference.py
+  tests/test_log_greps.py tests/test_sdk_reference.py tests/test_readme_coherence.py
 ```
 
 `tests/test_doc_layout.py` (the heading-anchor and `bench/results/` layout
 checks) runs inside ctest, as `check-doc-layout`.
+
+`check-coherence.py` fails on a `tests/test_*.py` that no workflow names and
+ctest does not run, so a new test module cannot be left out of CI.
 
 The numerical comparator tests need numpy (and `pyyaml` for gguf-py in `test_make_moe_fixture.py`), which CI installs for them:
 
@@ -318,6 +321,7 @@ Load-bearing headers agents usually touch:
 | `session_preload.h`                  | Session pre-load: skip log and retry when the permit frees                                   |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
 | `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
+| `api_route.h`                        | LAN API route table: method and path to handler                                              |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
 | `session_residency.h`                | Who holds the resident session; what an Ollama `keep_alive` may do (the app keeps its model) |
