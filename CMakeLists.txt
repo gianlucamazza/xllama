@@ -144,10 +144,14 @@ add_library(xllama STATIC
     src/bridge/d3d12_fault_probe.cpp
     src/bridge/d3d12_q8_quant.cpp
     src/bridge/d3d12_queue_probe.cpp
-    src/bridge/ggml_d3d12.cpp
+    src/bridge/ggml_d3d12_buffers.cpp
+    src/bridge/ggml_d3d12_device.cpp
     src/bridge/ggml_d3d12_emulation.cpp
+    src/bridge/ggml_d3d12_graph.cpp
+    src/bridge/ggml_d3d12_init.cpp
     src/bridge/ggml_d3d12_report.cpp
     src/bridge/ggml_d3d12_rules.cpp
+    src/bridge/ggml_d3d12_selftest.cpp
     src/bridge/ggml_d3d12_stub.cpp
 )
 

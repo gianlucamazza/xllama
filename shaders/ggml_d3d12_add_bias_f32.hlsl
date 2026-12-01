@@ -4,7 +4,8 @@
 // correctly rounded fp32 add (D3D11.3 spec §3.1.3.1), compiled with
 // -denorm preserve, so the result equals ggml-cpu's bit for bit. Y may alias X
 // (an in-place allocation): each thread reads its element before writing it.
-// Root signature (src/bridge/ggml_d3d12.cpp): b0 constants, t0 the bias in
+// Root signature (create_backend_root_sig, src/bridge/d3d12_compute.cpp):
+// b0 constants, t0 the bias in
 // D3D12_Weights, u0 the output, u1 the input activations.
 
 #define NUM_THREADS 256 // kD3d12AddThreads

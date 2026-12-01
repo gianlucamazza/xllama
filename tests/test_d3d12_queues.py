@@ -42,7 +42,10 @@ RECORDED = ROOT / "bench/results/2026-11-30-d3d12-queue-probe"
 RECORDED_STATE = ROOT / "bench/results/2026-12-01-d3d12-queue-state"
 RECORDED_INIT = ROOT / "bench/results/2026-12-01-d3d12-queue-init"
 RECORDED_CAPTURE = ROOT / "bench/results/2026-12-01-d3d12-queue-capture"
-BACKEND = ROOT / "src/bridge/ggml_d3d12.cpp"
+BACKEND_INIT = ROOT / "src/bridge/ggml_d3d12_init.cpp"
+BACKEND_GPU = ROOT / "src/bridge/ggml_d3d12_gpu.h"
+# Every file of the d3d12 backend, the shared Gpu header first.
+BACKEND_FILES = [BACKEND_GPU] + sorted(ROOT.glob("src/bridge/ggml_d3d12*.cpp"))
 
 
 def receipt(name, observed_created, **changes):
@@ -966,7 +969,7 @@ class QueueProbe(unittest.TestCase):
     def test_the_backend_init_runs_the_stages_in_the_header_order(self):
         """The static check of init_gpu: one stop mark per stage, in kD3d12InitStages order,
         each followed by the same early return, and no stop unless the probe asks."""
-        source = BACKEND.read_text()
+        source = BACKEND_INIT.read_text()
         body = source[source.index("bool init_gpu(Gpu& g) {"):]
         body = body[:body.index("\n}\n")]
         marks = re.findall(r"stop_after\(g, D3d12InitStage::(\w+)\)", body)
@@ -977,13 +980,14 @@ class QueueProbe(unittest.TestCase):
         # The last mark is the end of init_gpu.
         self.assertRegex(body, r"stop_after\(g, D3d12InitStage::staging\)\)\n\s+return false;\n"
                                r"\s+return true;$")
-        # Nothing outside init_gpu marks a stage.
-        self.assertEqual(len(re.findall(r"stop_after\(g, D3d12InitStage::", source)),
+        # Nothing outside init_gpu marks a stage, in any file of the backend.
+        backend = "".join(path.read_text() for path in BACKEND_FILES)
+        self.assertEqual(len(re.findall(r"stop_after\(g, D3d12InitStage::", backend)),
                          len(gpu_stages))
         # The default limit is the whole init, and only ggml_d3d12_init_through lowers it.
-        # Every assignment: the file-scope default, the Gpu field's default, init_gpu's
-        # one read, and ggml_d3d12_init_through's.
-        self.assertEqual(re.findall(r"^.*\binit_stage_limit = .*$", source, re.M),
+        # Every assignment: the Gpu field's default (ggml_d3d12_gpu.h), the file-scope
+        # default, init_gpu's one read, and ggml_d3d12_init_through's.
+        self.assertEqual(re.findall(r"^.*\binit_stage_limit = .*$", backend, re.M),
                          ["    std::size_t init_stage_limit = kD3d12InitGpuStageCount;",
                           "std::size_t init_stage_limit = kD3d12InitGpuStageCount;",
                           "        g.init_stage_limit = init_stage_limit;",

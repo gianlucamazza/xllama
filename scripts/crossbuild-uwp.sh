@@ -40,7 +40,8 @@ else
 	exit 1
 fi
 # uwp-crossbuild prints no version, so ask for the capability instead: before
-# 0.5.4 the per-source include path of ggml_d3d12.cpp is dropped and the build
+# 0.5.4 the per-source include path of the d3d12 backend's files
+# (ggml_d3d12_{init,buffers,graph,device,selftest}.cpp) is dropped and the build
 # stops ten minutes in, on a header it should have found.
 build_sh="$(dirname "$(readlink -f "$build_project")")/build.sh"
 if ! "$build_sh" --help 2>/dev/null | grep -q -- --source-include; then
