@@ -162,6 +162,22 @@ def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
         good("host tests: temporary paths only through tests/test_tmpdir.h")
 
 
+def check_shader_headers(err, good) -> None:
+    """shaders/generated/*_dxil.h against shaders/targets.json and the HLSL
+    sources: scripts/compile-shaders.py --check, which needs no dxc."""
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/compile-shaders.py"), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if r.returncode:
+        for line in r.stderr.strip().splitlines() or [f"exit {r.returncode}"]:
+            err(line)
+    else:
+        good(r.stdout.strip())
+
+
 def check_tool_pins(err, good) -> None:
     """Tool and dependency pins have one home: .github/tool-versions.conf, with
     the interpreter in .python-version. Workflows must read them instead of
@@ -181,6 +197,7 @@ def check_tool_pins(err, good) -> None:
         "PYYAML_VERSION",
         "OPENAI_PYTHON_VERSION",
         "OPENAI_NODE_VERSION",
+        "DXC_VERSION",
     )
     missing = [k for k in required if k not in pins]
     if missing:
@@ -221,11 +238,13 @@ def check_tool_pins(err, good) -> None:
         ),
         "OPENAI_PYTHON_VERSION": re.compile(r"\bopenai==(\d+\.\d+\.\d+)"),
         "OPENAI_NODE_VERSION": re.compile(r"\bopenai@(\d+\.\d+\.\d+)"),
+        "DXC_VERSION": re.compile(r"\bdxc v?(\d+\.\d+\.\d+)"),
     }
     must_state = {
         "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
         "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
         "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+        "docs/architecture.md": ("DXC_VERSION",),
     }
     docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
         str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")
@@ -2233,6 +2252,7 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_shader_headers(err, good)
     check_test_temp_paths(err, good)
     check_changelog_fragments(err, good)
     check_hardware_peaks(err, good)
