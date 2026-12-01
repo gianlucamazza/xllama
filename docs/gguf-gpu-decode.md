@@ -409,7 +409,7 @@ installed package ([#714](https://github.com/gianlucamazza/xllama/issues/714)).
 It is a headless diagnostic: it replaces the UI process, is absent from the
 Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
 opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
-`d3d12-prefill-columns.txt`, `d3d12-dispatch-timing.txt`) still apply if they
+`d3d12-prefill-columns.txt`, `d3d12-gpu-quant.txt`, `d3d12-dispatch-timing.txt`) still apply if they
 are present, as for any process that registers the backend, so a receipt is
 comparable with another only when none of them, or the same ones, were set.
 The fixture stalls the opt-in bias ADD, and the probe stalls the operator that
@@ -2168,8 +2168,24 @@ Order of work, cheapest first:
    contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md). The host
    twin is `include/xllama/d3d12_q8_quant.h` (#1015). The kernel,
    `shaders/ggml_d3d12_quantize_q8.hlsl` (q8_0 and q8_K blobs), is checked byte
-   for byte against the twin on WARP by `tests/windows/d3d12-quant`; it is not
-   yet wired into the backend.
+   for byte against the twin on WARP by `tests/windows/d3d12-quant`.
+   `d3d12-gpu-quant.txt` = `1` turns it on, read once per process (log line
+   `gpu_quant=1`; both pipelines or neither). A prefill matmul input (more than
+   one column) is then quantized by a dispatch in the same submission instead
+   of the CPU; decode keeps the CPU quantize, because on Series S one quantize
+   dispatch adds 36–49 µs (q8_0) or about 11 µs (q8_K) to a decode submission,
+   more than the CPU quantize it replaces, while a 512-column batch takes
+   65–114 µs against 0.4–3 ms on the CPU
+   ([selftest receipts](../bench/results/2026-12-01-d3d12-gpu-quant-selftest/README.md)).
+   The dispatch is followed by one UAV
+   barrier before the matmuls that read it; an input outside the backend's host
+   buffer is first copied into the staging buffer. The flush before a matmul
+   whose input this batch wrote is unchanged, so the knob alone moves the
+   quantize off the CPU but does not merge splits. `quant_ms` then stays at
+   zero, the submission and dispatch totals count the quantize dispatches, and
+   `bench-d3d12-selftest.sh --require-gpu-quant` requires three selftest rows
+   (q8_0, q8_K, q8_K staged) whose q8 bytes equal the twin. Off by default
+   until a Series S selftest and a paired run pass.
 3. **Attention and KV cache on the GPU.** The only way below 1 per layer. It conflicts
    with the RAM budget (`offload_kqv=false` is why FA AUTO needed the fix
    above) and is not proposed here.

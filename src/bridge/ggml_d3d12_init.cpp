@@ -30,6 +30,8 @@
         #include "ggml_d3d12_mmv_q6_k_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t64_dxil.h"
+        #include "ggml_d3d12_quantize_q8_0_dxil.h"
+        #include "ggml_d3d12_quantize_q8_k_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
         #include "xllama/local_knob.h"
 
@@ -258,6 +260,29 @@ bool init_gpu(Gpu& g) {
         }
     }
     log_output(std::string("[xllama] d3d12: rope=") + (g.rope ? "1" : "0") + "\n");
+    // GPU q8 activation quantize (ADR 0017): both blobs or neither, so a
+    // missing pipeline keeps every matmul on the CPU quantize.
+    g.gpu_quant = d3d12_flag_enabled(read_local_text("d3d12-gpu-quant.txt"));
+    if (g.gpu_quant) {
+        const D3D12_SHADER_BYTECODE blobs[2] = {
+            {kGgmlD3d12QuantizeQ80Dxil, kGgmlD3d12QuantizeQ80DxilSize},
+            {kGgmlD3d12QuantizeQ8KDxil, kGgmlD3d12QuantizeQ8KDxilSize}};
+        for (int i = 0; i < 2 && g.gpu_quant; ++i) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+            pd.pRootSignature = g.root.Get();
+            pd.CS = blobs[i];
+            hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pso_quant[i]));
+            if (FAILED(hr)) {
+                log_output("[xllama] d3d12: GPU quantize unavailable: " +
+                           d3d12c::hr_message("CreateComputePipelineState", hr) + "\n");
+                g.gpu_quant = false;
+            }
+        }
+        if (!g.gpu_quant)
+            for (auto& p : g.pso_quant)
+                p.Reset();
+    }
+    log_output(std::string("[xllama] d3d12: gpu_quant=") + (g.gpu_quant ? "1" : "0") + "\n");
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;
     if (SUCCEEDED(g.queue->GetTimestampFrequency(&g.ts_freq)) && g.ts_freq > 0) {

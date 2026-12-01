@@ -24,8 +24,8 @@
     #include <unknwn.h>
     #include <winrt/Windows.Storage.h>
     #include <winrt/Windows.System.h>
-    #include <dxgi1_4.h>
 // clang-format on
+    #include "dxgi_video_memory.h"
 #endif
 
 namespace xllama {
@@ -163,31 +163,14 @@ std::size_t avail_phys_mb() noexcept {
 GpuMemInfo gpu_mem_info() noexcept {
 #ifdef XLLAMA_UWP
     // Adapter cached for process lifetime: gpu_mem_info() is called per phase
-    // (pre-load / post-load / post-decode) and must stay cheap.
-    static IDXGIAdapter3* s_adapter = []() -> IDXGIAdapter3* {
-        IDXGIFactory1* factory = nullptr;
-        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
-            return nullptr;
-        IDXGIAdapter1* adapter1 = nullptr;
-        IDXGIAdapter3* adapter3 = nullptr;
-        if (SUCCEEDED(factory->EnumAdapters1(0, &adapter1))) {
-            adapter1->QueryInterface(IID_PPV_ARGS(&adapter3));
-            adapter1->Release();
-        }
-        factory->Release();
-        return adapter3;
-    }();
-
-    GpuMemInfo info;
-    if (!s_adapter)
-        return info;
-    DXGI_QUERY_VIDEO_MEMORY_INFO vmi{};
-    if (FAILED(s_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vmi)))
-        return info;
-    info.current_mb = static_cast<std::size_t>(vmi.CurrentUsage / (1024 * 1024));
-    info.budget_mb = static_cast<std::size_t>(vmi.Budget / (1024 * 1024));
-    info.available = true;
-    return info;
+    // (pre-load / post-load / post-decode) and must stay cheap. The first call
+    // opens it, so callers that must not hold an adapter before DirectML
+    // creates its device (run_inference_ort) do not call this earlier.
+    static const d3d12c::ComPtr<IDXGIAdapter1> s_adapter = d3d12c::first_hardware_adapter();
+    std::uint64_t budget = 0, usage = 0;
+    if (!d3d12c::query_local_video_memory(s_adapter.Get(), &budget, &usage))
+        return {};
+    return gpu_mem_info_from_bytes(budget, usage);
 #else
     return {};
 #endif

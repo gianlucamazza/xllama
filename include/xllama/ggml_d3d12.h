@@ -152,6 +152,37 @@ ggml_type d3d12_activation_type(ggml_type weight);
 void d3d12_quantize_activations(ggml_type weight, const float* x, std::size_t x_stride, int k,
                                 int ncols, std::uint8_t* out);
 
+// GPU activation quantize (opt-in, d3d12-gpu-quant.txt, ADR 0017): the same
+// blocks as d3d12_quantize_activations, written on the GPU by
+// shaders/ggml_d3d12_quantize_q8.hlsl. q8_0 runs one thread per pair of blocks,
+// so K must be a multiple of 64; q8_K one 32-thread group per block, K a
+// multiple of 256. Every d3d12 MUL_MAT has K % 256 == 0 (d3d12_mm_supported).
+inline constexpr int kD3d12QuantQ80Threads = 64;
+inline constexpr int kD3d12QuantQ8KThreads = 32;
+
+struct D3d12QuantDispatch {
+    std::uint32_t nblocks = 0;  // ggml blocks per column
+    std::uint32_t units = 0;    // q8_0: block pairs per column; q8_K: blocks
+    std::uint32_t groups_x = 0; // thread groups per column
+    std::uint32_t groups_y = 0; // columns; 0: nothing to run
+    bool ok = false;            // a supported type and shape within the group limit
+};
+
+// Whether a matmul input of `ncols` columns takes the GPU quantize when the
+// knob is on: prefill batches only (ncols > 1). Measured on Series S
+// (2026-12-01, package 1.12.0.3361): one quantize dispatch plus its barrier adds
+// about 11 us (q8_K) to 36-49 us (q8_0) to a decode submission, more than the
+// CPU quantize of one column costs, while a 512-column batch takes 65-114 us on
+// the GPU against milliseconds on the CPU. Decode keeps the CPU quantize until
+// the quantize lets a batch drop its flush.
+inline bool d3d12_gpu_quant_applies(std::int64_t ncols) {
+    return ncols > 1;
+}
+
+// The dispatch for `ncols` columns of `k` floats quantized to `activation`
+// (GGML_TYPE_Q8_0 or GGML_TYPE_Q8_K); ok is false for anything else.
+D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, std::int64_t ncols);
+
 // Host emulation of the shaders' per-thread lane mapping, unaligned loads and
 // algebra, on activations quantized as above: y[c*y_stride + r] ≈ W[r,:] · x_c.
 // `w` holds N rows of `w_row_bytes` packed ggml blocks. Tests and the console
@@ -316,8 +347,8 @@ bool d3d12_flag_enabled(std::string_view config);
 const char* d3d12_cols_class(std::int64_t ncols);
 
 struct D3d12DispatchKind {
-    std::string op;            // "mul_mat" | "get_rows" | "add" | "rope"
-    std::string type;          // weight type name, e.g. "q4_0"
+    std::string op;            // "mul_mat" | "get_rows" | "add" | "rope" | "quantize"
+    std::string type;          // weight type name, e.g. "q4_0"; q8_0 / q8_K for "quantize"
     int threads = 0;           // 64 | 128 for mul_mat, kD3d12AddThreads for add, 0 for get_rows
     int columns_per_group = 1; // kernel variant (the single-column kernel is 1)
     std::string cols;          // d3d12_cols_class(ncols)
@@ -380,7 +411,7 @@ std::string d3d12_layer_label(std::optional<int> layer);
 // Aggregation key: one transformer layer (or unattributed) × one op.
 struct D3d12LayerKey {
     std::optional<int> layer; // nullopt = unattributed
-    std::string op;           // "mul_mat" | "get_rows" | "add" | "rope"
+    std::string op;           // "mul_mat" | "get_rows" | "add" | "rope" | "quantize"
     bool operator==(const D3d12LayerKey& o) const {
         return layer == o.layer && op == o.op;
     }

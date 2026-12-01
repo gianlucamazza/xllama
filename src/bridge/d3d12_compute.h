@@ -23,6 +23,7 @@
     #include <dxgi1_4.h>
     #include <wrl/client.h>
 
+    #include "dxgi_video_memory.h"
     #include "xllama/d3d12_shader_model.h"
 
     #include <chrono>
@@ -35,8 +36,6 @@
 namespace xllama {
 namespace d3d12c {
 
-using Microsoft::WRL::ComPtr;
-
 // "<what> hr=0x%08lx" — the format the probe CSVs already record.
 std::string hr_message(const char* what, HRESULT hr);
 
@@ -45,31 +44,13 @@ std::string hr_message(const char* what, HRESULT hr);
 ComPtr<ID3D12Device> create_device(std::string* err);
 
 // The DXGI adapter `device` was created on. Null when the factory or the
-// lookup by LUID fails.
-// Defined here, like the next one: the capability receipt's WARP harness
-// links d3d12_capabilities.cpp without d3d12_compute.cpp.
+// lookup by LUID fails. Defined here: the capability receipt's WARP harness
+// links d3d12_capabilities.cpp without d3d12_compute.cpp. The lookup and the
+// local video-memory query are in dxgi_video_memory.h.
 inline ComPtr<IDXGIAdapter1> device_adapter(ID3D12Device* device) {
-    ComPtr<IDXGIFactory4> factory;
-    ComPtr<IDXGIAdapter1> adapter;
-    if (!device || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
-        FAILED(factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(&adapter))))
+    if (!device)
         return {};
-    return adapter;
-}
-
-// Budget and current usage of the adapter's local memory segment
-// (QueryVideoMemoryInfo, node 0). False, with the outputs untouched, when
-// `adapter` is null or the query fails.
-inline bool query_local_video_memory(IDXGIAdapter1* adapter, std::uint64_t* budget_bytes,
-                                     std::uint64_t* usage_bytes) {
-    ComPtr<IDXGIAdapter3> memory_adapter;
-    DXGI_QUERY_VIDEO_MEMORY_INFO mem = {};
-    if (!adapter || FAILED(adapter->QueryInterface(IID_PPV_ARGS(&memory_adapter))) ||
-        FAILED(memory_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mem)))
-        return false;
-    *budget_bytes = mem.Budget;
-    *usage_bytes = mem.CurrentUsage;
-    return true;
+    return adapter_by_luid(device->GetAdapterLuid());
 }
 
 // D3D12_FEATURE_SHADER_MODEL through d3d12_query_shader_model (6.9 down on
