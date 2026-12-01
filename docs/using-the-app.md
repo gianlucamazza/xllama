@@ -34,6 +34,8 @@ few converted builds download from this repository's `models-v1` release, and
 their upstream licences apply (see each model's source card). xllama doesn't
 sell models or apps.
 
+<img src="media/xllama-app-home.png" alt="xllama chat view in Developer Mode, ready for a prompt, with lfm25-350m in the header and the LAN API panel visible (address redacted)." width="720">
+
 ## Chat
 
 Type with the on-screen keyboard (or a USB keyboard) and send. When the pad
