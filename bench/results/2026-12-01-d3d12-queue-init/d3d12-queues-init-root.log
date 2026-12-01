@@ -1,0 +1,8 @@
+[xllama] d3d12queues.flag detected -> headless d3d12 queue probe
+[xllama] headless d3d12queues: starting
+[xllama] d3d12queues: host=xbox-series-s-declared sequence=init-root
+[xllama] d3d12queues: step 0 init root reached=root device_removed_reason hr=0x00000000 memory_queried=1 local_budget_bytes=3986266522 local_usage_bytes=1650688
+[xllama] d3d12queues: step 1 create copy CreateCommandQueue hr=0x00000000 created=1 device_removed_reason hr=0x00000000 memory_queried=1 local_budget_bytes=3986266522 local_usage_bytes=1720320
+[xllama] d3d12queues: app_memory_limit_mb=5120
+[xllama] d3d12queues: done sequence=init-root steps=2 error=-
+[xllama] headless d3d12queues: done, exiting

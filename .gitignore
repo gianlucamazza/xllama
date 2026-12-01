@@ -97,3 +97,9 @@ ollama-models-before-vm.txt
 # Downloaded ORT profiling runs (can be tens of MB each)
 bench/results/profiles/*
 !bench/results/profiles/.gitkeep
+
+# Receipts keep their console log slices. A developer's global excludes often
+# ignore *.log; these re-include them, so `git add` of a receipt directory
+# cannot drop the logs its README and verifier name.
+!bench/results/**/*.log
+!docs/research/evidence/**/*.log
