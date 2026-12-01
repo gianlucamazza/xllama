@@ -983,7 +983,14 @@ Embedding models retain their own pooling behavior from GGUF metadata. The API d
 ### Preferences (`POST /v1/preferences`)
 
 Same validation as the UI **rate** op. Appends one JSONL line to
-`LocalState\training\samples.jsonl`.
+`LocalState\training\samples.jsonl`, marked `"origin":"lan"`.
+
+A sample sent here is whatever its sender wrote, including the `correction` text
+a model would be trained on, and the route has no authentication. So **Train on
+my feedback** leaves LAN samples out unless the user turns on **Also train on
+samples sent over the LAN API** in Settings; no LAN route can change that
+setting. A sample is stored either way. A line with no `origin` (saved before
+origins were recorded) is treated as a LAN sample.
 
 ```bash
 curl -s http://<ip-xbox>:11434/v1/preferences \
@@ -1004,8 +1011,15 @@ Read-only snapshot of on-device train progress (headless or in-app):
 
 ```bash
 curl -s http://<ip-xbox>:11434/v1/training/status
-# → {"state":"idle"|"running"|"ok"|"fail","usable_samples":N, ...}
+# → {"state":"idle"|"running"|"ok"|"fail","usable_samples":N,
+#    "samples":{"gui":G,"lan":L},"lan_samples_used":false, ...}
 ```
+
+`samples` counts the lines training can use (a label other than `dislike`) by
+origin: `gui` for the pad, `lan` for `POST /v1/preferences` and for lines with no
+recorded origin. `lan_samples_used` is the Settings choice, and `usable_samples`
+is what the next in-app run would take: `gui`, plus `lan` only when
+`lan_samples_used` is true.
 
 Optional fields: `result_done`, `progress` (object from
 `training/progress.json`), `result` (parsed

@@ -42,6 +42,9 @@ struct PersonalizeSpec {
     std::string eval_prompt;
     std::string eval_expect_contains;
     double max_retention_loss_increase = kPersonalizeMaxRetentionLossIncrease;
+    // Also train on samples sent over the LAN and on samples of no recorded
+    // origin. Off: the job takes samples rated on the pad only.
+    bool include_lan_samples = false;
 };
 
 // Last-block partial_ft filter matching device_train_unsupported_reason rules:
@@ -74,9 +77,22 @@ bool recover_personalized_publication(const std::filesystem::path& local, std::s
 bool publish_personalized_model(const std::filesystem::path& local,
                                 const std::filesystem::path& merged, std::string* err);
 
-// Count non-dislike preference lines in a samples.jsonl file (0 if missing/unreadable).
-// Dislike rows are skipped by the engine; they do not count toward preflight.
-int count_usable_preference_samples(const std::string& samples_path);
+// Samples in a samples.jsonl file that training can use (a label, and not
+// dislike, which the engine skips), by origin. A line of no recorded origin
+// counts as lan. All zero when the file is missing or unreadable.
+struct PreferenceSampleCounts {
+    int gui = 0;
+    int lan = 0;
+    // What a run takes: pad samples, plus the LAN ones when the user opted in.
+    int usable(bool include_lan_samples) const {
+        return gui + (include_lan_samples ? lan : 0);
+    }
+};
+PreferenceSampleCounts count_preference_samples(const std::string& samples_path);
+
+// What Settings says about the samples: how many a run would use, and how many
+// it leaves out and why, so the train button is never off without a reason.
+std::string format_sample_counts(const PreferenceSampleCounts& counts, bool include_lan_samples);
 
 // Progress snapshot as one JSON object (for training/progress.json): stage,
 // epoch, epochs, ibatch, ibatch_max, loss, fraction and elapsed_s.

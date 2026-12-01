@@ -41,7 +41,15 @@ class ReplySocket:
 def status_reply(count):
     # Real device-train progress makes the field lie beyond the display preview.
     return json.dumps(
-        {"state": "ok", "progress": {"details": "x" * 512}, "usable_samples": count}
+        {
+            "state": "ok",
+            "progress": {"details": "x" * 512},
+            # A LAN sample does not move usable_samples unless the user opted
+            # in, so the gate must read the LAN count.
+            "usable_samples": 0,
+            "samples": {"gui": 0, "lan": count},
+            "lan_samples_used": False,
+        }
     ).encode()
 
 
@@ -64,12 +72,12 @@ class ApiFramingStatusTests(unittest.TestCase):
     def test_long_status_body_is_parsed_before_display_truncation(self):
         code, output = self.run_gate(status_reply(17), status_reply(17))
         self.assertEqual(code, 0, output)
-        self.assertIn("usable_samples unchanged (17)", output)
+        self.assertIn("samples.lan unchanged (17)", output)
 
     def test_changed_counter_fails(self):
         code, output = self.run_gate(status_reply(17), status_reply(18))
         self.assertEqual(code, 1, output)
-        self.assertIn("usable_samples 17 -> 18", output)
+        self.assertIn("samples.lan 17 -> 18", output)
 
     def test_invalid_status_response_fails_closed(self):
         for body, status in ((b"{truncated", 200), (status_reply(17), 500)):

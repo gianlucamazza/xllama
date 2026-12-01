@@ -62,7 +62,10 @@ struct AppSettings {
     std::string gpu_model = kDefaultGpuModel;
     bool diffuse_taesd_vae = false;
     std::uint32_t diffuse_seed = 0; // 0 = choose a random seed per image
-    SamplingOverrides sampling;     // the user's own values; unset = the model's
+    // Train on my feedback also takes samples sent over the LAN API, and samples
+    // of no recorded origin. Off: samples rated on the pad only.
+    bool train_on_lan_samples = false;
+    SamplingOverrides sampling; // the user's own values; unset = the model's
     int n_predict = kDefaultNPredict;
 
     bool operator==(const AppSettings& o) const;

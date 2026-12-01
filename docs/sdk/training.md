@@ -23,6 +23,7 @@ struct TrainingJob {
     double max_retention_loss_increase = 0.0;
     bool do_merge = true;
     bool do_quantize = false;
+    bool gui_samples_only = false;
     std::vector<std::string> param_filter;
     int n_ctx_train = 256;
     int epochs = 1;
@@ -33,6 +34,10 @@ struct TrainingJob {
 - `n_ctx_train` must be a multiple of 256 in [256, 4096]. llama.cpp rounds the
   training context up to a multiple of 256, so `validate_training_job` refuses
   any other value.
+- `gui_samples_only` makes the device lane train only on dataset lines whose
+  origin is the pad (`preference_capture.h`). Lines sent over the LAN, lines
+  with no origin and a plain-text dataset give nothing, and a job left with no
+  sample fails. The in-app flow sets it unless the user opted in to LAN samples.
 - `max_retention_loss_increase` is the retention gate of the device lane: the
   largest accepted rise, in nats per token, of the loss on text the base model
   generated before training. `0` turns the gate off. A run above it fails and

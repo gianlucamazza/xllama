@@ -427,9 +427,17 @@ harness path.
 ### User-visible flow
 
 1. Rate replies with **Like / Correct** (dislike is stored but skipped by the
-   engine corpus builder).
+   engine corpus builder). Each line of `samples.jsonl` records its origin:
+   `gui` from the pad, `lan` from `POST /v1/preferences`
+   (`preference_capture.h`).
 2. **Settings → Train on my feedback** (enabled when usable samples ≥ 1 and a
-   base GGUF is resolved).
+   base GGUF is resolved). A run takes pad samples only: the job the app writes
+   sets `gui_samples_only`, and the corpus builder skips every other line. LAN
+   samples are whatever their sender wrote and the LAN API has no
+   authentication, so they train only after the user turns on **Also train on
+   samples sent over the LAN API** (`train_on_lan_samples` in `settings.json`,
+   which no LAN route can change). A line with no origin counts as a LAN sample.
+   Settings shows how many samples a run would use and how many it leaves out.
 3. The progress bar follows `train_progress_fraction` and the status bar shows
    `format_train_status` (`personalize.h`): the stage, and in the train stage
    epoch, batch, loss, time elapsed and time left. A one-second timer keeps the

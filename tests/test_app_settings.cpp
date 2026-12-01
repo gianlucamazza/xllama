@@ -52,6 +52,7 @@ TEST_CASE("app settings: a file written by the previous serializer reads back th
     CHECK(s.routing == 2);
     CHECK(s.diffuse_taesd_vae);
     CHECK(s.diffuse_seed == 3000000000u);
+    CHECK_FALSE(s.train_on_lan_samples); // absent in an older file: off
     // Values other than the old writer's defaults were the user's choice.
     CHECK(*s.sampling.temperature == doctest::Approx(0.70f));
     CHECK(*s.sampling.top_p == doctest::Approx(0.95f));
@@ -104,6 +105,7 @@ TEST_CASE("app settings: round trip keeps every field, floats included") {
     s.gpu_model = "other-gpu-model";
     s.diffuse_taesd_vae = true;
     s.diffuse_seed = 4294967295u;
+    s.train_on_lan_samples = true;
     s.sampling.temperature = 0.925f; // the old %.2f writer saved this as 0.93
     s.sampling.top_p = 0.333f;
     s.sampling.top_k = 7;

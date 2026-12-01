@@ -23,6 +23,7 @@ xllama::AppSettings MainPageController::CurrentSettings() const {
     s.routing = m_routing;
     s.gpu_model = m_gpu_model;
     s.diffuse_taesd_vae = m_diffuse_taesd;
+    s.train_on_lan_samples = m_train_lan_samples;
     s.diffuse_seed = m_diffuse_seed;
     s.sampling = m_sampling;
     s.n_predict = m_n_predict;
@@ -45,6 +46,7 @@ void MainPageController::LoadSettings() {
         m_routing = s.routing;
         m_gpu_model = s.gpu_model;
         m_diffuse_taesd = s.diffuse_taesd_vae;
+        m_train_lan_samples = s.train_on_lan_samples;
         m_diffuse_seed = s.diffuse_seed;
         m_sampling = s.sampling;
         m_n_predict = s.n_predict;
@@ -349,21 +351,36 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     // --- Phase 11 personalize (#116) ---
     const std::string samples_path =
         ::xllama::wstring_to_utf8(local_wpath(L"training\\samples.jsonl"));
-    const int sample_n = ::xllama::count_usable_preference_samples(samples_path);
+    const ::xllama::PreferenceSampleCounts sample_counts =
+        ::xllama::count_preference_samples(samples_path);
     const std::string base_hint = ResolvePersonalizeBase();
     winrt::Windows::UI::Xaml::Controls::TextBlock personalizeStatus;
     personalizeStatus.TextWrapping(TextWrapping::Wrap);
     personalizeStatus.Opacity(0.85);
-    {
+    // The line follows the toggle below, so it always says what a run started
+    // from this dialog would take.
+    const auto personalize_line = [sample_counts, base_hint](bool include_lan) {
         std::wstring line =
-            L"Personalize: " + std::to_wstring(sample_n) + L" usable preference sample(s)";
+            L"Personalize: " +
+            ::xllama::utf8_to_wstring(::xllama::format_sample_counts(sample_counts, include_lan));
         if (base_hint.empty())
             line += L". Base GGUF missing — place training\\base-f16.gguf (or pick a "
                     L"SmolLM2 GGUF) before training.";
         else
             line += L". Base: " + ::xllama::utf8_to_wstring(base_hint);
-        personalizeStatus.Text(line);
-    }
+        return line;
+    };
+    personalizeStatus.Text(personalize_line(m_train_lan_samples));
+
+    // Samples sent over the LAN are whatever their sender wrote, and the LAN API
+    // has no authentication, so training takes them only when the user says so.
+    winrt::Windows::UI::Xaml::Controls::ToggleSwitch lanSamplesToggle;
+    lanSamplesToggle.Header(winrt::box_value(
+        L"Also train on samples sent over the LAN API (and samples saved before origins "
+        L"were recorded)"));
+    lanSamplesToggle.OnContent(winrt::box_value(L"On"));
+    lanSamplesToggle.OffContent(winrt::box_value(L"Off — samples rated on the pad only"));
+    lanSamplesToggle.IsOn(m_train_lan_samples);
 
     winrt::Windows::UI::Xaml::Controls::StackPanel panel;
     panel.Orientation(Orientation::Vertical);
@@ -371,6 +388,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(modelBox);
     panel.Children().Append(loraStatus);
     panel.Children().Append(personalizeStatus);
+    panel.Children().Append(lanSamplesToggle);
     panel.Children().Append(sysPromptBox);
     panel.Children().Append(tempSlider);
     panel.Children().Append(topPSlider);
@@ -407,7 +425,20 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     dlg.PrimaryButtonText(L"Save");
     dlg.SecondaryButtonText(L"Train on my feedback");
     dlg.CloseButtonText(L"Cancel");
-    dlg.IsSecondaryButtonEnabled(sample_n > 0 && !base_hint.empty() && !m_train_running.load());
+    const bool train_idle = !m_train_running.load();
+    const auto can_train = [sample_counts, base_hint, train_idle](bool include_lan) {
+        return sample_counts.usable(include_lan) > 0 && !base_hint.empty() && train_idle;
+    };
+    dlg.IsSecondaryButtonEnabled(can_train(m_train_lan_samples));
+    // A weak reference: the dialog owns the toggle, so a strong one would keep
+    // both alive after the dialog closes.
+    lanSamplesToggle.Toggled([weak_dlg = winrt::make_weak(dlg), personalizeStatus, personalize_line,
+                              can_train](IInspectable const& sender, RoutedEventArgs const&) {
+        const bool on = sender.as<ToggleSwitch>().IsOn();
+        personalizeStatus.Text(personalize_line(on));
+        if (auto dialog = weak_dlg.get())
+            dialog.IsSecondaryButtonEnabled(can_train(on));
+    });
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
     #ifndef XLLAMA_STORE_SKU
@@ -429,7 +460,13 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
 
     auto result = co_await dlg.ShowAsync();
     if (result == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Secondary) {
-        // In-process train (#116); does not require Save of other settings.
+        // In-process train (#116); does not require Save of other settings. The
+        // sample choice is the exception: the run must use what the dialog showed,
+        // and the choice is kept.
+        if (self->m_train_lan_samples != lanSamplesToggle.IsOn()) {
+            self->m_train_lan_samples = lanSamplesToggle.IsOn();
+            self->SaveSettings();
+        }
         self->StartPersonalizeTrain();
         co_return;
     }
@@ -452,6 +489,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         self->SelectModel(new_model);
     }
     self->m_kv_reuse = kvToggle.IsOn();
+    self->m_train_lan_samples = lanSamplesToggle.IsOn();
     self->ApplyDebugDashboard(debugToggle.IsOn());
     #ifndef XLLAMA_STORE_SKU
     int selected_api_port = api_port;

@@ -3,6 +3,7 @@
 
 #include "xllama/preference_capture.h"
 #include "xllama/json_utils.h"
+#include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -33,8 +34,25 @@ bool preference_label_valid(const std::string& label) {
     return label == "like" || label == "dislike" || label == "correction" || label == "implicit";
 }
 
+const char* sample_origin_name(SampleOrigin origin) {
+    return origin == SampleOrigin::Gui ? "gui" : "lan";
+}
+
+SampleOrigin preference_sample_origin(const std::string& jsonl_line) {
+    // A real parse, not a substring search: message text is the sender's, and
+    // only the top-level key counts.
+    const nlohmann::json line =
+        nlohmann::json::parse(jsonl_line, nullptr, /*allow_exceptions=*/false);
+    if (!line.is_object())
+        return SampleOrigin::Lan;
+    const auto origin = line.find("origin");
+    if (origin == line.end() || !origin->is_string() || origin->get<std::string>() != "gui")
+        return SampleOrigin::Lan;
+    return SampleOrigin::Gui;
+}
+
 std::string
-format_preference_sample_jsonl(const std::string& label,
+format_preference_sample_jsonl(SampleOrigin origin, const std::string& label,
                                const std::vector<std::pair<std::string, std::string>>& messages,
                                const std::string& preferred_assistant, const std::string& ts_iso) {
     if (!preference_label_valid(label) || messages.empty() ||
@@ -43,6 +61,7 @@ format_preference_sample_jsonl(const std::string& label,
         return {};
     std::ostringstream os;
     os << "{\"ts\":\"" << json_escape(ts_iso.empty() ? now_iso_utc() : ts_iso) << "\","
+       << "\"origin\":\"" << sample_origin_name(origin) << "\","
        << "\"label\":\"" << json_escape(label) << "\",\"messages\":[";
     for (size_t i = 0; i < messages.size(); ++i) {
         if (i)

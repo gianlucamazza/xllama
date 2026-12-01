@@ -66,14 +66,25 @@ struct PersonalizeSpec {
     std::string eval_prompt;
     std::string eval_expect_contains;
     double max_retention_loss_increase = kPersonalizeMaxRetentionLossIncrease; // 1.5
+    bool include_lan_samples = false;
 };
 
 bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out,
                            std::string* err = nullptr);
 std::vector<std::string> last_block_param_filter(int last_block);
 int guess_last_block_from_model_id(const std::string& model_id);
-int count_usable_preference_samples(const std::string& samples_path);
+
+struct PreferenceSampleCounts {
+    int gui = 0;
+    int lan = 0;
+};
+PreferenceSampleCounts count_preference_samples(const std::string& samples_path);
+std::string format_sample_counts(const PreferenceSampleCounts& counts, bool include_lan_samples);
 ```
+
+`PreferenceSampleCounts::usable(include_lan_samples)` is what a run takes: the
+pad samples, plus the LAN ones when the user opted in. `include_lan_samples`
+false makes `build_personalize_job` set `TrainingJob::gui_samples_only`.
 
 What a run shows while it runs and when it ends, shared by the GUI and the LAN
 status so both say the same thing:
@@ -108,7 +119,13 @@ the limit, never from the error text.
 
 ```cpp
 bool preference_label_valid(const std::string& label);
+
+enum class SampleOrigin { Gui, Lan };
+const char* sample_origin_name(SampleOrigin origin); // "gui" | "lan"
+SampleOrigin preference_sample_origin(const std::string& jsonl_line);
+
 std::string format_preference_sample_jsonl(
+    SampleOrigin origin,
     const std::string& label,
     const std::vector<std::pair<std::string, std::string>>& messages,
     const std::string& preferred_assistant = {},
@@ -116,3 +133,7 @@ std::string format_preference_sample_jsonl(
 bool append_preference_sample_file(const std::string& path, const std::string& jsonl_line);
 inline const char* kPreferenceSamplesRelPath = "training/samples.jsonl";
 ```
+
+`preference_sample_origin` returns `Gui` only for a JSON object whose top-level
+`origin` is `"gui"`. A line with no origin, an unknown value or a line that does
+not parse is `Lan`, the less trusted origin.
