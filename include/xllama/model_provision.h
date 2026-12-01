@@ -18,6 +18,8 @@
 // ManifestEntry.files[].filename into `expected`.
 #pragma once
 
+#include "xllama/path_utils.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <string>
@@ -91,7 +93,8 @@ inline bool usb_import_pending(const std::filesystem::path& dir) {
 }
 
 // True iff a model directory's file listing makes it SERVABLE by Session:
-// a base GGUF (any *.gguf that is not a bare runtime-LoRA "adapter.gguf"),
+// a base GGUF as the loader picks it (pick_gguf, with a bare runtime-LoRA
+// "adapter.gguf" left out: one model, a whole file or a complete split set),
 // or an ORT GenAI layout (genai_config.json / model.onnx). `files` are
 // directory-relative names; comparison is case-insensitive. Used by the LAN
 // API's /v1/models discovery — pure, host doctest-testable.
@@ -108,11 +111,9 @@ inline bool model_dir_files_ready(const std::vector<std::string>& files) {
         const std::string name = lower(f);
         if (name == "genai_config.json" || name == "model.onnx")
             return true;
-        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".gguf") == 0 &&
-            name != "adapter.gguf")
-            return true;
     }
-    return false;
+    // The loader's own rule (path_utils.h): one model, or nothing is listed.
+    return !pick_gguf(files, "adapter.gguf").empty();
 }
 
 } // namespace xllama
