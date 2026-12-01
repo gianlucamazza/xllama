@@ -984,6 +984,122 @@ live device.
 other campaigns. The recorded runs of the first two campaigns are still read
 as before.
 
+**Result (2026-12-01, run once as written): `inconclusive`.** On package
+1.12.0.3213 (#993) under Game, `capture-backend` and `capture-selftest`
+created the COPY queue with the device intact. In `capture-selftest-direct`
+`GetDeviceRemovedReason` returned `0x887A0006` (`DXGI_ERROR_DEVICE_HUNG`)
+right after step 3, the COMPUTE release, and the COPY create then returned
+`0x887A0005`; the rule does not read a COPY create on a removed device. A first
+attempt was aborted when a Device Portal request timed out before its second
+launch and is not counted, but its one receipt is kept: there
+`capture-backend`, with no extra DIRECT queue and no selftest case, also
+reported `0x887A0006` right after its COMPUTE release. So in four launches of
+this package the device hung twice, each time right after a COMPUTE queue was
+released on the backend's device, and the same sequence hung once and not
+once. None of the first three campaigns removed the device; the original Game
+capability receipt ended in `0x887A0006` too. Each sequence ran once per
+attempt, so this names no trigger and says nothing yet about repeatability.
+Receipts:
+[`bench/results/2026-12-01-d3d12-queue-capture/`](../bench/results/2026-12-01-d3d12-queue-capture/README.md).
+
+#### Fifth experiment: which queue steps hang the device, repeated
+
+**This subsection is a preregistration**, written with the classifier
+`classify_d3d12_queue_isolate_receipts`
+([d3d12_queue_probe.h](../include/xllama/d3d12_queue_probe.h)) and its host
+tests before any console run of these sequences. No result is recorded yet.
+
+The question: which queue steps on the backend's device, after the selftest,
+make it hang. The fourth run's device hung twice in four launches, each time
+right after a COMPUTE queue was released, once with an extra DIRECT queue
+(`capture-selftest-direct`) and once without one or any selftest case
+(`capture-backend`, aborted attempt); the same `capture-backend` sequence ran
+once more without a hang. The hang is intermittent, so every sequence runs
+several times and the observation is whether a sequence ever hangs.
+
+Every sequence runs the backend's init through `selftest` (step 0), then its
+queue steps, then one COPY create. The six sequences are the isolate campaign,
+`kD3d12QueueIsolateSequences` in the header, in three groups:
+
+| Group               | Sequence                         | Steps, by receipt index                                                           |
+| ------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
+| R: COMPUTE released | `isolate-compute-release`        | 0 init, 1 COMPUTE, 2 release step 1, 3 COPY (`capture-selftest`)                  |
+| H: COMPUTE kept     | `isolate-compute-held`           | 0 init, 1 COMPUTE, 2 COPY                                                         |
+| R: COMPUTE released | `isolate-direct-compute-release` | 0 init, 1 DIRECT, 2 COMPUTE, 3 release step 2, 4 COPY (`capture-selftest-direct`) |
+| H: COMPUTE kept     | `isolate-direct-compute-held`    | 0 init, 1 DIRECT, 2 COMPUTE, 3 COPY                                               |
+| D: DIRECT only      | `isolate-direct`                 | 0 init, 1 DIRECT, 2 COPY                                                          |
+| D: DIRECT only      | `isolate-direct-release`         | 0 init, 1 DIRECT, 2 release step 1, 3 COPY                                        |
+
+The run: `./scripts/bench-d3d12-queues.sh --campaign isolate --hardware
+xbox-series-s --out <record>`, on the Series S under the Game designation, with
+no d3d12 knob file in LocalState. Each sequence runs `R` = 3 times
+(`--repeat`, default `kD3d12QueueIsolateRepeats`), one launch each: 18
+launches, round-robin (all six, then all six again), so that drift and the
+after-effects of a hang spread across the sequences instead of falling on one.
+Launch `k` of a sequence is `d3d12-queues-<sequence>-r<k>.json` with its log.
+In the fourth run a launch that ran the selftest took about one minute of wall
+time from flag upload to fetched receipt, so the campaign takes about 20
+minutes. The verifier requires exactly `R` complete receipts per sequence and
+refuses a launch whose log shows a knob set.
+
+Each launch records whether the device was removed (`GetDeviceRemovedReason`
+not `S_OK` after any step, the COPY create included), the first step after
+which the removal appears, its `HRESULT`, and the COPY create's `HRESULT`. Per
+sequence the reason prints `hangs/R` and the step, action and `HRESULT` of
+each removal.
+
+**What the product does.** The shipping d3d12 backend never creates or
+releases a COMPUTE queue. Its one queue is the DIRECT queue of
+`d3d12c::CommandContext::init_queue`
+([d3d12_compute.cpp](../src/bridge/d3d12_compute.cpp), `desc.Type =
+D3D12_COMMAND_LIST_TYPE_DIRECT`), kept for the backend's lifetime and dropped
+only with its device (`g.queue.Reset()` in `ggml_d3d12.cpp` before a new
+device is created). In `src/` and `uwp/` the only `D3D12_COMMAND_LIST_TYPE_COMPUTE`
+and `D3D12_COMMAND_LIST_TYPE_COPY` are in the queue probe
+(`d3d12_queue_probe.cpp`), and the capability capture creates no queue since
+#933. Queues that ONNX Runtime and DirectML create inside their own DLLs are
+outside this search. So a `compute_release` result characterizes the platform
+([uwp-constraints.md](uwp-constraints.md) §15a), not a defect of the shipping
+backend.
+
+**Decision rule.** One observation per sequence: `Y` when any of its `R`
+launches removed the device, `N` when none did. Every one of the 64 patterns
+has exactly one row:
+
+| R       | H       | D       | Patterns | Classification                                                                    | Reading                                                                                           | Next step                                                                                                                                                                                                                                                          |
+| ------- | ------- | ------- | -------: | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| all `N` | all `N` | all `N` |        1 | `no_hang`                                                                         | the hang did not reappear in 18 launches                                                          | §15a records the fourth run's rate, 2 hangs in 4 launches (95 % interval 7–93 %), and that 0 in 18 bounds the rate below 15 % (95 %) on this build and firmware; [#941](https://github.com/gianlucamazza/xllama/issues/941) closes as not reproducible beyond that |
+| any `Y` | all `N` | all `N` |        3 | `compute_release`, when every removal first appeared right after the release step | releasing a COMPUTE queue on the backend's device can hang it; keeping one, or a DIRECT, does not | §15a records that a COMPUTE release on the backend's device can hang it under Game, with these receipts; #941 closes as determined. The product needs no change: it never releases a COMPUTE queue                                                                 |
+| any `Y` | all `N` | all `N` | (same 3) | `unclassified`, when a removal first appeared at another step                     | a release sequence hung, but not right after its release                                          | read the named steps; next, the same release sequences again with the device state read after every call, not only after every step                                                                                                                                |
+| any     | any `Y` | all `N` |       12 | `compute_queue`                                                                   | a COMPUTE queue that is kept is enough; the release is not needed                                 | next probe: a COMPUTE queue created on the backend's device before the selftest (`@backend`) and kept, repeated, to tell the queue from the selftest's work                                                                                                        |
+| any     | any     | any `Y` |       45 | `any_queue`, when R or H also has a `Y`                                           | a DIRECT-only sequence hangs too: the hang does not need a COMPUTE queue                          | next probe: the init through `selftest` with no queue step and the COPY create alone, repeated (`init-selftest` R times), to tell any extra queue from the selftest's own aftermath                                                                                |
+| all `N` | all `N` | any `Y` |        3 | `unclassified`                                                                    | only DIRECT-only sequences hung, and none with a COMPUTE queue, which no reading predicts         | run the campaign again before any probe is built on it; the reason names the pattern                                                                                                                                                                               |
+
+The reason of an `unclassified` result starts with `hang pattern <pattern>`.
+A COPY create refused on a device that is still there is not a hang: the
+reason lists it with its `HRESULT` (an `E_OUTOFMEMORY` there would be the
+original refusal, and is read by a person beside the classification).
+
+The limits are known in advance. With `R` = 3, a sequence whose true hang rate
+per launch were the fourth run's 50 % would show no hang with probability 1/8;
+a group of two sequences, 6 launches, with 1/64. A group's `N` is therefore
+much stronger evidence than one sequence's, and the table reads groups. The
+rule does not compare rates between sequences.
+
+The result is also `inconclusive`, before the table is read: a receipt for a
+name this table does not hold, a sequence without exactly `R` receipts,
+receipts that declare different hosts or memory limits, a probe error, a
+device removed before the first step, steps that are not the sequence's, an
+init that did not reach its stage, a device removed by the init itself, and,
+before the first removal, a DIRECT or COMPUTE create that was refused or a
+release that found no queue. In each the queue steps did not run as listed on
+a live device.
+
+`scripts/verify-d3d12-queues.py --campaign isolate [--repeat R]` applies the
+same rule and `tests/test_d3d12_queues.py` holds it to the doctest's truth
+table, as for the other campaigns. The recorded runs of the earlier campaigns
+keep their verdicts.
+
 ### D2a result (2026-10-01/02, three console runs)
 
 `scripts/bench-d3d12-selftest.sh`, GPU timestamps, rel_err against ggml's
