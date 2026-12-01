@@ -404,8 +404,11 @@ void run_logits() {
     }
 
     InferenceResult res = ::xllama::run_inference(params);
+    // resolved_gpu_layers is the layers placed (#1032); before 2026-12-01 it
+    // repeated the request whenever a D3D12 device existed.
     log_output("[xllama] logits: requested_gpu_layers=" + std::to_string(params.n_gpu_layers) +
-               " resolved_gpu_layers=" + std::to_string(res.gpu_layers) + "\n");
+               " resolved_gpu_layers=" + std::to_string(res.gpu_layers) +
+               " d3d12_weight_bytes=" + std::to_string(res.gpu_weight_bytes) + "\n");
     if (res.success && params.n_gpu_layers > 0 && res.gpu_layers == 0) {
         res.success = false;
         res.error_msg = "requested GPU logit probe fell back to CPU";

@@ -513,6 +513,23 @@ TEST_CASE("ggml_d3d12: GPU-layer request maps to llama params") {
 #endif
 }
 
+TEST_CASE("llama_gpu: layers placed are the request capped at the model's layers + 1 (#1032)") {
+    using xllama::gguf_placed_gpu_layers;
+    // LFM2.5-1.2B: 16 blocks + the output layer.
+    CHECK(gguf_placed_gpu_layers(99, 16, 0) == 17);
+    CHECK(gguf_placed_gpu_layers(17, 16, 0) == 17);
+    CHECK(gguf_placed_gpu_layers(5, 16, 0) == 5);
+    // NextN (MTP) layers count toward the cap, as in llama.cpp's n_layer_all.
+    CHECK(gguf_placed_gpu_layers(99, 24, 1) == 26);
+    // No request, or nothing to read: nothing placed.
+    CHECK(gguf_placed_gpu_layers(0, 16, 0) == 0);
+    CHECK(gguf_placed_gpu_layers(-1, 16, 0) == 0);
+    CHECK(gguf_placed_gpu_layers(99, -1, 0) == 0);
+    CHECK(gguf_placed_gpu_layers(99, static_cast<const llama_model*>(nullptr)) == 0);
+    // Without a context or a d3d12 backend there are no weight bytes to report.
+    CHECK(xllama::gguf_d3d12_weight_bytes(nullptr) == 0);
+}
+
 TEST_CASE("ggml_d3d12: GET_ROWS emulation equals ggml's Q6_K dequantizer bit for bit (#309)") {
     const int k = 2304, rows = 9; // 1890-byte rows: odd rows start 2-byte aligned
     std::mt19937 rng(7u);
