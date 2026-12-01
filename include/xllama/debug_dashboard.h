@@ -24,6 +24,10 @@ namespace xllama {
 
 inline constexpr const char* kDebugDashboardFlagName = "debug-dashboard.flag";
 inline constexpr const char* kDebugDashboardSettingsKey = "debug_dashboard";
+// LocalState file the autopilot dump_dashboard action writes: the panel's text
+// (format_debug_dashboard), whether or not the panel is shown. A host check
+// reads the strings the tests pin instead of a screenshot (#1040).
+inline constexpr const char* kDebugDashboardDumpName = "debug-dashboard.txt";
 inline constexpr const char* kDebugUnavailable = "unavailable";
 
 inline std::string_view debug_dashboard_flag_basename() {

@@ -49,7 +49,8 @@ TEST_CASE("autopilot: the op table matches what the driver implements") {
          {"send",        "new_chat",       "load_chat",    "set_model",   "set_api",
           "set_routing", "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
           "wait_idle",   "generate_image", "mark",         "show_pane",   "rate",
-          "start_train", "train_status",   "gpu_selftest", "dump_logits", "quit"})
+          "start_train", "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
+          "quit"})
         CHECK(autopilot_op_known(name));
 
     CHECK_FALSE(autopilot_op_known("sned"));  // typo
@@ -319,4 +320,14 @@ TEST_CASE("autopilot: a realistic gate script validates") {
     image.arg = L"a red sports car on a mountain road at sunset";
     image.steps = 1;
     CHECK(ok({wait, image, op("quit")}));
+}
+
+TEST_CASE("autopilot: dump_dashboard needs nothing and takes no declaration (#1040)") {
+    std::string err;
+    CHECK(validate_autopilot_script({op("wait_idle"), op("dump_dashboard")}, false, err));
+    AutopilotAction a = op("dump_dashboard");
+    a.has_hardware = true;
+    a.hardware = "xbox-series-s";
+    CHECK_FALSE(validate_autopilot_script({a}, false, err));
+    CHECK(err.find("only read by gpu_selftest") != std::string::npos);
 }
