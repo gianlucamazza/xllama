@@ -57,6 +57,7 @@ add_executable(xllama-tests
     test_path.cpp
     test_bench.cpp
     test_audio_pcm.cpp
+    test_mic_select.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp

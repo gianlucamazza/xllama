@@ -89,6 +89,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `json_utils.h`                     | `json_escape`, `json_read_string` with `\uXXXX` decode (surrogate pairs) — canonical JSON helpers                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `asr.h`                            | Whisper `Transcriber` on prepared audio only; request check, forced prompt and hint window (#555, #911)                                                                                                                                                                                                                                                                                                                                                                                               |
 | `audio_pcm.h`                      | Speech input audio: WAV parse (untrusted upload), downmix, resample to 16 kHz, energy check and trim for Whisper; the only maker of `AsrInput`, 30 s cap (#555, #911)                                                                                                                                                                                                                                                                                                                                 |
+| `mic_select.h`                     | Which microphone speech input records from: the system default unless a device is pinned; a missing pinned device falls back and says so (speech-to-text P3)                                                                                                                                                                                                                                                                                                                                          |
 | `local_knob.h`                     | LocalState knob, input and job-status files: read, write, strict integer parse; probe receipts (`write_local_receipt`: body, then the `.done` marker)                                                                                                                                                                                                                                                                                                                                                 |
 | `receipt_format.h`                 | Receipt bodies of the WinRT-only probes (bench-kv CSV, mic JSON, diffuse CSV, asr JSON) as pure formatters                                                                                                                                                                                                                                                                                                                                                                                            |
 | `content_filter.h`                 | Basic Store SKU generated-content filter (packaged phrase list, not a classifier) and the mature-content opt-in knob                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -1167,6 +1168,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_inference_progress.cpp`      | `inference_progress.h` cadence, stall policy, watchdog                                                                                                |
 | `test_asr.cpp`                     | `asr.h` languages, request check, prompt and hint, token cut; real run with `XLLAMA_TEST_ASR_MODEL` (hint window)                                     |
 | `test_audio_pcm.cpp`               | `audio_pcm.h` WAV formats and malformed input, resample pass/stop band, energy check, trim, WAV round trip, 30 s cap                                  |
+| `test_mic_select.cpp`              | `mic_select.h` default, pinned, missing pinned and empty device list                                                                                  |
 | `test_latency_stats.cpp`           | `latency_stats.h` ITL samples (first token excluded) and nearest-rank p50/p95/p99                                                                     |
 | `test_local_knob.cpp`              | `local_knob.h` LocalState file read/write, CRLF/trim normalisation, strict integer knobs, receipt and marker order                                    |
 | `test_receipt_format.cpp`          | `receipt_format.h` exact bytes of the bench-kv, mic, diffuse and asr receipts                                                                         |
@@ -1231,29 +1233,29 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 or XAML compositor, giving D3D12-clean hosts for DirectML work. The following
 flags are supported:
 
-| Flag                   | Entry point              | Purpose                                                                 |
-| ---------------------- | ------------------------ | ----------------------------------------------------------------------- |
-| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                                  |
-| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                                  |
-| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process                  |
-| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                              |
-| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                     |
-| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                                 |
-| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                          |
-| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))     |
-| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                             |
-| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)        |
-| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714)    |
-| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue, state, or init sequence per launch (#941) |
-| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                    |
-| `mic.flag`             | `run_mic_probe`          | Microphone / AudioGraph probe                                           |
-| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)                  |
-| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                              |
-| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)           |
-| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                          |
-| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                                  |
-| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)                  |
-| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat      |
+| Flag                   | Entry point              | Purpose                                                                                                  |
+| ---------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                                                                   |
+| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                                                                   |
+| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process                                                   |
+| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                                                               |
+| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                                                      |
+| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                                                                  |
+| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                                                           |
+| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                      |
+| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                                                              |
+| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)                                         |
+| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714)                                     |
+| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue, state, or init sequence per launch (#941)                                  |
+| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                                                     |
+| `mic.flag`             | `run_mic_probe`          | Microphone probe through `MicRecorder` (`uwp/mic-capture.*`): default endpoint, then every listed device |
+| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)                                                   |
+| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                                                               |
+| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)                                            |
+| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                                                           |
+| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                                                                   |
+| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)                                                   |
+| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat                                       |
 
 ## UWP front-end summary
 

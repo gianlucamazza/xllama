@@ -61,6 +61,7 @@ TEST_CASE("mic receipt: a refused capture") {
                                               "  \"samples\": 0,\n"
                                               "  \"rms\": -1.00000000,\n"
                                               "  \"peak\": -1.00000000,\n"
+                                              "  \"devices\": [],\n"
                                               "  \"error\": \"\"\n"
                                               "}\n");
 }
@@ -89,8 +90,37 @@ TEST_CASE("mic receipt: a capture with samples, and an escaped error") {
           "  \"samples\": 5000000000,\n"
           "  \"rms\": 0.01234568,\n"
           "  \"peak\": 0.50000000,\n"
+          "  \"devices\": [],\n"
           "  \"error\": \"hresult 0x80070005: \\\"denied\\\"\\n\"\n"
           "}\n");
+}
+
+TEST_CASE("mic receipt: one capture per listed device") {
+    xllama::MicProbeReceipt r;
+    r.graph_status = "Success";
+    r.input_node_status = "Success";
+    xllama::MicDeviceCapture headset;
+    headset.id = "\\\\?\\SWD#MMDEVAPI#{headset}";
+    headset.name = "Headset Microphone";
+    headset.is_default = true;
+    headset.input_node_status = "Success";
+    headset.samples = 288000;
+    headset.rms = 0.0191;
+    headset.peak = 0.297;
+    xllama::MicDeviceCapture usb;
+    usb.id = "usb";
+    usb.name = "Microphone (USB \"Audio\")";
+    usb.input_node_status = "DeviceNotAvailable";
+    r.devices = {headset, usb};
+    const std::string json = xllama::format_mic_probe_json(r);
+    CHECK(json.find("  \"devices\": [\n    {\"id\": \"\\\\\\\\?\\\\SWD#MMDEVAPI#{headset}\", "
+                    "\"name\": \"Headset Microphone\", \"is_default\": true, "
+                    "\"input_node_status\": \"Success\", \"samples\": 288000, "
+                    "\"rms\": 0.01910000, \"peak\": 0.29700000},\n") != std::string::npos);
+    CHECK(json.find("    {\"id\": \"usb\", \"name\": \"Microphone (USB \\\"Audio\\\")\", "
+                    "\"is_default\": false, \"input_node_status\": \"DeviceNotAvailable\", "
+                    "\"samples\": 0, \"rms\": -1.00000000, \"peak\": -1.00000000}\n  ],\n") !=
+          std::string::npos);
 }
 
 TEST_CASE("mic receipt: the defaults are the not-attempted state") {

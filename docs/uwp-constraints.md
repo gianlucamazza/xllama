@@ -844,6 +844,15 @@ enumerated as the default capture device, and no extra capability or prompt
 is needed beyond `microphone`. The two earlier `DeviceNotAvailable` runs were
 the empty room, as argued above.
 
+**One capture per device (2026-12, speech-to-text P3).** The probe now records
+through `MicRecorder` (`uwp/mic-capture.*`), the recorder dictation uses. It
+records 3 s from the system default endpoint, as above, then 3 s from each
+device `MediaDevice::GetAudioCaptureSelector()` lists, opened by its
+`DeviceInformation`. `mic-result.json` gains a `devices` array with each
+device's id, name, default flag, input-node status, RMS and peak. A headset
+and a USB microphone attached together are measured separately; the speech
+settings choose between them (`mic_select.h`).
+
 Generalising §10b's rule one step further: `IsTypePresent` tells you the
 contract exists, an activation status tells you why it did not activate, and
 only the second distinguishes "the platform said no" from "you did not give it

@@ -4,6 +4,9 @@
 # Answers one question: can an AppContainer app on GameOS actually capture
 # audio? Speak or make noise near the console while this runs — a silent room
 # and a muted sandbox produce the same RMS, and only one of them is a verdict.
+# The probe records 3 s from the system default endpoint, then 3 s from each
+# listed capture device in turn (headset, USB microphone, ...): keep speaking
+# for the whole run, about 3 s x (1 + devices), into every microphone.
 #
 # Prerequisites: CI MSVC package installed on Series S (crossbuild may not launch).
 # Usage:
@@ -133,4 +136,24 @@ else:
 
 print(f"graph_status={graph} input_node_status={node} rms={rms}")
 print(f"=> {verdict}")
+
+# Every listed capture device on its own (a headset and a USB microphone are
+# separate devices; the speech settings choose between them).
+devices = d.get("devices") or []
+print(f"--- capture devices: {len(devices)} listed ---")
+for dev in devices:
+    status = dev.get("input_node_status")
+    drms = float(dev.get("rms", -1))
+    if status == "AccessDenied":
+        v = "FAIL — refused by the AppContainer"
+    elif status != "Success":
+        v = f"INCONCLUSIVE — input node status {status!r}"
+    elif drms > 1e-3:
+        v = f"PASS — real capture (rms={drms:.6f})"
+    elif drms >= 0:
+        v = f"SILENT — opened but rms={drms:.6f}; speak into this device and rerun"
+    else:
+        v = "INCONCLUSIVE — no samples"
+    default = " (default)" if dev.get("is_default") else ""
+    print(f"{dev.get('name')!r}{default}: {v}")
 PY

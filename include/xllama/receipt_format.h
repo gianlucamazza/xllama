@@ -61,8 +61,22 @@ inline std::string format_bench_kv_row(const BenchKvRow& r) {
 // mic-result.json (mic.flag): what AppContainer audio capture answered
 // ---------------------------------------------------------------------------
 
+// One listed capture device, recorded on its own (a headset and a USB
+// microphone are separate devices; the speech settings choose between them).
+struct MicDeviceCapture {
+    std::string id;
+    std::string name;
+    bool is_default = false;
+    std::string input_node_status = "not-attempted";
+    std::uint64_t samples = 0;
+    double rms = -1.0;
+    double peak = -1.0;
+};
+
 // The WinRT status enums are carried by name, never as a derived verdict; the
-// defaults are the state of a probe that threw before it asked anything.
+// defaults are the state of a probe that threw before it asked anything. The
+// top-level capture is the system default endpoint; |devices| holds one
+// capture per listed device.
 struct MicProbeReceipt {
     int audiograph_type_present = 0;
     int mediacapture_type_present = 0;
@@ -74,6 +88,7 @@ struct MicProbeReceipt {
     std::uint64_t samples = 0;
     double rms = -1.0; // -1 = nothing captured
     double peak = -1.0;
+    std::vector<MicDeviceCapture> devices;
     std::string error;
 };
 
@@ -90,6 +105,18 @@ inline std::string format_mic_probe_json(const MicProbeReceipt& r) {
     j += "  \"samples\": " + std::to_string(r.samples) + ",\n";
     std::snprintf(num, sizeof(num), "  \"rms\": %.8f,\n  \"peak\": %.8f,\n", r.rms, r.peak);
     j += num;
+    j += "  \"devices\": [";
+    for (std::size_t i = 0; i < r.devices.size(); ++i) {
+        const MicDeviceCapture& d = r.devices[i];
+        j += i ? ",\n    {" : "\n    {";
+        j += "\"id\": \"" + json_escape(d.id) + "\", \"name\": \"" + json_escape(d.name) +
+             "\", \"is_default\": " + (d.is_default ? "true" : "false") +
+             ", \"input_node_status\": \"" + json_escape(d.input_node_status) +
+             "\", \"samples\": " + std::to_string(d.samples);
+        std::snprintf(num, sizeof(num), ", \"rms\": %.8f, \"peak\": %.8f}", d.rms, d.peak);
+        j += num;
+    }
+    j += r.devices.empty() ? "],\n" : "\n  ],\n";
     j += "  \"error\": \"" + json_escape(r.error) + "\"\n}\n";
     return j;
 }

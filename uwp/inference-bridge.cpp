@@ -45,20 +45,10 @@
     // SDKReference is needed — but per uwp-constraints.md §10b that says
     // nothing about activation, which is what the probe measures.
     //
-    // unknwn.h first, and not by taste: WIN32_LEAN_AND_MEAN omits objbase.h,
-    // which is what would otherwise define IUnknown, and winrt/base.h only
-    // forward-declares it. The probe derives IMemoryBufferByteAccessXll from
-    // IUnknown, so an incomplete declaration is a hard error here rather than
-    // the usual static_assert. pch.h carries the same include for the same
-    // reason; this TU does not include pch.h.
-    #include <unknwn.h>
+    // The capture itself lives in mic-capture.cpp (MicRecorder).
+    #include "mic-capture.h"
 
     #include <winrt/Windows.Foundation.Metadata.h>
-    #include <winrt/Windows.Media.Audio.h>
-    #include <winrt/Windows.Media.Capture.h>
-    #include <winrt/Windows.Media.MediaProperties.h>
-    #include <winrt/Windows.Media.Render.h>
-    #include <winrt/Windows.Media.h>
 #endif
 
 namespace xllama::bridge {
@@ -857,143 +847,67 @@ void run_ramceil() {
 // writes mic-result.json, including the ones that threw.
 // ---------------------------------------------------------------------------
 
-#ifdef XLLAMA_UWP
-namespace {
-
-// C++/WinRT does not project the byte-access interop, and AudioFrame samples
-// are only reachable through it.
-struct __declspec(uuid("5b0d3235-4dba-4d44-865e-8f1d0e4fd04d")) __declspec(novtable)
-IMemoryBufferByteAccessXll : ::IUnknown {
-    virtual HRESULT __stdcall GetBuffer(uint8_t** value, uint32_t* capacity) = 0;
-};
-
-const char* graph_status_name(winrt::Windows::Media::Audio::AudioGraphCreationStatus s) {
-    using S = winrt::Windows::Media::Audio::AudioGraphCreationStatus;
-    switch (s) {
-    case S::Success:
-        return "Success";
-    case S::DeviceNotAvailable:
-        return "DeviceNotAvailable";
-    case S::FormatNotSupported:
-        return "FormatNotSupported";
-    case S::UnknownFailure:
-        return "UnknownFailure";
-    }
-    return "Unrecognised";
-}
-
-const char* input_status_name(winrt::Windows::Media::Audio::AudioDeviceNodeCreationStatus s) {
-    using S = winrt::Windows::Media::Audio::AudioDeviceNodeCreationStatus;
-    switch (s) {
-    case S::Success:
-        return "Success";
-    case S::DeviceNotAvailable:
-        return "DeviceNotAvailable";
-    case S::FormatNotSupported:
-        return "FormatNotSupported";
-    case S::UnknownFailure:
-        return "UnknownFailure";
-    case S::AccessDenied:
-        return "AccessDenied";
-    }
-    return "Unrecognised";
-}
-
-} // namespace
-#endif // XLLAMA_UWP
-
 void run_mic_probe() {
 #ifdef XLLAMA_UWP
-    using namespace winrt::Windows::Media::Audio;
     using winrt::Windows::Foundation::Metadata::ApiInformation;
-    using winrt::Windows::Media::AudioBufferAccessMode;
-    using winrt::Windows::Media::Capture::MediaCategory;
-    using winrt::Windows::Media::Render::AudioRenderCategory;
 
     log_output("[xllama] mic: probing AppContainer audio capture (WS-F / H16.6)\n");
 
-    // Capture duration. Three seconds is the card's number; long enough that a
-    // hum or a breath clears the silence floor, short enough to keep the whole
-    // probe inside one app launch.
+    // Capture duration per device. Three seconds is the card's number; long
+    // enough that a hum or a breath clears the silence floor, short enough to
+    // keep the whole probe inside one app launch.
     const int capture_ms = 3000;
-
-    int ag_present = 0, mc_present = 0;
-    std::string graph_status = "not-attempted";
-    std::string input_status = "not-attempted";
+    ::xllama::MicProbeReceipt receipt;
+    receipt.capture_ms = capture_ms;
     std::string error;
-    uint32_t sample_rate = 0, channels = 0;
-    uint64_t samples = 0;
-    double rms = -1.0, peak = -1.0;
+
+    // One capture through MicRecorder, the recorder dictation uses: open the
+    // device (empty id: the system default endpoint), record, close.
+    auto capture = [&](const std::string& device_id, ::xllama::MicDeviceCapture& out,
+                       MicOpenResult* opened) {
+        MicRecorder rec;
+        const MicOpenResult r = rec.open(device_id);
+        out.input_node_status = r.input_status;
+        if (opened)
+            *opened = r;
+        if (!r.ok())
+            return;
+        rec.start();
+        ::Sleep(static_cast<DWORD>(capture_ms));
+        rec.stop();
+        out.samples = rec.samples();
+        out.rms = rec.rms();
+        out.peak = rec.peak();
+    };
 
     try {
-        ag_present = ApiInformation::IsTypePresent(L"Windows.Media.Audio.AudioGraph") ? 1 : 0;
-        mc_present = ApiInformation::IsTypePresent(L"Windows.Media.Capture.MediaCapture") ? 1 : 0;
-
-        if (ag_present) {
-            AudioGraphSettings settings(AudioRenderCategory::Speech);
-            auto graph_result = AudioGraph::CreateAsync(settings).get();
-            graph_status = graph_status_name(graph_result.Status());
-
-            if (graph_result.Status() == AudioGraphCreationStatus::Success) {
-                auto graph = graph_result.Graph();
-                sample_rate = graph.EncodingProperties().SampleRate();
-                channels = graph.EncodingProperties().ChannelCount();
-
-                auto in_result = graph.CreateDeviceInputNodeAsync(MediaCategory::Speech).get();
-                input_status = input_status_name(in_result.Status());
-
-                if (in_result.Status() == AudioDeviceNodeCreationStatus::Success) {
-                    auto out = graph.CreateFrameOutputNode();
-                    in_result.DeviceInputNode().AddOutgoingConnection(out);
-
-                    // QuantumStarted fires on the audio engine thread; the graph
-                    // is stopped and the handler revoked before these are read.
-                    std::mutex acc_mu;
-                    double sum_sq = 0.0, pk = 0.0;
-                    uint64_t n = 0;
-
-                    auto token = graph.QuantumStarted(
-                        [&](AudioGraph const&, winrt::Windows::Foundation::IInspectable const&) {
-                            try {
-                                auto frame = out.GetFrame();
-                                auto buffer = frame.LockBuffer(AudioBufferAccessMode::Read);
-                                auto ref = buffer.CreateReference();
-                                uint8_t* data = nullptr;
-                                uint32_t cap = 0;
-                                if (FAILED(ref.as<IMemoryBufferByteAccessXll>()->GetBuffer(&data,
-                                                                                           &cap)))
-                                    return;
-                                const float* f = reinterpret_cast<const float*>(data);
-                                const size_t count = cap / sizeof(float);
-                                double s2 = 0.0, p = 0.0;
-                                for (size_t i = 0; i < count; ++i) {
-                                    const double v = static_cast<double>(f[i]);
-                                    s2 += v * v;
-                                    const double a = v < 0 ? -v : v;
-                                    if (a > p)
-                                        p = a;
-                                }
-                                std::lock_guard<std::mutex> lk(acc_mu);
-                                sum_sq += s2;
-                                n += count;
-                                if (p > pk)
-                                    pk = p;
-                            } catch (...) {
-                                // A throw here would cross the audio thread and take
-                                // the process; the probe would rather lose a quantum.
-                            }
-                        });
-
-                    graph.Start();
-                    ::Sleep(static_cast<DWORD>(capture_ms));
-                    graph.Stop();
-                    graph.QuantumStarted(token); // revoke before reading
-
-                    std::lock_guard<std::mutex> lk(acc_mu);
-                    samples = n;
-                    peak = pk;
-                    rms = n ? std::sqrt(sum_sq / static_cast<double>(n)) : 0.0;
-                }
+        receipt.audiograph_type_present =
+            ApiInformation::IsTypePresent(L"Windows.Media.Audio.AudioGraph") ? 1 : 0;
+        receipt.mediacapture_type_present =
+            ApiInformation::IsTypePresent(L"Windows.Media.Capture.MediaCapture") ? 1 : 0;
+        if (receipt.audiograph_type_present) {
+            // The system default endpoint: the top-level fields, as before.
+            ::xllama::MicDeviceCapture def;
+            MicOpenResult opened;
+            capture("", def, &opened);
+            receipt.graph_status = opened.graph_status;
+            receipt.input_node_status = opened.input_status;
+            receipt.sample_rate = opened.sample_rate;
+            receipt.channels = opened.channels;
+            receipt.samples = def.samples;
+            receipt.rms = def.rms;
+            receipt.peak = def.peak;
+            // Then every listed device on its own: a headset and a USB
+            // microphone are separate devices the speech settings choose from.
+            for (const auto& d : list_capture_devices()) {
+                ::xllama::MicDeviceCapture c;
+                c.id = d.id;
+                c.name = d.name;
+                c.is_default = d.is_default;
+                capture(d.id, c, nullptr);
+                log_output("[mic] device '" + d.name + "' " + c.input_node_status +
+                           " rms=" + std::to_string(c.rms) + "\n");
+                receipt.devices.push_back(std::move(c));
             }
         }
     } catch (winrt::hresult_error const& e) {
@@ -1006,22 +920,12 @@ void run_mic_probe() {
     } catch (...) {
         error = "unknown exception";
     }
-
-    ::xllama::MicProbeReceipt receipt;
-    receipt.audiograph_type_present = ag_present;
-    receipt.mediacapture_type_present = mc_present;
-    receipt.graph_status = graph_status;
-    receipt.input_node_status = input_status;
-    receipt.sample_rate = sample_rate;
-    receipt.channels = channels;
-    receipt.capture_ms = capture_ms;
-    receipt.samples = samples;
-    receipt.rms = rms;
-    receipt.peak = peak;
     receipt.error = error;
 
-    log_output(std::string("[mic] ") + graph_status + " / " + input_status +
-               " rms=" + std::to_string(rms) + " samples=" + std::to_string(samples) +
+    log_output(std::string("[mic] ") + receipt.graph_status + " / " + receipt.input_node_status +
+               " rms=" + std::to_string(receipt.rms) +
+               " samples=" + std::to_string(receipt.samples) +
+               " devices=" + std::to_string(receipt.devices.size()) +
                (error.empty() ? "" : (" error=" + error)) + "\n");
 
     // The .done marker is written even when the probe failed — the host waits
