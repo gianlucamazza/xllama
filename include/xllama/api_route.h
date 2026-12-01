@@ -28,6 +28,7 @@ enum class ApiRoute {
     Preferences,
     TrainingStatus,
     ImagesGenerations,
+    AudioTranscriptions,
 };
 
 struct ApiRouteEntry {
@@ -56,6 +57,7 @@ inline constexpr ApiRouteEntry kApiRoutes[] = {
     {"POST", "/v1/preferences", ApiRoute::Preferences},
     {"GET", "/v1/training/status", ApiRoute::TrainingStatus},
     {"POST", "/v1/images/generations", ApiRoute::ImagesGenerations},
+    {"POST", "/v1/audio/transcriptions", ApiRoute::AudioTranscriptions},
 };
 
 constexpr ApiRoute resolve_api_route(std::string_view method, std::string_view path) {

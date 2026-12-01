@@ -49,6 +49,7 @@ tests/test_d3d12_fault.py                    d3d12-receipts
 tests/test_d3d12_layer_log.py                d3d12-receipts
 tests/test_d3d12_queues.py                   d3d12-receipts
 tests/test_d3d12_selftest.py                 d3d12-receipts
+tests/test_d3d12_selftest_contract.py        d3d12-receipts
 tests/test_dependency_monitoring.py          dependencies
 tests/test_diffusion_export.py               research
 tests/test_distributed_inference_model.py    distributed

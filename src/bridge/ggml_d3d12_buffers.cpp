@@ -78,7 +78,7 @@ size_t weights_alloc_size(ggml_backend_buffer_type_t, const ggml_tensor* t) {
 
 ggml_backend_buffer_t alloc_buf(ggml_backend_buffer_type_t buft, size_t size, bool host) {
     Gpu& g = gpu();
-    if (!g.ok || g.disabled)
+    if (!g.init.ok || g.lifetime.disabled)
         return nullptr;
     size = std::max<size_t>(size, 256);
     auto* c = new BufCtx;

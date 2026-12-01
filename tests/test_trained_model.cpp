@@ -102,6 +102,8 @@ TEST_CASE("list_trained_models: complete models only, the reason for every other
     std::ofstream(tmp.path / "trained" / "other" / "provenance.json")
         << format_trained_provenance(sample_model("personalized"));
     fs::create_directories(tmp.path / "trained" / "Bad Name");
+    std::ofstream(tmp.path / "trained" / "Bad Name" / "x") << "x";
+    fs::create_directories(tmp.path / "trained" / "emptied"); // files removed: silent
     std::vector<std::string> skipped;
     const auto list = list_trained_models(tmp.path, &skipped);
     REQUIRE(list.size() == 1);

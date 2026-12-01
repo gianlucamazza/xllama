@@ -226,7 +226,7 @@ source ~/.config/xllama/xbox-env
 ./scripts/validate-console.sh <gate|all>
 # modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|inapp-train-cancel|all
 ./scripts/validate-console-training.sh <mode>
-./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>
+./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|prefs|train|compat|all>
 ```
 
 ## Code style
@@ -394,8 +394,11 @@ source ~/.config/xllama/xbox-env
 ./scripts/install-latest-build.sh          # fresh install; uninstalls and wipes LocalState
 ```
 
-No model ships in the MSIX. First launch downloads the default chat model:
-`lfm25-350m` in the unified build, `smollm2-360m-cpu-int4` in an ORT-only build.
+No model ships in the MSIX and none is a default: `check-coherence.py` and the
+MSIX inventory (`scripts/msix_sbom.py`) refuse model files in the package. After
+the first-run notice the app opens **Choose a model**; the catalogue's
+`recommended` entry (`lfm25-350m`, `model_recommendation.h`) is preselected,
+and nothing downloads until the user picks one.
 Vendor DLL lifecycle: [docs/vendor-lifecycle-plan.md](docs/vendor-lifecycle-plan.md).
 Poll with `scripts/check-vendor-nuget-status.sh`.
 
