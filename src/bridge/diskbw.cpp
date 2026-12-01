@@ -319,9 +319,12 @@ const char* diskbw_csv_header() {
 }
 
 std::string format_diskbw_row(const DiskbwResult& r, const char* host_label) {
+    return format_diskbw_row(r, host_label, std::time(nullptr));
+}
+
+std::string format_diskbw_row(const DiskbwResult& r, const char* host_label, std::time_t when) {
     char date_buf[32];
-    std::time_t now = std::time(nullptr);
-    std::tm* tm_utc = std::gmtime(&now);
+    std::tm* tm_utc = std::gmtime(&when);
     std::strftime(date_buf, sizeof(date_buf), "%Y-%m-%dT%H:%M:%SZ", tm_utc);
 
     char buf[320];

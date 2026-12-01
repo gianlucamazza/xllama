@@ -20,6 +20,7 @@
 #pragma once
 
 #include <cstddef>
+#include <ctime>
 #include <functional>
 #include <string>
 #include <vector>
@@ -60,5 +61,7 @@ RamCeilResult probe_ram_ceiling(std::size_t step_mb = 256, std::size_t limit_mb 
 // CSV serialization (self-contained schema; not the model-bench schema).
 const char* ramceil_csv_header();
 std::string format_ramceil_row(const RamCeilStep& s, const char* host_label);
+// The same row dated `when` (UTC) instead of now, so its bytes can be pinned.
+std::string format_ramceil_row(const RamCeilStep& s, const char* host_label, std::time_t when);
 
 } // namespace xllama

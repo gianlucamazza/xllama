@@ -5,6 +5,7 @@
 #include "xllama/training.h"
 
 #include "test_tmpdir.h"
+#include "xllama/local_knob.h"
 #include <doctest/doctest.h>
 
 #include <fstream>
@@ -415,4 +416,21 @@ TEST_CASE("personalized model publication restores all three files after interru
     CHECK(read(model) == "trained generation");
     CHECK(read(manifest) == "invalid existing override");
     CHECK(read(marker) == "ok");
+}
+
+// #1044: training/progress.json byte for byte. No receipt from before #1038
+// exists, so this pins the current format: one line, no line end.
+TEST_CASE("format_train_progress_json: exact bytes") {
+    DeviceTrainProgress p;
+    p.stage = TrainStage::Train;
+    p.epoch = 2;
+    p.epochs = 8;
+    p.ibatch = 10;
+    p.ibatch_max = 10;
+    p.loss = 1.5;
+    p.elapsed_s = 61.26;
+    const std::string j = format_train_progress_json(p);
+    CHECK(j == "{\"stage\":\"train\",\"epoch\":2,\"epochs\":8,\"ibatch\":10,\"ibatch_max\":10,"
+               "\"loss\":1.500000,\"fraction\":0.3250,\"elapsed_s\":61.3}");
+    CHECK(xllama::crlf_line_ends(j) == j);
 }

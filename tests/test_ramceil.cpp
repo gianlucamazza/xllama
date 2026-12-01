@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 
+#include "xllama/local_knob.h"
 #include <doctest/doctest.h>
 
 #include "xllama/ramceil.h"
@@ -79,4 +80,23 @@ TEST_CASE("ramceil: CSV row matches the header column count") {
     CHECK(commas(header) == commas(row));
     CHECK(row.find("unittest") != std::string::npos);
     CHECK(row.back() == '\n');
+}
+
+// #1044: the receipt's bytes, against a row recorded on Series S before the
+// writers moved into the bridge (#1038), bench/results/phase15-ramceil.csv line 2.
+TEST_CASE("ramceil: receipt bytes match the recorded console row") {
+    xllama::RamCeilStep s;
+    s.committed_mb = 128;
+    s.working_set_mb = 156;
+    s.avail_phys_mb = 4985;
+    s.gpu_budget_mb = 3801;
+    s.gpu_current_mb = 0;
+    s.ok = true;
+    const std::string body = std::string(xllama::ramceil_csv_header()) +
+                             xllama::format_ramceil_row(s, "xbox-series-s", 1785321631);
+    CHECK(body == "committed_mb,working_set_mb,avail_phys_mb,gpu_budget_mb,gpu_current_mb,ok,host,"
+                  "date\n128,156,4985,3801,0,1,xbox-series-s,2026-07-29T10:40:31Z\n");
+    CHECK(xllama::crlf_line_ends(body) ==
+          "committed_mb,working_set_mb,avail_phys_mb,gpu_budget_mb,gpu_current_mb,ok,host,"
+          "date\r\n128,156,4985,3801,0,1,xbox-series-s,2026-07-29T10:40:31Z\r\n");
 }
