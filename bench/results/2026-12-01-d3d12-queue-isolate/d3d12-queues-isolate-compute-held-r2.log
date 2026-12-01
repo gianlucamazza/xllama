@@ -1,0 +1,37 @@
+[xllama] d3d12queues.flag detected -> headless d3d12 queue probe
+[xllama] headless d3d12queues: starting
+[xllama] d3d12queues: host=xbox-series-s-declared sequence=isolate-compute-held
+[xllama] d3d12: prefill_columns=1
+[xllama] d3d12: bias_add=0
+[xllama] d3d12: rope=0
+[xllama] d3d12: dispatch_timing=0
+[xllama] d3d12: 0 graph_compute calls, 0 dispatches, 0.0 ms wall (0.0 ms GPU), 0 c4 dispatches
+[xllama] d3d12: D3D12_Weights buffer 9.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 9.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 12.1 MiB
+[xllama] d3d12: D3D12_Weights buffer 12.1 MiB
+[xllama] d3d12: D3D12_Weights buffer 17.6 MiB
+[xllama] d3d12: D3D12_Weights buffer 52.5 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 14.8 MiB
+[xllama] d3d12: D3D12_Weights buffer 14.8 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 2.1 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 1.5 MiB
+[xllama] d3d12: D3D12_Weights buffer 243.4 MiB
+[xllama] d3d12: D3D12_Weights buffer 52.5 MiB
+[xllama] d3d12: 134 graph_compute calls, 134 dispatches, 101.1 ms wall (55.3 ms GPU), 0 c4 dispatches
+[xllama] d3d12queues: step 0 init selftest reached=selftest device_removed_reason hr=0x00000000 memory_queried=1 local_budget_bytes=3986266522 local_usage_bytes=19636224
+[xllama] d3d12queues: step 1 create compute CreateCommandQueue hr=0x00000000 created=1 device_removed_reason hr=0x00000000 memory_queried=1 local_budget_bytes=3986266522 local_usage_bytes=19705856
+[xllama] d3d12queues: step 2 create copy CreateCommandQueue hr=0x00000000 created=1 device_removed_reason hr=0x00000000 memory_queried=1 local_budget_bytes=3986266522 local_usage_bytes=19775488
+[xllama] d3d12queues: app_memory_limit_mb=5120
+[xllama] d3d12queues: done sequence=isolate-compute-held steps=3 error=-
+[xllama] headless d3d12queues: done, exiting

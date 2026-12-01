@@ -1,0 +1,97 @@
+{
+  "schema_version": 3,
+  "classification": "compute_release",
+  "reason": "only sequences that release a COMPUTE queue hung, each removal right after that release; isolate-compute-release 1/3 removed after step 2 (release compute, 0x887a0006); isolate-compute-held 0/3; isolate-direct-compute-release 3/3 removed after step 3 (release compute, 0x887a0006) x3; isolate-direct-compute-held 0/3; isolate-direct 0/3; isolate-direct-release 0/3",
+  "observations": {
+    "isolate-compute-release-r1": {
+      "removed_after_step": 2,
+      "removed_reason_hresult": 2289696774,
+      "copy_create_hresult": 2289696773
+    },
+    "isolate-compute-held-r1": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-compute-release-r1": {
+      "removed_after_step": 3,
+      "removed_reason_hresult": 2289696774,
+      "copy_create_hresult": 2289696773
+    },
+    "isolate-direct-compute-held-r1": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-r1": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-release-r1": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-compute-release-r2": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-compute-held-r2": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-compute-release-r2": {
+      "removed_after_step": 3,
+      "removed_reason_hresult": 2289696774,
+      "copy_create_hresult": 2289696773
+    },
+    "isolate-direct-compute-held-r2": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-r2": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-release-r2": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-compute-release-r3": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-compute-held-r3": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-compute-release-r3": {
+      "removed_after_step": 3,
+      "removed_reason_hresult": 2289696774,
+      "copy_create_hresult": 2289696773
+    },
+    "isolate-direct-compute-held-r3": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-r3": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    },
+    "isolate-direct-release-r3": {
+      "removed_after_step": null,
+      "removed_reason_hresult": 0,
+      "copy_create_hresult": 0
+    }
+  }
+}
