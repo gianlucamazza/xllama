@@ -41,6 +41,8 @@ done
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
@@ -72,27 +74,11 @@ fi
 
 "${SCRIPT_DIR}/deploy.sh" stop-app || true
 sleep 1
-# A marker left by a previous run would end the wait loop immediately and
-# fetch a stale CSV. Delete it and verify it is gone before launching.
-"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "diskbw-result.csv.done" 2>/dev/null || true
-if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "diskbw-result.csv.done" "$TMP/stale-done" 2>/dev/null; then
-	echo "stale diskbw-result.csv.done still present on console — aborting" >&2
-	exit 1
-fi
+# A marker left by a previous run would end the wait at once and fetch that
+# run's CSV: both are deleted, and the launch is refused if either remains.
+console_headless_clear "diskbw result or completion marker" "diskbw-result.csv" "diskbw-result.csv.done"
 "${SCRIPT_DIR}/deploy.sh" start-app
-echo "Waiting for diskbw-result.csv.done (timeout ${TIMEOUT_S}s) ..."
-deadline=$((SECONDS + TIMEOUT_S))
-while ((SECONDS < deadline)); do
-	if "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "diskbw-result.csv.done" "$TMP/done" 2>/dev/null; then
-		break
-	fi
-	sleep 5
-done
-[[ -f "$TMP/done" ]] || {
-	echo "timeout waiting for diskbw-result.csv.done" >&2
-	"${SCRIPT_DIR}/deploy.sh" get-log 2>&1 | tail -40 || true
-	exit 1
-}
+console_headless_wait "diskbw-result.csv.done" "$TMP/done" "$TIMEOUT_S" 5
 "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "diskbw-result.csv" "$TMP/diskbw-result.csv"
 mkdir -p "$(dirname "$OUT")"
 cp "$TMP/diskbw-result.csv" "$OUT"
