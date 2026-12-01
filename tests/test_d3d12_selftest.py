@@ -393,6 +393,28 @@ esac
         with self.assertRaisesRegex(ValueError, "exceeds"):
             verify(rows + bad, log=log, prefill_columns=True)
 
+    def test_gpu_quant_profile(self):
+        rows = receipt("off")
+        quant = []
+        for typ, n, k, cols in sorted(gate.GPU_QUANT):
+            row = dict(rows[0])
+            row.update(type=typ, n=str(n), k=str(k), ncols=str(cols), rel_err="0", error="-")
+            quant.append(row)
+        log = gate.GPU_QUANT_LOG + "\n"
+        self.assertEqual(verify(rows + quant, log=log, gpu_quant=True), len(rows) + 3)
+        for candidate, args in [(rows + quant, {}),                                # knob on, profile off
+                                (rows, dict(log=log, gpu_quant=True)),             # rows missing
+                                (rows + quant[1:], dict(log=log, gpu_quant=True)),
+                                (rows + quant, dict(gpu_quant=True))]:             # pipelines not proven
+            with self.subTest(n=len(candidate), args=args), self.assertRaises(ValueError):
+                verify(candidate, **args)
+        for changes, message in [({"rel_err": "0.001"}, "exceeds"),               # any byte off fails
+                                 ({"error": "q8 byte 7 differs from the host twin"}, "differs"),
+                                 ({"ok": "0"}, "ok=1"), ({"d3d12_ran": "0"}, "ok=1")]:
+            bad = [dict(quant[0], **changes)] + quant[1:]
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                verify(rows + bad, log=log, gpu_quant=True)
+
     def test_optional_pipeline_diagnostic(self):
         rows = receipt("off")
         for typ in ("q5_k", "iq4_xs", "iq3_xxs"):
