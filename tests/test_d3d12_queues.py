@@ -447,7 +447,7 @@ class QueueProbe(unittest.TestCase):
             work = Path(temp) / "scripts"
             work.mkdir()
             for name in ("bench-d3d12-queues.sh", "verify-d3d12-queues.py", "console_run_log.py",
-                         "console-app-state.sh"):
+                         "console-app-state.sh", "console-headless-run.sh"):
                 shutil.copy(ROOT / "scripts" / name, work)
             header = Path(temp) / gate.PROBE_HEADER.relative_to(ROOT)
             header.parent.mkdir(parents=True)

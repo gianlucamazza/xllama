@@ -78,6 +78,8 @@ done
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-headless-run.sh"
 [[ -z "$PFN" ]] || console_app_state_capture "${SCRIPT_DIR}/deploy.sh" "$PFN"
 [[ -n "$PFN" ]] || {
 	echo "xllama not installed on console" >&2
@@ -105,50 +107,18 @@ trap 'console_app_state_finish "$?" cleanup' EXIT
 # The producer can write its completion marker even if writing the receipt
 # failed. Require a successful listing with none of the run's files before launch.
 "${SCRIPT_DIR}/deploy.sh" stop-app "$PFN"
-for name in "${run_files[@]}"; do
-	"${SCRIPT_DIR}/deploy.sh" delete-file "$PFN" "$name" >/dev/null 2>&1 || true
-done
-"${SCRIPT_DIR}/deploy.sh" list-localstate "$PFN" | python3 -c '
-import json, sys
-items = json.load(sys.stdin)["Items"]
-if not isinstance(items, list):
-    sys.exit("invalid LocalState listing")
-names = {i["Name"].lower() for i in items}
-if set(sys.argv[1:]) & names:
-    sys.exit("stale fault probe flag, receipt or completion marker")
-print(int("xllama.log" in names))
-' "${run_files[@]}" >"$TMP/log-present"
+console_headless_clear "fault probe flag, receipt or completion marker" "${run_files[@]}"
 
 printf '%s' "$HARDWARE" >"$TMP/d3d12fault.flag"
 flag_pending=1
 "${SCRIPT_DIR}/deploy.sh" upload-file "$TMP/d3d12fault.flag" "$PFN" "" "d3d12fault.flag"
 : >"$TMP/before.log"
-if [[ $(cat "$TMP/log-present") == 1 ]]; then
+if [[ "$CONSOLE_HEADLESS_LOG_PRESENT" == 1 ]]; then
 	"${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/before.log"
 fi
 sleep 1
 "${SCRIPT_DIR}/deploy.sh" start-app "$PFN"
-echo "Waiting for d3d12fault-result.json.done (timeout ${TIMEOUT_S}s) ..."
-done_fetched=0
-deadline=$((SECONDS + TIMEOUT_S))
-while ((SECONDS < deadline)); do
-	# A fetch has no time limit of its own; bound it by what is left, so a
-	# console that stops answering cannot run past the deadline.
-	if timeout "$((deadline - SECONDS))" "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" \
-		"d3d12fault-result.json.done" "$TMP/done" 2>/dev/null; then
-		done_fetched=1
-		break
-	fi
-	sleep 3
-done
-((done_fetched)) || {
-	echo "timeout waiting for d3d12fault-result.json.done" >&2
-	timeout 60 "${SCRIPT_DIR}/deploy.sh" get-log 2>&1 | tail -40 || true
-	# The headless process has not exited: without this it keeps running.
-	timeout 60 "${SCRIPT_DIR}/deploy.sh" stop-app "$PFN" >/dev/null 2>&1 ||
-		echo "could not stop the app after the timeout; stop it by hand" >&2
-	exit 1
-}
+console_headless_wait d3d12fault-result.json.done "$TMP/done" "$TIMEOUT_S"
 flag_pending=0
 "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "d3d12fault-result.json" "$TMP/r.json"
 "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" xllama.log "$TMP/full.log"
@@ -159,15 +129,11 @@ if [[ -n "$expected_pfn" ]]; then
 fi
 mkdir -p "$(dirname "$OUT")"
 # Without --force an artifact that appeared during the run is not replaced.
-if [[ "$FORCE" != 1 ]]; then
-	set -o noclobber
-fi
-tr -d '\r' <"$TMP/r.json" >"$OUT"
+tr -d '\r' <"$TMP/r.json" | console_headless_write "$FORCE" "$OUT"
 echo "Wrote $OUT"
 cat "$OUT"
-tr -d '\r' <"$TMP/after.log" >"$log_out"
+tr -d '\r' <"$TMP/after.log" | console_headless_write "$FORCE" "$log_out"
 echo "Wrote $log_out"
-set +o noclobber
 
 verify_args=(--run-log "$log_out")
 if [[ -n "$HARDWARE" ]]; then
