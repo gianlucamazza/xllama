@@ -298,7 +298,7 @@ L -3.5 0
       </g>
      </g>
      <g id="text_22">
-      <text style="font-size: 8.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: end; fill: #1f2328" x="137.742734" y="138.881108" transform="rotate(-0 137.742734 138.881108)">LFM2.5-1.2B · QAD Q4_0 · GPU</text>
+      <text style="font-size: 8.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: end; fill: #1f2328" x="137.742734" y="138.88144" transform="rotate(-0 137.742734 138.88144)">SmolLM2-360M · int4</text>
      </g>
     </g>
     <g id="ytick_15">
@@ -308,7 +308,7 @@ L -3.5 0
       </g>
      </g>
      <g id="text_23">
-      <text style="font-size: 8.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: end; fill: #1f2328" x="137.742734" y="116.849276" transform="rotate(-0 137.742734 116.849276)">SmolLM2-360M · int4</text>
+      <text style="font-size: 8.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: end; fill: #1f2328" x="137.742734" y="116.848944" transform="rotate(-0 137.742734 116.848944)">LFM2.5-1.2B · QAD Q4_0 · GPU</text>
      </g>
     </g>
     <g id="ytick_16">
@@ -448,19 +448,19 @@ z
    </g>
    <g id="patch_16">
     <path d="M 144.742734 142.922717 
-L 272.578068 142.922717 
-L 272.578068 128.38149 
+L 268.334643 142.922717 
+L 268.334643 128.38149 
 L 144.742734 128.38149 
 z
-" clip-path="url(#pef27854ec1)" style="fill: #f59e0b"/>
+" clip-path="url(#pef27854ec1)" style="fill: #10b981"/>
    </g>
    <g id="patch_17">
     <path d="M 144.742734 120.890554 
-L 273.179363 120.890554 
-L 273.179363 106.349327 
+L 272.578068 120.890554 
+L 272.578068 106.349327 
 L 144.742734 106.349327 
 z
-" clip-path="url(#pef27854ec1)" style="fill: #10b981"/>
+" clip-path="url(#pef27854ec1)" style="fill: #f59e0b"/>
    </g>
    <g id="patch_18">
     <path d="M 144.742734 98.858391 
@@ -552,13 +552,13 @@ L 261.565778 157.684267
 " clip-path="url(#pef27854ec1)" style="fill: none; stroke: #1f2328; stroke-width: 1.1; stroke-linecap: square"/>
    </g>
    <g id="line2d_48">
-    <path d="M 272.509349 135.652104 
-L 275.292486 135.652104 
+    <path d="M 267.681808 135.652104 
+L 268.403362 135.652104 
 " clip-path="url(#pef27854ec1)" style="fill: none; stroke: #1f2328; stroke-width: 1.1; stroke-linecap: square"/>
    </g>
    <g id="line2d_49">
-    <path d="M 272.612428 113.619941 
-L 273.626039 113.619941 
+    <path d="M 272.509349 113.619941 
+L 275.292486 113.619941 
 " clip-path="url(#pef27854ec1)" style="fill: none; stroke: #1f2328; stroke-width: 1.1; stroke-linecap: square"/>
    </g>
    <g id="line2d_50">
@@ -626,10 +626,10 @@ L 402.281196 448.795237
     <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="261.565778" y="159.762392" transform="rotate(-0 261.565778 159.762392)"> 62.4</text>
    </g>
    <g id="text_40">
-    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="275.292486" y="137.730229" transform="rotate(-0 275.292486 137.730229)"> 74.4</text>
+    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="268.403362" y="137.730229" transform="rotate(-0 268.403362 137.730229)"> 71.9</text>
    </g>
    <g id="text_41">
-    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="273.626039" y="115.698066" transform="rotate(-0 273.626039 115.698066)"> 74.8</text>
+    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="275.292486" y="115.698066" transform="rotate(-0 275.292486 115.698066)"> 74.4</text>
    </g>
    <g id="text_42">
     <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="282.422127" y="93.665902" transform="rotate(-0 282.422127 93.665902)"> 79.9</text>
@@ -1010,19 +1010,19 @@ z
    </g>
    <g id="patch_37">
     <path d="M 422.884273 142.922717 
-L 512.468415 142.922717 
-L 512.468415 128.38149 
+L 513.12239 142.922717 
+L 513.12239 128.38149 
 L 422.884273 128.38149 
 z
-" clip-path="url(#p3ca52b115b)" style="fill: #f59e0b"/>
+" clip-path="url(#p3ca52b115b)" style="fill: #10b981"/>
    </g>
    <g id="patch_38">
     <path d="M 422.884273 120.890554 
-L 514.647167 120.890554 
-L 514.647167 106.349327 
+L 512.468415 120.890554 
+L 512.468415 106.349327 
 L 422.884273 106.349327 
 z
-" clip-path="url(#p3ca52b115b)" style="fill: #10b981"/>
+" clip-path="url(#p3ca52b115b)" style="fill: #f59e0b"/>
    </g>
    <g id="patch_39">
     <path d="M 422.884273 98.858391 
@@ -1098,10 +1098,10 @@ L 680.422734 448.795237
     <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="474.721443" y="159.762392" transform="rotate(-0 474.721443 159.762392)"> 148.2</text>
    </g>
    <g id="text_67">
-    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="512.468415" y="137.730229" transform="rotate(-0 512.468415 137.730229)"> 256.2</text>
+    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="513.12239" y="137.730229" transform="rotate(-0 513.12239 137.730229)"> 258.0</text>
    </g>
    <g id="text_68">
-    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="514.647167" y="115.698066" transform="rotate(-0 514.647167 115.698066)"> 262.4</text>
+    <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="512.468415" y="115.698066" transform="rotate(-0 512.468415 115.698066)"> 256.2</text>
    </g>
    <g id="text_69">
     <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="592.88641" y="93.665902" transform="rotate(-0 592.88641 93.665902)"> 486.1</text>
@@ -1163,7 +1163,7 @@ z
    </g>
   </g>
   <g id="text_77">
-   <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(58.342734 527.503998)">Xbox Series S as recorded in each CSV host column, Developer Mode. Runs dated 2026-07-25 to 2026-12-01; builds named in the run notes: 1.12.0.2849, 1.12.0.3222, 1.6.0.1163,</text>
+   <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(58.342734 527.503998)">Xbox Series S as recorded in each CSV host column, Developer Mode. Runs dated 2026-07-27 to 2026-12-02; builds named in the run notes: 1.12.0.2849, 1.12.0.3222, 1.6.0.1163,</text>
    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(58.342734 536.505463)">1.7.0.1538.</text>
    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(58.342734 545.507514)">Source: bench/benchmark-summary.json rows -&gt; bench/results/ CSVs (per-row file and run date in the README matrix). Whisker = decode min-max of the recorded repeats.</text>
    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(58.342734 554.509564)">Rows from different dates, builds and bench protocols are not a paired comparison; not a speed claim beyond these runs.</text>

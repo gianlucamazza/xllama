@@ -1,0 +1,59 @@
+{
+  "note": "Hand-written query/passage set for #558 host parity. Written for this test; no third-party dataset.",
+  "queries": [
+    {"id": "en-panda", "query": "what is a giant panda?", "documents": [
+      "The giant panda (Ailuropoda melanoleuca) is a bear species endemic to China, known for its black-and-white coat.",
+      "Pandas spend most of their day eating bamboo, which makes up over 99 percent of their diet.",
+      "The red panda is a small mammal native to the eastern Himalayas and is not closely related to the giant panda.",
+      "Pandas is a Python library for data analysis built on top of NumPy.",
+      "The Xbox Series S is a digital-only game console released in November 2020.",
+      "Bears are large carnivoran mammals found across Eurasia and the Americas.",
+      "hi",
+      "A panda costume was the most popular outfit at the school party this year."]},
+    {"id": "en-xbox", "query": "How much memory does the Xbox Series S have?", "documents": [
+      "The Xbox Series S has 10 GB of GDDR6 memory, of which 8 GB run at 224 GB/s and 2 GB at 56 GB/s.",
+      "The Xbox Series X has 16 GB of GDDR6 memory and a 1 TB custom NVMe SSD.",
+      "Developer Mode on Xbox lets you sideload UWP applications for testing.",
+      "Memory is the faculty of the mind by which information is encoded, stored and retrieved.",
+      "The PlayStation 5 ships with 16 GB of GDDR6 shared between CPU and GPU.",
+      "A gaming console is an electronic device that outputs a video signal to display a video game.",
+      "Series S games target 1440p at up to 120 frames per second.",
+      "Bananas are rich in potassium."]},
+    {"id": "en-rerank", "query": "why use a reranker after vector search?", "documents": [
+      "A cross-encoder reranker reads the query and each candidate passage together, so it can score relevance more precisely than comparing two separate embeddings.",
+      "Vector search retrieves candidates by cosine similarity between independently computed embeddings.",
+      "Rerankers are slower than bi-encoders because every query-passage pair needs its own forward pass.",
+      "The Rhine flows from the Swiss Alps to the North Sea.",
+      "BM25 is a lexical ranking function based on term frequency and inverse document frequency.",
+      "A vector is a quantity that has both magnitude and direction.",
+      "Search engine optimisation is the practice of improving a website's visibility in organic results.",
+      "Sorting a list of numbers in ascending order can be done in O(n log n) time."]},
+    {"id": "it-pasta", "query": "come si cuoce la pasta al dente?", "documents": [
+      "Porta a ebollizione abbondante acqua salata, butta la pasta e scolala uno o due minuti prima del tempo indicato sulla confezione.",
+      "La pasta al dente resta leggermente soda al morso perché l'amido al centro non è completamente gelatinizzato.",
+      "La pizza napoletana si cuoce in forno a legna a circa 450 gradi per sessanta-novanta secondi.",
+      "Il dentista consiglia di lavare i denti almeno due volte al giorno.",
+      "Cook pasta in plenty of salted boiling water and drain it a minute before the package time for an al dente bite.",
+      "Roma è la capitale d'Italia e conta circa 2,8 milioni di abitanti.",
+      "Il risotto si prepara tostando il riso e aggiungendo brodo caldo poco alla volta.",
+      "Le automobili elettriche usano batterie al litio."]},
+    {"id": "it-console", "query": "quale modello linguistico gira su una console con poca memoria?", "documents": [
+      "Su una console con 10 GB di memoria condivisa conviene usare modelli piccoli quantizzati, ad esempio da 350 milioni a 3 miliardi di parametri in formato GGUF Q4.",
+      "La quantizzazione a 4 bit riduce la memoria dei pesi di circa quattro volte rispetto a FP16.",
+      "Un modello da 70 miliardi di parametri richiede decine di gigabyte di memoria anche se quantizzato.",
+      "La console da gioco più venduta di sempre è la PlayStation 2.",
+      "Le Alpi sono la catena montuosa più alta d'Europa.",
+      "Un modello linguistico stima la probabilità della parola successiva dato un contesto.",
+      "Small quantized language models can run on devices with limited memory such as phones and game consoles.",
+      "Il caffè espresso si prepara facendo passare acqua calda sotto pressione attraverso il caffè macinato."]},
+    {"id": "zh-weather", "query": "北京今天天气怎么样？", "documents": [
+      "北京今天晴，最高气温八度，最低气温零下三度，北风二级。",
+      "上海今天多云转小雨，气温十二到十六度。",
+      "北京是中华人民共和国的首都。",
+      "天气预报是使用科学技术预测未来大气状态的应用。",
+      "Beijing weather today: sunny, high of 8 C, low of -3 C.",
+      "熊猫是中国的国宝。",
+      "我今天吃了饺子。",
+      "股票市场今天上涨了百分之二。"]}
+  ]
+}

@@ -2,6 +2,7 @@
 """Exercise the real fixture cleanup with a local, failure-injecting WDP double."""
 import json
 import os
+import re
 from pathlib import Path
 import re
 import subprocess
@@ -260,6 +261,42 @@ exit 0
         self.assertFalse(exists)
         self.assertNotIn(CID + '.json', files)
 
+    def test_fresh_chat_is_journaled_before_upload_and_cleaned(self):
+        # #1095: a gate's fresh conversation must be journaled before it exists
+        # on the console, so the cleanup removes it like any injected fixture.
+        action = r'''
+upload_file() {
+    [[ "$2" == chats ]] || return 8
+    grep -qxF "${3%.json}" "$CHAT_JOURNAL" || return 9
+    cp "$1" "$REMOTE/$3"
+    echo "portal noise"
+}
+fresh=$(new_temp_chat ap-fresh)
+[[ "$fresh" == ap-fresh-* ]]
+python3 -c 'import json, sys
+c = json.load(open(sys.argv[1]))
+assert c == {"id": sys.argv[2], "title": "", "messages": []}, c' "$REMOTE/$fresh.json" "$fresh"
+cleanup_temp_chats
+[[ ! -e "$REMOTE/$fresh.json" ]]
+'''
+        result, files, pending, _, _ = self.run_cleanup(action=action)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(pending, '')
+        self.assertFalse(any(n.startswith('ap-fresh-') for n in files))
+        self.assertEqual(json.loads(files['index.json']), USERS)
+        self.assert_user_files(files)
+
+    def test_failed_fresh_chat_upload_stays_journaled(self):
+        action = r'''
+upload_file() { return 1; }
+if fresh=$(new_temp_chat ap-fresh); then exit 3; fi
+grep -q '^ap-fresh-' "$CHAT_JOURNAL"
+'''
+        result, _, pending, events, _ = self.run_cleanup(action=action)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('ap-fresh-', pending)
+        self.assertEqual(events, [])
+
     def test_common_exit_keeps_vae_restore_and_cleanup(self):
         action = r'''
 VAE_RESTORE_PENDING=1
@@ -365,6 +402,38 @@ cleanup_temp_chats
             self.assertTrue(original.exists())
             self.assertIn(str(journal), result.stderr)
             self.assertNotIn(CID + '.json', {p.name for p in remote.iterdir()})
+
+
+class GateChatOwnershipTests(unittest.TestCase):
+    """Every conversation a gate writes is one the cleanup journal owns (#1095)."""
+
+    def gate_functions(self):
+        # Split at each function header: a heredoc body can hold a bare `}` line,
+        # so the closing brace is not a reliable end.
+        text = (ROOT / 'scripts/validate-console.sh').read_text()
+        parts = re.split(r'^(\w+)\(\) \{$', text, flags=re.M)
+        return dict(zip(parts[1::2], parts[2::2]))
+
+    def test_no_gate_lets_the_app_pick_a_chat_id(self):
+        # `new_chat` saves a conversation under an id the app picks, which no
+        # journal entry names, so the owner's history grows after every run.
+        text = (ROOT / 'scripts/validate-console.sh').read_text()
+        self.assertNotRegex(text, r'"op":\s*"new_chat"',
+                            'use new_temp_chat and load_chat instead of new_chat')
+
+    def test_every_loaded_chat_is_journaled_in_its_gate(self):
+        functions = self.gate_functions()
+        loads = 0
+        for name, body in functions.items():
+            for var in re.findall(r'"op":\s*"load_chat",\s*"id":\s*"\$\{(\w+)\}"', body):
+                loads += 1
+                with self.subTest(gate=name, var=var):
+                    self.assertRegex(body, rf'\b{var}=\$\((register_temp_chat|new_temp_chat) ',
+                                     f'{name} loads ${{{var}}} without journaling it')
+        text = (ROOT / 'scripts/validate-console.sh').read_text()
+        self.assertGreater(loads, 0, 'no load_chat found: the scan is out of date')
+        self.assertEqual(loads, len(re.findall(r'"op":\s*"load_chat"', text)),
+                         'a load_chat whose id is not a ${variable} escapes this check')
 
 
 class UsageTests(unittest.TestCase):

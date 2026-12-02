@@ -49,7 +49,7 @@ the generated row for the same catalogue model.
 | **Default (unified)** | `lfm25-350m`               | llama.cpp (`unified`)     | **98.3 tok/s** (371.6 tok/s prefill), 311 MiB peak; QAD Q4_0, t6, `n_ctx=2048` (recommended)                                                                                                                            |
 | **Balanced chat**     | `lfm25-1.2b-instruct`      | llama.cpp (`unified`)     | **39.8 tok/s** on CPU t6, 786 MiB peak; H9 6/8 (QAD Q4_0)                                                                                                                                                               |
 | **Quality chat**      | `lfm2-2.6b`                | llama.cpp (`unified`)     | **18.1 tok/s**, 1629 MiB peak; H9 7/8                                                                                                                                                                                   |
-| **ORT default**       | `smollm2-360m-cpu-int4`    | ORT CPU int4              | **74.8 tok/s** (262.4 tok/s prefill, shipped t6 asset)                                                                                                                                                                  |
+| **ORT default**       | `smollm2-360m-cpu-int4`    | ORT CPU int4              | **71.9 tok/s** (258.0 tok/s prefill, 524 MiB peak; external-data t6 asset, #893)                                                                                                                                        |
 | **Routing GPU**       | `smollm2-360m-dml-fp16-v2` | ORT DML fp16              | 41.2 tok/s decode, 231.3 tok/s prefill (cold-process **bench** figure; in-app turns run warm, [uwp-constraints §5e](uwp-constraints.md)); RMSNorm-decomposed graph, #91 parity-validated (`dml-rmsnorm-fix-runbook.md`) |
 | **Larger chat**       | `smollm2-1.7b-cpu-int4`    | ORT CPU int4              | **21.0 tok/s** (in-app `models-v1` download)                                                                                                                                                                            |
 | **Modern GGUF**       | `qwen35-0.8b`              | llama.cpp (`unified`)     | 34.3 tok/s (174.6 tok/s prefill, t6)                                                                                                                                                                                    |
@@ -113,8 +113,11 @@ P=298/1000 (`phase13b-threadsbatch-{before,after}.csv`,
 
 Swap without MSIX rebuild: [`scripts/test-dml-config.sh`](../scripts/test-dml-config.sh).
 
-Models must be **self-contained** `model.onnx` (< 2 GB merged) — run
-[`scripts/merge_onnx_external_data.py`](../scripts/merge_onnx_external_data.py) before upload.
+Models are a **self-contained** `model.onnx` (< 2 GB merged,
+[`scripts/merge_onnx_external_data.py`](../scripts/merge_onnx_external_data.py)), except an entry
+that Series S measured better with external data, such as `smollm2-360m-cpu-int4`
+([`scripts/split_onnx_external_data.py`](../scripts/split_onnx_external_data.py),
+[uwp-constraints.md §8](uwp-constraints.md)).
 
 ## App settings (`LocalState/settings.json`)
 
