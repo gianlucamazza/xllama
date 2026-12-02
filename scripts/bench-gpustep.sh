@@ -9,7 +9,9 @@
 # (linux-release or linux-test) or XLLAMA_CLI=/path/to/xllama-cli.
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-gpustep.sh [--out bench/results/phase15-gpustep-d1.csv] [--force]
+#   ./scripts/bench-gpustep.sh --hardware xbox-series-s|xbox-series-x
+#       [--out bench/results/phase15-gpustep-d1.csv] [--force]
+#   (or XLLAMA_BENCH_HARDWARE; required, an operator statement, not detection)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -20,9 +22,14 @@ source "${XBOX_ENV:-$HOME/.config/xllama/xbox-env}"
 OUT="${REPO_ROOT}/bench/results/phase15-gpustep-d1.csv"
 TIMEOUT_S=600
 FORCE=0
+hardware_arg=""
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+	--hardware)
+		hardware_arg="${2:?--hardware requires xbox-series-s or xbox-series-x}"
+		shift 2
+		;;
 	--out)
 		OUT="$2"
 		shift 2
@@ -32,7 +39,7 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	-h | --help)
-		sed -n '2,12p' "$0"
+		sed -n '2,/^set -/ { /^set -/!p; }' "$0"
 		exit 0
 		;;
 	*)
@@ -41,6 +48,13 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+HARDWARE="${hardware_arg:-${XLLAMA_BENCH_HARDWARE:-}}"
+# The declaration is mandatory and is not detection (#1022, bench/README.md):
+# the app writes its rows' host as <hardware>-declared.
+case "$HARDWARE" in
+xbox-series-s | xbox-series-x) ;;
+*) echo "unsupported benchmark hardware: '${HARDWARE}' (use --hardware xbox-series-s|xbox-series-x or XLLAMA_BENCH_HARDWARE)" >&2; exit 2 ;;
+esac
 
 if [[ -e "$OUT" && "$FORCE" != 1 ]]; then
 	echo "refusing to overwrite recorded $OUT. Pass --force to override." >&2
@@ -75,7 +89,7 @@ trap 'console_app_state_finish "$?" rm -rf "$TMP"' EXIT
 # run_mode <flag> <result-csv>: upload the flag, relaunch, wait for <csv>.done.
 run_mode() {
 	local flag="$1" csv="$2"
-	: >"$TMP/$flag"
+	printf '%s' "$HARDWARE" >"$TMP/$flag"
 	echo "Uploading $flag to $PFN ..."
 	"${SCRIPT_DIR}/deploy.sh" upload-file "$TMP/$flag" "$PFN" "" "$flag"
 	"${SCRIPT_DIR}/deploy.sh" stop-app || true

@@ -129,4 +129,10 @@ std::string format_membw_row(const MembwResult& r, const char* host_label) {
     return std::string(buf);
 }
 
+std::string format_membw_body(const MembwResult& single, const MembwResult& full,
+                              const std::string& host) {
+    return std::string(membw_csv_header()) + format_membw_row(single, (host + "-t1").c_str()) +
+           format_membw_row(full, host.c_str());
+}
+
 } // namespace xllama
