@@ -426,42 +426,49 @@ the name and the maker of the model it was made from.
 | `granite42-3b`, `granite40-h-tiny`            | IBM             | [ibm-granite](https://huggingface.co/ibm-granite)                                                 |
 | `embed-bge-m3`                                | BAAI            | [BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3)                                                 |
 | `embed-nomic-v2-moe`                          | Nomic AI        | [nomic-ai/nomic-embed-text-v2-moe](https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe)       |
+| `rerank-bge-v2-m3`                            | BAAI            | [BAAI/bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3)                         |
 | `sd-turbo-fp16`                               | Stability AI    | [stabilityai/sd-turbo](https://huggingface.co/stabilityai/sd-turbo)                               |
 | `whisper-base-cpu-fp32`                       | OpenAI          | [openai/whisper-base](https://huggingface.co/openai/whisper-base)                                 |
 
 A new catalogue entry states both fields or neither, and adds its row here.
 
-## G4. Reranker candidates (host only, #558)
+## G4. Rerank catalogue (#558)
 
-Cross-encoder rerankers score a query and a passage together. None is in the
-catalogue yet. The LAN API serves them on
-[`POST /v1/rerank`](api-endpoint.md#rerank-post-v1rerank), each request a
-transient job, for a model with catalogue role `rerank`. The host step ran on
-2026-12-02 at llama.cpp v0.8.0 (`8642541b2`): `llama-server --rerank` against a
-float32 transformers reference on 48 hand-written query–passage pairs in
-English, Italian and Chinese. Method, raw scores and the timing caveat (a
-shared host under load) are in
+Cross-encoder rerankers score a query and a passage together. The LAN API
+serves them on [`POST /v1/rerank`](api-endpoint.md#rerank-post-v1rerank), each
+request a transient job, for a model with catalogue role `rerank`. They are not
+chat models and stay out of the picker.
+
+| Model              | Catalogue          | Arch | Quant | Pooling | n_ctx | License    | Series S peak | Status                                                                                                                                                                                                                                                                                                                                |
+| ------------------ | ------------------ | ---- | ----- | ------- | ----: | ---------- | ------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BGE Reranker v2 m3 | `rerank-bge-v2-m3` | bert | Q8_0  | rank    |  2048 | Apache-2.0 |      1201 MiB | **Series S probe PASS** · top-1 6/6 against the host reference, max logit error 0.174 · `headroom_mb` 900 (+888 MiB next to `granite42-3b`, +887 next to `lfm25-350m`; both kept resident) · 0.93 / 0.57 / 0.33 pairs/s at 128 / 256 / 512 tokens including the 3.8 s load ([receipts](../bench/results/2026-12-02-rerank-series-s/)) |
+
+The catalogue file is our conversion of `BAAI/bge-reranker-v2-m3` @ `953dc6f6`
+at the llama.cpp pin, published to models-v1 with the Apache-2.0 text
+(`LICENSES/SOURCES.md`). SHA-256
+`6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e`. The Series
+S peak was measured with `lfm25-350m` resident; next to `granite42-3b` the
+process peaked at 3150 MiB.
+
+### G4a. Host candidates
+
+The host step ran on 2026-12-02 at llama.cpp v0.8.0 (`8642541b2`):
+`llama-server --rerank` against a float32 transformers reference on 48
+hand-written query–passage pairs in English, Italian and Chinese. Method, raw
+scores and the timing caveat (a shared host under load) are in
 [`2026-12-02-reranker-host-558`](research/evidence/2026-12-02-reranker-host-558/README.md).
 The licence is the Hugging Face card field. None of these repositories has a
 `LICENSE` file, and none is gated.
 
-| Model                 | GGUF source                                                                                                            | Params | License    | Quant | Host peak RSS | Status                                                                                                                                                                                  |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------- | -----: | ---------- | ----- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| bge-reranker-v2-m3    | [BAAI/bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3) converted at the pin                         |   568M | Apache-2.0 | Q8_0  |       837 MiB | **host parity PASS** · top-1 6/6, Pearson 0.99995, max logit error 0.18; order differs only between near-tied irrelevant passages · peak with a 1911-token pair · Series S not measured |
-| bge-reranker-v2-m3    | [gpustack/bge-reranker-v2-m3-GGUF](https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF)                            |   568M | Apache-2.0 | Q8_0  |       762 MiB | **not the catalogue file** · same top-1, but no `add_sep_token`: every pair is one `</s>` short of the reference; max logit error 0.91                                                  |
-| ms-marco-MiniLM-L6-v2 | [cross-encoder/ms-marco-MiniLM-L6-v2](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) converted at the pin |  22.7M | Apache-2.0 | F16   |        83 MiB | **reject — host parity FAIL** · the pin's converter drops the BERT pooler and the graph gives segment B token type 0; every score is about −0.05 (Pearson −0.11); no published GGUF     |
+| Model                 | GGUF source                                                                                                            | Params | License    | Quant | Host peak RSS | Status                                                                                                                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- | -----: | ---------- | ----- | ------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| bge-reranker-v2-m3    | [BAAI/bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3) converted at the pin                         |   568M | Apache-2.0 | Q8_0  |       837 MiB | **host parity PASS** → `rerank-bge-v2-m3` · top-1 6/6, Pearson 0.99995, max logit error 0.18; order differs only between near-tied irrelevant passages · peak with a 1911-token pair |
+| bge-reranker-v2-m3    | [gpustack/bge-reranker-v2-m3-GGUF](https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF)                            |   568M | Apache-2.0 | Q8_0  |       762 MiB | **not the catalogue file** · same top-1, but no `add_sep_token`: every pair is one `</s>` short of the reference; max logit error 0.91                                               |
+| ms-marco-MiniLM-L6-v2 | [cross-encoder/ms-marco-MiniLM-L6-v2](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) converted at the pin |  22.7M | Apache-2.0 | F16   |        83 MiB | **reject — host parity FAIL** · the pin's converter drops the BERT pooler and the graph gives segment B token type 0; every score is about −0.05 (Pearson −0.11); no published GGUF  |
 
-Neither v2-m3 GGUF declares `bert.pooling_type`, so a rerank session must
-request rank pooling itself. SHA-256: pin conversion
-`6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e`, gpustack
+Neither v2-m3 GGUF declares `bert.pooling_type`, so a rerank session requests
+rank pooling itself (`SessionParams::rerank`). The gpustack SHA-256 is
 `a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3`.
-
-The owner approved the pin conversion as the catalogue file (2026-12-02). The
-proposed catalogue id is rerank-bge-v2-m3, and its models-v1 release assets
-are `rerank-bge-v2-m3_bge-reranker-v2-m3-Q8_0.gguf`, `rerank-bge-v2-m3_LICENSE`
-(the Apache-2.0 text) and `rerank-bge-v2-m3_NOTICE`. The entry waits for the
-Series S probe, with a LocalState override until then. Its `headroom_mb` is the
-host peak until the console measures it: 837 MiB, rounded up to 850.
 
 ## H. Gaps still open
 

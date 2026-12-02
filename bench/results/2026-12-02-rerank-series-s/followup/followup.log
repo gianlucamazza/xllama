@@ -1,0 +1,50 @@
+hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:
+    gh event listen --resource https://github.com/gianlucamazza/xllama/pull/1111 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1
+  - It prints the first event as a JSON line on stdout and exits; run it again to wait for the next one.
+  - Add `--timeout` to stop waiting after a while, for example `--timeout 30m`; it then exits with status 8.
+  - Events carry no details; read the pull request to see what changed.
+  - It misses changes made before it starts, so read the pull request once it is running.
+  - See `gh event listen --help` for other event types.
+  - Event subscriptions are in preview and may not be enabled for your account.
+[22:12:46] PR head=72e888700c693b044d3ae050e3232874f9251cbd run=46969057014 number=3587 sha=72e888700c693b044d3ae050e3232874f9251cbd installed=GianlucaMazza.xllama_1.12.0.3587_x64__pj67f1fcj4n14 (rev 3587)
+[22:12:46] run 3587 is already installed: no reinstall
+[22:12:47] after pfn=GianlucaMazza.xllama_1.12.0.3587_x64__pj67f1fcj4n14
+[22:13:18] owner files: 42
+rerank-bge-v2-m3_bge-reranker-v2-m3-Q8_0.gguf: OK
+rerank-bge-v2-m3_LICENSE: OK
+rerank-bge-v2-m3_NOTICE: OK
+[22:13:55] health: {"status":"ok","service":"xllama","version":"1.12.0.3587","api":1,"capabilities":{"tools":true,"tools_stream":true,"embeddings":true,"images":true,"pull":true,"
+[22:14:01] rerank en-panda: status=200 top1 got=0 host=0 scores=8 max_abs_logit_error=0.109 -> PASS
+[22:14:01] validate-api: MODEL=lfm25-350m EMBED_MODEL=embed-nomic-v2-moe
+  qwen25-coder-1.5b: n_ctx=4096 tools=True reasoning=False sampling={'temperature': 0.8, 'top_p': 0.9, 'top_k': 40, 'repetition_penalty': 1.1, 'source': {'temperature': 'default', 'top_p': 'default', 'top_k': 'default', 'repetition_penalty': 'default'}}
+  rerank-bge-v2-m3: n_ctx=2048 tools=False reasoning=False sampling=None
+  /api/catalog: 21 entries, 14 installed, 21 pullable
+discovery: PASS
+[22:14:07] validate-api discovery: PASS
+  Endpoint up after 0s.
+  GET / -> {"status":"ok","service":"xllama","version":"1.12.0.3587","api":1,"capabilities":{"tools":true,"tools_stream":true,"embeddings":true,"images":true,"pull":true,"preferences":true,"training_status":true,"reasoning_content":true,"reasoning_tokens":true,"cached_tokens":true,"model_sampling":true,"ollama_chat":true,"ollama_keep_alive":true,"chat_context":true,"reasoning_control":true,"reasoning_budget":true,"catalog":true,"transcriptions":true,"delete":true,"rerank":true},"sampling":["temperature","top_p","top_k","repetition_penalty","seed"],"response_formats":["text"],"runtime":{"llama_cpp":"8642541","patches":["0001-uwp-appcontainer-guards","0004-recurrent-state-fill-zero","0005-required-tool-call-no-content-prefix","0006-peg-escape-control-chars-in-tool-args","0007-lfm2-undeclared-tool-calls-in-auto"]}}
+spike: PASS
+embed: PASS (embed-nomic-v2-moe, 17 live requests)
+[22:14:24] validate-api embed: PASS
+Refused fields and think passed
+Ollama load and busy passed with lfm25-350m
+Ollama tool proposal and replay passed with lfm25-350m
+keep_alive, /api/ps and options.num_ctx passed with lfm25-350m
+[22:14:36] validate-api compat: PASS
+[22:14:40] models\rerank-bge-v2-m3 after delete: 0 item(s)
+[22:14:41] localstate restored: PASS; reranker files removed: PASS
+running: GianlucaMazza.xllama_1.12.0.3587_x64__pj67f1fcj4n14
+[22:14:54] final /health: 200 (the API is on only if api.flag was there before)
+
+================ #1111 follow-up on the merged head — 2026-12-02T21:15:05Z — GianlucaMazza.xllama_1.12.0.3587_x64__pj67f1fcj4n14 (run 3587, 72e888700c693b044d3ae050e3232874f9251cbd)
+check                                    verdict  detail
+rerank: first fixture query, host top-1  PASS     status=200 top1 got=0 host=0 scores=8 max_abs_logit_error=0.109
+validate-api.sh discovery                PASS     
+validate-api.sh embed                    PASS     
+validate-api.sh compat                   PASS     
+no new crash dump                        PASS     
+owner sha256 before = after              PASS     walk IDENTICAL (followup/walk-diff.txt)
+LocalState restored                      PASS     manifest.json model.txt api.flag api-port.txt bench.flag diffuse.flag
+reranker files removed, folder empty     PASS     models\rerank-bge-v2-m3
+app running after the slot               PASS     final /health 200
+FOLLOW-UP: PASS

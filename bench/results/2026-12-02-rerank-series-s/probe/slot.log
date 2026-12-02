@@ -1,0 +1,114 @@
+[21:45:02] PR head=49ac08f53a143dd5c888f88fb0ebf16d033d9788 run=46963980296 number=3583 sha=49ac08f53a143dd5c888f88fb0ebf16d033d9788 installed=GianlucaMazza.xllama_1.12.0.3582_x64__pj67f1fcj4n14 (rev 3582)
+[21:45:22] install in place: /home/gianluca/.cache/xllama-runs/2026-12-03-rerank-1111/pkg/AppPackages/xllama/xllama_1.12.0.3583_x64_Test/xllama_1.12.0.3583_x64.msix
+  [1] code=0 reason='Success' success=true
+Installation succeeded.
+[21:45:29] after pfn=GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14
+[21:45:29] dumps before: 0 lines
+[21:46:01] owner files: 42
+rerank-bge-v2-m3_bge-reranker-v2-m3-Q8_0.gguf: OK
+rerank-bge-v2-m3_LICENSE: OK
+rerank-bge-v2-m3_NOTICE: OK
+[21:46:37] model dir: bge-reranker-v2-m3-Q8_0.gguf=635673600 LICENSE=11358 NOTICE=241
+[21:46:38] health capabilities.rerank=true
+[21:46:39] app_memory_limit_mb=5120
+[21:46:44] === run alone ===
+[21:46:47] alone/en-panda predict: resident=lfm25-350m ws=313MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=252 truncated=0 max_pair=2048 peak_ws_mb=1201 total_ms=4787
+[21:46:54] alone/en-panda status=200 released_log=no resident_after=lfm25-350m observed=release ws 313->1196 (+883)
+[21:46:56] alone/en-xbox predict: resident=lfm25-350m ws=315MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=268 truncated=0 max_pair=2048 peak_ws_mb=1201 total_ms=4881
+[21:47:04] alone/en-xbox status=200 released_log=no resident_after=lfm25-350m observed=release ws 315->1196 (+881)
+[21:47:06] alone/en-rerank predict: resident=lfm25-350m ws=315MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=301 truncated=0 max_pair=2048 peak_ws_mb=1202 total_ms=4969
+[21:47:14] alone/en-rerank status=200 released_log=no resident_after=lfm25-350m observed=release ws 315->1196 (+881)
+[21:47:16] alone/it-pasta predict: resident=lfm25-350m ws=315MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=286 truncated=0 max_pair=2048 peak_ws_mb=1202 total_ms=4927
+[21:47:24] alone/it-pasta status=200 released_log=no resident_after=lfm25-350m observed=release ws 315->1201 (+886)
+[21:47:26] alone/it-console predict: resident=lfm25-350m ws=315MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=290 truncated=0 max_pair=2048 peak_ws_mb=1202 total_ms=4961
+[21:47:33] alone/it-console status=200 released_log=no resident_after=lfm25-350m observed=release ws 315->1201 (+886)
+[21:47:35] alone/zh-weather predict: resident=lfm25-350m ws=315MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=178 truncated=0 max_pair=2048 peak_ws_mb=1205 total_ms=4419
+[21:47:43] alone/zh-weather status=200 released_log=no resident_after=lfm25-350m observed=release ws 315->1196 (+881)
+[21:47:43] alone: {"queries": 6, "top1": 6, "scores": 48, "max_abs_logit_error": 0.1739, "tokens": 1575, "reference_tokens": 1575} peak_ws=1201 max_increase=886 prediction_match=0 ok=1
+[21:47:43] === throughput (alone) ===
+[21:51:13] load (median 1-pair request): 3.794s
+target  tokens_per_pair  median_wall_s  pairs_per_s  pairs_per_s_net_of_load
+128     125              8.62           0.928        1.657
+256     258              14.01          0.571        0.783
+512     505              24.24          0.330        0.391
+[21:51:13] === run next to lfm25-350m ===
+[21:51:15] lfm25-350m/en-panda predict: resident=lfm25-350m ws=312MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=252 truncated=0 max_pair=2048 peak_ws_mb=1212 total_ms=4779
+[21:51:23] lfm25-350m/en-panda status=200 released_log=no resident_after=lfm25-350m observed=keep ws 312->1199 (+887)
+[21:51:25] lfm25-350m/en-xbox predict: resident=lfm25-350m ws=312MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=268 truncated=0 max_pair=2048 peak_ws_mb=1212 total_ms=5008
+[21:51:33] lfm25-350m/en-xbox status=200 released_log=no resident_after=lfm25-350m observed=keep ws 312->1186 (+874)
+[21:51:35] lfm25-350m/en-rerank predict: resident=lfm25-350m ws=312MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=301 truncated=0 max_pair=2048 peak_ws_mb=1212 total_ms=5000
+[21:51:43] lfm25-350m/en-rerank status=200 released_log=no resident_after=lfm25-350m observed=keep ws 312->1161 (+849)
+[21:51:45] lfm25-350m/it-pasta predict: resident=lfm25-350m ws=313MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=286 truncated=0 max_pair=2048 peak_ws_mb=1212 total_ms=4928
+[21:51:53] lfm25-350m/it-pasta status=200 released_log=no resident_after=lfm25-350m observed=keep ws 313->1193 (+880)
+[21:51:55] lfm25-350m/it-console predict: resident=lfm25-350m ws=313MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=290 truncated=0 max_pair=2048 peak_ws_mb=1212 total_ms=4963
+[21:52:03] lfm25-350m/it-console status=200 released_log=no resident_after=lfm25-350m observed=keep ws 313->1187 (+874)
+[21:52:06] lfm25-350m/zh-weather predict: resident=lfm25-350m ws=313MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=178 truncated=0 max_pair=2048 peak_ws_mb=1212 total_ms=4429
+[21:52:13] lfm25-350m/zh-weather status=200 released_log=no resident_after=lfm25-350m observed=keep ws 313->1180 (+867)
+[21:52:13] lfm25-350m: {"queries": 6, "top1": 6, "scores": 48, "max_abs_logit_error": 0.1739, "tokens": 1575, "reference_tokens": 1575} peak_ws=1199 max_increase=887 prediction_match=1 ok=1
+[21:52:13] === run next to granite42-3b ===
+[21:52:13] granite42-3b not installed: pulling it (removed again at the end)
+[21:53:30] granite42-3b/en-panda predict: resident=granite42-3b ws=2263MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=252 truncated=0 max_pair=2048 peak_ws_mb=3147 total_ms=4811
+[21:53:38] granite42-3b/en-panda status=200 released_log=no resident_after=granite42-3b observed=keep ws 2262->3109 (+847)
+[21:53:40] granite42-3b/en-xbox predict: resident=granite42-3b ws=2262MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=268 truncated=0 max_pair=2048 peak_ws_mb=3150 total_ms=4844
+[21:53:48] granite42-3b/en-xbox status=200 released_log=no resident_after=granite42-3b observed=keep ws 2262->3077 (+815)
+[21:53:50] granite42-3b/en-rerank predict: resident=granite42-3b ws=2262MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=301 truncated=0 max_pair=2048 peak_ws_mb=3150 total_ms=5005
+[21:53:58] granite42-3b/en-rerank status=200 released_log=no resident_after=granite42-3b observed=keep ws 2262->3142 (+880)
+[21:54:00] granite42-3b/it-pasta predict: resident=granite42-3b ws=2262MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=286 truncated=0 max_pair=2048 peak_ws_mb=3150 total_ms=4954
+[21:54:08] granite42-3b/it-pasta status=200 released_log=no resident_after=granite42-3b observed=keep ws 2262->3150 (+888)
+[21:54:10] granite42-3b/it-console predict: resident=granite42-3b ws=2261MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=290 truncated=0 max_pair=2048 peak_ws_mb=3150 total_ms=4972
+[21:54:18] granite42-3b/it-console status=200 released_log=no resident_after=granite42-3b observed=keep ws 2261->3129 (+868)
+[21:54:20] granite42-3b/zh-weather predict: resident=granite42-3b ws=2261MiB headroom=850 limit=5120 -> keep
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=178 truncated=0 max_pair=2048 peak_ws_mb=3150 total_ms=4558
+[21:54:28] granite42-3b/zh-weather status=200 released_log=no resident_after=granite42-3b observed=keep ws 2261->3018 (+757)
+[21:54:28] granite42-3b: {"queries": 6, "top1": 6, "scores": 48, "max_abs_logit_error": 0.1739, "tokens": 1575, "reference_tokens": 1575} peak_ws=3150 max_increase=888 prediction_match=1 ok=1
+[21:54:28] === restarts ===
+[21:54:31] restart 1: /health 200, capabilities.rerank true
+[21:54:35] restart 2: /health 200, capabilities.rerank true
+[21:54:39] models\rerank-bge-v2-m3 after delete: 0 item(s)
+[21:54:40] models\granite42-3b after delete: 0 item(s)
+[21:54:40] localstate restored: PASS; reranker files removed: PASS
+running: GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14
+final /health 200
+
+================ #1111 Series S rerank probe — 2026-12-02T20:55:04Z — GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14 (run 3583, 49ac08f53a143dd5c888f88fb0ebf16d033d9788)
+criterion                                      verdict  detail
+1 peak alone <= 3584 MiB                       PASS     peak WorkingSet 1201 MiB, increase +886, all 200=1
+2 headroom next to lfm25-350m / granite42-3b   PASS     +887 / +888 MiB -> headroom_mb 900 (was 850)
+  release/keep vs transient_job.h (report)     -        lfm25-350m match=1 granite42-3b match=1 (calls.tsv)
+  lfm25-350m: released or kept (report)        -        observed release=0 keep=6; predicted release=0 keep=6; mismatches=0
+  granite42-3b: released or kept (report)      -        observed release=0 keep=6; predicted release=0 keep=6; mismatches=0
+3 top-1 6/6 vs host reference                  PASS     alone 6/6 err 0.1739; lfm 6/6; granite 6/6 (host err 0.178)
+4 pairs/s 128/256/512 (report)                 -        128:0.928/s 256:0.571/s 512:0.330/s load 3.794s
+5 two restarts, no new dump                    PASS     restarts_ok=1 dumps=PASS
+housekeeping: owner sha before = after         PASS     walk IDENTICAL (walk-diff.txt)
+housekeeping: LocalState restored              PASS     manifest.json model.txt api.flag
+housekeeping: model folder empty               PASS     models\rerank-bge-v2-m3; pulled: granite42-3b
+health capabilities.rerank at start            -        true
+PROBE: PASS
+redicted release=0 keep=6; mismatches=0
+  granite42-3b: released or kept (report)      -        observed release=0 keep=6; predicted release=0 keep=6; mismatches=0
+3 top-1 6/6 vs host reference                  PASS     alone 6/6 err 0.1739; lfm 6/6; granite 6/6 (host err 0.178)
+4 pairs/s 128/256/512 (report)                 -        128:0.928/s 256:0.571/s 512:0.330/s load 3.794s
+5 two restarts, no new dump                    PASS     restarts_ok=1 dumps=PASS
+housekeeping: owner sha before = after         PASS     walk IDENTICAL (walk-diff.txt)
+housekeeping: LocalState restored              PASS     manifest.json model.txt api.flag
+housekeeping: model folder empty               PASS     models\rerank-bge-v2-m3; pulled: granite42-3b
+health capabilities.rerank at start            -        true
+PROBE: PASS
