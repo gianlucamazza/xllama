@@ -1139,6 +1139,13 @@ published. Mechanism: [training-architecture.md §10](training-architecture.md).
 `retention_check` after it. `result.aborted` is `true` when the user cancelled
 the run; `state` is `"fail"` then too, and nothing was published.
 
+`result.dataset` says what the run read and trained on: `sha256` and `bytes`
+of the samples file as the run read it (once, before training), then
+`samples_read`, `skipped_dislike`, `skipped_origin` (not rated on the pad, when
+LAN samples are off), `duplicates_dropped`, `refused_control_tokens` (a message
+that tokenizes to a control token of the model, such as a typed `<|im_end|>`),
+`samples_used` and `tokens`.
+
 ### Images (`POST /v1/images/generations`)
 
 In-process SD-Turbo with the same contract as the Image dialog

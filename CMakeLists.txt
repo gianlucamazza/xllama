@@ -212,7 +212,8 @@ target_include_directories(xllama PRIVATE
 # llama-common renders and parses GGUF chat templates for client-side tool
 # proposals. The HTTP server stays off: this is not llama.cpp/tools/server.
 # llama-common is listed first so its references to libllama resolve.
-target_link_libraries(xllama PRIVATE llama-common PUBLIC llama)
+# vendor::hash (llama.cpp/vendor/hash): SHA-256 of a training dataset.
+target_link_libraries(xllama PRIVATE llama-common vendor::hash PUBLIC llama)
 
 target_compile_definitions(xllama PUBLIC
     XLLAMA_LINUX=1

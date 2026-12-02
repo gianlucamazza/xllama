@@ -123,6 +123,24 @@ struct TrainingJob {
     int checkpoint_every = 0; // save a checkpoint GGUF every N epochs (0 = off)
 };
 
+// Upper bound on the dataset file a device run reads (it is read into memory
+// once, hashed and parsed from that copy). A guard on memory, not a measured
+// limit: 32 MiB is tens of thousands of chat samples.
+inline constexpr std::uint64_t kMaxTrainDatasetBytes = 32ull << 20;
+
+// What a device run read and trained on (the Lane B engine fills it).
+struct TrainDatasetStats {
+    std::string sha256;             // of the exact bytes the run read
+    std::uint64_t bytes = 0;        // size of those bytes
+    int samples_read = 0;           // JSONL samples, or plain-text lines
+    int skipped_dislike = 0;        // label dislike: not a language-model target
+    int skipped_origin = 0;         // gui_samples_only and not rated on the pad
+    int duplicates_dropped = 0;     // a document identical to an earlier one
+    int refused_control_tokens = 0; // a message tokenizes to a control token
+    int samples_used = 0;           // documents the run trained on
+    std::int64_t tokens = 0;        // their tokens, before tiling to the window floor
+};
+
 struct TrainingResult {
     bool success = false;
     std::vector<TrainStage> stages_completed;
@@ -138,6 +156,7 @@ struct TrainingResult {
     // Retention gate readings (nats per token); both 0 when the gate is off.
     double retention_loss_base = 0.0;
     double retention_loss_trained = 0.0;
+    TrainDatasetStats dataset; // empty sha256 when the run never read its dataset
 };
 
 } // namespace xllama
