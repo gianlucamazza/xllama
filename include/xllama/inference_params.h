@@ -313,8 +313,15 @@ struct InferenceResult {
     /// OS-granted GPU budget for this process (0 = N/A).
     size_t gpu_budget_mb = 0;
 
-    /// GGUF layers actually placed on the d3d12 backend (0 = CPU run).
+    /// GGUF layers llama.cpp placed on the d3d12 backend (0 = CPU run): the
+    /// request capped at the model's layers + 1 (the output layer), as the load
+    /// log's "offloaded N/M". A layer count does not prove GPU execution; see
+    /// gpu_weight_bytes and the D3D12 phase counters below.
     int gpu_layers = 0;
+
+    /// Weight bytes in the d3d12 backend's D3D12_Weights buffer type, measured
+    /// from llama.cpp's buffer breakdown (0 = CPU run or nothing moved).
+    std::uint64_t gpu_weight_bytes = 0;
 
     /// D3D12 counters for prefill and decode, set only when the backend ran and
     /// reported that phase. Unset means not measured, which the bench CSV writes
