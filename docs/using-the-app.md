@@ -67,14 +67,21 @@ The toolbar:
   History persists in `LocalState`.
 - **Settings** — see below.
 - **Image** — image generation, see below.
+- **Address** (eye icon, between **Image** and **Run**; Narrator name **Show
+  address**) — reveals the LAN API base URL in the header panel (below).
+  Enabled only while the LAN API is listening; not in the Store build.
 
 Generation shows live tok/s; **Cancel** stops a running reply.
 
 The header shows the **chat model** (the one the pad uses) on the left. When
 the LAN API is on, a panel on the right shows what the endpoint is doing:
 
-- `● LAN API  http://<console IP>:<port>/v1` — the base URL to give a client
-  (green listening, amber starting, red bind error);
+- `● LAN API` — on or off (green listening, amber starting, red bind error).
+  The address is not shown until you press **Address** in the toolbar: the
+  base URL `http://<console IP>:<port>/v1` then appears on the next line and
+  the button reads **Hide** (Narrator name **Hide address**). The address
+  hides again after a short while, when you press **Hide**, or when focus
+  leaves the button;
 - the request being served (`▶ chat · granite42-3b · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
 - the last failed request in red, until a later request succeeds or for at
@@ -202,6 +209,17 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
     model you were using is unchanged. This is not an error.
   - _Train OK but publish failed_ or _Training failed_, with the reason.
 
+- **Models trained on this console** — Developer Mode only. Lists the trained
+  models in `LocalState\trained\` (`personalized`, and any a training gate
+  uploaded). To delete one, pick it, press **Delete trained model...**, and
+  confirm with **Delete** in the dialog that follows (the dialog's default
+  button, A on the pad, is **Keep it**). Settings closes when you press the
+  button, without saving the other fields. The model you have selected, and the
+  model that is loaded, cannot be deleted: select another model in Settings
+  first. A model is several hundred MB, and deleting it is how that space comes
+  back. The LAN API does the same with `DELETE /api/delete`
+  ([api-endpoint.md](./api-endpoint.md#model-removal-delete-apidelete)).
+
 - **Sampling** — Temperature, Top-p, Top-k, Repetition penalty, Max new tokens.
   Each of the first four shows the value a reply uses and where it comes from:
   _default_, _model's value_ (the selected model's catalogue entry), or _your
@@ -261,8 +279,10 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   another value **Save** keeps the dialog open, puts the focus on the port and
   says why in red under it. The message goes away as soon as the port is
   valid or the LAN API is turned off. The
-  status line reports the active listener, with the full base URL, or the bind
-  error; the main screen's LAN API panel (above) shows live activity. Besides chat, the
+  status line reports the active listener, or the bind error. The base URL is
+  behind a **Show address** / **Hide address** button, on its own wrapping
+  line (same reveal rules as the toolbar **Address** button); the main screen's LAN
+  API panel (above) shows live activity. Besides chat, the
   endpoint can pull trusted catalogue models, return embedding vectors, record
   preferences, report training status, and generate images
   (same guardrails as the pad UI). The endpoint **shares the one loaded model

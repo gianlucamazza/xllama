@@ -24,7 +24,8 @@ namespace xllama {
 struct AutopilotAction {
     std::string op;   // send|new_chat|load_chat|set_model|set_api|set_routing|set_sampling|
                       // set_kv_reuse|set_taesd|set_system_prompt|wait_idle|generate_image|
-                      // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|quit
+                      // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|
+                      // dump_dashboard|focus|press|wait|quit
     std::wstring arg; // text / id / model or pane name / image prompt / rate label
     // The name the host waits for at a rendez-vous, kept in its own slot rather
     // than sharing `arg`. show_pane carries BOTH a pane name and a label, and
@@ -32,6 +33,10 @@ struct AutopilotAction {
     // "name" ahead of "label" — so sharing would have dropped the label in
     // silence and left the host waiting for a mark that never matched.
     std::wstring label; // mark / show_pane
+    // focus / press: a bottom-bar button by name (autopilot_bar_target_known).
+    // Its own slot: the payload loop would otherwise take "text" or "name".
+    std::string target;
+    int wait_seconds{-1}; // wait: plain sleep; -1 = key missing
     // gpu_selftest: the operator's hardware declaration, the one d3d12be.flag
     // carries for the headless selftest (benchmark_identity.h). Absent, the
     // rows are labelled xbox-unknown.
@@ -54,6 +59,14 @@ struct AutopilotAction {
     int n_predict{-1};              //
     std::chrono::seconds timeout{0}; // 0 = per-op default
 };
+
+// `wait` sleeps at most this long per action. A screenshot run needs about
+// the 30 s reveal window plus margin; anything longer is a stuck script.
+inline constexpr int kAutopilotMaxWaitSeconds = 120;
+
+// Bottom-bar buttons focus/press can name: settings|new|history|image|address|
+// run|cancel, in bar order. image and address do not exist in the Store SKU.
+bool autopilot_bar_target_known(const std::string& target, bool store_sku);
 
 // Every op the driver implements. Also the list check-coherence.py holds the
 // documentation side of.
