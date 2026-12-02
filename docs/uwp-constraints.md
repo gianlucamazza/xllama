@@ -17,7 +17,7 @@ Platform limitations relevant to running LLM inference on Xbox Series S consoles
 
 **Problem**: UWP apps can only read/write their `LocalFolder` (`ApplicationData::Current::LocalFolder`) and locations explicitly granted by the user. Arbitrary path access (e.g. `C:\Users\...`) is denied.
 
-**Workaround**: The bundled model is included as `DeploymentContent` in the MSIX and placed under `Package.InstalledPath\models\`. On first launch, `resolve_model_path` (`src/bridge/path_utils.cpp`) copies it to `LocalState\models\` so subsequent writes (log, bench CSV) land in the writable sandbox. Device Portal is used for one-off file transfers in dev.
+**Workaround**: No model ships in the MSIX (`check-coherence.py` and `scripts/msix_sbom.py` refuse model files in the package). Every model is downloaded into `LocalState\models\` when the user chooses it (or provisioned there via Device Portal or USB in Developer Mode), and `resolve_model_path` (`src/bridge/path_utils.cpp`) reads it from there. Writes (log, bench CSV) land in the same writable sandbox. Device Portal is used for one-off file transfers in dev.
 
 ## 3. No `dlopen` / Dynamic Backend Loading
 
@@ -604,7 +604,7 @@ The `\\?\` long-path prefix does not help: it bypasses MAX_PATH but not the acce
 | MSIX size                   | < 600 MB     | 600–800 MB | > 800 MB    |
 | Model on-disk (merged ONNX) | < 400 MB     | 400–600 MB | > 600 MB    |
 
-**Failure mode**: deploy fails with `0x80070070` (ERROR_DISK_FULL) if free space drops below the staging requirement. Alternatively, the first-launch copy from `InstalledPath` to `LocalState` fails silently, and `resolve_model_path` falls through to the default path — resulting in a model-not-found error at runtime rather than a visible install error.
+**Failure mode**: deploy fails with `0x80070070` (ERROR_DISK_FULL) if free space drops below the staging requirement. A model download that runs out of space fails with `no_space_on_device` (`check_download_space`, `model_write.h`).
 
 **Source**: repeated `deploy.sh` runs against `https://<XBOX_IP>:11443/api/devices/file/usage`. Series X was not tested; its partition layout and free space were not measured by this project.
 
@@ -843,6 +843,52 @@ An AppContainer app in Developer Mode can capture audio. The chat headset is
 enumerated as the default capture device, and no extra capability or prompt
 is needed beyond `microphone`. The two earlier `DeviceNotAvailable` runs were
 the empty room, as argued above.
+
+**One capture per device (2026-12, speech-to-text P3).** The probe now records
+through `MicRecorder` (`uwp/mic-capture.*`), the recorder dictation uses. It
+records 3 s from the system default endpoint, as above, then 3 s from each
+device `MediaDevice::GetAudioCaptureSelector()` lists, opened by its
+`DeviceInformation`. `mic-result.json` gains a `devices` array with each
+device's id, name, default flag, input-node status, RMS and peak. A headset
+and a USB microphone attached together are measured separately; the speech
+settings choose between them (`mic_select.h`). Each WinRT call that opens or
+lists a device waits at most `kMicCallLimit` (10 s). A call still pending
+then is cancelled and reported as `Timeout` (in `graph_status`,
+`input_node_status` or the enumeration), instead of leaving the headless
+process running with no receipt. On 1.12.0.3453, with a headset attached, the
+unbounded probe reached `mic: probing` and never wrote its receipt. A desk USB
+microphone (USB audio class, working on a Linux host) was never listed on
+Series S, by the old or the new probe; the owner has dropped it from
+validation, and the headset is the device under test.
+
+**Consent comes from a window (2026-12, 1.12.0.3462).** With an Xbox Wireless
+Headset paired, the device was listed ("Headset Microphone"), but every input
+node returned `AccessDenied`, and Settings > App privacy cannot be selected in
+Developer Mode. The headless probe has no window, so the console cannot ask.
+`mic-consent.flag` (`scripts/mic-consent.sh`) starts the app normally, and its
+window opens a MediaCapture audio session, which raises the system prompt;
+the answer is written to `mic-consent-result.txt`. Dictation asks the same way
+on first use.
+
+**A recorded "no", reset by a clean install (2026-12-02, 1.12.0.3504–3509).**
+On 3504 the request from the window returned `Denied` at once, with no
+prompt on the TV, and the probe then listed no capture device. The same
+identity (`GianlucaMazza.xllama`, `CN=xllama-dev`) had captured from the same
+kind of headset on 2026-09-30, so Developer Mode does not refuse a sideload by
+identity. Both receipts now carry `AppCapability("microphone").CheckAccess()`
+(the consent receipt on its second line, `mic-result.json` as
+`capability_access`). On 3506 it read **`DeniedByUser`**: the system held a "no"
+for the package family, so it did not ask again and hid the capture endpoints.
+App privacy cannot be changed in Developer Mode, so the only reset is to
+uninstall the family, which wipes LocalState. On 3509, after a clean install
+(LocalState backed up and restored, catalogue models re-provisioned), access
+read `UserPromptRequired`, `mic-consent.flag` raised the system prompt, the owner
+chose Allow (`Allowed`), and the probe captured speech from the headset at RMS
+0.0245 on the default endpoint and 0.0205 on the device (0.0001–0.0007 with no
+one speaking). `DeniedBySystem` would instead mean a console or account policy,
+which no reinstall reaches. Giving the package a Microsoft publisher identity,
+as one public Xbox project does to get the microphone, is impersonation and is
+not an option here.
 
 Generalising §10b's rule one step further: `IsTypePresent` tells you the
 contract exists, an activation status tells you why it did not activate, and

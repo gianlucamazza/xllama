@@ -789,12 +789,8 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
         cb_upload->Unmap(0, nullptr);
     }
 
-    D3D12_DESCRIPTOR_HEAP_DESC heap_desc = {};
-    heap_desc.NumDescriptors = 4;
-    heap_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heap_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-    hr = device->CreateDescriptorHeap(&heap_desc, IID_PPV_ARGS(&heap));
-    if (FAILED(hr)) {
+    heap = d3d12c::create_shader_visible_heap(device.Get(), 4, &hr);
+    if (!heap) {
         throw_if_failed(hr, "CreateDescriptorHeap", seed);
         out->push_back(std::move(seed));
         return;
@@ -878,10 +874,7 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
     x_upload.Reset();
 
     bool use_ts = true;
-    D3D12_QUERY_HEAP_DESC qhd = {};
-    qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    qhd.Count = 2;
-    hr = device->CreateQueryHeap(&qhd, IID_PPV_ARGS(&qh));
+    qh = d3d12c::create_timestamp_heap(device.Get(), 2, &hr);
     UINT64 ts_freq = 0;
     if (FAILED(hr) || FAILED(queue->GetTimestampFrequency(&ts_freq)) || ts_freq == 0) {
         use_ts = false;
@@ -956,8 +949,8 @@ void GemvProbe::measure(GpugemvResult& seed, const GpugemvDispatch& plan,
             const std::uint64_t t0 = ts[0];
             const std::uint64_t t1 = ts[1];
             ts_readback->Unmap(0, nullptr);
-            if (t1 > t0 && ts_freq > 0)
-                *gpu_sec = static_cast<double>(t1 - t0) / static_cast<double>(ts_freq);
+            if (const auto sec = d3d12c::timestamp_seconds(t0, t1, ts_freq))
+                *gpu_sec = *sec;
             return true;
         };
 

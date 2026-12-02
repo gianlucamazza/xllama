@@ -52,8 +52,9 @@ the official NuGet nuspec, plus one reviewed patch, before it builds.
 2026-11-17 (xllama #646; [onnx/onnx#8842](https://github.com/onnx/onnx/issues/8842)),
 so the default upstream fetch fails closed. The GenAI lane takes a mirror:
 `vendor-genai-dml-patch.ps1 -SourceUrl`, or `build-uwp.yml` `genai_source_url`.
-The ORT lane (`vendor-ort-extdata-patch.ps1`) still clones the upstream URL, so
-it cannot run until it gets the same verified mirror input. Mirrors whose pinned
+The ORT lane takes one too: `vendor-ort-extdata-patch.ps1 -SourceUrl`, or the
+required `ort_source_url` and `genai_source_url` inputs of
+`build-uwp-ort-patched.yml`. Mirrors whose pinned
 commit and tree were confirmed on 2026-12-01:
 
 - ORT `2d924974` (tree `d2cdcd0d…`): `gianlucamazza/onnxruntime`,

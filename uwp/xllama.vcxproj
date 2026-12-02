@@ -418,6 +418,7 @@
     <ClCompile Include="..\src\bridge\platform.cpp" />
     <ClCompile Include="..\src\bridge\path_utils.cpp" />
     <ClCompile Include="..\src\bridge\audio_pcm.cpp" />
+    <ClCompile Include="..\src\bridge\mic_select.cpp" />
     <ClCompile Include="..\src\bridge\local_knob.cpp" />
     <ClCompile Include="..\src\bridge\app_settings.cpp" />
     <ClCompile Include="..\src\bridge\model_sampling.cpp" />
@@ -435,6 +436,8 @@
     <ClCompile Include="..\src\bridge\moe_streaming.cpp" />
     <ClCompile Include="..\src\bridge\http_framing.cpp" />
     <ClCompile Include="..\src\bridge\api_origin.cpp" />
+    <ClCompile Include="..\src\bridge\multipart.cpp" />
+    <ClCompile Include="..\src\bridge\api_transcription.cpp" />
     <ClCompile Include="..\src\bridge\sse.cpp" />
     <ClCompile Include="..\src\bridge\stop_sequence_filter.cpp" />
     <ClCompile Include="..\src\bridge\tool_request.cpp" />
@@ -445,13 +448,16 @@
     <ClCompile Include="..\src\bridge\preference_capture.cpp" />
     <ClCompile Include="..\src\bridge\capture_probe.cpp" />
     <ClCompile Include="..\src\bridge\catalogue.cpp" />
+    <ClCompile Include="..\src\bridge\model_recommendation.cpp" />
     <ClCompile Include="..\src\bridge\personalize.cpp" />
+    <ClCompile Include="..\src\bridge\trained_model.cpp" />
     <ClCompile Include="..\src\bridge\autopilot.cpp" />
     <!-- cli.cpp uses POSIX getopt — Linux only, excluded from UWP target -->
     <ClCompile Include="inference-bridge.cpp" />
     <ClCompile Include="native_capture.cpp" />
     <ClCompile Include="diffuse.cpp" />
     <ClCompile Include="asr-probe.cpp" />
+    <ClCompile Include="mic-capture.cpp" />
     <ClCompile Include="op-repro.cpp" />
   </ItemGroup>
 

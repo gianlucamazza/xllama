@@ -10,6 +10,7 @@
 #include "xllama/personalize.h"
 #include "MainPage.h"
 #include "inference-bridge.h"
+#include "mic-capture.h"
 #include "xllama/compute_admission.h"
 #include "model-downloader.h"
 #include "xllama/transient_job.h"
@@ -20,7 +21,9 @@
 #ifndef XLLAMA_STORE_SKU
 #include "api-server.h"
 #include "xllama/benchmark_identity.h"
+#include "xllama/app_settings.h"
 #include "xllama/d3d12_fault_probe.h"
+#include "xllama/local_knob.h"
 #include "xllama/d3d12_queue_probe.h"
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <filesystem>
@@ -405,6 +408,10 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
             }
         }
 
+        // Microphone consent asked from this window (#1067): a headless probe
+        // cannot raise the system prompt.
+        ::xllama::bridge::start_mic_consent_if_requested();
+
         // LAN HTTP endpoint (OpenAI-compat), opt-in and default OFF: started
         // only when LocalState\api.flag exists. The flag is NOT consumed — the
         // server is persistent and coexists with the live XAML chat UI, unlike
@@ -609,7 +616,18 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
             ::xllama::log_output("[xllama] d3d12fault.flag detected -> headless d3d12 fault "
                                  "probe\n");
-            const std::string model = winrt::to_string(::xllama::DefaultChatModelId());
+            // The CPU check runs on the chat model the user chose. No model is a
+            // default, so the probe refuses rather than pick one.
+            std::string model;
+            if (const auto text = ::xllama::read_local_file(::xllama::kSettingsFileName))
+                model = ::xllama::parse_app_settings(*text).settings.model;
+            if (model.empty())
+                model = ::xllama::read_local_text("model.txt");
+            if (model.empty()) {
+                ::xllama::log_output("[xllama] d3d12fault: no chat model chosen (settings.json "
+                                     "model or model.txt) - refusing to pick one\n");
+                return 1;
+            }
             winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
                 [request, model] {
                     ::xllama::bridge::run_d3d12_fault(request.hardware, model, request.weight_mib);

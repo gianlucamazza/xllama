@@ -60,9 +60,8 @@ void MainPageController::LoadSettings() {
     // Back-compat: also read model.txt if model not set via settings.json
     if (m_model_filename.empty()) {
         // UTF-8, read the same way as the headless bench (local_knob.h).
+        // Empty is a real state: no model chosen, and none is a default.
         m_model_filename = ::xllama::utf8_to_wstring(::xllama::read_local_text("model.txt"));
-        if (m_model_filename.empty())
-            m_model_filename = DefaultChatModelId();
     }
 
     const std::wstring flag_w =
@@ -103,13 +102,17 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     #ifndef XLLAMA_STORE_SKU
     std::vector<std::wstring> model_lora_status; // Personalize / runtime LoRA only
     #endif
-    int model_sel = 0;
+    // No model chosen: nothing is preselected, so Save cannot download one the
+    // user did not pick.
+    int model_sel = -1;
+    const ::xllama::ManifestEntry* recommended = ::xllama::recommended_chat_model(manifest);
     for (auto const& e : manifest) {
         if (e.kind == L"diffusion")
             continue; // image models belong to the Image dialog, not the chat picker
         if (!::xllama::role_is_chat(::xllama::wstring_to_utf8(e.role)))
             continue; // embedding and transcription models are not chat models
-        modelBox.Items().Append(winrt::box_value(winrt::hstring(e.display)));
+        modelBox.Items().Append(winrt::box_value(
+            winrt::hstring(::xllama::format_model_choice_label(e, &e == recommended))));
         if (m_model_filename == e.name)
             model_sel = (int)model_keys.size();
         model_keys.push_back(e.name);
@@ -132,6 +135,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         model_lora_status.push_back(L"Runtime LoRA: unknown (custom model)");
     #endif
     }
+    modelBox.PlaceholderText(L"Choose a model to download");
     modelBox.SelectedIndex(model_sel);
 
     #ifndef XLLAMA_STORE_SKU
@@ -528,7 +532,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     int mi = modelBox.SelectedIndex();
     self->m_sampling = edit->user; // only what the user chose; the rest is the model's
     // Slider first — model switch may override with a catalogue n_predict
-    // (thinking tier 1024). The slider still shows the previous model’s value
+    // (#223). The slider still shows the previous model’s value
     // until Settings is reopened, so a stale read must not clobber the knob.
     self->m_n_predict = static_cast<int>(nPredSlider.Value());
     if (mi >= 0 && mi < (int)model_keys.size()) {

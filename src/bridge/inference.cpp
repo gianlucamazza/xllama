@@ -7,6 +7,7 @@
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
 #include "xllama/prompt_budget.h"
+#include "xllama/routing_policy.h"
 
 #include <algorithm>
 #include <chrono>
@@ -598,8 +599,9 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     }
 
     llama_model_params mparams = llama_model_default_params();
+    // Layers asked of the d3d12 backend; > 0 selects the GPU context and
+    // pools below. res.gpu_layers is set to what was placed after the load.
     const int gpu_layers = apply_gguf_gpu_layers(params.n_gpu_layers, mparams, abs_model_path);
-    res.gpu_layers = gpu_layers;
 
     if (params.on_status)
         params.on_status("loading model");
@@ -622,6 +624,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     }
     LlamaModelPtr model(raw_model);
     log_output("[xllama] model loaded\n");
+    res.gpu_layers = gguf_placed_gpu_layers(gpu_layers, model.get());
     if (gpu_layers > 0) {
         const GpuMemInfo gpu = gpu_mem_info();
         if (gpu.available) {
@@ -651,8 +654,17 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
 
     const int n_threads = params.n_threads > 0 ? params.n_threads : detect_threads_llama();
 
+    // The session's context rule (#570): the request, capped at the model's
+    // trained context. Above it llama.cpp only warns and the model runs past
+    // what it was trained on.
+    const int n_ctx_train = gguf_context_length(abs_model_path);
+    const int n_ctx = bound_gguf_n_ctx(params.n_ctx, n_ctx_train);
+    if (n_ctx < session_n_ctx(params.n_ctx))
+        log_output("[xllama] n_ctx " + std::to_string(session_n_ctx(params.n_ctx)) +
+                   " capped at the model's trained context " + std::to_string(n_ctx) + "\n");
+
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = static_cast<uint32_t>(params.n_ctx);
+    cparams.n_ctx = static_cast<uint32_t>(n_ctx);
     cparams.n_threads = n_threads;
     // Prefill runs on n_threads_batch (default 4, independent of n_threads) —
     // see LlamaSession::generate and #168.
@@ -715,6 +727,13 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
         log_output("[xllama] KV cache: q8_0 + flash attention (#171)\n");
     }
 
+    // What the admission is judged against: the working set with the weights
+    // loaded and no context yet, as LlamaSession sees it. Read here, where it
+    // costs nothing; the verdict itself is computed after the measurement
+    // (report_admission below), because its dry run would otherwise sit inside
+    // the window peak_ws_mb covers and move a measured column.
+    const std::size_t host_in_use_before_context_mb = working_set_mb();
+
     GgufCpuThreadpools cpu_pools; // outlives ctx below (llama_gpu.h)
     llama_context* raw_ctx = llama_init_from_model(model.get(), cparams);
     if (!raw_ctx && params.kv_q8) {
@@ -733,6 +752,10 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     log_gguf_ws("after context");
     cpu_pools.attach(gpu_layers, ctx.get(), static_cast<int>(cparams.n_threads),
                      static_cast<int>(cparams.n_threads_batch));
+    if (gpu_layers > 0) {
+        res.gpu_weight_bytes = gguf_d3d12_weight_bytes(ctx.get());
+        log_gguf_gpu_placement(res.gpu_layers, gpu_layers, res.gpu_weight_bytes);
+    }
 
     if (adapter) {
         llama_adapter_lora* arr[1] = {adapter.get()};
@@ -759,6 +782,9 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     // for why an oversized logical batch aborts rather than erroring.
     const int n_prompt_tokens = static_cast<int>(tokens.size());
     const int n_ctx_active = static_cast<int>(llama_n_ctx(ctx.get()));
+    // What the run uses, not what it asked for: llama.cpp raises a context
+    // below its minimum, so the request alone would misreport it.
+    res.n_ctx = n_ctx_active;
     if (n_prompt_tokens + 1 > n_ctx_active) {
         res.error_msg = context_overflow_message(n_prompt_tokens, n_ctx_active);
         log_output(("[xllama] " + res.error_msg + "\n").c_str());
@@ -867,7 +893,16 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     dlp.ctx = ctx.get();
     dlp.sampler = sampler.get();
     dlp.vocab = vocab;
-    dlp.n_predict = params.n_predict;
+    // The session's generation rule: no more tokens than the context has room
+    // for. Before, a request larger than the room ran into the end of the
+    // context and the decode failed.
+    const int n_predict_eff = generation_room(params.n_predict, n_ctx_active, n_prompt_tokens);
+    if (n_predict_eff < params.n_predict)
+        log_output("[xllama] n_predict " + std::to_string(params.n_predict) + " bounded to " +
+                   std::to_string(n_predict_eff) + " by the context (" +
+                   std::to_string(n_ctx_active) + " tokens, " + std::to_string(n_prompt_tokens) +
+                   " in the prompt)\n");
+    dlp.n_predict = n_predict_eff;
     dlp.stop_sequences = &params.stop_sequences;
     dlp.abort_flag = params.abort_flag;
     dlp.on_token = params.on_token;
@@ -878,7 +913,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     // Prefill has finished. Lookup can append directly to the prompt buffer.
     dlp.token_history = params.prompt_lookup ? &tokens : nullptr;
     dlp.watchdog = &wd;
-    wd.enter_decode(params.n_predict);
+    wd.enter_decode(n_predict_eff);
     const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
     res.d3d12_decode = d3d12_meter.take("decode");
     if (params.echo_stdout)
@@ -914,6 +949,32 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
                  : 0.0,
              res.peak_ws_mb, res.n_drafted, res.n_spec_accepted);
     log_output(log_buf);
+
+    // The session's memory admission for the context this run created. Reported,
+    // not enforced (#1071): the GUI and the LAN API refuse a load that does not
+    // fit; a benchmark or probe run stays reproducible and its log says what the
+    // app would have answered. Every measured value is already in |res|, so the
+    // dry run cannot change one. The weights were resident before the context,
+    // so the estimate charges only the context and compute buffers, against the
+    // working set read at that point; a GPU-layer run uses the post-load GPU
+    // reading taken above.
+    {
+        const std::optional<SessionMemory> need =
+            estimate_session_memory(abs_model_path, mparams, cparams, /*weights_resident=*/true);
+        if (need) {
+            const MemoryVerdict verdict =
+                admit_session_memory(*need, res.n_ctx, host_in_use_before_context_mb,
+                                     app_memory_limit_mb(), res.gpu_mem_mb, res.gpu_budget_mb);
+            res.memory_admission = verdict;
+            log_output(std::string("[xllama] admission (reported, not enforced): ") +
+                       (verdict.ok ? "would admit" : "would refuse: " + verdict.message) +
+                       ", host " + std::to_string(need->host_mb()) + " MB, device " +
+                       std::to_string(need->device_mb) + " MB, n_ctx " + std::to_string(res.n_ctx) +
+                       "\n");
+        } else {
+            log_output("[xllama] admission (reported, not enforced): memory dry run failed\n");
+        }
+    }
 
     return res;
 }

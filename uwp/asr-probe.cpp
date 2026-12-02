@@ -100,6 +100,8 @@ void run_probe(ProbeResult& r) {
         throw std::runtime_error("asr_hint.txt contains a special token");
     }
     r.runs_per_clip = read_local_int_in("asr_runs.txt", 4, 1, 8);
+    const std::chrono::milliseconds budget =
+        asr::transcribe_budget(read_local_text(asr::kTranscribeBudgetKnob));
     log_output("[xllama] asr: model " + r.model + ", runs " + std::to_string(r.runs_per_clip) +
                "\n");
 
@@ -137,7 +139,11 @@ void run_probe(ProbeResult& r) {
             clip.source_seconds = input->source_seconds();
             clip.active_seconds = input->energy().active_seconds;
             clip.has_speech = input->energy().has_speech;
-            const asr::Transcript tr = transcriber.transcribe(*input, r.language, r.hint);
+            const asr::Transcript tr = transcriber.transcribe(*input, r.language, r.hint, budget);
+            if (tr.timed_out)
+                throw std::runtime_error(name + ": transcription ended after its " +
+                                         std::to_string(budget.count()) +
+                                         " ms budget (timeout, #1059)");
             t.process_ms = tr.timings.process_ms;
             t.generate_ms = tr.timings.generate_ms;
             t.tokens = tr.timings.tokens;

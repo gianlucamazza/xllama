@@ -118,6 +118,7 @@ class SelftestGate(unittest.TestCase):
             driver = work / "bench-d3d12-selftest.sh"
             shutil.copy(ROOT / "scripts" / driver.name, driver)
             shutil.copy(SPEC.origin, work)
+            shutil.copy(ROOT / "scripts/d3d12_selftest_contract.py", work)
             shutil.copy(ROOT / "scripts/console_run_log.py", work)
             shutil.copy(ROOT / "scripts/console-app-state.sh", work)
             shutil.copy(ROOT / "scripts/console-headless-run.sh", work)
@@ -159,6 +160,7 @@ esac
             marker = "[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n"
             run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
+                       XLLAMA_SOURCE_ROOT=str(ROOT),
                        XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
                        LOG_FETCHED=str(work / "log-fetched"),
                        RUN_LOG=str(run_log), CAPS_FILE=str(caps_file), XLLAMA_EXPECTED_PFN="",
@@ -376,7 +378,7 @@ esac
         # Synthesize the 36 tail rows from a real decode row of each quant.
         rows = receipt("off")
         tails = []
-        for quant, n, k, cols in sorted(gate.PREFILL_COLUMNS):
+        for quant, n, k, cols in sorted(gate.CONTRACT.prefill_tail_cases):
             row = dict(next(r for r in rows if r["type"] == quant))
             row.update(n=str(n), k=str(k), ncols=str(cols))
             tails.append(row)
@@ -392,6 +394,28 @@ esac
         bad[0]["rel_err"] = "2e-05"
         with self.assertRaisesRegex(ValueError, "exceeds"):
             verify(rows + bad, log=log, prefill_columns=True)
+
+    def test_gpu_quant_profile(self):
+        rows = receipt("off")
+        quant = []
+        for typ, n, k, cols in sorted(gate.CONTRACT.gpu_quant_cases):
+            row = dict(rows[0])
+            row.update(type=typ, n=str(n), k=str(k), ncols=str(cols), rel_err="0", error="-")
+            quant.append(row)
+        log = gate.GPU_QUANT_LOG + "\n"
+        self.assertEqual(verify(rows + quant, log=log, gpu_quant=True), len(rows) + 3)
+        for candidate, args in [(rows + quant, {}),                                # knob on, profile off
+                                (rows, dict(log=log, gpu_quant=True)),             # rows missing
+                                (rows + quant[1:], dict(log=log, gpu_quant=True)),
+                                (rows + quant, dict(gpu_quant=True))]:             # pipelines not proven
+            with self.subTest(n=len(candidate), args=args), self.assertRaises(ValueError):
+                verify(candidate, **args)
+        for changes, message in [({"rel_err": "0.001"}, "exceeds"),               # any byte off fails
+                                 ({"error": "q8 byte 7 differs from the host twin"}, "differs"),
+                                 ({"ok": "0"}, "ok=1"), ({"d3d12_ran": "0"}, "ok=1")]:
+            bad = [dict(quant[0], **changes)] + quant[1:]
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                verify(rows + bad, log=log, gpu_quant=True)
 
     def test_optional_pipeline_diagnostic(self):
         rows = receipt("off")

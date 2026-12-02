@@ -1,6 +1,6 @@
 # xllama
 
-xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S in Developer Mode. The main way to use it today is an app you sideload onto the console: chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. The first launch needs an internet connection.
+xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S in Developer Mode. The main way to use it today is an app you sideload onto the console: chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. No model ships in the app: the first model you choose needs an internet connection to download.
 
 [![build-uwp](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml)
 [![build-linux](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml)
@@ -13,7 +13,7 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 <!-- XLLAMA_DOI_END -->
 
 Supported on Series S and Series X. The project's own figures are measured on a Series S; the Series X figures below were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, and are labelled as such ([details](docs/positioning.md#series-x)).
-On a Series S, the default model LFM2.5-350M generates text at **98.3 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
+On a Series S, the recommended model LFM2.5-350M generates text at **98.3 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
 
 On a Series X, measured by Joshua Henne (Eidon Labs Inc.), xllama contributor (xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434); raw runs in [`series-x-end-to-end-2026-11-13.csv`](bench/results/series-x-end-to-end-2026-11-13.csv)), not by the project:
 
@@ -41,7 +41,7 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.12.0.0 that is `xllama_1.12.0.2849_x64.msix`, `xllama_1.12.0.2849_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
 4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
 5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
-6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
+6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, **Choose a model** lists the catalogue with sizes and measured speeds, with LFM2.5-350M (~219 MB) preselected as recommended. The package contains no model, and nothing downloads until you pick one. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 
@@ -108,10 +108,9 @@ Each chart states its source files, run dates and builds; not a speed claim beyo
 | Granite 4.2 3B ¹ `granite42-3b` | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 2567 | not measured | [2026-12-01](bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
 | Gemma 4 E2B `gemma4-e2b` | chat (2.45 GB, advanced) | GGUF Q3_K_S | 2446 MB | 2048 (app default) | 15.3 (llama.cpp CPU) | 2731 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv) |
 | Granite 4.0 H Tiny ¹ `granite40-h-tiny` | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 3100 | not measured | [2026-11-24](bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
-| LFM2.5 8B-A1B `lfm25-8b-a1b` | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 8192 | 14.5 (llama.cpp CPU) | 3553 | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](bench/results/phase15-moe-console.csv) |
+| LFM2.5 8B-A1B `lfm25-8b-a1b` | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 3553 | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](bench/results/phase15-moe-console.csv) |
 | Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 533 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
 | Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 1176 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
-| LFM2.5 1.2B Thinking `lfm25-1.2b-thinking` | thinking | GGUF Q4_K_M | 731 MB | 2048 (app default) | 36.7 (llama.cpp CPU) | 811 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
 
 Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](docs/model-matrix.md).
 

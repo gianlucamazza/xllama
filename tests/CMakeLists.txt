@@ -57,6 +57,9 @@ add_executable(xllama-tests
     test_path.cpp
     test_bench.cpp
     test_audio_pcm.cpp
+    test_mic_select.cpp
+    test_multipart.cpp
+    test_api_transcription.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
@@ -115,6 +118,7 @@ add_executable(xllama-tests
     test_memory_admission.cpp
     test_granite_hybrid_snapshot.cpp
     test_personalize.cpp
+    test_trained_model.cpp
     test_api_config.cpp
     test_api_activity.cpp
     test_api_discovery.cpp
@@ -136,6 +140,7 @@ add_executable(xllama-tests
     test_speculative.cpp
     test_capture_probe.cpp
     test_catalogue.cpp
+    test_model_recommendation.cpp
     test_content_filter.cpp
 )
 

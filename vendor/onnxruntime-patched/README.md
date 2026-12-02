@@ -19,11 +19,17 @@ release (hash must match `SHA256SUMS`).
 
 ## Producing / refreshing the DLL
 
-- **CI rebuild (slow, 1–3 h):** `gh workflow run build-uwp-ort-patched.yml`
-  uploads `onnxruntime-patched-dll`. After console re-validation, update the
-  `vendor-dlls-v2` release asset and `SHA256SUMS`.
-- **Local:** `./scripts/vendor-ort-extdata-patch.ps1 -Build` (VS2022 + Python +
-  CMake; ORT tag `v<version>` from `uwp/packages.config`).
+- **CI rebuild (slow, 1–3 h):**
+  `gh workflow run build-uwp-ort-patched.yml -f ort_source_url=<git url> -f genai_source_url=<git url>`
+  uploads `onnxruntime-patched-dll`. Both source URLs are required because the
+  Microsoft repositories return 404 (#646). After console re-validation,
+  publish it in the next `vendor-dlls-vN` release (a released asset is never
+  replaced in place) and point `SHA256SUMS` and `VENDOR_RELEASE` at it.
+- **Local:** `./scripts/vendor-ort-extdata-patch.ps1 -Build -SourceUrl <git url>`
+  (VS2022 + Python + CMake). It fetches the pinned commit
+  (`python scripts/prepare_ort_source.py --pin`, the nuspec's) with its
+  submodules, which are onnx, libprotobuf-mutator and emsdk, none of them from
+  Microsoft.
 
 The rebuild verifies both fresh and reused checkouts against the source commit
 from the [official NuGet manifest](https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.nuspec).

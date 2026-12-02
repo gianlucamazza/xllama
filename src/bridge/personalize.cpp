@@ -6,6 +6,7 @@
 #include "xllama/json_utils.h"
 #include "xllama/preference_capture.h"
 #include "xllama/training.h"
+#include "xllama/utf8_utils.h"
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -159,65 +160,14 @@ std::string format_personalize_job_json(const TrainingJob& job) {
     return os.str();
 }
 
-bool publish_personalized_manifest(const std::filesystem::path& path, uint64_t model_bytes,
-                                   std::string* err) {
-    using Json = nlohmann::ordered_json;
-    std::error_code ec;
-    Json root = Json::object();
-    if (std::filesystem::exists(path, ec)) {
-        std::ifstream input(path, std::ios::binary);
-        if (!input) {
-            set_err(err, "Could not open the local manifest");
-            return false;
-        }
-        root = Json::parse(input, nullptr, false);
-        if (input.bad() || !root.is_object() || !root.contains("models") ||
-            !root["models"].is_array()) {
-            set_err(err, "Could not read the existing local manifest");
-            return false;
-        }
-    } else if (ec) {
-        set_err(err, "Could not inspect the local manifest: " + ec.message());
-        return false;
-    } else {
-        root["models"] = Json::array();
-    }
-    auto& models = root["models"];
-    auto entry = Json::parse(personalized_manifest_override_json(kPersonalizedModelId,
-                                                                 kPersonalizedDisplay, model_bytes))
-                     .at("models")
-                     .at(0);
-    for (auto it = models.begin(); it != models.end();) {
-        if (it->is_object() && it->contains("name") && it->at("name") == kPersonalizedModelId)
-            it = models.erase(it);
-        else
-            ++it;
-    }
-    models.push_back(std::move(entry));
-    if (!replace_file_bytes(path, root.dump(2))) {
-        set_err(err, "Could not replace the local manifest");
-        return false;
-    }
-    return true;
-}
-
 namespace {
 namespace fs = std::filesystem;
 
-// Every step of a publication is durable before the next one starts
-// (atomic_file.h), so the journal a restart reads is the one on the device.
 void move_durably(const fs::path& from, const fs::path& to) {
     std::error_code ec;
     if (!durable_rename(from, to, ec))
         throw std::runtime_error("Could not move " + from.filename().string() + " to " +
                                  to.filename().string() + ": " + ec.message());
-}
-
-void copy_durably(const fs::path& from, const fs::path& to) {
-    fs::copy_file(from, to);
-    std::error_code ec;
-    if (!sync_file(to, ec))
-        throw std::runtime_error("Could not flush " + to.filename().string() + ": " + ec.message());
 }
 
 void remove_durably(const fs::path& path) {
@@ -227,128 +177,147 @@ void remove_durably(const fs::path& path) {
                                  ec.message());
 }
 
-// Move the journal out of the recovery path before deleting any of its contents.
-// A restart then sees either a complete rollback journal or a committed generation.
-void finish_publication(const fs::path& dir) {
-    const auto done = dir / ".publish-done";
-    move_durably(dir / ".publish-pending", done);
-    std::error_code ignored;
-    fs::remove_all(done, ignored);
-}
-
-void restore_publication_file(const fs::path& journal, const char* name, const fs::path& target) {
+void restore_legacy_file(const fs::path& journal, const char* name, const fs::path& target) {
     const auto backup = journal / name;
     if (fs::exists(backup))
         move_durably(backup, target);
     else if (fs::exists(journal / (std::string(name) + ".absent")))
         remove_durably(target);
-    // An existing target with neither record was never moved, or already restored.
 }
 
-void prepare_backup(const fs::path& stage, const char* name, const fs::path& target, bool copy) {
-    if (!fs::exists(target)) {
-        if (!replace_file_bytes(stage / (std::string(name) + ".absent"), ""))
-            throw std::runtime_error("Could not record prior publication state");
-    } else if (!fs::is_regular_file(target)) {
-        throw std::runtime_error("Unexpected directory in model publication");
-    } else if (copy) {
-        copy_durably(target, stage / name);
+// The "personalized" entry the old publisher put in the operator's override.
+void drop_legacy_override_entry(const fs::path& manifest) {
+    using Json = nlohmann::ordered_json;
+    std::error_code ec;
+    if (!fs::exists(manifest, ec))
+        return;
+    std::ifstream input(manifest, std::ios::binary);
+    Json root = Json::parse(input, nullptr, false);
+    input.close();
+    if (!root.is_object() || !root.contains("models") || !root["models"].is_array())
+        return; // not ours to rewrite; LoadModelManifest reports it
+    auto& models = root["models"];
+    const auto before = models.size();
+    for (auto it = models.begin(); it != models.end();) {
+        if (it->is_object() && it->contains("name") && it->at("name") == kPersonalizedModelId)
+            it = models.erase(it);
+        else
+            ++it;
     }
+    if (models.size() != before && !replace_file_bytes(manifest, root.dump(2)))
+        throw std::runtime_error("Could not rewrite the local manifest");
 }
 } // namespace
 
-bool recover_personalized_publication(const fs::path& local, std::string* err) {
-    const auto dir = local / "models" / kPersonalizedModelId;
-    const auto pending = dir / ".publish-pending";
+bool migrate_legacy_personalized(const fs::path& local, std::string* err) {
+    const fs::path legacy = local / kModelsRootDir / kPersonalizedModelId;
+    const fs::path dir = local / kTrainedRootDir / kPersonalizedModelId;
     try {
-        // These two directories contain no rollback state needed by the live generation.
-        fs::remove_all(dir / ".publish-stage");
-        fs::remove_all(dir / ".publish-done");
-        if (!fs::exists(pending))
+        std::error_code ec;
+        // Finish an interrupted publication of the old layout first: its
+        // journal also restores the operator manifest it had rewritten.
+        const fs::path pending = legacy / ".publish-pending";
+        fs::remove_all(legacy / ".publish-stage", ec);
+        fs::remove_all(legacy / ".publish-done", ec);
+        if (fs::exists(pending)) {
+            restore_legacy_file(pending, "old-model", legacy / kTrainedModelFile);
+            restore_legacy_file(pending, "old-manifest", local / "manifest.json");
+            restore_legacy_file(pending, "old-marker", legacy / kModelCompleteMarker);
+            move_durably(pending, legacy / ".publish-done");
+            fs::remove_all(legacy / ".publish-done", ec);
+        }
+        const bool legacy_model = fs::is_regular_file(legacy / kTrainedModelFile, ec) &&
+                                  fs::is_regular_file(legacy / kModelCompleteMarker, ec);
+        // A migration cut short after the move: the weights are already here.
+        const bool moved = !fs::exists(dir / kModelCompleteMarker, ec) &&
+                           fs::is_regular_file(dir / kTrainedModelFile, ec);
+        if (!legacy_model && !moved) {
+            drop_legacy_override_entry(local / "manifest.json");
             return true;
-        restore_publication_file(pending, "old-model", dir / "model.gguf");
-        restore_publication_file(pending, "old-manifest", local / "manifest.json");
-        restore_publication_file(pending, "old-marker", dir / ".complete");
-        finish_publication(dir);
+        }
+        if (fs::exists(dir / kModelCompleteMarker, ec))
+            return true; // a model published with provenance wins; leave the old one alone
+        fs::create_directories(dir);
+        if (legacy_model) {
+            remove_durably(legacy / kModelCompleteMarker);
+            move_durably(legacy / kTrainedModelFile, dir / kTrainedModelFile);
+        }
+        TrainedModel m;
+        m.id = kPersonalizedModelId;
+        m.display = kPersonalizedDisplay;
+        m.method = "partial_ft";
+        m.base.source = "not recorded: published before trained models kept their provenance";
+        m.model_bytes = fs::file_size(dir / kTrainedModelFile);
+        if (!replace_file_bytes(dir / kTrainedProvenanceFile, format_trained_provenance(m)) ||
+            !replace_file_bytes(dir / kModelCompleteMarker, "ok"))
+            throw std::runtime_error("Could not write the migrated model's provenance");
+        drop_legacy_override_entry(local / "manifest.json");
+        fs::remove_all(legacy, ec);
         return true;
     } catch (const std::exception& e) {
-        set_err(err, e.what());
+        set_err(err, std::string("migrating the personalized model: ") + e.what());
         return false;
     }
 }
 
-bool publish_personalized_model(const fs::path& local, const fs::path& merged, std::string* err) {
-    const auto dir = local / "models" / kPersonalizedModelId;
-    const auto stage = dir / ".publish-stage";
-    const auto pending = dir / ".publish-pending";
-    const auto model = dir / "model.gguf";
-    const auto manifest = local / "manifest.json";
-    const auto marker = dir / ".complete";
-    if (!recover_personalized_publication(local, err))
-        return false;
-    try {
-        fs::create_directories(stage);
-        prepare_backup(stage, "old-model", model, false);
-        prepare_backup(stage, "old-marker", marker, true);
-        prepare_backup(stage, "old-manifest", manifest, true);
-        if (fs::exists(stage / "old-manifest"))
-            copy_durably(stage / "old-manifest", stage / "new-manifest");
-        const auto size = fs::file_size(merged);
-        if (size == 0)
-            throw std::runtime_error("Empty merged model");
-        std::string manifest_error;
-        if (!publish_personalized_manifest(stage / "new-manifest", size, &manifest_error))
-            throw std::runtime_error(manifest_error);
-        copy_durably(merged, stage / "new-model");
-        if (fs::file_size(stage / "new-model") != size ||
-            !replace_file_bytes(stage / "new-marker", "ok"))
-            throw std::runtime_error("Could not stage the complete personalized model");
-        std::error_code sync_ec;
-        if (!sync_directory(stage, sync_ec))
-            throw std::runtime_error("Could not flush the publication stage: " + sync_ec.message());
-        move_durably(stage, pending);
-        // On Windows a removal is not write-through; a marker that survives a
-        // power loss is still rolled back from the journal on restart.
-        remove_durably(marker);
-        if (fs::exists(model))
-            move_durably(model, pending / "old-model");
-        move_durably(pending / "new-model", model);
-        move_durably(pending / "new-manifest", manifest);
-        move_durably(pending / "new-marker", marker);
-        finish_publication(dir);
-        return true;
-    } catch (const std::exception& e) {
-        set_err(err, e.what());
-        std::error_code ignored;
-        fs::remove_all(stage, ignored);
-        std::string recovery_error;
-        if (!recover_personalized_publication(local, &recovery_error) && err)
-            *err += "; recovery: " + recovery_error;
-        return false;
-    }
+bool recover_personalized_publication(const fs::path& local, std::string* err) {
+    return migrate_legacy_personalized(local, err) &&
+           recover_trained_publication(local, kPersonalizedModelId, err);
 }
 
-std::string personalized_manifest_override_json(const std::string& model_id,
-                                                const std::string& display, uint64_t approx_bytes) {
-    const std::string id = model_id.empty() ? kPersonalizedModelId : model_id;
-    const std::string disp = display.empty() ? kPersonalizedDisplay : display;
-    std::ostringstream os;
-    os << "{\n"
-       << "  \"models\": [\n"
-       << "    {\n"
-       << "      \"name\": \"" << json_escape(id) << "\",\n"
-       << "      \"display\": \"" << json_escape(disp) << "\",\n"
-       << "      \"kind\": \"gguf\",\n"
-       << "      \"files\": [\n"
-       << "        {\n"
-       << "          \"filename\": \"model.gguf\",\n"
-       << "          \"approx_bytes\": " << approx_bytes << "\n"
-       << "        }\n"
-       << "      ]\n"
-       << "    }\n"
-       << "  ]\n"
-       << "}\n";
-    return os.str();
+TrainedBase personalize_base_provenance(const std::string& base_path,
+                                        const ManifestEntry* catalogue_base,
+                                        const std::string& sidecar_json) {
+    TrainedBase base;
+    base.file = base_path;
+    if (catalogue_base && catalogue_base->origin == ModelOrigin::Catalogue) {
+        base.id = wstring_to_utf8(catalogue_base->name);
+        for (const ModelFile& f : catalogue_base->files)
+            if (!f.sha256.empty() && (f.role.empty() || f.role == L"weight")) {
+                base.sha256 = wstring_to_utf8(f.sha256);
+                break;
+            }
+        base.source = "catalogue";
+        return base;
+    }
+    using Json = nlohmann::json;
+    const Json side = Json::parse(sidecar_json, nullptr, false);
+    if (side.is_object() && side.contains("source") && side["source"].is_string() &&
+        !side["source"].get<std::string>().empty())
+        base.source = side["source"].get<std::string>();
+    else
+        base.source = "operator upload; no " + std::string(kPersonalizeBaseSidecar) +
+                      " says where it came from";
+    if (side.is_object() && side.contains("base") && side["base"].is_string())
+        base.id = side["base"].get<std::string>();
+    return base;
+}
+
+TrainedModel make_personalized_model(const TrainedBase& base, const std::string& created,
+                                     int samples, const TrainOutcome& outcome) {
+    TrainedModel m;
+    m.id = kPersonalizedModelId;
+    m.display = kPersonalizedDisplay;
+    m.base = base;
+    m.method = "partial_ft";
+    m.created = created;
+    m.samples = samples;
+    m.retention_base = outcome.retention_base;
+    m.retention_trained = outcome.retention_trained;
+    m.retention_limit = outcome.retention_limit;
+    return m;
+}
+
+bool publish_personalized_model(const fs::path& local, const TrainedModel& meta,
+                                const fs::path& merged, std::string* err) {
+    if (!recover_personalized_publication(local, err) ||
+        !publish_trained_model(local, meta, merged, err))
+        return false;
+    // The published copy is the model now; the run's merged.gguf is a
+    // duplicate of several hundred MB.
+    std::error_code ignored;
+    fs::remove(merged, ignored);
+    return true;
 }
 
 PreferenceSampleCounts count_preference_samples(const std::string& samples_path) {

@@ -117,6 +117,8 @@ HttpHead parse_http_head(std::string_view data, size_t max_body) {
                 return fail(400, "conflicting Content-Length");
             have_length = true;
             head.content_length = length;
+        } else if (key == "content-type") {
+            head.content_type = std::string(value);
         }
         if (key == "origin") {
             if (head.has_origin && value != head.origin)
@@ -146,15 +148,22 @@ const char* http_framing_status(int code) {
 }
 
 std::string http_json_response(std::string_view status, std::string_view json) {
+    return http_response(status, "application/json", json);
+}
+
+std::string http_response(std::string_view status, std::string_view content_type,
+                          std::string_view body) {
     std::string out = "HTTP/1.1 ";
     out += status;
-    out += "\r\nContent-Type: application/json\r\nContent-Length: ";
-    out += std::to_string(json.size());
+    out += "\r\nContent-Type: ";
+    out += content_type;
+    out += "\r\nContent-Length: ";
+    out += std::to_string(body.size());
     // Allow-Origin alone is not enough for browser clients: they send a custom
     // Authorization header + application/json, which triggers a CORS preflight
     // (cors_preflight_response).
     out += "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
-    out += json;
+    out += body;
     return out;
 }
 

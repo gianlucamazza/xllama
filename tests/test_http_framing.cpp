@@ -146,3 +146,21 @@ TEST_CASE("parse_http_head: Origin is kept for the origin check (#968)") {
     CHECK(h.status == 400);
     CHECK(h.error == "conflicting Origin");
 }
+
+TEST_CASE("http head: Content-Type is kept as sent, for multipart routes") {
+    const std::string req = "POST /v1/audio/transcriptions HTTP/1.1\r\n"
+                            "content-type: multipart/form-data; boundary=\"x;y\"\r\n"
+                            "Content-Length: 4\r\n\r\nbody";
+    const xllama::HttpHead head = xllama::parse_http_head(req);
+    CHECK(head.status == 0);
+    CHECK(head.content_type == "multipart/form-data; boundary=\"x;y\"");
+    CHECK(xllama::parse_http_head("GET / HTTP/1.1\r\n\r\n").content_type.empty());
+}
+
+TEST_CASE("http reply: any media type, same framing as JSON") {
+    CHECK(xllama::http_response("200 OK", "text/plain; charset=utf-8", "Ciao") ==
+          "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 4\r\n"
+          "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\nCiao");
+    CHECK(xllama::http_json_response("200 OK", "{}") ==
+          xllama::http_response("200 OK", "application/json", "{}"));
+}

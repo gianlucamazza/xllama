@@ -126,7 +126,10 @@ add_library(xllama STATIC
     src/bridge/moe_streaming.cpp
     src/bridge/http_framing.cpp
     src/bridge/api_origin.cpp
+    src/bridge/multipart.cpp
+    src/bridge/api_transcription.cpp
     src/bridge/audio_pcm.cpp
+    src/bridge/mic_select.cpp
     src/bridge/sse.cpp
     src/bridge/stop_sequence_filter.cpp
     src/bridge/tool_transcript.cpp
@@ -137,9 +140,11 @@ add_library(xllama STATIC
     src/bridge/device_train.cpp
     src/bridge/preference_capture.cpp
     src/bridge/personalize.cpp
+    src/bridge/trained_model.cpp
     src/bridge/autopilot.cpp
     src/bridge/capture_probe.cpp
     src/bridge/catalogue.cpp
+    src/bridge/model_recommendation.cpp
     src/bridge/d3d12_capabilities.cpp
     src/bridge/d3d12_compute.cpp
     src/bridge/d3d12_fault_probe.cpp

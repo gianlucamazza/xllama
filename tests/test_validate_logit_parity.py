@@ -80,6 +80,9 @@ list-localstate)
         items="${items:+$items,}{\\"Name\\":\\"$(basename "$f")\\"}"
     done
     echo "{\\"Items\\":[$items]}" ;;
+fetch-file) [[ -e "$REMOTE/$3" ]] || exit 22; cp "$REMOTE/$3" "$4" ;;
+upload-file) cp "$2" "$REMOTE/$(basename "$2")" ;;
+delete-file) rm -f "${REMOTE:?}/${3:?}" ;;
 stop-app) rm -f "$STARTED" ;;
 start-app | restart-app)
     if [[ -e "$REMOTE/logits.flag" ]]; then
@@ -106,7 +109,11 @@ class ValidateLogitParity(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         scripts = self.tmp / "scripts"
         scripts.mkdir()
-        for name in ("validate-logit-parity.sh", "console-app-state.sh"):
+        for name in (
+            "validate-logit-parity.sh",
+            "console-app-state.sh",
+            "console-localstate-restore.sh",
+        ):
             shutil.copy(SCRIPTS / name, scripts / name)
         (scripts / "wdp-curl-auth.sh").write_text(
             textwrap.dedent(
@@ -203,6 +210,15 @@ class ValidateLogitParity(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(self.names(), ["api.flag", "model.txt"])
         self.assertTrue(self.started.exists())
+
+    def test_raw_receipt_dir_keeps_the_marker_bytes(self):
+        # The driver removes logits.done from the device; RAW_RECEIPT_DIR is the
+        # only place its bytes survive (#1044).
+        raw = self.tmp / "raw"
+        r = self.run_driver(RAW_RECEIPT_DIR=str(raw))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((raw / "logits.done").read_bytes(), b"ok")
+        self.assertEqual(self.names(), [])
 
     def test_an_app_that_was_stopped_stays_stopped(self):
         self.started.unlink()

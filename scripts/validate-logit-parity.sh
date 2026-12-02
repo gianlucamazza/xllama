@@ -15,7 +15,9 @@
 #               backends see the identical input string.
 #
 # Env: XBOX_IP/USER/PASS (Device Portal), MODEL (LocalState model name, default
-# from the golden sidecar or smollm2-360m-cpu-int4).
+# from the golden sidecar or smollm2-360m-cpu-int4). RAW_RECEIPT_DIR, when set,
+# receives logits.done byte for byte as the device wrote it; the script removes
+# the marker from the device on exit, so this is the only copy.
 #
 # NOTE: the ORT model uses its own tokenizer (ONNX) while the golden came from the
 # GGUF tokenizer. compare-logits.py fails closed when the vocabulary sizes differ
@@ -71,6 +73,8 @@ TMPDIR_LOCAL=$(mktemp -d)
 # them back on every exit.
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
 console_app_state_capture "$DEPLOY" "$PFN"
 
 WDP_FILE="${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState"
@@ -95,30 +99,9 @@ restart_app() {
 	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
-# "saved" (a copy is in TMPDIR_LOCAL/orig-<name>), "absent", or "" before the
-# script has looked.
-declare -A ORIGINAL=()
-remember_file() {
-	if download_file "$1" "${TMPDIR_LOCAL}/orig-$1"; then
-		ORIGINAL[$1]=saved
-	else
-		ORIGINAL[$1]=absent
-	fi
-}
-# shellcheck disable=SC2329 # called from cleanup, which the EXIT trap calls
-restore_file() {
-	case "${ORIGINAL[$1]:-}" in
-	saved)
-		cp "${TMPDIR_LOCAL}/orig-$1" "${TMPDIR_LOCAL}/$1"
-		upload_file "${TMPDIR_LOCAL}/$1" || echo "  Warning: could not restore $1 on the device" >&2
-		;;
-	absent) delete_file "$1" ;;
-	esac
-}
 # shellcheck disable=SC2329 # called from the EXIT trap
 cleanup() {
-	restore_file model.txt
-	restore_file prompt.txt
+	localstate_restore || true
 	for f in logits.flag logits.done logits.bin logits.bin.json; do
 		delete_file "$f"
 	done
@@ -126,8 +109,7 @@ cleanup() {
 	wdp_curl_auth_cleanup
 }
 trap 'console_app_state_finish "$?" cleanup' EXIT
-remember_file model.txt
-remember_file prompt.txt
+localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" model.txt prompt.txt
 
 echo "=== logit parity: ORT (device) vs llama.cpp golden ==="
 echo "  golden : $GOLDEN"
@@ -161,6 +143,10 @@ until download_file "logits.done" "${TMPDIR_LOCAL}/logits.done"; do
 	sleep 6
 	((elapsed += 6))
 done
+if [[ -n "${RAW_RECEIPT_DIR:-}" ]]; then
+	mkdir -p "$RAW_RECEIPT_DIR"
+	cp "${TMPDIR_LOCAL}/logits.done" "$RAW_RECEIPT_DIR/logits.done"
+fi
 if [[ "$(cat "${TMPDIR_LOCAL}/logits.done")" != "ok" ]]; then
 	echo "  FAIL: device reported dump failure (logits.done != ok)"
 	echo "logit-parity: FAIL"

@@ -34,13 +34,18 @@
     #include "xllama/api_request_fields.h"
     #include "xllama/api_route.h"
     #include "xllama/api_sampling.h"
+    #include "xllama/api_transcription.h"
     #include "xllama/app_settings.h"
+    #include "xllama/asr.h"
+    #include "xllama/audio_pcm.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
     #include "xllama/diffusion/request.h"
     #include "xllama/http_framing.h"
     #include "xllama/local_knob.h"
     #include "xllama/model_provision.h"
+    #include "xllama/model_recommendation.h"
+    #include "xllama/multipart.h"
     #include "xllama/path_utils.h"
     #include "xllama/personalize.h"
     #include "xllama/platform.h"
@@ -58,6 +63,7 @@
     #include "xllama/tool_request.h"
     #include "xllama/tool_template.h"
     #include "xllama/tool_transcript.h"
+    #include "xllama/trained_model.h"
     #include "xllama/transient_job.h"
     #include "xllama/utf8_utils.h"
 
@@ -155,6 +161,7 @@ int listen_port() {
 struct HttpRequest {
     std::string method;
     std::string path;
+    std::string content_type; // as sent; multipart routes read their boundary from it
     std::string body;
     bool has_origin = false; // a browser's Origin header (#968)
     std::string origin;
@@ -221,6 +228,7 @@ HttpRequest read_request(StreamSocket const& socket) {
     req.path = head.path;
     req.has_origin = head.has_origin;
     req.origin = head.origin;
+    req.content_type = head.content_type;
 
     const auto body_deadline = clock::now() + ::xllama::kHttpBodyDeadline;
     while (data.size() - head.body_start < head.content_length) {
@@ -1481,6 +1489,12 @@ std::string current_model_id() {
     return ::xllama::read_local_text("model.txt");
 }
 
+// LocalState, the root of models\ and trained\.
+std::filesystem::path local_root() {
+    return std::filesystem::path(
+        winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
+}
+
 // Catalogue ids ready to serve: every LocalState\models\<id> whose files make
 // it loadable (model_dir_files_ready — base GGUF or ORT layout). The active /
 // hinted model is appended if it is not already in the list (model.txt may
@@ -1499,6 +1513,11 @@ std::vector<std::string> servable_model_ids() {
         if (::xllama::model_dir_files_ready(files))
             ids.push_back(entry.path().filename().string());
     }
+    // Models trained on this console live apart, in LocalState\trained.
+    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(
+             std::filesystem::path(::xllama::resolve_local_path("")).parent_path()))
+        if (std::find(ids.begin(), ids.end(), t.id) == ids.end())
+            ids.push_back(t.id);
     std::sort(ids.begin(), ids.end());
     const std::string current = current_model_id();
     if (!current.empty() && !::xllama::usb_import_pending(root / current) &&
@@ -1568,6 +1587,7 @@ std::string models_json() {
     }
     if (active.empty())
         active = current_model_id();
+    const std::vector<::xllama::TrainedModel> trained = ::xllama::list_trained_models(local_root());
     std::vector<::xllama::ModelInfo> models;
     for (const std::string& id : servable_model_ids()) {
         ::xllama::ModelInfo m;
@@ -1576,6 +1596,11 @@ std::string models_json() {
         const ::xllama::ManifestEntry* entry =
             ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(id));
         if (entry) {
+            m.origin = ::xllama::model_origin_name(entry->origin);
+            if (entry->origin == ::xllama::ModelOrigin::Trained)
+                for (const ::xllama::TrainedModel& t : trained)
+                    if (t.id == id)
+                        m.trained = t;
             m.display = ::xllama::wstring_to_utf8(entry->display);
             m.model_name = ::xllama::wstring_to_utf8(entry->model_name);
             m.maker = ::xllama::wstring_to_utf8(entry->maker);
@@ -1994,6 +2019,22 @@ std::string handle_training_status() {
         if (JsonObject::TryParse(winrt::to_hstring(result_body), res) && res)
             root.Insert(L"result", res);
     }
+    // The model the in-app runs publish, with what it was trained from.
+    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(local_root())) {
+        if (t.id != ::xllama::kPersonalizedModelId)
+            continue;
+        JsonObject model;
+        model.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(t.id)));
+        model.Insert(L"display", JsonValue::CreateStringValue(winrt::to_hstring(t.display)));
+        model.Insert(L"base", t.base.id.empty()
+                                  ? JsonValue::CreateNullValue()
+                                  : JsonValue::CreateStringValue(winrt::to_hstring(t.base.id)));
+        model.Insert(L"base_source",
+                     JsonValue::CreateStringValue(winrt::to_hstring(t.base.source)));
+        model.Insert(L"created", JsonValue::CreateStringValue(winrt::to_hstring(t.created)));
+        model.Insert(L"samples", JsonValue::CreateNumberValue(t.samples));
+        root.Insert(L"model", model);
+    }
     // What the last in-app run ended as, in the words the GUI showed. A run in
     // progress has none: the file is removed when a run starts.
     const std::string outcome_body = ::xllama::read_local_text("training/outcome.json");
@@ -2091,6 +2132,100 @@ std::string handle_images_locked(const std::string& body, const char*& status) {
     return winrt::to_string(out.Stringify());
 }
 
+    #ifdef XLLAMA_USE_ORT
+// POST /v1/audio/transcriptions (ADR 0016, docs/api-endpoint.md). The form
+// fields and every refusal are xllama/api_transcription.h (host-tested); this
+// adds the catalogue role, the audio and the run. The caller holds the compute
+// permit and hub.mtx. The audio stays in memory: it is never written to
+// LocalState or the log.
+struct TranscriptionResponse {
+    const char* status = "200 OK";
+    std::string content_type = "application/json";
+    std::string body;
+};
+
+TranscriptionResponse transcription_error(const ::xllama::TranscriptionRefusal& refusal) {
+    TranscriptionResponse out;
+    out.status = refusal.status;
+    out.body =
+        openai_error_json(refusal.message, refusal.code.empty() ? nullptr : refusal.code.c_str(),
+                          refusal.param.empty() ? nullptr : refusal.param.c_str());
+    return out;
+}
+
+TranscriptionResponse handle_transcription_locked(const HttpRequest& req) {
+    namespace audio = ::xllama::audio;
+    std::string why;
+    const auto boundary = ::xllama::multipart_boundary(req.content_type, &why);
+    if (!boundary) {
+        TranscriptionResponse out;
+        out.status = "400 Bad Request";
+        out.body = openai_error_json("expected multipart/form-data: " + why);
+        return out;
+    }
+    const auto form = ::xllama::parse_multipart(req.body, *boundary, &why);
+    if (!form) {
+        TranscriptionResponse out;
+        out.status = "400 Bad Request";
+        out.body = openai_error_json("malformed multipart body: " + why);
+        return out;
+    }
+    ::xllama::TranscriptionRefusal refusal;
+    const auto request = ::xllama::read_transcription_request(*form, &refusal);
+    if (!request)
+        return transcription_error(refusal);
+
+    // 404 before 400, as chat: a model that is not here is not here, whatever
+    // its role; one that is here with another role names the right route.
+    if (!model_servable_locked(request->model)) {
+        TranscriptionResponse out;
+        out.status = "404 Not Found";
+        out.body = openai_error_json(model_not_found(request->model));
+        return out;
+    }
+    const CatalogueSessionPolicy policy = catalogue_session_policy(request->model);
+    if (!::xllama::role_is_transcription(policy.role)) {
+        TranscriptionResponse out;
+        out.status = "400 Bad Request";
+        out.body =
+            openai_error_json("model '" + request->model + "' has catalogue role '" + policy.role +
+                              "'; /v1/audio/transcriptions takes a transcription model");
+        return out;
+    }
+
+    const auto pcm = audio::parse_wav(request->file, &why);
+    if (!pcm)
+        return transcription_error(::xllama::unsupported_audio_format(why));
+    const auto input = audio::prepare_asr_input(*pcm);
+    if (!input)
+        return transcription_error(::xllama::audio_too_long());
+
+    TranscriptionResponse out;
+    // Silence is empty text and never loads the model (ADR 0016 §4).
+    std::string text;
+    if (input->energy().has_speech) {
+        if (::xllama::make_room_for_transient_job_locked(
+                ::xllama::session_hub(), ::xllama::CatalogueHeadroomMb(request->model),
+                ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
+            ::xllama::log_output(
+                "[xllama] api: released the resident chat model to fit the transcription model\n");
+        ::xllama::asr::Transcriber transcriber(::xllama::resolve_model_path(request->model));
+        const std::chrono::milliseconds budget = ::xllama::asr::transcribe_budget(
+            ::xllama::read_local_text(::xllama::asr::kTranscribeBudgetKnob));
+        const ::xllama::asr::Transcript tr =
+            transcriber.transcribe(*input, request->language, request->prompt, budget);
+        if (tr.timed_out)
+            return transcription_error(::xllama::transcription_timeout(budget));
+        text = tr.text;
+    }
+    const ::xllama::TranscriptionReply reply =
+        ::xllama::transcription_reply(text, request->text_reply);
+    out.content_type = reply.content_type;
+    out.body = reply.body;
+    return out;
+}
+    #endif // XLLAMA_USE_ORT
+
 bool same_pull_manifest_entry(const ::xllama::ManifestEntry& a, const ::xllama::ManifestEntry& b) {
     if (a.name != b.name || a.kind != b.kind || a.role != b.role ||
         a.hf_base_url != b.hf_base_url || a.n_ctx != b.n_ctx || a.files.size() != b.files.size())
@@ -2151,6 +2286,7 @@ std::string catalog_list_json() {
     const auto effective_manifest = ::xllama::LoadModelManifest();
     const std::vector<std::string> servable = servable_model_ids();
     std::vector<::xllama::CatalogEntryInfo> entries;
+    const ::xllama::ManifestEntry* recommended = ::xllama::recommended_chat_model(manifest);
     for (const ::xllama::ManifestEntry& entry : manifest) {
         ::xllama::CatalogEntryInfo e;
         e.id = ::xllama::wstring_to_utf8(entry.name);
@@ -2162,8 +2298,11 @@ std::string catalog_list_json() {
         e.maker = ::xllama::wstring_to_utf8(entry.maker);
         e.role = ::xllama::wstring_to_utf8(entry.role);
         e.n_ctx = ::xllama::catalogue_n_ctx(entry.n_ctx, entry.kind == L"gguf");
-        for (const auto& file : entry.files)
-            e.size_bytes += file.approx_bytes;
+        e.size_bytes = ::xllama::catalogue_entry_bytes(entry);
+        e.recommended = &entry == recommended;
+        e.decode_tps = entry.measured.decode_tps;
+        e.prefill_tps = entry.measured.prefill_tps;
+        e.peak_mib = entry.measured.peak_mib;
         e.installed = std::find(servable.begin(), servable.end(), e.id) != servable.end();
         e.pullable = ::xllama::api_pull_model_allowed(pull_descriptor(entry, trust)) &&
                      pull_entry_loads_as_bundled(entry, effective_manifest);
@@ -2299,6 +2438,18 @@ void handle_pull(StreamSocket const& socket, const std::string& body, uint64_t g
                                ? "409 Conflict"
                                : "500 Internal Server Error",
                            ollama_error_json(message));
+        }
+        return;
+    }
+
+    // A transcription model loads per request (ADR 0016 §3): the download is
+    // the whole pull, and the resident chat model stays as it is.
+    if (!::xllama::api_pull_loads_session(::xllama::wstring_to_utf8(entry->role))) {
+        if (output) {
+            (void)output->write_line(pull_event_json("success"));
+            output->finish();
+        } else {
+            write_response(socket, "200 OK", pull_event_json("success"));
         }
         return;
     }
@@ -2741,6 +2892,49 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             write_response(socket, status, json);
             return;
         }
+
+    #ifdef XLLAMA_USE_ORT
+        // ADR 0016: speech-to-text, a transient job under the compute permit.
+        if (route == ::xllama::ApiRoute::AudioTranscriptions) {
+            auto compute_permit = acquire_compute_job_or_busy();
+            if (!compute_permit) {
+                activity().busy();
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                return;
+            }
+            std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
+            if (!lk.owns_lock()) {
+                activity().busy();
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                return;
+            }
+            bool active = false;
+            {
+                std::lock_guard<std::mutex> state_lock(g_state_mtx);
+                active = g_status.state == ServerState::Running && generation == g_generation;
+            }
+            if (!active) {
+                write_response(socket, "503 Service Unavailable",
+                               openai_error_json("server stopped"));
+                return;
+            }
+            auto ticket = activity().begin("transcriptions");
+            TranscriptionResponse reply;
+            try {
+                reply = handle_transcription_locked(req);
+            } catch (...) {
+                const ::xllama::ApiFailureReply failure = reply_for_current_exception(
+                    "transcriptions", "malformed request body", "transcription failed");
+                reply.status = failure.status;
+                reply.content_type = "application/json";
+                reply.body = openai_error_json(failure.message);
+            }
+            record_outcome(ticket, reply.status, reply.body);
+            write_raw(socket,
+                      ::xllama::http_response(reply.status, reply.content_type, reply.body));
+            return;
+        }
+    #endif
 
         write_response(socket, "404 Not Found", openai_error_json("no such endpoint"));
     } catch (winrt::hresult_error const& e) {

@@ -11,6 +11,7 @@
 
 #include "ggml-cpu.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -191,6 +192,48 @@ TEST_CASE("ggml_d3d12: IQ3_XXS uses a measured 55 GB/s floor; other types stay a
     CHECK(d3d12_selftest_decode_min_gbs("iq4_xs") == kD3d12SelftestDecodeMinGbs);
     CHECK(d3d12_selftest_decode_min_gbs("iq3_xxs") == kD3d12SelftestIq3XxsDecodeMinGbs);
     CHECK(kD3d12SelftestIq3XxsDecodeMinGbs == 55.0);
+}
+
+TEST_CASE("ggml_d3d12: GPU activation quantize dispatch (ADR 0017)") {
+    // q8_0: one thread per pair of 32-blocks, 64 threads per group.
+    auto d = d3d12_quant_dispatch(GGML_TYPE_Q8_0, 2048, 3);
+    CHECK(d.ok);
+    CHECK(d.nblocks == 64);
+    CHECK(d.units == 32);
+    CHECK(d.groups_x == 1);
+    CHECK(d.groups_y == 3);
+    d = d3d12_quant_dispatch(GGML_TYPE_Q8_0, 11008, 1); // 344 blocks, 172 pairs
+    CHECK(d.ok);
+    CHECK(d.units == 172);
+    CHECK(d.groups_x == 3);
+    // q8_K: one 32-thread group per 256-block.
+    d = d3d12_quant_dispatch(GGML_TYPE_Q8_K, 11008, 512);
+    CHECK(d.ok);
+    CHECK(d.nblocks == 43);
+    CHECK(d.units == 43);
+    CHECK(d.groups_x == 43);
+    CHECK(d.groups_y == 512);
+    // No columns: nothing to run, still a valid shape.
+    d = d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256, 0);
+    CHECK(d.ok);
+    CHECK(d.groups_y == 0);
+    // Shapes and types the kernel does not take.
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_0, 32, 1).ok); // a single block has no pair
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_0, 96, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 128, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 0, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256, -1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_F32, 256, 1).ok);
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256, 65536).ok); // group limit
+    CHECK_FALSE(d3d12_quant_dispatch(GGML_TYPE_Q8_K, 256LL * 65536, 1).ok);
+    // Prefill only: a decode column keeps the CPU quantize.
+    CHECK_FALSE(d3d12_gpu_quant_applies(1));
+    CHECK(d3d12_gpu_quant_applies(2));
+    CHECK(d3d12_gpu_quant_applies(512));
+    // Every K a d3d12 MUL_MAT accepts (K % 256 == 0) is a valid q8_0 and q8_K shape.
+    for (const std::int64_t k : {256, 512, 1536, 2048, 4096, 8960, 11008})
+        CHECK((d3d12_quant_dispatch(GGML_TYPE_Q8_0, k, 1).ok &&
+               d3d12_quant_dispatch(GGML_TYPE_Q8_K, k, 1).ok) == (k % 256 == 0));
 }
 
 TEST_CASE("ggml_d3d12: dispatch planner") {
@@ -511,6 +554,23 @@ TEST_CASE("ggml_d3d12: GPU-layer request maps to llama params") {
     CHECK(mp.n_gpu_layers == 0);
     CHECK(mp.devices[0] == nullptr);
 #endif
+}
+
+TEST_CASE("llama_gpu: layers placed are the request capped at the model's layers + 1 (#1032)") {
+    using xllama::gguf_placed_gpu_layers;
+    // LFM2.5-1.2B: 16 blocks + the output layer.
+    CHECK(gguf_placed_gpu_layers(99, 16, 0) == 17);
+    CHECK(gguf_placed_gpu_layers(17, 16, 0) == 17);
+    CHECK(gguf_placed_gpu_layers(5, 16, 0) == 5);
+    // NextN (MTP) layers count toward the cap, as in llama.cpp's n_layer_all.
+    CHECK(gguf_placed_gpu_layers(99, 24, 1) == 26);
+    // No request, or nothing to read: nothing placed.
+    CHECK(gguf_placed_gpu_layers(0, 16, 0) == 0);
+    CHECK(gguf_placed_gpu_layers(-1, 16, 0) == 0);
+    CHECK(gguf_placed_gpu_layers(99, -1, 0) == 0);
+    CHECK(gguf_placed_gpu_layers(99, static_cast<const llama_model*>(nullptr)) == 0);
+    // Without a context or a d3d12 backend there are no weight bytes to report.
+    CHECK(xllama::gguf_d3d12_weight_bytes(nullptr) == 0);
 }
 
 TEST_CASE("ggml_d3d12: GET_ROWS emulation equals ggml's Q6_K dequantizer bit for bit (#309)") {
@@ -1386,4 +1446,51 @@ TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session 
     // The real counters on this host: no D3D12 backend, so nothing is reported.
     D3d12PhaseMeter host(4);
     CHECK_FALSE(host.take("prefill").has_value());
+}
+
+TEST_CASE("d3d12 backend options: read from the five knob files, off unless asked (#1024)") {
+    using xllama::D3d12BackendOptions;
+    std::vector<std::string> asked;
+    const auto none = xllama::d3d12_backend_options_from([&](const char* name) {
+        asked.emplace_back(name);
+        return std::string();
+    });
+    CHECK_FALSE(none.rope);
+    CHECK_FALSE(none.bias_add);
+    CHECK_FALSE(none.gpu_quant);
+    CHECK_FALSE(none.dispatch_timing);
+    CHECK(none.prefill_columns == 1);
+    // The backend reads exactly these files, each once.
+    std::sort(asked.begin(), asked.end());
+    CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
+                                            "d3d12-gpu-quant.txt", "d3d12-prefill-columns.txt",
+                                            "d3d12-rope.txt"});
+
+    const auto all = xllama::d3d12_backend_options_from([](const char* name) {
+        return std::string(name) == "d3d12-prefill-columns.txt" ? std::string(" 4\n")
+                                                                : std::string("1\r\n");
+    });
+    CHECK(all.rope);
+    CHECK(all.bias_add);
+    CHECK(all.gpu_quant);
+    CHECK(all.dispatch_timing);
+    CHECK(all.prefill_columns == 4);
+
+    // One knob does not switch another on, and a value that is not the knob's
+    // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).
+    const auto one = xllama::d3d12_backend_options_from([](const char* name) {
+        const std::string n(name);
+        if (n == "d3d12-rope.txt")
+            return std::string("1");
+        if (n == "d3d12-bias-add.txt")
+            return std::string("yes");
+        if (n == "d3d12-prefill-columns.txt")
+            return std::string("8");
+        return std::string();
+    });
+    CHECK(one.rope);
+    CHECK_FALSE(one.bias_add);
+    CHECK_FALSE(one.gpu_quant);
+    CHECK_FALSE(one.dispatch_timing);
+    CHECK(one.prefill_columns == 1);
 }

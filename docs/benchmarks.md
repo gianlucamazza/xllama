@@ -63,7 +63,7 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
 | Qwen2.5-Coder-0.5B | 0.5B | Q4_K_M | llama.cpp CPU · t6 | 148.2 | **62.4** | 56.8–68.0 (n=2) | 533 | `phase14-console` |
 | SmolLM2-360M | 360M | fp16 | ORT DirectML · RMSNorm fixed | 231.3 | **41.2** | 41.2–41.3 (n=3) | 1206 | `2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2` |
 | LFM2.5-1.2B | 1.2B | QAD Q4_0 | llama.cpp CPU · t6 | 109.3 | **39.8** | 39.8–39.9 (n=3) | 786 | `2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog` |
-| LFM2.5-1.2B-Thinking | 1.2B | Q4_K_M | llama.cpp CPU · t6 | 130.4 | **36.7** | 36.7–36.8 (n=2) | 811 | `phase14-console` |
+| LFM2.5-1.2B-Thinking (retired) | 1.2B | Q4_K_M | llama.cpp CPU · t6 | 130.4 | **36.7** | 36.7–36.8 (n=2) | 811 | `phase14-console` |
 | Qwen3.5-0.8B | 0.8B | Q4_K_M | llama.cpp CPU · t6 | 174.6 | **34.3** | 34.3–34.4 (n=3) | 715 | `2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6` |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | 3B | Q4_K_M | llama.cpp · d3d12 GPU (D3) | 77.7 | **26.7** | 26.5–26.8 (n=3) | 2203 | `2026-10-02-fa-gguf-gpu` |
 | Qwen2.5-Coder-1.5B | 1.5B | Q4_K_M | llama.cpp CPU · t6 | 104.7 | **26.1** | 26.1–26.2 (n=3) | 1176 | `2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog` |
@@ -202,10 +202,9 @@ plus the committed context sweeps. The README carries a compact copy.
 | Granite 4.2 3B ¹ `granite42-3b` | IBM | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 44.7 | 2567 | not measured | not measured | [2026-12-01](../bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
 | Gemma 4 E2B `gemma4-e2b` | Google DeepMind | chat (2.45 GB, advanced) | GGUF Q3_K_S | 2446 MB | 2048 (app default) | 15.3 (llama.cpp CPU) | 51.1 | 2731 | not measured | not measured | [2026-11-15](../bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv) |
 | Granite 4.0 H Tiny ¹ `granite40-h-tiny` | IBM | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 57.3 | 3100 | 4096, 8192 | not measured | [2026-11-24](../bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
-| LFM2.5 8B-A1B `lfm25-8b-a1b` | Liquid AI | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 8192 | 14.5 (llama.cpp CPU) | 19.0 | 3553 | 2048, 3072, 4096, 6144, 8192 | probed ([run](../bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](../bench/results/phase15-moe-console.csv) |
+| LFM2.5 8B-A1B `lfm25-8b-a1b` | Liquid AI | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 19.0 | 3553 | 2048, 3072, 4096, 6144, 8192 | probed ([run](../bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](../bench/results/phase15-moe-console.csv) |
 | Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | Alibaba Cloud | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 148.2 | 533 | not measured | not measured | [2026-07-27](../bench/results/phase14-console.csv) |
 | Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | Alibaba Cloud | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 104.7 | 1176 | 8192 | not measured | [2026-11-30](../bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
-| LFM2.5 1.2B Thinking `lfm25-1.2b-thinking` | Liquid AI | thinking | GGUF Q4_K_M | 731 MB | 2048 (app default) | 36.7 (llama.cpp CPU) | 130.4 | 811 | not measured | not measured | [2026-07-27](../bench/results/phase14-console.csv) |
 
 Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](../bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](model-matrix.md).
 
@@ -542,7 +541,7 @@ The ratios are derived, not measured; field definitions and limits are in
 | Qwen2.5-Coder-0.5B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 62.4 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | SmolLM2-360M | fp16 | ORT DirectML · RMSNorm fixed | Xbox Series S | 41.2 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | LFM2.5-1.2B | QAD Q4_0 | llama.cpp CPU · t6 | Xbox Series S | 39.8 | 696 | catalogue:lfm25-1.2b-instruct bb741ebb | 27.7 | — | 12% | CPU read ceiling not measured |
-| LFM2.5-1.2B-Thinking | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 36.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
+| LFM2.5-1.2B-Thinking (retired) | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 36.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Qwen3.5-0.8B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 34.3 | 533 | catalogue:qwen35-0.8b bd258782 | 18.3 | — | 8% | CPU read ceiling not measured |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | Q4_K_M | llama.cpp · d3d12 GPU (D3) | Xbox Series S | 26.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Qwen2.5-Coder-1.5B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 26.1 | 986 | catalogue:qwen25-coder-1.5b 5ecd6f45 | 25.8 | — | 12% | CPU read ceiling not measured |

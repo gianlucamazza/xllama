@@ -2,7 +2,9 @@
 
 #include "xllama/debug_dashboard.h"
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 using xllama::ApiActivity;
 using xllama::compose_debug_dashboard;
@@ -113,6 +115,14 @@ TEST_CASE("debug dashboard shows the applied GPU layers, and the request when it
     // A request is not a reading: it never stands in for the applied count.
     CHECK(format_debug_gpu_layers({}, some(99)) == "unavailable (requested 99)");
     CHECK(format_debug_gpu_layers({}, {}) == kDebugUnavailable);
+    // #1032: the layers placed (the request capped at the model's layers + 1)
+    // and the bytes measured in D3D12_Weights; zero bytes add nothing.
+    const auto bytes = [](uint64_t v) { return xllama::DebugMetric<uint64_t>::make(v); };
+    CHECK(format_debug_gpu_layers(some(17), some(99), bytes(692'879'360)) ==
+          "17 (requested 99), 660.8 MiB on D3D12");
+    CHECK(format_debug_gpu_layers(some(17), some(17), bytes(1'048'576)) == "17, 1.0 MiB on D3D12");
+    CHECK(format_debug_gpu_layers(some(17), some(99), bytes(0)) == "17 (requested 99)");
+    CHECK(format_debug_gpu_layers(some(0), some(0), {}) == "0");
 
     DebugDashboardInputs in;
     in.hub_snapshot_available = true;
@@ -324,4 +334,94 @@ TEST_CASE("debug dashboard text uses unavailable instead of placeholder numbers"
     CHECK(text.find("999") == std::string::npos);
     CHECK(text.find("TODO") == std::string::npos);
     CHECK(text.find("lorem") == std::string::npos);
+}
+
+namespace {
+std::vector<std::string> lines_of(const std::string& text) {
+    std::vector<std::string> out;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const std::size_t end = text.find('\n', pos);
+        out.push_back(text.substr(pos, end - pos));
+        pos = end == std::string::npos ? text.size() : end + 1;
+    }
+    return out;
+}
+} // namespace
+
+TEST_CASE("compact debug dashboard: a fixed number of rows, each short enough for one line") {
+    using xllama::format_debug_dashboard_compact;
+    // Nothing read: every row is still there, and says so.
+    const auto empty = lines_of(format_debug_dashboard_compact(compose_debug_dashboard({})));
+    CHECK(empty.size() == static_cast<std::size_t>(xllama::kDebugDashboardCompactLines));
+    // Long values: the rows are clipped, never wrapped or added.
+    xllama::DebugDashboardSnapshot s;
+    s.resident_model = {true, std::string(200, 'm')};
+    s.session_loaded = {true, true};
+    s.n_ctx = {true, 32768};
+    s.n_gpu_layers = {true, 99};
+    s.gpu_layers = {true, 17};
+    s.gpu_weight_bytes = {true, 692900659ull};
+    s.lan_last_error = {true, std::string(300, 'e')};
+    s.lan_in_flight = {true, std::string(120, 'f')};
+    s.d3d12_prefill = {true, {123456789, 123456789}};
+    s.d3d12_decode = {true, {123456789, 123456789}};
+    const auto full = lines_of(format_debug_dashboard_compact(s));
+    CHECK(full.size() == static_cast<std::size_t>(xllama::kDebugDashboardCompactLines));
+    for (const auto& line : full)
+        CHECK_MESSAGE(
+            line.size() <= static_cast<std::size_t>(xllama::kDebugDashboardCompactMaxChars), line);
+    CHECK(full[0].size() == static_cast<std::size_t>(xllama::kDebugDashboardCompactMaxChars));
+    CHECK(full[0].rfind("...") == full[0].size() - 3);
+}
+
+TEST_CASE("compact debug dashboard: the rows the owner asked for, from the same readings") {
+    using xllama::format_debug_dashboard_compact;
+    xllama::DebugDashboardSnapshot s;
+    s.resident_model = {true, "lfm25-1.2b-instruct"};
+    s.session_loaded = {true, true};
+    s.n_ctx = {true, 2048};
+    s.n_gpu_layers = {true, 99};
+    s.gpu_layers = {true, 17};
+    s.gpu_weight_bytes = {true, 692900659ull};
+    s.decode_tok_s = {true, 82.6};
+    s.n_eval = {true, 19};
+    s.live_decode_tok_s = {true, 75.7};
+    s.live_tokens = {true, 19};
+    s.prompt_tok_s = {true, 213.6};
+    s.n_p_eval = {true, 25};
+    s.t_first_token_ms = {true, 117.8};
+    s.d3d12_prefill = {true, {188, 144}};
+    s.d3d12_decode = {true, {1786, 1368}};
+    s.lan_state = {true, xllama::DebugLanState::Running};
+    s.lan_port = {true, 11434};
+    s.lan_connected = {true, 0};
+    s.lan_requests = {true, 3};
+    s.lan_ok = {true, 2};
+    s.lan_failed = {true, 1};
+    s.lan_busy = {true, 0};
+    s.lan_in_flight = {true, ""};
+    s.lan_last_error = {true, ""};
+    s.admission = {true, xllama::DebugAdmissionState::Idle};
+    const auto rows = lines_of(format_debug_dashboard_compact(s));
+    REQUIRE(rows.size() == 7);
+    CHECK(rows[0] == "model: lfm25-1.2b-instruct, loaded: yes, n_ctx 2048");
+    // The GPU row is the full dashboard's value, not a second wording of it.
+    CHECK(rows[1] == "gpu layers: " + xllama::format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers,
+                                                                      s.gpu_weight_bytes));
+    CHECK(rows[2] == "decode: 82.6 tok/s, 19 tokens; live 75.7 tok/s, 19 tokens");
+    CHECK(rows[3] == "prompt: 213.6 tok/s, 25 tokens, first token 117.8 ms");
+    CHECK(rows[4] == "d3d12: prefill 188 dispatches, 144 submissions; decode 1786 dispatches, "
+                     "1368 submissions");
+    CHECK(rows[5] == "LAN: running, port 11434, 0 clients, 3 requests (2 ok, 1 failed, 0 busy), in "
+                     "flight: idle");
+    CHECK(rows[6] == "admission: idle, queue: unavailable, last error: none");
+    // A reading that was not taken says so; it is never a zero.
+    xllama::DebugDashboardSnapshot none;
+    const auto blank = lines_of(format_debug_dashboard_compact(none));
+    CHECK(blank[2] ==
+          "decode: unavailable, tokens unavailable; live unavailable, tokens unavailable");
+    CHECK(blank[4] == "d3d12: prefill unavailable; decode unavailable");
+    // The full text is unchanged by the compact one (the dump's contract).
+    CHECK(format_debug_dashboard(s).find("  gpu layers: 17 (requested 99)") != std::string::npos);
 }
