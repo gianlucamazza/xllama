@@ -155,7 +155,7 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     xllama::AppSettings CurrentSettings() const;
     void ApplyDebugDashboard(bool enabled, bool persist_flag = true);
     void RefreshDebugDashboard();
-    std::string DebugDashboardText();
+    std::string DebugDashboardText(bool compact = false);
     void StartDebugDashboardTimer();
     void StopDebugDashboardTimer();
     winrt::fire_and_forget ShowSettings();

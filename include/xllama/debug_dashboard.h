@@ -361,4 +361,60 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     return out.str();
 }
 
+// What the panel shows on the TV: the same readings in a fixed number of dense
+// rows. The full text above is about thirty rows; at a size readable from the
+// couch that is most of a 1080p screen (the console renders XAML at 200 %, so
+// the screen is 540 effective pixels high), and three layouts of it either cut
+// the panel off or left the chat about 100 px (#1040). The full text stays what
+// dump_dashboard writes; this is a second view of the snapshot, not a second
+// reading of anything.
+//
+// Every row is one line: a value too long for it is clipped with "...", and
+// the whole value is in the dump. kDebugDashboardCompactMaxChars is what fits
+// the panel's width at 14 px (measured on a Series S frame, 2 December 2026:
+// about 13 px per character, 1696 px of text width).
+inline constexpr int kDebugDashboardCompactLines = 7;
+inline constexpr int kDebugDashboardCompactMaxChars = 100;
+
+inline std::string format_debug_dashboard_compact(const DebugDashboardSnapshot& s) {
+    const auto tokens = [](const std::string& count) {
+        return count == kDebugUnavailable ? std::string("tokens ") + kDebugUnavailable
+                                          : count + " tokens";
+    };
+    const std::string rows[kDebugDashboardCompactLines] = {
+        "model: " + format_debug_text(s.resident_model, "none") + ", loaded: " +
+            format_debug_bool(s.session_loaded) + ", n_ctx " + format_debug_count(s.n_ctx) +
+            (s.preloading.available && s.preloading.value ? ", preloading" : ""),
+        "gpu layers: " + format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers, s.gpu_weight_bytes),
+        "decode: " + format_debug_fixed(s.decode_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.n_eval)) + "; live " +
+            format_debug_fixed(s.live_decode_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.live_tokens)),
+        "prompt: " + format_debug_fixed(s.prompt_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.n_p_eval)) + ", first token " +
+            format_debug_fixed(s.t_first_token_ms, "%.1f ms"),
+        "d3d12: prefill " + format_debug_d3d12_phase(s.d3d12_prefill) + "; decode " +
+            format_debug_d3d12_phase(s.d3d12_decode),
+        std::string("LAN: ") +
+            (s.lan_state.available ? lan_state_label(s.lan_state.value) : kDebugUnavailable) +
+            ", port " + format_debug_count(s.lan_port) + ", " +
+            format_debug_count(s.lan_connected) + " clients, " +
+            format_debug_count(s.lan_requests) + " requests (" + format_debug_count(s.lan_ok) +
+            " ok, " + format_debug_count(s.lan_failed) + " failed, " +
+            format_debug_count(s.lan_busy) +
+            " busy), in flight: " + format_debug_text(s.lan_in_flight, "idle"),
+        std::string("admission: ") +
+            (s.admission.available ? admission_state_label(s.admission.value) : kDebugUnavailable) +
+            ", queue: " + format_debug_count(s.queue_depth) +
+            ", last error: " + format_debug_text(s.lan_last_error, "none"),
+    };
+    std::string out;
+    for (const std::string& row : rows) {
+        const std::size_t max = static_cast<std::size_t>(kDebugDashboardCompactMaxChars);
+        out += row.size() <= max ? row : row.substr(0, max - 3) + "...";
+        out += '\n';
+    }
+    return out;
+}
+
 } // namespace xllama
