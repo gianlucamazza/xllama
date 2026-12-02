@@ -65,6 +65,88 @@ bool MainPageController::PublishPersonalizedModel(const std::string& merged_gguf
     return true;
 }
 
+    #ifndef XLLAMA_STORE_SKU
+winrt::fire_and_forget MainPageController::DeleteTrainedModel(::xllama::TrainedModel model) {
+    auto self = shared_from_this();
+    auto dispatcher = m_root.Dispatcher();
+    const std::wstring id = ::xllama::utf8_to_wstring(model.id);
+    const std::wstring display = ::xllama::utf8_to_wstring(model.display);
+    // The model the app loads next (trained_model_in_use, the rule the removal
+    // applies), refused before the confirmation.
+    const std::string selected = ::xllama::wstring_to_utf8(m_model_filename);
+    if (::xllama::trained_model_in_use(model.id, {"", selected})) {
+        SetStatus(display + L" is the selected model. Select another model in Settings, then "
+                            L"delete it.",
+                  StatusKind::Error);
+        co_return;
+    }
+    winrt::Windows::UI::Xaml::Controls::ContentDialog confirm;
+    confirm.Title(winrt::box_value(L"Delete this trained model?"));
+    winrt::Windows::UI::Xaml::Controls::TextBlock body;
+    body.TextWrapping(TextWrapping::Wrap);
+    body.MaxWidth(480);
+    body.Text(display + L" (" + id + L"), " + std::to_wstring(model.model_bytes >> 20) +
+              L" MB, trained " + ::xllama::utf8_to_wstring(model.created) +
+              L". Deleting removes LocalState\\trained\\" + id +
+              L" from the console. It cannot be undone.");
+    confirm.Content(body);
+    confirm.PrimaryButtonText(L"Delete");
+    confirm.CloseButtonText(L"Keep it");
+    // A on the pad keeps the model; Delete is a deliberate move.
+    confirm.DefaultButton(winrt::Windows::UI::Xaml::Controls::ContentDialogButton::Close);
+    confirm.XamlRoot(m_root.XamlRoot());
+    ApTrackDialog(confirm);
+    if (co_await confirm.ShowAsync() !=
+        winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
+        co_return;
+
+    SetStatus(L"Deleting " + display + L"...", StatusKind::Working);
+    // hub.mtx keeps any surface from loading the model while its files go; a
+    // LAN request or a pre-load can hold it for a while, so not on the UI thread.
+    co_await winrt::resume_background();
+    const std::filesystem::path local(
+        winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
+    std::string error;
+    ::xllama::TrainedRemoval outcome;
+    {
+        auto& hub = ::xllama::session_hub();
+        std::lock_guard<std::mutex> lock(hub.mtx);
+        outcome = ::xllama::remove_trained_model(local, model.id, ModelDownloader::WriterGate(),
+                                                 {hub.model, selected}, &error);
+    }
+    co_await winrt::resume_foreground(dispatcher);
+    switch (outcome) {
+    case ::xllama::TrainedRemoval::Removed:
+        self->InvalidateManifestCache(); // the catalogue lost an entry
+        log_output("[xllama] removed trained model " + model.id + "\n");
+        self->SetStatus(L"Deleted " + display, StatusKind::Success);
+        break;
+    case ::xllama::TrainedRemoval::Resident:
+        self->SetStatus(display + L" is loaded. Select another model in Settings, then delete it.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::Selected:
+        self->SetStatus(display + L" is the selected model. Select another model in Settings, "
+                                  L"then delete it.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::WriterBusy:
+        self->SetStatus(L"Another model download or write is in progress. Try again when it ends.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::NotFound:
+    case ::xllama::TrainedRemoval::InvalidId:
+        self->SetStatus(display + L" is no longer on the console.", StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::Failed:
+        log_output("[xllama] removing trained model " + model.id + ": " + error + "\n");
+        self->SetStatus(L"Could not delete " + display + L": " + ::xllama::utf8_to_wstring(error),
+                        StatusKind::Error);
+        break;
+    }
+}
+    #endif // !XLLAMA_STORE_SKU
+
 void MainPageController::StartPersonalizeTrain() {
     if (m_is_running.load() || m_train_running.load() || m_diffuse_running.load()) {
         SetStatus(L"Busy — wait for the current job to finish", StatusKind::Error);
