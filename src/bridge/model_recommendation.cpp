@@ -50,6 +50,9 @@ std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended)
         std::snprintf(buf, sizeof buf, "%.1f tok/s on Series S", e.measured.decode_tps);
         out += sep + utf8_to_wstring(buf);
     }
+    if (e.origin == ModelOrigin::Trained)
+        out += sep + (e.base.empty() ? std::wstring(L"trained on this console")
+                                     : L"trained from " + e.base);
     if (recommended)
         out += sep + L"Recommended";
     return out;
