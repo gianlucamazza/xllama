@@ -1514,10 +1514,14 @@ std::vector<std::string> servable_model_ids() {
         if (::xllama::model_dir_files_ready(files))
             ids.push_back(entry.path().filename().string());
     }
-    // Models trained on this console live apart, in LocalState\trained.
+    // Models trained on this console live apart, in LocalState\trained. An
+    // adapter serves only once its base's file is here.
+    const std::vector<std::string> downloads = ids;
     for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(
              std::filesystem::path(::xllama::resolve_local_path("")).parent_path()))
-        if (std::find(ids.begin(), ids.end(), t.id) == ids.end())
+        if (std::find(ids.begin(), ids.end(), t.id) == ids.end() &&
+            (!t.adapter ||
+             std::find(downloads.begin(), downloads.end(), t.base.id) != downloads.end()))
             ids.push_back(t.id);
     std::sort(ids.begin(), ids.end());
     const std::string current = current_model_id();
@@ -1992,8 +1996,8 @@ std::string handle_training_status() {
     const std::string done_raw = ::xllama::read_local_text("training/result.done");
     const std::string done = ::xllama::parse_train_result_done(done_raw);
     const std::string progress = ::xllama::read_local_text("training/progress.json");
-    const std::string result_path =
-        ::xllama::resolve_local_path("training/out/personalized/result.json");
+    const std::string result_path = ::xllama::resolve_local_path(
+        std::string(::xllama::kPersonalizeDefaultOutDir) + "/result.json");
     const std::string result_body = read_file_bytes(result_path);
 
     std::string state = "idle";
@@ -2020,23 +2024,8 @@ std::string handle_training_status() {
         if (JsonObject::TryParse(winrt::to_hstring(result_body), res) && res)
             root.Insert(L"result", res);
     }
-    // The model the in-app runs publish, with what it was trained from.
-    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(local_root())) {
-        if (t.id != ::xllama::kPersonalizedModelId)
-            continue;
-        JsonObject model;
-        model.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(t.id)));
-        model.Insert(L"display", JsonValue::CreateStringValue(winrt::to_hstring(t.display)));
-        model.Insert(L"base", t.base.id.empty()
-                                  ? JsonValue::CreateNullValue()
-                                  : JsonValue::CreateStringValue(winrt::to_hstring(t.base.id)));
-        model.Insert(L"base_source",
-                     JsonValue::CreateStringValue(winrt::to_hstring(t.base.source)));
-        model.Insert(L"created", JsonValue::CreateStringValue(winrt::to_hstring(t.created)));
-        model.Insert(L"samples", JsonValue::CreateNumberValue(t.samples));
-        root.Insert(L"model", model);
-    }
-    // What the last in-app run ended as, in the words the GUI showed. A run in
+    // What the last in-app run ended as, in the words the GUI showed, and the
+    // trained model it published (#1076: each run is its own id). A run in
     // progress has none: the file is removed when a run starts.
     const std::string outcome_body = ::xllama::read_local_text("training/outcome.json");
     if (!outcome_body.empty() && state != "running") {
@@ -2045,6 +2034,25 @@ std::string handle_training_status() {
             outcome.HasKey(L"outcome") && outcome.HasKey(L"message")) {
             root.Insert(L"outcome", outcome.Lookup(L"outcome"));
             root.Insert(L"outcome_message", outcome.Lookup(L"message"));
+            const std::string published = winrt::to_string(outcome.GetNamedString(L"model", L""));
+            // The model, with what it was trained from, while it is still there.
+            if (const auto t = published.empty()
+                                   ? std::nullopt
+                                   : ::xllama::read_trained_model(local_root(), published)) {
+                JsonObject model;
+                model.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(t->id)));
+                model.Insert(L"display",
+                             JsonValue::CreateStringValue(winrt::to_hstring(t->display)));
+                model.Insert(L"base", t->base.id.empty() ? JsonValue::CreateNullValue()
+                                                         : JsonValue::CreateStringValue(
+                                                               winrt::to_hstring(t->base.id)));
+                model.Insert(L"base_source",
+                             JsonValue::CreateStringValue(winrt::to_hstring(t->base.source)));
+                model.Insert(L"created",
+                             JsonValue::CreateStringValue(winrt::to_hstring(t->created)));
+                model.Insert(L"samples", JsonValue::CreateNumberValue(t->samples));
+                root.Insert(L"model", model);
+            }
         }
     }
     // usable_samples is what the next in-app run would take: pad samples, plus

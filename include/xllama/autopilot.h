@@ -26,7 +26,7 @@ struct AutopilotAction {
                       // set_kv_reuse|set_taesd|set_system_prompt|wait_idle|generate_image|
                       // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|
                       // dump_dashboard|focus|press|wait|quit
-    std::wstring arg; // text / id / model or pane name / image prompt / rate label
+    std::wstring arg; // text / id / model, pane or start_train name / image prompt / rate label
     // The name the host waits for at a rendez-vous, kept in its own slot rather
     // than sharing `arg`. show_pane carries BOTH a pane name and a label, and
     // the parser's single payload slot fills from the first key it finds with

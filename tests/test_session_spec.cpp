@@ -64,6 +64,32 @@ TEST_CASE("resolve_session_params: one resolver for every surface (ADR 0007)") {
     CHECK(resolve_session_params("x", g, "D:\\m\\x\\", 0, 4).n_threads == 4);
 }
 
+// #1076: a trained adapter loads its base's catalogue file and its own adapter.
+TEST_CASE("resolve_session_params: a trained adapter loads on its catalogue base") {
+    CatalogueLoad g;
+    g.found = true;
+    g.gguf = true;
+    g.n_ctx = 4096;
+    g.lora = "adapter.gguf";
+    g.lora_scale = 0.5f;
+    g.base = "qwen25-coder-0.5b";
+    const auto sp = resolve_session_params("coach-lora", g, "T/trained/coach-lora", -1);
+    CHECK(sp.model_path == "qwen25-coder-0.5b");
+    CHECK(sp.backend == xllama::Backend::LlamaCpp);
+    const char sep = static_cast<char>(std::filesystem::path::preferred_separator);
+    CHECK(sp.lora_path == std::string("T/trained/coach-lora") + sep + "adapter.gguf");
+    CHECK(sp.lora_scale == doctest::Approx(0.5f));
+    // Two adapters on one base are two loads; the base alone is a third.
+    const auto other = resolve_session_params("other-lora", g, "T/trained/other-lora", -1);
+    CHECK_FALSE(xllama::same_load(sp, other));
+    CatalogueLoad plain = g;
+    plain.lora.clear();
+    plain.base.clear();
+    CHECK_FALSE(xllama::same_load(sp, resolve_session_params("qwen25-coder-0.5b", plain, "M", -1)));
+    // Without the adapter field the base is not used.
+    CHECK(resolve_session_params("m", plain, "M", -1).model_path == "m");
+}
+
 TEST_CASE("resolve_gguf_n_threads: absent, 0, or invalid keep auto") {
     CHECK(resolve_gguf_n_threads(kGgufNThreadsKnobAbsent) == 0);
     CHECK(resolve_gguf_n_threads(4) == 4);

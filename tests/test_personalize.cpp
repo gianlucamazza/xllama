@@ -432,12 +432,17 @@ TEST_CASE("publish_personalized_model: publishes with provenance and drops the m
     TrainedBase base;
     base.file = "training/base-f16.gguf";
     base.source = "hf:x";
-    const TrainedModel meta = make_personalized_model(base, "2026-12-01T21:00:00Z", 12, outcome);
+    const PersonalizeTarget target{"personalized-20261201-210000",
+                                   "Personalized 2026-12-01 21:00 UTC"};
+    const TrainedModel meta =
+        make_personalized_model(target, base, "2026-12-01T21:00:00Z", 12, outcome);
     std::string error;
     REQUIRE(publish_personalized_model(tmp.path, meta, merged, &error));
     CHECK_FALSE(fs::exists(merged));
     const auto trained = list_trained_models(tmp.path);
     REQUIRE(trained.size() == 1);
+    CHECK(trained[0].id == "personalized-20261201-210000");
+    CHECK(trained[0].display == "Personalized 2026-12-01 21:00 UTC");
     CHECK(trained[0].samples == 12);
     CHECK(trained[0].created == "2026-12-01T21:00:00Z");
     CHECK(trained[0].retention_trained == doctest::Approx(1.8));
@@ -461,4 +466,65 @@ TEST_CASE("format_train_progress_json: exact bytes") {
     CHECK(j == "{\"stage\":\"train\",\"epoch\":2,\"epochs\":8,\"ibatch\":10,\"ibatch_max\":10,"
                "\"loss\":1.500000,\"fraction\":0.3250,\"elapsed_s\":61.3}");
     CHECK(xllama::crlf_line_ends(j) == j);
+}
+
+// #1076: every run is a trained model of its own.
+TEST_CASE("trained_id_from_name: a typed name becomes a trained id") {
+    CHECK(trained_id_from_name("My Coach") == "my-coach");
+    CHECK(trained_id_from_name("  Coach v2.1  ") == "coach-v2.1");
+    CHECK(trained_id_from_name("--Ciao, Mondo!--") == "ciao-mondo");
+    CHECK(trained_id_from_name("caff\xc3\xa8 latte") == "caff-latte");
+    CHECK(trained_id_from_name("_x_") == "x");
+    CHECK(trained_id_from_name("a! - b") == "a-b");
+    CHECK(trained_id_from_name("!!!") == "");
+    CHECK(trained_id_from_name("\xe6\x97\xa5\xe6\x9c\xac") == "");
+    const std::string long_name(80, 'a');
+    CHECK(trained_id_from_name(long_name) == std::string(64, 'a'));
+    CHECK(trained_id_from_name(std::string(63, 'a') + " b") == std::string(63, 'a'));
+    for (const char* n : {"My Coach", "  Coach v2.1  ", "_x_"})
+        CHECK(trained_model_id_valid(trained_id_from_name(n)));
+}
+
+TEST_CASE("personalize_target: dated id when unnamed, the name otherwise") {
+    const std::time_t t = 1796245200; // 2026-12-02T21:00:00Z
+    const std::vector<std::string> catalogue = {"lfm25-350m", "qwen3-1.7b"};
+    const auto unnamed = personalize_target("", t, catalogue);
+    REQUIRE(unnamed);
+    CHECK(unnamed->id == "personalized-20261202-210000");
+    CHECK(unnamed->display == "Personalized 2026-12-02 21:00 UTC");
+    CHECK(trained_model_id_valid(unnamed->id));
+    CHECK(personalize_target("   ", t, catalogue)->id == unnamed->id);
+    // A later run is another model.
+    CHECK(personalize_target("", t + 1, catalogue)->id == "personalized-20261202-210001");
+
+    const auto named = personalize_target("  My Coach ", t, catalogue);
+    REQUIRE(named);
+    CHECK(named->id == "my-coach");
+    CHECK(named->display == "My Coach");
+
+    std::string err;
+    CHECK_FALSE(personalize_target("LFM25-350M", t, catalogue, &err));
+    CHECK(err == "\"lfm25-350m\" is a catalogue model or a LoRA adapter, which a run cannot "
+                 "replace. Choose another name.");
+    CHECK_FALSE(personalize_target("???", t, catalogue, &err));
+    CHECK(err == "Use letters or digits in the name.");
+    CHECK_FALSE(personalize_target(std::string(65, 'a'), t, catalogue, &err));
+    CHECK(err.find("64") != std::string::npos);
+    // 64 characters as typed, more bytes than that.
+    std::string accented;
+    for (int i = 0; i < 64; ++i)
+        accented += "\xc3\xa8";
+    CHECK_FALSE(personalize_target(accented, t, catalogue)); // nothing ASCII: no id
+    CHECK(personalize_target("a" + accented.substr(2), t, catalogue));
+}
+
+TEST_CASE("format_train_outcome_json: a published run names its model") {
+    TrainOutcome o;
+    o.kind = TrainOutcomeKind::Published;
+    o.model = "my-coach";
+    CHECK(format_train_outcome_json(o) ==
+          "{\"outcome\":\"published\",\"message\":\"Personalized model ready\","
+          "\"model\":\"my-coach\"}");
+    o.kind = TrainOutcomeKind::Cancelled;
+    CHECK(format_train_outcome_json(o).find("\"model\"") == std::string::npos);
 }

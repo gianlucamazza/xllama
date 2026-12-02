@@ -7,6 +7,8 @@
 #include "mainpage-internal.h"
 #include "xllama/model_write.h"
 
+#include <ctime>
+
 #ifdef XLLAMA_UWP
 
 namespace xllama {
@@ -46,6 +48,14 @@ std::string MainPageController::ResolvePersonalizeBase(::xllama::TrainedBase* pr
     if (provenance)
         *provenance = ::xllama::personalize_base_provenance(path, pick, {});
     return path;
+}
+
+std::vector<std::string> MainPageController::ReservedTrainIds() const {
+    std::vector<std::string> ids;
+    for (const ::xllama::ManifestEntry& e : CachedManifest())
+        if (e.origin != ::xllama::ModelOrigin::Trained || !e.lora.empty())
+            ids.push_back(::xllama::wstring_to_utf8(e.name));
+    return ids;
 }
 
 bool MainPageController::PublishPersonalizedModel(const std::string& merged_gguf_path,
@@ -147,7 +157,7 @@ winrt::fire_and_forget MainPageController::DeleteTrainedModel(::xllama::TrainedM
 }
     #endif // !XLLAMA_STORE_SKU
 
-void MainPageController::StartPersonalizeTrain() {
+void MainPageController::StartPersonalizeTrain(std::wstring const& name) {
     if (m_is_running.load() || m_train_running.load() || m_diffuse_running.load()) {
         SetStatus(L"Busy — wait for the current job to finish", StatusKind::Error);
         return;
@@ -167,6 +177,15 @@ void MainPageController::StartPersonalizeTrain() {
                   StatusKind::Error);
         return;
     }
+    // The model this run publishes as: its own id, so it replaces no other run.
+    std::string target_err;
+    const auto target = ::xllama::personalize_target(
+        ::xllama::wstring_to_utf8(name), std::time(nullptr), ReservedTrainIds(), &target_err);
+    if (!target) {
+        SetStatus(L"Train setup failed: " + ::xllama::utf8_to_wstring(target_err),
+                  StatusKind::Error);
+        return;
+    }
     ::xllama::TrainedBase base_provenance;
     const std::string base = ResolvePersonalizeBase(&base_provenance);
     if (base.empty()) {
@@ -179,6 +198,7 @@ void MainPageController::StartPersonalizeTrain() {
     spec.dataset_path = ::xllama::kPersonalizeDefaultDataset;
     spec.out_dir = ::xllama::kPersonalizeDefaultOutDir;
     spec.include_lan_samples = m_train_lan_samples;
+    spec.name = target->id;
     ::xllama::TrainingJob job;
     std::string err;
     if (!::xllama::build_personalize_job(spec, job, &err)) {
@@ -239,7 +259,9 @@ void MainPageController::StartPersonalizeTrain() {
     m_train_timer.Start();
 
     const int sample_count = counts.usable(m_train_lan_samples);
-    std::thread([self, dispatcher, job, compute_permit, base_provenance, sample_count]() {
+    const ::xllama::PersonalizeTarget run_target = *target;
+    std::thread([self, dispatcher, job, compute_permit, base_provenance, sample_count,
+                 run_target]() {
         (void)compute_permit;
         // Every way out of the worker ends in FinishTrain on the UI thread.
         const auto finish = [self, dispatcher](const ::xllama::TrainOutcome& outcome) {
@@ -274,7 +296,7 @@ void MainPageController::StartPersonalizeTrain() {
             if (r.success) {
                 // What the run was trained from and how, kept with the model.
                 const ::xllama::TrainedModel meta = ::xllama::make_personalized_model(
-                    base_provenance, ::xllama::utc_timestamp_now(), sample_count,
+                    run_target, base_provenance, ::xllama::utc_timestamp_now(), sample_count,
                     ::xllama::make_train_outcome(r, true, {}, job.max_retention_loss_increase));
                 published = self->PublishPersonalizedModel(r.merged_gguf_path, meta, &pub_err);
                 // The status bar is the only other place this outcome appears.
@@ -288,8 +310,11 @@ void MainPageController::StartPersonalizeTrain() {
                     hub.reset_locked();
                 }
             }
-            finish(::xllama::make_train_outcome(r, published, pub_err,
-                                                job.max_retention_loss_increase));
+            ::xllama::TrainOutcome outcome = ::xllama::make_train_outcome(
+                r, published, pub_err, job.max_retention_loss_increase);
+            if (published)
+                outcome.model = run_target.id;
+            finish(outcome);
         } catch (const std::exception& ex) {
             fail(ex.what());
         } catch (...) {
@@ -357,7 +382,7 @@ void MainPageController::FinishTrain(const ::xllama::TrainOutcome& outcome) {
         break;
     }
     if (outcome.kind == ::xllama::TrainOutcomeKind::Published) {
-        m_model_filename = ::xllama::utf8_to_wstring(::xllama::kPersonalizedModelId);
+        m_model_filename = ::xllama::utf8_to_wstring(outcome.model);
         m_modelText.Text(m_model_filename);
         m_kv_valid = false;
         m_active_model.clear();
