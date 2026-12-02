@@ -383,7 +383,7 @@ journaled and opened for the run, exactly one new `like` carrying the run id for
 `result.json` for `device-train` and `inapp-train`. Both training runs set the
 retention gate and fail without its two readings in `result.json`. `inapp-train`
 drives the Settings flow through autopilot (`rate`, `start_train`,
-`train_status`) on the one sample it rates: it sets the user's `samples.jsonl`
+`train_status`) on the one sample it rates: it sets the user's `samples.jsonl`,
 LocalState `manifest.json` and `training\job.json` aside and puts them back, names the run
 `Gate <run id>` and removes the trained model it published under that name
 (`gate-run-…`; a run never replaces another trained model, #1076), and refuses
