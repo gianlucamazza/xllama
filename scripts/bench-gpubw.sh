@@ -4,7 +4,8 @@
 # Prerequisites: CI MSVC package installed on Series S (crossbuild may not launch).
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-gpubw.sh [--out bench/results/phase15-gpubw.csv]
+#   ./scripts/bench-gpubw.sh --hardware xbox-series-s|xbox-series-x [--out bench/results/phase15-gpubw.csv]
+#   (or XLLAMA_BENCH_HARDWARE; required, an operator statement, not detection)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -13,16 +14,21 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${XBOX_ENV:-$HOME/.config/xllama/xbox-env}"
 
 OUT="${REPO_ROOT}/bench/results/phase15-gpubw.csv"
+hardware_arg=""
 TIMEOUT_S=180
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+	--hardware)
+		hardware_arg="${2:?--hardware requires xbox-series-s or xbox-series-x}"
+		shift 2
+		;;
 	--out)
 		OUT="$2"
 		shift 2
 		;;
 	-h | --help)
-		sed -n '2,12p' "$0"
+		sed -n '2,/^set -/ { /^set -/!p; }' "$0"
 		exit 0
 		;;
 	*)
@@ -31,6 +37,13 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+HARDWARE="${hardware_arg:-${XLLAMA_BENCH_HARDWARE:-}}"
+# The declaration is mandatory and is not detection (#1022, bench/README.md):
+# the app writes its rows' host as <hardware>-declared.
+case "$HARDWARE" in
+xbox-series-s | xbox-series-x) ;;
+*) echo "unsupported benchmark hardware: '${HARDWARE}' (use --hardware xbox-series-s|xbox-series-x or XLLAMA_BENCH_HARDWARE)" >&2; exit 2 ;;
+esac
 
 : "${XBOX_IP:?source ~/.config/xllama/xbox-env}"
 PFN=$("${SCRIPT_DIR}/deploy.sh" pfn 2>/dev/null || true)
@@ -46,7 +59,7 @@ source "${SCRIPT_DIR}/console-headless-run.sh"
 
 TMP=$(mktemp -d)
 trap 'console_app_state_finish "$?" rm -rf "$TMP"' EXIT
-: >"$TMP/gpubw.flag"
+printf '%s' "$HARDWARE" >"$TMP/gpubw.flag"
 
 # WDP cannot upload into an empty LocalState after a fresh install
 # ("File move failed" / path not found). Seed by launching once so the app

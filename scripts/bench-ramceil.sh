@@ -3,7 +3,8 @@
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-ramceil.sh [--out FILE]
+#   ./scripts/bench-ramceil.sh --hardware xbox-series-s|xbox-series-x [--out FILE]
+#   (or XLLAMA_BENCH_HARDWARE; required, an operator statement, not detection)
 #
 # Why: GGUF weights are read into the heap — mmap is unavailable in the sandbox
 # and enabling it measured zero benefit (uwp-constraints.md §1) — so a model's
@@ -40,8 +41,13 @@ BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth "${WDP_CURL_TIME_LIMIT[@]}"
 
 OUT="${REPO_ROOT}/bench/results/phase15-ramceil.csv"
+hardware_arg=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+	--hardware)
+		hardware_arg="${2:?--hardware requires xbox-series-s or xbox-series-x}"
+		shift 2
+		;;
 	--out)
 		OUT="$2"
 		shift 2
@@ -52,6 +58,13 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+HARDWARE="${hardware_arg:-${XLLAMA_BENCH_HARDWARE:-}}"
+# The declaration is mandatory and is not detection (#1022, bench/README.md):
+# the app writes its rows' host as <hardware>-declared.
+case "$HARDWARE" in
+xbox-series-s | xbox-series-x) ;;
+*) echo "unsupported benchmark hardware: '${HARDWARE}' (use --hardware xbox-series-s|xbox-series-x or XLLAMA_BENCH_HARDWARE)" >&2; exit 2 ;;
+esac
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |
@@ -110,7 +123,7 @@ console_headless_clear "ramceil result or completion marker" "ramceil-result.csv
 # Append-only across restarts: clear it so the log below reflects only this run.
 remove "xllama.log"
 
-printf 'ramceil' >"${TMPDIR_LOCAL}/ramceil.flag"
+printf '%s' "$HARDWARE" >"${TMPDIR_LOCAL}/ramceil.flag"
 upload "${TMPDIR_LOCAL}/ramceil.flag"
 restart_app
 

@@ -36,5 +36,10 @@ MembwResult measure_membw(std::size_t buffer_bytes = static_cast<std::size_t>(25
 // CSV serialization (schema is self-contained; not the model-bench schema).
 const char* membw_csv_header(); // "buffer_mb,threads,read_gbs,copy_gbs,triad_gbs,host,date\n"
 std::string format_membw_row(const MembwResult& r, const char* host_label);
+// membw.flag's receipt body: the header, the single-thread row (`<host>-t1`) and
+// the full-width row (`<host>`). The host is the operator's declaration
+// (declared_benchmark_host, #1022).
+std::string format_membw_body(const MembwResult& single, const MembwResult& full,
+                              const std::string& host);
 
 } // namespace xllama

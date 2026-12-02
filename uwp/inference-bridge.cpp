@@ -422,7 +422,7 @@ void run_logits() {
 // run_membw (called from UWP membw.flag mode background thread)
 // ---------------------------------------------------------------------------
 
-void run_membw() {
+void run_membw(const std::string& hardware) {
 #ifdef XLLAMA_UWP
     log_output("[xllama] membw: measuring CPU memory bandwidth\n");
     // Two passes: single-thread and full-width, so the scaling ratio is visible.
@@ -439,11 +439,12 @@ void run_membw() {
              mt.triad_gbs);
     log_output(lb);
 
-    const std::string body = std::string(::xllama::membw_csv_header()) +
-                             ::xllama::format_membw_row(st, "xbox-series-s-t1") +
-                             ::xllama::format_membw_row(mt, "xbox-series-s");
+    const std::string body =
+        ::xllama::format_membw_body(st, mt, ::xllama::declared_benchmark_host(hardware));
     if (write_local_receipt("membw-result.csv", crlf_line_ends(body), kDoneMarker))
         log_output("[xllama] membw-result.csv written\n");
+#else
+    (void)hardware;
 #endif
 }
 
@@ -451,8 +452,9 @@ void run_membw() {
 // run_diskbw (called from UWP diskbw.flag mode background thread)
 // ---------------------------------------------------------------------------
 
-void run_diskbw() {
+void run_diskbw(const std::string& hardware) {
 #ifdef XLLAMA_UWP
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
     log_output("[xllama] diskbw: measuring sandboxed NVMe read bandwidth\n");
     // 4 GiB incompressible file in LocalState — above the RAM budget, so a
     // buffered pass cannot be served entirely from cache. Deleted afterwards.
@@ -488,13 +490,15 @@ void run_diskbw() {
                  r.random ? "rnd" : "seq", r.threads, r.unbuffered ? 1 : 0, r.read_gbs_first,
                  r.read_gbs_best);
         log_output(lb);
-        body += ::xllama::format_diskbw_row(r, "xbox-series-s");
+        body += ::xllama::format_diskbw_row(r, host.c_str());
     }
     if (write_local_receipt("diskbw-result.csv", crlf_line_ends(body), kDoneMarker))
         log_output("[xllama] diskbw-result.csv written\n");
     else
         log_output("[xllama] diskbw: cannot open diskbw-result.csv\n");
     _wremove(utf8_to_wstring(path).c_str());
+#else
+    (void)hardware;
 #endif
 }
 
@@ -502,7 +506,7 @@ void run_diskbw() {
 // run_gpubw (called from UWP gpubw.flag mode background thread)
 // ---------------------------------------------------------------------------
 
-void run_gpubw() {
+void run_gpubw(const std::string& hardware) {
 #ifdef XLLAMA_UWP
     log_output("[xllama] gpubw: measuring GPU STREAM bandwidth (own CS, no Agility)\n");
     // ~1 GiB default (issue #211). If alloc fails, measure_gpubw reports error.
@@ -517,10 +521,13 @@ void run_gpubw() {
              r.error_msg.empty() ? "-" : r.error_msg.c_str());
     log_output(lb);
 
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
     const std::string body =
-        std::string(::xllama::gpubw_csv_header()) + ::xllama::format_gpubw_row(r, "xbox-series-s");
+        std::string(::xllama::gpubw_csv_header()) + ::xllama::format_gpubw_row(r, host.c_str());
     if (write_local_receipt("gpubw-result.csv", crlf_line_ends(body), kDoneMarker))
         log_output("[xllama] gpubw-result.csv written\n");
+#else
+    (void)hardware;
 #endif
 }
 
@@ -528,8 +535,9 @@ void run_gpubw() {
 // run_gpugemv (called from UWP gpugemv.flag mode background thread)
 // ---------------------------------------------------------------------------
 
-void run_gpugemv() {
+void run_gpugemv(const std::string& hardware) {
 #ifdef XLLAMA_UWP
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
     log_output("[xllama] gpugemv: measuring Q4_K GEMV density (wave32/rows/dot4 + naive A/B, "
                "no Agility)\n");
 
@@ -564,7 +572,7 @@ void run_gpugemv() {
         }
         for (const auto& r : rows) {
             if (fp)
-                fputs(::xllama::format_gpugemv_row(r, "xbox-series-s").c_str(), fp);
+                fputs(::xllama::format_gpugemv_row(r, host.c_str()).c_str(), fp);
             g1_all3 =
                 g1_all3 && r.run_index >= 1 && r.run_index <= 3 && ::xllama::gpugemv_passes_g1(r);
             if (r.run_index >= 1 && r.run_index <= 3)
@@ -621,6 +629,8 @@ void run_gpugemv() {
     }
     write_local_marker("gpugemv-result.csv", kDoneMarker);
     log_output("[xllama] gpugemv-result.csv written\n");
+#else
+    (void)hardware;
 #endif
 }
 
@@ -628,8 +638,9 @@ void run_gpugemv() {
 // run_gpustep (gpustep.flag headless, gpustep-inproc.flag inside the XAML process)
 // ---------------------------------------------------------------------------
 
-void run_gpustep(bool inproc) {
+void run_gpustep(bool inproc, const std::string& hardware) {
 #ifdef XLLAMA_UWP
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
     const char* process = inproc ? "inproc" : "headless";
     const std::string base = inproc ? "gpustep-inproc-result.csv" : "gpustep-result.csv";
     char lb[400];
@@ -641,7 +652,7 @@ void run_gpustep(bool inproc) {
 
     std::string body = ::xllama::gpustep_csv_header();
     for (const auto& r : rows) {
-        body += ::xllama::format_gpustep_row(r, "xbox-series-s");
+        body += ::xllama::format_gpustep_row(r, host.c_str());
         snprintf(lb, sizeof(lb),
                  "[xllama] gpustep: %s %s median=%.3f p90=%.3f %s ok=%d d3d12_ran=%d uma=%d "
                  "cc_uma=%d err=%s\n",
@@ -659,6 +670,7 @@ void run_gpustep(bool inproc) {
     log_output(lb);
 #else
     (void)inproc;
+    (void)hardware;
 #endif
 }
 
@@ -788,8 +800,9 @@ void run_d3d12_queues(const std::string& hardware, const std::string& sequence) 
 // would lose the last — and most informative — rows to a PLM kill.
 // ---------------------------------------------------------------------------
 
-void run_ramceil() {
+void run_ramceil(const std::string& hardware) {
 #ifdef XLLAMA_UWP
+    const std::string host = ::xllama::declared_benchmark_host(hardware);
     log_output("[xllama] ramceil: probing the committable heap ceiling\n");
 
     const std::string csv = resolve_local_path("ramceil-result.csv");
@@ -808,8 +821,8 @@ void run_ramceil() {
     // margin for the OS rather than racing it to the kill.
     const ::xllama::RamCeilResult r = ::xllama::probe_ram_ceiling(
         /*step_mb=*/128, /*limit_mb=*/8192, /*floor_avail_mb=*/256,
-        [fp](const ::xllama::RamCeilStep& s) {
-            fputs(::xllama::format_ramceil_row(s, "xbox-series-s").c_str(), fp);
+        [fp, &host](const ::xllama::RamCeilStep& s) {
+            fputs(::xllama::format_ramceil_row(s, host.c_str()).c_str(), fp);
             fflush(fp);
         });
 
@@ -822,6 +835,8 @@ void run_ramceil() {
     fclose(fp);
     write_local_marker("ramceil-result.csv", crlf_line_ends(r.stop_reason + "\n"));
     log_output("[xllama] ramceil-result.csv written\n");
+#else
+    (void)hardware;
 #endif
 }
 
