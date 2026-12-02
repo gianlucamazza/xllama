@@ -439,6 +439,8 @@
     <ClCompile Include="..\src\bridge\api_origin.cpp" />
     <ClCompile Include="..\src\bridge\multipart.cpp" />
     <ClCompile Include="..\src\bridge\api_transcription.cpp" />
+    <ClCompile Include="..\src\bridge\api_rerank.cpp" />
+    <ClCompile Include="..\src\bridge\rerank.cpp" />
     <ClCompile Include="..\src\bridge\api_delete.cpp" />
     <ClCompile Include="..\src\bridge\sse.cpp" />
     <ClCompile Include="..\src\bridge\stop_sequence_filter.cpp" />

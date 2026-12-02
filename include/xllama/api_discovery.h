@@ -44,10 +44,12 @@ struct ApiCapabilities {
     bool reasoning_budget = false;  // reasoning_budget_tokens on chat (#680; GGUF, per model)
     bool catalog = false;           // /api/catalog
     bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
+    bool rerank = false;            // /v1/rerank (#558)
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
-// images and transcriptions need ORT GenAI (XLLAMA_USE_ORT).
+// images and transcriptions need ORT GenAI (XLLAMA_USE_ORT). Rerank runs
+// through llama.cpp rank pooling (XLLAMA_USE_LLAMA).
 ApiCapabilities build_api_capabilities();
 
 // The llama.cpp commit this build compiles (common/build-info.h); empty
@@ -71,7 +73,7 @@ struct ModelInfo {
     std::string model_name;         // the model as its card names it; empty when unknown
     std::string maker;              // who trained it; empty when unknown
     std::string kind;               // "gguf", "ort-genai" or "diffusion"; empty when unknown
-    std::string role;               // catalogue role ("", "coding", "embedding", "transcription")
+    std::string role;               // catalogue role (routing_policy.h role_is_*)
     int n_ctx = 0;                  // context the session uses (resident one, else catalogue)
     bool active = false;            // the resident session's model
     bool tools = false;             // its chat template renders a tool schema
@@ -79,6 +81,7 @@ struct ModelInfo {
     bool reasoning_control = false; // a request may switch it (model_supports_reasoning_control)
     bool reasoning_budget = false;  // a GGUF chat model that takes reasoning_budget_tokens (#680)
     bool embedding = false;
+    bool rerank = false;      // role_is_rerank(role): /v1/rerank serves it
     bool ollama_chat = false; // /api/chat and /api/generate serve it (ollama_chat_model)
     // The sampling a request that sets none of the fields gets, and where each
     // value came from (model_sampling.h). Written for chat models only.
@@ -118,13 +121,14 @@ struct CatalogEntryInfo {
     std::string model_name; // as in ModelInfo; empty when unknown
     std::string maker;
     std::string kind;             // "gguf" or "ort-genai"
-    std::string role;             // catalogue role ("", "coding", "embedding", "transcription")
+    std::string role;             // catalogue role (routing_policy.h role_is_*)
     int n_ctx = 0;                // what a session of this entry opens with (catalogue_n_ctx)
     std::uint64_t size_bytes = 0; // sum of files[].approx_bytes; 0 when unknown
     bool installed = false;       // /v1/models lists it
     bool pullable = false;        // POST /api/pull passes its catalogue checks
     bool reasoning = false;       // model_is_thinking(id)
     bool embedding = false;       // role_is_embedding(role)
+    bool rerank = false;          // role_is_rerank(role)
     // Chat models only, as in ModelInfo: the sampling a request that sets
     // none of the fields gets once the model is installed.
     bool has_sampling = false;
@@ -140,7 +144,7 @@ struct CatalogEntryInfo {
 // {"object":"list","data":[{"id":…,"display":…,"kind":…,"role":…,"n_ctx":…,
 //  "size_bytes":…,"installed":…,"pullable":…,"recommended":…,"sampling":{…},
 //  "measured":{"hardware":"xbox-series-s","decode_tps":…,"prefill_tps":…,
-//  "peak_mib":…},"capabilities":{"reasoning":…,"embedding":…}}]}. "sampling"
+//  "peak_mib":…},"capabilities":{"reasoning":…,"embedding":…,"rerank":…}}]}. "sampling"
 // has the /v1/models shape and is absent for an embedding model. "measured"
 // is absent when the catalogue has no figures, and "prefill_tps" when the row
 // has none. "capabilities" holds only what is known without the file: no

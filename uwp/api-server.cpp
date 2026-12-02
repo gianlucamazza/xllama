@@ -33,6 +33,7 @@
     #include "xllama/api_policy.h"
     #include "xllama/api_pull_policy.h"
     #include "xllama/api_request_fields.h"
+    #include "xllama/api_rerank.h"
     #include "xllama/api_route.h"
     #include "xllama/api_sampling.h"
     #include "xllama/api_transcription.h"
@@ -848,7 +849,7 @@ struct CatalogueSessionPolicy {
     bool coding = false;
     bool gguf = false;
     bool embedding = false;
-    bool chat = true; // role_is_chat: false for embedding and transcription models
+    bool chat = true; // role_is_chat: false for embedding, transcription and rerank models
     std::string role; // catalogue role, for the error that names the right route
     // The catalogue's sampling layer: a request field it omits takes this.
     ::xllama::SamplingOverrides sampling;
@@ -1249,6 +1250,10 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
                     "model '" + model +
                     "' is an embedding model and cannot be used for chat completions; "
                     "use /api/embed or /v1/embeddings instead");
+            if (::xllama::role_is_rerank(policy.role))
+                return openai_error_json("model '" + model +
+                                         "' is a reranker and cannot be used for chat "
+                                         "completions; use /v1/rerank instead");
             return openai_error_json("model '" + model + "' has catalogue role '" + policy.role +
                                      "' and cannot be used for chat completions");
         }
@@ -1647,6 +1652,7 @@ std::string models_json() {
         if (m.active && active_n_ctx > 0)
             m.n_ctx = active_n_ctx;
         m.embedding = ::xllama::role_is_embedding(m.role);
+        m.rerank = ::xllama::role_is_rerank(m.role);
         const bool chat = ::xllama::role_is_chat(m.role);
         m.reasoning = ::xllama::model_is_thinking(id);
         m.reasoning_control = chat && ::xllama::model_supports_reasoning_control(id);
@@ -2265,6 +2271,72 @@ TranscriptionResponse handle_transcription_locked(const HttpRequest& req) {
 }
     #endif // XLLAMA_USE_ORT
 
+    #ifdef XLLAMA_USE_LLAMA
+// POST /v1/rerank (#558): a cross-encoder reranker is a transient job, as a
+// transcription is. The caller holds the compute permit and hub.mtx. The
+// reranker loads beside the resident chat model when its catalogue
+// headroom_mb fits under the App limit, else the chat model is released first
+// (transient_job.h), and it is freed when the request ends.
+std::string handle_rerank_locked(const std::string& body, const char*& status,
+                                 ::xllama::ApiActivity::Ticket& ticket) {
+    ::xllama::RerankRefusal refusal;
+    const auto request = ::xllama::read_rerank_request(body, &refusal);
+    if (!request) {
+        status = refusal.status;
+        return openai_error_json(refusal.message, "invalid_value",
+                                 refusal.param.empty() ? nullptr : refusal.param.c_str());
+    }
+    ticket.model(request->model);
+    // 404 before 400, as chat: a model that is not here is not here, whatever
+    // its role; one that is here with another role names the right route.
+    if (!model_servable_locked(request->model)) {
+        status = "404 Not Found";
+        return openai_error_json(model_not_found(request->model));
+    }
+    const CatalogueSessionPolicy policy = catalogue_session_policy(request->model);
+    if (!::xllama::role_is_rerank(policy.role) || !policy.gguf) {
+        status = "400 Bad Request";
+        return openai_error_json("model '" + request->model + "' has catalogue role '" +
+                                     policy.role + "'; /v1/rerank takes a GGUF reranker",
+                                 "invalid_value", "model");
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    if (::xllama::make_room_for_transient_job_locked(
+            ::xllama::session_hub(), ::xllama::CatalogueHeadroomMb(request->model),
+            ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
+        ::xllama::log_output(
+            "[xllama] api: released the resident chat model to fit the reranker\n");
+    ::xllama::SessionParams sp = ::xllama::CatalogueSessionParams(request->model); // ADR 0007
+    sp.rerank = true;
+    std::string err;
+    const std::unique_ptr<::xllama::Session> session = ::xllama::Session::create(sp, &err);
+    if (!session) {
+        status = ::xllama::is_memory_refusal(err) ? "400 Bad Request" : "500 Internal Server Error";
+        return openai_error_json("session create failed: " + err);
+    }
+    const ::xllama::RerankResult result = session->rerank(request->params);
+    if (!result.success) {
+        status = result.input_error ? "400 Bad Request" : "500 Internal Server Error";
+        return openai_error_json(result.error_msg, result.input_error ? "invalid_value" : nullptr,
+                                 result.input_error ? "documents" : nullptr);
+    }
+    ticket.tokens(result.n_tokens, 0);
+    const auto finished = std::chrono::steady_clock::now();
+    ::xllama::log_output(
+        "[rerank] model=" + request->model +
+        " documents=" + std::to_string(request->params.documents.size()) + " tokens=" +
+        std::to_string(result.n_tokens) + " truncated=" + std::to_string(result.truncated_pairs) +
+        " max_pair=" + std::to_string(result.max_pair_tokens) +
+        " peak_ws_mb=" + std::to_string(::xllama::peak_working_set_mb()) + " total_ms=" +
+        std::to_string(
+            std::chrono::duration_cast<std::chrono::milliseconds>(finished - started).count()) +
+        "\n");
+    status = "200 OK";
+    return ::xllama::rerank_reply_json(*request, result.scores, result.n_tokens);
+}
+    #endif // XLLAMA_USE_LLAMA
+
 bool same_pull_manifest_entry(const ::xllama::ManifestEntry& a, const ::xllama::ManifestEntry& b) {
     if (a.name != b.name || a.kind != b.kind || a.role != b.role ||
         a.hf_base_url != b.hf_base_url || a.n_ctx != b.n_ctx || a.files.size() != b.files.size())
@@ -2346,6 +2418,7 @@ std::string catalog_list_json() {
         e.pullable = ::xllama::api_pull_model_allowed(pull_descriptor(entry, trust)) &&
                      pull_entry_loads_as_bundled(entry, effective_manifest);
         e.embedding = ::xllama::role_is_embedding(e.role);
+        e.rerank = ::xllama::role_is_rerank(e.role);
         e.reasoning = ::xllama::model_is_thinking(e.id);
         e.has_sampling = ::xllama::role_is_chat(e.role);
         e.sampling = ::xllama::resolve_sampling(entry.sampling);
@@ -2481,8 +2554,9 @@ void handle_pull(StreamSocket const& socket, const std::string& body, uint64_t g
         return;
     }
 
-    // A transcription model loads per request (ADR 0016 §3): the download is
-    // the whole pull, and the resident chat model stays as it is.
+    // A transcription model (ADR 0016 §3) or a reranker (#558) loads per
+    // request: the download is the whole pull, and the resident chat model
+    // stays as it is.
     if (!::xllama::api_pull_loads_session(::xllama::wstring_to_utf8(entry->role))) {
         if (output) {
             (void)output->write_line(pull_event_json("success"));
@@ -3022,6 +3096,48 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             record_outcome(ticket, reply.status, reply.body);
             write_raw(socket,
                       ::xllama::http_response(reply.status, reply.content_type, reply.body));
+            return;
+        }
+    #endif
+
+    #ifdef XLLAMA_USE_LLAMA
+        // #558: rerank, a transient job under the compute permit.
+        if (route == ::xllama::ApiRoute::Rerank) {
+            auto compute_permit = acquire_compute_job_or_busy();
+            if (!compute_permit) {
+                activity().busy();
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                return;
+            }
+            std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
+            if (!lk.owns_lock()) {
+                activity().busy();
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                return;
+            }
+            bool active = false;
+            {
+                std::lock_guard<std::mutex> state_lock(g_state_mtx);
+                active = g_status.state == ServerState::Running && generation == g_generation;
+            }
+            if (!active) {
+                write_response(socket, "503 Service Unavailable",
+                               openai_error_json("server stopped"));
+                return;
+            }
+            auto ticket = activity().begin("rerank");
+            const char* status = "200 OK";
+            std::string json;
+            try {
+                json = handle_rerank_locked(req.body, status, ticket);
+            } catch (...) {
+                const ::xllama::ApiFailureReply failure = reply_for_current_exception(
+                    "rerank", "malformed request body", "rerank failed");
+                status = failure.status;
+                json = openai_error_json(failure.message);
+            }
+            record_outcome(ticket, status, json);
+            write_response(socket, status, json);
             return;
         }
     #endif
