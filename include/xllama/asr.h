@@ -8,7 +8,9 @@
 // only in builds with XLLAMA_USE_ORT.
 //
 // Contract:
-//  - Decoding is greedy with max_length 448 (the decoder's position limit).
+//  - Decoding is greedy with max_length 448 (the decoder's position limit),
+//    with the reference decoder's temperature fallback when the greedy text
+//    fails (#1093, see "Fallback decoding" below).
 //  - The language is always given. There is no auto-detection: it costs a
 //    decoding step and is unreliable on a short phrase.
 //  - A vocabulary hint goes before <|startoftranscript|> as Whisper's
@@ -30,6 +32,8 @@
 //  - A transcription has a time budget (kTranscribeBudget by default). Past
 //    it, the run is ended through GenAI's terminate_session and comes back as
 //    Transcript::timed_out with no text, instead of hanging its caller (#1059).
+//    The budget covers every fallback attempt: when it ends a fallback
+//    attempt, the best attempt that finished is returned instead.
 //    The model stays loaded and usable for the next call.
 //  - Every step suppresses what the reference decoder suppresses: non-speech
 //    symbols, the task and context special tokens and timestamps; the first
@@ -107,6 +111,62 @@ std::vector<std::int32_t> whisper_non_speech_tokens(const TokenEncoder& encode);
 // ignored.
 void suppress_logits(float* logits, std::size_t vocab, const std::vector<std::int32_t>& ids);
 
+// Fallback decoding (#1093), after the reference decoder (openai/whisper
+// transcribe.py, MIT): greedy decoding can fall into a repetition loop and run
+// to max_length (444 tokens of repeated text from 17.8 s of speech on Series
+// S). An attempt fails when it does not end with end-of-text, when its text
+// compresses better than kCompressionRatioThreshold, or when its average token
+// log-probability is below kLogprobThreshold; the next temperature of
+// kFallbackTemperatures is then tried, sampling with a fixed seed so a
+// transcription stays reproducible. Deviations from the reference: one sample
+// per temperature (best_of 1), no no-speech probability (GenAI exposes no
+// logits at <|startoftranscript|>; the energy check covers silence), and a
+// runaway attempt is ended early (is_runaway) so a fallback fits the budget.
+inline constexpr double kCompressionRatioThreshold = 2.4;
+inline constexpr double kLogprobThreshold = -1.0;
+inline constexpr std::array<float, 6> kFallbackTemperatures = {0.0f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f};
+// The random seed of every sampled attempt.
+inline constexpr int kFallbackSeed = 1093;
+// The shortest text is_runaway judges: about 50 tokens, so a loop is ended
+// after roughly a ninth of max_length while a short legitimate repeat ("no,
+// no, no") is left to the full-length checks.
+inline constexpr std::size_t kRunawayMinBytes = 200;
+
+// The reference's compression ratio, len(text) / len(zlib.compress(text)),
+// estimated without zlib: a greedy LZ77 parse with DEFLATE's window (32 KiB)
+// and match lengths (3-258), costing 1 byte per literal, 3 per match and 8 of
+// framing. On 52 host transcripts it agrees with zlib at the 2.4 threshold in
+// every case: normal text measures at most 1.33, repetition loops 2.5 and up.
+double compression_ratio(std::string_view text);
+
+// log softmax(logits)[id], the log-probability the reference sums per token.
+// -infinity for an id outside the row.
+double token_logprob(const float* logits, std::size_t vocab, std::int32_t id);
+
+// One decoding of the audio.
+struct DecodeAttempt {
+    float temperature = 0.0f;
+    std::string text;         // trimmed
+    std::size_t tokens = 0;   // generated tokens, end-of-text included
+    bool ended = false;       // generated end-of-text before max_length
+    double avg_logprob = 0.0; // sum of token log-probabilities / (tokens without end-of-text + 1)
+    double compression_ratio = 0.0;
+};
+
+// The reference's needs_fallback, plus a decode that never generated
+// end-of-text (max_length reached or ended by is_runaway).
+bool needs_fallback(const DecodeAttempt& attempt);
+
+// True when partial text already compresses beyond the threshold at
+// kRunawayMinBytes or more: the attempt is a loop and is ended early.
+bool is_runaway(std::string_view text);
+
+// The attempt to return: the first that does not need a fallback, else the
+// best failed one (compression ratio within the threshold, then ended with
+// end-of-text, then the highest average log-probability; earliest on a tie).
+// |attempts| must not be empty.
+std::size_t best_attempt(const std::vector<DecodeAttempt>& attempts);
+
 // The default budget of one transcription: encoder and decoding, after the
 // audio is prepared. The slowest measured case, a 30 s clip on whisper-small
 // DML at RTF 0.41, takes about 12 s; five times that leaves room for a loaded
@@ -124,8 +184,8 @@ std::chrono::milliseconds transcribe_budget(std::string_view knob_text);
 
 struct Timings {
     double process_ms = 0.0;  // audio decode + feature extraction
-    double generate_ms = 0.0; // encoder + greedy decode
-    std::size_t tokens = 0;   // generated tokens (forced prompt excluded)
+    double generate_ms = 0.0; // encoder + decoding, every attempt
+    std::size_t tokens = 0;   // generated tokens of the returned attempt (forced prompt excluded)
 };
 
 struct Transcript {
@@ -135,6 +195,8 @@ struct Transcript {
     RequestError error = RequestError::None;
     std::size_t hint_tokens = 0; // hint tokens the decoder was given
     bool timed_out = false;      // the run passed its budget and was ended: no text
+    std::size_t attempts = 0;    // decodings run (1 when greedy passed)
+    float temperature = 0.0f;    // of the returned attempt
 };
 
 #ifdef XLLAMA_USE_ORT
