@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 // trained_model.h: trained models kept apart from catalogue downloads.
 
+#include "xllama/routing_policy.h"
 #include "xllama/trained_model.h"
+#include "xllama/utf8_utils.h"
 
 #include "test_tmpdir.h"
 #include <doctest/doctest.h>
@@ -483,4 +485,62 @@ TEST_CASE("recover_trained_models: drops a directory emptied over the Device Por
     CHECK(recover_trained_models(tmp.path, &err));
     CHECK_FALSE(fs::exists(tmp.path / "trained" / "emptied"));
     CHECK(fs::exists(tmp.path / "trained" / "personalized" / "model.gguf"));
+}
+
+// The one presence rule of GET /v1/models and of every LAN request that names a
+// model: a trained model is served like a download, whatever its role.
+TEST_CASE("local_model_servable: downloads, trained models, and adapters on a present base") {
+    const TestTmpDir tmp;
+    const auto put = [&](const fs::path& rel, const char* text = "x") {
+        fs::create_directories((tmp.path / rel).parent_path());
+        std::ofstream(tmp.path / rel) << text;
+    };
+    put("models/lfm25-350m/LFM2.5-350M-Q4_0.gguf");
+    put("models/smollm2-360m-cpu-int4/genai_config.json");
+    fs::create_directories(tmp.path / "models" / "empty");
+    put("models/only-adapter/adapter.gguf"); // a bare runtime-LoRA file is not a model
+    write_model(tmp.path, sample_model("personalized-20261202-210000"));
+    write_model(tmp.path, sample_model("half"), /*complete=*/false);
+    TrainedModel on_present = adapter_model("lora-present");
+    on_present.base.id = "lfm25-350m";
+    write_model(tmp.path, on_present);
+    TrainedModel on_missing = adapter_model("lora-missing"); // base qwen25-coder-0.5b absent
+    write_model(tmp.path, on_missing);
+
+    CHECK(local_model_servable(tmp.path, "lfm25-350m"));
+    CHECK(local_model_servable(tmp.path, "smollm2-360m-cpu-int4"));
+    CHECK(local_model_servable(tmp.path, "personalized-20261202-210000"));
+    CHECK(local_model_servable(tmp.path, "lora-present"));
+    CHECK_FALSE(local_model_servable(tmp.path, "lora-missing"));
+    CHECK_FALSE(local_model_servable(tmp.path, "half"));
+    CHECK_FALSE(local_model_servable(tmp.path, "empty"));
+    CHECK_FALSE(local_model_servable(tmp.path, "only-adapter"));
+    CHECK_FALSE(local_model_servable(tmp.path, "absent"));
+    for (const char* raw : {"", ".", "..", "../models/lfm25-350m", "models\\lfm25-350m", "C:x"})
+        CHECK_FALSE(local_model_servable(tmp.path, raw));
+
+    CHECK(local_servable_model_ids(tmp.path) ==
+          std::vector<std::string>{"lfm25-350m", "lora-present", "personalized-20261202-210000",
+                                   "smollm2-360m-cpu-int4"});
+    CHECK(local_servable_model_ids(tmp.path / "nowhere").empty());
+}
+
+// Presence is not the role: a trained model keeps its base's chat role, so the
+// embedding and rerank routes, which check the catalogue role, still refuse it.
+TEST_CASE("merge_trained_entries: a trained chat model is neither an embedding nor a reranker") {
+    ManifestEntry chat;
+    chat.name = L"lfm25-350m";
+    chat.kind = L"gguf";
+    std::vector<ManifestEntry> catalogue{chat};
+    TrainedModel lora = adapter_model("lora-present");
+    lora.base.id = "lfm25-350m";
+    merge_trained_entries(catalogue, {sample_model("personalized"), lora});
+    for (const wchar_t* id : {L"personalized", L"lora-present"}) {
+        const ManifestEntry* e = FindManifestEntry(catalogue, id);
+        REQUIRE(e);
+        const std::string role = wstring_to_utf8(e->role);
+        CHECK(role_is_chat(role));
+        CHECK_FALSE(role_is_embedding(role));
+        CHECK_FALSE(role_is_rerank(role));
+    }
 }

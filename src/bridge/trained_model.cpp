@@ -5,6 +5,7 @@
 
 #include "xllama/api_chat_wire.h"
 #include "xllama/atomic_file.h"
+#include "xllama/model_provision.h"
 #include "xllama/utf8_utils.h"
 
 #include <nlohmann/json.hpp>
@@ -275,6 +276,46 @@ std::vector<TrainedModel> list_trained_models(const fs::path& local,
     std::sort(out.begin(), out.end(),
               [](const TrainedModel& a, const TrainedModel& b) { return a.id < b.id; });
     return out;
+}
+
+namespace {
+bool dir_loadable(const fs::path& dir) {
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec))
+        return false;
+    std::vector<std::string> files;
+    for (const auto& f : fs::directory_iterator(dir, ec))
+        files.push_back(f.path().filename().string());
+    return !ec && model_dir_files_ready(files);
+}
+
+bool plain_id(const std::string& id) {
+    return !id.empty() && id.find_first_of("\\/:") == std::string::npos && id != "." &&
+           id.find("..") == std::string::npos;
+}
+} // namespace
+
+bool local_model_servable(const fs::path& local, const std::string& id) {
+    if (!plain_id(id))
+        return false;
+    if (const auto t = read_trained_model(local, id))
+        return !t->adapter ||
+               (plain_id(t->base.id) && dir_loadable(local / kModelsRootDir / t->base.id));
+    return dir_loadable(local / kModelsRootDir / fs::u8path(id));
+}
+
+std::vector<std::string> local_servable_model_ids(const fs::path& local) {
+    std::vector<std::string> ids;
+    std::error_code ec;
+    for (const char* root : {kModelsRootDir, kTrainedRootDir})
+        for (const auto& entry : fs::directory_iterator(local / root, ec)) {
+            const std::string id = entry.path().filename().string();
+            if (entry.is_directory(ec) && local_model_servable(local, id) &&
+                std::find(ids.begin(), ids.end(), id) == ids.end())
+                ids.push_back(id);
+        }
+    std::sort(ids.begin(), ids.end());
+    return ids;
 }
 
 fs::path local_model_dir(const fs::path& local, const std::string& id) {

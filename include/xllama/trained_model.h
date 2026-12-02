@@ -112,6 +112,18 @@ std::vector<TrainedModel> list_trained_models(const std::filesystem::path& local
 // model of that id is there (provenance.json present), else <local>\models\<id>.
 std::filesystem::path local_model_dir(const std::filesystem::path& local, const std::string& id);
 
+// Whether the API can load |id| from LocalState now, whatever its role (the
+// routes check the role themselves): a complete trained model
+// (read_trained_model), and for an adapter only while its base's directory is
+// loadable; else LocalState\models\<id> with a loadable layout
+// (model_dir_files_ready). An id with a path separator, a drive colon or ".."
+// is never one; a raw path is the session loader's business. The one presence
+// rule of GET /v1/models and of every request that names a model.
+bool local_model_servable(const std::filesystem::path& local, const std::string& id);
+
+// Every id local_model_servable accepts, from models\ and trained\, sorted.
+std::vector<std::string> local_servable_model_ids(const std::filesystem::path& local);
+
 // The catalogue entry of a trained model. A merged model inherits role and
 // sampling from its base's entry when the base is a catalogue model, and
 // nothing else: n_ctx and GPU layers were measured for the base file, not for
