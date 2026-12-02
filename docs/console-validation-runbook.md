@@ -47,6 +47,16 @@ driver stops anything; on any exit it starts the app again and, with the API
 on, waits for `/health`. A console that was serving a LAN client is serving it
 again when the driver returns; one that was idle stays idle.
 
+The drivers that overwrite or delete LocalState files something else also reads
+share `scripts/console-localstate-restore.sh` (#1042): `model.txt` and
+`prompt.txt` (the LAN API and the next launch read them), `api.flag`, the bench
+and diffuse knobs. The helper copies each file before the driver touches it, or
+notes that it was absent, and on exit uploads the copies and deletes what was
+not there before. When the listing cannot be read it leaves the files alone and
+says so; it does not delete a file it could not see. `bench_turns.txt` is the
+exception: it diverts a launch into the KV bench, so the bench drivers remove
+it whatever was there before.
+
 The drivers that wait for a completion marker share
 `scripts/console-headless-run.sh` (#930). Before a launch the helper deletes the
 previous run's result and marker, lists LocalState, and refuses to launch while
@@ -194,10 +204,12 @@ hardware gates pass:
   `n_tokens <= n_batch` with `GGML_ABORT` in Release too, so the old failure
   killed the process. A dead app never writes `autopilot-done.txt`, so the
   missing marker is itself the assertion;
-- **thinkdone** (#223) — a short prompt on `lfm25-1.2b-thinking` at **n_predict
-  1024** (catalogue default) completes with a non-empty answer after strip —
-  the happy path that `thinkcut` deliberately does not cover.
-- **thinkcut** (#193) — a thinking model (`lfm25-1.2b-thinking`) that spends its
+- **thinkdone** (#223) — a short prompt on `lfm25-8b-a1b` at **n_predict
+  1024** (set by the gate; the model has no catalogue `n_predict`) completes
+  with a non-empty answer after strip — the happy path that `thinkcut`
+  deliberately does not cover. Both thinking gates ran on `lfm25-1.2b-thinking`
+  until it left the catalogue (#981).
+- **thinkcut** (#193) — a thinking model (`lfm25-8b-a1b`) that spends its
   whole budget reasoning postprocesses to an empty answer, and the turn used to
   vanish: nothing saved, the streamed chain of thought orphaned on screen, status
   `Done`. The gate asserts both halves — `postprocess left no answer` in the log,
@@ -257,6 +269,20 @@ before; only the end state changes. A backup it cannot read stops the run
 before any gate. A restore that fails fails the run and keeps the copy in the
 retained recovery directory and says how to put it back. `cleanup` does
 not touch settings and does not relaunch.
+
+Before a slot holder tells the console queue "done", the app must be running
+and, with the LAN API on, answering `/health`. `deploy.sh is-running` alone
+cannot say that: it counts any xllama process, so a headless probe that is
+still exiting reads as running. Run the one shared step instead:
+
+```bash
+./scripts/console-ensure-running.sh
+```
+
+It waits for a headless process to exit (up to `CONSOLE_APP_EXIT_WAIT_S`,
+default 60 s), starts the app if none remains, and waits for `/health` when
+`api.flag` is present (`console_app_ensure_running` in
+`scripts/console-app-state.sh`).
 
 ### When a gate fails, look at the screen
 
@@ -561,7 +587,7 @@ For a release package, also record:
   historical receipts whose producer hardcoded `xbox-series-s`.
 - When a change touches the D3D12 submission path, capture the fault probe with
   `./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --out <record>/d3d12-fault.json`
-  on a Developer Mode package with the default chat model provisioned. It
+  on a Developer Mode package with the chosen chat model provisioned. It
   needs no knob, and the script writes only the flag. `XLLAMA_EXPECTED_PFN` binds the package as for
   the selftest. Replay with
   `python3 scripts/verify-d3d12-fault.py RECEIPT.json --hardware xbox-series-s --run-log RECEIPT.log`.

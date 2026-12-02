@@ -7,21 +7,31 @@ inference stack (games and assistants), not this chat surface — see
 [recommended-config.md](./recommended-config.md); for the engineering background see
 [technical-report.md](./technical-report.md).
 
-## First launch — model download
+## First launch — choose a model
 
-On a first launch the app shows a **Before you start** dialog (generated-text
-limits and "not affiliated with Microsoft"). After you accept it, the download
-below starts.
+On a first launch the app shows a **Before you start** dialog. Store edition
+text (verbatim):
 
-The MSIX ships no model (~20.5 MB). On first launch the app downloads the default
-chat model (**LFM2.5-350M** QAD Q4_0, ~219 MB download, on unified shipping
-builds; ORT-only builds still use SmolLM2-360M-Instruct INT4, ~421 MB) from the
-allowlisted catalogue (`uwp/models/manifest.json`; LiquidAI Hugging Face for the
-default LFM) with a progress bar, writes it to `LocalState\models\`, and opens
-the chat.
+> xllama runs language models on this device. Your prompts and replies are processed on the console and are not sent to the developer. No model comes with the app: after this notice you choose one, and the app connects to the internet to download model files from Hugging Face only when you choose a model. The download request shows your IP address and the model you chose to the service that hosts the file. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
 
-The console needs internet access for this step. After that, the app only
-goes online to download a model you don't have yet. The optional LAN API, off
+Developer Mode text (verbatim):
+
+> xllama runs language and image models on this device. Your prompts and replies are processed on the console and are not sent to the developer. The app connects to the internet to download model files only when you start a download; the download request shows your IP address and the model you chose to the service that hosts the file. If you turn on the LAN API in Settings, other devices on your network can send prompts to this console and read the replies. If you open "Report inappropriate generated content" in Settings, your browser opens a public GitHub page, and anything you submit there is visible on GitHub. Generated text and images can be inaccurate, biased, or inappropriate. Independent project, not affiliated with or endorsed by Microsoft.
+
+After you accept it, the app opens **Choose a model**.
+
+No model comes with the app (the MSIX is ~20.5 MB) and none is downloaded on
+its own. **Choose a model** lists the chat models of the catalogue
+(`uwp/models/manifest.json`) with their download size and their measured decode
+speed on a Series S. The catalogue's recommended model (**LFM2.5-350M** QAD
+Q4_0, ~219 MB) is preselected and marked **Recommended**. **Download** fetches
+the model you picked from its source with a progress bar, writes it to
+`LocalState\models\`, and opens the chat. **Later** closes the choice without
+a download: the status line says no model is chosen, and **Run** opens the choice again; the
+model list in **Settings** works too.
+
+The console needs internet access for the download. After that, the app only
+goes online to download a model you choose and don't have yet. The optional LAN API, off
 by default, accepts connections only from your local network and has no authentication. If the download
 fails, the status line says why; press **Run** to try again (your prompt is
 kept). Provisioning via Device Portal or USB
@@ -69,7 +79,7 @@ the LAN API is on, a panel on the right shows what the endpoint is doing:
   next line; the button becomes **Hide address**. The address hides again after
   a short while, when you press **Hide address**, or when focus leaves the
   button;
-- the request being served (`▶ chat · phi4-mini · 12.4s`) or `idle`;
+- the request being served (`▶ chat · granite42-3b · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
 - the last failed request in red, until a later request succeeds or for at
   most 10 minutes.
@@ -97,30 +107,33 @@ once; the choice is stored with the conversation and appended to
 The catalogue is not one model in several sizes. Three kinds behave differently
 in ways you will notice, and the picker does not explain them:
 
-- **Chat** (the default, LFM2.5-350M, the larger LFM2.5-1.2B / LFM2-2.6B, and
-  heavier peers such as Llama-3.2-3B or Phi-4-mini, a ~2.5 GB download) — a
-  2048-token context (Phi-4-mini: 4096). This is what a first launch gives you.
+- **Chat** (the recommended LFM2.5-350M, the larger LFM2.5-1.2B / LFM2-2.6B, and
+  heavier peers such as Llama-3.2-3B or Granite 4.2 3B, a ~2.2 GB download) — a
+  2048-token context (Granite 4.2 3B: 4096). LFM2.5-350M is the model the first-launch choice recommends.
 - **Coding** (`qwen25-coder-1.5b`, with `qwen25-coder-0.5b` as the fast tier)
   — the same UI, but the session opens a **4096-token** context, because the
   point of the tier is pasting real source. That is the only difference you
   set: there is no separate mode to switch on, the model's catalogue entry
   carries it. Qwen2.5-Coder-3B is no longer in the model list because its
   licence is non-commercial.
-- **Thinking** (`lfm25-1.2b-thinking`) — reasons before answering. You **see the
-  reasoning stream on screen while it generates**, and the message that is kept
-  when it finishes holds only the final answer. The chain of thought is not
-  saved to the conversation.
+- **Thinking** (`lfm25-8b-a1b`, a 3.57 GB experimental download) — reasons
+  before answering, on every turn. You **see the reasoning stream on screen
+  while it generates**, and the message that is kept when it finishes holds
+  only the final answer. The chain of thought is not saved to the
+  conversation. The smaller LFM2.5 1.2B Thinking left the catalogue on
+  2026-12-02 (#981); a copy you already downloaded still works.
 
 Two consequences of the thinking tier worth knowing before you blame the app:
 
 - If the model spends its whole token budget reasoning and never reaches an
   answer, the turn is kept and says so:
   `(reasoning only — the answer did not fit; raise "Max new tokens" in Settings)`.
-  Selecting this model sets **Max new tokens to 1024** (catalogue `n_predict`).
-  Short prompts usually finish under that budget; **hard multi-step questions
-  may still never close the reasoning block** even higher (measured: the
-  “train leaves at 14:05…” prompt spent 768 tokens still inside `<think>`,
-  looping the same arithmetic). Prefer chat or coding tiers unless you want to
+  The default **Max new tokens** is 512; raise it to 1024 for a thinking
+  model. Short prompts usually finish under that budget; **hard multi-step
+  questions may still never close the reasoning block** even higher
+  (measured on the retired LFM2.5 1.2B Thinking: the “train leaves at
+  14:05…” prompt spent 768 tokens still inside `<think>`, looping the same
+  arithmetic). Prefer chat or coding tiers unless you want to
   watch a model reason. Console gate `thinkdone` pins a short happy path.
 - **KV-cache reuse is skipped for thinking models.** The saved conversation holds
   the stripped answer while the cache holds the full reasoning, so the two can
@@ -160,9 +173,10 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   appears — a GGUF merged from your preference samples.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
   scale, or `none`; adapter configuration remains part of the catalogue manifest.
-- **Personalize** — the status line shows how many preference samples a
-  training run would use, how many it leaves out, and which base GGUF will be
-  used. The samples are in `LocalState\training\samples.jsonl`; Like and Correct
+- **Personalize** — Developer Mode only: the Store SKU Settings dialog omits
+  this block, the LAN-samples toggle, and **Train on my feedback**. The status
+  line shows how many preference samples a training run would use, how many it
+  leaves out, and which base GGUF will be used. The samples are in `LocalState\training\samples.jsonl`; Like and Correct
   count, Dislike is stored but not used for training. By default a run uses only
   the replies you rated on the pad. Samples sent to the console over the LAN
   API, and samples saved before the app recorded where a sample came from, are
@@ -205,9 +219,20 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
 - **KV-cache reuse** (default on) — reuses the conversation's KV cache across
   turns (large turn-2 prefill win on CPU paths; measured figures in
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
-- **Debug dashboard** (default off) — shows a panel above the prompt with the
+- **Debug dashboard** (default off) — shows a panel above the chat with the
   resident model, LAN activity (requests, connected clients), and inference
-  timings. Every figure is a live reading; if a source is missing the row says
+  timings. The panel stays at the top, above the chat, and shows seven
+  dense rows (model, GPU layers, decode, prompt, D3D12 work, LAN, admission and
+  last error); a value too long for its row is clipped. The full dashboard, one
+  reading per row, is what the autopilot `dump_dashboard` action writes to
+  `LocalState\debug-dashboard.txt`; the rows described below are that full text.
+  `gpu layers` is what the loaded model placed on the GPU, with the
+  request next to it when the two differ, and the weight bytes measured on the
+  GPU after the first turn. For example `17 (requested 99), 660.8 MiB on D3D12`
+  for LFM2.5-1.2B, or `0 (requested 99)` for a model that asked for the GPU and
+  loaded on the CPU. `d3d12 prefill` and
+  `d3d12 decode` are the GPU dispatches and submissions of the last chat turn;
+  they read `unavailable` after a turn that ran on the CPU. Every figure is a live reading; if a source is missing the row says
   `unavailable`. The chat UI is unchanged while this is off. Operators can also
   drop `debug-dashboard.flag` into `LocalState` (same persistence idea as
   `api.flag`). Original idea by

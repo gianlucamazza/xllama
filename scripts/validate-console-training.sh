@@ -54,6 +54,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Do NOT source validate-console.sh — it is a CLI with a bottom switch that
 # would re-enter/exit. Helpers below are inlined.
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |
@@ -95,6 +97,11 @@ source "${SCRIPT_DIR}/console-run-log.sh"
 training_exit() {
 	local rc="$1"
 	trap - EXIT
+	# device-train: an exit the mode did not see (a signal, set -e) restores too.
+	# Before the temporary directory goes: the saved copies are in it.
+	if declare -F device_train_restore >/dev/null 2>&1; then
+		device_train_restore || rc=1
+	fi
 	if ((PRESERVE_TMPDIR)); then
 		echo "  FAIL: settings.json restore incomplete; saved copy retained at ${SETTINGS_SAVED}" >&2
 		rc=1
@@ -329,20 +336,16 @@ prepare_merged_q4() {
 	MERGED="${OUT}/merged-Q4_K_M.gguf"
 }
 
-# Leave the console as serve found it: the uploaded model and override go and
-# the user's own LocalState manifest.json (if any) comes back. Runs on success,
-# failure and a failed upload alike (F05; a full disk is how this surfaced).
+# Leave the console as serve found it: the trained model it uploaded goes.
+# Runs on success, failure and a failed upload alike (F05; a full disk is how
+# this surfaced). A trained model lives in LocalState\trained\<id>, apart from
+# the downloads, so the operator's manifest.json is never touched.
 serve_cleanup() {
-	local saved_manifest="$1"
 	stop_app || return 1
-	delete_file "model.gguf" "models\\smollm2-lora-merged"
-	delete_file ".complete" "models\\smollm2-lora-merged"
-	if [[ -s "$saved_manifest" ]]; then
-		upload_file "$saved_manifest" "" "manifest.json" || echo "  WARN: manifest.json not restored"
-	else
-		delete_file "manifest.json"
-	fi
-	echo "  cleanup: uploaded model and manifest override removed"
+	delete_file "model.gguf" "trained\\smollm2-lora-merged"
+	delete_file "provenance.json" "trained\\smollm2-lora-merged"
+	delete_file ".complete" "trained\\smollm2-lora-merged"
+	echo "  cleanup: uploaded trained model removed"
 }
 
 validate_serve() {
@@ -353,29 +356,39 @@ validate_serve() {
 		return 1
 	}
 	echo "  artifact: $MERGED ($(du -h "$MERGED" | awk '{print $1}'))"
-	local uploaded=0 saved_manifest="${TMPDIR_LOCAL}/manifest-saved.json"
+	local uploaded=0
 	if [[ "${SKIP_UPLOAD:-0}" == "1" ]]; then
-		echo "  SKIP_UPLOAD=1 (reuse device model + manifest)"
+		echo "  SKIP_UPLOAD=1 (reuse the trained model on the device)"
 	else
-		# LocalState\manifest.json may hold the user's own override (Personalize
-		# writes one); keep it to put back, or note that there was none.
-		: >"$saved_manifest"
-		fetch_file "manifest.json" "$saved_manifest"
-		grep -q '"models"' "$saved_manifest" 2>/dev/null || : >"$saved_manifest"
-		uploaded=1
-		echo "  uploading model + manifest override..."
-		"${DEPLOY}" mkdir-localstate "$PFN" "models\\smollm2-lora-merged" >/dev/null
-		upload_file "$MERGED" "models\\smollm2-lora-merged" "model.gguf" || {
-			serve_cleanup "$saved_manifest"
+		# Its provenance: where the host job's base came from, as its sidecar says.
+		local prov_dir="${TMPDIR_LOCAL}/serve-trained" base_source
+		base_source="host marker job; its base-f16.json is missing"
+		if [[ -f "$(dirname "$MERGED")/base-f16.json" ]]; then
+			base_source=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source"])' \
+				"$(dirname "$MERGED")/base-f16.json")
+		fi
+		python3 "${REPO_ROOT}/training/host/trained_provenance.py" model \
+			--id smollm2-lora-merged --display "SmolLM2 LoRA merged (training validation)" \
+			--gguf "$MERGED" --method lora_merged --base-source "$base_source" \
+			--out "$prov_dir" >/dev/null || {
+			echo "FAIL: could not write the trained model's provenance"
 			return 1
 		}
-		upload_file "${REPO_ROOT}/training/manifest-overrides/console-lora-merged.manifest.override.json" "" "manifest.json" || {
-			serve_cleanup "$saved_manifest"
+		uploaded=1
+		echo "  uploading the trained model to trained\\smollm2-lora-merged..."
+		"${DEPLOY}" mkdir-localstate "$PFN" "trained" >/dev/null || true
+		"${DEPLOY}" mkdir-localstate "$PFN" "trained\\smollm2-lora-merged" >/dev/null
+		upload_file "$MERGED" "trained\\smollm2-lora-merged" "model.gguf" || {
+			serve_cleanup
+			return 1
+		}
+		upload_file "${prov_dir}/provenance.json" "trained\\smollm2-lora-merged" "provenance.json" || {
+			serve_cleanup
 			return 1
 		}
 		: >"${TMPDIR_LOCAL}/.complete"
-		upload_file "${TMPDIR_LOCAL}/.complete" "models\\smollm2-lora-merged" ".complete" || {
-			serve_cleanup "$saved_manifest"
+		upload_file "${TMPDIR_LOCAL}/.complete" "trained\\smollm2-lora-merged" ".complete" || {
+			serve_cleanup
 			return 1
 		}
 	fi
@@ -402,7 +415,7 @@ JSON
 		verdict=1
 	fi
 	log=$(fetch_log) || {
-		[[ $uploaded -eq 1 ]] && serve_cleanup "$saved_manifest"
+		[[ $uploaded -eq 1 ]] && serve_cleanup
 		return 1
 	}
 	[[ "$marker" == "ok" ]] || {
@@ -452,8 +465,8 @@ JSON
 		verdict=1
 	fi
 	if [[ $uploaded -eq 1 ]]; then
-		serve_cleanup "$saved_manifest" || {
-			echo "  FAIL: cleanup incomplete; model.gguf, .complete and manifest.json override may remain on the device" >&2
+		serve_cleanup || {
+			echo "  FAIL: cleanup incomplete; model.gguf, provenance.json and .complete may remain in trained\\smollm2-lora-merged" >&2
 			verdict=1
 		}
 	fi
@@ -583,7 +596,65 @@ JSON
 # -----------------------------------------------------------------------------
 # kPersonalizeMaxRetentionLossIncrease (include/xllama/personalize.h).
 RETENTION_LIMIT=1.5
+
+# device-train replaces LocalState\training\dataset.jsonl and job.json, uploads
+# a base model and runs headless, which ends the UI process (#1084). Remember
+# what was there and the app before the first upload; restore on every exit.
+# The outputs (training\result.done, training\out\device-marker\) are the
+# result and stay. A base model that was already there is replaced by the
+# host's copy and stays: it is not downloaded to be put back.
+declare -A DEVICE_TRAIN_BEFORE=()
+DEVICE_TRAIN_ACTIVE=0
+device_train_remember() {
+	DEVICE_TRAIN_ACTIVE=1
+	console_app_state_capture "$DEPLOY" "$PFN"
+	local name
+	for name in base-f16.gguf dataset.jsonl job.json; do
+		DEVICE_TRAIN_BEFORE[$name]=$(remote_file_state "" training "$name")
+	done
+	for name in dataset.jsonl job.json; do
+		[[ "${DEVICE_TRAIN_BEFORE[$name]}" == present ]] || continue
+		fetch_file "$name" "${TMPDIR_LOCAL}/before-${name}" training
+		[[ -s "${TMPDIR_LOCAL}/before-${name}" ]] || DEVICE_TRAIN_BEFORE[$name]=unknown
+	done
+}
+
+# Returns 1 when a file's earlier state was not readable (it is then left
+# alone: "could not see it" must not become "delete it"), a restore failed, or
+# the app could not be started again.
+device_train_restore() {
+	((DEVICE_TRAIN_ACTIVE)) || return 0
+	DEVICE_TRAIN_ACTIVE=0
+	local rc=0 name
+	delete_file train.flag
+	for name in dataset.jsonl job.json base-f16.gguf; do
+		case "${DEVICE_TRAIN_BEFORE[$name]:-unknown}" in
+		present)
+			[[ "$name" == base-f16.gguf ]] && continue
+			upload_file "${TMPDIR_LOCAL}/before-${name}" training "$name" || {
+				echo "  device-train: could not put back training\\${name}" >&2
+				rc=1
+			}
+			;;
+		absent) delete_file "$name" training ;;
+		*)
+			echo "  device-train: could not read whether training\\${name} was there; left as is" >&2
+			rc=1
+			;;
+		esac
+	done
+	console_app_state_restore || rc=1
+	return "$rc"
+}
+
 validate_device_train() {
+	local rc=0
+	device_train_run || rc=1
+	device_train_restore || rc=1
+	return "$rc"
+}
+
+device_train_run() {
 	reset_run_log
 	echo "=== Device train (Lane B partial FT, in-process) ==="
 	local base="${OUT}/base-f16.gguf"
@@ -627,6 +698,7 @@ validate_device_train() {
 EOF
 	printf 'go' >"${TMPDIR_LOCAL}/train.flag"
 
+	device_train_remember
 	echo "  uploading base f16 GGUF + dataset + job (base is ~720 MB, be patient)..."
 	upload_file "$base" "training" "base-f16.gguf" || return 1
 	upload_file "$dataset" "training" "dataset.jsonl" || return 1
@@ -687,7 +759,7 @@ EOF
 # -----------------------------------------------------------------------------
 # inapp-train — Phase 11: the flow a user runs from Settings, driven by
 # autopilot: one chat turn, `rate like`, `start_train` (in-process train, then
-# publish as catalogue id `personalized`), `train_status`.
+# publish as trained model `personalized` in LocalState\trained), `train_status`.
 # The run trains on its own sample only: the user's samples.jsonl is set aside
 # and put back, and so is LocalState manifest.json. The gate refuses to start
 # when a personalized model is already published, because the run would
@@ -709,17 +781,18 @@ inapp_train_cleanup() {
 	else
 		delete_file "samples.jsonl" "training"
 	fi
-	delete_file "model.gguf" "models\\personalized"
-	delete_file ".complete" "models\\personalized"
+	delete_file "model.gguf" "trained\\personalized"
+	delete_file ".complete" "trained\\personalized"
+	delete_file "provenance.json" "trained\\personalized"
 	delete_file "merged.gguf" "training\\out\\personalized"
-	# The engine keeps its f32 working copy of the base (as large as the model).
 	delete_file "train-base-f32.gguf" "training\\out\\personalized"
 	delete_file "result.json" "training\\out\\personalized"
 	delete_file "result.done" "training"
 	delete_file "outcome.json" "training"
 	# With result.done gone, a leftover progress.json reads as a run in progress.
 	delete_file "progress.json" "training"
-	[[ "$uploaded_base" == "1" ]] && delete_file "base-f16.gguf" "training"
+	[[ "$uploaded_base" == "1" ]] && delete_file "base-f16.gguf" "training" &&
+		delete_file "base-f16.json" "training"
 	if [[ -s "$saved_manifest" ]]; then
 		upload_file "$saved_manifest" "" "manifest.json" || {
 			echo "  WARN: manifest.json not restored; saved copy at ${saved_manifest}" >&2
@@ -750,12 +823,17 @@ validate_inapp_train() {
 		tail_ops='' # the driver stops at the failed action
 	fi
 	local state
-	state=$(remote_file_state "models" "personalized" "model.gguf")
-	if [[ "$state" != "absent" ]]; then
-		echo "  FAIL: personalized model on the console is ${state}; this gate would replace it"
-		echo "In-app train: FAIL"
-		return 1
-	fi
+	# The app moves a model of the layout before provenance (models\personalized)
+	# to trained\personalized at launch, so either one would be replaced.
+	local where
+	for where in trained models; do
+		state=$(remote_file_state "$where" "personalized" "model.gguf")
+		if [[ "$state" != "absent" ]]; then
+			echo "  FAIL: personalized model in ${where} on the console is ${state}; this gate would replace it"
+			echo "In-app train: FAIL"
+			return 1
+		fi
+	done
 	local uploaded_base=0
 	state=$(remote_file_state "" "training" "base-f16.gguf")
 	case "$state" in
@@ -792,6 +870,13 @@ validate_inapp_train() {
 			inapp_train_cleanup "$saved_samples" "$saved_manifest" 1
 			return 1
 		}
+		# Where the base came from, which the published provenance records.
+		if [[ -f "${base%.gguf}.json" ]]; then
+			upload_file "${base%.gguf}.json" "training" "base-f16.json" || {
+				inapp_train_cleanup "$saved_samples" "$saved_manifest" 1
+				return 1
+			}
+		fi
 	fi
 	delete_file "result.json" "training\\out\\personalized" # F04: no stale evidence
 	delete_file "outcome.json" "training"
@@ -865,10 +950,10 @@ JSON
 			verdict=1
 		fi
 		local name
-		for name in model.gguf .complete; do
-			state=$(remote_file_state "models" "personalized" "$name")
+		for name in model.gguf .complete provenance.json; do
+			state=$(remote_file_state "trained" "personalized" "$name")
 			[[ "$state" == "absent" ]] || {
-				echo "  FAIL: models\\personalized\\${name} is ${state} after a cancelled run"
+				echo "  FAIL: trained\\personalized\\${name} is ${state} after a cancelled run"
 				verdict=1
 			}
 		done
@@ -906,23 +991,57 @@ JSON
 		verdict=1
 	fi
 
-	# Publication: the model, its completion marker and the catalogue entry.
+	# Publication: the model, its marker and its provenance in trained\personalized,
+	# and nothing in the operator's manifest.json or in models\.
 	local published=1 name
-	for name in model.gguf .complete; do
-		state=$(remote_file_state "models" "personalized" "$name")
+	for name in model.gguf .complete provenance.json; do
+		state=$(remote_file_state "trained" "personalized" "$name")
 		[[ "$state" == "present" ]] || {
-			echo "  FAIL: models\\personalized\\${name} is ${state}"
+			echo "  FAIL: trained\\personalized\\${name} is ${state}"
 			published=0
 		}
 	done
+	state=$(remote_file_state "models" "personalized" "model.gguf")
+	[[ "$state" == "absent" ]] || {
+		echo "  FAIL: models\\personalized\\model.gguf is ${state}; trained models live in trained\\"
+		published=0
+	}
 	: >"${TMPDIR_LOCAL}/manifest-after.json"
 	fetch_file "manifest.json" "${TMPDIR_LOCAL}/manifest-after.json"
-	grep -q '"personalized"' "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null || {
-		echo "  FAIL: LocalState manifest.json has no personalized entry"
+	if grep -q '"personalized"' "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null; then
+		echo "  FAIL: the operator's manifest.json gained a personalized entry"
+		published=0
+	fi
+	local provenance_f="${TMPDIR_LOCAL}/provenance.json"
+	: >"$provenance_f"
+	fetch_file "provenance.json" "$provenance_f" "trained\\personalized"
+	python3 - "$provenance_f" <<'PY' || published=0
+import json, sys
+try:
+    p = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception as e:
+    sys.exit(f"  FAIL: provenance.json unreadable: {e}")
+problems = []
+if p.get("schema") != 1 or p.get("id") != "personalized":
+    problems.append("schema/id")
+base = p.get("base") or {}
+if base.get("file") != "training/base-f16.gguf" or not base.get("source"):
+    problems.append(f"base {base}")
+if not isinstance(p.get("samples"), int) or p["samples"] < 1:
+    problems.append(f"samples {p.get('samples')}")
+if not p.get("created", "").endswith("Z") or not p.get("model_bytes"):
+    problems.append("created/model_bytes")
+if problems:
+    sys.exit("  FAIL: provenance.json: " + ", ".join(problems))
+print(f"  ok: provenance base={base.get('id') or '-'} source={base['source']!r} samples={p['samples']}")
+PY
+	state=$(remote_file_state "training\\out" "personalized" "merged.gguf")
+	[[ "$state" == "absent" ]] || {
+		echo "  FAIL: training\\out\\personalized\\merged.gguf is ${state}; the published copy replaces it"
 		published=0
 	}
 	if [[ $published -eq 1 ]]; then
-		echo "  ok: personalized model published (model, marker, manifest entry)"
+		echo "  ok: personalized model published apart (model, marker, provenance; no manifest entry)"
 	else
 		verdict=1
 	fi

@@ -395,11 +395,10 @@ class TrainingServeCleanupTests(unittest.TestCase):
             env = dict(os.environ, TMPDIR_LOCAL=tmp, REMOTE=str(remote),
                        STOP_FAIL=str(int(stop_fail)), AP_FAIL=str(int(autopilot_fail)),
                        SKIP_UPLOAD=str(int(skip_upload)), LOG_FAIL=str(int(log_fail)),
-                       AP_RC=str(int(autopilot_rc)))
+                       AP_RC=str(int(autopilot_rc)), REPO_ROOT=str(ROOT))
             setup = r'''
 set -euo pipefail
 MERGED="$TMPDIR_LOCAL/merged.gguf"
-REPO_ROOT="$TMPDIR_LOCAL"
 DEPLOY=true
 PFN=test-package
 PINNED_SETTINGS=''
@@ -445,9 +444,11 @@ fetch_log() {
         result, files = self.run_serve()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Training serve: PASS', result.stdout)
-        self.assertNotIn('model.gguf', files)
-        self.assertNotIn('.complete', files)
+        for name in ('model.gguf', '.complete', 'provenance.json'):
+            self.assertNotIn(name, files)
+        # A trained model never goes through the operator's manifest.
         self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
+        self.assertIn('trained\\smollm2-lora-merged', result.stdout)
 
     def test_failed_cleanup_rejects_otherwise_valid_serve(self):
         result, files = self.run_serve(stop_fail=True)
@@ -455,10 +456,13 @@ fetch_log() {
         self.assertNotIn('Training serve: PASS', result.stdout)
         self.assertIn('Training serve: FAIL', result.stdout)
         self.assertIn('original stop error', result.stderr)
-        for name in ('model.gguf', '.complete', 'manifest.json'):
+        for name in ('model.gguf', '.complete', 'provenance.json'):
             self.assertIn(name, result.stderr)
             self.assertIn(name, files)
-        self.assertEqual(files['manifest.json'], b'fixture override')
+        provenance = json.loads(files['provenance.json'])
+        self.assertEqual(provenance['id'], 'smollm2-lora-merged')
+        self.assertEqual(provenance['method'], 'lora_merged')
+        self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
 
     def test_original_gate_failure_is_not_hidden_by_cleanup(self):
         for stop_fail in (False, True):
@@ -499,7 +503,7 @@ class TrainingInappTests(unittest.TestCase):
 
     def run_inapp(self, personalized=False, user_samples=True, base_on_console=False,
                   trained_loss=2.0, list_fail=False, stop_fail_after=False,
-                  outcome='published', cancel_after=0):
+                  outcome='published', cancel_after=0, legacy=False, old_layout=False):
         """Run the actual in-app train gate against a local LocalState tree."""
         text = (ROOT / 'scripts/validate-console-training.sh').read_text()
         functions = []
@@ -518,14 +522,16 @@ class TrainingInappTests(unittest.TestCase):
                 (remote / 'training').mkdir(exist_ok=True)
                 (remote / 'training/base-f16.gguf').write_text('console base')
             if personalized:
-                (remote / 'models/personalized').mkdir()
-                (remote / 'models/personalized/model.gguf').write_text('user model')
+                where = remote / ('models' if legacy else 'trained') / 'personalized'
+                where.mkdir(parents=True)
+                (where / 'model.gguf').write_text('user model')
             (work / 'out').mkdir()
             (work / 'out/base-f16.gguf').write_text('host base')
             env = dict(os.environ, TMPDIR_LOCAL=tmp, REMOTE=str(remote),
                        TRAINED=str(trained_loss), LIST_FAIL=str(int(list_fail)),
                        STOP_FAIL_AFTER=str(int(stop_fail_after)), OUTCOME=outcome,
-                       INAPP_TRAIN_CANCEL_AFTER=str(cancel_after))
+                       INAPP_TRAIN_CANCEL_AFTER=str(cancel_after),
+                       OLD_LAYOUT=str(int(old_layout)))
             setup = r"""
 set -euo pipefail
 OUT="$TMPDIR_LOCAL/out"
@@ -556,7 +562,7 @@ run_autopilot() {
     cat >/dev/null
     cp "$REMOTE/training/samples.jsonl" "$TMPDIR_LOCAL/samples-at-train.jsonl"
     printf '{"label":"like","run":1}\n' >>"$REMOTE/training/samples.jsonl"
-    mkdir -p "$REMOTE/training/out/personalized" "$REMOTE/models/personalized"
+    mkdir -p "$REMOTE/training/out/personalized"
     printf '{"success": true, "wall_seconds": 12.5, "peak_ws_mb": 1200,\n "retention_loss_base": 1.5,\n "retention_loss_trained": %s,\n "error": ""}\n' \
         "$TRAINED" >"$REMOTE/training/out/personalized/result.json"
     printf 'merged' >"$REMOTE/training/out/personalized/merged.gguf"
@@ -576,9 +582,23 @@ run_autopilot() {
         fi
         # Otherwise fall through: the fixture publishes despite the stop.
     fi
-    printf 'new model' >"$REMOTE/models/personalized/model.gguf"
-    : >"$REMOTE/models/personalized/.complete"
-    printf '{"models": ["user-model", "personalized"]}' >"$REMOTE/manifest.json"
+    if [[ "$OLD_LAYOUT" == 1 ]]; then
+        # A build before provenance: models\personalized plus a manifest entry.
+        mkdir -p "$REMOTE/models/personalized"
+        printf 'new model' >"$REMOTE/models/personalized/model.gguf"
+        : >"$REMOTE/models/personalized/.complete"
+        printf '{"models": ["user-model", "personalized"]}' >"$REMOTE/manifest.json"
+    else
+        mkdir -p "$REMOTE/trained/personalized"
+        printf 'new model' >"$REMOTE/trained/personalized/model.gguf"
+        printf 'ok' >"$REMOTE/trained/personalized/.complete"
+        printf '{"schema": 1, "id": "personalized", "display": "P",
+          "base": {"id": "", "file": "training/base-f16.gguf", "sha256": "", "source": "hf:x"},
+          "method": "partial_ft", "created": "2026-12-01T21:00:00Z", "samples": 1,
+          "retention": {"base": 1.5, "trained": 2.0, "limit": 1.5}, "model_bytes": 9}' \
+            >"$REMOTE/trained/personalized/provenance.json"
+        rm -f "$REMOTE/training/out/personalized/merged.gguf"
+    fi
     printf 'state=ok\n' >"$REMOTE/autopilot-train-status.txt"
     echo ok
 }
@@ -600,7 +620,9 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertEqual(at_train, b'')
         self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
         self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
-        for gone in ('models/personalized/model.gguf', 'models/personalized/.complete',
+        self.assertIn("ok: provenance base=- source='hf:x' samples=1", result.stdout)
+        for gone in ('trained/personalized/model.gguf', 'trained/personalized/.complete',
+                     'trained/personalized/provenance.json',
                      'training/base-f16.gguf', 'training/out/personalized/merged.gguf',
                      'training/out/personalized/train-base-f32.gguf',
                      'training/out/personalized/result.json', 'training/result.done',
@@ -622,8 +644,23 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('In-app train: FAIL', result.stdout)
         self.assertIsNone(at_train)
-        self.assertEqual(files['models/personalized/model.gguf'], b'user model')
+        self.assertEqual(files['trained/personalized/model.gguf'], b'user model')
         self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
+
+    def test_a_model_of_the_old_layout_is_not_replaced_either(self):
+        result, files, at_train = self.run_inapp(personalized=True, legacy=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('personalized model in models', result.stdout)
+        self.assertIsNone(at_train)
+        self.assertEqual(files['models/personalized/model.gguf'], b'user model')
+
+    def test_a_build_that_publishes_into_models_and_the_manifest_fails(self):
+        result, _, _ = self.run_inapp(old_layout=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('trained\\personalized\\provenance.json is absent', result.stdout)
+        self.assertIn('trained models live in trained', result.stdout)
+        self.assertIn("manifest.json gained a personalized entry", result.stdout)
+        self.assertIn('In-app train: FAIL', result.stdout)
 
     def test_unlisted_console_is_not_read_as_empty(self):
         result, files, at_train = self.run_inapp(list_fail=True)
@@ -638,7 +675,7 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertIn('rose above the limit', result.stdout)
         self.assertIn('In-app train: FAIL', result.stdout)
         self.assertEqual(files['training/samples.jsonl'], b'{"label":"like","user":1}\n')
-        self.assertNotIn('models/personalized/model.gguf', files)
+        self.assertNotIn('trained/personalized/model.gguf', files)
 
     def test_an_outcome_other_than_published_fails(self):
         result, _, _ = self.run_inapp(outcome='publish_failed')
@@ -660,7 +697,6 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertIn('In-app train cancel: FAIL', result.stdout)
         self.assertIn('does not say cancelled', result.stdout)
         self.assertIn('after a cancelled run', result.stdout)
-        self.assertIn('gained a personalized entry', result.stdout)
 
     def test_failed_cleanup_rejects_an_otherwise_valid_run(self):
         result, files, _ = self.run_inapp(stop_fail_after=True)
@@ -668,7 +704,7 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         self.assertIn('original stop error', result.stderr)
         self.assertIn('In-app train: FAIL', result.stdout)
         self.assertNotIn('In-app train: PASS', result.stdout)
-        self.assertIn('models/personalized/model.gguf', files)
+        self.assertIn('trained/personalized/model.gguf', files)
 
 
 if __name__ == '__main__':

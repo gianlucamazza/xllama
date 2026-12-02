@@ -1,87 +1,113 @@
-# Privacy policy — xllama
+# xllama privacy policy
 
-**Last updated:** 2026-10-25  
-**Applies to:** the xllama UWP application (Developer Mode sideload). The reduced
-build is a CI artifact only and is not published.  
-**Operator:** Gianluca Mazza (see the GitHub repository
-[gianlucamazza/xllama](https://github.com/gianlucamazza/xllama)).
+**Last updated:** 1 December 2026
+**Applies to:** the xllama app distributed through the Microsoft Store ("Store
+edition"), and the xllama builds published on GitHub.
+**Controller:** Gianluca Mazza, publisher of xllama (Italy).
+**Privacy contact:** info@gianlucamazza.it, for privacy and data protection
+(GDPR) requests only.
+**Other questions and content reports:** GitHub Issues,
+https://github.com/gianlucamazza/xllama/issues. Do not include personal
+information there.
 
-This document is written for end users. It is not legal advice.
+Independent project, not affiliated with or endorsed by Microsoft.
 
 ## Summary
 
-xllama is a **local** LLM chat and optional image-generation app for Xbox
-Series S consoles. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
-Inference runs **on the device**. There is **no account system**,
-**no analytics**, and **no crash-reporting service** built into the app today.
+xllama runs AI models on your device (language models; builds published on
+GitHub can also include image generation). Your prompts, chats and generated
+content are processed on the device and are not sent to the developer. The app
+has no account system, no advertising, no analytics and no crash-reporting
+service.
 
-## What stays on the device
+## Store edition
 
-Unless you choose otherwise, the following remain in the app sandbox
-(`LocalState` and related AppContainer storage):
+The Store edition is a reduced build. It has no image generation, no
+local-network (LAN) API, no USB model loading and no debug or headless modes.
+The only network permission it uses is outbound internet access, to download
+model files. Builds published on GitHub for Developer Mode can include an
+optional local-network API, which is off by default; it is described in the
+project documentation.
 
-- Downloaded model weights and configs
-- Chat history and conversation settings
-- Preference / feedback samples used for optional on-device personalization
-- Optional on-device training outputs (merged GGUF under the personalize flow)
-- App logs (`xllama.log`) written for debugging
+## Data that stays on your device
 
-The maintainer does not receive these files automatically.
+The following are stored only in the app's own storage on your device:
 
-## What leaves the device
+- downloaded model files;
+- chat history and settings;
+- feedback you give on a reply: when you rate or comment on a reply, the app
+  saves that prompt and reply together with your feedback, on the device only;
+- personalisation data (Developer Mode builds only): if you start Personalize in Settings, the app builds on the device a trained copy of a language model and the training files, derived from the prompts and replies you rated, to adapt its replies;
+- the content filter setting: only your opt-in choice (on or off) and, where
+  an age confirmation is required, the date of that confirmation. The filter
+  does not store prompts, replies, logs or counts of filtered content, and
+  sends nothing over the network;
+- app log files used for troubleshooting.
 
-Outbound network use is limited to:
+The developer does not receive these files. You can delete them by clearing the
+app's data or uninstalling the app.
 
-1. **Model catalogue downloads** you start (or that first launch starts for the
-   default chat model). Sources are listed in the in-app catalogue
-   (`uwp/models/manifest.json`): typically GitHub Releases (`models-v1`) and/or
-   Hugging Face model repositories.
-2. **Nothing else by default.** The optional LAN HTTP API (Developer Mode / research
-   SKU only) speaks only on your local network when you turn it on; it is
-   **not** included in the reduced build (not published) and is unauthenticated —
-   use only on a trusted LAN.
+## Data that leaves your device
 
-Catalogue downloads are staged locally and, when the catalogue supplies an
-integrity pin, verified with SHA-256 before promotion. A local model is not
-treated as permission to execute tools, shell commands, arbitrary filesystem
-operations, or arbitrary network requests.
+**Model downloads.** No model comes with the app. When you choose a model to
+download, your device connects to GitHub (GitHub Releases) or
+Hugging Face to fetch the files. Like any download, this request reveals your
+IP address and basic technical details (such as the user agent) and the name of
+the file you request, which shows the model you chose, to that service and any
+content delivery network these services use. The service processes them as an
+independent controller under its own privacy policy:
 
-The app does **not** upload chats, prompts, images, or feedback to the
-maintainer or to a cloud inference backend.
+- GitHub:
+  https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement
+- Hugging Face: https://huggingface.co/privacy
 
-## Third parties
+The developer does not receive or log these requests.
 
-When models download from GitHub or Hugging Face, those services process the
-download request under **their** privacy policies (IP address, user agent, etc.).
-xllama does not control that processing.
+**Content reports.** If you use "Report inappropriate generated content" in
+Settings, your browser opens a GitHub issue form. Anything you submit there is
+public on GitHub and is processed by GitHub under its own privacy statement.
+The developer uses reports only to review and act on them, including removing
+models from the catalogue. The legal basis is the developer's legitimate
+interest in keeping the app safe and in meeting the content rules of the stores where it is
+distributed (GDPR Art. 6(1)(f)). Do not include personal information in
+reports. Reports are kept as long as the issue is relevant and you can ask for
+their removal.
 
-Runtime components (e.g. ONNX Runtime, DirectML, llama.cpp) run locally and do
-not phone home through xllama.
+**Microsoft Store.** If you got xllama from the Microsoft Store, Microsoft
+processes your acquisition, installation and update data as a separate,
+independent controller (not a joint controller with the developer) under the
+Microsoft Privacy Statement (https://privacy.microsoft.com/privacystatement).
+The developer may receive aggregated, non-identifying statistics from
+Microsoft, such as download counts. The developer does not request crash dumps
+that contain personal information.
 
 ## Children
 
-xllama can generate open-ended text and images. It is **not** directed at
-children. An age note should reflect generative content; parents should not
-treat the app as a supervised kids product.
+xllama is not directed at children. It generates open-ended content, and its
+age rating reflects this.
 
-## Your choices
+## Your rights
 
-- Do not download models you do not want stored on the console.
-- Clear app data / uninstall to remove LocalState (including history and models).
-- Do not enable the LAN API (Developer Mode) on untrusted networks.
-- The reduced build (not published) omits research surfaces (LAN API, USB paths,
-  headless flags).
-- Report inappropriate generated content from Settings (GitHub Issues form).
+If you are in the EU/EEA or the UK, you have the right to access, rectify,
+erase, restrict or object to processing of your personal data, and to data
+portability, to the extent these apply. To exercise them, write to
+info@gianlucamazza.it. You can also lodge a complaint with a supervisory
+authority; in Italy, this is the Garante per la protezione dei dati personali
+(https://www.garanteprivacy.it).
+
+Because the developer does not collect data through the app, most requests will
+concern GitHub issue reports or will need to be directed to GitHub, Hugging
+Face or Microsoft.
+
+## Security
+
+Model files are downloaded over HTTPS from a signed catalogue and checked
+against a pinned hash before use.
 
 ## Changes
 
-Material changes to this policy will be reflected in this file and in the app
-version notes (`CHANGELOG.md`). The “Last updated” date will change.
-
-## Contact
-
-- GitHub Issues: [gianlucamazza/xllama](https://github.com/gianlucamazza/xllama/issues)
-- Repository owner profile on GitHub for contact details
+Changes to this policy are published at this address with a new "Last updated"
+date, and noted in the app's CHANGELOG.
 
 **Public privacy URL:**
 <https://gianlucamazza.github.io/xllama/privacy.html>

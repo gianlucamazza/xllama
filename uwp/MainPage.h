@@ -13,6 +13,7 @@
     #include "xllama/autopilot.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
+    #include "xllama/content_filter.h"
     #include "xllama/personalize.h"
     #include "xllama/session.h"
     #include "xllama/session_hub.h"
@@ -24,13 +25,11 @@
     #include <future>
     #include <memory>
     #include <mutex>
+    #include <optional>
     #include <string>
     #include <vector>
 
 namespace xllama {
-
-// First-launch / empty-settings chat model (defined in MainPage.cpp).
-std::wstring DefaultChatModelId();
 
 enum class StatusKind { Info, Working, Success, Error };
 
@@ -55,6 +54,16 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
   private:
     // First-run generative-AI disclosure (LocalState\disclaimer.accepted).
     winrt::fire_and_forget ShowDisclaimerIfNeeded();
+    // After the notice: set up the chosen chat model, or, when none was ever
+    // chosen, open the model choice. No model ships in the package and none is
+    // a default; nothing downloads until the user picks one.
+    void StartChosenModelOrAsk();
+    // "Choose a model": the catalogue's chat models with size and measured
+    // speed, the recommended one preselected (model_recommendation.h). Download
+    // selects it; Later leaves the app without a model.
+    winrt::fire_and_forget ShowModelChoiceAsync();
+    // UI thread: no chat model chosen yet. Run opens the model choice.
+    void ShowNoModelStatus();
     // One parsed autopilot action and the rules a script must satisfy live in
     // include/xllama/autopilot.h: WinRT-free, so tests/test_autopilot.cpp can
     // cover the contract every console gate is written in without a console.
@@ -146,6 +155,7 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     xllama::AppSettings CurrentSettings() const;
     void ApplyDebugDashboard(bool enabled, bool persist_flag = true);
     void RefreshDebugDashboard();
+    std::string DebugDashboardText(bool compact = false);
     void StartDebugDashboardTimer();
     void StopDebugDashboardTimer();
     winrt::fire_and_forget ShowSettings();
@@ -174,8 +184,11 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     void SetTrainInputLocked(bool locked);
     static constexpr const wchar_t* kPromptPlaceholder =
         L"Type your prompt here (gamepad A → opens keyboard)...";
-    bool PublishPersonalizedModel(const std::string& merged_gguf_path, std::string* err = nullptr);
-    std::string ResolvePersonalizeBase() const; // LocalState-relative path or empty
+    bool PublishPersonalizedModel(const std::string& merged_gguf_path,
+                                  const ::xllama::TrainedModel& meta, std::string* err = nullptr);
+    // LocalState-relative path of the base a run trains from, or empty; its
+    // provenance goes in |provenance| (trained_model.h).
+    std::string ResolvePersonalizeBase(::xllama::TrainedBase* provenance = nullptr) const;
     // Image generation UX: shows the last diffuse-out.png and runs SD-Turbo
     // in-process (plain ORT DML coexists with the XAML compositor).
     winrt::fire_and_forget ShowImageDialog();
@@ -339,6 +352,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     std::optional<int> m_live_tokens;
 
     std::atomic<bool> m_abort{false};
+    #ifdef XLLAMA_STORE_SKU
+    std::optional<::xllama::StreamContentFilter> m_stream_filter;
+    #endif
     std::atomic<bool> m_is_running{false};
     std::atomic<bool> m_diffuse_running{false};
     std::atomic<bool> m_train_running{false};
@@ -349,6 +365,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // autopilot checks this and refuses with a readable error instead.
     std::atomic<bool> m_pane_open{false};
     winrt::Windows::UI::Xaml::Controls::ContentDialog m_ap_dialog{nullptr};
+    // The open model choice, so a selection made elsewhere (Settings cannot be
+    // open with it, but the autopilot's set_model can) closes it.
+    winrt::Windows::UI::Xaml::Controls::ContentDialog m_model_choice{nullptr};
     std::atomic<bool> m_train_abort{false};
     // The last in-app train finished but its model was not published. Set
     // before m_train_running drops, so an autopilot waiter reads a settled value.

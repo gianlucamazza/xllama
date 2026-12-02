@@ -24,6 +24,15 @@ FILE* open_local(const std::string& name, bool for_write) {
 #endif
 }
 
+void remove_local(const std::string& name) {
+    const std::string path = resolve_local_path(name);
+#ifdef XLLAMA_UWP
+    _wremove(utf8_to_wstring(path).c_str());
+#else
+    std::remove(path.c_str());
+#endif
+}
+
 } // namespace
 
 std::optional<std::string> read_local_file(const std::string& name) {
@@ -54,6 +63,22 @@ bool write_local_text(const std::string& name, std::string_view bytes) {
         return false;
     const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
     return std::fclose(f) == 0 && ok;
+}
+
+bool write_local_marker(const std::string& name, std::string_view marker) {
+    return write_local_text(receipt_marker_name(name), marker);
+}
+
+bool write_local_receipt(const std::string& name, std::string_view body, std::string_view marker,
+                         ReceiptMarker when) {
+    // An earlier run's marker beside a body that fails now would end the
+    // driver's wait on that earlier result. A marker that is not there is the
+    // usual case, so the result of the removal is not an error.
+    remove_local(receipt_marker_name(name));
+    const bool body_ok = write_local_text(name, body);
+    if (!body_ok && when == ReceiptMarker::AfterBody)
+        return false;
+    return write_local_marker(name, marker) && body_ok;
 }
 
 int read_local_int(const std::string& name, int fallback) {

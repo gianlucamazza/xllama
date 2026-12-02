@@ -8,6 +8,7 @@
 #include "xllama/withdrawn_models.h"
 
 #include <charconv>
+#include <cstdio>
 
 #ifdef XLLAMA_USE_LLAMA
     #include "build-info.h"
@@ -38,6 +39,12 @@ std::string sampling_json(const ResolvedSampling& s) {
            ",\"repetition_penalty\":" + source(s.repetition_penalty_source) + "}}";
 }
 
+std::string one_decimal(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1f", v);
+    return buf;
+}
+
 const char* boolean(bool b) {
     return b ? "true" : "false";
 }
@@ -55,6 +62,7 @@ ApiCapabilities build_api_capabilities() {
 #endif
 #ifdef XLLAMA_USE_ORT
     caps.images = true;
+    caps.transcriptions = true; // Whisper through ORT GenAI (ADR 0016)
 #endif
     caps.pull = true;
     caps.preferences = true;
@@ -97,6 +105,7 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
     out += ",\"chat_context\":" + std::string(boolean(caps.chat_context));
     out += ",\"reasoning_control\":" + std::string(boolean(caps.reasoning_control));
     out += ",\"catalog\":" + std::string(boolean(caps.catalog));
+    out += ",\"transcriptions\":" + std::string(boolean(caps.transcriptions));
     // The sampling fields a chat request may set (api_sampling.h, #609); a
     // client sends only these instead of assuming them per version.
     out += "},\"sampling\":[";
@@ -138,6 +147,14 @@ std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t 
             out += ",\"n_ctx\":" + std::to_string(m.n_ctx);
         if (m.has_sampling)
             out += ",\"sampling\":" + sampling_json(m.sampling);
+        out += ",\"origin\":" + quoted(m.origin);
+        if (m.trained) {
+            const TrainedModel& t = *m.trained;
+            out += ",\"trained\":{\"base\":" + (t.base.id.empty() ? "null" : quoted(t.base.id)) +
+                   ",\"base_source\":" + quoted(t.base.source) + ",\"method\":" + quoted(t.method) +
+                   ",\"created\":" + quoted(t.created) +
+                   ",\"samples\":" + std::to_string(t.samples) + "}";
+        }
 
         out += ",\"capabilities\":{\"tools\":" + std::string(boolean(m.tools)) +
                ",\"reasoning\":" + boolean(m.reasoning) +
@@ -167,9 +184,17 @@ std::string catalog_json(const std::vector<CatalogEntryInfo>& entries) {
         out += ",\"kind\":" + quoted(e.kind) + ",\"role\":" + quoted(e.role) +
                ",\"n_ctx\":" + std::to_string(e.n_ctx) +
                ",\"size_bytes\":" + std::to_string(e.size_bytes) +
-               ",\"installed\":" + boolean(e.installed) + ",\"pullable\":" + boolean(e.pullable);
+               ",\"installed\":" + boolean(e.installed) + ",\"pullable\":" + boolean(e.pullable) +
+               ",\"recommended\":" + boolean(e.recommended);
         if (e.has_sampling)
             out += ",\"sampling\":" + sampling_json(e.sampling);
+        if (e.decode_tps > 0) {
+            out += ",\"measured\":{\"hardware\":\"xbox-series-s\",\"decode_tps\":" +
+                   one_decimal(e.decode_tps);
+            if (e.prefill_tps > 0)
+                out += ",\"prefill_tps\":" + one_decimal(e.prefill_tps);
+            out += ",\"peak_mib\":" + std::to_string(e.peak_mib) + "}";
+        }
         out += ",\"capabilities\":{\"reasoning\":" + std::string(boolean(e.reasoning)) +
                ",\"embedding\":" + boolean(e.embedding) + "}}";
     }

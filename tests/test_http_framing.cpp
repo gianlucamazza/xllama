@@ -67,3 +67,81 @@ TEST_CASE("http_head_end finds the terminator or reports an incomplete head") {
     CHECK(xllama::http_head_end("GET / HTTP/1.1\r\n\r\nbody") == 18);
     CHECK(xllama::http_head_end("GET / HTTP/1.1\r\n") == std::string::npos);
 }
+
+TEST_CASE("http reply: a framing refusal's status line carries the code it was refused with") {
+    // Every code parse_http_head and the transport's deadlines produce.
+    for (const int code : {400, 408, 411, 413, 431}) {
+        const std::string line = xllama::http_framing_status(code);
+        CAPTURE(code);
+        CHECK(line.rfind(std::to_string(code) + " ", 0) == 0);
+        CHECK(line.size() > 4);
+    }
+    CHECK(std::string(xllama::http_framing_status(413)) == "413 Payload Too Large");
+    // Anything else is a plain bad request, never an empty or foreign status.
+    CHECK(std::string(xllama::http_framing_status(0)) == "400 Bad Request");
+    CHECK(std::string(xllama::http_framing_status(500)) == "400 Bad Request");
+
+    const std::string req = "POST /v1/preferences HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+    CHECK(std::string(xllama::http_framing_status(parse_http_head(req).status)) ==
+          "411 Length Required");
+}
+
+TEST_CASE("http reply: a JSON reply is one head and the body, with its length in bytes") {
+    CHECK(xllama::http_json_response("200 OK", "{}") ==
+          "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n"
+          "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n{}");
+
+    // Content-Length counts bytes: "è" is two in UTF-8.
+    const std::string body = "{\"error\":\"modello non è qui\"}";
+    const std::string reply = xllama::http_json_response("404 Not Found", body);
+    const size_t end = xllama::http_head_end(reply);
+    REQUIRE(end != std::string::npos);
+    CHECK(reply.substr(end) == body);
+    CHECK(reply.find("\r\nContent-Length: " + std::to_string(body.size()) + "\r\n") !=
+          std::string::npos);
+    CHECK(reply.rfind("HTTP/1.1 404 Not Found\r\n", 0) == 0);
+
+    const std::string empty = xllama::http_json_response("503 Service Unavailable", "");
+    CHECK(empty.find("\r\nContent-Length: 0\r\n") != std::string::npos);
+    CHECK(xllama::http_head_end(empty) == empty.size());
+}
+
+TEST_CASE("http reply: the NDJSON head opens a chunked stream and nothing else") {
+    const std::string head = xllama::ndjson_response_head();
+    CHECK(head == "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
+                  "Transfer-Encoding: chunked\r\nConnection: close\r\n"
+                  "Access-Control-Allow-Origin: *\r\n\r\n");
+    CHECK(xllama::http_head_end(head) == head.size());
+    CHECK(head.find("Content-Length") == std::string::npos); // chunked: never both
+}
+
+TEST_CASE("http reply: the CORS preflight is a complete bodyless 204") {
+    const std::string reply = xllama::cors_preflight_response();
+    CHECK(reply.rfind("HTTP/1.1 204 No Content\r\n", 0) == 0);
+    CHECK(xllama::http_head_end(reply) == reply.size());
+    for (const char* field : {"\r\nAccess-Control-Allow-Origin: *\r\n",
+                              "\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n",
+                              "\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n",
+                              "\r\nAccess-Control-Allow-Private-Network: true\r\n",
+                              "\r\nAccess-Control-Max-Age: 86400\r\n", "\r\nContent-Length: 0\r\n",
+                              "\r\nConnection: close\r\n"})
+        CHECK_MESSAGE(reply.find(field) != std::string::npos, field);
+}
+
+TEST_CASE("http head: Content-Type is kept as sent, for multipart routes") {
+    const std::string req = "POST /v1/audio/transcriptions HTTP/1.1\r\n"
+                            "content-type: multipart/form-data; boundary=\"x;y\"\r\n"
+                            "Content-Length: 4\r\n\r\nbody";
+    const xllama::HttpHead head = xllama::parse_http_head(req);
+    CHECK(head.status == 0);
+    CHECK(head.content_type == "multipart/form-data; boundary=\"x;y\"");
+    CHECK(xllama::parse_http_head("GET / HTTP/1.1\r\n\r\n").content_type.empty());
+}
+
+TEST_CASE("http reply: any media type, same framing as JSON") {
+    CHECK(xllama::http_response("200 OK", "text/plain; charset=utf-8", "Ciao") ==
+          "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 4\r\n"
+          "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\nCiao");
+    CHECK(xllama::http_json_response("200 OK", "{}") ==
+          xllama::http_response("200 OK", "application/json", "{}"));
+}

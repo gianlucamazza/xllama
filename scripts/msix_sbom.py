@@ -168,6 +168,26 @@ def add_shipping_components(document, files, root):
         document["relationships"].append(relationship(identifier, "CONTAINS", record["SPDXID"]))
 
 
+# No model ships in the package: every model downloads on the user's choice.
+# A weight file, or anything under models/ besides the catalogue, fails the
+# inventory instead of shipping.
+MODEL_WEIGHT_SUFFIXES = {".gguf", ".onnx", ".safetensors", ".pt", ".pth", ".ckpt", ".bin"}
+
+
+def packaged_model_files(names):
+    found = []
+    for name in names:
+        lower = name.casefold()
+        suffixes = PurePosixPath(lower).suffixes
+        if (
+            (suffixes and suffixes[-1] in MODEL_WEIGHT_SUFFIXES)
+            or lower.endswith(".onnx.data")
+            or (lower.startswith("models/") and lower != "models/manifest.json")
+        ):
+            found.append(name)
+    return sorted(found)
+
+
 def generate(path, created, build_inputs=None):
     with path.open("rb") as stream:
         digest = sha256_stream(stream)
@@ -175,6 +195,9 @@ def generate(path, created, build_inputs=None):
         with zipfile.ZipFile(stream) as archive:
             files = archive_files(archive)
             name, version = manifest_identity(archive.read("AppxManifest.xml"), path)
+            models = packaged_model_files(files)
+            if models:
+                raise ValueError("model files in the MSIX (models download on demand): " + ", ".join(models))
         stream.seek(0)
         if sha256_stream(stream) != digest:
             raise ValueError("MSIX changed while generating its inventory")

@@ -83,21 +83,26 @@ jobs:
       - name: Verify logit parity and tensor comparator negative controls
         run: |
           python3 -m pip install "numpy==$NUMPY_VERSION" "pyyaml==$PYYAML_VERSION"
-          python3 -m unittest tests/test_cpu_smoke.py tests/test_compare_logits.py tests/test_verify_moe_parity.py tests/test_compare_tensors.py tests/test_control_parity.py tests/test_check_matmul_reference.py tests/test_paired_bench_summary.py tests/test_make_moe_fixture.py tests/test_adr0010_maincoder_declaration.py tests/test_adr0010_c4_q4_0_verify.py
+          python3 scripts/run-python-tests.py numeric
 
       - name: Test the ONNX model packaging tools
         run: |
           python3 -m pip install "numpy==$NUMPY_VERSION" "onnx==$ONNX_VERSION"
-          python3 -m unittest tests/test_merge_onnx_external_data.py tests/test_dml_mha_rewrite.py
+          python3 scripts/run-python-tests.py onnx-tools
 
       - name: Replay the recorded MoE cache profiles and policies
-        run: python3 -m unittest tests/test_replay_moe_cache.py tests/test_moe_cache_policies.py
+        run: python3 scripts/run-python-tests.py moe-cache
 
       - name: Test ORT profile integrity
-        run: python3 -m unittest tests/test_ort_profile.py
+        run: python3 scripts/run-python-tests.py ort-profile
+
+      # No dxc here: the test and check-coherence.py compare each generated
+      # header's Source-SHA256 with its HLSL sources (scripts/compile-shaders.py).
+      - name: Test the shader generator and the stale-header check
+        run: python3 scripts/run-python-tests.py shaders
 
       - name: Test D3D12 layer log, selftest receipt, fault probe receipt and queue probe receipts
-        run: python3 -m unittest tests/test_d3d12_layer_log.py tests/test_d3d12_selftest.py tests/test_d3d12_fault.py tests/test_d3d12_queues.py
+        run: python3 scripts/run-python-tests.py d3d12-receipts
 
       - name: Smoke test debug tooling (profile analyzer + GPU sampler parser)
         run: |
@@ -146,34 +151,37 @@ jobs:
           bash -n scripts/run-xab.sh
 
       - name: Test distributed inference feasibility model
-        run: python3 -m unittest tests/test_distributed_inference_model.py
+        run: python3 scripts/run-python-tests.py distributed
 
       - name: Test research package tooling
-        run: python3 -m unittest tests/test_benchmark_sidecar.py tests/test_research_package.py tests/test_xab_contract.py tests/test_release_metadata.py tests/test_release_bundle.py tests/test_make_shape_gguf.py tests/test_bench_run_status.py tests/test_wdp_curl_auth.py tests/test_package_identity.py tests/test_validate_benchmark.py tests/test_console_run_log.py tests/test_console_temp_chats.py tests/test_console_settings_restore.py tests/test_console_taesd_result.py tests/test_api_framing_status.py tests/test_measure_api_ttfb.py tests/test_lan_api_defaults.py tests/test_catalog_licenses.py tests/test_package_notices.py tests/test_diffusion_export.py tests/test_redact_recorded_path.py tests/test_phase16_coding.py tests/test_eval_standard.py tests/test_hellaswag_token_mean.py tests/test_eval_standard_generative.py tests/test_benchmark_summary_standard.py tests/test_msix_sbom.py tests/test_check_msix_runtime_dlls.py tests/test_console_hybrid_shifts.py tests/test_score_asr_probe.py tests/test_bench_roofline.py tests/test_capability_matrix.py tests/test_log_greps.py
+        run: python3 scripts/run-python-tests.py research
 
       - name: Verify release metadata synchronization
         run: python3 scripts/check-release-metadata.py
 
       - name: Verify host training model trust policy
-        run: python3 -m unittest tests/test_host_model_trust.py tests/test_host_training_env.py
+        run: python3 scripts/run-python-tests.py host-training
 
       - name: Verify ORT vendor source preparation
-        run: python3 -m unittest tests/test_prepare_ort_source.py
+        run: python3 scripts/run-python-tests.py ort-source
 
       - name: Verify KV and headline benchmark driver arguments
-        run: python3 -m unittest tests/test_bench_kv_driver.py tests/test_console_app_state.py tests/test_console_headless_run.py tests/test_console_restart.py tests/test_changelog.py tests/test_bench_headline_remeasure.py
+        run: python3 scripts/run-python-tests.py console-drivers
 
       - name: Verify Python dependency monitoring coverage
-        run: python3 -m unittest tests/test_dependency_monitoring.py tests/test_apply_llama_patches.py tests/test_cmake_presets.py
+        run: python3 scripts/run-python-tests.py dependencies
 
       - name: Verify GenAI vendor source preparation
-        run: python3 -m unittest tests/test_prepare_genai_source.py
+        run: python3 scripts/run-python-tests.py genai-source
 
       - name: Verify pinned UWP source inventories
         run: python3 scripts/check-uwp-sources.py
 
       - name: Test the CI change-scope classifier
-        run: python3 -m unittest tests/test_ci_change_scope.py
+        run: python3 scripts/run-python-tests.py ci-scope
+
+      - name: Test the README and SDK reference checks
+        run: python3 scripts/run-python-tests.py readme-sdk
 
       - name: Verify code/project/doc coherence (SSOT audit)
         run: python3 scripts/check-coherence.py
@@ -232,7 +240,7 @@ jobs:
         run: cmake --preset linux-test
 
       - name: Build
-        run: cmake --build build/linux-test -j$(nproc)
+        run: cmake --build build/linux-test -j"$(nproc)"
 
       - name: Compiler cache statistics
         run: ccache --show-stats
@@ -277,6 +285,9 @@ jobs:
       - name: Run unit tests with the GGUF fixture
         env:
           XLLAMA_TEST_DECODE_FAULT_MODEL: ${{ github.workspace }}/build/cpu-smoke/model.gguf
+          # Byte-identity of the q8 host twin must run on this x86 AVX2+F16C
+          # job; a skip is a failure (tests/test_d3d12_q8_quant.cpp).
+          XLLAMA_REQUIRE_Q8_QUANT_TWIN: 1
         run: |
           test -s "$XLLAMA_TEST_DECODE_FAULT_MODEL"
           ctest --test-dir build/linux-test --output-on-failure --no-tests=error
@@ -331,6 +342,42 @@ jobs:
           name: xllama-cli-linux
           path: build/linux-test/bin/xllama-cli
           retention-days: 14
+
+  # README charts and model matrix: scripts/generate-readme-charts.py
+  # regenerates the three SVGs under docs/media/ and the generated matrix
+  # blocks in README.md and docs/benchmarks.md, and fails on any difference.
+  # Light job: no submodules, no build.
+  readme-charts:
+    name: readme charts
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # The matrix marks catalogue entries missing from the latest release;
+      # the tag it compares against is readme.release_ref in the policy.
+      - name: Fetch the release tag the matrix compares against
+        run: |
+          ref="$(python3 -c 'import json; print(json.load(open("bench/benchmark-summary.json"))["readme"]["release_ref"])')"
+          git fetch --quiet --no-tags --depth=1 origin "refs/tags/${ref}:refs/tags/${ref}"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+
+      - name: Load pinned tool versions
+        run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
+
+      - name: Install matplotlib
+        run: python3 -m pip install --quiet "matplotlib==$MATPLOTLIB_VERSION" "numpy==$NUMPY_VERSION"
+
+      - name: Test the README chart generator
+        run: python3 scripts/run-python-tests.py readme-charts
+
+      - name: Verify README charts and model matrix
+        run: python3 scripts/generate-readme-charts.py --check
 
   # The ORT GenAI backend on the CPU (the unified composition of the UWP
   # package: llama.cpp plus ONNX Runtime GenAI), with test_session_ort.cpp on
@@ -450,7 +497,7 @@ jobs:
 
       - name: Build
         if: steps.scope.outputs.docs_only != 'true'
-        run: cmake --build build/linux-ort -j$(nproc)
+        run: cmake --build build/linux-ort -j"$(nproc)"
 
       - name: Compiler cache statistics
         if: steps.scope.outputs.docs_only != 'true'

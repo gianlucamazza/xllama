@@ -44,9 +44,7 @@
     #include "xllama/memory_admission.h"
     #include "xllama/session_spec.h"
 
-    // llama_get_memory_breakdown: exported by libllama, declared outside
-    // include/ (common/fit.cpp includes it the same way).
-    #include "../src/llama-ext.h"
+// llama_get_memory_breakdown (llama-ext.h) comes in through llama_gpu.h.
 
     #include <vector>
 
@@ -89,46 +87,6 @@ llama_context_params make_context_params(int n_ctx, int n_threads, int n_batch, 
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     }
     return cparams;
-}
-
-// llama.cpp's dry run: the model and a context are created with no_alloc, and
-// llama_get_memory_breakdown reports the bytes every buffer would take. Not
-// common_get_device_memory_data (common/fit.h): it drops buffers whose device is
-// the CPU but that are not host buffers (CPU_REPACK holds most Q4_0 weights on
-// AVX2: 105 of ~700 MB counted for LFM2.5-1.2B) and it swaps the process-wide
-// logger, which install_llama_log sets once. nullopt when the dry run fails;
-// the real load then reports why.
-std::optional<SessionMemory> estimate_session_memory(const std::string& path,
-                                                     const llama_model_params& mparams,
-                                                     const llama_context_params& cparams,
-                                                     bool weights_resident = false) {
-    llama_model_params dry = mparams;
-    dry.no_alloc = true;
-    dry.load_mode = LLAMA_LOAD_MODE_NONE;
-    LlamaModelPtr model(gguf_load_checked(path.c_str(), dry));
-    if (!model)
-        return std::nullopt;
-    LlamaContextPtr ctx(llama_init_from_model(model.get(), cparams));
-    if (!ctx)
-        return std::nullopt;
-    SessionMemoryEstimate estimate(weights_resident);
-    for (const auto& [buft, mb] : llama_get_memory_breakdown(ctx.get())) {
-        const ggml_backend_dev_t dev = ggml_backend_buft_get_device(buft);
-        const enum ggml_backend_dev_type type =
-            dev ? ggml_backend_dev_type(dev) : GGML_BACKEND_DEVICE_TYPE_CPU;
-        add_gguf_buffer_memory(estimate, type, ggml_backend_buft_is_host(buft), mb.model,
-                               mb.context, mb.compute);
-    }
-    return estimate.charges();
-}
-
-::xllama::MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx) {
-    if (!need)
-        return {};
-    const GpuMemInfo gpu = gpu_mem_info();
-    return admit_session_memory(*need, n_ctx, working_set_mb(), app_memory_limit_mb(),
-                                gpu.available ? gpu.current_mb : 0,
-                                gpu.available ? gpu.budget_mb : 0);
 }
 
 class LlamaSession final : public Session {
@@ -189,7 +147,9 @@ class LlamaSession final : public Session {
     bool m_kv_q8 = false;           // #171: q8_0 KV + forced flash attention
     bool m_prompt_lookup = false;   // #210: draft-free speculative decoding
     bool m_prefix_snapshots = true; // hybrid prefix snapshots; false = opt out
-    int m_gpu_layers = 0;           // layers on the d3d12 backend (llama_gpu.h)
+    int m_gpu_layers = 0;    // layers asked of the d3d12 backend (llama_gpu.h); > 0 = GPU path
+    int m_placed_layers = 0; // layers llama.cpp placed there (gguf_placed_gpu_layers)
+    std::uint64_t m_d3d12_weight_bytes = 0; // measured once the context exists
 
     // #169 / #723: whether the resident KV supports front-drop eviction + RoPE
     // shift (InPlace for attention-only; Rebuild for hybrid/recurrent). Known
@@ -208,7 +168,8 @@ class LlamaSession final : public Session {
           m_n_ctx(n_ctx), m_n_threads(n_threads), m_n_batch(n_batch), m_n_ubatch(n_ubatch),
           m_model_path(std::move(model_path)), m_mparams(mparams), m_kv_q8(kv_q8),
           m_prompt_lookup(prompt_lookup), m_prefix_snapshots(prefix_snapshots),
-          m_gpu_layers(gpu_layers) {}
+          m_gpu_layers(gpu_layers),
+          m_placed_layers(gguf_placed_gpu_layers(gpu_layers, m_model.get())) {}
 
     // Embedding and default-KV fallback can allocate a different context than
     // the one admitted on load. Current process and GPU usage include weights.
@@ -241,6 +202,14 @@ class LlamaSession final : public Session {
     // itself off; a CPU-only session is unaffected.
     bool usable() const override {
         return !(m_gpu_layers > 0 && ggml_d3d12_disabled());
+    }
+
+    int gpu_layers() const override {
+        return m_placed_layers;
+    }
+
+    std::uint64_t gpu_weight_bytes() const override {
+        return m_d3d12_weight_bytes;
     }
 
     // Lazy context creation, shared by generate() and the state-file entry
@@ -281,6 +250,10 @@ class LlamaSession final : public Session {
                     *err = "failed to create context";
                 log_output("[xllama] session: failed to create context\n");
                 return false;
+            }
+            if (m_gpu_layers > 0) {
+                m_d3d12_weight_bytes = gguf_d3d12_weight_bytes(m_ctx.get());
+                log_gguf_gpu_placement(m_placed_layers, m_gpu_layers, m_d3d12_weight_bytes);
             }
             const bool is_hybrid = llama_model_is_hybrid(m_model.get());
             const bool is_recurrent = llama_model_is_recurrent(m_model.get());
@@ -324,9 +297,11 @@ class LlamaSession final : public Session {
 
     InferenceResult generate(const GenerateParams& gp) override try {
         InferenceResult res;
+        res.gpu_layers = m_placed_layers;
 
         if (!ensure_ctx(&res.error_msg))
             return res;
+        res.gpu_weight_bytes = m_d3d12_weight_bytes;
         llama_context* ctx = m_ctx.get();
 
         // KV-cache reuse: a continuation turn (reuse_kv && !reset_kv) keeps the
@@ -665,6 +640,10 @@ class LlamaSession final : public Session {
         const bool split_snapshot = !capture_points.empty();
 
         InferenceWatchdog wd(gp.progress(), gp.abort_flag);
+        // Same bracket as run_inference_llama (llama_gpu.h). Backend work since
+        // the previous turn (the load, a KV snapshot, an embedding) is dropped
+        // here instead of being counted as this turn's prefill.
+        D3d12PhaseMeter d3d12_meter(m_gpu_layers);
         const auto t_prefill0 = std::chrono::steady_clock::now();
         int n_prefilled = 0;
         bool captured_head = false;
@@ -720,6 +699,7 @@ class LlamaSession final : public Session {
                                   .count();
             wd.prefill_done(n_prefilled, res.t_p_eval_ms);
         }
+        res.d3d12_prefill = d3d12_meter.take("prefill");
         res.n_p_eval = n_prefilled;
         res.n_prompt = static_cast<int>(tokens.size());
 
@@ -775,7 +755,7 @@ class LlamaSession final : public Session {
         // Clean stop at the context end (#173): each generated token needs a KV
         // slot, so the loop must not outrun n_ctx - (kv_len + prompt). Clamped
         // at 0 — an oversized full prompt yields a clean zero-token result.
-        const int n_predict_eff = std::max(0, std::min(gp.n_predict, m_n_ctx - kv_len - n_pf));
+        const int n_predict_eff = generation_room(gp.n_predict, m_n_ctx, kv_len + n_pf);
 
         // The loop itself lives in decode_loop.h, shared with run_inference —
         // see there for why. What stays here is what is genuinely this session's:
@@ -808,6 +788,7 @@ class LlamaSession final : public Session {
         dlp.watchdog = &wd;
         wd.enter_decode(n_predict_eff);
         DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
+        res.d3d12_decode = d3d12_meter.take("decode");
         const int n_generated = dlr.n_generated;
 
         res.t_eval_ms =

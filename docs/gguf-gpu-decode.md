@@ -78,10 +78,15 @@ code — LFM2 short-conv, Qwen biases — and splits the sampler chain).
 
 These are the cases in `dev_supports_op` at [827c22a](https://github.com/gianlucamazza/xllama/commit/827c22af2d361a4b6e185e332a50ef9a3c335609).
 `D3D12_Weights` holds read-only weights. `D3D12_Host` lets both processors
-access activations. A requested layer count alone cannot establish which
-operators executed. The predicates are in the
+access activations. A layer count alone cannot establish which operators
+executed. `InferenceResult::gpu_layers` is the request capped at the model's
+layers + 1, as in llama.cpp's "offloaded N/M layers" log line. A weight whose
+type no kernel reads stays in a CPU buffer inside a "GPU" layer. The measured
+placement is `gpu_weight_bytes`, the bytes in `D3D12_Weights` (log line
+`gguf gpu layers placed: …`), and execution is the D3D12 phase counters
+([#1032](https://github.com/gianlucamazza/xllama/issues/1032)). The predicates are in the
 [placement rules](../src/bridge/ggml_d3d12_rules.cpp), the dispatch loop in the
-[backend](../src/bridge/ggml_d3d12.cpp) and the HLSL in [shaders](../shaders).
+[backend](../src/bridge/ggml_d3d12_graph.cpp) and the HLSL in [shaders](../shaders).
 
 | ggml node                                         | When it can run on D3D12                                                                                                                                                                                                                                                                                               | Work performed                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -286,7 +291,7 @@ The `gpugemv` rerun on the same package (regression check for the
 
 ### D2 — implementation (decided against the pinned llama.cpp)
 
-`include/xllama/ggml_d3d12.h` + `src/bridge/ggml_d3d12.cpp`, a GPU-type ggml
+`include/xllama/ggml_d3d12.h` + `src/bridge/ggml_d3d12_*.cpp`, a GPU-type ggml
 device registered with `ggml_backend_register()`:
 
 - **Two buffer types.** llama.cpp lists a GPU device's _default_ buft before
@@ -337,7 +342,13 @@ checks correctness only and reports `GATE=CORRECTNESS-PASS`.
 For the current gate, replay an off-profile receipt with
 `python3 scripts/verify-d3d12-selftest.py RECEIPT.csv`. The default profile
 requires all six matmul types at their declared shapes and both GET_ROWS
-shapes. Each case must occur exactly once and carry the console writer's
+shapes. The shapes, the tolerances and the throughput floors are not written in the
+verifier: `scripts/d3d12_selftest_contract.py` reads them from the selftest's
+own tables (`kSelftestCases`, `kSelftestGetRowsCases` and, for the opt-in
+knobs, `kSelftestRopeCases`, `kSelftestPrefillTailCases` and
+`kSelftestGpuQuantCases` in `src/bridge/ggml_d3d12_selftest.cpp`) and from the constants in
+`include/xllama/ggml_d3d12.h`, and stops with an error when one no longer
+matches. Each case must occur exactly once and carry the console writer's
 `xbox-series-s` host label and a UTC timestamp in `YYYY-MM-DDTHH:MM:SSZ` format. Select `--require-bias-add` or
 `--require-rope` for the corresponding enabled knob and provide
 `--run-log LOG` when replaying. The console driver captures the current run's
@@ -376,7 +387,7 @@ and the segment qualification in [#753](https://github.com/gianlucamazza/xllama/
 
 ### Windows WARP full-model logit control
 
-The [model-logit workflow](../.github/workflows/d3d12-model-logits.yml) loads a
+The `model-capture` and `model-compare` jobs of the [WARP workflow](../.github/workflows/d3d12-warp.yml) load a
 2.1 MiB, one-layer GGUF through llama.cpp. The 256-wide model has Q4_0 weights
 for the FFN gate and output projection. All three arms read the same model
 bytes. The Windows CPU and WARP arms use the same executable, and Linux
@@ -409,13 +420,21 @@ installed package ([#714](https://github.com/gianlucamazza/xllama/issues/714)).
 It is a headless diagnostic: it replaces the UI process, is absent from the
 Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
 opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
-`d3d12-prefill-columns.txt`, `d3d12-dispatch-timing.txt`) still apply if they
+`d3d12-prefill-columns.txt`, `d3d12-gpu-quant.txt`, `d3d12-dispatch-timing.txt`) still apply if they
 are present, as for any process that registers the backend, so a receipt is
 comparable with another only when none of them, or the same ones, were set.
 The fixture stalls the opt-in bias ADD, and the probe stalls the operator that
 ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
 column in `D3D12_Host`. That is the layout of the selftest's `MUL_MAT` cases,
 with the selftest's weight generator and CPU reference.
+
+The backend learns its opt-ins in one place. `init_gpu` starts from a
+`D3d12BackendOptions` value: the one `read_d3d12_backend_options` builds from the
+knob files in LocalState, or the one a caller that owns the run supplied with
+`ggml_d3d12_set_options` before anything touched the backend (the
+graph-ownership WARP harness does; the cache harness keeps the files).
+`d3d12_backend_options_from` is the one list of the knob files and of how each
+is parsed, and the host suite tests it.
 
 The flag can name a weight size
 ([#882](https://github.com/gianlucamazza/xllama/issues/882)).
@@ -454,7 +473,7 @@ weight has 256 rows, so its control still compares every row.
 5. Signals its fence and polls `ggml_d3d12_register()`, which retires the
    outstanding submission of a disabled backend, until nothing is pinned, and
    records memory (`after_retirement`).
-6. Calls `run_inference` on the default chat model with GPU layers requested.
+6. Calls `run_inference` on the chosen chat model (settings.json `model`, else `model.txt`) with GPU layers requested.
    The disabled backend offers none, so the load and the decode run on the CPU.
    It records memory once more (`after_cpu_request`).
 
@@ -551,7 +570,7 @@ the Series S?
 
 What is run, on the Series S under the Game designation, with the CI MSVC
 package of the commit that adds this mode, no backend knob file present, and
-the default chat model provisioned. Each run is its own launch:
+a chat model chosen and provisioned. Each run is its own launch:
 
 ```bash
 ./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --weight-mib 512 \
@@ -824,7 +843,7 @@ probe that touches the GGML backend; it still loads no model.
 
 The stages are the backend's init in the order it runs, `kD3d12InitStages` in
 the header. Each stage includes every stage before it. The first eight end in
-`init_gpu` (`src/bridge/ggml_d3d12.cpp`), which marks the end of each with
+`init_gpu` (`src/bridge/ggml_d3d12_init.cpp`), which marks the end of each with
 `stop_after`; the last three are the calls the headless selftest makes once
 `init_gpu` has run:
 
@@ -1054,7 +1073,7 @@ releases a COMPUTE queue. Its one queue is the DIRECT queue of
 `d3d12c::CommandContext::init_queue`
 ([d3d12_compute.cpp](../src/bridge/d3d12_compute.cpp), `desc.Type =
 D3D12_COMMAND_LIST_TYPE_DIRECT`), kept for the backend's lifetime and dropped
-only with its device (`g.queue.Reset()` in `ggml_d3d12.cpp` before a new
+only with its device (`g.queue.Reset()` in `ggml_d3d12_init.cpp` before a new
 device is created). In `src/` and `uwp/` the only `D3D12_COMMAND_LIST_TYPE_COMPUTE`
 and `D3D12_COMMAND_LIST_TYPE_COPY` are in the queue probe
 (`d3d12_queue_probe.cpp`), and the capability capture creates no queue since
@@ -1545,6 +1564,9 @@ single-column kernels; the four-column experiment stays on #414.
 
 For the preregistered UI-process gates, use an autopilot script containing
 `wait_idle`, then `gpu_selftest` or `dump_logits` with a raw `text` prompt.
+Give `gpu_selftest` a `"hardware": "xbox-series-s"` (or `xbox-series-x`)
+declaration so its rows carry the same `host` label as the headless selftest;
+without it they are labelled `xbox-unknown`.
 These release the resident chat model under compute admission and retain the
 XAML/compositor process. Require fresh result files, the UI-process start and
 completion markers, and numerical acceptance; an autopilot completion alone is
@@ -1786,7 +1808,8 @@ weight decode, which the tile shares, costs more than their activation reads.
 #778 rebuilds the Q4_0 shader with the activation work hoisted out of the row
 loop. Each output still adds the same terms in the same order, so the result
 should stay byte-identical to the single-column kernel. In the compiled DXIL
-(dxc 1.9.2609, which reproduces the committed blobs byte for byte), the inner
+(dxc 1.9.2609, the release `scripts/compile-shaders.py` requires, which
+reproduces the committed blobs byte for byte), the inner
 loop has 56 buffer loads and 80 packed dot products, against 104 and 128 in
 the #414 shader and 116 and 80 for four single-column dispatches. The Q4_K and
 Q6_K four-column blobs are the measured #414 ones, unchanged.
@@ -1834,6 +1857,19 @@ timestamp pair (`ts_valid`/`ts_missing`). These are CPU-side intervals around
 each step plus GPU timestamps. Wall minus GPU time is not CPU compute time,
 and none of these fields is a throughput result until it comes from a bound
 console package. A CPU run prints no line.
+
+One bracket takes the counters for both paths: `D3d12PhaseMeter` in
+`src/bridge/llama_gpu.h`, used by `run_inference_llama` (CLI, headless bench)
+and by `LlamaSession::generate` (chat UI, LAN API). A session turn therefore
+logs the same two lines and returns the dispatch and submission totals in
+`InferenceResult::d3d12_prefill` and `d3d12_decode`; the debug dashboard shows
+them for the last chat turn. The LAN API does not put them on the wire.
+
+The counters are process-wide. The bracket discards what was counted before
+the prefill starts (the model load, a KV snapshot, an embedding), so that work
+is not reported as the turn's. It relies on no other graph running on the
+backend during the turn: the app holds `SessionHub::mtx` across every
+`Session` call, the KV snapshot save and the startup pre-load included.
 
 **Per-dispatch timing (opt-in).** With `LocalState\d3d12-dispatch-timing.txt`
 containing `1` when the backend starts (the boot log says
@@ -2148,7 +2184,27 @@ Order of work, cheapest first:
    This is the D2-fused direction named under "#310 re-attribution", a new
    decision with its own gate, and it needs a GPU q8 quantize (the CPU
    quantize costs time per submission, see `quant_ms`). The arithmetic
-   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md).
+   contract for that quantizer is [ADR 0017](adr/0017-gpu-q8-activation-quantization.md). The host
+   twin is `include/xllama/d3d12_q8_quant.h` (#1015). The kernel,
+   `shaders/ggml_d3d12_quantize_q8.hlsl` (q8_0 and q8_K blobs), is checked byte
+   for byte against the twin on WARP by `tests/windows/d3d12-quant`.
+   `d3d12-gpu-quant.txt` = `1` turns it on, read once per process (log line
+   `gpu_quant=1`; both pipelines or neither). A prefill matmul input (more than
+   one column) is then quantized by a dispatch in the same submission instead
+   of the CPU; decode keeps the CPU quantize, because on Series S one quantize
+   dispatch adds 36–49 µs (q8_0) or about 11 µs (q8_K) to a decode submission,
+   more than the CPU quantize it replaces, while a 512-column batch takes
+   65–114 µs against 0.4–3 ms on the CPU
+   ([selftest receipts](../bench/results/2026-12-01-d3d12-gpu-quant-selftest/README.md)).
+   The dispatch is followed by one UAV
+   barrier before the matmuls that read it; an input outside the backend's host
+   buffer is first copied into the staging buffer. The flush before a matmul
+   whose input this batch wrote is unchanged, so the knob alone moves the
+   quantize off the CPU but does not merge splits. `quant_ms` then stays at
+   zero, the submission and dispatch totals count the quantize dispatches, and
+   `bench-d3d12-selftest.sh --require-gpu-quant` requires three selftest rows
+   (q8_0, q8_K, q8_K staged) whose q8 bytes equal the twin. Off by default
+   until a Series S selftest and a paired run pass.
 3. **Attention and KV cache on the GPU.** The only way below 1 per layer. It conflicts
    with the RAM budget (`offload_kqv=false` is why FA AUTO needed the fix
    above) and is not proposed here.

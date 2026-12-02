@@ -4,22 +4,9 @@
 #ifdef XLLAMA_UWP
 
     #include "mainpage-internal.h"
+    #include "xllama/catalogue.h"
 
 namespace xllama {
-
-// First-launch / empty-settings default. Shipping builds are `unified`
-// (XLLAMA_USE_LLAMA): default chat role is `lfm25-350m`. Fastest/lightest
-// floor is `lfm25-230m`. Numbers live in `docs/benchmarks.md`. ORT-only
-// builds keep the classic SmolLM2 CPU int4.
-// bench/configs/settings-modern.json leaves the model unset, so it lands here
-// too (docs/recommended-config.md).
-std::wstring DefaultChatModelId() {
-    #if defined(XLLAMA_USE_LLAMA)
-    return L"lfm25-350m";
-    #else
-    return L"smollm2-360m-cpu-int4";
-    #endif
-}
 
 // ---------------------------------------------------------------------------
 // BuildUI — assembles the UI tree programmatically.
@@ -145,34 +132,50 @@ void MainPageController::BuildUI() {
     m_apiPanel.Children().Append(m_apiErrorText);
     header.Children().Append(m_apiPanel);
 
-    // ---- Row 1: scroll area (prompt input + output text) ----
+    // ---- Row 1: the debug dashboard (when on), then the scroll area (prompt
+    // input + output text). The panel has its own row above the scrolling body:
+    // inside it, the body scrolled to keep the prompt box in view and cut the
+    // panel's first rows off, and after a turn it scrolled away (#1040).
+    Grid bodyGrid;
+    Grid::SetRow(bodyGrid, 1);
+    bodyGrid.Margin(ThicknessHelper::FromLengths(0, 24, 0, 0));
+    RowDefinition dashboardRow;
+    dashboardRow.Height(GridLengthHelper::Auto());
+    RowDefinition scrollRow;
+    scrollRow.Height(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+    bodyGrid.RowDefinitions().Append(dashboardRow);
+    bodyGrid.RowDefinitions().Append(scrollRow);
+
     m_outputScroll = ScrollViewer();
     Grid::SetRow(m_outputScroll, 1);
     m_outputScroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
-    m_outputScroll.Margin(ThicknessHelper::FromLengths(0, 24, 0, 0));
     // IsFocusEngagementEnabled intentionally NOT set on ScrollViewer — only set on the
     // inner TextBox to avoid requiring two A-presses to engage text input on Xbox.
 
     StackPanel bodyStack;
 
-    // Optional debug dashboard: collapsed by default so the chat layout is
-    // unchanged until Settings (or debug-dashboard.flag) opts in.
+    // Optional debug dashboard: collapsed by default, and a collapsed panel
+    // takes no height, so the chat layout is unchanged until Settings (or
+    // debug-dashboard.flag) opts in.
     m_debugDashboardPanel = Border();
+    Grid::SetRow(m_debugDashboardPanel, 0);
     m_debugDashboardPanel.Visibility(Visibility::Collapsed);
     m_debugDashboardPanel.Margin(ThicknessHelper::FromLengths(0, 0, 0, 16));
-    m_debugDashboardPanel.Padding(ThicknessHelper::FromLengths(16, 12, 16, 12));
+    m_debugDashboardPanel.Padding(ThicknessHelper::FromLengths(16, 8, 16, 8));
     m_debugDashboardPanel.BorderThickness(ThicknessHelper::FromLengths(1, 1, 1, 1));
     m_debugDashboardPanel.BorderBrush(
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 70, 90, 100}));
     m_debugDashboardPanel.Background(
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({200, 14, 18, 24}));
+    // The compact rows (format_debug_dashboard_compact): one line each, so the
+    // panel's height is fixed and the chat below keeps most of the body.
     m_debugDashboardText = TextBlock();
     m_debugDashboardText.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Consolas"));
-    m_debugDashboardText.FontSize(16);
-    m_debugDashboardText.TextWrapping(TextWrapping::Wrap);
+    m_debugDashboardText.FontSize(14);
+    m_debugDashboardText.TextWrapping(TextWrapping::NoWrap);
     m_debugDashboardText.Text(L"");
     m_debugDashboardPanel.Child(m_debugDashboardText);
-    bodyStack.Children().Append(m_debugDashboardPanel);
+    bodyGrid.Children().Append(m_debugDashboardPanel);
 
     m_promptInput = TextBox();
     m_promptInput.PlaceholderText(kPromptPlaceholder);
@@ -276,10 +279,12 @@ void MainPageController::BuildUI() {
     m_historyButton.MinWidth(100);
     m_historyButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
 
+    #ifndef XLLAMA_STORE_SKU
     m_imageButton = Button();
     m_imageButton.Content(icon_label(0xEB9F, L"Image"));
     m_imageButton.MinWidth(100);
     m_imageButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
+    #endif
 
     m_runButton = Button();
     m_runButton.Content(icon_label(0xE768, L"Run"));
@@ -296,7 +301,9 @@ void MainPageController::BuildUI() {
     btnPanel.Children().Append(m_settingsButton);
     btnPanel.Children().Append(m_newChatButton);
     btnPanel.Children().Append(m_historyButton);
+    #ifndef XLLAMA_STORE_SKU
     btnPanel.Children().Append(m_imageButton);
+    #endif
     btnPanel.Children().Append(m_runButton);
     btnPanel.Children().Append(m_cancelButton);
 
@@ -305,7 +312,8 @@ void MainPageController::BuildUI() {
 
     // ---- wire grid ----
     outerGrid.Children().Append(header);
-    outerGrid.Children().Append(m_outputScroll);
+    bodyGrid.Children().Append(m_outputScroll);
+    outerGrid.Children().Append(bodyGrid);
     outerGrid.Children().Append(footer);
 
     m_root.Content(outerGrid);
@@ -330,6 +338,11 @@ void MainPageController::Init() {
     auto self = weak_from_this();
     m_runButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
         if (auto s = self.lock()) {
+            if (s->m_model_filename.empty()) {
+                // No model chosen yet: Run is the way back to the choice.
+                s->ShowModelChoiceAsync();
+                return;
+            }
             if (s->m_model_setup_failed) {
                 // Retry the chat model's setup; the prompt stays in the box.
                 s->m_runButton.IsEnabled(false);
@@ -362,10 +375,12 @@ void MainPageController::Init() {
         if (auto s = self.lock())
             s->ShowHistory();
     });
+    #ifndef XLLAMA_STORE_SKU
     m_imageButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
         if (auto s = self.lock())
             s->ShowImageDialog();
     });
+    #endif
 
     // B button (gamepad Back). On Xbox an unhandled BackRequested is the shell's
     // cue to suspend the app and return to Home, so a B press anywhere outside a
@@ -444,8 +459,13 @@ void MainPageController::Init() {
     LoadSettings();
     ApplyDebugDashboard(m_debug_dashboard, /*persist_flag=*/false);
 
-    EnsureModelAsync();
-    ShowDisclaimerIfNeeded();
+    // First launch: Before you start, then the model choice. No model ships in
+    // the package and none is a default, so nothing downloads before the user
+    // picks one. Later launches skip the notice and set up the chosen model.
+    if (std::filesystem::exists(local_wpath(L"disclaimer.accepted")))
+        StartChosenModelOrAsk();
+    else
+        ShowDisclaimerIfNeeded();
     #ifndef XLLAMA_STORE_SKU
     m_showAddressButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
         if (auto s = self.lock())
@@ -606,21 +626,60 @@ winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {
 
     winrt::Windows::UI::Xaml::Controls::TextBlock body;
     body.TextWrapping(winrt::Windows::UI::Xaml::TextWrapping::Wrap);
-    body.Text(L"xllama runs language and image models entirely on this device. "
-              L"Generated text and images can be inaccurate, biased, or inappropriate. "
-              L"Nothing leaves the console except model downloads you start. "
-              L"This project is not affiliated with Microsoft. "
-              L"Report inappropriate generated content from Settings.");
+    #ifdef XLLAMA_STORE_SKU
+    body.Text(L"xllama runs language models on this device. Your prompts and replies "
+              L"are processed on the console and are not sent to the developer. No model "
+              L"comes with the app: after this notice you choose one, and the app "
+              L"connects to the internet to download model files from Hugging Face only "
+              L"when you choose a model. The download request shows your IP address "
+              L"and the model you chose to the service that hosts the file. If you open "
+              L"\"Report inappropriate generated content\" in Settings, your browser "
+              L"opens a public GitHub page, and anything you submit there is visible on "
+              L"GitHub. Generated text can be inaccurate, biased, or inappropriate. "
+              L"Independent project, not affiliated with or endorsed by Microsoft.");
+    #else
+    body.Text(L"xllama runs language and image models on this device. Your prompts and "
+              L"replies are processed on the console and are not sent to the developer. "
+              L"The app connects to the internet to download model files only when you "
+              L"start a download; the download request shows your IP address and the "
+              L"model you chose to the service that hosts the file. If you turn on the "
+              L"LAN API in Settings, other devices on your network can send prompts to "
+              L"this console and read the replies. If you open \"Report inappropriate "
+              L"generated content\" in Settings, your browser opens a public GitHub "
+              L"page, and anything you submit there is visible on GitHub. Generated "
+              L"text and images can be inaccurate, biased, or inappropriate. Independent "
+              L"project, not affiliated with or endorsed by Microsoft.");
+    #endif
     body.MaxWidth(520);
+
+    // 720p TV-safe (~648 px high after 10 % overscan) leaves ~480 px after the
+    // title and I understand button. Scroll rather than clip or shorten. The
+    // TextBlock is not a tab stop, so the ScrollViewer itself must be; otherwise
+    // the pad cannot move focus onto it and the end of the notice is unreachable.
+    // ContentDialog still opens on the Primary button (DefaultButton); D-pad up
+    // or the right stick then scrolls the text.
+    winrt::Windows::UI::Xaml::Controls::ScrollViewer sv;
+    sv.Content(body);
+    sv.MaxHeight(400);
+    sv.VerticalScrollBarVisibility(winrt::Windows::UI::Xaml::Controls::ScrollBarVisibility::Auto);
+    sv.HorizontalScrollBarVisibility(
+        winrt::Windows::UI::Xaml::Controls::ScrollBarVisibility::Disabled);
+    sv.ZoomMode(winrt::Windows::UI::Xaml::Controls::ZoomMode::Disabled);
+    sv.IsTabStop(true);
+    sv.UseSystemFocusVisuals(true);
+    sv.XYFocusKeyboardNavigation(
+        winrt::Windows::UI::Xaml::Input::XYFocusKeyboardNavigationMode::Enabled);
 
     winrt::Windows::UI::Xaml::Controls::ContentDialog dlg;
     dlg.Title(winrt::box_value(L"Before you start"));
-    dlg.Content(body);
+    dlg.Content(sv);
     dlg.PrimaryButtonText(L"I understand");
+    dlg.DefaultButton(winrt::Windows::UI::Xaml::Controls::ContentDialogButton::Primary);
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
     co_await dlg.ShowAsync();
     ::xllama::write_local_text("disclaimer.accepted", "1\n");
+    StartChosenModelOrAsk();
 }
 
 } // namespace xllama

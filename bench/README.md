@@ -116,6 +116,7 @@ themselves are documented in
   - ⚠️ **GGUF prefill-thread boundary (2026-07-26)**: every llama.cpp row written before build 711 predates the `n_threads_batch` fix (#168, PR #177), so its `prompt_tok_s` was measured on llama.cpp's default **4 prefill threads** regardless of the row's `n_threads` column (which describes decode): 390.7 pre vs 438.1 post at P=298 (`phase13b-threadsbatch-{before,after}.csv`). Decode columns are unaffected.
   - ⚠️ **GGUF bench protocol boundary (#862)**: a `bench.flag` text run renders its prompt with the model's chat template. Under **protocol 1** the llama.cpp path then tokenised that text without special-token parsing, so a marker such as `<|im_start|>` reached the model as several ordinary tokens. Under **protocol 2** the markers are the model's special ids, as in the chat UI and the LAN API. `n_prompt_tok` differs for the same prompt, and with it `prompt_tok_s`, `prefill_ms`, `ttft_ms`, and what the model generates before it stops. A protocol 1 row and a protocol 2 row are **not comparable**, decode columns included, until a paired run of the same package says by how much; none is recorded yet. Which protocol a row belongs to is in its `host` column, see [Bench protocol](#bench-protocol).
   - `n_gen_tok`: tokens actually generated. **Not** the requested `n_predict`: generation is capped by the context window (`prompt + new <= n_ctx`) and can stop early on EOG. A 1574-token prompt at `n_ctx` 2048 caps new tokens at 474 and generated 277.
+  - ⚠️ **GGUF one-shot load rules (#1071)**: from the build that carries this change, a llama.cpp `bench.flag` or CLI run caps `n_ctx` at the model's trained context, bounds `n_predict` by the room left in the context (before, a request larger than the room ran into the end of the context and the row failed), and logs the session's memory admission verdict (`admission (reported, not enforced): …`). The verdict never refuses the run and adds no CSV column. No row recorded before the change asked for a context above the trained one or measured more than the admission ceiling, so none changes meaning; a row measured with a context request above the trained context after the change records the capped `n_ctx`.
   - `run_index`: which recorded repetition of a configuration this row is (W1.1). Written by the device from `bench_run_index.txt`. `0` = a single-run / legacy measurement; a non-zero value marks one of several repeats the summary aggregates into a median + spread.
 - **CSV schema**: `model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions`
 
@@ -179,7 +180,7 @@ themselves are documented in
   columns has 22 fields, and `bench-xbox-ort.sh` refuses it as above.
   `scripts/validate-benchmark.py` accepts this schema (v4) and the three
   older ones. CI guards the four cells with `tests/windows/d3d12-model/bench-row.cpp`
-  in `d3d12-model-logits.yml`: on WARP it runs `run_inference` and
+  in the `model-capture` job of `d3d12-warp.yml`: on WARP it runs `run_inference` and
   `write_bench_csv` and fails unless each cell is positive and equal to the
   run's totals, and on Linux it fails unless a CPU row leaves them empty.
 
@@ -321,7 +322,10 @@ but does not implement the text harness's echo validation or manifest contract.
 The direct D3D12 selftest accepts the same optional hardware declaration and
 checks its echo in every CSV row. Its one-shot `d3d12be.flag` contains the
 declaration. The package consumes it before running the probe. An empty or
-invalid declaration yields `xbox-unknown`. Other probes keep their existing
+invalid declaration yields `xbox-unknown`. The autopilot `gpu_selftest` action,
+which runs the same selftest inside the UI process, takes the declaration as an
+optional `hardware` field; there an invalid value fails the script instead.
+Other probes keep their existing
 identity conventions. The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
 describes the selftest receipt and separate physical SKU evidence.
 
@@ -411,7 +415,7 @@ machine-checkable verdict for every task:
 source ~/.config/xllama/xbox-env
 ./scripts/validate-api.sh spike   # H9 needs the LAN API; bench mode never binds it
 ./scripts/eval-xbox-models.sh \
-  --models lfm25-350m,lfm25-1.2b-instruct,phi4-mini \
+  --models lfm25-350m,lfm25-1.2b-instruct,granite42-3b \
   --out bench/results/<date>-h9.jsonl
 ```
 

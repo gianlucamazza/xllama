@@ -125,7 +125,10 @@ add_library(xllama STATIC
     src/bridge/tool_budget.cpp
     src/bridge/moe_streaming.cpp
     src/bridge/http_framing.cpp
+    src/bridge/multipart.cpp
+    src/bridge/api_transcription.cpp
     src/bridge/audio_pcm.cpp
+    src/bridge/mic_select.cpp
     src/bridge/sse.cpp
     src/bridge/stop_sequence_filter.cpp
     src/bridge/tool_transcript.cpp
@@ -136,19 +139,31 @@ add_library(xllama STATIC
     src/bridge/device_train.cpp
     src/bridge/preference_capture.cpp
     src/bridge/personalize.cpp
+    src/bridge/trained_model.cpp
     src/bridge/autopilot.cpp
     src/bridge/capture_probe.cpp
     src/bridge/catalogue.cpp
+    src/bridge/model_recommendation.cpp
     src/bridge/d3d12_capabilities.cpp
     src/bridge/d3d12_compute.cpp
     src/bridge/d3d12_fault_probe.cpp
+    src/bridge/d3d12_q8_quant.cpp
     src/bridge/d3d12_queue_probe.cpp
-    src/bridge/ggml_d3d12.cpp
+    src/bridge/ggml_d3d12_buffers.cpp
+    src/bridge/ggml_d3d12_device.cpp
     src/bridge/ggml_d3d12_emulation.cpp
+    src/bridge/ggml_d3d12_graph.cpp
+    src/bridge/ggml_d3d12_init.cpp
     src/bridge/ggml_d3d12_report.cpp
     src/bridge/ggml_d3d12_rules.cpp
+    src/bridge/ggml_d3d12_selftest.cpp
     src/bridge/ggml_d3d12_stub.cpp
 )
+
+# q8_K nearest_int is a separate fp32 product plus ggml's magic add. Contracting
+# that into an FMA is a different value; keep the two operations distinct.
+set_source_files_properties(src/bridge/d3d12_q8_quant.cpp PROPERTIES
+    COMPILE_OPTIONS "-ffp-contract=off")
 
 # Optional benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)
 if(XLLAMA_BUILD_PROBES)

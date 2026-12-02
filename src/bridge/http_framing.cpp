@@ -117,11 +117,64 @@ HttpHead parse_http_head(std::string_view data, size_t max_body) {
                 return fail(400, "conflicting Content-Length");
             have_length = true;
             head.content_length = length;
+        } else if (key == "content-type") {
+            head.content_type = std::string(value);
         }
     }
     if (head.content_length > max_body)
         return fail(413, "request body too large");
     return head;
+}
+
+const char* http_framing_status(int code) {
+    switch (code) {
+    case 408:
+        return "408 Request Timeout";
+    case 411:
+        return "411 Length Required";
+    case 413:
+        return "413 Payload Too Large";
+    case 431:
+        return "431 Request Header Fields Too Large";
+    default:
+        return "400 Bad Request";
+    }
+}
+
+std::string http_json_response(std::string_view status, std::string_view json) {
+    return http_response(status, "application/json", json);
+}
+
+std::string http_response(std::string_view status, std::string_view content_type,
+                          std::string_view body) {
+    std::string out = "HTTP/1.1 ";
+    out += status;
+    out += "\r\nContent-Type: ";
+    out += content_type;
+    out += "\r\nContent-Length: ";
+    out += std::to_string(body.size());
+    // Allow-Origin alone is not enough for browser clients: they send a custom
+    // Authorization header + application/json, which triggers a CORS preflight
+    // (cors_preflight_response).
+    out += "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
+    out += body;
+    return out;
+}
+
+std::string ndjson_response_head() {
+    return "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
+           "Transfer-Encoding: chunked\r\nConnection: close\r\n"
+           "Access-Control-Allow-Origin: *\r\n\r\n";
+}
+
+std::string cors_preflight_response() {
+    return "HTTP/1.1 204 No Content\r\n"
+           "Access-Control-Allow-Origin: *\r\n"
+           "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+           "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
+           "Access-Control-Allow-Private-Network: true\r\n"
+           "Access-Control-Max-Age: 86400\r\n"
+           "Content-Length: 0\r\nConnection: close\r\n\r\n";
 }
 
 } // namespace xllama

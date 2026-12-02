@@ -35,6 +35,26 @@ struct ModelFile {
     std::wstring role;
 };
 
+// Series S figures for one catalogue entry, copied from the generated row of
+// bench/benchmark-summary.json named by `source` (scripts/check-coherence.py
+// fails when a copy drifts from that row). They let the app show measured
+// speed and memory before a download. decode_tps == 0 means not measured.
+struct ModelMeasurement {
+    double decode_tps = 0;  // decode tok/s, median of the recorded repeats
+    double prefill_tps = 0; // prompt tok/s; 0 when the row has none
+    int peak_mib = 0;       // peak working set, MiB
+    std::wstring source;    // bench/results path of the row, for provenance
+};
+
+// Where a catalogue entry comes from. Catalogue: the signed catalogue in the
+// package. Override: the operator's LocalState\manifest.json (Developer Mode),
+// which may replace a catalogue entry or add one. Trained: a model trained on
+// this device (trained_model.h), kept apart from the downloads.
+enum class ModelOrigin { Catalogue, Override, Trained };
+
+// "catalogue" | "override" | "trained".
+const char* model_origin_name(ModelOrigin origin);
+
 // One entry of the model catalogue. An empty hf_base_url means the model cannot
 // be auto-downloaded (USB/Device-Portal provisioning only). kind selects the
 // consumer AND the backend: "ort-genai" (default, chat picker, ORT GenAI
@@ -59,8 +79,9 @@ struct ManifestEntry {
     // Bounded per backend by catalogue_n_ctx() / bound_gguf_n_ctx() (routing_policy.h).
     int n_ctx = 0;
     // Optional Max-new-tokens default when the user (or autopilot) selects this
-    // model (0 = leave the UI/settings value alone). Thinking models ship 1024
-    // so a short CoT+answer fits more often than the global UI default 512 (#223).
+    // model (0 = leave the UI/settings value alone). Added for a thinking model
+    // whose CoT+answer did not fit the UI default 512 (#223); no catalogue entry
+    // sets it since that model was retired (#981).
     int n_predict = 0;
     // Optional workload role: "" (general chat) or "coding". Drives denser
     // token estimates and the coding system-prompt default on the LAN API.
@@ -77,7 +98,66 @@ struct ManifestEntry {
     // Optional per-model sampling defaults, the "model" layer of
     // resolve_sampling (xllama/model_sampling.h). Empty = the global defaults.
     SamplingOverrides sampling;
+    // When true, the Store SKU may list this entry. Developer Mode ignores the
+    // flag and shows the full catalogue. See filter_store_catalogue().
+    bool store = false;
+    // Optional measured Series S figures (see ModelMeasurement).
+    ModelMeasurement measured;
+    // The catalogue recommends this chat model: the first-launch choice marks
+    // it and preselects it. A recommendation only; nothing downloads it
+    // without the user (model_recommendation.h). At most one entry sets it.
+    bool recommended = false;
+    // Set by whoever assembles the catalogue (LoadModelManifest), never read
+    // from the JSON: a document cannot claim to be the signed catalogue.
+    ModelOrigin origin = ModelOrigin::Catalogue;
+    // Trained entries: the catalogue id of the model they were trained from,
+    // empty when the base was an uploaded file (trained_model.h).
+    std::wstring base;
 };
+
+// App-mode peak working-set budget (MiB) used to decide `store: true`.
+// Source: Xbox App envelope 1024 MB (uwp-constraints.md §5 / platform.h)
+// minus kSessionMemoryMarginMb 192 minus ~320 MiB UI/process headroom, which
+// is the measured App peak of the recommended chat model (lfm25-350m, 320 MiB,
+// bench/results/store-app-vs-game-2026-08-21.csv). 512 leaves that headroom
+// under the 1024 MB cap. lfm25-230m is a Game-envelope desk estimate, not an
+// App measurement; keep it on the floor pending an App console smoke and drop
+// it if that peak is above this budget. Models without an App measurement at
+// or below this number stay off the Store allowlist (230m excepted as above).
+inline constexpr int kStoreAppPeakBudgetMiB = 512;
+
+// True when a recorded App peak (MiB) fits the Store App budget. 0 is "not
+// measured" and does not pass.
+inline bool store_app_peak_within_budget(int peak_mib) {
+    return peak_mib > 0 && peak_mib <= kStoreAppPeakBudgetMiB;
+}
+
+// True when the Store SKU may show |e|: explicit `store: true`, not an image
+// model, not ORT/DirectML (ort-genai), and not a GPU-offload entry
+// (gpu_layers > 0).
+inline bool store_catalogue_entry_allowed(const ManifestEntry& e) {
+    if (!e.store)
+        return false;
+    if (e.kind == L"diffusion")
+        return false;
+    if (e.kind == L"ort-genai")
+        return false;
+    if (e.gpu_layers > 0)
+        return false;
+    return true;
+}
+
+// Drop every entry the Store SKU must not list. Developer Mode does not call
+// this; the signed catalogue stays whole.
+inline void filter_store_catalogue(std::vector<ManifestEntry>& entries) {
+    std::vector<ManifestEntry> kept;
+    kept.reserve(entries.size());
+    for (auto& e : entries) {
+        if (store_catalogue_entry_allowed(e))
+            kept.push_back(std::move(e));
+    }
+    entries = std::move(kept);
+}
 
 // Find an entry by model dir name; nullptr if absent.
 inline const ManifestEntry* FindManifestEntry(const std::vector<ManifestEntry>& m,

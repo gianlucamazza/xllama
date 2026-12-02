@@ -15,9 +15,35 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace xllama::d3d12c {
+
+// The time between two GPU timestamp ticks (ID3D12GraphicsCommandList::EndQuery
+// on a TIMESTAMP heap) at `frequency` ticks per second
+// (ID3D12CommandQueue::GetTimestampFrequency). No value when the pair does not
+// increase or the frequency is unknown: such a reading is not a zero time and
+// the caller must not record it as one.
+inline std::optional<double> timestamp_seconds(std::uint64_t begin, std::uint64_t end,
+                                               std::uint64_t frequency) {
+    if (end <= begin || frequency == 0)
+        return std::nullopt;
+    return static_cast<double>(end - begin) / static_cast<double>(frequency);
+}
+inline std::optional<double> timestamp_ms(std::uint64_t begin, std::uint64_t end,
+                                          std::uint64_t frequency) {
+    if (end <= begin || frequency == 0)
+        return std::nullopt;
+    return 1000.0 * static_cast<double>(end - begin) / static_cast<double>(frequency);
+}
+
+// Size of the readback buffer ResolveQueryData fills for `queries` timestamps:
+// 8 bytes each, rounded up to 256, and never empty.
+inline std::uint64_t timestamp_readback_bytes(std::uint32_t queries) {
+    const std::uint64_t bytes = std::uint64_t(queries) * 8;
+    return bytes == 0 ? 256 : (bytes + 255) & ~std::uint64_t(255);
+}
 
 enum class FenceResult { complete, removed, pending, signal_rejected };
 

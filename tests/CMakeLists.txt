@@ -57,6 +57,9 @@ add_executable(xllama-tests
     test_path.cpp
     test_bench.cpp
     test_audio_pcm.cpp
+    test_mic_select.cpp
+    test_multipart.cpp
+    test_api_transcription.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
@@ -73,6 +76,7 @@ add_executable(xllama-tests
     test_decode_loop.cpp
     test_inference_progress.cpp
     test_local_knob.cpp
+    test_receipt_format.cpp
     test_chat_prompt.cpp
     test_prompt_budget.cpp
     test_session_spec.cpp
@@ -81,6 +85,7 @@ add_executable(xllama-tests
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp
+    test_api_route.cpp
     test_sse.cpp
     test_stop_filter.cpp
     test_tool_proposal.cpp
@@ -90,6 +95,7 @@ add_executable(xllama-tests
     test_d3d12_shader_model.cpp
     test_d3d12_submission.cpp
     test_d3d12_fault_probe.cpp
+    test_d3d12_q8_quant.cpp
     test_d3d12_queue_probe.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
@@ -111,6 +117,7 @@ add_executable(xllama-tests
     test_memory_admission.cpp
     test_granite_hybrid_snapshot.cpp
     test_personalize.cpp
+    test_trained_model.cpp
     test_api_config.cpp
     test_lan_address_display.cpp
     test_api_activity.cpp
@@ -133,6 +140,8 @@ add_executable(xllama-tests
     test_speculative.cpp
     test_capture_probe.cpp
     test_catalogue.cpp
+    test_model_recommendation.cpp
+    test_content_filter.cpp
 )
 
 if(XLLAMA_BUILD_PROBES)
@@ -164,6 +173,10 @@ target_compile_definitions(xllama-tests PRIVATE
     LLAMA_VOCAB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../llama.cpp/models"
     LLAMA_PATCHES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../patches"
     MANIFEST_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/models/manifest.json"
+    CONTENT_FILTER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/content-filter.txt"
+    CONTENT_FILTER_HEADER_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../include/xllama/content_filter.h"
+    MAINPAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/MainPage.cpp"
+    MAINPAGE_IMAGE_CPP_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../uwp/mainpage-image.cpp"
     SETTINGS_MODERN_JSON_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../bench/configs/settings-modern.json"
     XLLAMA_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 

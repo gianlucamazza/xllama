@@ -55,6 +55,9 @@
          Default false keeps the Dev Mode package. See docs/release-readiness.md. -->
     <XllamaStoreSku Condition="'$(XllamaStoreSku)' == ''">false</XllamaStoreSku>
     <XllamaStoreSkuDefine Condition="'$(XllamaStoreSku)' == 'true'">XLLAMA_STORE_SKU=1;</XllamaStoreSkuDefine>
+    <!-- Injected copy from scripts/inject-store-identity.py (output path). Default is
+         the committed placeholder file (store-compile / a local compile). -->
+    <XllamaStoreManifest Condition="'$(XllamaStoreManifest)' == ''">AppxManifest.store.xml</XllamaStoreManifest>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -227,21 +230,20 @@
     <AppxManifest Include="AppxManifest.xml" Condition="'$(XllamaStoreSku)' != 'true'">
       <SubType>Designer</SubType>
     </AppxManifest>
-    <!-- Store SKU: internetClient only (docs/release-readiness.md). -->
-    <AppxManifest Include="AppxManifest.store.xml" Condition="'$(XllamaStoreSku)' == 'true'">
+    <!-- Store SKU: internetClient only (docs/release-readiness.md).
+         XllamaStoreManifest is the committed placeholder file, or a temp
+         copy after identity injection. -->
+    <AppxManifest Include="$(XllamaStoreManifest)" Condition="'$(XllamaStoreSku)' == 'true'">
       <SubType>Designer</SubType>
     </AppxManifest>
   </ItemGroup>
 
   <!-- =====================================================================
-       Assets (placeholder PNGs required by AppxManifest)
+       Package logos and splash (MRT scale / targetsize siblings plus the
+       unscaled names the manifests reference). scripts/gen-uwp-assets.py.
        ===================================================================== -->
   <ItemGroup>
-    <Image Include="Assets\StoreLogo.png" />
-    <Image Include="Assets\Square150x150Logo.png" />
-    <Image Include="Assets\Square44x44Logo.png" />
-    <Image Include="Assets\Wide310x150Logo.png" />
-    <Image Include="Assets\SplashScreen.png" />
+    <Image Include="Assets\*.png" />
   </ItemGroup>
 
   <!-- =====================================================================
@@ -303,6 +305,12 @@
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>models\manifest.json</TargetPath>
     </None>
+    <!-- Basic Store SKU content filter (policy 11.11.3). Packaged for every
+         SKU; only the Store build turns it on. -->
+    <None Include="content-filter.txt">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>content-filter.txt</TargetPath>
+    </None>
   </ItemGroup>
 
   <!-- Redistributed runtime licence texts. TargetPath puts them in
@@ -336,6 +344,14 @@
     <None Include="..\LICENSES\DirectML-ThirdPartyNotices.txt">
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>licenses\DirectML-ThirdPartyNotices.txt</TargetPath>
+    </None>
+    <None Include="..\LICENSES\LiquidAI-LFM2.5-230M-LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\LiquidAI-LFM2.5-230M-LICENSE</TargetPath>
+    </None>
+    <None Include="..\LICENSES\LiquidAI-LFM2.5-350M-LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\LiquidAI-LFM2.5-350M-LICENSE</TargetPath>
     </None>
   </ItemGroup>
 
@@ -374,9 +390,23 @@
     <ClCompile Include="..\src\bridge\d3d12_capabilities.cpp" />
     <ClCompile Include="..\src\bridge\d3d12_compute.cpp" />
     <ClCompile Include="..\src\bridge\d3d12_fault_probe.cpp" />
+    <ClCompile Include="..\src\bridge\d3d12_q8_quant.cpp" />
     <ClCompile Include="..\src\bridge\d3d12_queue_probe.cpp" />
-    <!-- d3d12 ggml backend: implements ggml-backend-impl.h, internal to ggml. -->
-    <ClCompile Include="..\src\bridge\ggml_d3d12.cpp">
+    <!-- d3d12 ggml backend: implements ggml-backend-impl.h, internal to ggml. Every
+         file that includes ggml_d3d12_gpu.h needs ggml/src. -->
+    <ClCompile Include="..\src\bridge\ggml_d3d12_buffers.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_device.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_graph.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_init.cpp">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="..\src\bridge\ggml_d3d12_selftest.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\ggml\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <!-- Its portable parts include only public ggml headers. -->
@@ -388,6 +418,7 @@
     <ClCompile Include="..\src\bridge\platform.cpp" />
     <ClCompile Include="..\src\bridge\path_utils.cpp" />
     <ClCompile Include="..\src\bridge\audio_pcm.cpp" />
+    <ClCompile Include="..\src\bridge\mic_select.cpp" />
     <ClCompile Include="..\src\bridge\local_knob.cpp" />
     <ClCompile Include="..\src\bridge\app_settings.cpp" />
     <ClCompile Include="..\src\bridge\model_sampling.cpp" />
@@ -404,6 +435,8 @@
     <ClCompile Include="..\src\bridge\tool_budget.cpp" />
     <ClCompile Include="..\src\bridge\moe_streaming.cpp" />
     <ClCompile Include="..\src\bridge\http_framing.cpp" />
+    <ClCompile Include="..\src\bridge\multipart.cpp" />
+    <ClCompile Include="..\src\bridge\api_transcription.cpp" />
     <ClCompile Include="..\src\bridge\sse.cpp" />
     <ClCompile Include="..\src\bridge\stop_sequence_filter.cpp" />
     <ClCompile Include="..\src\bridge\tool_request.cpp" />
@@ -414,13 +447,16 @@
     <ClCompile Include="..\src\bridge\preference_capture.cpp" />
     <ClCompile Include="..\src\bridge\capture_probe.cpp" />
     <ClCompile Include="..\src\bridge\catalogue.cpp" />
+    <ClCompile Include="..\src\bridge\model_recommendation.cpp" />
     <ClCompile Include="..\src\bridge\personalize.cpp" />
+    <ClCompile Include="..\src\bridge\trained_model.cpp" />
     <ClCompile Include="..\src\bridge\autopilot.cpp" />
     <!-- cli.cpp uses POSIX getopt — Linux only, excluded from UWP target -->
     <ClCompile Include="inference-bridge.cpp" />
     <ClCompile Include="native_capture.cpp" />
     <ClCompile Include="diffuse.cpp" />
     <ClCompile Include="asr-probe.cpp" />
+    <ClCompile Include="mic-capture.cpp" />
     <ClCompile Include="op-repro.cpp" />
   </ItemGroup>
 

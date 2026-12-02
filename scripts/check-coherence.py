@@ -88,6 +88,104 @@ def check_manifest_comments_carry_no_figures(cat: dict, err, good) -> None:
         good("manifest _comment fields carry no tok/s or peak figures")
 
 
+def benchmark_rows_with_hosts(root: Path = ROOT) -> list[dict]:
+    """The generated benchmark rows, each with the set of `host` values of the
+    CSV rows its selector matches."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "generate_benchmark_summary", root / "scripts/generate-benchmark-summary.py"
+    )
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    rows = gen.resolve_rows(policy)
+    for row in rows:
+        row["hosts"] = {
+            r.get("host", "")
+            for r in gen.load_csv(row["source"])
+            if all(r.get(k) == v for k, v in row["selector"].items())
+        }
+    return rows
+
+
+def check_catalogue_measurements(cat: dict, rows: list[dict], err, good) -> None:
+    """A catalogue `measured` block is a copy of one generated benchmark row
+    (bench/benchmark-summary.json) and the app shows it before a download as
+    a Series S figure. It must equal that row, and the row must come from a
+    Series S host. `recommended` marks one chat entry the Store SKU can list,
+    so the first-launch choice has the same recommendation on every SKU."""
+    measured = 0
+    for name, entry in sorted(cat.items()):
+        m = entry.get("measured")
+        if m is None:
+            continue
+        measured += 1
+        source = m.get("source", "")
+        if not source.startswith("bench/results/"):
+            err(f"{name}: measured.source must be a bench/results path, got {source!r}")
+            continue
+        matches = [
+            r
+            for r in rows
+            if r["selector"].get("model") == name
+            and r["source"] == source.removeprefix("bench/results/")
+        ]
+        if len(matches) != 1:
+            err(
+                f"{name}: measured.source {source} is not one row of "
+                "bench/benchmark-summary.json for this model"
+            )
+            continue
+        row = matches[0]
+        want = {"decode_tps": round(row["decode"], 1), "peak_mib": int(row["ram"])}
+        if row["prefill"] is not None:
+            want["prefill_tps"] = round(row["prefill"], 1)
+        got = {k: m.get(k) for k in want}
+        if got != want or set(m) - {"decode_tps", "prefill_tps", "peak_mib", "source"}:
+            err(f"{name}: measured {got} differs from its benchmark row {want}")
+        if not all(h.startswith("xbox-series-s") for h in row.get("hosts", ())) or not row.get(
+            "hosts"
+        ):
+            err(f"{name}: measured row {source} is not a Series S measurement")
+    recommended = sorted(n for n, e in cat.items() if e.get("recommended"))
+    if len(recommended) != 1:
+        err(f"catalogue must recommend exactly one chat model, found {recommended}")
+        return
+    rec = cat[recommended[0]]
+    problems = []
+    if rec.get("role", "") in ("embedding", "transcription") or rec.get("kind") == "diffusion":
+        problems.append("not a chat model")
+    if "measured" not in rec:
+        problems.append("no measured figures")
+    if not rec.get("store") or rec.get("kind", "ort-genai") == "ort-genai" or rec.get("gpu_layers", 0):
+        problems.append("not on the Store allowlist")
+    if problems:
+        err(f"recommended model {recommended[0]}: " + ", ".join(problems))
+    else:
+        good(
+            f"catalogue: {measured} measured entries match their benchmark rows; "
+            f"recommended {recommended[0]}"
+        )
+
+
+def check_no_models_in_package(err, good, root: Path = ROOT) -> None:
+    """No model ships in the MSIX (Developer Mode or Store): the project items
+    may package the catalogue, never a weight file or a model directory."""
+    text = (root / "uwp/xllama.vcxproj").read_text(encoding="utf-8")
+    bad = []
+    for include in re.findall(r'<(?:None|Content)\s+Include="([^"]+)"', text):
+        path = include.replace("\\", "/").casefold()
+        if re.search(r"\.(gguf|onnx|onnx\.data|safetensors|pt|pth|ckpt)$", path) or (
+            path.startswith("models/") and path != "models/manifest.json"
+        ):
+            bad.append(include)
+    if bad:
+        err("uwp/xllama.vcxproj packages model files (models download on demand): " + ", ".join(bad))
+    else:
+        good("uwp/xllama.vcxproj packages no model files")
+
+
 def check_wdp_base_url(err, good) -> None:
     """The Device Portal base URL has one home, wdp_base_url() and WDP_PORT in
     scripts/wdp-curl-auth.sh. A console script that builds the URL itself
@@ -162,6 +260,22 @@ def check_test_temp_paths(err, good, root: Path = ROOT) -> None:
         good("host tests: temporary paths only through tests/test_tmpdir.h")
 
 
+def check_shader_headers(err, good) -> None:
+    """shaders/generated/*_dxil.h against shaders/targets.json and the HLSL
+    sources: scripts/compile-shaders.py --check, which needs no dxc."""
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/compile-shaders.py"), "--check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if r.returncode:
+        for line in r.stderr.strip().splitlines() or [f"exit {r.returncode}"]:
+            err(line)
+    else:
+        good(r.stdout.strip())
+
+
 def check_tool_pins(err, good) -> None:
     """Tool and dependency pins have one home: .github/tool-versions.conf, with
     the interpreter in .python-version. Workflows must read them instead of
@@ -181,6 +295,8 @@ def check_tool_pins(err, good) -> None:
         "PYYAML_VERSION",
         "OPENAI_PYTHON_VERSION",
         "OPENAI_NODE_VERSION",
+        "DXC_VERSION",
+        "MATPLOTLIB_VERSION",
     )
     missing = [k for k in required if k not in pins]
     if missing:
@@ -191,7 +307,7 @@ def check_tool_pins(err, good) -> None:
 
     # Workflows: no literal pin, Python from .python-version.
     literal = re.compile(
-        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d"
+        r"clang-format==\d|prettier@\d|SC_VER=v\d|numpy==\d|pyyaml==\d|matplotlib==\d"
         r"|openai[=@]=?\d|python-version:\s*['\"]?\d"
     )
     loads_env = 0
@@ -221,11 +337,13 @@ def check_tool_pins(err, good) -> None:
         ),
         "OPENAI_PYTHON_VERSION": re.compile(r"\bopenai==(\d+\.\d+\.\d+)"),
         "OPENAI_NODE_VERSION": re.compile(r"\bopenai@(\d+\.\d+\.\d+)"),
+        "DXC_VERSION": re.compile(r"\bdxc v?(\d+\.\d+\.\d+)"),
     }
     must_state = {
         "AGENTS.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION", "SHELLCHECK_VERSION"),
         "CONTRIBUTING.md": ("CLANG_FORMAT_VERSION", "PRETTIER_VERSION"),
         "docs/api-endpoint.md": ("OPENAI_PYTHON_VERSION", "OPENAI_NODE_VERSION"),
+        "docs/architecture.md": ("DXC_VERSION",),
     }
     docs = ["AGENTS.md", "CONTRIBUTING.md", "README.md"] + sorted(
         str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md")
@@ -833,6 +951,76 @@ def upstream_pr_rows(text: str) -> list[str]:
     return rows
 
 
+def _python_test_groups(path: Path) -> dict[str, list[str]]:
+    """tests/python-tests.txt through the runner's own parser, so the check and
+    scripts/run-python-tests.py cannot read the file differently."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "run_python_tests", ROOT / "scripts/run-python-tests.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.load_groups(path)
+
+
+def check_python_tests_in_ci(err, good, root: Path = ROOT) -> None:
+    """Every tests/test_*.py is listed in tests/python-tests.txt, in a group a
+    workflow runs, or registered with ctest.
+
+    The Python tests run by group (scripts/run-python-tests.py <group>), and
+    the group file is the one list: a module nobody lists never runs (two sat
+    unlisted until 1 December 2026), and a second list in a workflow made every
+    new module a merge conflict (#1023).
+    """
+    problems = 0
+    report = err
+
+    def err(message: str) -> None:  # count what this check reports
+        nonlocal problems
+        problems += 1
+        report(message)
+
+    listing = root / "tests/python-tests.txt"
+    groups: dict[str, list[str]] = {}
+    if listing.is_file():
+        try:
+            groups = _python_test_groups(listing)
+        except ValueError as exc:
+            err(str(exc))
+            return
+    listed = {m for modules in groups.values() for m in modules}
+    ctest = root / "tests/CMakeLists.txt"
+    ctest_text = ctest.read_text(encoding="utf-8") if ctest.is_file() else ""
+    for p in sorted((root / "tests").glob("test_*.py")):
+        path = f"tests/{p.name}"
+        in_ctest = re.search(rf"(?<![\w./-]){re.escape(path)}(?![\w.])", ctest_text)
+        if path not in listed and not in_ctest:
+            err(f"{path} is in no group and not in ctest: add a line for it to "
+                "tests/python-tests.txt")
+    for path in sorted(listed):
+        if not (root / path).is_file():
+            err(f"tests/python-tests.txt lists {path}, which does not exist")
+    run_groups: set[str] = set()
+    for wf in sorted((root / ".github/workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        for line in text.splitlines():
+            m = re.search(r"run-python-tests\.py\s+(.*)", line)
+            if m:
+                run_groups.update(t for t in m.group(1).split() if not t.startswith("-"))
+            if re.search(r"-m\s+unittest\s+.*tests/test_\w+\.py", line):
+                err(f".github/workflows/{wf.name} runs test modules by name: use "
+                    "scripts/run-python-tests.py <group> so tests/python-tests.txt stays "
+                    "the one list")
+    for name in sorted(set(groups) - run_groups):
+        err(f"tests/python-tests.txt group {name} is run by no workflow")
+    for name in sorted(run_groups - set(groups)):
+        err(f"a workflow runs the Python test group {name}, which tests/python-tests.txt "
+            "does not define")
+    if problems == 0:
+        good(f"every tests/test_*.py runs: {len(listed)} in tests/python-tests.txt "
+             f"({len(groups)} groups, each run by a workflow) or in ctest")
+
+
 def check_build_preset_jobs(err, good, root: Path = ROOT) -> None:
     """No build preset asks for unbounded parallelism.
 
@@ -939,6 +1127,8 @@ def main() -> int:
         )
     check_withdrawn_ids_not_live(bench_only_models, err, good)
     check_manifest_comments_carry_no_figures(cat, err, good)
+    check_catalogue_measurements(cat, benchmark_rows_with_hosts(), err, good)
+    check_no_models_in_package(err, good)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
@@ -962,6 +1152,7 @@ def main() -> int:
         "qwen35-0.8b",
         "sd-turbo-fp16",
         "whisper-base-cpu-fp32",
+        "whisper-small-dml-fp16",
     }
     if set(hosted) != expect_hosted:
         err(f"models-v1 catalogue set {sorted(hosted)} != {sorted(expect_hosted)}")
@@ -1044,29 +1235,30 @@ def main() -> int:
                 err("MainPage.cpp TAESD overlay must fetch MIT licence before the VAE")
             else:
                 good("TAESD overlay downloads pinned MIT licence")
-    m = re.search(r"DefaultChatModelId\(\).*?return L\"([^\"]+)\"", mp, re.S)
-    if not m:
-        err("DefaultChatModelId not found")
+    # No model is a default (#1064): the app must not name a chat model to set
+    # up on its own. The recommendation is catalogue data, checked above.
+    for name in ("DefaultChatModelId", "kStoreDefaultChatModelId"):
+        hits = [
+            str(path.relative_to(ROOT))
+            for path in [*(ROOT / "uwp").glob("*.cpp"), *(ROOT / "uwp").glob("*.h"),
+                         *(ROOT / "include/xllama").glob("*.h")]
+            if name in path.read_text(encoding="utf-8", errors="replace")
+        ]
+        if hits:
+            err(f"{name} is back (no model is a default): " + ", ".join(sorted(hits)))
+            break
     else:
-        default = m.group(1)
-        if default not in cat:
-            err(f"DefaultChatModelId {default} not in manifest")
-        else:
-            good(f"DefaultChatModelId={default}")
-
-    m2 = re.search(r"#else\s*\n\s*return L\"([^\"]+)\"", mp)
-    if m2 and m2.group(1) not in cat:
-        err(f"ORT-only default {m2.group(1)} not in manifest")
-    elif m2:
-        good(f"ORT-only default={m2.group(1)}")
+        good("no default chat model in uwp/ or include/xllama/")
 
     mh = (ROOT / "uwp/MainPage.h").read_text(encoding="utf-8")
-    mg = re.search(r'm_gpu_model\{"([^"]+)"\}', mh)
-    if mg:
-        if mg.group(1) not in cat:
-            err(f"m_gpu_model {mg.group(1)} not in manifest")
-        else:
-            good(f"m_gpu_model={mg.group(1)}")
+    ash = (ROOT / "include/xllama/app_settings.h").read_text(encoding="utf-8")
+    mg = re.search(r'kDefaultGpuModel\[\]\s*=\s*"([^"]+)"', ash)
+    if not mg:
+        err("kDefaultGpuModel not found in app_settings.h")
+    elif mg.group(1) not in cat:
+        err(f"kDefaultGpuModel {mg.group(1)} not in manifest")
+    else:
+        good(f"routing gpu_model={mg.group(1)}")
 
     rp = (ROOT / "include/xllama/routing_policy.h").read_text(encoding="utf-8")
     if 'gpu_model == "smollm2-360m-dml-fp16-v2"' not in rp:
@@ -1110,32 +1302,63 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
-    # --- package identity: the Store manifest is the Dev manifest's twin ---
+    # --- package identity: Store placeholders, shared semantic version ---
     #
-    # build-uwp.ps1 swaps in AppxManifest.store.xml for the Store SKU, so an
-    # Identity bumped in one file only ships two versions of one release.
-    def appx_identity(rel: str) -> tuple[str, str] | None:
+    # The Store SKU injects Identity Name / Publisher / PublisherDisplayName
+    # at build time (scripts/inject-store-identity.py). The committed Store
+    # file must stay placeholders. Major.Minor.Build still has to match the
+    # Dev manifest so one release is not two versions; Store revision stays 0.
+    def appx_version_parts(rel: str) -> tuple[str, str, str, str] | None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         block = re.search(r"<Identity\b([^>]*)/?>", text)
         if not block:
             return None
-        name = re.search(r'\bName="([^"]+)"', block.group(1))
-        version = re.search(r'\bVersion="([^"]+)"', block.group(1))
-        if not name or not version:
+        version = re.search(r'\bVersion="(\d+)\.(\d+)\.(\d+)\.(\d+)"', block.group(1))
+        if not version:
             return None
-        return name.group(1), version.group(1)
+        return version.group(1), version.group(2), version.group(3), version.group(4)
 
-    dev_id = appx_identity("uwp/AppxManifest.xml")
-    store_id = appx_identity("uwp/AppxManifest.store.xml")
-    if dev_id is None or store_id is None:
-        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Name and Version")
-    elif dev_id != store_id:
+    store_check = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/inject-store-identity.py"),
+            "--check",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if store_check.returncode != 0:
+        first = (store_check.stderr or store_check.stdout).strip().splitlines()
         err(
-            f"Store manifest Identity {store_id[0]} {store_id[1]} differs from "
-            f"AppxManifest.xml {dev_id[0]} {dev_id[1]} (bump both together)"
+            "Store manifest identity is not placeholders-only"
+            + (f": {first[0]}" if first else "")
         )
     else:
-        good(f"Store and Dev manifests share Identity {dev_id[0]} {dev_id[1]}")
+        good("Store manifest Identity is placeholders (injected at build time)")
+
+    dev_ver = appx_version_parts("uwp/AppxManifest.xml")
+    store_ver = appx_version_parts("uwp/AppxManifest.store.xml")
+    if dev_ver is None or store_ver is None:
+        err("AppxManifest.xml / AppxManifest.store.xml: no Identity Version")
+    else:
+        if store_ver[3] != "0":
+            err(
+                "Store Identity Version revision (fourth part) must be 0 "
+                f"(found {'.'.join(store_ver)})"
+            )
+        if store_ver[:3] != dev_ver[:3]:
+            err(
+                "Store manifest Major.Minor.Build "
+                f"{'.'.join(store_ver[:3])} differs from AppxManifest.xml "
+                f"{'.'.join(dev_ver[:3])} (bump both together)"
+            )
+        else:
+            good(
+                "Store and Dev manifests share Major.Minor.Build "
+                f"{'.'.join(dev_ver[:3])} (Store revision stays 0)"
+            )
 
     # --- version ---
     ver = re.search(
@@ -1271,21 +1494,45 @@ def main() -> int:
             good(f"{label} has {needle}")
 
     # --- API routes ---
-    api = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    # The route table is api_route.h; api-server.cpp switches on its result.
+    # The table and the routes table of api-endpoint.md hold the same method
+    # and path pairs, in both directions, and every ApiRoute value that names a
+    # handler has an entry (a value without one would be unreachable).
+    route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
     api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
-    for path in (
-        "/v1/chat/completions",
-        "/v1/preferences",
-        "/v1/training/status",
-        "/v1/images/generations",
-        "/v1/models",
-        "/api/tags",
-        "/api/catalog",
+    route_rows = re.findall(
+        r'\{"(GET|POST)", "([^"]+)", ApiRoute::(\w+)\}', route_h
+    )
+    if not route_rows:
+        err("api_route.h: no kApiRoutes entry found")
+    table_pairs = {(method, path) for method, path, _ in route_rows}
+    doc_pairs: set[tuple[str, str]] = set()
+    for method, cell in re.findall(
+        r"^\| `(GET|POST)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
     ):
-        if path not in api:
-            err(f"api-server missing {path}")
-        if path not in api_doc:
-            err(f"api-endpoint.md missing {path}")
+        for path in re.findall(r"`(/[^`]*)`", cell):
+            doc_pairs.add((method, path))
+    for method, path in sorted(table_pairs - doc_pairs):
+        err(f"api-endpoint.md routes table missing {method} {path} (api_route.h has it)")
+    for method, path in sorted(doc_pairs - table_pairs):
+        err(f"api_route.h missing {method} {path} (api-endpoint.md documents it as served)")
+    enum_body = re.search(r"enum class ApiRoute \{(.*?)\};", route_h, flags=re.DOTALL)
+    enum_values = (
+        re.findall(r"^\s*(\w+),", enum_body.group(1), flags=re.MULTILINE)
+        if enum_body
+        else []
+    )
+    if not enum_values:
+        err("api_route.h: enum class ApiRoute not found")
+    routed = {route for _, _, route in route_rows}
+    for value in enum_values:
+        if value not in ("NotFound", "Preflight") and value not in routed:
+            err(f"ApiRoute::{value} has no kApiRoutes entry: its handler is unreachable")
+    # A tripwire, not a proof: it sees the spelling the dispatcher used before
+    # the table (req.path ==), not every way to compare a path.
+    api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
+        err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
     good("API routes code↔docs")
 
     vas = (ROOT / "scripts/validate-api.sh").read_text(encoding="utf-8")
@@ -1841,35 +2088,30 @@ def main() -> int:
         if not current:
             good("benchmarks.md prose quotes numbers as dated history only")
 
-        # The README "Models and performance" table restates headline rows from
-        # the generated summary. Each README row must equal the generated row for
-        # the same model and backend (decode tok/s and peak RAM), so the README
-        # is a checked copy rather than a second home for the numbers.
-        gen: dict[tuple[str, str], tuple[str, str]] = {}
-        for line in block.splitlines():
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) < 9 or cells[0] in ("Model", "---"):
-                continue
-            kind = "d3d12" if "d3d12" in cells[3] else "CPU"
-            gen.setdefault((cells[0], kind), (cells[5].strip("*"), cells[7]))
+        # The README "Models and performance" figures are generated by
+        # scripts/generate-readme-charts.py from the same rows as the summary
+        # (resolve_rows), and its --check step in CI fails on any drift. Here,
+        # only require that the section carries the generated block and no
+        # hand-written figure table beside it.
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        sec = re.search(r"## Models and performance.*?\n(\|.*?)\n\n", readme, re.S)
+        sec = re.search(r"## Models and performance.*?(?=\n## )", readme, re.S)
         if not sec:
-            err("README Models and performance table not found")
+            err("README Models and performance section not found")
         else:
-            bad = 0
-            for line in sec.group(1).splitlines()[2:]:
-                cells = [c.strip() for c in line.strip().strip("|").split("|")]
-                if len(cells) != 4:
-                    continue
-                name, dec, backend, peak = cells
-                kind = "d3d12" if "d3d12" in backend else "CPU"
-                want = gen.get((name, kind))
-                if want != (dec, peak):
-                    bad += 1
-                    err(f"README table row {name} ({kind}) {dec}/{peak} != summary {want}")
-            if not bad:
-                good("README model table matches the generated summary")
+            body = re.sub(
+                r"<!-- BEGIN GENERATED README MATRIX -->.*?<!-- END GENERATED README MATRIX -->",
+                "",
+                sec.group(0),
+                flags=re.S,
+            )
+            if "<!-- BEGIN GENERATED README MATRIX -->" not in sec.group(0):
+                err("README Models and performance has no generated matrix "
+                    "(scripts/generate-readme-charts.py)")
+            elif re.search(r"^\|.*\d+\.\d", body, re.M):
+                err("README Models and performance has a hand-written figure table; "
+                    "the generated matrix is the only one")
+            else:
+                good("README model matrix is the generated block")
 
     # --- model-matrix keeps status, not a second perf table ---
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
@@ -1992,7 +2234,7 @@ def main() -> int:
             "docs/model-selection.md",
             ["~219 MB", "~696 MB", "~1.56 GB", "~533 MB", "~421 MB"],
         ),
-        ("docs/using-the-app.md", ["~219 MB", "~421 MB"]),
+        ("docs/using-the-app.md", ["~219 MB"]),
         ("README.md", ["~219 MB"]),
     ]:
         text = (ROOT / path).read_text(encoding="utf-8")
@@ -2045,6 +2287,8 @@ def main() -> int:
         "gemma3-270m": (3, 8),
         # 2026-09-30 catalogue gates (#268): phi4-mini T3 H9.
         "phi4-mini": (6, 8),
+        # 2026-12-01 (#521): granite42-3b, which replaced phi4-mini, on v0.8.0.
+        "granite42-3b": (6, 8),
     }
     for model, (a, b) in expect_h9.items():
         s, n = sum(h9[model]), len(h9[model])
@@ -2233,6 +2477,7 @@ def main() -> int:
 
     check_wdp_base_url(err, good)
     check_tool_pins(err, good)
+    check_shader_headers(err, good)
     check_test_temp_paths(err, good)
     check_changelog_fragments(err, good)
     check_hardware_peaks(err, good)
@@ -2241,6 +2486,7 @@ def main() -> int:
     check_capability_matrix(err, good)
     check_upstream_table(err, good)
     check_build_preset_jobs(err, good)
+    check_python_tests_in_ci(err, good)
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)

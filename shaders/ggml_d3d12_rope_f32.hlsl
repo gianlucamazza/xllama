@@ -6,7 +6,8 @@
 // Y may alias X (an in-place allocation).
 // Products and the sum are `precise`: no fused multiply-add, the same two
 // roundings per product as ggml-cpu compiled without FMA contraction.
-// Root signature (src/bridge/ggml_d3d12.cpp): b0 constants, u0 output Y,
+// Root signature (create_backend_root_sig, src/bridge/d3d12_compute.cpp):
+// b0 constants, u0 output Y,
 // u1 input X, u2 the table. Dispatch (ceil(max(half, tail) / NUM_THREADS), rows, tokens).
 
 #define NUM_THREADS 128 // kD3d12RopeThreads

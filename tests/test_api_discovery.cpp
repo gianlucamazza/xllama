@@ -21,6 +21,7 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["api"] == xllama::kApiContractVersion);
     CHECK(j["capabilities"]["tools"] == true);
     CHECK(j["capabilities"]["images"] == false);
+    CHECK(j["capabilities"]["transcriptions"] == false);
     CHECK(j["capabilities"]["reasoning_content"] == false);
     CHECK(j["capabilities"]["reasoning_tokens"] == false);
     CHECK(j["capabilities"]["cached_tokens"] == false);
@@ -30,7 +31,7 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["capabilities"]["chat_context"] == false);
     CHECK(j["capabilities"]["reasoning_control"] == false);
     CHECK(j["capabilities"]["catalog"] == false);
-    CHECK(j["capabilities"].size() == 16);
+    CHECK(j["capabilities"].size() == 17);
     // The accepted sampling fields, from the same table the request is checked against.
     CHECK(j["sampling"] ==
           json::array({"temperature", "top_p", "top_k", "repetition_penalty", "seed"}));
@@ -62,6 +63,7 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
 #endif
 #ifndef XLLAMA_USE_ORT
     CHECK_FALSE(caps.images);
+    CHECK_FALSE(caps.transcriptions);
 #endif
     CHECK(caps.pull);
     CHECK(caps.reasoning_content);
@@ -96,6 +98,10 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     chat.installed = true;
     chat.pullable = true;
     chat.reasoning = true;
+    chat.recommended = true;
+    chat.decode_tps = 36.74;
+    chat.prefill_tps = 130.4;
+    chat.peak_mib = 811;
     xllama::SamplingOverrides card;
     card.temperature = 0.05f;
     chat.has_sampling = true;
@@ -121,6 +127,12 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(a["size_bytes"].get<std::uint64_t>() == 5000000000ULL);
     CHECK(a["installed"] == true);
     CHECK(a["pullable"] == true);
+    CHECK(a["recommended"] == true);
+    CHECK(body.find("\"decode_tps\":36.7,") != std::string::npos);
+    CHECK(a["measured"] == json({{"hardware", "xbox-series-s"},
+                                 {"decode_tps", 36.7},
+                                 {"prefill_tps", 130.4},
+                                 {"peak_mib", 811}}));
     CHECK(a["capabilities"] == json({{"reasoning", true}, {"embedding", false}}));
     // The same sampling object /v1/models reports, sources included.
     CHECK(a["sampling"]["temperature"].get<double>() == doctest::Approx(0.05));
@@ -133,6 +145,8 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(b["size_bytes"] == 0);
     CHECK(b["installed"] == false);
     CHECK(b["pullable"] == false);
+    CHECK(b["recommended"] == false);
+    CHECK_FALSE(b.contains("measured"));
     CHECK_FALSE(b.contains("sampling"));
     CHECK(b["capabilities"]["embedding"] == true);
     CHECK(json::parse(xllama::catalog_json({})) ==
@@ -193,6 +207,40 @@ TEST_CASE("models_list_json is an OpenAI list with xllama's per-model fields") {
     CHECK_FALSE(b.contains("sampling"));
     CHECK(b["capabilities"]["tools"] == false);
     CHECK(b["capabilities"]["ollama_chat"] == false);
+    CHECK(b["origin"] == "custom");
+    CHECK_FALSE(b.contains("trained"));
+}
+
+TEST_CASE("models_list_json says where each model comes from, and what a trained one is from") {
+    xllama::ModelInfo cat;
+    cat.id = "lfm25-350m";
+    cat.origin = "catalogue";
+    xllama::ModelInfo mine;
+    mine.id = "personalized";
+    mine.origin = "trained";
+    xllama::TrainedModel t;
+    t.id = "personalized";
+    t.base.id = "lfm25-350m";
+    t.base.source = "catalogue";
+    t.method = "partial_ft";
+    t.created = "2026-12-01T21:00:00Z";
+    t.samples = 12;
+    mine.trained = t;
+    xllama::ModelInfo uploaded_base = mine;
+    uploaded_base.id = "from-file";
+    uploaded_base.trained->base.id.clear();
+    uploaded_base.trained->base.source = "hf:HuggingFaceTB/SmolLM2-360M-Instruct";
+    const json j = json::parse(xllama::models_list_json({cat, mine, uploaded_base}, 1700000000));
+    CHECK(j["data"][0]["origin"] == "catalogue");
+    CHECK_FALSE(j["data"][0].contains("trained"));
+    CHECK(j["data"][1]["origin"] == "trained");
+    CHECK(j["data"][1]["trained"] == json({{"base", "lfm25-350m"},
+                                           {"base_source", "catalogue"},
+                                           {"method", "partial_ft"},
+                                           {"created", "2026-12-01T21:00:00Z"},
+                                           {"samples", 12}}));
+    CHECK(j["data"][2]["trained"]["base"].is_null());
+    CHECK(j["data"][2]["trained"]["base_source"] == "hf:HuggingFaceTB/SmolLM2-360M-Instruct");
 }
 
 // #648: each chat model says whether a request may switch its reasoning; the

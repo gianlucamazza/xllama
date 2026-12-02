@@ -102,7 +102,7 @@ void run_case(bool reject) {
     ggml_backend_tensor_set(input, &expected_input, 0, sizeof(expected_input));
     assert(g.queue_state.outstanding == 0 && g.queue_state.executes == 1);
     constexpr float old_readback = 7.0f;
-    std::memcpy(g.readback_ptr, &old_readback, sizeof(old_readback));
+    std::memcpy(g.scratch.readback_ptr, &old_readback, sizeof(old_readback));
     g.queue_state.reject = reject;
 
     ggml_tensor* output = ggml_scale(ctx, input, 2.0f);
@@ -131,7 +131,7 @@ void run_case(bool reject) {
     ggml_backend_tensor_get(output, &value, 0, sizeof(value));
     assert(g.queue_state.executes == 2 && g.queue_state.signals == 2);
     assert(value == 2.0f * (reject ? old_host : expected_input));
-    assert(g.disabled == reject && g.submission.pending() == reject);
+    assert(g.lifetime.disabled == reject && g.lifetime.submission.pending() == reject);
     if (reject) {
         // A read into an already initialized caller destination leaves it intact.
         float untouched = old_host;
@@ -163,7 +163,8 @@ void run_case(bool reject) {
         assert(Transfer::poll_submission(g) == FenceResult::signal_rejected && !observer.expired());
         g.queue_state.reject = false;
         assert(Transfer::poll_submission(g) == FenceResult::complete && observer.expired());
-        assert(g.queue_state.outstanding == 0 && g.queue_state.executes == 2 && g.disabled);
+        assert(g.queue_state.outstanding == 0 && g.queue_state.executes == 2 &&
+               g.lifetime.disabled);
     }
     std::cout << "checked-scheduler/" << (reject ? "rejected" : "accepted")
               << " raw_ggml=success raw_cpu_scale=" << value << " xllama_status=" << app_status
@@ -189,7 +190,8 @@ void recording_and_retirement() {
             },
             nullptr, weight.get()));
         assert(recordings == static_cast<unsigned>(fault == 2));
-        assert(g.disabled && !g.submission.pending() && g.queue_state.executes == 0);
+        assert(g.lifetime.disabled && !g.lifetime.submission.pending() &&
+               g.queue_state.executes == 0);
     }
     std::cout << "checked-recording/allocator_reset,list_reset,close execute=0 retained=0\n";
 
@@ -204,12 +206,12 @@ void recording_and_retirement() {
             return false; // e.g. missing PSO after an earlier dispatch was recorded
         }));
         resource.reset();
-        assert(observer.expired() && !failed.submission.pending() &&
+        assert(observer.expired() && !failed.lifetime.submission.pending() &&
                failed.queue_state.executes == 0);
     }
     Gpu exhausted(UINT64_MAX - 1);
     assert(!Transfer::run_now(exhausted, [](auto*) { return true; }));
-    assert(exhausted.disabled && !exhausted.submission.pending() &&
+    assert(exhausted.lifetime.disabled && !exhausted.lifetime.submission.pending() &&
            exhausted.queue_state.executes == 0);
     Gpu g;
     auto weight = std::make_shared<Resource>();
@@ -220,9 +222,9 @@ void recording_and_retirement() {
     assert(!Transfer::run_now(g, [](auto*) { return true; }, nullptr, weight.get()));
     assert(std::chrono::steady_clock::now() - begin >= kSubmissionWaitLimit);
     weight.reset();
-    assert(g.disabled && !observer.expired());
+    assert(g.lifetime.disabled && !observer.expired());
     assert(Transfer::poll_submission(g) == FenceResult::pending && g.queue_state.signals == 1);
-    g.queue_state.complete(g.submission_fence.Get(), g.submission.target());
+    g.queue_state.complete(g.submission_fence.Get(), g.lifetime.submission.target());
     assert(Transfer::poll_submission(g) == FenceResult::complete && observer.expired());
     std::cout << "checked-retirement/accepted_stall timeout_ms="
               << std::chrono::duration_cast<std::chrono::milliseconds>(kSubmissionWaitLimit).count()
@@ -234,7 +236,7 @@ void recording_and_retirement() {
         removed.queue_state.removed = true;
         removed.queue_state.reject = initially_rejected;
         assert(!Transfer::run_now(removed, [](auto*) { return true; }, nullptr, next.get()));
-        assert(removed.disabled && !removed.submission.pending());
+        assert(removed.lifetime.disabled && !removed.lifetime.submission.pending());
     }
     std::cout << "checked-retirement/device_removed accepted_or_rejected released=1\n";
 }
@@ -271,22 +273,24 @@ void chunk_boundaries() {
                 ggml_backend_tensor_set(tensor, data.data(), 0, data.size());
             else
                 ggml_backend_tensor_get(tensor, destination.data(), 0, destination.size());
-            assert(transfer.failed() && g.disabled && g.queue_state.executes == reject_number);
+            assert(transfer.failed() && g.lifetime.disabled &&
+                   g.queue_state.executes == reject_number);
             const auto& observed = upload ? buf->owner->bytes : destination;
             for (size_t i = 0; i < observed.size(); ++i)
                 assert(
                     observed[i] ==
                     (i < (reject_number - 1) * QueueDoubleBackend::kStagingBytes ? data[i] : 0x55));
-            const auto staging = g.staging_store.bytes;
+            const auto staging = g.scratch.staging_store.bytes;
             std::array<unsigned char, 8> next{};
             ggml_backend_tensor_set(tensor, next.data(), 0, next.size());
-            assert(g.staging_store.bytes == staging && g.allocator.unsafe_resets == 0);
+            assert(g.scratch.staging_store.bytes == staging && g.allocator.unsafe_resets == 0);
             ggml_backend_buffer_free(buffer);
             assert(!observer.expired() && g.queue_state.outstanding == 1);
             // The next model-load poll uses the same queue behind the old list.
-            assert(g.submission.unresolved());
+            assert(g.lifetime.submission.unresolved());
             Transfer::poll_submission_retirement();
-            assert(!g.submission.unresolved() && observer.expired() && !g.queue_state.outstanding);
+            assert(!g.lifetime.submission.unresolved() && observer.expired() &&
+                   !g.queue_state.outstanding);
             ggml_free(ctx);
         }
     }
@@ -371,7 +375,7 @@ void graph_recording(GraphFault fault) {
                     assert(list->roots[2] == addr(out) && list->roots[3] == scratch + op.xq_off);
                     assert(list->roots[4] == (kind == GGML_OP_ROPE ? scratch + op.tab_off : 0));
                 }
-                assert(gpu.bound_resources.size() ==
+                assert(gpu.lifetime.bound_resources.size() ==
                        2); // repeated views pin one owner per allocation
                 for (auto kind : {GGML_OP_ROPE, GGML_OP_ADD}) {
                     variant.op = kind;
@@ -379,14 +383,14 @@ void graph_recording(GraphFault fault) {
                     Transfer::bind_dispatch(gpu, list, op, scratch);
                     assert(list->roots[2] == addr(out) && list->roots[3] == addr(out->src[0]));
                 }
-                assert(gpu.bound_resources.size() == 3);
+                assert(gpu.lifetime.bound_resources.size() == 3);
                 auto* src = static_cast<BufCtx*>(out->src[0]->buffer->context);
                 auto* dst = static_cast<BufCtx*>(out->buffer->context);
                 list->CopyBufferRegion(dst->res.Get(), list->roots[2] - dst->va, src->res.Get(),
                                        list->roots[3] - src->va, sizeof(float));
                 return true;
             },
-            &gpu.phase);
+            &gpu.stats.phase);
         return ok ? GGML_STATUS_SUCCESS : GGML_STATUS_FAILED;
     };
     const auto start = std::chrono::steady_clock::now();
@@ -395,7 +399,7 @@ void graph_recording(GraphFault fault) {
     const bool success = fault == GraphFault::none;
     const bool pending = fault == GraphFault::rejected || fault == GraphFault::stalled;
     assert(raw == (success ? GGML_STATUS_SUCCESS : GGML_STATUS_FAILED));
-    assert(g.submission.pending() == pending && g.disabled == !success);
+    assert(g.lifetime.submission.pending() == pending && g.lifetime.disabled == !success);
     if (fault == GraphFault::stalled)
         assert(elapsed >= kSubmissionWaitLimit && elapsed < kSubmissionWaitLimit * 3);
     if (success) {
@@ -464,7 +468,7 @@ void graph_recording(GraphFault fault) {
             assert(!observers[i].expired());
         const auto signals = g.queue_state.signals;
         if (fault == GraphFault::stalled)
-            g.queue_state.complete(g.submission_fence.Get(), g.submission.target());
+            g.queue_state.complete(g.submission_fence.Get(), g.lifetime.submission.target());
         else
             g.queue_state.reject = false;
         // Independent observer verifies the eventual write after GGML teardown.
@@ -475,7 +479,8 @@ void graph_recording(GraphFault fault) {
         assert(value == expected);
         observed_output.reset();
         assert(g.queue_state.signals == signals + (fault == GraphFault::rejected ? 1u : 0u));
-        assert(g.disabled && !g.submission.pending() && !g.submission.unresolved());
+        assert(g.lifetime.disabled && !g.lifetime.submission.pending() &&
+               !g.lifetime.submission.unresolved());
         for (const auto& observer : observers)
             assert(observer.expired());
     }

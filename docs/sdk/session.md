@@ -18,6 +18,8 @@ struct Session {
     virtual bool load_state(const std::string& path, std::string* err = nullptr);
     virtual const void* resident_llama_model() const;
     virtual bool usable() const;
+    virtual int gpu_layers() const;
+    virtual std::uint64_t gpu_weight_bytes() const;
     virtual ~Session() = default;
 };
 ```
@@ -31,6 +33,18 @@ run it, for example a d3d12 backend that disabled itself after a failed GPU
 submission. The session then refuses every request; its owner loads again
 instead of reusing it. `SessionHub` does this through `reusable_load`
 (`session_spec.h`, [ADR 0007](../adr/0007-session-spec.md)).
+
+`gpu_layers()` is the number of GGUF layers the session placed on the d3d12
+backend when it loaded. `SessionParams::n_gpu_layers` is the request.
+
+- **No D3D12 device:** the model loads on the CPU and `gpu_layers()` is 0.
+- **Device found:** the value is the request capped at the model's layers plus one, because llama.cpp counts the output layer as one more. llama.cpp applies the same cap and prints it as "offloaded N/M layers to GPU". A request of 99 on a 16-block model is therefore 17.
+
+`InferenceResult::gpu_layers` carries the same value on every `generate()`. It is 0 on the ORT backend: DirectML routing is not a layer split.
+
+A layer count does not prove that a weight runs on the GPU. A weight type the d3d12 backend cannot read stays in a CPU buffer inside a "GPU" layer.
+
+`gpu_weight_bytes()` measures what moved: the bytes in the `D3D12_Weights` buffer type, from llama.cpp's buffer breakdown. It is known once the session's context exists, so it is 0 before the first turn. `InferenceResult::gpu_weight_bytes` carries it on every `generate()`. The D3D12 phase counters on `InferenceResult` show that dispatches ran.
 
 `backend_for()` resolves the backend that `create()` would use without loading
 the model.

@@ -8,6 +8,7 @@
 // console and watching what broke.
 
 #include "xllama/autopilot.h"
+#include "xllama/benchmark_identity.h"
 
 #include <doctest/doctest.h>
 
@@ -48,7 +49,8 @@ TEST_CASE("autopilot: the op table matches what the driver implements") {
          {"send",        "new_chat",       "load_chat",    "set_model",   "set_api",
           "set_routing", "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
           "wait_idle",   "generate_image", "mark",         "show_pane",   "rate",
-          "start_train", "train_status",   "gpu_selftest", "dump_logits", "quit"})
+          "start_train", "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
+          "quit"})
         CHECK(autopilot_op_known(name));
 
     CHECK_FALSE(autopilot_op_known("sned"));  // typo
@@ -219,6 +221,52 @@ TEST_CASE("autopilot: UI GPU diagnostics validate before execution") {
     CHECK(ok({op("wait_idle"), op("gpu_selftest"), logits}));
 }
 
+TEST_CASE("autopilot: gpu_selftest takes an optional hardware declaration") {
+    // Absent: the rows keep the undeclared label, as before the field existed.
+    AutopilotAction bare = op("gpu_selftest");
+    CHECK(ok({bare}));
+    CHECK(xllama::declared_benchmark_host(bare.hardware) == "xbox-unknown");
+
+    for (const char* sku : {"xbox-series-s", "xbox-series-x"}) {
+        AutopilotAction a = op("gpu_selftest");
+        a.has_hardware = true;
+        a.hardware = sku;
+        CHECK(ok({a}));
+        CHECK(xllama::declared_benchmark_host(a.hardware) == std::string(sku) + "-declared");
+    }
+
+    // A value that is not a declaration would be labelled xbox-unknown without
+    // a word; the script is refused before it runs instead.
+    for (const char* bad : {"", "series-s", "Xbox-Series-S", "xbox-series-s ", "xbox-series-s,x"}) {
+        AutopilotAction a = op("gpu_selftest");
+        a.has_hardware = true;
+        a.hardware = bad;
+        CHECK_FALSE(ok({a}));
+        CHECK(why({a}) ==
+              "action 0 gpu_selftest: 'hardware' must be xbox-series-s or xbox-series-x");
+    }
+}
+
+TEST_CASE("autopilot: only gpu_selftest accepts a hardware declaration") {
+    AutopilotAction logits = op("dump_logits");
+    logits.arg = L"one raw prompt";
+    logits.has_text = true;
+    logits.has_hardware = true;
+    logits.hardware = "xbox-series-s";
+    CHECK(why({op("wait_idle"), logits}) ==
+          "action 1 dump_logits: 'hardware' is only read by gpu_selftest");
+    AutopilotAction idle = op("wait_idle");
+    idle.has_hardware = true;
+    CHECK_FALSE(ok({idle}));
+}
+
+TEST_CASE("benchmark hardware: the declarable SKUs are one list") {
+    CHECK(xllama::is_benchmark_hardware("xbox-series-s"));
+    CHECK(xllama::is_benchmark_hardware("xbox-series-x"));
+    for (const char* bad : {"", "xbox-unknown", "xbox-series-s-declared", "xbox-series-s\n"})
+        CHECK_FALSE(xllama::is_benchmark_hardware(bad));
+}
+
 TEST_CASE("autopilot: wait_idle is a no-payload park") {
     CHECK(ok({op("wait_idle")}));
     AutopilotAction timed = op("wait_idle");
@@ -272,4 +320,14 @@ TEST_CASE("autopilot: a realistic gate script validates") {
     image.arg = L"a red sports car on a mountain road at sunset";
     image.steps = 1;
     CHECK(ok({wait, image, op("quit")}));
+}
+
+TEST_CASE("autopilot: dump_dashboard needs nothing and takes no declaration (#1040)") {
+    std::string err;
+    CHECK(validate_autopilot_script({op("wait_idle"), op("dump_dashboard")}, false, err));
+    AutopilotAction a = op("dump_dashboard");
+    a.has_hardware = true;
+    a.hardware = "xbox-series-s";
+    CHECK_FALSE(validate_autopilot_script({a}, false, err));
+    CHECK(err.find("only read by gpu_selftest") != std::string::npos);
 }

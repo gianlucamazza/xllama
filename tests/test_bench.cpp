@@ -11,6 +11,7 @@
 #include "xllama/platform.h"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -225,6 +226,18 @@ TEST_CASE("gpu_mem_info: unavailable on non-UWP builds") {
     CHECK_FALSE(gpu.available);
     CHECK(gpu.current_mb == 0);
     CHECK(gpu.budget_mb == 0);
+}
+
+TEST_CASE("gpu_mem_info_from_bytes: whole MiB, rounded down, and marked available") {
+    const std::uint64_t mib = 1024ull * 1024ull;
+    const auto gpu = xllama::gpu_mem_info_from_bytes(3801ull * mib + 17, 2ull * mib - 1);
+    CHECK(gpu.available);
+    CHECK(gpu.budget_mb == 3801);
+    CHECK(gpu.current_mb == 1);
+    // A budget above 4 GiB must not wrap in a 32-bit intermediate.
+    CHECK(xllama::gpu_mem_info_from_bytes(9000ull * mib, 0).budget_mb == 9000);
+    // A query that answered zero is still an answer, unlike a failed one.
+    CHECK(xllama::gpu_mem_info_from_bytes(0, 0).available);
 }
 
 TEST_CASE("Bench CSV writer: stalled run writes a tagged row") {
@@ -472,4 +485,68 @@ TEST_CASE("Bench CSV writer: ITL columns from a real decode (opt-in: XLLAMA_TEST
     ifs.close();
     std::remove(csv_path.c_str());
     std::remove(xllama::resolve_local_path("bench-result.csv.done").c_str());
+}
+
+TEST_CASE("generation_room: what is left of the context bounds the tokens to generate") {
+    using xllama::generation_room;
+    CHECK(generation_room(100, 2048, 25) == 100); // room to spare
+    CHECK(generation_room(100, 64, 25) == 39);    // clamped to what is left
+    CHECK(generation_room(100, 64, 64) == 0);     // context already full
+    CHECK(generation_room(100, 64, 80) == 0);     // never negative
+    CHECK(generation_room(0, 64, 10) == 0);
+    CHECK(generation_room(-5, 64, 10) == 0); // a negative request generates nothing
+}
+
+TEST_CASE("run_inference applies the session's context rules and reports admission "
+          "(opt-in: XLLAMA_TEST_MODEL)") {
+    const char* model_env = std::getenv("XLLAMA_TEST_MODEL");
+    if (!model_env) {
+        MESSAGE("XLLAMA_TEST_MODEL not set — skipping the one-shot load plan case");
+        return;
+    }
+    xllama::InferenceParams ip;
+    ip.model_path = model_env;
+    // A prompt that takes most of a 256-token context, so little room is left.
+    std::string prompt;
+    for (int i = 0; i < 90; ++i)
+        prompt += "one two ";
+    ip.prompt = prompt;
+    ip.n_ctx = 256;
+    ip.n_predict = 500; // far more than the room left
+    ip.temperature = 0.0f;
+    ip.ignore_eog = true;
+    const xllama::InferenceResult res = xllama::run_inference(ip);
+    // Before: the decode ran into the end of the context and failed. Now the
+    // request is bounded by the room left, as LlamaSession::generate does.
+    REQUIRE_MESSAGE(res.success, res.error_msg);
+    CHECK(res.n_ctx == 256);
+    CHECK(res.n_prompt > 128);
+    CHECK(res.n_eval == 256 - res.n_prompt);
+    // Admission is computed and reported on this path, never enforced.
+    REQUIRE(res.memory_admission.has_value());
+    CHECK(res.memory_admission->ok);
+}
+
+TEST_CASE("Bench CSV writer: n_ctx is the context the run used, the request when unknown") {
+    const auto n_ctx_cell = [](int requested, int used) {
+        const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
+        auto params = make_params();
+        params.n_ctx = requested;
+        xllama::InferenceResult res;
+        res.success = true;
+        res.n_ctx = used;
+        xllama::write_bench_csv(params, res, "linux-test");
+        std::ifstream ifs(xllama::resolve_local_path("bench-result.csv"));
+        std::string header, row;
+        std::getline(ifs, header);
+        std::getline(ifs, row);
+        const std::vector<std::string> f = split_csv(row);
+        REQUIRE(f.size() > 3);
+        return f[3];
+    };
+    // A request above the model's trained context: the row carries the cap.
+    CHECK(n_ctx_cell(40000, 32768) == "32768");
+    CHECK(n_ctx_cell(2048, 2048) == "2048");
+    // A backend that does not report it (ORT): the request, as before.
+    CHECK(n_ctx_cell(4096, 0) == "4096");
 }

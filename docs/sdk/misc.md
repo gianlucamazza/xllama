@@ -137,3 +137,49 @@ inline const char* kPreferenceSamplesRelPath = "training/samples.jsonl";
 `preference_sample_origin` returns `Gui` only for a JSON object whose top-level
 `origin` is `"gui"`. A line with no origin, an unknown value or a line that does
 not parse is `Lan`, the less trusted origin.
+
+## Basic content filter (Store SKU)
+
+A packaged phrase list, not a classifier. The Store SKU turns it on by default;
+Developer Mode leaves it off. The user can turn it off after an age/consent
+confirmation. That choice is the LocalState knob `mature-content.opt-in`.
+
+```cpp
+struct ContentFilter {
+    std::vector<std::string> phrases;
+};
+
+ContentFilter parse_content_filter_list(std::string_view text);
+ContentFilter default_content_filter();
+bool content_filter_blocks(std::string_view text, const ContentFilter& filter);
+std::size_t content_filter_tail_window(const ContentFilter& filter);
+std::size_t content_filter_utf8_floor(std::string_view s, std::size_t i);
+struct StreamContentFilter {
+    ContentFilter filter;
+    std::string accum;
+    std::size_t shown;
+    bool blocked;
+};
+struct StreamFilterDelta {
+    std::string emit;
+    bool blocked;
+};
+StreamFilterDelta stream_content_filter_push(StreamContentFilter& state,
+                                             std::string_view tok);
+StreamFilterDelta stream_content_filter_finish(StreamContentFilter& state);
+struct MatureContentOptIn {
+    bool enabled = false;
+    std::string confirmed_on;
+};
+
+MatureContentOptIn parse_mature_content_opt_in(std::string_view knob_text);
+std::string format_mature_content_opt_in(bool enabled, std::string_view iso_date);
+std::string mature_content_opt_in_date_for_save(bool unfiltered, bool already_enabled,
+                                                std::string_view existing_date,
+                                                std::string_view today);
+bool retain_kv_after_turn(bool kv_reuse, bool complete, bool ep_kv_ok, bool filter_blocked);
+bool mature_content_opt_in_enabled(std::string_view knob_text);
+bool store_content_filter_enabled(bool store_sku, std::string_view knob_text);
+std::string apply_output_content_filter(std::string_view output, bool enabled,
+                                        const ContentFilter& filter);
+```

@@ -53,6 +53,40 @@ ComPtr<ID3D12Device> create_device(std::string* err) {
     return device;
 }
 
+ComPtr<ID3D12QueryHeap> create_timestamp_heap(ID3D12Device* device, UINT count, HRESULT* hr) {
+    D3D12_QUERY_HEAP_DESC desc = {};
+    desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    desc.Count = count;
+    ComPtr<ID3D12QueryHeap> heap;
+    const HRESULT result = device->CreateQueryHeap(&desc, IID_PPV_ARGS(&heap));
+    if (hr)
+        *hr = result;
+    if (FAILED(result))
+        return {};
+    return heap;
+}
+
+ComPtr<ID3D12Resource> create_timestamp_readback(ID3D12Device* device, UINT count, const char* name,
+                                                 std::string* err) {
+    return create_buffer(device, timestamp_readback_bytes(count), D3D12_HEAP_TYPE_READBACK,
+                         D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, name, err);
+}
+
+ComPtr<ID3D12DescriptorHeap> create_shader_visible_heap(ID3D12Device* device, UINT count,
+                                                        HRESULT* hr) {
+    D3D12_DESCRIPTOR_HEAP_DESC desc = {};
+    desc.NumDescriptors = count;
+    desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    ComPtr<ID3D12DescriptorHeap> heap;
+    const HRESULT result = device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&heap));
+    if (hr)
+        *hr = result;
+    if (FAILED(result))
+        return {};
+    return heap;
+}
+
 ComPtr<ID3D12Resource> create_buffer_props(ID3D12Device* device, UINT64 bytes,
                                            const D3D12_HEAP_PROPERTIES& props,
                                            D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state,

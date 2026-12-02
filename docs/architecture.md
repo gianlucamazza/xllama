@@ -79,7 +79,8 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `grammar_spec.h`                   | `GrammarSpec` — a tool template's grammar and triggers for one generate (ADR 0005)                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `inference.h`                      | `run_inference`, `write_bench_csv` — the public inference entry point                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `inference_progress.h`             | Prefill-done + decode-progress logs and the stall watchdog (`XLLAMA_INFER_STALL_TIMEOUT_S`, default 180 s)                                                                                                                                                                                                                                                                                                                                                                                            |
-| `http_framing.h`                   | `parse_http_head` — exact LAN API request framing and deadlines (ADR 0006)                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `http_framing.h`                   | `parse_http_head` — exact LAN API request framing and deadlines (ADR 0006); the JSON, NDJSON and CORS-preflight reply heads                                                                                                                                                                                                                                                                                                                                                                           |
+| `api_route.h`                      | `resolve_api_route` — the LAN API route table: method and path to handler; `uwp/api-server.cpp` holds no path literal                                                                                                                                                                                                                                                                                                                                                                                 |
 | `prompt_budget.h`                  | `fit_prompt` for plain chat, `fit_tool_transcript` for a tool proposal — both exact, both on the resident tokenizer                                                                                                                                                                                                                                                                                                                                                                                   |
 | `context_shift.h`                  | #169 / #723 context-shift admission, in-place vs hybrid/recurrent rebuild mode, and turn-aligned eviction                                                                                                                                                                                                                                                                                                                                                                                             |
 | `memory_admission.h`               | Pre-load GGUF memory admission: weights, KV and compute buffers from llama.cpp's dry run against the app limit and GPU budget                                                                                                                                                                                                                                                                                                                                                                         |
@@ -88,7 +89,10 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `json_utils.h`                     | `json_escape`, `json_read_string` with `\uXXXX` decode (surrogate pairs) — canonical JSON helpers                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `asr.h`                            | Whisper `Transcriber` on prepared audio only; request check, forced prompt and hint window (#555, #911)                                                                                                                                                                                                                                                                                                                                                                                               |
 | `audio_pcm.h`                      | Speech input audio: WAV parse (untrusted upload), downmix, resample to 16 kHz, energy check and trim for Whisper; the only maker of `AsrInput`, 30 s cap (#555, #911)                                                                                                                                                                                                                                                                                                                                 |
-| `local_knob.h`                     | LocalState knob, input and job-status files: read, write, strict integer parse                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `mic_select.h`                     | Which microphone speech input records from: the system default unless a device is pinned; a missing pinned device falls back and says so (speech-to-text P3)                                                                                                                                                                                                                                                                                                                                          |
+| `local_knob.h`                     | LocalState knob, input and job-status files: read, write, strict integer parse; probe receipts (`write_local_receipt`: body, then the `.done` marker)                                                                                                                                                                                                                                                                                                                                                 |
+| `receipt_format.h`                 | Receipt bodies of the WinRT-only probes (bench-kv CSV, mic JSON, diffuse CSV, asr JSON) as pure formatters                                                                                                                                                                                                                                                                                                                                                                                            |
+| `content_filter.h`                 | Basic Store SKU generated-content filter (packaged phrase list, not a classifier) and the mature-content opt-in knob                                                                                                                                                                                                                                                                                                                                                                                  |
 | `app_settings.h`                   | settings.json model: parse, format, and the ranges the Settings dialog uses                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `benchmark_identity.h`             | `declared_benchmark_host` — an operator hardware declaration becomes a `-declared` label, never detection                                                                                                                                                                                                                                                                                                                                                                                             |
 | `cancel_policy.h`                  | `CancelTarget` + `cancel_target()` — which running job a cancel request targets                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -107,6 +111,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `gpustep.h`                        | GGUF GPU decode probe D1: model shapes, cost model, D1 gates and ladder ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                                                                                                                                                                                                                                                                                                                                                                    |
 | `ggml_d3d12.h`                     | ggml backend `d3d12`: registration, `supports_op` rules, q8 activations, kernel emulation, selftest, opt-in dispatch/layer timing ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                                                                                                                                                                                                                                                                                                          |
 | `d3d12_quant_cache.h`              | Identity-keyed cache of CPU-quantized activations shared by matmuls in one d3d12 graph submission                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `d3d12_q8_quant.h`                 | Host twin of GPU q8 activation quantization (ADR 0017 E1): integer `div_rn` / `f16_rn`, q8_0 AVX2 amax tree, q8_K 32-lane max tree. Host only; no kernel, knob or backend path ([#753](https://github.com/gianlucamazza/xllama/issues/753))                                                                                                                                                                                                                                                           |
 | `d3d12_submission.h`               | D3D12 submission protocol without D3D12 types: `Submission` (the one place that decides complete, removed or pending after `ExecuteCommandLists`), `WaitPolicy`, `kSubmissionWaitLimit` (5 s), the marker a queue must accept, and the probe campaign slot                                                                                                                                                                                                                                            |
 | `d3d12_fault_probe.h`              | Console fault probe (`d3d12fault.flag`, #714): the flag reader (optional weight size, #882), receipt of one stalled d3d12 `MUL_MAT` submission with memory at each stage, its JSON, and the pass rule `d3d12_fault_probe_passes` ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-fault-probe-d3d12faultflag))                                                                                                                                                                                        |
 | `d3d12_queue_probe.h`              | Console queue probe (`d3d12queues.flag`, #941): the five campaigns' sequence tables (queues; backend-like state before COPY; the backend's init through one stage, `kD3d12InitStages`; that init, then the capture's COMPUTE create and release; the selftest, then COMPUTE and DIRECT queues kept or released, repeated), one receipt, its JSON, the flag, and each campaign's classifier ([gguf-gpu-decode.md](gguf-gpu-decode.md#console-queue-probe-d3d12queuesflag))                             |
@@ -165,11 +170,21 @@ applied to the stateless path),
 helpers for the GPU probes and the d3d12 backend; `CommandContext` creates the
 queue, allocator, list and fence that the probes and the backend's `Gpu` both
 derive from; Windows-only, empty on Linux),
-`ggml_d3d12.cpp` (ggml backend `d3d12`: Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS
-MUL_MAT with q8 activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops
-behind LocalState knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE
-(`d3d12-rope.txt`, CPU-computed cos/sin table); llama builds only,
-Windows-only, empty on Linux),
+`dxgi_video_memory.h` (the one DXGI adapter lookup and local video-memory
+query, used by `gpu_mem_info`, the backend's device memory, the capability
+receipt and the probes; Windows-only),
+the ggml backend `d3d12` (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS MUL_MAT with q8
+activations and Q6_K GET_ROWS on D3D12, plus two opt-in ops behind LocalState
+knobs: F32 bias ADD (`d3d12-bias-add.txt`) and plain F32 ROPE (`d3d12-rope.txt`,
+CPU-computed cos/sin table; llama builds only, Windows-only, empty on Linux) in
+`ggml_d3d12_init.cpp` (`init_gpu` and its stages, the `Gpu` singleton, the
+supplied device), `ggml_d3d12_buffers.cpp` (`D3D12_Host` and `D3D12_Weights`
+buffers and buffer types), `ggml_d3d12_graph.cpp` (backend interface and graph
+compute), `ggml_d3d12_device.cpp` (device, registry, public entry points) and
+`ggml_d3d12_selftest.cpp` (selftest cases and runners, device capabilities),
+which share `ggml_d3d12_gpu.h` (`struct Gpu`, its fields grouped as `init`, `options`,
+`pipelines`, `timing`, `scratch`, `lifetime` and `stats`; the PSO table and the helpers more
+than one of them uses, in `xllama::d3d12_detail`),
 `ggml_d3d12_rules.cpp` (the backend's pure placement rules: which ops, types
 and shapes it takes), `ggml_d3d12_emulation.cpp` (host emulation of the MMV and
 GET_ROWS shaders), `ggml_d3d12_report.cpp` (selftest CSV, dispatch, layer and
@@ -203,7 +218,10 @@ Two text backends, selected by build variant **and** per model at runtime:
     (`ggml_d3d12.h/.cpp`) can run the weight matmuls (Q4_0 / Q4_K / Q6_K /
     Q5_K / IQ4_XS / IQ3_XXS) and a tied Q6_K embedding lookup on the GPU.
   - Activations are quantized to q8 on the CPU exactly as the CPU backend does,
-    so numerics match.
+    so numerics match. `d3d12_q8_quant.h` is the host twin of that arithmetic
+    for the E1 step of ADR 0017 (byte identity with AVX2 `quantize_row_q8_0`
+    and `quantize_row_q8_K_ref`). It is host-only: no kernel, knob, default or
+    backend path.
   - KV, attention (Flash Attention, as on the CPU-only path) and every other op
     stay on the CPU.
   - One place turns the layer request into llama.cpp params:
@@ -346,8 +364,8 @@ prefill captures them in two kinds (#601):
   `KV snapshot not saved`; the next return prefills). Dense GGUF chat models
   reach that before their catalogue window: `llama32-3b` (112 KiB per token,
   measured) after about 1750 tokens, and, from their published configs,
-  `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `phi4-mini`
-  (about 128 KiB, n_ctx 4096) after about 1530. LFM2 hybrids and the Qwen2.5
+  `qwen3-1.7b` (about 112 KiB, n_ctx 2048) after about 1750 and `granite42-3b`
+  (80 KiB from its GGUF: 40 layers, 8 KV heads of 64, n_ctx 4096) after about 2450. LFM2 hybrids and the Qwen2.5
   coders fit their whole window. The pool stays at or below the reader's
   `kKvStateMaxBytes` (512 MB). `tests/test_kv_store.cpp` pins both relations. Whether those models keep the limit is open in [#822](https://github.com/gianlucamazza/xllama/issues/822).
 
@@ -737,6 +755,19 @@ context. The LAN chat handler and the GUI turn worker budget `fit_prompt` and
 the reply limit against it, not against the requested `n_ctx`. Catalogue
 `n_ctx` values change only with console evidence ("measured is not shipped").
 
+The one-shot path (`run_inference_llama`: the Linux CLI, `bench.flag`, the
+probes) follows the same three rules through the same helpers. It caps the
+request at the trained context (`bound_gguf_n_ctx`), it bounds the tokens to
+generate by the room left in the context (`generation_room`, which
+`LlamaSession::generate` uses too), and it runs the admission
+(`estimate_session_memory`, `admit_memory`). On this path the admission is
+reported, not enforced (#1071): the verdict goes to
+`InferenceResult::memory_admission` and to a log line,
+`[xllama] admission (reported, not enforced): would admit` or
+`would refuse: <reason>`, and the run continues. The GUI and the LAN API are
+where a load that does not fit is refused. A benchmark or probe run stays
+reproducible, and its log says what the app would have answered.
+
 ### Embedding residency
 
 `Session::embed` uses the existing llama.cpp backend and single resident slot.
@@ -792,6 +823,36 @@ and code stay in sync: `gpubw.h:kGpubwKillReadGbs` (100 GB/s),
 `gpugemv.h:kGpugemvKillPackedGbs` (8 GB/s = K1 kill, 40 GB/s = K2 gate),
 `gpustep.h` (`kGpustepRtGateUs` 100 µs, `kGpustepStepGateMs` 40 ms).
 
+### Speech probe receipt (`asr.flag`)
+
+The Whisper probe (`uwp/asr-probe.cpp`, driven by `scripts/probe-asr.sh`) reads
+`asr_model.txt` (required), `asr_language.txt` (default `en`), `asr_hint.txt`
+and `asr_runs.txt` (1..8, default 4) from LocalState, and writes
+`asr-result.json` plus `asr-result.json.done`. The body is
+`format_asr_probe_json` in `include/xllama/receipt_format.h`;
+`tests/test_receipt_format.cpp` pins its exact bytes, so a renamed or added
+key fails that test and is recorded here in the same change.
+
+| Key                   | Value                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `model`               | the `models\` folder the probe loaded (`probe-asr.sh --out` relabels it with the model id)             |
+| `language`            | Whisper language code                                                                                  |
+| `hint`                | the vocabulary hint, empty when none; **`prompt` before #952** (same value)                            |
+| `runs_per_clip`       | runs per clip; run 0 is a warm-up                                                                      |
+| `app_memory_limit_mb` | the process memory limit                                                                               |
+| `before_load`         | memory snapshot: `peak_ws_mb`, `working_set_mb`, `gpu_current_mb`, `gpu_budget_mb`; absent if not read |
+| `after_load`          | same snapshot after the model load; absent if the load did not finish                                  |
+| `load_ms`             | model load time; `-1.0` when the load did not finish                                                   |
+| `clips`               | per clip: `file`, `bytes`, `source_seconds`, `active_seconds`, `has_speech`, `runs`, `text`            |
+| `clips[].runs`        | per run: `run_index`, `convert_ms`, `process_ms`, `generate_ms`, `tokens` (forced prompt excluded)     |
+| `final`               | memory snapshot at the end; absent if not read                                                         |
+| `status`              | `ok` or `error:<message>`                                                                              |
+
+Keys appear in this order; a failure at any step still writes valid JSON with
+the keys reached so far and the error in `status`. The marker holds the
+`status` value and a line feed (`ok\n`). Results recorded before #952 carry
+`prompt` and are not rewritten.
+
 ## Logit-parity harness
 
 `logit_dump.h` / `test_logit_parity.cpp` — a portable harness for verifying that
@@ -803,7 +864,12 @@ prompt. Writes:
 
 Autopilot's `gpu_selftest` and `dump_logits` actions run these diagnostics in
 the existing XAML process, after compute admission and releasing the resident
-chat session. `dump_logits` requires a nonempty raw `text` prompt. Their
+chat session. `dump_logits` requires a nonempty raw `text` prompt.
+`gpu_selftest` takes an optional `hardware` (`xbox-series-s` or
+`xbox-series-x`): the operator declaration that `d3d12be.flag` carries for the
+headless selftest, so the rows of both paths get the same `host` label. Without
+it the rows are labelled `xbox-unknown`; any other value, or `hardware` on
+another op, fails validation before the first action runs. Their
 completion logs establish execution only; acceptance still requires checking
 every fresh CSV row or comparing the fresh distributions. `logits_model.txt`
 can name an already provisioned operator research model without adding it to
@@ -976,8 +1042,10 @@ so in-place console updates never collide on identity. Exception: **1.5.0.0
 changed the package identity itself** (`VenereLabs.xllama` →
 `GianlucaMazza.xllama`, PR #163) — across that boundary there is no in-place
 update: it installs as a new app and LocalState does not carry over (see
-`install-release.md`). First-launch chat default
-on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
+`install-release.md`). No chat model is a default: the first launch opens
+**Choose a model** with the catalogue's `recommended` entry (**`lfm25-350m`**)
+preselected (`model_recommendation.h`), and nothing downloads until the user
+picks one.
 
 On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
 llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
@@ -1043,14 +1111,14 @@ optional LAN OpenAI-compat) on a **single resident session**. Chat is the
 showcase shell, not the product thesis — [positioning.md](positioning.md).
 The following are **not** implemented and must not be half-added:
 
-| Surface                                          | Status          | Why deferred / rule                                                                                                                                               |
-| ------------------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat instruct (all catalogue text models)        | **In scope**    | One `ChatFormat` + `Session::generate`                                                                                                                            |
-| Coding **chat** (`role: coding`, larger `n_ctx`) | **In scope**    | Same path; catalogue policy only                                                                                                                                  |
-| Thinking models (basename `thinking`)            | **In scope**    | ChatML; `strip_thinking_content` → `postprocess_output` drops `<think>…</think>` for display/persist (KV still saw full stream). Catalogue: `lfm25-1.2b-thinking` |
-| Prompt-lookup speculative (#210, k=2)            | **In (opt-in)** | Same `decode_loop` / `Session`; **default OFF** after console M3 1.04× FAIL gate. Not a second backend. Campaign: [phase15-re-opt.md](phase15-re-opt.md)          |
-| FIM / fill-in-middle / IDE completion            | **Out**         | Second prompt surface (`render_fim` + completions route); not wired                                                                                               |
-| Tool-calling / agent loops                       | **Out**         | Schema + multi-step orchestration above `Session`                                                                                                                 |
+| Surface                                          | Status          | Why deferred / rule                                                                                                                                                             |
+| ------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat instruct (all catalogue text models)        | **In scope**    | One `ChatFormat` + `Session::generate`                                                                                                                                          |
+| Coding **chat** (`role: coding`, larger `n_ctx`) | **In scope**    | Same path; catalogue policy only                                                                                                                                                |
+| Thinking models (basename `thinking` or `a1b`)   | **In scope**    | ChatML; `strip_thinking_content` → `postprocess_output` drops `<think>…</think>` for display/persist (KV still saw full stream). Catalogue: `lfm25-8b-a1b` (detected by family) |
+| Prompt-lookup speculative (#210, k=2)            | **In (opt-in)** | Same `decode_loop` / `Session`; **default OFF** after console M3 1.04× FAIL gate. Not a second backend. Campaign: [phase15-re-opt.md](phase15-re-opt.md)                        |
+| FIM / fill-in-middle / IDE completion            | **Out**         | Second prompt surface (`render_fim` + completions route); not wired                                                                                                             |
+| Tool-calling / agent loops                       | **Out**         | Schema + multi-step orchestration above `Session`                                                                                                                               |
 
 Two consequences of "the history is stripped, the KV is not", both deliberate:
 
@@ -1109,7 +1177,9 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_discovery.cpp`           | `api_discovery.h` (`/health`, `/v1/models` and `/api/catalog` shapes)                                                                                 |
 | `cpu_smoke.cpp`                    | `session.h`, `decode_loop.h` (native CPU GGUF numerics; run by `scripts/run-cpu-smoke.py`, not ctest)                                                 |
 | `test_api_sampling.cpp`            | `api_sampling.h` (field ranges, `repeat_penalty` spelling, model values, negative seed)                                                               |
-| `test_catalogue.cpp`               | `catalogue.h` parse of the shipped manifest, malformed entries, signed envelope                                                                       |
+| `test_catalogue.cpp`               | `catalogue.h` parse of the shipped manifest, malformed entries, signed envelope, Store SKU `store` filter                                             |
+| `test_model_recommendation.cpp`    | `model_recommendation.h`: the recommended chat entry, download size and measured-speed label of the model choice                                      |
+| `test_content_filter.cpp`          | `content_filter.h` phrase list, word-boundary match, Store default-on, LocalState opt-in                                                              |
 | `test_llama_patches.cpp`           | `llama_patches.h` (the list equals `patches/0*.patch`, in order)                                                                                      |
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |
 | `test_api_chat_wire.cpp`           | `api_chat_wire.h` (OpenAI completion and chunk bodies, native Ollama objects, usage, error object)                                                    |
@@ -1146,8 +1216,10 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_inference_progress.cpp`      | `inference_progress.h` cadence, stall policy, watchdog                                                                                                |
 | `test_asr.cpp`                     | `asr.h` languages, request check, prompt and hint, token cut; real run with `XLLAMA_TEST_ASR_MODEL` (hint window)                                     |
 | `test_audio_pcm.cpp`               | `audio_pcm.h` WAV formats and malformed input, resample pass/stop band, energy check, trim, WAV round trip, 30 s cap                                  |
+| `test_mic_select.cpp`              | `mic_select.h` default, pinned, missing pinned and empty device list                                                                                  |
 | `test_latency_stats.cpp`           | `latency_stats.h` ITL samples (first token excluded) and nearest-rank p50/p95/p99                                                                     |
-| `test_local_knob.cpp`              | `local_knob.h` LocalState file read/write, CRLF/trim normalisation, strict integer knobs                                                              |
+| `test_local_knob.cpp`              | `local_knob.h` LocalState file read/write, CRLF/trim normalisation, strict integer knobs, receipt and marker order                                    |
+| `test_receipt_format.cpp`          | `receipt_format.h` exact bytes of the bench-kv, mic, diffuse and asr receipts                                                                         |
 | `test_device_train.cpp`            | `device_train.h`                                                                                                                                      |
 | `test_diffusion.cpp`               | `diffusion/` (Euler golden vectors, LCM step table, LCM-off = Euler, request contract)                                                                |
 | `test_diskbw.cpp`                  | `diskbw.h`                                                                                                                                            |
@@ -1155,12 +1227,16 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_d3d12_shader_model.cpp`      | `d3d12_shader_model.h` E_INVALIDARG step-down and the SM 6.4 device requirement (#796)                                                                |
 | `test_d3d12_submission.cpp`        | `d3d12_submission.h` rejected and accepted markers, removal sentinel, wait expiry, campaign retention and admission                                   |
 | `test_d3d12_fault_probe.cpp`       | `d3d12_fault_probe.h` flag reader and weight shape, receipt JSON, the pass rule with one case per failed condition, the non-Windows stub              |
+| `test_d3d12_q8_quant.cpp`          | `d3d12_q8_quant.h` host twin: integer div/fp16, q8_0/q8_K byte identity with ggml-cpu, real RMSNorm rows, NaN/inf, preconditions                      |
 | `test_d3d12_queue_probe.cpp`       | `d3d12_queue_probe.h` sequence and init-stage tables, flags, receipt JSON, each campaign's truth table, unreadable receipt sets, the stub             |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                             |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                           |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                      |
+| `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                               |
+| `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                               |
+| `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |
 | `test_json_utils.cpp`              | `json_utils.h`                                                                                                                                        |
 | `test_kv_store.cpp`                | `kv_store.h`                                                                                                                                          |
 | `test_atomic_file.cpp`             | `atomic_file.h`: replace, failure stages, `durable_rename`, parent-directory flush through a test hook                                                |
@@ -1178,6 +1254,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
 | `test_personalize.cpp`             | `personalize.h`                                                                                                                                       |
+| `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model directory, catalogue entries, publication journal            |
 | `test_preference_capture.cpp`      | `preference_capture.h`                                                                                                                                |
 | `test_prefix_snapshot.cpp`         | `prefix_snapshot.h` — extension keeps; slack restore; regenerate restores; attention prefix required; longest shared checkpoint; grid and byte budget |
 | `test_context_shift.cpp`           | `context_shift.h` — #169 / #723 shift admission, mode selection (`InPlace` / `Rebuild`), checkpoint selection, turn-aligned discard                   |
@@ -1207,29 +1284,30 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 or XAML compositor, giving D3D12-clean hosts for DirectML work. The following
 flags are supported:
 
-| Flag                   | Entry point              | Purpose                                                                 |
-| ---------------------- | ------------------------ | ----------------------------------------------------------------------- |
-| `bench.flag`           | `main_loop`              | Model benchmark (tok/s, peak, latency)                                  |
-| `diffuse.flag`         | `run_diffuse`            | SD-Turbo diffusion pipeline (headless)                                  |
-| `diffuse-inproc.flag`  | `run_diffuse` in-process | Diffusion on background MTA thread inside XAML process                  |
-| `membw.flag`           | `run_membw`              | CPU STREAM bandwidth probe                                              |
-| `diskbw.flag`          | `run_diskbw`             | NVMe sequential + random read probe                                     |
-| `gpubw.flag`           | `run_gpubw`              | GPU STREAM probe (D3D12 compute shader)                                 |
-| `gpugemv.flag`         | `run_gpugemv`            | Q4_K GEMV density probe (D3D12 compute shader)                          |
-| `gpustep.flag`         | `run_gpustep(false)`     | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))     |
-| `gpustep-inproc.flag`  | `run_gpustep(true)`      | D1d: the same probe inside the XAML process                             |
-| `d3d12be.flag`         | `run_d3d12_selftest`     | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)        |
-| `d3d12fault.flag`      | `run_d3d12_fault`        | d3d12 fault probe: one stalled submission, then a CPU request (#714)    |
-| `d3d12queues.flag`     | `run_d3d12_queues`       | d3d12 queue probe: one queue, state, or init sequence per launch (#941) |
-| `ramceil.flag`         | `run_ramceil`            | Heap ceiling probe (commit in steps)                                    |
-| `mic.flag`             | `run_mic_probe`          | Microphone / AudioGraph probe                                           |
-| `native-capture.flag`  | capture probe            | GraphicsCapture availability probe (`capture_probe.h`)                  |
-| `logits.flag`          | `run_logits`             | Logit-parity dump (float32 + JSON sidecar)                              |
-| `asr.flag`             | `run_asr_probe`          | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)           |
-| `oprepro.flag`         | `run_oprepro`            | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                          |
-| `train.flag`           | `run_train`              | On-device training (Lane B partial FT)                                  |
-| `api.flag`             | `run_server`             | LAN API server (persistence via `LocalState\api.flag`)                  |
-| `debug-dashboard.flag` | MainPage (persistence)   | Optional debug dashboard panel; default off; does not replace chat      |
+| Flag                   | Entry point                           | Purpose                                                                                                  |
+| ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `bench.flag`           | `main_loop`                           | Model benchmark (tok/s, peak, latency)                                                                   |
+| `diffuse.flag`         | `run_diffuse`                         | SD-Turbo diffusion pipeline (headless)                                                                   |
+| `diffuse-inproc.flag`  | `run_diffuse` in-process              | Diffusion on background MTA thread inside XAML process                                                   |
+| `membw.flag`           | `run_membw`                           | CPU STREAM bandwidth probe                                                                               |
+| `diskbw.flag`          | `run_diskbw`                          | NVMe sequential + random read probe                                                                      |
+| `gpubw.flag`           | `run_gpubw`                           | GPU STREAM probe (D3D12 compute shader)                                                                  |
+| `gpugemv.flag`         | `run_gpugemv`                         | Q4_K GEMV density probe (D3D12 compute shader)                                                           |
+| `gpustep.flag`         | `run_gpustep(false)`                  | GGUF GPU decode probe D1 ([gguf-gpu-decode.md](gguf-gpu-decode.md))                                      |
+| `gpustep-inproc.flag`  | `run_gpustep(true)`                   | D1d: the same probe inside the XAML process                                                              |
+| `d3d12be.flag`         | `run_d3d12_selftest`                  | d3d12 backend selftest vs the CPU (MUL_MAT, GET_ROWS, ADD, ROPE)                                         |
+| `d3d12fault.flag`      | `run_d3d12_fault`                     | d3d12 fault probe: one stalled submission, then a CPU request (#714)                                     |
+| `d3d12queues.flag`     | `run_d3d12_queues`                    | d3d12 queue probe: one queue, state, or init sequence per launch (#941)                                  |
+| `ramceil.flag`         | `run_ramceil`                         | Heap ceiling probe (commit in steps)                                                                     |
+| `mic.flag`             | `run_mic_probe`                       | Microphone probe through `MicRecorder` (`uwp/mic-capture.*`): default endpoint, then every listed device |
+| `mic-consent.flag`     | `start_mic_consent_if_requested` (UI) | Normal UI launch that asks for microphone consent from the window; result in `mic-consent-result.txt`    |
+| `native-capture.flag`  | capture probe                         | GraphicsCapture availability probe (`capture_probe.h`)                                                   |
+| `logits.flag`          | `run_logits`                          | Logit-parity dump (float32 + JSON sidecar)                                                               |
+| `asr.flag`             | `run_asr_probe`                       | Whisper probe via `audio_pcm.h` and `asr::Transcriber` (#555)                                            |
+| `oprepro.flag`         | `run_oprepro`                         | Single-op CPU-vs-DML diagnostic (`repro.onnx`)                                                           |
+| `train.flag`           | `run_train`                           | On-device training (Lane B partial FT)                                                                   |
+| `api.flag`             | `run_server`                          | LAN API server (persistence via `LocalState\api.flag`)                                                   |
+| `debug-dashboard.flag` | MainPage (persistence)                | Optional debug dashboard panel; default off; does not replace chat                                       |
 
 ## UWP front-end summary
 
@@ -1269,6 +1347,10 @@ flags are supported:
   `LocalState\debug-dashboard.flag` show a collapsed-by-default panel of real
   hub, LAN, and inference readings composed by `debug_dashboard.h`. Chat
   controls stay in place; missing sources render as `unavailable`.
+  Autopilot's `dump_dashboard` action writes the same text to
+  `LocalState\debug-dashboard.txt`, whether or not the panel is shown, so a host
+  check reads the strings the tests pin: the panel is taller than the screen and
+  scrolls away after a turn, so a frame cannot show every row (#1040).
 - **LAN API panel**: while the endpoint is on, the header keeps the on/off
   indicator visible and hides the console address behind **Show address**
   (`lan_address_display.h`). The URL is its own wrapping line under the
@@ -1288,21 +1370,32 @@ Deletion records a `.deleting` marker before removing a conversation. Recovery k
 
 `ManifestEntry` (`uwp/model-downloader.h`) schema:
 
-| Field         | Type          | Default       | Effect                                                                                                                                                                                             |
-| ------------- | ------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | `wstring`     | —             | Catalogue identifier                                                                                                                                                                               |
-| `display`     | `wstring`     | —             | User-facing name                                                                                                                                                                                   |
-| `kind`        | `wstring`     | `"ort-genai"` | `"ort-genai"` / `"diffusion"` / `"gguf"`                                                                                                                                                           |
-| `hf_base_url` | `wstring`     | —             | Download source (GitHub Release / HF)                                                                                                                                                              |
-| `files`       | `ModelFile[]` | —             | `{filename, remote, approx_bytes, sha256, role}`                                                                                                                                                   |
-| `lora`        | `wstring`     | —             | GGUF LoRA relative to model dir                                                                                                                                                                    |
-| `lora_scale`  | `double`      | `1.0`         | LoRA scale factor                                                                                                                                                                                  |
-| `n_ctx`       | `int`         | `0`           | `0` → `kDefaultNCtx` (2048); else ≥ 512; GGUF ≤ trained context, ORT ≤ 8192                                                                                                                        |
-| `n_predict`   | `int`         | `0`           | `0` → keep Settings value; applied on model select                                                                                                                                                 |
-| `role`        | `wstring`     | `""`          | `""` (chat), `"coding"` (4096 ctx, coding system prompt), `"embedding"` or `"transcription"` (not chat)                                                                                            |
-| `gpu_layers`  | `int`         | `0`           | GGUF layers on the d3d12 backend by default (0 = CPU)                                                                                                                                              |
-| `headroom_mb` | `int`         | `0`           | Measured working-set increase of a per-use job (image, transcription) for `transient_job.h`; `0` = unmeasured, always releases the chat model; required on `diffusion` and `transcription` entries |
-| `sampling`    | object        | `{}`          | Per-model sampling defaults (see below); an invalid one refuses the entry                                                                                                                          |
+| Field         | Type          | Default       | Effect                                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | `wstring`     | —             | Catalogue identifier                                                                                                                                                                                                                                                                                                                                       |
+| `display`     | `wstring`     | —             | User-facing name                                                                                                                                                                                                                                                                                                                                           |
+| `kind`        | `wstring`     | `"ort-genai"` | `"ort-genai"` / `"diffusion"` / `"gguf"`                                                                                                                                                                                                                                                                                                                   |
+| `hf_base_url` | `wstring`     | —             | Download source (GitHub Release / HF)                                                                                                                                                                                                                                                                                                                      |
+| `files`       | `ModelFile[]` | —             | `{filename, remote, approx_bytes, sha256, role}`                                                                                                                                                                                                                                                                                                           |
+| `lora`        | `wstring`     | —             | GGUF LoRA relative to model dir                                                                                                                                                                                                                                                                                                                            |
+| `lora_scale`  | `double`      | `1.0`         | LoRA scale factor                                                                                                                                                                                                                                                                                                                                          |
+| `n_ctx`       | `int`         | `0`           | `0` → `kDefaultNCtx` (2048); else ≥ 512; GGUF ≤ trained context, ORT ≤ 8192                                                                                                                                                                                                                                                                                |
+| `n_predict`   | `int`         | `0`           | `0` → keep Settings value; applied on model select                                                                                                                                                                                                                                                                                                         |
+| `role`        | `wstring`     | `""`          | `""` (chat), `"coding"` (4096 ctx, coding system prompt), `"embedding"` or `"transcription"` (not chat)                                                                                                                                                                                                                                                    |
+| `gpu_layers`  | `int`         | `0`           | GGUF layers on the d3d12 backend by default (0 = CPU)                                                                                                                                                                                                                                                                                                      |
+| `headroom_mb` | `int`         | `0`           | Measured working-set increase of a per-use job (image, transcription) for `transient_job.h`; `0` = unmeasured, always releases the chat model; required on `diffusion` and `transcription` entries                                                                                                                                                         |
+| `sampling`    | object        | `{}`          | Per-model sampling defaults (see below); an invalid one refuses the entry                                                                                                                                                                                                                                                                                  |
+| `store`       | `bool`        | `false`       | Store SKU allowlist (`filter_store_catalogue`). Developer Mode ignores it. `true` only for App-budget CPU chat; image / GPU-offload entries are dropped even if set. Models that need an in-app licence acceptance the app does not have (Gemma Prohibited Use, Llama 3.2 AUP) stay `false`. Threshold: `kStoreAppPeakBudgetMiB` (512), see `catalogue.h`. |
+| `measured`    | object        | absent        | Series S figures `{decode_tps, prefill_tps, peak_mib, source}` copied from the entry's generated row in `bench/benchmark-summary.json`; `check-coherence.py` fails when a copy drifts from the row or the row is not a Series S host. The model choice and `/api/catalog` show them before a download                                                      |
+| `recommended` | `bool`        | `false`       | The one chat model the catalogue recommends (`model_recommendation.h`); it must be on the Store allowlist and carry `measured`. The first-launch choice preselects it; nothing downloads it without the user. No model ships in the MSIX (`check-coherence.py` and the MSIX inventory refuse weight files)                                                 |
+
+`origin` and `base` are not read from any JSON: `LoadModelManifest` sets
+`origin` to `catalogue` for the signed catalogue, `override` for the operator's
+LocalState `manifest.json`, and `trained` for the models trained on this
+console, which it appends from `LocalState\trained\<id>\provenance.json`
+(`trained_model.h`, with `base` the catalogue id they were trained from).
+`local_model_dir` is the one rule for where an id loads from: `trained\<id>`
+for a trained model, else `models\<id>`.
 
 `IsModelProvisioned(name, expected_files)` runs in dual mode: **expected-aware**
 requires the manifest's `files[].filename` to be present (case-insensitive),
@@ -1371,22 +1464,61 @@ Machine-readable output: `SPEC_STATS` line on stderr for bench scripts.
 
 ## Shader pipeline
 
-`shaders/` contains HLSL compute shaders and their AOT-compiled DXIL headers:
+`shaders/` contains HLSL compute shaders and their AOT-compiled DXIL headers.
+`shaders/targets.json` is the table of what is compiled: one row per header,
+with the source, entry point, profile, extra dxc arguments, output header and
+C symbol. `scripts/compile-shaders.py` is the only generator (dxc → binary → C
+header) and takes target names, so a recorded blob is rebuilt only when its
+source changed. It refuses a dxc other than the `DXC_VERSION` pinned in
+`.github/tool-versions.conf` (dxc 1.9.2609), because another release emits
+different bytes.
 
-| Shader                                                                            | Purpose                                                | Output                                      |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------- |
-| `gpubw_stream.hlsl`                                                               | GPU STREAM read (~1 GiB VRAM)                          | `generated/gpubw_stream_dxil.h`             |
-| `gpugemv_q4k.hlsl`                                                                | Naive Q4_K GEMV                                        | `generated/gpugemv_q4k_dxil.h`              |
-| `gpugemv_q4k_wave32.hlsl`                                                         | Wave32-optimized Q4_K GEMV                             | `generated/gpugemv_q4k_wave32_dxil.h`       |
-| `gpugemv_q4k_rows.hlsl`                                                           | Multi-row Q4_K GEMV (H6.3; also the gpustep kernel)    | `generated/gpugemv_q4k_rows_dxil.h`         |
-| `gpugemv_q4k_dot4.hlsl`                                                           | Multi-row Q4_K × q8 GEMV, cs_6_4 (H6.3)                | `generated/gpugemv_q4k_dot4_dxil.h`         |
-| `ggml_d3d12_mmv_q4_0.hlsl` / `_q4_k` / `_q6_k` / `_q5_k` / `_iq4_xs` / `_iq3_xxs` | d3d12 backend MUL_MAT, q8 integer dot, cs_6_4          | `generated/ggml_d3d12_mmv_*_dxil.h`         |
-| `ggml_d3d12_get_rows_q6_k.hlsl`                                                   | d3d12 backend GET_ROWS (tied embedding), cs_6_4        | `generated/ggml_d3d12_get_rows_q6_k_dxil.h` |
-| `ggml_d3d12_rope_f32.hlsl`                                                        | d3d12 backend ROPE (opt-in, CPU cos/sin table), cs_6_4 | `generated/ggml_d3d12_rope_f32_dxil.h`      |
+Each header carries `// Source-SHA256:`, a hash of the profile, entry point,
+arguments and the source with every file it includes, taken after comments are
+removed and blanks collapsed. `scripts/compile-shaders.py --check` recomputes
+it without dxc and fails on a source changed without regenerating, a header
+with no row, a row with no header, and a shader source no row compiles;
+`scripts/check-coherence.py` runs it. A reworded comment keeps the hash. The
+hash does not prove the blob is dxc's output for that source: `--rehash`
+restamps a header without compiling, for a change dxc provably ignores.
 
-Compile scripts: `scripts/compile-gpubw-shader.sh`,
-`scripts/compile-gpugemv-shader.sh` (dxc → binary → C header; takes per-target
-args so recorded blobs are not rebuilt by a different dxc release).
+The table below is generated from `shaders/targets.json`
+(`scripts/compile-shaders.py --docs`); the check fails when they differ.
+
+<!-- shader-targets:begin (scripts/compile-shaders.py --docs) -->
+
+| Target             | Source                          | dxc                                 | Header                                         | Purpose                                                                     |
+| ------------------ | ------------------------------- | ----------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `gpubw_stream`     | `gpubw_stream.hlsl`             | `cs_6_0`                            | `generated/gpubw_stream_dxil.h`                | GPU STREAM read probe (~1 GiB VRAM)                                         |
+| `gpugemv_naive`    | `gpugemv_q4k.hlsl`              | `cs_6_0`                            | `generated/gpugemv_q4k_dxil.h`                 | Naive Q4_K GEMV probe (H6.1)                                                |
+| `gpugemv_wave32`   | `gpugemv_q4k_wave32.hlsl`       | `cs_6_0`                            | `generated/gpugemv_q4k_wave32_dxil.h`          | Wave32 Q4_K GEMV probe (H6.2)                                               |
+| `gpugemv_rows`     | `gpugemv_q4k_rows.hlsl`         | `cs_6_0`                            | `generated/gpugemv_q4k_rows_dxil.h`            | Multi-row Q4_K GEMV probe (H6.3; also the gpustep kernel)                   |
+| `gpugemv_dot4`     | `gpugemv_q4k_dot4.hlsl`         | `cs_6_4`                            | `generated/gpugemv_q4k_dot4_dxil.h`            | Multi-row Q4_K × q8 GEMV probe (H6.3)                                       |
+| `mmv_q4_0_t64`     | `ggml_d3d12_mmv_q4_0.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_0_t64_dxil.h`     | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 64-thread groups              |
+| `mmv_q4_0_t128`    | `ggml_d3d12_mmv_q4_0.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_0_t128_dxil.h`    | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 128-thread groups             |
+| `mmv_q4_k_t64`     | `ggml_d3d12_mmv_q4_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 64-thread groups              |
+| `mmv_q4_k_t128`    | `ggml_d3d12_mmv_q4_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 128-thread groups             |
+| `mmv_q6_k_t64`     | `ggml_d3d12_mmv_q6_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q6_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 64-thread groups              |
+| `mmv_q6_k_t128`    | `ggml_d3d12_mmv_q6_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q6_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 128-thread groups             |
+| `mmv_q5_k_t64`     | `ggml_d3d12_mmv_q5_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q5_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 64-thread groups              |
+| `mmv_q5_k_t128`    | `ggml_d3d12_mmv_q5_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q5_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 128-thread groups             |
+| `mmv_iq4_xs_t64`   | `ggml_d3d12_mmv_iq4_xs.hlsl`    | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_iq4_xs_t64_dxil.h`   | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 64-thread groups            |
+| `mmv_iq4_xs_t128`  | `ggml_d3d12_mmv_iq4_xs.hlsl`    | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_iq4_xs_t128_dxil.h`  | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 128-thread groups           |
+| `mmv_iq3_xxs_t64`  | `ggml_d3d12_mmv_iq3_xxs.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_iq3_xxs_t64_dxil.h`  | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 64-thread groups           |
+| `mmv_iq3_xxs_t128` | `ggml_d3d12_mmv_iq3_xxs.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_iq3_xxs_t128_dxil.h` | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 128-thread groups          |
+| `get_rows_q6_k`    | `ggml_d3d12_get_rows_q6_k.hlsl` | `cs_6_4`                            | `generated/ggml_d3d12_get_rows_q6_k_dxil.h`    | d3d12 backend GET_ROWS (tied Q6_K embedding)                                |
+| `add_bias_f32`     | `ggml_d3d12_add_bias_f32.hlsl`  | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_add_bias_f32_dxil.h`     | d3d12 backend bias ADD, fp32 bit-exact with the CPU                         |
+| `rope_f32`         | `ggml_d3d12_rope_f32.hlsl`      | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_rope_f32_dxil.h`         | d3d12 backend ROPE (opt-in, CPU cos/sin table)                              |
+| `quantize_q8_0`    | `ggml_d3d12_quantize_q8.hlsl`   | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_quantize_q8_0_dxil.h`    | d3d12 backend GPU q8_0 activation quantize (opt-in, ADR 0017)               |
+| `quantize_q8_k`    | `ggml_d3d12_quantize_q8.hlsl`   | `cs_6_4 -D Q8_K=1 -denorm preserve` | `generated/ggml_d3d12_quantize_q8_k_dxil.h`    | d3d12 backend GPU q8_K activation quantize (opt-in, ADR 0017)               |
+| `mmv_q4_0_c4_t64`  | `ggml_d3d12_mmv_q4_0_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_0_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 64-thread groups  |
+| `mmv_q4_0_c4_t128` | `ggml_d3d12_mmv_q4_0_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_0_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 128-thread groups |
+| `mmv_q4_k_c4_t64`  | `ggml_d3d12_mmv_q4_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_k_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 64-thread groups  |
+| `mmv_q4_k_c4_t128` | `ggml_d3d12_mmv_q4_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_k_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 128-thread groups |
+| `mmv_q6_k_c4_t64`  | `ggml_d3d12_mmv_q6_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q6_k_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 64-thread groups  |
+| `mmv_q6_k_c4_t128` | `ggml_d3d12_mmv_q6_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q6_k_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 128-thread groups |
+
+<!-- shader-targets:end -->
 
 ## Invariants
 
