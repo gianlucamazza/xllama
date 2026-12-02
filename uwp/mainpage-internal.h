@@ -27,6 +27,7 @@
     #include "xllama/debug_dashboard.h"
     #include "xllama/diffusion/request.h"
     #include "xllama/kv_store.h"
+    #include "xllama/lan_address_display.h"
     #include "xllama/local_knob.h"
     #include "xllama/model_file_plan.h"
     #include "xllama/model_provision.h"
@@ -58,9 +59,11 @@
     #include <filesystem>
     #include <functional>
     #include <limits>
+    #include <memory>
     #include <mutex>
     #include <optional>
     #include <string>
+    #include <string_view>
     #include <thread>
     #include <vector>
 
@@ -115,6 +118,98 @@ inline void refuse_field(TextBox const& box, TextBlock const& line, std::wstring
     line.Text(message);
     line.Visibility(Visibility::Visible);
     box.Focus(FocusState::Programmatic);
+}
+
+// Bottom-bar button content: a Segoe MDL2 Assets glyph (system font on Xbox)
+// then the label. Every bar button (Settings, New, History, Image, Address,
+// Run, Cancel) uses it, so they share one layout.
+inline StackPanel make_icon_label(wchar_t glyph, std::wstring const& label) {
+    StackPanel content;
+    content.Orientation(Orientation::Horizontal);
+    FontIcon icon;
+    icon.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Segoe MDL2 Assets"));
+    icon.Glyph(std::wstring(1, glyph));
+    icon.FontSize(18);
+    icon.Margin(ThicknessHelper::FromLengths(0, 0, 10, 0));
+    TextBlock text;
+    text.Text(label);
+    text.VerticalAlignment(VerticalAlignment::Center);
+    content.Children().Append(icon);
+    content.Children().Append(text);
+    return content;
+}
+
+// Segoe MDL2 Assets "View" (an eye) on the bottom-bar address button.
+inline constexpr wchar_t kAddressGlyph = 0xE890;
+
+inline std::wstring address_accessible_name(bool revealed) {
+    return ::xllama::utf8_to_wstring(
+        std::string(::xllama::lan_address_button_accessible_name(revealed)));
+}
+
+// Bottom-bar Address button: eye glyph plus the short label (Address / Hide);
+// Narrator hears the full Show address / Hide address. Built once; refreshes
+// only touch the label text, so the every-second panel refresh does not
+// rebuild the button content.
+inline void apply_address_bar_button(Button const& btn, bool revealed) {
+    const std::wstring label =
+        ::xllama::utf8_to_wstring(std::string(::xllama::lan_address_button_label(revealed)));
+    auto content = btn.Content().try_as<StackPanel>();
+    auto text = content && content.Children().Size() == 2
+                    ? content.Children().GetAt(1).try_as<TextBlock>()
+                    : TextBlock{nullptr};
+    if (text) {
+        if (std::wstring_view(text.Text()) != label)
+            text.Text(label);
+    } else {
+        btn.Content(make_icon_label(kAddressGlyph, label));
+    }
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
+        btn, address_accessible_name(revealed));
+}
+
+// Settings dialog: a plain text button like the dialog's others ("Use the
+// model's sampling values"), labelled with the full Show/Hide address name.
+inline void apply_address_dialog_button(Button const& btn, bool revealed) {
+    const std::wstring name = address_accessible_name(revealed);
+    btn.Content(winrt::box_value(name));
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(btn, name);
+}
+
+// Own line under the LAN API status. Wrap, never ellipsize. Narrator hears
+// the URL when it appears (LiveSetting Polite + LiveRegionChanged).
+inline TextBlock make_lan_address_line(double size) {
+    TextBlock line;
+    line.FontSize(size);
+    line.TextWrapping(TextWrapping::Wrap);
+    line.TextTrimming(TextTrimming::None);
+    line.Visibility(Visibility::Collapsed);
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetLiveSetting(
+        line, winrt::Windows::UI::Xaml::Automation::Peers::AutomationLiveSetting::Polite);
+    return line;
+}
+
+inline void set_lan_address_line(TextBlock const& line, bool revealed, std::string_view host,
+                                 int port) {
+    using winrt::Windows::UI::Xaml::Automation::Peers::AutomationEvents;
+    using winrt::Windows::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeer;
+    if (!revealed) {
+        line.Text(L"");
+        line.Visibility(Visibility::Collapsed);
+        return;
+    }
+    const auto url = ::xllama::utf8_to_wstring(::xllama::format_lan_address_url(host, port));
+    const bool appeared =
+        line.Visibility() != Visibility::Visible || std::wstring(line.Text().c_str()) != url;
+    line.Text(url);
+    line.Visibility(Visibility::Visible);
+    if (!appeared)
+        return;
+    auto peer = FrameworkElementAutomationPeer::FromElement(line);
+    if (!peer)
+        peer = FrameworkElementAutomationPeer::CreatePeerForElement(line);
+    if (peer)
+        peer.RaiseAutomationEvent(AutomationEvents::LiveRegionChanged);
 }
 
 // On every edit, re-run `valid` on the text; the message goes away as soon as

@@ -8,6 +8,7 @@
 
 #include <charconv>
 #include <cstdio>
+#include <memory>
 
 #ifdef XLLAMA_UWP
 
@@ -34,7 +35,9 @@ xllama::AppSettings MainPageController::CurrentSettings() const {
 }
 
 void MainPageController::LoadSettings() {
-    if (const auto text = ::xllama::read_local_file(::xllama::kSettingsFileName)) {
+    const std::optional<std::string> settings_text =
+        ::xllama::read_local_file(::xllama::kSettingsFileName);
+    if (const auto& text = settings_text) {
         const ::xllama::AppSettingsLoad loaded = ::xllama::parse_app_settings(*text);
         if (!loaded.error.empty())
             log_output("[xllama] settings: " + loaded.error + " — using defaults\n");
@@ -42,8 +45,6 @@ void MainPageController::LoadSettings() {
             log_output("[xllama] settings: invalid " + key + " — using its default\n");
         const xllama::AppSettings& s = loaded.settings;
         m_system_prompt = s.system_prompt;
-        if (!s.model.empty())
-            m_model_filename = ::xllama::utf8_to_wstring(s.model);
         m_kv_reuse = s.kv_reuse;
         m_debug_dashboard = s.debug_dashboard;
         m_routing = s.routing;
@@ -57,12 +58,11 @@ void MainPageController::LoadSettings() {
         m_n_predict = s.n_predict;
     }
 
-    // Back-compat: also read model.txt if model not set via settings.json
-    if (m_model_filename.empty()) {
-        // UTF-8, read the same way as the headless bench (local_knob.h).
-        // Empty is a real state: no model chosen, and none is a default.
-        m_model_filename = ::xllama::utf8_to_wstring(::xllama::read_local_text("model.txt"));
-    }
+    // settings.json "model", else model.txt (UTF-8, read the same way as the
+    // headless bench, local_knob.h). Empty is a real state: no model chosen,
+    // and none is a default. DELETE /api/delete reads the same rule.
+    m_model_filename = ::xllama::utf8_to_wstring(
+        ::xllama::selected_model_id(settings_text, ::xllama::read_local_text("model.txt")));
 
     const std::wstring flag_w =
         ::xllama::utf8_to_wstring(std::string(::xllama::kDebugDashboardFlagName));
@@ -323,12 +323,12 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     apiStatus.TextWrapping(TextWrapping::Wrap);
     apiStatus.Opacity(0.7);
     const auto api_snapshot = ::xllama::api::server_status();
+    const std::string lan_host = ::xllama::wstring_to_utf8(m_lan_ip);
+    const int lan_port = api_snapshot.port;
+    const bool lan_listening = api_snapshot.state == ::xllama::api::ServerState::Running;
     switch (api_snapshot.state) {
     case ::xllama::api::ServerState::Running:
-        apiStatus.Text(L"Status: listening at http://" +
-                       (m_lan_ip.empty() ? std::wstring(L"<console IP>") : m_lan_ip) + L":" +
-                       std::to_wstring(api_snapshot.port) +
-                       L"/v1. Trusted LAN only; no authentication.");
+        apiStatus.Text(::xllama::utf8_to_wstring(::xllama::format_lan_settings_listening()));
         break;
     case ::xllama::api::ServerState::Starting:
         apiStatus.Text(L"Status: starting. Trusted LAN only; no authentication.");
@@ -340,6 +340,80 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         apiStatus.Text(L"Status: stopped. Trusted LAN only; no authentication.");
         break;
     }
+    auto apiAddress = make_lan_address_line(16);
+    apiAddress.Opacity(0.7);
+    Button showAddress;
+    apply_address_dialog_button(showAddress, false);
+    showAddress.FontSize(16);
+    showAddress.MinHeight(40);
+    showAddress.HorizontalAlignment(HorizontalAlignment::Left);
+    showAddress.IsEnabled(lan_listening);
+    struct SettingsLanReveal {
+        bool requested = false;
+        bool listening = false;
+        int port = 0;
+        std::string host;
+        DispatcherTimer timer{nullptr};
+        winrt::event_token tick_token{};
+        Button button{nullptr};
+        TextBlock address{nullptr};
+    };
+    auto reveal = std::make_shared<SettingsLanReveal>();
+    auto weak_reveal = std::weak_ptr<SettingsLanReveal>(reveal);
+    reveal->listening = lan_listening;
+    reveal->port = lan_port;
+    reveal->host = lan_host;
+    reveal->button = showAddress;
+    reveal->address = apiAddress;
+    reveal->timer = DispatcherTimer{};
+    reveal->timer.Interval(std::chrono::seconds(::xllama::kLanAddressRevealSeconds));
+    auto apply_settings_address = [weak_reveal]() {
+        auto r = weak_reveal.lock();
+        if (!r)
+            return;
+        apply_address_dialog_button(r->button, r->requested);
+        set_lan_address_line(r->address, r->listening && r->requested, r->host, r->port);
+    };
+    // Tick holds a weak_ptr, not reveal: a strong capture would cycle
+    // shared_ptr -> timer -> Tick -> shared_ptr.
+    reveal->tick_token = reveal->timer.Tick(
+        [weak_reveal, apply_settings_address](IInspectable const&, IInspectable const&) {
+            auto r = weak_reveal.lock();
+            if (!r)
+                return;
+            r->requested = false;
+            if (r->timer)
+                r->timer.Stop();
+            apply_settings_address();
+        });
+    showAddress.Click(
+        [weak_reveal, apply_settings_address](IInspectable const&, RoutedEventArgs const&) {
+            auto r = weak_reveal.lock();
+            if (!r)
+                return;
+            if (::xllama::lan_address_after_button_press(r->requested)) {
+                r->requested = true;
+                if (r->timer) {
+                    r->timer.Stop();
+                    r->timer.Start();
+                }
+            } else {
+                r->requested = false;
+                if (r->timer)
+                    r->timer.Stop();
+            }
+            apply_settings_address();
+        });
+    showAddress.LostFocus(
+        [weak_reveal, apply_settings_address](IInspectable const&, RoutedEventArgs const&) {
+            auto r = weak_reveal.lock();
+            if (!r)
+                return;
+            r->requested = false;
+            if (r->timer)
+                r->timer.Stop();
+            apply_settings_address();
+        });
     #endif // !XLLAMA_STORE_SKU
 
     // GGUF models: KV reuse works on a persistent llama_context; only EP routing
@@ -410,6 +484,30 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     lanSamplesToggle.OnContent(winrt::box_value(L"On"));
     lanSamplesToggle.OffContent(winrt::box_value(L"Off — samples rated on the pad only"));
     lanSamplesToggle.IsOn(m_train_lan_samples);
+
+    // --- Models trained on this console (#1075) ---
+    // One is picked here and deleted after a confirmation. A ContentDialog
+    // cannot open another, so the button closes Settings with the pick and
+    // DeleteTrainedModel asks.
+    const std::vector<::xllama::TrainedModel> trained_models =
+        ::xllama::list_trained_models(std::filesystem::path(
+            winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str()));
+    winrt::Windows::UI::Xaml::Controls::ComboBox trainedBox;
+    trainedBox.Header(winrt::box_value(L"Models trained on this console"));
+    trainedBox.FontSize(16);
+    trainedBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+    for (const ::xllama::TrainedModel& t : trained_models)
+        trainedBox.Items().Append(
+            winrt::box_value(winrt::hstring(::xllama::utf8_to_wstring(t.display) + L" (" +
+                                            ::xllama::utf8_to_wstring(t.id) + L")")));
+    trainedBox.PlaceholderText(L"None");
+    trainedBox.SelectedIndex(trained_models.empty() ? -1 : 0);
+    trainedBox.IsEnabled(!trained_models.empty());
+    winrt::Windows::UI::Xaml::Controls::Button deleteTrained;
+    deleteTrained.Content(winrt::box_value(L"Delete trained model..."));
+    deleteTrained.IsEnabled(!trained_models.empty());
+    // The pick the button closes Settings with; -1 when it was not pressed.
+    auto delete_trained = std::make_shared<int>(-1);
     #endif // !XLLAMA_STORE_SKU
 
     winrt::Windows::UI::Xaml::Controls::StackPanel panel;
@@ -420,6 +518,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(loraStatus);
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
+    panel.Children().Append(trainedBox);
+    panel.Children().Append(deleteTrained);
     #endif
     panel.Children().Append(sysPromptBox);
     panel.Children().Append(tempSlider);
@@ -438,6 +538,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(apiPortBox);
     panel.Children().Append(apiPortError);
     panel.Children().Append(apiStatus);
+    panel.Children().Append(apiAddress);
+    panel.Children().Append(showAddress);
     #endif
 
     #ifdef XLLAMA_STORE_SKU
@@ -487,6 +589,12 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         if (auto dialog = weak_dlg.get())
             dialog.IsSecondaryButtonEnabled(can_train(on));
     });
+    deleteTrained.Click([weak_dlg = winrt::make_weak(dlg), trainedBox,
+                         delete_trained](IInspectable const&, RoutedEventArgs const&) {
+        *delete_trained = trainedBox.SelectedIndex();
+        if (auto dialog = weak_dlg.get())
+            dialog.Hide();
+    });
     #endif // !XLLAMA_STORE_SKU
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
@@ -505,10 +613,23 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                          L"The port must be a whole number from 1025 to 49151, except 11443. "
                          L"Change it or turn the LAN API off, then Save.");
         });
+    dlg.Closed([reveal](ContentDialog const&, ContentDialogClosedEventArgs const&) {
+        reveal->requested = false;
+        if (reveal->timer) {
+            reveal->timer.Tick(reveal->tick_token);
+            reveal->timer.Stop();
+            reveal->timer = nullptr;
+        }
+    });
     #endif
 
     auto result = co_await dlg.ShowAsync();
     #ifndef XLLAMA_STORE_SKU
+    // Delete was pressed: Settings closed without saving the other fields.
+    if (*delete_trained >= 0 && *delete_trained < static_cast<int>(trained_models.size())) {
+        self->DeleteTrainedModel(trained_models[static_cast<size_t>(*delete_trained)]);
+        co_return;
+    }
     if (result == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Secondary) {
         // In-process train (#116); does not require Save of other settings. The
         // sample choice is the exception: the run must use what the dialog showed,
