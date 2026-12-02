@@ -843,7 +843,7 @@ EOF
 # (in-process train, then publish as its own trained model, id
 # gate-run-<stamp>-<pid>, in LocalState\trained; #1076), `train_status`.
 # The run trains on its own sample only: the user's samples.jsonl is set aside
-# and put back, and so is LocalState manifest.json. A run never replaces
+# and put back, and so are LocalState manifest.json and training\job.json. A run never replaces
 # another trained model, so the user's stay as they are. Everything this run
 # published is removed afterwards.
 # INAPP_TRAIN_CANCEL_AFTER=<seconds> (mode inapp-train-cancel) stops the run
@@ -862,6 +862,15 @@ inapp_train_cleanup() {
 		}
 	else
 		delete_file "samples.jsonl" "training"
+	fi
+	if [[ -s "${TMPDIR_LOCAL}/job-saved.json" ]]; then
+		upload_file "${TMPDIR_LOCAL}/job-saved.json" "training" "job.json" || {
+			echo "  WARN: job.json not restored; saved copy at ${TMPDIR_LOCAL}/job-saved.json" >&2
+			PRESERVE_TMPDIR=1
+			rc=1
+		}
+	else
+		delete_file "job.json" "training"
 	fi
 	# The app drops the emptied directory at its next start (recover_trained_model).
 	delete_file "model.gguf" "trained\\${model_id}"
@@ -933,6 +942,10 @@ validate_inapp_train() {
 	: >"$saved_manifest"
 	fetch_file "manifest.json" "$saved_manifest"
 	grep -q '"models"' "$saved_manifest" 2>/dev/null || : >"$saved_manifest"
+	# training\job.json: every in-app run writes its job there, and a headless
+	# train.flag run reads it, so the one already there goes back afterwards.
+	: >"${TMPDIR_LOCAL}/job-saved.json"
+	fetch_file "job.json" "${TMPDIR_LOCAL}/job-saved.json" "training"
 	# An empty samples.jsonl, so the run trains on the one sample it rates.
 	: >"${TMPDIR_LOCAL}/samples-empty.jsonl"
 	upload_file "${TMPDIR_LOCAL}/samples-empty.jsonl" "training" "samples.jsonl" || {

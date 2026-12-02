@@ -614,7 +614,7 @@ class TrainingInappTests(unittest.TestCase):
     def run_inapp(self, personalized=False, user_samples=True, base_on_console=False,
                   trained_loss=2.0, list_fail=False, stop_fail_after=False,
                   outcome='published', cancel_after=0, legacy=False, old_layout=False,
-                  pre_1076=False):
+                  pre_1076=False, user_job=False):
         """Run the actual in-app train gate against a local LocalState tree."""
         text = (ROOT / 'scripts/validate-console-training.sh').read_text()
         functions = []
@@ -629,6 +629,9 @@ class TrainingInappTests(unittest.TestCase):
             if user_samples:
                 (remote / 'training').mkdir()
                 (remote / 'training/samples.jsonl').write_text('{"label":"like","user":1}\n')
+            if user_job:
+                (remote / 'training').mkdir(exist_ok=True)
+                (remote / 'training/job.json').write_text('{"name": "users-own-job"}')
             if base_on_console:
                 (remote / 'training').mkdir(exist_ok=True)
                 (remote / 'training/base-f16.gguf').write_text('console base')
@@ -679,6 +682,8 @@ print(next(a.get("name", "") for a in d["actions"] if a["op"] == "start_train"))
     id=$(python3 -c 'import re, sys
 print(re.sub(r"[^a-z0-9._-]+", "-", sys.argv[1].lower()).strip("-._"))' "$name")
     cp "$REMOTE/training/samples.jsonl" "$TMPDIR_LOCAL/samples-at-train.jsonl"
+    # StartPersonalizeTrain writes the run's job, as the app does.
+    printf '{"name": "%s"}' "$id" >"$REMOTE/training/job.json"
     printf '{"label":"like","run":1}\n' >>"$REMOTE/training/samples.jsonl"
     mkdir -p "$REMOTE/training/out/personalized"
     printf '{"success": true, "wall_seconds": 12.5, "peak_ws_mb": 1200,\n "retention_loss_base": 1.5,\n "retention_loss_trained": %s,\n "error": ""}\n' \
@@ -752,8 +757,15 @@ fetch_log() { : >"$TMPDIR_LOCAL/current.log"; echo "$TMPDIR_LOCAL/current.log"; 
         for gone in ('training/base-f16.gguf', 'training/out/personalized/merged.gguf',
                      'training/out/personalized/train-base-f32.gguf',
                      'training/out/personalized/result.json', 'training/result.done',
-                     'training/outcome.json', 'training/progress.json'):
+                     'training/outcome.json', 'training/progress.json',
+                     'training/job.json'):
             self.assertNotIn(gone, files)
+
+    def test_the_users_job_json_goes_back(self):
+        # Every in-app run writes training\\job.json; a headless run reads it.
+        result, files, _ = self.run_inapp(user_job=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(files['training/job.json'], b'{"name": "users-own-job"}')
 
     def test_no_user_samples_leaves_none_behind(self):
         result, files, _ = self.run_inapp(user_samples=False)

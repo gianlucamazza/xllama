@@ -384,7 +384,7 @@ journaled and opened for the run, exactly one new `like` carrying the run id for
 retention gate and fail without its two readings in `result.json`. `inapp-train`
 drives the Settings flow through autopilot (`rate`, `start_train`,
 `train_status`) on the one sample it rates: it sets the user's `samples.jsonl`
-and LocalState `manifest.json` aside and puts them back, names the run
+LocalState `manifest.json` and `training\job.json` aside and puts them back, names the run
 `Gate <run id>` and removes the trained model it published under that name
 (`gate-run-…`; a run never replaces another trained model, #1076), and refuses
 to start when the portal cannot list the folder. It also requires the run's
