@@ -545,9 +545,17 @@ old score, median decode ≥ 0.9×, and `peak_ws_mb` ≤ +10%. A FAIL reverts th
 id's pin.
 
 `provision-models.sh --force` uploads the new file but leaves the old one in
-place, and the app loads the first `.gguf` in directory order. Start from a
-clean install (as above), or delete the old file with
-`./scripts/deploy.sh delete-file <pfn> <old>.gguf 'models\<id>'`. Every bench
+place, and the app loads the first `.gguf` in directory order. The script names
+that file and does not write `.complete` while it is there. Start from a clean
+install (as above), or delete the old file with
+`./scripts/deploy.sh delete-file <pfn> <old>.gguf 'models\<id>'`.
+
+`provision-models.sh` checks every file against its catalogue pin, the rule the
+app itself applies (`first_unsatisfied_pin`): exact `approx_bytes`, and the
+`sha256` when the entry pins one. It refuses a download that does not match,
+uploads again a file whose size on the console differs, and writes `.complete`
+only when every file matches (a file it found already there is fetched back and
+hashed once). Host test: `tests/test_provision_models.py`. Every bench
 row must report the new `quant`, and the default prompt (`n_prompt_tok` 298)
 keeps runs comparable.
 
