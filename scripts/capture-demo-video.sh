@@ -37,6 +37,16 @@
 # be, the encode uses it, so playback is real time. An early version encoded at
 # the REQUESTED rate and produced a 16.5 s video of a 45 s run — a 2.7x speedup
 # shipped as a performance demo.
+#
+# CHAT HISTORY
+#
+# A demo script opens each fresh conversation as {"op": "load_chat", "id":
+# "@temp-chat"}, never new_chat, whose id only the app would know (#1101). This
+# script journals one empty conversation per @temp-chat (new_temp_chat in
+# console-temp-chats.sh), writes its id into the uploaded copy, and removes them
+# all on exit. The removal stops the app, so the app is started again after it.
+# A removal that cannot be verified fails the run and prints the retry
+# (validate-console.sh cleanup with the retained journal).
 
 set -euo pipefail
 
@@ -51,6 +61,8 @@ DEPLOY="${SCRIPT_DIR}/deploy.sh"
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/wdp-file-upload.sh"
 
 DEMO_SCRIPT="${REPO_ROOT}/demo/demo-script.json"
 OUT_DIR="${REPO_ROOT}/docs/screenshots"
@@ -96,6 +108,11 @@ jq -e . "$DEMO_SCRIPT" >/dev/null || {
 	echo "Error: ${DEMO_SCRIPT} is not valid JSON" >&2
 	exit 1
 }
+if jq -e '[.actions[] | select(.op == "new_chat")] | length > 0' "$DEMO_SCRIPT" >/dev/null; then
+	echo "Error: ${DEMO_SCRIPT} uses new_chat; open a fresh conversation with" >&2
+	echo '  {"op": "load_chat", "id": "@temp-chat"} so the capture can remove it' >&2
+	exit 1
+fi
 
 # The version is read from the manifest, never typed here. The previous script
 # had v1.2.0 baked into both the output path and the watermark, so re-running it
@@ -129,13 +146,64 @@ mkdir -p "$OUT_DIR"
 mkdir -p "$FRAMES"
 MARKERS="${WORK}/markers.jsonl"
 : >"$MARKERS"
-trap 'rm -rf "$WORK"; wdp_curl_auth_cleanup' EXIT
+TMPDIR_LOCAL="$WORK" # the chat journal and the cleanup's scratch files
+APP_LAUNCHED=0
+# shellcheck source=scripts/console-temp-chats.sh
+source "${SCRIPT_DIR}/console-temp-chats.sh"
+
+# shellcheck disable=SC2329 # invoked from the EXIT trap
+demo_exit() {
+	local rc="$1" keep=0
+	trap - EXIT
+	# The frame loop and the mark releaser must not outlive the run.
+	[[ -n "${WORK:-}" ]] && touch "${WORK}/stop"
+	if ! cleanup_temp_chats_or_retain; then
+		rc=1
+		keep=1
+	fi
+	# The cleanup stopped the app this script started; leave it running.
+	if ((APP_LAUNCHED)); then
+		"${DEPLOY}" start-app "$PFN" >/dev/null || rc=1
+	fi
+	((keep)) || rm -rf "$WORK"
+	wdp_curl_auth_cleanup
+	exit "$rc"
+}
+trap 'demo_exit "$?"' EXIT
 
 FILE_EP="${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState"
 
+# upload_file <local> [remote_subdir] [remote_name]
 upload_file() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST \
-		-F "file=@${1};type=application/octet-stream" "$FILE_EP" >/dev/null
+	local local_path="$1" remote_dir="${2:-}" remote_name="${3:-}" ep="$FILE_EP"
+	if [[ -n "$remote_dir" ]]; then
+		"${DEPLOY}" mkdir-localstate "$PFN" "$remote_dir" >/dev/null || return 1
+		ep="${ep}%5C${remote_dir//\\/%5C}"
+	fi
+	wdp_upload_file_request "$ep" "$local_path" "$remote_name"
+}
+
+# The chat cleanup stops the app before it rewrites chats\index.json.
+stop_app() {
+	"${DEPLOY}" stop-app "$PFN" >&2 || return 1
+	sleep 2
+}
+
+# bind_temp_chats <demo script> <chat id>... — the script on stdout, each
+# {"op": "load_chat", "id": "@temp-chat"} given the next id, in order.
+bind_temp_chats() {
+	python3 - "$@" <<'PY'
+import json, sys
+script = json.load(open(sys.argv[1], encoding="utf-8"))
+ids = sys.argv[2:]
+slots = [a for a in script["actions"] if a.get("op") == "load_chat" and a.get("id") == "@temp-chat"]
+if len(slots) != len(ids):
+    sys.exit(f"bind_temp_chats: {len(slots)} @temp-chat slots, {len(ids)} ids")
+for action, cid in zip(slots, ids):
+    action["id"] = cid
+json.dump(script, sys.stdout, ensure_ascii=False, indent=2)
+print()
+PY
 }
 
 delete_file() {
@@ -230,7 +298,14 @@ fi
 # the on-screen keyboard — measured on the first captured run, not assumed.
 printf '1\n' >"${WORK}/disclaimer.accepted"
 printf 'go' >"${WORK}/autopilot.flag"
-cp "$DEMO_SCRIPT" "${WORK}/autopilot.json"
+# One journaled conversation per @temp-chat, journaled before it exists.
+chat_ids=()
+n_slots=$(jq '[.actions[] | select(.op == "load_chat" and .id == "@temp-chat")] | length' "$DEMO_SCRIPT")
+for ((i = 0; i < n_slots; i++)); do
+	cid=$(new_temp_chat "ap-demo")
+	chat_ids+=("$cid")
+done
+bind_temp_chats "$DEMO_SCRIPT" "${chat_ids[@]}" >"${WORK}/autopilot.json"
 
 delete_file "autopilot-done.txt"
 delete_file "autopilot-mark.txt"
@@ -238,6 +313,7 @@ delete_file "diffuse-progress.txt"
 upload_file "${WORK}/disclaimer.accepted"
 upload_file "${WORK}/autopilot.json"
 upload_file "${WORK}/autopilot.flag"
+APP_LAUNCHED=1
 restart_app
 
 STOP="${WORK}/stop"

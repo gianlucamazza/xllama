@@ -467,12 +467,56 @@ class GateChatOwnershipTests(unittest.TestCase):
 
     def test_drivers_that_open_chats_clean_them_on_exit(self):
         for script, handler in (('scripts/validate-console-training.sh', 'training_exit'),
-                                ('scripts/capture-store-screenshots.sh', 'screenshots_exit')):
+                                ('scripts/capture-store-screenshots.sh', 'screenshots_exit'),
+                                ('scripts/capture-demo-video.sh', 'demo_exit')):
             with self.subTest(script=script):
                 text = (ROOT / script).read_text()
                 self.assertIn('source "${SCRIPT_DIR}/console-temp-chats.sh"', text)
                 self.assertIn(f"trap '{handler} \"$?\"' EXIT", text)
                 self.assertIn('cleanup_temp_chats_or_retain', self.sections(text)[handler])
+
+
+class DemoCaptureChatTests(unittest.TestCase):
+    """A demo capture opens only journaled chats (#1101)."""
+
+    DEMOS = sorted((ROOT / 'demo').glob('*.json'))
+
+    def test_demo_scripts_open_only_temp_chats(self):
+        self.assertTrue(self.DEMOS)
+        for demo in self.DEMOS:
+            with self.subTest(demo=demo.name):
+                actions = json.loads(demo.read_text())['actions']
+                self.assertNotIn('new_chat', [a['op'] for a in actions],
+                                 'use {"op": "load_chat", "id": "@temp-chat"}')
+                for a in actions:
+                    if a['op'] == 'load_chat':
+                        self.assertEqual(a.get('id'), '@temp-chat')
+
+    def test_capture_refuses_new_chat_and_binds_every_slot(self):
+        text = (ROOT / 'scripts/capture-demo-video.sh').read_text()
+        self.assertNotRegex(text, r'"op":\s*"new_chat"')
+        self.assertIn('select(.op == "new_chat")', text)
+        self.assertIn('new_temp_chat "ap-demo"', text)
+        self.assertIn('bind_temp_chats "$DEMO_SCRIPT" "${chat_ids[@]}" >"${WORK}/autopilot.json"', text)
+
+    def bind(self, demo, *ids):
+        text = (ROOT / 'scripts/capture-demo-video.sh').read_text()
+        start = text.index('bind_temp_chats() {')
+        fn = text[start:text.index('\n}\n', start) + 3]
+        return subprocess.run(['bash', '-c', fn + '\nbind_temp_chats "$@"', 'bind', str(demo), *ids],
+                              capture_output=True, text=True, timeout=25)
+
+    def test_bind_fills_each_slot_in_order(self):
+        for demo in self.DEMOS:
+            with self.subTest(demo=demo.name):
+                n = sum(1 for a in json.loads(demo.read_text())['actions']
+                        if a['op'] == 'load_chat' and a.get('id') == '@temp-chat')
+                ids = [f'ap-demo-{i}' for i in range(n)]
+                result = self.bind(demo, *ids)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                bound = [a['id'] for a in json.loads(result.stdout)['actions'] if a['op'] == 'load_chat']
+                self.assertEqual(bound, ids)
+                self.assertNotEqual(self.bind(demo, *ids[1:]).returncode, 0)
 
 
 class UsageTests(unittest.TestCase):
