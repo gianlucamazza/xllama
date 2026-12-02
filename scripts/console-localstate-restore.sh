@@ -4,8 +4,9 @@
 #
 # Sourced by the console drivers that overwrite or delete files in LocalState
 # which something else also reads: model.txt and prompt.txt (the LAN API and
-# the next launch), api.flag, the bench knobs. A driver that does not put them
-# back changes the console for whoever uses it next (#1042).
+# the next launch), api.flag, the bench knobs, settings.json, and the owner's
+# preference samples in training\samples.jsonl. A driver that does not put them
+# back changes the console for whoever uses it next (#1042, #1112).
 #
 #   localstate_remember <deploy.sh> <pfn> <work dir> <name>...
 #       Before the driver touches them. A file that is in LocalState is copied
@@ -19,30 +20,36 @@
 #       when a name was unknown or a restore failed, with a line on stderr per
 #       name. Safe to call twice and from an EXIT trap.
 #
-# Names are plain LocalState file names (no subdirectory). The work directory
-# must outlive the restore: remove it after calling localstate_restore.
+# A name is a LocalState file name, or a path under LocalState with backslash
+# separators (training\samples.jsonl); each part is [A-Za-z0-9._-]+ and none is
+# "." or "..". The work directory must outlive the restore: remove it after
+# calling localstate_restore.
 
 LOCALSTATE_DEPLOY=""
 LOCALSTATE_PFN=""
 LOCALSTATE_DIR=""
 declare -A LOCALSTATE_ORIGINAL=()
 
-localstate_remember() {
-	LOCALSTATE_DEPLOY="$1"
-	LOCALSTATE_PFN="$2"
-	LOCALSTATE_DIR="$3/localstate-original"
-	shift 3
-	local name present
-	for name in "$@"; do
-		if ! [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
-			echo "console-localstate-restore: not a LocalState file name: ${name}" >&2
-			return 1
-		fi
-	done
-	mkdir -p "$LOCALSTATE_DIR" || return 1
-	# One listing for the call: names in LocalState, lower-cased, one per line.
-	# "ok" on the first line tells an empty folder from an unreadable answer.
-	present=$("$LOCALSTATE_DEPLOY" list-localstate "$LOCALSTATE_PFN" 2>/dev/null |
+_localstate_valid_name() {
+	local dots='(^|\\)\.\.?(\\|$)'
+	[[ "$1" =~ ^[A-Za-z0-9._-]+(\\[A-Za-z0-9._-]+)*$ ]] && ! [[ "$1" =~ $dots ]]
+}
+
+# _localstate_split <name> — sets _LS_DIR (empty at the root) and _LS_BASE.
+_localstate_split() {
+	if [[ "$1" == *\\* ]]; then
+		_LS_DIR="${1%\\*}"
+		_LS_BASE="${1##*\\}"
+	else
+		_LS_DIR=""
+		_LS_BASE="$1"
+	fi
+}
+
+# The names in one LocalState folder, lower-cased, after an "ok" line that tells
+# an empty folder from an unreadable answer. Empty output: unreadable.
+_localstate_list() {
+	"$LOCALSTATE_DEPLOY" list-localstate "$LOCALSTATE_PFN" "$1" 2>/dev/null |
 		python3 -c '
 import json, sys
 try:
@@ -51,15 +58,38 @@ except ValueError:
     sys.exit(1)
 print("ok")
 print("\n".join(i.get("Name", "").lower() for i in items))
-' 2>/dev/null) || present=""
+' 2>/dev/null || true
+}
+
+localstate_remember() {
+	LOCALSTATE_DEPLOY="$1"
+	LOCALSTATE_PFN="$2"
+	LOCALSTATE_DIR="$3/localstate-original"
+	shift 3
+	local name present copy
+	for name in "$@"; do
+		if ! _localstate_valid_name "$name"; then
+			echo "console-localstate-restore: not a LocalState file name: ${name}" >&2
+			return 1
+		fi
+	done
+	mkdir -p "$LOCALSTATE_DIR" || return 1
+	# One listing per folder for the call. Keys carry a "/" so the root is not
+	# an empty subscript.
+	local -A folder_lists=()
 	for name in "$@"; do
 		[[ -z "${LOCALSTATE_ORIGINAL[$name]:-}" ]] || continue
+		_localstate_split "$name"
+		[[ -n "${folder_lists[/$_LS_DIR]+set}" ]] || folder_lists[/$_LS_DIR]=$(_localstate_list "$_LS_DIR")
+		present="${folder_lists[/$_LS_DIR]}"
+		copy="${LOCALSTATE_DIR}/${name//\\//}"
 		if [[ "${present%%$'\n'*}" != ok ]]; then
 			LOCALSTATE_ORIGINAL[$name]=unknown
-		elif ! grep -qxF "${name,,}" <<<"$present"; then
+		elif ! grep -qxF "${_LS_BASE,,}" <<<"$present"; then
 			LOCALSTATE_ORIGINAL[$name]=absent
-		elif "$LOCALSTATE_DEPLOY" fetch-file "$LOCALSTATE_PFN" "$name" \
-			"${LOCALSTATE_DIR}/${name}" >/dev/null 2>&1; then
+		elif mkdir -p "$(dirname "$copy")" &&
+			"$LOCALSTATE_DEPLOY" fetch-file "$LOCALSTATE_PFN" "$_LS_BASE" "$copy" \
+				"$_LS_DIR" >/dev/null 2>&1; then
 			LOCALSTATE_ORIGINAL[$name]=saved
 		else
 			LOCALSTATE_ORIGINAL[$name]=unknown
@@ -68,20 +98,23 @@ print("\n".join(i.get("Name", "").lower() for i in items))
 }
 
 localstate_restore() {
-	local name rc=0
+	local name rc=0 copy
 	for name in "${!LOCALSTATE_ORIGINAL[@]}"; do
+		_localstate_split "$name"
+		copy="${LOCALSTATE_DIR}/${name//\\//}"
 		case "${LOCALSTATE_ORIGINAL[$name]}" in
 		saved)
-			if "$LOCALSTATE_DEPLOY" upload-file "${LOCALSTATE_DIR}/${name}" \
-				"$LOCALSTATE_PFN" >/dev/null 2>&1; then
+			if "$LOCALSTATE_DEPLOY" upload-file "$copy" "$LOCALSTATE_PFN" \
+				"$_LS_DIR" "$_LS_BASE" >/dev/null 2>&1; then
 				LOCALSTATE_ORIGINAL[$name]=restored
 			else
-				echo "console-localstate-restore: could not restore ${name}; its copy is ${LOCALSTATE_DIR}/${name}" >&2
+				echo "console-localstate-restore: could not restore ${name}; its copy is ${copy}" >&2
 				rc=1
 			fi
 			;;
 		absent)
-			"$LOCALSTATE_DEPLOY" delete-file "$LOCALSTATE_PFN" "$name" >/dev/null 2>&1 || true
+			"$LOCALSTATE_DEPLOY" delete-file "$LOCALSTATE_PFN" "$_LS_BASE" "$_LS_DIR" \
+				>/dev/null 2>&1 || true
 			LOCALSTATE_ORIGINAL[$name]=restored
 			;;
 		unknown)

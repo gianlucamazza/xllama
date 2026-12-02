@@ -145,6 +145,8 @@ source "${SCRIPT_DIR}/console-run-log.sh"
 source "${SCRIPT_DIR}/wdp-file-upload.sh"
 # shellcheck source=scripts/console-temp-chats.sh
 source "${SCRIPT_DIR}/console-temp-chats.sh"
+# shellcheck source=scripts/console-localstate-restore.sh
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
 
 console_exit() {
 	local rc="$1" preserve=0 vae_failed=0 settings_failed=0
@@ -165,6 +167,13 @@ console_exit() {
 			preserve=1
 			settings_failed=1
 		}
+	fi
+	# prompt.txt and diffuse-progress.txt (taesd's generate_image; run_autopilot
+	# deletes the progress file), after the settings restore stopped the app
+	# (#1112). A failure names the file and its copy.
+	if ! localstate_restore; then
+		rc=1
+		preserve=1
 	fi
 	if ((VAE_RESTORE_PENDING)); then
 		echo "  restoring full VAE decoder ..." >&2
@@ -1861,6 +1870,9 @@ case "$CMD" in
 routing | settings | gguf | longchat | longchat-repeat | kvsnap | coderpaste | thinkcut | thinkdone | genroom | taesd | store | all)
 	record_app_state
 	backup_user_settings || exit 1
+	# The image gate writes prompt.txt and diffuse-progress.txt, and every run
+	# deletes the progress file: the EXIT handler puts both back (#1112).
+	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" prompt.txt diffuse-progress.txt || exit 1
 	;;
 esac
 case "$CMD" in

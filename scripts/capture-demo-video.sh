@@ -47,6 +47,9 @@
 # all on exit. The removal stops the app, so the app is started again after it.
 # A removal that cannot be verified fails the run and prints the retry
 # (validate-console.sh cleanup with the retained journal).
+# settings.json (set_model, set_sampling), prompt.txt and diffuse-progress.txt
+# (generate_image) and training\samples.jsonl (rate) are saved before the run
+# and put back, or removed again, on exit (#1112).
 
 set -euo pipefail
 
@@ -150,6 +153,8 @@ TMPDIR_LOCAL="$WORK" # the chat journal and the cleanup's scratch files
 APP_LAUNCHED=0
 # shellcheck source=scripts/console-temp-chats.sh
 source "${SCRIPT_DIR}/console-temp-chats.sh"
+# shellcheck source=scripts/console-localstate-restore.sh
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
 
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 demo_exit() {
@@ -161,7 +166,16 @@ demo_exit() {
 		rc=1
 		keep=1
 	fi
-	# The cleanup stopped the app this script started; leave it running.
+	# Put the owner's files back with the app stopped, so it cannot rewrite them;
+	# the copies are in WORK, so a failed restore keeps it.
+	if ((APP_LAUNCHED)); then
+		stop_app || rc=1
+	fi
+	if ! localstate_restore; then
+		rc=1
+		keep=1
+	fi
+	# Leave running the app this script started.
 	if ((APP_LAUNCHED)); then
 		"${DEPLOY}" start-app "$PFN" >/dev/null || rc=1
 	fi
@@ -307,6 +321,9 @@ for ((i = 0; i < n_slots; i++)); do
 done
 bind_temp_chats "$DEMO_SCRIPT" "${chat_ids[@]}" >"${WORK}/autopilot.json"
 
+# Before anything below or the run changes them.
+localstate_remember "$DEPLOY" "$PFN" "$WORK" settings.json prompt.txt diffuse-progress.txt \
+	'training\samples.jsonl'
 delete_file "autopilot-done.txt"
 delete_file "autopilot-mark.txt"
 delete_file "diffuse-progress.txt"

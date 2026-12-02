@@ -57,6 +57,19 @@ says so; it does not delete a file it could not see. `bench_turns.txt` is the
 exception: it diverts a launch into the KV bench, so the bench drivers remove
 it whatever was there before.
 
+The helper also takes a path under LocalState (`training\samples.jsonl`), and
+the autopilot drivers use it for the files their runs write (#1112):
+`validate-console.sh` puts back `prompt.txt` and `diffuse-progress.txt`
+(the `taesd` gate's `generate_image` writes both, and every run deletes the
+progress file). `validate-console-training.sh rate` and `rate-stale` put back
+the owner's `training\samples.jsonl`. `capture-store-screenshots.sh` puts back
+`settings.json`, `prompt.txt` and `diffuse-progress.txt`, and
+`capture-demo-video.sh` puts back those three and `training\samples.jsonl`.
+`tests/test_console_localstate_restore.py` derives the files from each driver's
+autopilot ops (`set_*`, `generate_image`, `rate`) and fails when a driver does
+not register them. `validate-console.sh` and `validate-console-training.sh`
+restore `settings.json` themselves.
+
 The drivers that wait for a completion marker share
 `scripts/console-headless-run.sh` (#930). Before a launch the helper deletes the
 previous run's result and marker, lists LocalState, and refuses to launch while

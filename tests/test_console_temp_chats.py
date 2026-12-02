@@ -81,6 +81,7 @@ class CleanupTests(unittest.TestCase):
             setup = r'''
 set -euo pipefail
 source "$SCRIPT_DIR/console-temp-chats.sh"
+source "$SCRIPT_DIR/console-localstate-restore.sh"
 stop_app() {
     printf 'stop\n' >>"$REMOTE/stops"
     [[ "$STOP_FAIL" == 0 ]]
@@ -371,6 +372,7 @@ exit 0
             setup = r'''
 set -euo pipefail
 source "$SCRIPT_DIR/console-temp-chats.sh"
+source "$SCRIPT_DIR/console-localstate-restore.sh"
 VAE_RESTORE_PENDING=0
 stop_app() { :; }
 _chat_request() { python3 "$MOCK" "$@"; }
@@ -408,6 +410,7 @@ cleanup_temp_chats
             setup = r'''
 set -euo pipefail
 source "$SCRIPT_DIR/console-temp-chats.sh"
+source "$SCRIPT_DIR/console-localstate-restore.sh"
 VAE_RESTORE_PENDING=0
 stop_app() { :; }
 _chat_request() { python3 "$MOCK" "$@"; }
