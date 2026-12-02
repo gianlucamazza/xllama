@@ -419,6 +419,29 @@ the name and the maker of the model it was made from.
 
 A new catalogue entry states both fields or neither, and adds its row here.
 
+## G4. Reranker candidates (host only, #558)
+
+Cross-encoder rerankers score a query and a passage together. None is in the
+catalogue, and the LAN API has no rerank route. The host step ran on
+2026-12-02 at llama.cpp v0.8.0 (`8642541b2`): `llama-server --rerank` against a
+float32 transformers reference on 48 hand-written query–passage pairs in
+English, Italian and Chinese. Method, raw scores and the timing caveat (a
+shared host under load) are in
+[`2026-12-02-reranker-host-558`](research/evidence/2026-12-02-reranker-host-558/README.md).
+The licence is the Hugging Face card field. None of these repositories has a
+`LICENSE` file, and none is gated.
+
+| Model                 | GGUF source                                                                                                            | Params | License    | Quant | Host peak RSS | Status                                                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- | -----: | ---------- | ----- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| bge-reranker-v2-m3    | [BAAI/bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3) converted at the pin                         |   568M | Apache-2.0 | Q8_0  |       837 MiB | **host parity PASS** · top-1 6/6, Pearson 0.99995, max logit error 0.18; order differs only between near-tied irrelevant passages · peak with a 1911-token pair · Series S not measured |
+| bge-reranker-v2-m3    | [gpustack/bge-reranker-v2-m3-GGUF](https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF)                            |   568M | Apache-2.0 | Q8_0  |       762 MiB | **not the catalogue file** · same top-1, but no `add_sep_token`: every pair is one `</s>` short of the reference; max logit error 0.91                                                  |
+| ms-marco-MiniLM-L6-v2 | [cross-encoder/ms-marco-MiniLM-L6-v2](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) converted at the pin |  22.7M | Apache-2.0 | F16   |        83 MiB | **reject — host parity FAIL** · the pin's converter drops the BERT pooler and the graph gives segment B token type 0; every score is about −0.05 (Pearson −0.11); no published GGUF     |
+
+Neither v2-m3 GGUF declares `bert.pooling_type`, so a rerank session must
+request rank pooling itself. SHA-256: pin conversion
+`6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e`, gpustack
+`a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3`.
+
 ## H. Gaps still open
 
 1. ~~Console campaign phase14~~ — **done**.

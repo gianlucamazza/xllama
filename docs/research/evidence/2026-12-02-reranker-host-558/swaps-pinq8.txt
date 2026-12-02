@@ -1,0 +1,2 @@
+it-pasta docs 2,6 ref -5.948 -6.038 gguf -5.929 -5.928 ref gap 0.089
+zh-weather docs 2,3 ref -6.053 -6.048 gguf -6.043 -6.193 ref gap 0.005
