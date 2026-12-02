@@ -1004,8 +1004,8 @@ curl -s http://<ip-xbox>:11434/v1/embeddings \
 
 Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). The listed models pass host Release smoke and the Series S contract check.
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
-passed the Series S contract check only; throughput and retrieval quality are
-not yet measured.
+passed the Series S contract check. Their host retrieval quality was measured
+on 2026-12-02; Series S throughput is not yet measured.
 [Catalogue status](model-matrix.md#g-embedding-api-catalogue-host-and-series-s-validated) owns
 the current validation evidence.
 
