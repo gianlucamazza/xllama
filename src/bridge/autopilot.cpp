@@ -15,12 +15,18 @@ namespace {
 // Ops the driver implements. Adding one here without adding a branch to ApRun
 // makes a script that validates and then fails at run time, so the two lists
 // belong together; check-coherence.py asserts the documentation side.
-constexpr std::array<const char*, 21> kOps = {
+constexpr std::array<const char*, 24> kOps = {
     "send",        "new_chat",       "load_chat",    "set_model",   "set_api",
     "set_routing", "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
     "wait_idle",   "generate_image", "mark",         "show_pane",   "rate",
     "start_train", "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
-    "quit"};
+    "focus",       "press",          "wait",         "quit"};
+
+// Bottom-bar buttons focus/press drive, in bar order. The driver maps each
+// name to the real Button; press goes through its automation peer, so the
+// Click handler the pad runs is the one that runs.
+constexpr std::array<const char*, 7> kBarTargets = {"settings", "new", "history", "image",
+                                                    "address",  "run", "cancel"};
 
 // Panes show_pane can open. Each is a ContentDialog with an existing coroutine
 // behind it; the op reuses those rather than rebuilding any UI.
@@ -45,6 +51,13 @@ std::string where(size_t i, const std::string& op) {
 bool autopilot_op_known(const std::string& op) {
     return std::find_if(kOps.begin(), kOps.end(), [&](const char* k) { return op == k; }) !=
            kOps.end();
+}
+
+bool autopilot_bar_target_known(const std::string& target, bool store_sku) {
+    if (store_sku && (target == "image" || target == "address"))
+        return false;
+    return std::find_if(kBarTargets.begin(), kBarTargets.end(),
+                        [&](const char* k) { return target == k; }) != kBarTargets.end();
 }
 
 bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool store_sku,
@@ -144,6 +157,22 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
                 err = where(i, a.op) + "'hardware' must be xbox-series-s or xbox-series-x";
                 return false;
             }
+        }
+
+        if ((a.op == "focus" || a.op == "press") &&
+            !autopilot_bar_target_known(a.target, store_sku)) {
+            err = where(i, a.op) + "unknown target '" + a.target + "'";
+            return false;
+        }
+        if (!a.target.empty() && a.op != "focus" && a.op != "press") {
+            err = where(i, a.op) + "'target' is only read by focus and press";
+            return false;
+        }
+
+        if (a.op == "wait" && (a.wait_seconds < 1 || a.wait_seconds > kAutopilotMaxWaitSeconds)) {
+            err =
+                where(i, a.op) + "'seconds' must be 1.." + std::to_string(kAutopilotMaxWaitSeconds);
+            return false;
         }
 
         if (a.op == "generate_image" && a.steps < 1) {

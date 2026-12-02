@@ -50,7 +50,7 @@ TEST_CASE("autopilot: the op table matches what the driver implements") {
           "set_routing", "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
           "wait_idle",   "generate_image", "mark",         "show_pane",   "rate",
           "start_train", "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
-          "quit"})
+          "focus",       "press",          "wait",         "quit"})
         CHECK(autopilot_op_known(name));
 
     CHECK_FALSE(autopilot_op_known("sned"));  // typo
@@ -330,4 +330,59 @@ TEST_CASE("autopilot: dump_dashboard needs nothing and takes no declaration (#10
     a.hardware = "xbox-series-s";
     CHECK_FALSE(validate_autopilot_script({a}, false, err));
     CHECK(err.find("only read by gpu_selftest") != std::string::npos);
+}
+
+namespace {
+AutopilotAction bar(const char* name, const char* target) {
+    AutopilotAction a = op(name);
+    a.target = target;
+    return a;
+}
+AutopilotAction wait_s(int seconds) {
+    AutopilotAction a = op("wait");
+    a.wait_seconds = seconds;
+    return a;
+}
+} // namespace
+
+TEST_CASE("autopilot: focus and press name a bottom-bar button") {
+    for (const char* t : {"settings", "new", "history", "image", "address", "run", "cancel"}) {
+        CHECK(ok({bar("focus", t)}));
+        CHECK(ok({bar("press", t)}));
+    }
+    CHECK(why({op("wait_idle"), bar("press", "adress")}) ==
+          "action 1 press: unknown target 'adress'");
+    CHECK(why({bar("focus", "")}) == "action 0 focus: unknown target ''");
+    CHECK_FALSE(ok({bar("press", "Address")})); // case matters
+}
+
+TEST_CASE("autopilot: image and address are not bar targets in the Store SKU") {
+    CHECK_FALSE(ok({bar("press", "address")}, true));
+    CHECK_FALSE(ok({bar("focus", "image")}, true));
+    CHECK(ok({bar("focus", "run")}, true));
+}
+
+TEST_CASE("autopilot: only focus and press read 'target'") {
+    AutopilotAction m = op("mark");
+    m.label = L"x";
+    m.target = "address";
+    CHECK(why({m}) == "action 0 mark: 'target' is only read by focus and press");
+}
+
+TEST_CASE("autopilot: wait needs seconds within the cap") {
+    CHECK(ok({wait_s(1)}));
+    CHECK(ok({wait_s(xllama::kAutopilotMaxWaitSeconds)}));
+    CHECK_FALSE(ok({op("wait")})); // key missing
+    CHECK_FALSE(ok({wait_s(0)}));
+    CHECK(why({wait_s(xllama::kAutopilotMaxWaitSeconds + 1)}) ==
+          "action 0 wait: 'seconds' must be 1.." +
+              std::to_string(xllama::kAutopilotMaxWaitSeconds));
+}
+
+TEST_CASE("autopilot: the #1019 address check script validates") {
+    AutopilotAction m = op("mark");
+    m.label = L"a-header";
+    CHECK(ok({op("wait_idle"), op("dump_dashboard"), m, bar("focus", "address"), m,
+              bar("press", "address"), m, wait_s(35), m, bar("press", "address"),
+              bar("press", "address"), m}));
 }
