@@ -41,7 +41,9 @@ Hugging Face model cards `HuggingFaceTB/SmolLM2-360M-Instruct` and
   revision used for each ONNX build is not recorded in the repo, so the
   sidecars say "upstream revision not recorded".
   - `LICENSES/HuggingFaceTB-SmolLM2-360M-cpu-int4-NOTICE` — ONNX int4 from
-    `HuggingFaceTB/SmolLM2-360M-Instruct` (`smollm2-360m-cpu-int4_NOTICE`)
+    `HuggingFaceTB/SmolLM2-360M-Instruct` (`smollm2-360m-cpu-int4_NOTICE`). Since #893 its
+    weights ship as `model.onnx.data`, split from the merged `model.onnx` by
+    `scripts/split_onnx_external_data.py` with the tensor bytes unchanged
   - `LICENSES/HuggingFaceTB-SmolLM2-360M-dml-fp16-v2-NOTICE` — ONNX fp16 from
     HuggingFaceTB/SmolLM2-360M-Instruct, with RMSNorm nodes decomposed into
     primitive ops for DirectML (`smollm2-360m-dml-fp16-v2_NOTICE`,
