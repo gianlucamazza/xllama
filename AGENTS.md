@@ -405,9 +405,10 @@ Poll with `scripts/check-vendor-nuget-status.sh`.
 
 `DirectML.dll`, `onnxruntime.dll`, and `onnxruntime-genai.dll` need
 `<DeploymentContent>true</DeploymentContent>` or the MSIX omits them. ORT
-catalogue models are prepared by hand, not in CI: a CPU-route export keeps its
-`.onnx.data` (`scripts/split_onnx_external_data.py`), a DML-route export is
-merged (`scripts/merge_onnx_external_data.py`), and
+catalogue models are prepared by hand, not in CI. An entry whose manifest
+`files[]` lists `.onnx.data` ships external data
+(`scripts/split_onnx_external_data.py`); every other entry is merged
+(`scripts/merge_onnx_external_data.py`), and
 `scripts/package-catalogue-ort-model.sh` refuses the other layout. See [docs/fp16-extdata-runbook.md](docs/fp16-extdata-runbook.md)
 and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 

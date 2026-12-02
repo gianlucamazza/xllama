@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Move the weights of every ONNX graph in a model directory to external data.
 
-The inverse of merge_onnx_external_data.py, for the CPU-route catalogue
-entries (#893). With external data, ORT 1.24.4 maps the `.onnx.data` file
+The inverse of merge_onnx_external_data.py, for a catalogue entry that ships
+external data (#893; the manifest lists its `.onnx.data` pins). With external data, ORT 1.24.4 maps the `.onnx.data` file
 and uses the mapping as the CPU tensor, so a weight that is read sparsely
 (the token-embedding Gather table) is only resident where it is touched. A
 merged graph is parsed into the heap and every initializer is copied into

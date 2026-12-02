@@ -7,12 +7,14 @@
 # audio_processor_config.json). Prints each asset's size and sha256 for the
 # manifest entry's files[].
 #
-# The weight layout follows the route (docs/uwp-constraints.md §8, #893):
-#   - CPU route (no "dml" provider in genai_config.json): every graph keeps
-#     its weights in <graph>.onnx.data (scripts/split_onnx_external_data.py).
-#     ORT maps that file, so sparsely read weights such as the token
-#     embedding are not all resident.
-#   - DML route: graphs are self-contained (scripts/merge_onnx_external_data.py).
+# The weight layout is pinned per entry by uwp/models/manifest.json
+# (docs/uwp-constraints.md §8, #893):
+#   - an entry whose files[] lists <graph>.onnx.data ships external data
+#     (scripts/split_onnx_external_data.py). ORT maps that file, so sparsely
+#     read weights such as the token embedding are not all resident. Only an
+#     entry that passed its Series S measurement gets this layout.
+#   - every other entry, and a name not yet in the manifest, is merged into
+#     self-contained graphs (scripts/merge_onnx_external_data.py).
 # A directory in the other layout is refused.
 #
 # --weights-tag TAG names the graph and data files <catalogue-name>_TAG_<file>,
@@ -23,9 +25,9 @@
 #   ./scripts/package-catalogue-ort-model.sh [--weights-tag TAG] <catalogue-name> <model-dir> [out-dir]
 #
 # Example:
-#   ./scripts/split_onnx_external_data.py ~/.cache/xllama-asr/whisper-base-cpu-fp32
-#   ./scripts/package-catalogue-ort-model.sh --weights-tag xd whisper-base-cpu-fp32 \
-#       ~/.cache/xllama-asr/whisper-base-cpu-fp32 build/catalogue-assets
+#   ./scripts/split_onnx_external_data.py ~/.cache/xllama-hf/smollm2-360m-cpu-int4
+#   ./scripts/package-catalogue-ort-model.sh --weights-tag xd smollm2-360m-cpu-int4 \
+#       ~/.cache/xllama-hf/smollm2-360m-cpu-int4 build/catalogue-assets
 #   gh release upload models-v1 build/catalogue-assets/<new asset names>
 set -euo pipefail
 
@@ -49,15 +51,20 @@ if ((${#graphs[@]} == 0)); then
 	echo "error: no .onnx graph in $SRC" >&2
 	exit 1
 fi
-if grep -q '"dml"' "$SRC/genai_config.json"; then
+MANIFEST="$(cd "$(dirname "$0")/.." && pwd)/uwp/models/manifest.json"
+external=$(python3 -I -c 'import json, sys
+entry = next((e for e in json.load(open(sys.argv[1]))["models"] if e["name"] == sys.argv[2]), None)
+print(int(bool(entry) and any(f["filename"].endswith(".onnx.data") for f in entry["files"])))' \
+	"$MANIFEST" "$NAME")
+if ((external == 0)); then
 	if ((${#leftover[@]} > 0)); then
-		echo "error: DML route with external data in $SRC (${leftover[*]##*/}); run scripts/merge_onnx_external_data.py first" >&2
+		echo "error: $NAME is a merged entry but $SRC has external data (${leftover[*]##*/}); run scripts/merge_onnx_external_data.py first" >&2
 		exit 1
 	fi
 else
 	for g in "${graphs[@]}"; do
 		if [[ ! -f "$g.data" ]]; then
-			echo "error: CPU route needs ${g##*/}.data in $SRC; run scripts/split_onnx_external_data.py first" >&2
+			echo "error: $NAME ships external data; ${g##*/}.data missing in $SRC; run scripts/split_onnx_external_data.py first" >&2
 			exit 1
 		fi
 	done

@@ -21,7 +21,7 @@ and llama.cpp (GGUF, CPU).
 | Constraint                              | Limit                                                                       | Source                       |
 | --------------------------------------- | --------------------------------------------------------------------------- | ---------------------------- |
 | Format                                  | ONNX GenAI directory (`genai_config.json` + `model.onnx` + tokenizer files) | ORT GenAI 0.14.1 requirement |
-| External data files                     | CPU route: keep `.onnx.data`; DML route: merge into `model.onnx`            | `uwp-constraints.md §8`      |
+| External data files                     | Merged into `model.onnx`, unless Series S measured external data better     | `uwp-constraints.md §8`      |
 | On-disk size (merged ONNX)              | ~2.2–2.5 GB free by default (**expandable to 90 GB**, so rarely binding)    | `uwp-constraints.md §9`      |
 | GPU EP weights (if attempting DirectML) | < ~300 MB                                                                   | `uwp-constraints.md §5`, §7  |
 
@@ -36,12 +36,12 @@ and llama.cpp (GGUF, CPU).
    huggingface-cli download <repo-id> --local-dir models/<name>
    ```
 
-3. Set the weight layout for the route (`uwp-constraints.md` §8): a CPU export keeps
-   its weights in `.onnx.data`, a DirectML export is merged:
+3. Merge external data (`uwp-constraints.md` §8). A CPU entry moves to external data
+   (`scripts/split_onnx_external_data.py`) only after a Series S measurement shows it
+   lowers the peak without slowing the load:
 
    ```bash
-   python3 scripts/split_onnx_external_data.py models/<name>   # CPU route
-   python3 scripts/merge_onnx_external_data.py models/<name>   # DML route
+   python3 scripts/merge_onnx_external_data.py models/<name>
    ```
 
    The merge script prints a `NOTE` or `WARNING` if the merged size exceeds budget thresholds.

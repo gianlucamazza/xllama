@@ -7,10 +7,10 @@
       "model_name": "SmolLM2 360M",
       "maker": "Hugging Face",
       "measured": {
-        "decode_tps": 74.8,
-        "prefill_tps": 262.4,
-        "peak_mib": 708,
-        "source": "bench/results/t6-shipped-confirm.csv"
+        "decode_tps": 71.9,
+        "prefill_tps": 258.0,
+        "peak_mib": 524,
+        "source": "bench/results/2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv"
       },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
@@ -159,17 +159,9 @@
         },
         {
           "filename": "model.onnx",
-          "role": "weight",
-          "remote": "smollm2-1.7b-cpu-int4_xd_model.onnx",
-          "approx_bytes": 180477,
-          "sha256": "ee9e7ccec22d95f6b4c8495d0d42c81fb71ed991075216e63b2715a556e886b5"
-        },
-        {
-          "filename": "model.onnx.data",
-          "role": "weight",
-          "remote": "smollm2-1.7b-cpu-int4_xd_model.onnx.data",
-          "approx_bytes": 1474699264,
-          "sha256": "789d531f6f35fa39053b47d765380ca9b9746c08464093b673af927af2e9dca6"
+          "remote": "smollm2-1.7b-cpu-int4_model.onnx",
+          "approx_bytes": 1474861442,
+          "sha256": "8b46fe437133f584ddab2443f92cf60e531d17318a81a3c99e5e0993f6e7020e"
         }
       ]
     },
@@ -624,7 +616,7 @@
       ]
     },
     {
-      "_comment": "openai/whisper-base (Apache-2.0) exported by the onnxruntime-genai 0.14.1 model builder, CPU fp32 (#555, ADR 0016). Weights in encoder.onnx.data and decoder.onnx.data, the CPU-route layout (#893): ORT maps them, so the decoder token embedding is not all resident. Series S asr.flag probe on package 1.11.1.2822: median RTF 0.111, English WER 6.6 %, peak 551 MiB, load 1.6 s. Speech-to-text only: role transcription keeps it out of the chat picker and chat routes. headroom_mb 650: the merged layout peaked at 666 MiB over a 30 MiB process (+636) on 1.12.0.2913, rounded up; it stays until the Series S probe measures this layout.",
+      "_comment": "openai/whisper-base (Apache-2.0) exported by the onnxruntime-genai 0.14.1 model builder, CPU fp32, external data merged (#555, ADR 0016). Series S asr.flag probe on package 1.11.1.2822: median RTF 0.111, English WER 6.6 %, peak 551 MiB, load 1.6 s. Speech-to-text only: role transcription keeps it out of the chat picker and chat routes. headroom_mb 650: the asr.flag probe on 1.12.0.2913 peaked at 666 MiB over a 30 MiB process (+636), rounded up.",
       "name": "whisper-base-cpu-fp32",
       "display": "Whisper base (CPU · speech-to-text)",
       "model_name": "Whisper base",
@@ -643,9 +635,9 @@
         {
           "filename": "NOTICE",
           "role": "notice",
-          "remote": "whisper-base-cpu-fp32_xd_NOTICE",
-          "approx_bytes": 313,
-          "sha256": "8b6bd9d6f5ff197b8414a2904c2fd12fb16a2c127ae523cec3555dd772d58b26"
+          "remote": "whisper-base-cpu-fp32_NOTICE",
+          "approx_bytes": 294,
+          "sha256": "c9a3300200889ff46c5a238a597cbdeb3d245771995ee79cc23b7665d8c1ceef"
         },
         {
           "filename": "genai_config.json",
@@ -673,31 +665,15 @@
         },
         {
           "filename": "encoder.onnx",
-          "role": "weight",
-          "remote": "whisper-base-cpu-fp32_xd_encoder.onnx",
-          "approx_bytes": 49883,
-          "sha256": "d357a48b817b6fb94fc58b03faaa2b58e1775d0e2005266dc933e2aba75d4d61"
-        },
-        {
-          "filename": "encoder.onnx.data",
-          "role": "weight",
-          "remote": "whisper-base-cpu-fp32_xd_encoder.onnx.data",
-          "approx_bytes": 95074304,
-          "sha256": "8ccd5ea2e0fb922639749422daed6112a53d6ee2c0ba6c33c629ff7ab9e845f4"
+          "remote": "whisper-base-cpu-fp32_encoder.onnx",
+          "approx_bytes": 95013637,
+          "sha256": "27d1ca98ab3d03953a9a0f9e0833ef2974d1dfe422268268c9090a5040c9d40b"
         },
         {
           "filename": "decoder.onnx",
-          "role": "weight",
-          "remote": "whisper-base-cpu-fp32_xd_decoder.onnx",
-          "approx_bytes": 70929,
-          "sha256": "e8845e2de48e12ecba74425faf580a55346808fe39d2809f2d3da49d0406f8e1"
-        },
-        {
-          "filename": "decoder.onnx.data",
-          "role": "weight",
-          "remote": "whisper-base-cpu-fp32_xd_decoder.onnx.data",
-          "approx_bytes": 301791232,
-          "sha256": "bb74106e60fa00cabe5bfaa221be6bcbd0009eede6aa75dfc93d9256d659d7ec"
+          "remote": "whisper-base-cpu-fp32_decoder.onnx",
+          "approx_bytes": 301700152,
+          "sha256": "e80364b87e63fe25fd99d52d3210c7f116c43a673b1d01c79e974989cedfcb2f"
         }
       ]
     },

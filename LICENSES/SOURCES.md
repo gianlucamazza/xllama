@@ -41,7 +41,9 @@ Hugging Face model cards `HuggingFaceTB/SmolLM2-360M-Instruct` and
   revision used for each ONNX build is not recorded in the repo, so the
   sidecars say "upstream revision not recorded".
   - `LICENSES/HuggingFaceTB-SmolLM2-360M-cpu-int4-NOTICE` — ONNX int4 from
-    `HuggingFaceTB/SmolLM2-360M-Instruct` (`smollm2-360m-cpu-int4_NOTICE`)
+    `HuggingFaceTB/SmolLM2-360M-Instruct` (`smollm2-360m-cpu-int4_NOTICE`). Since #893 its
+    weights ship as `model.onnx.data`, split from the merged `model.onnx` by
+    `scripts/split_onnx_external_data.py` with the tensor bytes unchanged
   - `LICENSES/HuggingFaceTB-SmolLM2-360M-dml-fp16-v2-NOTICE` — ONNX fp16 from
     HuggingFaceTB/SmolLM2-360M-Instruct, with RMSNorm nodes decomposed into
     primitive ops for DirectML (`smollm2-360m-dml-fp16-v2_NOTICE`,
@@ -99,10 +101,9 @@ revision proof.
    CPU is the shipped EP: empty `provider_options`, same shape as the
    original 360M CPU `genai_config.json` on `models-v1`.
 2. Merge for AppContainer: `scripts/merge_onnx_external_data.py`.
-   `f051587` says the 1.4 GB artifact was merged into a single
-   1,474,861,442-byte `model.onnx`. That file was split back into
-   `model.onnx` + `model.onnx.data` by `scripts/split_onnx_external_data.py`
-   with the tensor bytes unchanged; the catalogue ships that layout (#893).
+   `f051587` says the 1.4 GB artifact was merged;
+   `scripts/package-catalogue-ort-model.sh` requires a merged
+   `model.onnx`; the shipped asset is a single 1,474,861,442-byte file.
 
 **Tool versions:** shipping ORT GenAI pin is **0.14.1**
 (`a30f479af016cb098688726831a9acbb8d19f0b2`, `uwp/packages.config`).
@@ -148,12 +149,9 @@ verified by downloading the six release assets; no mismatch):
   `openai/whisper-base`, last updated 2024-02-29), the snapshot the export
   was built from.
 - **Conversion:** `LICENSES/openai-whisper-base-cpu-fp32-NOTICE` →
-  `whisper-base-cpu-fp32_xd_NOTICE` (onnxruntime-genai 0.14.1 model builder,
-  CPU fp32; #555). The catalogue graphs were merged by
-  `scripts/merge_onnx_external_data.py` and later split back into
-  `encoder.onnx.data` and `decoder.onnx.data` by
-  `scripts/split_onnx_external_data.py`, with the tensor bytes unchanged
-  (#893).
+  `whisper-base-cpu-fp32_NOTICE` (onnxruntime-genai 0.14.1 model builder,
+  CPU fp32, external data merged by `scripts/merge_onnx_external_data.py`;
+  #555).
 
 ## Whisper small — Apache-2.0
 
