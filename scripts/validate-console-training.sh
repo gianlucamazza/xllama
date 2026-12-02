@@ -54,6 +54,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Do NOT source validate-console.sh — it is a CLI with a bottom switch that
 # would re-enter/exit. Helpers below are inlined.
 DEPLOY="${SCRIPT_DIR}/deploy.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
 
 CSRF_TOKEN=$(curl "${CURL_AUTH[@]}" "${BASE_URL}/" -o /dev/null -D - 2>/dev/null |
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' |
@@ -95,6 +97,11 @@ source "${SCRIPT_DIR}/console-run-log.sh"
 training_exit() {
 	local rc="$1"
 	trap - EXIT
+	# device-train: an exit the mode did not see (a signal, set -e) restores too.
+	# Before the temporary directory goes: the saved copies are in it.
+	if declare -F device_train_restore >/dev/null 2>&1; then
+		device_train_restore || rc=1
+	fi
 	if ((PRESERVE_TMPDIR)); then
 		echo "  FAIL: settings.json restore incomplete; saved copy retained at ${SETTINGS_SAVED}" >&2
 		rc=1
@@ -589,7 +596,65 @@ JSON
 # -----------------------------------------------------------------------------
 # kPersonalizeMaxRetentionLossIncrease (include/xllama/personalize.h).
 RETENTION_LIMIT=1.5
+
+# device-train replaces LocalState\training\dataset.jsonl and job.json, uploads
+# a base model and runs headless, which ends the UI process (#1084). Remember
+# what was there and the app before the first upload; restore on every exit.
+# The outputs (training\result.done, training\out\device-marker\) are the
+# result and stay. A base model that was already there is replaced by the
+# host's copy and stays: it is not downloaded to be put back.
+declare -A DEVICE_TRAIN_BEFORE=()
+DEVICE_TRAIN_ACTIVE=0
+device_train_remember() {
+	DEVICE_TRAIN_ACTIVE=1
+	console_app_state_capture "$DEPLOY" "$PFN"
+	local name
+	for name in base-f16.gguf dataset.jsonl job.json; do
+		DEVICE_TRAIN_BEFORE[$name]=$(remote_file_state "" training "$name")
+	done
+	for name in dataset.jsonl job.json; do
+		[[ "${DEVICE_TRAIN_BEFORE[$name]}" == present ]] || continue
+		fetch_file "$name" "${TMPDIR_LOCAL}/before-${name}" training
+		[[ -s "${TMPDIR_LOCAL}/before-${name}" ]] || DEVICE_TRAIN_BEFORE[$name]=unknown
+	done
+}
+
+# Returns 1 when a file's earlier state was not readable (it is then left
+# alone: "could not see it" must not become "delete it"), a restore failed, or
+# the app could not be started again.
+device_train_restore() {
+	((DEVICE_TRAIN_ACTIVE)) || return 0
+	DEVICE_TRAIN_ACTIVE=0
+	local rc=0 name
+	delete_file train.flag
+	for name in dataset.jsonl job.json base-f16.gguf; do
+		case "${DEVICE_TRAIN_BEFORE[$name]:-unknown}" in
+		present)
+			[[ "$name" == base-f16.gguf ]] && continue
+			upload_file "${TMPDIR_LOCAL}/before-${name}" training "$name" || {
+				echo "  device-train: could not put back training\\${name}" >&2
+				rc=1
+			}
+			;;
+		absent) delete_file "$name" training ;;
+		*)
+			echo "  device-train: could not read whether training\\${name} was there; left as is" >&2
+			rc=1
+			;;
+		esac
+	done
+	console_app_state_restore || rc=1
+	return "$rc"
+}
+
 validate_device_train() {
+	local rc=0
+	device_train_run || rc=1
+	device_train_restore || rc=1
+	return "$rc"
+}
+
+device_train_run() {
 	reset_run_log
 	echo "=== Device train (Lane B partial FT, in-process) ==="
 	local base="${OUT}/base-f16.gguf"
@@ -633,6 +698,7 @@ validate_device_train() {
 EOF
 	printf 'go' >"${TMPDIR_LOCAL}/train.flag"
 
+	device_train_remember
 	echo "  uploading base f16 GGUF + dataset + job (base is ~720 MB, be patient)..."
 	upload_file "$base" "training" "base-f16.gguf" || return 1
 	upload_file "$dataset" "training" "dataset.jsonl" || return 1
