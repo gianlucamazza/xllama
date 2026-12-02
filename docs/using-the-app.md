@@ -215,9 +215,14 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
 - **KV-cache reuse** (default on) — reuses the conversation's KV cache across
   turns (large turn-2 prefill win on CPU paths; measured figures in
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
-- **Debug dashboard** (default off) — shows a panel above the prompt with the
+- **Debug dashboard** (default off) — shows a panel above the chat with the
   resident model, LAN activity (requests, connected clients), and inference
-  timings. `gpu layers` is what the loaded model placed on the GPU, with the
+  timings. The panel stays at the top, above the chat, and shows seven
+  dense rows (model, GPU layers, decode, prompt, D3D12 work, LAN, admission and
+  last error); a value too long for its row is clipped. The full dashboard, one
+  reading per row, is what the autopilot `dump_dashboard` action writes to
+  `LocalState\debug-dashboard.txt`; the rows described below are that full text.
+  `gpu layers` is what the loaded model placed on the GPU, with the
   request next to it when the two differ, and the weight bytes measured on the
   GPU after the first turn. For example `17 (requested 99), 660.8 MiB on D3D12`
   for LFM2.5-1.2B, or `0 (requested 99)` for a model that asked for the GPU and
