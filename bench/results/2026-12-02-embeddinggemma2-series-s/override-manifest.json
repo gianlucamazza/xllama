@@ -1,0 +1,21 @@
+{
+ "models": [
+  {
+   "name": "embed-gemma2",
+   "display": "EmbeddingGemma 2 (GGUF · embedding, ladder probe)",
+   "model_name": "EmbeddingGemma 2",
+   "maker": "Google",
+   "kind": "gguf",
+   "role": "embedding",
+   "n_ctx": 512,
+   "hf_base_url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/6ea3e3a309d12a4779cfda98b8c19800d2d5da71",
+   "files": [
+    {
+     "filename": "embeddinggemma-2-Q8_0.gguf",
+     "approx_bytes": 309855456,
+     "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+    }
+   ]
+  }
+ ]
+}
