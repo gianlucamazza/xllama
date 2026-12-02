@@ -74,4 +74,42 @@ inline std::string format_lan_settings_listening() {
     return "Status: listening. Trusted LAN only; no authentication.";
 }
 
+// What the autopilot logs about the address UI, so a host check reads the
+// state without pixels. The URL itself is never in it: url_present says
+// whether the address line has text and is visible.
+struct LanAddressUiState {
+    bool revealed{false};
+    std::string label;           // the bar button's visible label
+    std::string accessible_name; // its Narrator name
+    bool enabled{false};
+    bool url_present{false};
+    std::string focused;   // bar target name holding focus, or "other"
+    std::string bar_order; // bar targets left to right, comma-separated
+    double cancel_right{0};
+    double window_width{0};
+};
+
+// One line: `address revealed=1 label=Hide name="Hide address" enabled=1
+// url_present=1 focused=address bar=settings,...,cancel cancel_right=912
+// window=960 cancel_visible=1`. Widths are effective pixels, rounded.
+inline std::string format_lan_address_ui_state(const LanAddressUiState& s) {
+    auto flag = [](bool b) { return b ? "1" : "0"; };
+    auto px = [](double v) { return std::to_string(static_cast<long long>(v + 0.5)); };
+    std::string line = "address revealed=";
+    line += flag(s.revealed);
+    line += " label=" + s.label;
+    line += " name=\"" + s.accessible_name + "\"";
+    line += " enabled=";
+    line += flag(s.enabled);
+    line += " url_present=";
+    line += flag(s.url_present);
+    line += " focused=" + (s.focused.empty() ? std::string("other") : s.focused);
+    line += " bar=" + s.bar_order;
+    line += " cancel_right=" + px(s.cancel_right);
+    line += " window=" + px(s.window_width);
+    line += " cancel_visible=";
+    line += flag(s.cancel_right > 0 && s.cancel_right <= s.window_width);
+    return line;
+}
+
 } // namespace xllama

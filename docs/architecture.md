@@ -554,6 +554,31 @@ asserts it against `ApRun`'s branches in both directions: an op the validator
 accepts with no branch would fail at run time after passing validation, and a
 branch for an op the validator rejects is unreachable code that looks supported.
 
+Ops (`kOps` in `src/bridge/autopilot.cpp` is the list): `send`, `new_chat`,
+`load_chat`, `set_model`, `set_api`, `set_routing`, `set_sampling`,
+`set_kv_reuse`, `set_taesd`, `set_system_prompt`, `wait_idle`,
+`generate_image`, `mark`, `show_pane`, `rate`, `start_train`, `train_status`,
+`gpu_selftest`, `dump_logits`, `dump_dashboard`, `focus`, `press`, `wait`,
+`quit`. The bottom-bar and timing ops:
+
+| Op      | Syntax                              | What it does                                                                                                                                                                           |
+| ------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `focus` | `{"op":"focus","target":"address"}` | `Focus(FocusState::Keyboard)` on the real bar button, so the D-pad focus visual shows. Fails if the button is disabled or refuses focus.                                               |
+| `press` | `{"op":"press","target":"address"}` | `ButtonAutomationPeer::Invoke()` on the real bar button, which raises its own `Click`, the handler a pad **A** runs. Fails if the button is disabled.                                  |
+| `wait`  | `{"op":"wait","seconds":35}`        | Plain sleep, 1–120 s (`kAutopilotMaxWaitSeconds`), so a UI timer such as the 30 s address reveal can fire with no input. `wait_idle` is different: it parks until no job holds the UI. |
+
+`target` is one of `settings`, `new`, `history`, `image`, `address`, `run`,
+`cancel` (`autopilot_bar_target_known`; `image` and `address` do not exist in
+the Store SKU). Anything else fails validation with
+`action N <op>: unknown target '<name>'`. After `focus`, `press`, `wait`, and
+before every `mark`, the driver logs the address UI as one
+`[autopilot] address ...` line (`format_lan_address_ui_state` in
+`lan_address_display.h`): `revealed`, the visible `label`, the Narrator `name`,
+`enabled`, `url_present` (the URL line is visible and non-empty; the URL itself
+is never logged), the `focused` bar target, the `bar` order, and whether
+Cancel's right edge is inside the window (`cancel_right`, `window`,
+`cancel_visible`, effective pixels).
+
 ## Model catalogue, provisioning, and quant auto-upgrade
 
 The catalogue is `uwp/models/manifest.json` (bundled base) merged with an optional
@@ -1195,7 +1220,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_failure.cpp`             | `api_failure.h` — HRESULT and std exception classification, status per kind                                                                           |
 | `test_debug_dashboard.cpp`         | `debug_dashboard.h`                                                                                                                                   |
 | `test_api_config.cpp`              | LAN API port: default, bind range, autopilot `set_api` default (`api_port.h`)                                                                         |
-| `test_lan_address_display.cpp`     | `lan_address_display.h` — masked vs revealed LAN URL, Hide-address toggle, Tick always hides                                                          |
+| `test_lan_address_display.cpp`     | `lan_address_display.h` — masked vs revealed LAN URL, Hide toggle, Tick always hides, autopilot state line                                            |
 | `test_api_policy.cpp`              | `api_policy.h` numeric admission (F01)                                                                                                                |
 | `test_api_pull.cpp`                | `api_pull_policy.h`, `withdrawn_models.h`                                                                                                             |
 | `test_app_settings.cpp`            | `app_settings.h` — settings.json parse/format, per-field fallback, legacy file, round trip                                                            |

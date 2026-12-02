@@ -77,6 +77,14 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Called by every Show* coroutine right before ShowAsync().
     void ApTrackDialog(winrt::Windows::UI::Xaml::Controls::ContentDialog const& dlg);
     bool ApWaitAtomic(std::atomic<bool>& flag, bool want, std::chrono::seconds timeout);
+    // focus/press: the real bottom-bar Button for a validated target name
+    // (autopilot_bar_target_known). UI thread only.
+    winrt::Windows::UI::Xaml::Controls::Button ApBarButton(const std::string& target) const;
+    #ifndef XLLAMA_STORE_SKU
+    // The address UI as one log line (lan_address_display.h); never the URL.
+    // UI thread only.
+    std::string ApAddressStateLine() const;
+    #endif
     void BuildUI();
     void LoadModelName();
     bool SelectModel(const std::wstring& name);
