@@ -194,6 +194,11 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
         L"Type your prompt here (gamepad A → opens keyboard)...";
     bool PublishPersonalizedModel(const std::string& merged_gguf_path,
                                   const ::xllama::TrainedModel& meta, std::string* err = nullptr);
+    #ifndef XLLAMA_STORE_SKU
+    // Settings (#1075): ask, then remove a model trained on this console
+    // (remove_trained_model). Refuses the model the app has selected.
+    winrt::fire_and_forget DeleteTrainedModel(::xllama::TrainedModel model);
+    #endif
     // LocalState-relative path of the base a run trains from, or empty; its
     // provenance goes in |provenance| (trained_model.h).
     std::string ResolvePersonalizeBase(::xllama::TrainedBase* provenance = nullptr) const;
