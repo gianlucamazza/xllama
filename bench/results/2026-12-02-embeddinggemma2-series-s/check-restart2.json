@@ -1,0 +1,1 @@
+{"ok": true, "n": 1, "min_cos": 0.999935, "tokens_match": true, "rows": [{"i": 0, "cos": 0.999935, "norm": 1.0, "dims": 768, "tokens": 15, "host_tokens": 15}]}
