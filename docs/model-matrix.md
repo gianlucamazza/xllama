@@ -434,7 +434,9 @@ A new catalogue entry states both fields or neither, and adds its row here.
 ## G4. Reranker candidates (host only, #558)
 
 Cross-encoder rerankers score a query and a passage together. None is in the
-catalogue, and the LAN API has no rerank route. The host step ran on
+catalogue yet. The LAN API serves them on
+[`POST /v1/rerank`](api-endpoint.md#rerank-post-v1rerank), each request a
+transient job, for a model with catalogue role `rerank`. The host step ran on
 2026-12-02 at llama.cpp v0.8.0 (`8642541b2`): `llama-server --rerank` against a
 float32 transformers reference on 48 hand-written query–passage pairs in
 English, Italian and Chinese. Method, raw scores and the timing caveat (a
@@ -453,6 +455,13 @@ Neither v2-m3 GGUF declares `bert.pooling_type`, so a rerank session must
 request rank pooling itself. SHA-256: pin conversion
 `6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e`, gpustack
 `a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3`.
+
+The owner approved the pin conversion as the catalogue file (2026-12-02). The
+proposed catalogue id is rerank-bge-v2-m3, and its models-v1 release assets
+are `rerank-bge-v2-m3_bge-reranker-v2-m3-Q8_0.gguf`, `rerank-bge-v2-m3_LICENSE`
+(the Apache-2.0 text) and `rerank-bge-v2-m3_NOTICE`. The entry waits for the
+Series S probe, with a LocalState override until then. Its `headroom_mb` is the
+host peak until the console measures it: 837 MiB, rounded up to 850.
 
 ## H. Gaps still open
 

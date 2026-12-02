@@ -54,7 +54,7 @@ TEST_CASE("catalogue: the shipped manifest parses whole") {
         // A model that loads per use as a transient job carries its measured
         // headroom; a chat model never does (it is the resident session).
         const std::string role = m.value("role", std::string());
-        if (e.kind == L"diffusion" || role == "transcription")
+        if (e.kind == L"diffusion" || role == "transcription" || role == "rerank")
             CHECK(e.headroom_mb > 0);
         else
             CHECK(e.headroom_mb == 0);

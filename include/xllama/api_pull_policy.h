@@ -55,12 +55,15 @@ inline bool api_pull_model_allowed(const PullModelDescriptor& model) {
     // POST /v1/audio/transcriptions, ships in the same change (#912).
     if (model.role == "transcription" && model.kind != "ort-genai")
         return false;
+    // A reranker runs through llama.cpp rank pooling only (#558).
+    if (model.role == "rerank" && model.kind != "gguf")
+        return false;
     // Defence in depth: /api/pull reads the bundled list today; the same
     // withdrawn list is dropped from LocalState overrides in LoadModelManifest.
     if (model_id_is_withdrawn(model.name))
         return false;
     if (!model.role.empty() && model.role != "coding" && model.role != "embedding" &&
-        model.role != "transcription")
+        model.role != "transcription" && model.role != "rerank")
         return false;
     for (const auto& pin : model.sha256_pins) {
         if (!valid_pull_sha256(pin))
@@ -70,10 +73,11 @@ inline bool api_pull_model_allowed(const PullModelDescriptor& model) {
 }
 
 // Whether a completed pull loads the model into the resident session. A
-// transcription model is a transient job (ADR 0016 §3): each request loads
-// and frees it, so the pull ends at the download and the chat model stays.
+// transcription model (ADR 0016 §3) and a reranker (#558) are transient jobs:
+// each request loads and frees them, so the pull ends at the download and the
+// chat model stays.
 inline bool api_pull_loads_session(const std::string& role) {
-    return role != "transcription";
+    return role != "transcription" && role != "rerank";
 }
 
 class ApiPullGate {

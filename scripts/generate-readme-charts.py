@@ -437,7 +437,7 @@ def matrix_md(rows, catalogue, n_ctx_default: int, released: set[str] | None, ce
     for e in catalogue["models"]:
         role = e.get("role", "")
         kind = e.get("kind", "ort-genai")
-        if kind == "diffusion" or role in ("embedding", "transcription"):
+        if kind == "diffusion" or role in ("embedding", "transcription", "rerank"):
             continue
         name = e["name"]
         weights = [f for f in e["files"] if f["filename"].endswith((".gguf", ".onnx"))]
