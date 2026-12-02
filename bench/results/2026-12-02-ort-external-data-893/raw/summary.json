@@ -1,0 +1,208 @@
+{
+ "perf": {
+  "s360m": {
+   "merged": {
+    "peak_mib": 708.0,
+    "load_ms": 1696.0,
+    "prompt_tok_s": 258.35,
+    "decode_tok_s": 72.2,
+    "runs": 3
+   },
+   "xd": {
+    "peak_mib": 524.0,
+    "load_ms": 1393.0,
+    "prompt_tok_s": 258.03,
+    "decode_tok_s": 71.94,
+    "runs": 3
+   }
+  },
+  "s1.7b": {
+   "merged": {
+    "peak_mib": 2326.0,
+    "load_ms": 6369.0,
+    "prompt_tok_s": 58.07,
+    "decode_tok_s": 20.9,
+    "runs": 3
+   },
+   "xd": {
+    "peak_mib": 2320.0,
+    "load_ms": 6998.0,
+    "prompt_tok_s": 58.11,
+    "decode_tok_s": 20.87,
+    "runs": 3
+   }
+  },
+  "whisper": {
+   "merged": {
+    "peak_mib": 677,
+    "load_ms": 1241.4,
+    "after_load_ws_mib": 472,
+    "wer": 0.0662,
+    "texts": [
+     "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+     "Nor is Mr. Quilter's manner less interesting than his matter.",
+     "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similarly is drawn from eating and its results occur most readily to the mind.",
+     "He has graved doubts whether Sir Frederick Layton's work is really Greek after all and can discover in it but little of Rocky Ithaca.",
+     "Linnell's pictures are a sort of upgards and atom paintings, and Mason's exquisite ittles are as national as a jingo poem. Mr. Birkett Foster's landscapes smile at one much in the same way that Mr. Carker used to flash his teeth. And Mr. John Collier gives his sitter a cheerful slap on the back before he says like a shampooer in a Turkish bath. Next man"
+    ],
+    "median_rtf": 0.1033
+   },
+   "xd": {
+    "peak_mib": 570,
+    "load_ms": 3947.3,
+    "after_load_ws_mib": 358,
+    "wer": 0.0662,
+    "texts": [
+     "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+     "Nor is Mr. Quilter's manner less interesting than his matter.",
+     "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similarly is drawn from eating and its results occur most readily to the mind.",
+     "He has graved doubts whether Sir Frederick Layton's work is really Greek after all and can discover in it but little of Rocky Ithaca.",
+     "Linnell's pictures are a sort of upgards and atom paintings, and Mason's exquisite ittles are as national as a jingo poem. Mr. Birkett Foster's landscapes smile at one much in the same way that Mr. Carker used to flash his teeth. And Mr. John Collier gives his sitter a cheerful slap on the back before he says like a shampooer in a Turkish bath. Next man"
+    ],
+    "median_rtf": 0.1052
+   }
+  }
+ },
+ "memory": {
+  "s360m": {
+   "merged": {
+    "private_mib": 538.265625,
+    "nonprivate_mib": 76.90625,
+    "ws_peak_mib": 665.5390625,
+    "n": 15
+   },
+   "xd": {
+    "private_mib": 308.04296875,
+    "nonprivate_mib": 120.99609375,
+    "ws_peak_mib": 533.38671875,
+    "n": 15
+   }
+  },
+  "s1.7b": {
+   "merged": {
+    "private_mib": 1875.7265625,
+    "nonprivate_mib": 76.890625,
+    "ws_peak_mib": 2319.3125,
+    "n": 15
+   },
+   "xd": {
+    "private_mib": 1460.265625,
+    "nonprivate_mib": 101.953125,
+    "ws_peak_mib": 2278.93359375,
+    "n": 15
+   }
+  },
+  "whisper": {
+   "merged": {
+    "private_mib": 630.8828125,
+    "nonprivate_mib": 34.8984375,
+    "ws_peak_mib": 665.78125,
+    "n": 41
+   },
+   "xd": {
+    "private_mib": 519.41796875,
+    "nonprivate_mib": 42.61328125,
+    "ws_peak_mib": 562.03125,
+    "n": 45
+   }
+  }
+ },
+ "new_dumps": [],
+ "criteria": [
+  {
+   "criterion": "1 mapping (private)",
+   "model": "s360m",
+   "verdict": "PASS",
+   "detail": "private 538->308 (-230, need 144); non-private 77->121"
+  },
+  {
+   "criterion": "1 mapping (private)",
+   "model": "s1.7b",
+   "verdict": "PASS",
+   "detail": "private 1876->1460 (-415, need 307); non-private 77->102"
+  },
+  {
+   "criterion": "1 mapping (private)",
+   "model": "whisper",
+   "verdict": "PASS",
+   "detail": "private 631->519 (-111, need 80); non-private 35->43"
+  },
+  {
+   "criterion": "2 peak saving",
+   "model": "s360m",
+   "verdict": "PASS",
+   "detail": "peak 708->524 (-184, need 144)"
+  },
+  {
+   "criterion": "2 peak saving",
+   "model": "s1.7b",
+   "verdict": "FAIL",
+   "detail": "peak 2326->2320 (-6, need 307)"
+  },
+  {
+   "criterion": "2 peak saving",
+   "model": "whisper",
+   "verdict": "PASS",
+   "detail": "peak 677->570 (-107, need 80)"
+  },
+  {
+   "criterion": "3 whisper WER/text",
+   "model": "whisper",
+   "verdict": "PASS",
+   "detail": "WER merged 0.0662 xd 0.0662; transcripts identical"
+  },
+  {
+   "criterion": "4 greedy + tok/s",
+   "model": "s360m",
+   "verdict": "PASS",
+   "detail": "greedy identical (3/3); prefill 258.4->258.0, decode 72.2->71.9"
+  },
+  {
+   "criterion": "4 greedy + tok/s",
+   "model": "s1.7b",
+   "verdict": "PASS",
+   "detail": "greedy identical (3/3); prefill 58.1->58.1, decode 20.9->20.9"
+  },
+  {
+   "criterion": "5 load <= +20 %",
+   "model": "s360m",
+   "verdict": "PASS",
+   "detail": "load 1696->1393 ms"
+  },
+  {
+   "criterion": "5 load <= +20 %",
+   "model": "s1.7b",
+   "verdict": "PASS",
+   "detail": "load 6369->6998 ms"
+  },
+  {
+   "criterion": "5 load <= +20 %",
+   "model": "whisper",
+   "verdict": "FAIL",
+   "detail": "load 1241->3947 ms"
+  },
+  {
+   "criterion": "6 restarts",
+   "model": "s360m",
+   "verdict": "PASS",
+   "detail": "3/3 restarts ok; new dumps: 0"
+  },
+  {
+   "criterion": "6 restarts",
+   "model": "s1.7b",
+   "verdict": "PASS",
+   "detail": "3/3 restarts ok; new dumps: 0"
+  },
+  {
+   "criterion": "6 restarts",
+   "model": "whisper",
+   "verdict": "PASS",
+   "detail": "3/3 restarts ok; new dumps: 0"
+  }
+ ],
+ "per_model": {
+  "s360m": true,
+  "s1.7b": false,
+  "whisper": false
+ }
+}

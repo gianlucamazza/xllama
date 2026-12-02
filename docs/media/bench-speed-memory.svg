@@ -325,15 +325,15 @@ z
 " clip-path="url(#pd0d2d9a22f)" style="fill: #3b82f6"/>
    </g>
    <g id="PathCollection_4">
-    <path d="M 166.193752 91.643547 
-C 167.093099 91.643547 167.955733 91.286232 168.591668 90.650298 
-C 169.227602 90.014363 169.584917 89.151729 169.584917 88.252382 
-C 169.584917 87.353034 169.227602 86.490401 168.591668 85.854466 
-C 167.955733 85.218531 167.093099 84.861217 166.193752 84.861217 
-C 165.294404 84.861217 164.431771 85.218531 163.795836 85.854466 
-C 163.159901 86.490401 162.802587 87.353034 162.802587 88.252382 
-C 162.802587 89.151729 163.159901 90.014363 163.795836 90.650298 
-C 164.431771 91.286232 165.294404 91.643547 166.193752 91.643547 
+    <path d="M 144.520799 95.652524 
+C 145.420147 95.652524 146.28278 95.295209 146.918715 94.659274 
+C 147.55465 94.02334 147.911964 93.160706 147.911964 92.261359 
+C 147.911964 91.362011 147.55465 90.499377 146.918715 89.863443 
+C 146.28278 89.227508 145.420147 88.870194 144.520799 88.870194 
+C 143.621452 88.870194 142.758818 89.227508 142.122884 89.863443 
+C 141.486949 90.499377 141.129634 91.362011 141.129634 92.261359 
+C 141.129634 93.160706 141.486949 94.02334 142.122884 94.659274 
+C 142.758818 95.295209 143.621452 95.652524 144.520799 95.652524 
 z
 " clip-path="url(#pd0d2d9a22f)" style="fill: #10b981"/>
    </g>
@@ -529,13 +529,13 @@ z
     <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="131.910329" y="78.293527" transform="rotate(-0 131.910329 78.293527)">Gemma-3-270M</text>
    </g>
    <g id="text_18">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="172.193752" y="99.252382" transform="rotate(-0 172.193752 99.252382)">SmolLM2-360M</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="190.215283" y="99.741652" transform="rotate(-0 190.215283 99.741652)">LFM2.5-1.2B (GPU)</text>
    </g>
    <g id="text_19">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="190.215283" y="108.741652" transform="rotate(-0 190.215283 108.741652)">LFM2.5-1.2B (GPU)</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="150.520799" y="89.261359" transform="rotate(-0 150.520799 89.261359)">SmolLM2-360M</text>
    </g>
    <g id="text_20">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: end; fill: #1f2328" x="139.580889" y="104.07788" transform="rotate(-0 139.580889 104.07788)">Qwen2.5-Coder-0.5B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="151.580889" y="118.07788" transform="rotate(-0 151.580889 118.07788)">Qwen2.5-Coder-0.5B</text>
    </g>
    <g id="text_21">
     <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="230.852069" y="147.301166" transform="rotate(-0 230.852069 147.301166)">SmolLM2-360M (GPU)</text>
@@ -664,7 +664,7 @@ z
    </g>
   </g>
   <g id="text_38">
-   <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 351.247998)">Same rows as the throughput chart: Xbox Series S as recorded, runs dated 2026-07-25 to 2026-12-01, source bench/benchmark-summary.json -&gt;</text>
+   <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 351.247998)">Same rows as the throughput chart: Xbox Series S as recorded, runs dated 2026-07-27 to 2026-12-02, source bench/benchmark-summary.json -&gt;</text>
    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 360.250049)">bench/results/.</text>
    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 369.2521)">Peak working set is the process during the bench run, not the download size; not a speed claim beyond these runs.</text>
   </g>
