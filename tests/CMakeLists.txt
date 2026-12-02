@@ -60,6 +60,8 @@ add_executable(xllama-tests
     test_mic_select.cpp
     test_multipart.cpp
     test_api_transcription.cpp
+    test_api_rerank.cpp
+    test_rerank.cpp
     test_api_delete.cpp
     test_latency_stats.cpp
     test_session.cpp

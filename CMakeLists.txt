@@ -105,6 +105,7 @@ add_library(xllama STATIC
     src/bridge/session_ort.cpp
     src/bridge/asr.cpp
     src/bridge/embedding.cpp
+    src/bridge/rerank.cpp
     src/bridge/kv_store.cpp
     src/bridge/bench.cpp
     src/bridge/platform.cpp
@@ -129,6 +130,7 @@ add_library(xllama STATIC
     src/bridge/api_origin.cpp
     src/bridge/multipart.cpp
     src/bridge/api_transcription.cpp
+    src/bridge/api_rerank.cpp
     src/bridge/api_delete.cpp
     src/bridge/audio_pcm.cpp
     src/bridge/mic_select.cpp

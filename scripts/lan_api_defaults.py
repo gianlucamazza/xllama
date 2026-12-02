@@ -10,7 +10,7 @@ the header reaches every harness without a second literal to forget:
   RECOVERY_LIMIT_S   kClientGoneRecoveryLimit  include/xllama/sse.h
                      (kClientGoneRecoveryIntervals * kSseKeepaliveInterval)
   NON_CHAT_ROLES     the roles role_is_chat    include/xllama/routing_policy.h
-                     excludes ("embedding", "transcription")
+                     excludes ("embedding", "transcription", "rerank")
 
 API_PORT in the environment overrides the port, as validate-api.sh documents;
 the harness that starts the endpoint writes it to LocalState\\api-port.txt.
