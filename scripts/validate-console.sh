@@ -168,8 +168,8 @@ console_exit() {
 			settings_failed=1
 		}
 	fi
-	# prompt.txt and diffuse-progress.txt (taesd's generate_image; run_autopilot
-	# deletes the progress file), after the settings restore stopped the app
+	# prompt.txt, diffuse-progress.txt and diffuse-out.png(.done) (taesd's
+	# generate_image; run_autopilot deletes the progress file), after the settings restore stopped the app
 	# (#1112). A failure names the file and its copy.
 	if ! localstate_restore; then
 		rc=1
@@ -1870,9 +1870,11 @@ case "$CMD" in
 routing | settings | gguf | longchat | longchat-repeat | kvsnap | coderpaste | thinkcut | thinkdone | genroom | taesd | store | all)
 	record_app_state
 	backup_user_settings || exit 1
-	# The image gate writes prompt.txt and diffuse-progress.txt, and every run
-	# deletes the progress file: the EXIT handler puts both back (#1112).
-	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" prompt.txt diffuse-progress.txt || exit 1
+	# The image gate writes prompt.txt, diffuse-progress.txt and the owner's last
+	# image (diffuse-out.png and its .done), and every run deletes the progress
+	# file: the EXIT handler puts them back (#1112).
+	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" prompt.txt diffuse-progress.txt \
+		diffuse-out.png diffuse-out.png.done || exit 1
 	;;
 esac
 case "$CMD" in

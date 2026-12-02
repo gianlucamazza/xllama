@@ -59,12 +59,14 @@ it whatever was there before.
 
 The helper also takes a path under LocalState (`training\samples.jsonl`), and
 the autopilot drivers use it for the files their runs write (#1112):
-`validate-console.sh` puts back `prompt.txt` and `diffuse-progress.txt`
-(the `taesd` gate's `generate_image` writes both, and every run deletes the
-progress file). `validate-console-training.sh rate` and `rate-stale` put back
-the owner's `training\samples.jsonl`. `capture-store-screenshots.sh` puts back
-`settings.json`, `prompt.txt` and `diffuse-progress.txt`, and
-`capture-demo-video.sh` puts back those three and `training\samples.jsonl`.
+`validate-console.sh` puts back `prompt.txt`, `diffuse-progress.txt`, and the
+owner's last image, `diffuse-out.png` and `diffuse-out.png.done`. The `taesd`
+gate's `generate_image` writes all four, and every run deletes the progress
+file. `validate-console-training.sh rate` and `rate-stale` put back the owner's
+`training\samples.jsonl`. `capture-store-screenshots.sh` puts back
+`settings.json` and the four image files, and `capture-demo-video.sh` puts back
+those five and `training\samples.jsonl`. `diffuse-result.csv` is left as the
+run writes it: it is the measurement log the `taesd` gate reads.
 `tests/test_console_localstate_restore.py` derives the files from each driver's
 autopilot ops (`set_*`, `generate_image`, `rate`) and fails when a driver does
 not register them. `validate-console.sh` and `validate-console-training.sh`

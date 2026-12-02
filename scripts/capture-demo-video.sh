@@ -47,8 +47,9 @@
 # all on exit. The removal stops the app, so the app is started again after it.
 # A removal that cannot be verified fails the run and prints the retry
 # (validate-console.sh cleanup with the retained journal).
-# settings.json (set_model, set_sampling), prompt.txt and diffuse-progress.txt
-# (generate_image) and training\samples.jsonl (rate) are saved before the run
+# settings.json (set_model, set_sampling), prompt.txt, diffuse-progress.txt and
+# the owner's last image, diffuse-out.png and its .done (generate_image), and
+# training\samples.jsonl (rate) are saved before the run
 # and put back, or removed again, on exit (#1112).
 
 set -euo pipefail
@@ -331,6 +332,7 @@ bind_temp_chats "$DEMO_SCRIPT" "${chat_ids[@]}" >"${WORK}/autopilot.json"
 
 # Before anything below or the run changes them.
 localstate_remember "$DEPLOY" "$PFN" "$WORK" settings.json prompt.txt diffuse-progress.txt \
+	diffuse-out.png diffuse-out.png.done \
 	'training\samples.jsonl'
 delete_file "autopilot-done.txt"
 delete_file "autopilot-mark.txt"

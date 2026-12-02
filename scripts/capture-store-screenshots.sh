@@ -33,8 +33,8 @@
 # is the same before and after (#1097). Removing it stops the app, so the app is
 # started again afterwards. When the removal cannot be verified the script fails
 # and prints the retry (validate-console.sh cleanup with the retained journal).
-# settings.json (set_model), prompt.txt and diffuse-progress.txt (generate_image)
-# are saved before the run and put back, or removed again, on exit (#1112).
+# settings.json (set_model), prompt.txt, diffuse-progress.txt and the owner's last
+# image, diffuse-out.png and its .done (generate_image), are saved before the run and put back, or removed again, on exit (#1112).
 
 set -euo pipefail
 
@@ -285,7 +285,8 @@ mkdir -p "$OUT_DIR"
 # A marker or a done-file left by an earlier run would release the first mark
 # instantly, and we would screenshot the splash screen.
 # Before anything below or the run changes them.
-localstate_remember "$DEPLOY" "$PFN" "$WORK" settings.json prompt.txt diffuse-progress.txt
+localstate_remember "$DEPLOY" "$PFN" "$WORK" settings.json prompt.txt diffuse-progress.txt \
+	diffuse-out.png diffuse-out.png.done
 delete_file "autopilot-mark.txt"
 delete_file "autopilot-done.txt"
 delete_file "diffuse-progress.txt"

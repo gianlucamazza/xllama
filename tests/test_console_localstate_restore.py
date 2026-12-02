@@ -323,7 +323,10 @@ class AutopilotOwnerFiles(unittest.TestCase):
     SETTINGS_OPS = {"set_model", "set_sampling", "set_system_prompt", "set_routing",
                     "set_kv_reuse", "set_taesd"}
     OP_FILES = {
-        "generate_image": ("prompt.txt", "diffuse-progress.txt"),  # mainpage-image.cpp
+        # mainpage-image.cpp and diffuse.cpp. diffuse-result.csv is left out: it is
+        # the measurement log the taesd gate reads back.
+        "generate_image": ("prompt.txt", "diffuse-progress.txt", "diffuse-out.png",
+                           "diffuse-out.png.done"),
         "rate": ("training\\samples.jsonl",),  # SubmitFeedback
         **{op: ("settings.json",) for op in SETTINGS_OPS},
     }
