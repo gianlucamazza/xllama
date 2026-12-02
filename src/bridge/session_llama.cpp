@@ -44,9 +44,7 @@
     #include "xllama/memory_admission.h"
     #include "xllama/session_spec.h"
 
-    // llama_get_memory_breakdown: exported by libllama, declared outside
-    // include/ (common/fit.cpp includes it the same way).
-    #include "../src/llama-ext.h"
+// llama_get_memory_breakdown (llama-ext.h) comes in through llama_gpu.h.
 
     #include <vector>
 
@@ -189,7 +187,9 @@ class LlamaSession final : public Session {
     bool m_kv_q8 = false;           // #171: q8_0 KV + forced flash attention
     bool m_prompt_lookup = false;   // #210: draft-free speculative decoding
     bool m_prefix_snapshots = true; // hybrid prefix snapshots; false = opt out
-    int m_gpu_layers = 0;           // layers on the d3d12 backend (llama_gpu.h)
+    int m_gpu_layers = 0;    // layers asked of the d3d12 backend (llama_gpu.h); > 0 = GPU path
+    int m_placed_layers = 0; // layers llama.cpp placed there (gguf_placed_gpu_layers)
+    std::uint64_t m_d3d12_weight_bytes = 0; // measured once the context exists
 
     // #169 / #723: whether the resident KV supports front-drop eviction + RoPE
     // shift (InPlace for attention-only; Rebuild for hybrid/recurrent). Known
@@ -208,7 +208,8 @@ class LlamaSession final : public Session {
           m_n_ctx(n_ctx), m_n_threads(n_threads), m_n_batch(n_batch), m_n_ubatch(n_ubatch),
           m_model_path(std::move(model_path)), m_mparams(mparams), m_kv_q8(kv_q8),
           m_prompt_lookup(prompt_lookup), m_prefix_snapshots(prefix_snapshots),
-          m_gpu_layers(gpu_layers) {}
+          m_gpu_layers(gpu_layers),
+          m_placed_layers(gguf_placed_gpu_layers(gpu_layers, m_model.get())) {}
 
     // Embedding and default-KV fallback can allocate a different context than
     // the one admitted on load. Current process and GPU usage include weights.
@@ -244,7 +245,11 @@ class LlamaSession final : public Session {
     }
 
     int gpu_layers() const override {
-        return m_gpu_layers;
+        return m_placed_layers;
+    }
+
+    std::uint64_t gpu_weight_bytes() const override {
+        return m_d3d12_weight_bytes;
     }
 
     // Lazy context creation, shared by generate() and the state-file entry
@@ -285,6 +290,10 @@ class LlamaSession final : public Session {
                     *err = "failed to create context";
                 log_output("[xllama] session: failed to create context\n");
                 return false;
+            }
+            if (m_gpu_layers > 0) {
+                m_d3d12_weight_bytes = gguf_d3d12_weight_bytes(m_ctx.get());
+                log_gguf_gpu_placement(m_placed_layers, m_gpu_layers, m_d3d12_weight_bytes);
             }
             const bool is_hybrid = llama_model_is_hybrid(m_model.get());
             const bool is_recurrent = llama_model_is_recurrent(m_model.get());
@@ -328,10 +337,11 @@ class LlamaSession final : public Session {
 
     InferenceResult generate(const GenerateParams& gp) override try {
         InferenceResult res;
-        res.gpu_layers = m_gpu_layers;
+        res.gpu_layers = m_placed_layers;
 
         if (!ensure_ctx(&res.error_msg))
             return res;
+        res.gpu_weight_bytes = m_d3d12_weight_bytes;
         llama_context* ctx = m_ctx.get();
 
         // KV-cache reuse: a continuation turn (reuse_kv && !reset_kv) keeps the

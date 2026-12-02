@@ -78,8 +78,13 @@ code — LFM2 short-conv, Qwen biases — and splits the sampler chain).
 
 These are the cases in `dev_supports_op` at [827c22a](https://github.com/gianlucamazza/xllama/commit/827c22af2d361a4b6e185e332a50ef9a3c335609).
 `D3D12_Weights` holds read-only weights. `D3D12_Host` lets both processors
-access activations. A requested layer count alone cannot establish which
-operators executed. The predicates are in the
+access activations. A layer count alone cannot establish which operators
+executed. `InferenceResult::gpu_layers` is the request capped at the model's
+layers + 1, as in llama.cpp's "offloaded N/M layers" log line. A weight whose
+type no kernel reads stays in a CPU buffer inside a "GPU" layer. The measured
+placement is `gpu_weight_bytes`, the bytes in `D3D12_Weights` (log line
+`gguf gpu layers placed: …`), and execution is the D3D12 phase counters
+([#1032](https://github.com/gianlucamazza/xllama/issues/1032)). The predicates are in the
 [placement rules](../src/bridge/ggml_d3d12_rules.cpp), the dispatch loop in the
 [backend](../src/bridge/ggml_d3d12_graph.cpp) and the HLSL in [shaders](../shaders).
 

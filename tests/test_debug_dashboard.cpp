@@ -113,6 +113,14 @@ TEST_CASE("debug dashboard shows the applied GPU layers, and the request when it
     // A request is not a reading: it never stands in for the applied count.
     CHECK(format_debug_gpu_layers({}, some(99)) == "unavailable (requested 99)");
     CHECK(format_debug_gpu_layers({}, {}) == kDebugUnavailable);
+    // #1032: the layers placed (the request capped at the model's layers + 1)
+    // and the bytes measured in D3D12_Weights; zero bytes add nothing.
+    const auto bytes = [](uint64_t v) { return xllama::DebugMetric<uint64_t>::make(v); };
+    CHECK(format_debug_gpu_layers(some(17), some(99), bytes(692'879'360)) ==
+          "17 (requested 99), 660.8 MiB on D3D12");
+    CHECK(format_debug_gpu_layers(some(17), some(17), bytes(1'048'576)) == "17, 1.0 MiB on D3D12");
+    CHECK(format_debug_gpu_layers(some(17), some(99), bytes(0)) == "17 (requested 99)");
+    CHECK(format_debug_gpu_layers(some(0), some(0), {}) == "0");
 
     DebugDashboardInputs in;
     in.hub_snapshot_available = true;
