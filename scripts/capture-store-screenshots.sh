@@ -26,6 +26,13 @@
 # chat view only reports "> Image ready — open [*] Image to view", so a frame
 # taken there shows chat text and a status line, not the image — measured, and
 # it is why an earlier "03-image" state was removed rather than kept.
+#
+# The conversation the frames show is a journaled fixture (new_temp_chat in
+# console-temp-chats.sh, opened with load_chat), not an autopilot new_chat whose
+# id only the app knows: on exit the script removes it, so the owner's history
+# is the same before and after (#1097). Removing it stops the app, so the app is
+# started again afterwards. When the removal cannot be verified the script fails
+# and prints the retry (validate-console.sh cleanup with the retained journal).
 
 set -euo pipefail
 
@@ -40,6 +47,8 @@ DEPLOY="${SCRIPT_DIR}/deploy.sh"
 source "${SCRIPT_DIR}/wdp-curl-auth.sh"
 BASE_URL="$(wdp_base_url)"
 wdp_setup_curl_auth
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/wdp-file-upload.sh"
 
 OUT_DIR="${REPO_ROOT}/docs/screenshots/store"
 MODEL="lfm25-350m"
@@ -80,13 +89,45 @@ PFN=$("${DEPLOY}" pfn 2>/dev/null)
 }
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"; wdp_curl_auth_cleanup' EXIT
+TMPDIR_LOCAL="$WORK" # the chat journal and the cleanup's scratch files
+APP_LAUNCHED=0
+# shellcheck source=scripts/console-temp-chats.sh
+source "${SCRIPT_DIR}/console-temp-chats.sh"
+
+# shellcheck disable=SC2329 # invoked from the EXIT trap
+screenshots_exit() {
+	local rc="$1" keep=0
+	trap - EXIT
+	if ! cleanup_temp_chats_or_retain; then
+		rc=1
+		keep=1
+	fi
+	# The cleanup stopped the app this script started; leave it running.
+	if ((APP_LAUNCHED)); then
+		"${DEPLOY}" start-app "$PFN" >/dev/null || rc=1
+	fi
+	((keep)) || rm -rf "$WORK"
+	wdp_curl_auth_cleanup
+	exit "$rc"
+}
+trap 'screenshots_exit "$?"' EXIT
 
 FILE_EP="${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState"
 
+# upload_file <local> [remote_subdir] [remote_name]
 upload_file() {
-	curl "${CURL_AUTH[@]}" -H "X-CSRF-Token:${CSRF_TOKEN}" -X POST \
-		-F "file=@${1};type=application/octet-stream" "$FILE_EP" >/dev/null
+	local local_path="$1" remote_dir="${2:-}" remote_name="${3:-}" ep="$FILE_EP"
+	if [[ -n "$remote_dir" ]]; then
+		"${DEPLOY}" mkdir-localstate "$PFN" "$remote_dir" >/dev/null || return 1
+		ep="${ep}%5C${remote_dir//\\/%5C}"
+	fi
+	wdp_upload_file_request "$ep" "$local_path" "$remote_name"
+}
+
+# The chat cleanup stops the app before it rewrites chats\index.json.
+stop_app() {
+	"${DEPLOY}" stop-app "$PFN" >&2 || return 1
+	sleep 2
 }
 
 delete_file() {
@@ -170,10 +211,13 @@ STATES=(
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
+# The conversation the frames show, journaled before it exists on the console.
+CHAT_ID=$(new_temp_chat "ap-store-shots")
+
 {
 	printf '{\n  "total_timeout_s": 1500,\n  "actions": [\n'
 	printf '    {"op": "set_model", "name": "%s"},\n' "$(json_escape "$MODEL")"
-	printf '    {"op": "new_chat"}'
+	printf '    {"op": "load_chat", "id": "%s"}' "$CHAT_ID"
 	for state in "${STATES[@]}"; do
 		IFS='|' read -r label op payload <<<"$state"
 		case "$op" in
@@ -233,6 +277,7 @@ printf '1\n' >"${WORK}/disclaimer.accepted"
 upload_file "${WORK}/disclaimer.accepted"
 upload_file "${WORK}/autopilot.json"
 upload_file "${WORK}/autopilot.flag"
+APP_LAUNCHED=1
 restart_app
 
 CAPTURED_STATES=()
