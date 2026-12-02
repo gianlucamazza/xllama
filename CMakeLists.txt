@@ -128,6 +128,7 @@ add_library(xllama STATIC
     src/bridge/multipart.cpp
     src/bridge/api_transcription.cpp
     src/bridge/audio_pcm.cpp
+    src/bridge/mic_select.cpp
     src/bridge/sse.cpp
     src/bridge/stop_sequence_filter.cpp
     src/bridge/tool_transcript.cpp
