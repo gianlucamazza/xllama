@@ -159,7 +159,8 @@ std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t 
             out += ",\"trained\":{\"base\":" + (t.base.id.empty() ? "null" : quoted(t.base.id)) +
                    ",\"base_source\":" + quoted(t.base.source) + ",\"method\":" + quoted(t.method) +
                    ",\"created\":" + quoted(t.created) +
-                   ",\"samples\":" + std::to_string(t.samples) + "}";
+                   ",\"samples\":" + std::to_string(t.samples) +
+                   ",\"adapter\":" + boolean(t.adapter) + "}";
         }
 
         out += ",\"capabilities\":{\"tools\":" + std::string(boolean(m.tools)) +

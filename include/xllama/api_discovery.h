@@ -104,7 +104,8 @@ struct ModelInfo {
 // model's "sampling" is {"temperature":…,"top_p":…,"top_k":…,
 // "repetition_penalty":…,"source":{<field>:"default"|"model"}}. "origin"
 // is always present; a trained model adds "trained":{"base":<catalogue id or
-// null>,"base_source":…,"method":…,"created":…,"samples":…}.
+// null>,"base_source":…,"method":…,"created":…,"samples":…,"adapter":<bool>}
+// (adapter: a LoRA applied at load to the base catalogue model).
 std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t created);
 
 // GET /api/catalog lists a bundled catalogue entry unless its id is withdrawn

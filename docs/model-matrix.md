@@ -362,20 +362,32 @@ measurements. Series S protocol and maximum-input memory validation passed on
 2026-09-28; the source/package-bound outcomes live in
 [`2026-09-28-console-api-validation.json`](../bench/results/2026-09-28-console-api-validation.json).
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
-passed the Series S contract check only; throughput and retrieval quality are
-not yet measured. Each still passes 17 contract requests on the main MSVC
+passed the Series S contract check; their host retrieval quality is in the
+table below, and Series S throughput is not yet measured. Each still passes 17 contract requests on the main MSVC
 package. The maximum BGE input is bounded by the API logical batch, not its
 larger catalogue context; see
 [API limits](api-endpoint.md#embeddings-apiembed-apiembeddings-v1embeddings).
 Process high-water marks do not establish a separate Nomic peak-memory bound.
 
-| Model                   | Catalogue            | Arch           | Quant  | Pooling | n_ctx | Width | License    | Host peak RSS | Status                                                                                                                              |
-| ----------------------- | -------------------- | -------------- | ------ | ------- | ----: | ----: | ---------- | ------------: | ----------------------------------------------------------------------------------------------------------------------------------- |
-| BGE-M3                  | `embed-bge-m3`       | bert           | Q8_0   | CLS     |  8192 |  1024 | MIT        |       746 MiB | **host + Series S contract PASS** · contract check only; throughput and retrieval quality not yet measured                          |
-| Nomic Embed Text v2 MoE | `embed-nomic-v2-moe` | nomic-bert-moe | Q8_0   | mean    |   512 |   768 | Apache-2.0 |       632 MiB | **host + Series S contract PASS** · contract check only; throughput and retrieval quality not yet measured · task prefixes required |
-| Qwen3-Embedding-4B      | —                    | qwen3          | Q4_K_M | last    |  2048 |  2560 | Apache-2.0 |      4411 MiB | **not catalogued** · exceeds 3584 MiB host gate                                                                                     |
+| Model                   | Catalogue            | Arch           | Quant  | Pooling | n_ctx | Width | License    | Host peak RSS | Status                                                                                                                                        |
+| ----------------------- | -------------------- | -------------- | ------ | ------- | ----: | ----: | ---------- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| BGE-M3                  | `embed-bge-m3`       | bert           | Q8_0   | CLS     |  8192 |  1024 | MIT        |       746 MiB | **host + Series S contract PASS** · host retrieval measured 2026-12-02 (below); Series S throughput not yet measured                          |
+| Nomic Embed Text v2 MoE | `embed-nomic-v2-moe` | nomic-bert-moe | Q8_0   | mean    |   512 |   768 | Apache-2.0 |       632 MiB | **host + Series S contract PASS** · host retrieval measured 2026-12-02 (below); Series S throughput not yet measured · task prefixes required |
+| Qwen3-Embedding-4B      | —                    | qwen3          | Q4_K_M | last    |  2048 |  2560 | Apache-2.0 |      4411 MiB | **not catalogued** · exceeds 3584 MiB host gate                                                                                               |
 
 Model SHA-256 pins: BGE-M3 `950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167`, Nomic `36c5817bc25f379e62021f49efde05b10ed3b0c93ab8059c43173a7a5de73565`. Qwen candidate pin (not catalogued): `2b0cf8f17b4c723c27303015383c27ec4bf2d8314bb677d05e920dd70bb0f16b`.
+
+### Host retrieval quality (2026-12-02)
+
+`scripts/eval-embedding-retrieval.py` on the host, through the llama-server of the repo pin (llama.cpp v0.8.0) with the app's input rule (one input per request, cut to 512 tokens) and each model card's prefixes. SciFact is the BEIR test set over a seeded 600-document corpus; Belebele is the Italian set as retrieval. Gates were frozen first. Receipts, licence check and the paired comparison: [`2026-12-02-embedding-retrieval`](../bench/results/2026-12-02-embedding-retrieval/README.md). Throughput is from a shared, loaded host (1-minute load 10–20) and only ranks the models roughly; it is not a Series S figure.
+
+| Model                | Status                                                        | GGUF size | SciFact-600 nDCG@10 / recall@10 | Belebele-ita nDCG@10 / recall@10 | Host corpus tok/s (SciFact) | Host peak RSS |
+| -------------------- | ------------------------------------------------------------- | --------: | ------------------------------- | -------------------------------- | --------------------------: | ------------: |
+| EmbeddingGemma 2     | candidate (#522): Series S console bench next, not catalogued |   296 MiB | **0.942** / **0.980**           | **0.942** / 0.974                |                          71 |       477 MiB |
+| `embed-nomic-v2-moe` | catalogue                                                     |   489 MiB | 0.860 / 0.927                   | 0.939 / 0.980                    |                          83 |       656 MiB |
+| `embed-bge-m3`       | catalogue                                                     |   605 MiB | 0.807 / 0.897                   | 0.939 / **0.981**                |                          76 |       773 MiB |
+
+Paired against `embed-nomic-v2-moe` (per-query nDCG@10, 95% bootstrap): EmbeddingGemma 2 is +0.082 [+0.053, +0.112] on SciFact, +0.003 [−0.006, +0.012] on Belebele and +0.023 [+0.013, +0.032] pooled, so it passes the declared gate (pooled above zero, no task below). `embed-bge-m3` is −0.053 [−0.074, −0.031] on SciFact and ties on Belebele: it is weaker on English scientific retrieval at 512 tokens, but not below on every interval, so it is not flagged. Its longer context is not tested here. EmbeddingGemma 2's licence is Apache-2.0 and its origin and GGUF repos are ungated, unlike EmbeddingGemma-300M (§F).
 
 ---
 
@@ -467,8 +479,8 @@ host peak until the console measures it: 837 MiB, rounded up to 850.
    the verdicts are in §F. Of the 2026-07-27 seeds, LFM2.5-230M shipped and the
    rest were not displaced. WS-E (embeddings) now has a named LAN API consumer;
    BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
-   pass host screening and the Series S contract check only (see §G);
-   throughput and retrieval quality are not yet measured. WS-F (ASR): microphone capture PASS on Series S 2026-09-30 (#241). No ASR model is catalogued yet.
+   pass host screening and the Series S contract check (see §G); host
+   retrieval quality was measured on 2026-12-02, Series S throughput is not yet measured. WS-F (ASR): microphone capture PASS on Series S 2026-09-30 (#241). No ASR model is catalogued yet.
 7. ~~**W3 gpubw** (#211)~~ — **closed PASS** Series S **119.07 GB/s** STREAM;
    H6 eng **#228** (`docs/phase15-re-opt.md`).
 8. ~~**MiniCPM5-1B Series S T3**~~ — **closed** 2026-09-30: reject — measured
@@ -666,7 +678,7 @@ November 2026 Series S tracking:
 (Model candidates, Nov 2026 (Series S)). Open candidates:
 [#522](https://github.com/gianlucamazza/xllama/issues/522) LFM3-1.7B (thinking; T3 and GSM8K in
 [`2026-12-01-v080-ladder-522`](../bench/results/2026-12-01-v080-ladder-522/), the reasoning tier was decided in
-[#981](https://github.com/gianlucamazza/xllama/issues/981): LFM3 enters only if it wins Series S time-to-answer) and EmbeddingGemma 2 (host PASS; no entry without a retrieval reason),
+[#981](https://github.com/gianlucamazza/xllama/issues/981): LFM3 enters only if it wins Series S time-to-answer) and EmbeddingGemma 2 (host retrieval eval passed on 2026-12-02, beating `embed-nomic-v2-moe` on SciFact and tying it on Italian, see §G; the Series S console bench is next, then a manifest entry only if it passes),
 [#907](https://github.com/gianlucamazza/xllama/issues/907) Phi-tiny-MoE (waits for an upstream fix),
 [#959](https://github.com/gianlucamazza/xllama/issues/959) Falcon-E (licence review first).
 These are not catalogue entries. This page records no reopen verdict for them.

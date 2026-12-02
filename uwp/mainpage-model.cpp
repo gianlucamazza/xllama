@@ -239,6 +239,17 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
         // accepting any gguf. Empty expected → loose fallback (USB/WDP/no entry).
         auto manifest = ::xllama::LoadModelManifest();
         const ::xllama::ManifestEntry* entry = ::xllama::FindManifestEntry(manifest, model_name);
+        // A trained adapter loads its base's catalogue file: provisioning it is
+        // provisioning the base (downloaded like any catalogue model). Its own
+        // directory is complete, or the catalogue would not list it.
+        if (entry) {
+            if (const std::wstring base = ::xllama::trained_adapter_base(*entry); !base.empty()) {
+                log_output("[xllama] EnsureModel: '" + ::xllama::wstring_to_utf8(model_name) +
+                           "' is an adapter on '" + ::xllama::wstring_to_utf8(base) + "'\n");
+                model_name = base;
+                entry = ::xllama::FindManifestEntry(manifest, model_name);
+            }
+        }
         std::vector<std::wstring> expected_files;
         if (entry)
             for (const auto& f : entry->files)
