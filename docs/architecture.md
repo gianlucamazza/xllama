@@ -1229,6 +1229,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_context_shift.cpp`           | `context_shift.h` — #169 / #723 shift admission, mode selection (`InPlace` / `Rebuild`), checkpoint selection, turn-aligned discard                   |
 | `test_granite_hybrid_snapshot.cpp` | #512 restore on Granite-4.0-H-Tiny (opt-in `XLLAMA_GRANITE_H_TINY`; skips in CI)                                                                      |
 | `test_prompt_budget.cpp`           | `prompt_budget.h`                                                                                                                                     |
+| `test_probe_host.cpp`              | Probe rows' `host` from the operator's declaration (#1022): `membw` body with `-t1`, the other five rows, verdict parsers                             |
 | `test_ramceil.cpp`                 | `ramceil.h`                                                                                                                                           |
 | `test_routing_policy.cpp`          | `routing_policy.h`                                                                                                                                    |
 | `test_model_sampling.cpp`          | `model_sampling.h` (layer order, catalogue `sampling` parse, bundled manifest)                                                                        |
