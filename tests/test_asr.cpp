@@ -151,6 +151,114 @@ TEST_CASE("asr: non-speech tokens follow the reference rule") {
     suppress_logits(nullptr, 0, {1});
 }
 
+namespace {
+
+std::string repeat_text(const std::string& unit, int n) {
+    std::string out;
+    for (int i = 0; i < n; ++i)
+        out += unit;
+    return out;
+}
+
+// whisper-small's transcript of the Italian fixture (host, CPU fp32), and the
+// greedy loop the same model wrote on a repeated word (#1093).
+const std::string kItalianTranscript =
+    "Ciascuno avrebbe voluto tutto per sé per la sua lite il signor avvocato, ma prevedeva "
+    "che questi, dovendo dare udienza a tanti nella mattinata, gli avrebbe accordato "
+    "pochissimo tempo e che stanco, esausto dalla troppa fatica, con quella temperatura di "
+    "quaranta gradi.";
+
+} // namespace
+
+// #1093: the reference's zlib ratio, estimated. Python's zlib gives 2.50 for
+// "ciao " x 8, 1.43 for "no, " x 5, 1.45 for the transcript and 32.5 for the
+// loop; the estimate falls on the same side of 2.4 for each.
+TEST_CASE("asr: compression ratio estimates the reference's zlib ratio") {
+    CHECK(compression_ratio("") == 0.0);
+    // 40 bytes: 5 literals, one match, 8 of framing.
+    CHECK(compression_ratio(repeat_text("ciao ", 8)) == doctest::Approx(2.5));
+    CHECK(compression_ratio(repeat_text("no, ", 5)) == doctest::Approx(20.0 / 15.0));
+    const double normal = compression_ratio(kItalianTranscript);
+    CHECK(normal > 1.0);
+    CHECK(normal < 1.4);
+    // A match is at most 258 bytes: a long loop still costs a match per 258.
+    const std::string loop = repeat_text("Mr. Quull, ", 89);
+    CHECK(compression_ratio(loop) > 20.0);
+    CHECK(compression_ratio(loop) < 70.0);
+}
+
+TEST_CASE("asr: token log-probability is the log softmax") {
+    const std::vector<float> uniform(4, 0.5f);
+    CHECK(token_logprob(uniform.data(), uniform.size(), 2) == doctest::Approx(std::log(0.25)));
+    std::vector<float> row = {0.0f, std::log(3.0f), -INFINITY};
+    CHECK(token_logprob(row.data(), row.size(), 1) == doctest::Approx(std::log(0.75)));
+    CHECK(std::isinf(token_logprob(row.data(), row.size(), 2))); // suppressed
+    CHECK(std::isinf(token_logprob(row.data(), row.size(), 3))); // outside the row
+    CHECK(std::isinf(token_logprob(row.data(), row.size(), -1)));
+    CHECK(std::isinf(token_logprob(nullptr, 0, 0)));
+    const std::vector<float> none(3, -INFINITY);
+    CHECK(std::isinf(token_logprob(none.data(), none.size(), 0)));
+}
+
+TEST_CASE("asr: a failed decode falls back (reference thresholds)") {
+    DecodeAttempt good;
+    good.ended = true;
+    good.avg_logprob = -0.3;
+    good.compression_ratio = 1.4;
+    CHECK_FALSE(needs_fallback(good));
+
+    DecodeAttempt a = good;
+    a.ended = false; // max_length without end-of-text, or ended as a runaway
+    CHECK(needs_fallback(a));
+    a = good;
+    a.compression_ratio = 2.41;
+    CHECK(needs_fallback(a));
+    a.compression_ratio = kCompressionRatioThreshold; // the reference compares strictly
+    CHECK_FALSE(needs_fallback(a));
+    a = good;
+    a.avg_logprob = -1.01;
+    CHECK(needs_fallback(a));
+    a.avg_logprob = kLogprobThreshold;
+    CHECK_FALSE(needs_fallback(a));
+
+    CHECK(kFallbackTemperatures.front() == 0.0f); // greedy first
+    CHECK(kFallbackTemperatures.back() == 1.0f);
+    CHECK(std::is_sorted(kFallbackTemperatures.begin(), kFallbackTemperatures.end()));
+}
+
+TEST_CASE("asr: a runaway decode is recognised before max_length") {
+    // A short legitimate repeat is left to the full-length checks.
+    CHECK_FALSE(is_runaway(repeat_text("ciao ", 8)));
+    CHECK_FALSE(is_runaway(kItalianTranscript));
+    CHECK(kItalianTranscript.size() >= kRunawayMinBytes);
+    const std::string loop = repeat_text("Mr. Quull, ", 19); // 209 bytes, about 57 tokens
+    CHECK(loop.size() >= kRunawayMinBytes);
+    CHECK(is_runaway(loop));
+    CHECK_FALSE(is_runaway(loop.substr(0, kRunawayMinBytes - 1)));
+}
+
+TEST_CASE("asr: the returned attempt is the first good one, else the best failed one") {
+    const auto attempt = [](float t, bool ended, double lp, double ratio) {
+        DecodeAttempt a;
+        a.temperature = t;
+        a.ended = ended;
+        a.avg_logprob = lp;
+        a.compression_ratio = ratio;
+        return a;
+    };
+    // The first attempt that passes, even when a later one scores higher.
+    CHECK(best_attempt({attempt(0.0f, false, -0.1, 30.0), attempt(0.2f, true, -0.5, 1.4),
+                        attempt(0.4f, true, -0.2, 1.3)}) == 1);
+    // None passes: a text within the ratio beats a loop, whatever its score.
+    CHECK(best_attempt({attempt(0.0f, true, -0.1, 30.0), attempt(0.2f, true, -1.5, 1.4)}) == 1);
+    // Then one that ended with end-of-text.
+    CHECK(best_attempt({attempt(0.0f, false, -0.5, 1.4), attempt(0.2f, true, -1.5, 1.4)}) == 1);
+    // Then the higher average log-probability; the earliest on a tie.
+    CHECK(best_attempt({attempt(0.0f, true, -1.2, 1.4), attempt(0.2f, true, -1.1, 1.4)}) == 1);
+    CHECK(best_attempt({attempt(0.0f, true, -1.2, 1.4), attempt(0.2f, true, -1.2, 1.4)}) == 0);
+    CHECK(best_attempt({attempt(0.0f, false, -0.1, 30.0)}) == 0);
+}
+
 #ifdef XLLAMA_USE_ORT
 namespace {
 
@@ -214,6 +322,9 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
     CHECK(plain.text.back() != ' ');
     CHECK(plain.timings.tokens > 0);
     CHECK(plain.timings.generate_ms > 0.0);
+    // Clean speech passes the greedy attempt: no fallback (#1093).
+    CHECK(plain.attempts == 1);
+    CHECK(plain.temperature == 0.0f);
 
     // A run past its budget is ended and reported, not left hanging, and the
     // model stays usable for the next call (#1059).
@@ -221,6 +332,7 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
     CHECK(cut.timed_out);
     CHECK(cut.ran_model);
     CHECK(cut.text.empty());
+    CHECK(cut.attempts == 0);
     const Transcript after_cut = t.transcribe(*input, "en");
     CHECK_FALSE(after_cut.timed_out);
     CHECK(words(after_cut.text) == expected);
@@ -308,5 +420,69 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
         listed.insert(std::string(code));
     CHECK(listed.size() == whisper_languages().size());
     CHECK(listed == from_tokenizer);
+}
+// #1093: greedy decoding ran to max_length on Series S (444 tokens of repeated
+// text). On the host, whisper-base writes the same runaway (444 tokens) for
+// half a second of the fixture repeated to 29.5 s; the fallback must end it.
+// Speech padded with room noise and a click keeps its greedy text.
+TEST_CASE("asr: a runaway decode falls back and stays bounded") {
+    const char* model = std::getenv("XLLAMA_TEST_ASR_MODEL");
+    if (!model || !*model) {
+        MESSAGE("XLLAMA_TEST_ASR_MODEL not set: skipped");
+        return;
+    }
+    std::ifstream f(std::string(XLLAMA_TEST_FIXTURE_DIR) + "/asr/librispeech-1272-128104-0000.wav",
+                    std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(f)), {});
+    const auto speech = xllama::audio::parse_wav(bytes);
+    REQUIRE(speech);
+    REQUIRE(speech->sample_rate == xllama::audio::kAsrSampleRate);
+    REQUIRE(speech->channels == 1);
+    constexpr int kRate = xllama::audio::kAsrSampleRate;
+    const std::size_t total = kRate * 59 / 2; // 29.5 s, inside kAsrMaxSeconds
+    Transcriber t(model);
+
+    // "Mr. Quil", 0.55-1.05 s, over and over.
+    xllama::audio::Pcm loop = *speech;
+    loop.samples.clear();
+    const auto word_begin = speech->samples.begin() + kRate * 55 / 100;
+    const auto word_end = speech->samples.begin() + kRate * 105 / 100;
+    while (loop.samples.size() + (word_end - word_begin) <= total)
+        loop.samples.insert(loop.samples.end(), word_begin, word_end);
+    const auto looped = xllama::audio::prepare_asr_input(loop);
+    REQUIRE(looped);
+    const Transcript runaway = t.transcribe(*looped, "en");
+    MESSAGE(runaway.text);
+    CHECK(runaway.ran_model);
+    CHECK_FALSE(runaway.timed_out);
+    // Any faithful transcript of a repeated word compresses past 2.4, so the
+    // greedy attempt fails whatever the CPU's rounding.
+    CHECK(runaway.attempts > 1);
+    CHECK(runaway.attempts <= kFallbackTemperatures.size());
+    // is_runaway ends a loop at about kRunawayMinBytes: nothing near max_length.
+    CHECK(runaway.timings.tokens < 150);
+    CHECK(runaway.text.size() < 2 * kRunawayMinBytes);
+
+    // Speech, then room noise at about -50 dBFS and a click before the end:
+    // the click keeps the whole 29.5 s in the decoder's window.
+    xllama::audio::Pcm padded = *speech;
+    padded.samples.resize(total, 0.0f);
+    std::uint32_t state = 1093;
+    for (float& s : padded.samples) {
+        state = state * 1664525u + 1013904223u;
+        s += (static_cast<float>(state >> 8) / (1u << 24) - 0.5f) * 0.011f;
+    }
+    for (std::size_t i = total - kRate / 2; i < total - kRate / 2 + kRate / 20; ++i)
+        padded.samples[i] += (i % 2 ? 0.1f : -0.1f);
+    const auto noisy = xllama::audio::prepare_asr_input(padded);
+    REQUIRE(noisy);
+    REQUIRE(noisy->mono16k().size() > static_cast<std::size_t>(kRate * 28));
+    const Transcript kept = t.transcribe(*noisy, "en");
+    MESSAGE(kept.text);
+    CHECK(kept.attempts == 1);
+    CHECK(kept.temperature == 0.0f);
+    CHECK(words(kept.text) ==
+          words("MISTER QUILTER IS THE APOSTLE OF THE MIDDLE CLASSES AND WE ARE GLAD TO WELCOME "
+                "HIS GOSPEL"));
 }
 #endif
