@@ -59,6 +59,7 @@ ApiCapabilities build_api_capabilities() {
     caps.embeddings = true;
     caps.ollama_chat = true;       // /api/chat and /api/generate serve GGUF models
     caps.ollama_keep_alive = true; // session_residency.h: the console app wins
+    caps.rerank = true;            // #558: rank pooling, a transient job
 #endif
 #ifdef XLLAMA_USE_ORT
     caps.images = true;
@@ -108,6 +109,7 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
     out += ",\"catalog\":" + std::string(boolean(caps.catalog));
     out += ",\"transcriptions\":" + std::string(boolean(caps.transcriptions));
     out += ",\"delete\":" + std::string(boolean(caps.delete_trained));
+    out += ",\"rerank\":" + std::string(boolean(caps.rerank));
     // The sampling fields a chat request may set (api_sampling.h, #609); a
     // client sends only these instead of assuming them per version.
     out += "},\"sampling\":[";
@@ -162,7 +164,8 @@ std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t 
                ",\"reasoning\":" + boolean(m.reasoning) +
                ",\"reasoning_control\":" + boolean(m.reasoning_control) +
                ",\"reasoning_budget\":false,\"embedding\":" + boolean(m.embedding) +
-               ",\"ollama_chat\":" + boolean(m.ollama_chat) + "}}";
+               ",\"rerank\":" + boolean(m.rerank) + ",\"ollama_chat\":" + boolean(m.ollama_chat) +
+               "}}";
     }
     out += "]}";
     return out;
@@ -198,7 +201,7 @@ std::string catalog_json(const std::vector<CatalogEntryInfo>& entries) {
             out += ",\"peak_mib\":" + std::to_string(e.peak_mib) + "}";
         }
         out += ",\"capabilities\":{\"reasoning\":" + std::string(boolean(e.reasoning)) +
-               ",\"embedding\":" + boolean(e.embedding) + "}}";
+               ",\"embedding\":" + boolean(e.embedding) + ",\"rerank\":" + boolean(e.rerank) + "}}";
     }
     out += "]}";
     return out;

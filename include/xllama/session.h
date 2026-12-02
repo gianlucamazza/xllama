@@ -9,6 +9,7 @@
 #include "xllama/grammar_spec.h"
 #include "xllama/inference_params.h"
 #include "xllama/memory_admission.h"
+#include "xllama/rerank.h"
 
 #include <atomic>
 #include <cstddef>
@@ -70,6 +71,13 @@ struct SessionParams {
     // in that tail can still restore. Default on; set false (or
     // LocalState\hybrid-prefix-snapshots.txt = 0) to opt out.
     bool prefix_snapshots = true;
+
+    // #558: open the GGUF context with rank pooling, for a cross-encoder
+    // reranker served by rerank(). The GGUFs of these models do not always
+    // declare a pooling type, and llama.cpp opens them with none, so the
+    // catalogue role (routing_policy.h role_is_rerank) decides instead.
+    // llama.cpp only; ORT sessions ignore it.
+    bool rerank = false;
 };
 
 struct GenerateParams {
@@ -219,6 +227,17 @@ struct Session {
         (void)params;
         EmbeddingResult result;
         result.error_msg = "embeddings are not supported by this backend";
+        return result;
+    }
+
+    // Score |params.query| against each document with a cross-encoder
+    // reranker (rerank.h): one forward pass per pair, rank pooling, the raw
+    // relevance logit per document. Needs a session opened with
+    // SessionParams::rerank; other backends report an unsupported error.
+    virtual RerankResult rerank(const RerankParams& params) {
+        (void)params;
+        RerankResult result;
+        result.error_msg = "reranking is not supported by this backend";
         return result;
     }
 

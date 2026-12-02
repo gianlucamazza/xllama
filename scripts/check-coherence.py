@@ -154,7 +154,7 @@ def check_catalogue_measurements(cat: dict, rows: list[dict], err, good) -> None
         return
     rec = cat[recommended[0]]
     problems = []
-    if rec.get("role", "") in ("embedding", "transcription") or rec.get("kind") == "diffusion":
+    if rec.get("role", "") in ("embedding", "transcription", "rerank") or rec.get("kind") == "diffusion":
         problems.append("not a chat model")
     if "measured" not in rec:
         problems.append("no measured figures")

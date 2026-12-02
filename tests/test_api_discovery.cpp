@@ -32,7 +32,8 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["capabilities"]["reasoning_control"] == false);
     CHECK(j["capabilities"]["catalog"] == false);
     CHECK(j["capabilities"]["delete"] == false);
-    CHECK(j["capabilities"].size() == 18);
+    CHECK(j["capabilities"]["rerank"] == false);
+    CHECK(j["capabilities"].size() == 19);
     // The accepted sampling fields, from the same table the request is checked against.
     CHECK(j["sampling"] ==
           json::array({"temperature", "top_p", "top_k", "repetition_penalty", "seed"}));
@@ -76,6 +77,9 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
 #ifdef XLLAMA_USE_LLAMA
     CHECK(caps.ollama_chat);
     CHECK(caps.ollama_keep_alive);
+    CHECK(caps.rerank);
+#else
+    CHECK_FALSE(caps.rerank);
 #endif
     CHECK(caps.catalog);
     CHECK(caps.delete_trained);
@@ -135,7 +139,8 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
                                  {"decode_tps", 36.7},
                                  {"prefill_tps", 130.4},
                                  {"peak_mib", 811}}));
-    CHECK(a["capabilities"] == json({{"reasoning", true}, {"embedding", false}}));
+    CHECK(a["capabilities"] ==
+          json({{"reasoning", true}, {"embedding", false}, {"rerank", false}}));
     // The same sampling object /v1/models reports, sources included.
     CHECK(a["sampling"]["temperature"].get<double>() == doctest::Approx(0.05));
     CHECK(a["sampling"]["source"]["temperature"] == "model");
@@ -151,6 +156,7 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK_FALSE(b.contains("measured"));
     CHECK_FALSE(b.contains("sampling"));
     CHECK(b["capabilities"]["embedding"] == true);
+    CHECK(b["capabilities"]["rerank"] == false);
     CHECK(json::parse(xllama::catalog_json({})) ==
           json({{"object", "list"}, {"data", json::array()}}));
 }
@@ -266,7 +272,7 @@ TEST_CASE("models_list_json reports capabilities.reasoning_control from the poli
     CHECK(caps(1)["reasoning_control"] == false);
     CHECK(caps(2)["reasoning"] == false);
     CHECK(caps(2)["reasoning_control"] == false);
-    CHECK(caps(0).size() == 6);
+    CHECK(caps(0).size() == 7);
     for (size_t i = 0; i < models.size(); ++i)
         CHECK_FALSE(caps(i).value("reasoning_budget", true));
 }
@@ -309,4 +315,26 @@ TEST_CASE("discovery reports a model's bare name and maker beside display, when 
     const json partial = json::parse(xllama::models_list_json({known}, 1));
     CHECK(partial["data"][0]["model_name"] == "LFM2.5 8B-A1B");
     CHECK_FALSE(partial["data"][0].contains("maker"));
+}
+
+TEST_CASE("a reranker reports capabilities.rerank in /v1/models and /api/catalog (#558)") {
+    xllama::ModelInfo model;
+    model.id = "rerank-bge-v2-m3";
+    model.kind = "gguf";
+    model.role = "rerank";
+    model.rerank = true;
+    const json m = json::parse(xllama::models_list_json({model}, 1))["data"][0];
+    CHECK(m["role"] == "rerank");
+    CHECK(m["capabilities"]["rerank"] == true);
+    CHECK(m["capabilities"]["embedding"] == false);
+    CHECK_FALSE(m.contains("sampling"));
+
+    xllama::CatalogEntryInfo entry;
+    entry.id = "rerank-bge-v2-m3";
+    entry.kind = "gguf";
+    entry.role = "rerank";
+    entry.rerank = true;
+    const json c = json::parse(xllama::catalog_json({entry}))["data"][0];
+    CHECK(c["capabilities"] ==
+          json({{"reasoning", false}, {"embedding", false}, {"rerank", true}}));
 }

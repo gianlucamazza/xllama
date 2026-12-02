@@ -44,3 +44,11 @@ Throughput, `-t 4`, eight pairs per request (gpustack GGUF; the extra separator 
 2. **Neither GGUF declares a pooling type.** `bert.pooling_type` is absent, and llama-server logs "model default pooling_type is [-1], but [4] was specified": `--rerank` forces rank pooling. xllama would have to set `LLAMA_POOLING_TYPE_RANK` from the catalogue role. The refusal in `Session::embed` (`llama_pooling_type(ctx) == RANK`) does not fire for these files when they open with the model default.
 3. **One pair must fit one physical batch.** llama-server sets `n_batch = n_ubatch` for a non-causal model and returns 500 "input (542 tokens) is too large to process" above it. This is the same one-microbatch rule the embedding API documents.
 4. **MiniLM-L6 does not work on the pin.** The converter drops the BERT pooler (`bert.pooler.dense`, no `cls.weight`) and feeds every token type id 0, while this cross-encoder was trained with segment B as type 1. Every score collapses to about −0.05. There is no published GGUF to fall back on, so it is not a candidate on this pin.
+
+## In-process check (`Session::rerank`)
+
+The same fixture, with its reference logits, is `tests/fixtures/rerank/bge-reranker-v2-m3-558.json`. The opt-in host test `rerank: bge-reranker-v2-m3 matches the reference on the 48-pair fixture` (`tests/test_rerank.cpp`) runs it through xllama's own rank-pooling session, which builds the pair as llama-server does (`include/xllama/rerank.h`).
+
+- Run: `XLLAMA_TEST_RERANK_MODEL=<pin conversion>`, Release build with tests, `n_ctx` 2048, 4 threads, 2026-12-02.
+- Every pair has the reference's token count. Top-1 agrees on 6/6 queries. The largest logit error is 0.178, the same as through llama-server.
+- The process peaked at 874 MiB, 139 MiB of it before the load. The session's own estimate was 689 MB: 600 MB of weights and 89 MB of compute.
