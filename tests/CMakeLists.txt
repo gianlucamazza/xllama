@@ -152,6 +152,7 @@ if(XLLAMA_BUILD_PROBES)
         test_gpugemv.cpp
         test_gpustep.cpp
         test_ramceil.cpp
+        test_probe_host.cpp
     )
 endif()
 
