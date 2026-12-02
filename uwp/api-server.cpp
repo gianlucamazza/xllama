@@ -28,6 +28,7 @@
     #include "xllama/api_discovery.h"
     #include "xllama/api_failure.h"
     #include "xllama/api_ollama.h"
+    #include "xllama/api_origin.h"
     #include "xllama/api_policy.h"
     #include "xllama/api_pull_policy.h"
     #include "xllama/api_request_fields.h"
@@ -137,6 +138,10 @@ std::mutex g_control_mtx;
 // thread pool, not on run_server's thread).
 StreamSocketListener g_listener{nullptr};
 
+// Browser origins this listener serves (#968, xllama/api_origin.h): read from
+// api-origins.txt when the listener starts, under g_state_mtx.
+::xllama::ApiOriginPolicy g_origin_policy = ::xllama::api_origin_policy_default();
+
 // Xbox blocks binding ports in [57344, 65535] (traffic is silently dropped, per
 // the UWP-on-Xbox known-issues doc); 11443 is the Device Portal. Reject those so
 // an api-port.txt typo fails loudly to the default rather than binding a dead
@@ -158,6 +163,8 @@ struct HttpRequest {
     std::string path;
     std::string content_type; // as sent; multipart routes read their boundary from it
     std::string body;
+    bool has_origin = false; // a browser's Origin header (#968)
+    std::string origin;
     // 0 = a complete, exactly framed request. Otherwise the 4xx to answer with
     // (parse_http_head's codes, 400 for a short body, 408 past a deadline).
     int status = 400;
@@ -219,6 +226,8 @@ HttpRequest read_request(StreamSocket const& socket) {
     }
     req.method = head.method;
     req.path = head.path;
+    req.has_origin = head.has_origin;
+    req.origin = head.origin;
     req.content_type = head.content_type;
 
     const auto body_deadline = clock::now() + ::xllama::kHttpBodyDeadline;
@@ -2562,6 +2571,23 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             return;
         }
 
+        // #968: a web page can make a browser send a simple cross-origin POST
+        // with no preflight; refuse a foreign Origin before any route runs,
+        // the preflight included. Clients without Origin are unaffected.
+        bool origin_ok = true;
+        {
+            std::lock_guard<std::mutex> lock(g_state_mtx);
+            origin_ok = ::xllama::api_origin_allowed(g_origin_policy, req.has_origin, req.origin);
+        }
+        if (!origin_ok) {
+            ::xllama::log_output("[xllama] api: refused origin " + req.origin + " for " +
+                                 req.method + " " + req.path + "\n");
+            write_response(socket, "403 Forbidden",
+                           openai_error_json("origin not allowed: " + req.origin +
+                                             " (add it to LocalState\\api-origins.txt)"));
+            return;
+        }
+
         // The route table is xllama/api_route.h (host-tested).
         const ::xllama::ApiRoute route = ::xllama::resolve_api_route(req.method, req.path);
 
@@ -3017,12 +3043,21 @@ void start_server(int requested_port) {
                          StreamSocketListenerConnectionReceivedEventArgs const& a) {
                 dispatch_connection(a.Socket(), generation);
             });
+        // An absent file keeps the default; an empty one allows no browser.
+        const std::optional<std::string> origins_text =
+            ::xllama::read_local_file(std::string(::xllama::kApiOriginsFile));
+        const bool origins_file = origins_text.has_value();
+        const ::xllama::ApiOriginPolicy origins =
+            ::xllama::api_origin_policy(origins_file, origins_text.value_or(std::string{}));
         listener.BindServiceNameAsync(winrt::to_hstring(std::to_string(port))).get();
         {
             std::lock_guard<std::mutex> lock(g_state_mtx);
             g_listener = listener;
             g_status = {ServerState::Running, port, {}};
+            g_origin_policy = origins;
         }
+        ::xllama::log_output("[xllama] api: browser origins " +
+                             ::xllama::describe_api_origin_policy(origins, origins_file) + "\n");
         ::xllama::log_output("[xllama] api: listening on 0.0.0.0:" + std::to_string(port) +
                              " (OpenAI-compat /v1/chat/completions)\n");
     } catch (winrt::hresult_error const& e) {

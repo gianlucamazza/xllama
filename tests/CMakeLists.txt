@@ -85,6 +85,7 @@ add_executable(xllama-tests
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp
+    test_api_origin.cpp
     test_api_route.cpp
     test_sse.cpp
     test_stop_filter.cpp
