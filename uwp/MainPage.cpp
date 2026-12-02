@@ -108,19 +108,33 @@ void MainPageController::BuildUI() {
     m_apiPanel.Children().Append(m_apiErrorText);
     header.Children().Append(m_apiPanel);
 
-    // ---- Row 1: scroll area (prompt input + output text) ----
+    // ---- Row 1: the debug dashboard (when on), then the scroll area (prompt
+    // input + output text). The panel has its own row above the scrolling body:
+    // inside it, the body scrolled to keep the prompt box in view and cut the
+    // panel's first rows off, and after a turn it scrolled away (#1040).
+    Grid bodyGrid;
+    Grid::SetRow(bodyGrid, 1);
+    bodyGrid.Margin(ThicknessHelper::FromLengths(0, 24, 0, 0));
+    RowDefinition dashboardRow;
+    dashboardRow.Height(GridLengthHelper::Auto());
+    RowDefinition scrollRow;
+    scrollRow.Height(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+    bodyGrid.RowDefinitions().Append(dashboardRow);
+    bodyGrid.RowDefinitions().Append(scrollRow);
+
     m_outputScroll = ScrollViewer();
     Grid::SetRow(m_outputScroll, 1);
     m_outputScroll.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
-    m_outputScroll.Margin(ThicknessHelper::FromLengths(0, 24, 0, 0));
     // IsFocusEngagementEnabled intentionally NOT set on ScrollViewer — only set on the
     // inner TextBox to avoid requiring two A-presses to engage text input on Xbox.
 
     StackPanel bodyStack;
 
-    // Optional debug dashboard: collapsed by default so the chat layout is
-    // unchanged until Settings (or debug-dashboard.flag) opts in.
+    // Optional debug dashboard: collapsed by default, and a collapsed panel
+    // takes no height, so the chat layout is unchanged until Settings (or
+    // debug-dashboard.flag) opts in.
     m_debugDashboardPanel = Border();
+    Grid::SetRow(m_debugDashboardPanel, 0);
     m_debugDashboardPanel.Visibility(Visibility::Collapsed);
     m_debugDashboardPanel.Margin(ThicknessHelper::FromLengths(0, 0, 0, 16));
     m_debugDashboardPanel.Padding(ThicknessHelper::FromLengths(16, 8, 16, 8));
@@ -130,7 +144,7 @@ void MainPageController::BuildUI() {
     m_debugDashboardPanel.Background(
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({200, 14, 18, 24}));
     // Columns of whole sections (split_debug_dashboard_columns), so the panel
-    // fits one screen and is not cut off at the top (#1040). The widths are the
+    // is short and leaves room for the chat below it. The widths are the
     // header's weights: the Inference column is wider so its rows do not wrap.
     Grid debugColumns;
     m_debugDashboardTexts.clear();
@@ -149,7 +163,7 @@ void MainPageController::BuildUI() {
         m_debugDashboardTexts.push_back(text);
     }
     m_debugDashboardPanel.Child(debugColumns);
-    bodyStack.Children().Append(m_debugDashboardPanel);
+    bodyGrid.Children().Append(m_debugDashboardPanel);
 
     m_promptInput = TextBox();
     m_promptInput.PlaceholderText(kPromptPlaceholder);
@@ -286,7 +300,8 @@ void MainPageController::BuildUI() {
 
     // ---- wire grid ----
     outerGrid.Children().Append(header);
-    outerGrid.Children().Append(m_outputScroll);
+    bodyGrid.Children().Append(m_outputScroll);
+    outerGrid.Children().Append(bodyGrid);
     outerGrid.Children().Append(footer);
 
     m_root.Content(outerGrid);

@@ -363,19 +363,23 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     return out.str();
 }
 
-// The panel shows the text in columns so it fits one screen: as one column it
-// was taller than the screen, cut off at the top and scrolled away after a
-// turn (#1040). A column holds whole sections (a section starts at a line that
-// is not indented). The sections are placed tallest first, each in the column
-// that is shortest so far; inside a column they keep the text's order, and the
-// columns are shown in the order of their first section. With today's sections
-// that is Model + Admission | LAN | Inference.
+// The panel shows the text in columns so it is short. As one column of about
+// thirty lines inside the scrolling chat body it was taller than the screen,
+// cut off at the top, and it scrolled away after a turn (#1040). It now sits in
+// its own row above the scrolling body, so it is always whole, and its height
+// is what it takes from the chat below it. A column holds whole sections (a
+// section starts at a line that is not indented). The sections are placed
+// tallest first, each in the column that is shortest so far; inside a column
+// they keep the text's order, and the columns are shown in the order of their
+// first section. With today's sections that is Model + Admission | LAN |
+// Inference: 10, 10 and 13 lines.
 //
-// Three columns of at most 14 lines at the panel's 14 px: measured on a 1080p
-// Device Portal frame from a Series S (2 December 2026), where the panel has
-// about 518 px between the header and the prompt box, 16 of them padding, and
-// a 14 px line takes about 33.6. tests/test_debug_dashboard.cpp holds the full
-// dashboard to the limit, so a new row that breaks the fit fails on the host.
+// kDebugDashboardColumnMaxLines bounds the panel's height. Measured on 1080p
+// Device Portal frames from a Series S (2 December 2026): a 14 px line takes
+// about 33.6 px and the area between the header and the buttons is about
+// 620 px, so 14 lines leave the chat about 130 px. tests/test_debug_dashboard.cpp
+// holds the full dashboard to the limit: a row that makes a column taller
+// fails on the host, and the answer is another column, not a taller panel.
 // kDebugDashboardColumnWeights are the columns' relative widths: the Inference
 // column is wider so its longest rows (the d3d12 phase totals) do not wrap.
 inline constexpr int kDebugDashboardColumns = 3;
