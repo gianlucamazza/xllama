@@ -6,8 +6,9 @@
 # LocalState\models\asr-probe, uploads WAV clips as asr-clip<N>.wav, runs the
 # headless probe, fetches asr-result.json and scores it on the host
 # (scripts/score-asr-probe.py: RTF from the local WAV durations, WER against
-# optional references). Then removes the clips, knobs and result files, and the
-# model files unless --keep-model.
+# optional references). On every exit it removes the clips, the result files and
+# the model files it uploaded (unless --keep-model), puts back the knob files
+# that were there before, and starts the app again if it was running.
 #
 # Every upload goes to the one folder models\asr-probe: Device Portal cannot
 # delete a folder (DELETE on /api/filesystem/apps/folder answers 400
@@ -22,7 +23,10 @@
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/probe-asr.sh --model-dir DIR --clips a.wav b.wav ... [--refs refs.json]
 #       [--model-id ID] [--runs 4] [--language en] [--hint "words"] [--out result.json]
-#       [--keep-model] [--skip-model-upload] [--timeout 1800]
+#       [--keep-model] [--skip-model-upload] [--timeout 1800] [--raw-out DIR]
+# --raw-out DIR keeps asr-result.json and its marker byte for byte as the device
+# wrote them. --out is a relabelled, re-serialised copy, and both device files
+# are deleted at the end, so without it the bytes cannot be checked afterwards.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -40,6 +44,7 @@ OUT=""
 KEEP_MODEL=0
 SKIP_UPLOAD=0
 TIMEOUT_S=1800
+RAW_OUT=""
 CLIPS=()
 MAX_CLIPS=16
 
@@ -75,6 +80,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--timeout)
 		TIMEOUT_S="$2"
+		shift 2
+		;;
+	--raw-out)
+		RAW_OUT="$2"
 		shift 2
 		;;
 	--keep-model)
@@ -135,7 +144,6 @@ PFN=$("$DEPLOY" pfn 2>/dev/null || true)
 }
 
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
 
 upload_local() { # <local> <remote-name>
 	"$DEPLOY" upload-file "$1" "$PFN" "" "$2" >/dev/null
@@ -143,6 +151,41 @@ upload_local() { # <local> <remote-name>
 delete_local() { # <remote-name>
 	"$DEPLOY" delete-file "$PFN" "$1" >/dev/null 2>&1 || true
 }
+
+# The probe replaces the UI process with one that exits, and this script writes
+# knob files another run may have left on purpose. Remember the app and the
+# knobs before touching anything; on every exit, a timeout included, remove
+# what this run uploaded, put the knobs back and start the app again if it was
+# running (#1084).
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+console_app_state_capture "$DEPLOY" "$PFN"
+MODEL_UPLOADED=0
+
+# shellcheck disable=SC2329 # called from the EXIT trap
+cleanup() {
+	"$DEPLOY" stop-app >/dev/null || true
+	local i f
+	for ((i = 0; i < MAX_CLIPS; i++)); do
+		delete_local "asr-clip$i.wav"
+	done
+	delete_local asr.flag
+	delete_local asr-result.json
+	delete_local asr-result.json.done
+	if ((MODEL_UPLOADED == 1 && KEEP_MODEL == 0)); then
+		for f in "$MODEL_DIR"/*; do
+			[[ -f "$f" ]] && "$DEPLOY" delete-file "$PFN" "$(basename "$f")" "models\\$PROBE_DIR" \
+				>/dev/null 2>&1 || true
+		done
+		echo "Removed LocalState\\models\\$PROBE_DIR files (the folder stays for the next run)"
+	fi
+	localstate_restore || true
+	rm -rf "$TMP"
+}
+trap 'console_app_state_finish "$?" cleanup' EXIT
+localstate_remember "$DEPLOY" "$PFN" "$TMP" asr_model.txt asr_runs.txt asr_language.txt asr_hint.txt
 
 "$DEPLOY" stop-app >/dev/null || true
 sleep 1
@@ -184,6 +227,7 @@ for item in items:
     if item.get("Type") == 32:
         print(item["Name"])')
 	echo "Uploading $MODEL_DIR -> LocalState\\models\\$PROBE_DIR ($MODEL_ID) ..."
+	MODEL_UPLOADED=1
 	"$DEPLOY" upload-dir "$MODEL_DIR" "$PFN" "models\\$PROBE_DIR"
 fi
 
@@ -217,6 +261,11 @@ if [[ ! -f "$TMP/done" ]]; then
 	exit 1
 fi
 "$DEPLOY" fetch-file "$PFN" "asr-result.json" "$TMP/asr-result.json"
+if [[ -n "$RAW_OUT" ]]; then
+	mkdir -p "$RAW_OUT"
+	cp "$TMP/asr-result.json" "$RAW_OUT/asr-result.json"
+	cp "$TMP/done" "$RAW_OUT/asr-result.json.done"
+fi
 mkdir -p "$(dirname "$OUT")"
 # The app reports the folder it loaded; label the result with the model id.
 python3 -c 'import json, sys
@@ -224,25 +273,6 @@ result = json.load(open(sys.argv[1]))
 result["model"] = sys.argv[2]
 json.dump(result, open(sys.argv[3], "w"), indent=1)' "$TMP/asr-result.json" "$MODEL_ID" "$OUT"
 echo "Wrote $OUT ($(cat "$TMP/done"))"
-
-"$DEPLOY" stop-app >/dev/null || true
-sleep 1
-for i in "${!CLIPS[@]}"; do
-	delete_local "asr-clip$i.wav"
-done
-delete_local asr_model.txt
-delete_local asr_runs.txt
-delete_local asr_language.txt
-delete_local asr_hint.txt
-delete_local asr-result.json
-delete_local asr-result.json.done
-if ((KEEP_MODEL == 0 && SKIP_UPLOAD == 0)); then
-	for f in "$MODEL_DIR"/*; do
-		[[ -f "$f" ]] && "$DEPLOY" delete-file "$PFN" "$(basename "$f")" "models\\$PROBE_DIR" \
-			>/dev/null 2>&1 || true
-	done
-	echo "Removed LocalState\\models\\$PROBE_DIR files (the folder stays for the next run)"
-fi
 
 score_args=("$OUT" --clips "${CLIPS[@]}" --out "${OUT%.json}.scored.json")
 [[ -n "$REFS" ]] && score_args+=(--refs "$REFS")
