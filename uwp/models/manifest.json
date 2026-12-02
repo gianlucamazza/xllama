@@ -514,6 +514,24 @@
       ]
     },
     {
+      "_comment": "EmbeddingGemma 2 Q8_0 GGUF, text only (gemma-embedding2, mean pooling, 768 dimensions), from ggml-org/embeddinggemma-2-GGUF pinned at revision 6ea3e3a3 (Apache-2.0; origin google/embeddinggemma-2 and the GGUF repo are ungated). The third embedding model, next to embed-nomic-v2-moe and embed-bge-m3; it replaces neither (#522). Ladder: host smoke in bench/results/2026-12-01-v080-ladder-522, host retrieval eval in bench/results/2026-12-02-embedding-retrieval, Series S console bench in bench/results/2026-12-02-embeddinggemma2-series-s; verdicts and figures in docs/model-matrix.md section G. n_ctx 512 is the context the Series S bench measured. No measured block: that field holds chat decode figures. Inputs take the card's task prompts: task: search result | query: ... for queries, title: ... | text: ... for documents.",
+      "name": "embed-gemma2",
+      "display": "EmbeddingGemma 2 (GGUF · embedding)",
+      "model_name": "EmbeddingGemma 2",
+      "maker": "Google DeepMind",
+      "kind": "gguf",
+      "role": "embedding",
+      "n_ctx": 512,
+      "hf_base_url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/6ea3e3a309d12a4779cfda98b8c19800d2d5da71",
+      "files": [
+        {
+          "filename": "embeddinggemma-2-Q8_0.gguf",
+          "approx_bytes": 309855456,
+          "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+        }
+      ]
+    },
+    {
       "_comment": "SD-Turbo fp16 ONNX. Stability AI Community License — LICENSE + NOTICE downloaded alongside from models-v1 (§IV.a). TAESD overlay is not a catalogue entry: Image dialog downloads sd-turbo-fp16_taesd_vae_decoder_model.onnx and sd-turbo-fp16_taesd_LICENSE (MIT) into this tree. headroom_mb 3250: the largest working-set increase over a resident session, 3210 MB with lfm25-350m resident (bench/results/2026-11-25-diffusion-coexistence), rounded up.",
       "name": "sd-turbo-fp16",
       "display": "SD-Turbo (image, GPU fp16)",

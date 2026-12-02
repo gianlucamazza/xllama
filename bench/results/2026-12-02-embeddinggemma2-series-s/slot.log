@@ -1,0 +1,46 @@
+[21:57:40] requests: parity=10 passage-batches=61 queries=50
+[21:57:41] installed pfn=GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14 (no install in this slot)
+[21:57:41] dumps before: 0 lines
+[21:58:12] owner files: 42
+[21:58:31] model dir: embeddinggemma-2-Q8_0.gguf=309855456
+[21:58:34] health: capabilities.embeddings=true runtime.llama_cpp=8642541
+[21:58:35] app_memory_limit_mb=5120
+[21:58:40] === parity (10 texts) ===
+[21:58:44] parity: ok=true min_cos=0.999813 tokens_match=true
+[21:58:44] === Belebele-ita spot check (488 passages, 50 queries) ===
+[22:02:21] belebele: ok=true same_top1=50/50 mean_overlap=0.984
+[22:02:21] === throughput (/api/embed, server time) ===
+input  prompt_tokens  vectors  median_server_s  vectors_per_s  tokens_per_s
+128    127            1        0.371            2.69           342.1
+500    484            1        1.524            0.66           317.5
+128x8  1016           8        2.973            2.69           341.7
+500x8  3872           8        12.199           0.66           317.4
+[22:04:05] peak alone: WorkingSet 550 MiB, PrivateWorkingSet 478 MiB over 306 samples
+[22:04:05] === restarts ===
+[22:04:09] health: capabilities.embeddings=true runtime.llama_cpp=8642541
+[22:04:12] restart 1: /health 200, embeddings capability, model listed, parity cos 0.999935
+[22:04:15] health: capabilities.embeddings=true runtime.llama_cpp=8642541
+[22:04:18] restart 2: /health 200, embeddings capability, model listed, parity cos 0.999935
+[22:04:22] models\embed-gemma2 after delete: 0 item(s)
+[22:04:23] localstate restored: PASS; model files removed: PASS
+running: GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14
+final /health 200
+
+================ #522 Series S EmbeddingGemma 2 bench — 2026-12-02T21:04:48Z — GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14
+criterion                                    verdict  detail
+1 peak alone <= 3584 MiB                     PASS     WorkingSet 550 MiB (private 478; whole slot 550), limit 5120
+2 throughput 127/484 tok, x1 and x8 (report) -        128: 2.69 vec/s 342.1 tok/s; 500: 0.66 vec/s 317.5 tok/s; 128x8: 2.69 vec/s 341.7 tok/s; 500x8: 0.66 vec/s 317.4 tok/s; 
+3 parity 10 texts cos >= 0.999               PASS     min cos 0.999813, tokens match host true
+4 Belebele-ita 50q top-1 >= 49, overlap >= 0.9 PASS     top-1 50/50, mean top-10 overlap 0.984, min 0.8
+5 two restarts, no new dump                  PASS     restarts_ok=1 dumps=PASS
+requests not 200 (report)                    -        0
+housekeeping: owner sha before = after       PASS     walk IDENTICAL (walk-diff.txt)
+housekeeping: LocalState restored            PASS     manifest.json model.txt api.flag
+housekeeping: model folder empty             PASS     models\embed-gemma2
+BENCH: PASS
+    PASS     restarts_ok=1 dumps=PASS
+requests not 200 (report)                    -        0
+housekeeping: owner sha before = after       PASS     walk IDENTICAL (walk-diff.txt)
+housekeeping: LocalState restored            PASS     manifest.json model.txt api.flag
+housekeeping: model folder empty             PASS     models\embed-gemma2
+BENCH: PASS

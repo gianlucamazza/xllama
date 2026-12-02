@@ -15,7 +15,7 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
-    parser.add_argument("model", choices=("embed-bge-m3", "embed-nomic-v2-moe"))
+    parser.add_argument("model", choices=("embed-bge-m3", "embed-nomic-v2-moe", "embed-gemma2"))
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     width = 1024 if args.model == "embed-bge-m3" else 768

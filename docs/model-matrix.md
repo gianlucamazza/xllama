@@ -364,31 +364,48 @@ measurements. Series S protocol and maximum-input memory validation passed on
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
 passed the Series S contract check; their host retrieval quality is in the
 table below, and Series S throughput is not yet measured. Each still passes 17 contract requests on the main MSVC
-package. The maximum BGE input is bounded by the API logical batch, not its
+package. EmbeddingGemma 2 (`embed-gemma2`) joined the catalogue on 2026-12-02 after the
+full ladder: host smoke, host retrieval eval, and a Series S console bench against
+criteria posted first (see below). It is a third embedding model, next to the two,
+and replaces neither. The maximum BGE input is bounded by the API logical batch, not its
 larger catalogue context; see
 [API limits](api-endpoint.md#embeddings-apiembed-apiembeddings-v1embeddings).
 Process high-water marks do not establish a separate Nomic peak-memory bound.
 
-| Model                   | Catalogue            | Arch           | Quant  | Pooling | n_ctx | Width | License    | Host peak RSS | Status                                                                                                                                        |
-| ----------------------- | -------------------- | -------------- | ------ | ------- | ----: | ----: | ---------- | ------------: | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| BGE-M3                  | `embed-bge-m3`       | bert           | Q8_0   | CLS     |  8192 |  1024 | MIT        |       746 MiB | **host + Series S contract PASS** · host retrieval measured 2026-12-02 (below); Series S throughput not yet measured                          |
-| Nomic Embed Text v2 MoE | `embed-nomic-v2-moe` | nomic-bert-moe | Q8_0   | mean    |   512 |   768 | Apache-2.0 |       632 MiB | **host + Series S contract PASS** · host retrieval measured 2026-12-02 (below); Series S throughput not yet measured · task prefixes required |
-| Qwen3-Embedding-4B      | —                    | qwen3          | Q4_K_M | last    |  2048 |  2560 | Apache-2.0 |      4411 MiB | **not catalogued** · exceeds 3584 MiB host gate                                                                                               |
+| Model                   | Catalogue            | Arch             | Quant  | Pooling | n_ctx | Width | License    | Host peak RSS | Status                                                                                                                                                         |
+| ----------------------- | -------------------- | ---------------- | ------ | ------- | ----: | ----: | ---------- | ------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BGE-M3                  | `embed-bge-m3`       | bert             | Q8_0   | CLS     |  8192 |  1024 | MIT        |       746 MiB | **host + Series S contract PASS** · host retrieval measured 2026-12-02 (below); Series S throughput not yet measured                                           |
+| Nomic Embed Text v2 MoE | `embed-nomic-v2-moe` | nomic-bert-moe   | Q8_0   | mean    |   512 |   768 | Apache-2.0 |       632 MiB | **host + Series S contract PASS** · host retrieval measured 2026-12-02 (below); Series S throughput not yet measured · task prefixes required                  |
+| EmbeddingGemma 2        | `embed-gemma2`       | gemma-embedding2 | Q8_0   | mean    |   512 |   768 | Apache-2.0 |       499 MiB | **host + Series S bench PASS** (2026-12-02) · Series S peak 550 MiB, parity cosine ≥ 0.9998 against the host, Belebele-ita top-1 50/50 · task prompts required |
+| Qwen3-Embedding-4B      | —                    | qwen3            | Q4_K_M | last    |  2048 |  2560 | Apache-2.0 |      4411 MiB | **not catalogued** · exceeds 3584 MiB host gate                                                                                                                |
 
-Model SHA-256 pins: BGE-M3 `950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167`, Nomic `36c5817bc25f379e62021f49efde05b10ed3b0c93ab8059c43173a7a5de73565`. Qwen candidate pin (not catalogued): `2b0cf8f17b4c723c27303015383c27ec4bf2d8314bb677d05e920dd70bb0f16b`.
+Model SHA-256 pins: BGE-M3 `950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167`, Nomic `36c5817bc25f379e62021f49efde05b10ed3b0c93ab8059c43173a7a5de73565`, EmbeddingGemma 2 `2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135` (`ggml-org/embeddinggemma-2-GGUF` at `6ea3e3a3`). EmbeddingGemma 2's host peak RSS is the `xllama-cli --embed` VmHWM of the v0.8.0 qualification (`2026-11-28-llama-v080-candidate`). Qwen candidate pin (not catalogued): `2b0cf8f17b4c723c27303015383c27ec4bf2d8314bb677d05e920dd70bb0f16b`.
 
 ### Host retrieval quality (2026-12-02)
 
 `scripts/eval-embedding-retrieval.py` on the host, through the llama-server of the repo pin (llama.cpp v0.8.0) with the app's input rule (one input per request, cut to 512 tokens) and each model card's prefixes. SciFact is the BEIR test set over a seeded 600-document corpus; Belebele is the Italian set as retrieval. Gates were frozen first. Receipts, licence check and the paired comparison: [`2026-12-02-embedding-retrieval`](../bench/results/2026-12-02-embedding-retrieval/README.md). Throughput is from a shared, loaded host (1-minute load 10–20) and only ranks the models roughly; it is not a Series S figure.
 
-| Model                | Status                                                        | GGUF size | SciFact-600 nDCG@10 / recall@10 | Belebele-ita nDCG@10 / recall@10 | Host corpus tok/s (SciFact) | Host peak RSS |
-| -------------------- | ------------------------------------------------------------- | --------: | ------------------------------- | -------------------------------- | --------------------------: | ------------: |
-| EmbeddingGemma 2     | candidate (#522): Series S console bench next, not catalogued |   296 MiB | **0.942** / **0.980**           | **0.942** / 0.974                |                          71 |       477 MiB |
-| `embed-nomic-v2-moe` | catalogue                                                     |   489 MiB | 0.860 / 0.927                   | 0.939 / 0.980                    |                          83 |       656 MiB |
-| `embed-bge-m3`       | catalogue                                                     |   605 MiB | 0.807 / 0.897                   | 0.939 / **0.981**                |                          76 |       773 MiB |
+| Model                | Status                            | GGUF size | SciFact-600 nDCG@10 / recall@10 | Belebele-ita nDCG@10 / recall@10 | Host corpus tok/s (SciFact) | Host peak RSS |
+| -------------------- | --------------------------------- | --------: | ------------------------------- | -------------------------------- | --------------------------: | ------------: |
+| `embed-gemma2`       | catalogue since 2026-12-02 (#522) |   296 MiB | **0.942** / **0.980**           | **0.942** / 0.974                |                          71 |       477 MiB |
+| `embed-nomic-v2-moe` | catalogue                         |   489 MiB | 0.860 / 0.927                   | 0.939 / 0.980                    |                          83 |       656 MiB |
+| `embed-bge-m3`       | catalogue                         |   605 MiB | 0.807 / 0.897                   | 0.939 / **0.981**                |                          76 |       773 MiB |
 
 Paired against `embed-nomic-v2-moe` (per-query nDCG@10, 95% bootstrap): EmbeddingGemma 2 is +0.082 [+0.053, +0.112] on SciFact, +0.003 [−0.006, +0.012] on Belebele and +0.023 [+0.013, +0.032] pooled, so it passes the declared gate (pooled above zero, no task below). `embed-bge-m3` is −0.053 [−0.074, −0.031] on SciFact and ties on Belebele: it is weaker on English scientific retrieval at 512 tokens, but not below on every interval, so it is not flagged. Its longer context is not tested here. EmbeddingGemma 2's licence is Apache-2.0 and its origin and GGUF repos are ungated, unlike EmbeddingGemma-300M (§F).
 
+### Series S console bench of EmbeddingGemma 2 (2026-12-02)
+
+Installed package 1.12.0.3583 (llama.cpp `8642541`), the model alone, the file uploaded under a LocalState override. Criteria were posted on [#522](https://github.com/gianlucamazza/xllama/issues/522#issuecomment-7357967502) before the run. Receipts: [`2026-12-02-embeddinggemma2-series-s`](../bench/results/2026-12-02-embeddinggemma2-series-s/README.md).
+
+| Criterion                                                  | Result                                                                     |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Peak WorkingSet alone ≤ 3584 MiB                           | PASS: 550 MiB                                                              |
+| Parity, 10 texts, cosine ≥ 0.999 against host llama-server | PASS: 0.99981–0.99996, token counts equal                                  |
+| Belebele-ita, 50 questions over 488 passages, against host | PASS: top-1 50/50, mean top-10 overlap 0.984                               |
+| Two restarts, no new dump                                  | PASS                                                                       |
+| Throughput, server time (reported only)                    | 2.69 vectors/s at 127 tokens, 0.66 vectors/s at 484 tokens (318–342 tok/s) |
+
+These are the first Series S embedding throughput figures; `embed-nomic-v2-moe` and `embed-bge-m3` have none yet, so there is no peer to compare them with.
 ---
 
 ## G2. Speech-to-text catalogue (Series S probe)
@@ -425,6 +442,7 @@ the name and the maker of the model it was made from.
 | `llama32-3b`                                  | Meta            | [meta-llama/Llama-3.2-3B-Instruct](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct)       |
 | `granite42-3b`, `granite40-h-tiny`            | IBM             | [ibm-granite](https://huggingface.co/ibm-granite)                                                 |
 | `embed-bge-m3`                                | BAAI            | [BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3)                                                 |
+| `embed-gemma2`                                | Google DeepMind | [google/embeddinggemma-2](https://huggingface.co/google/embeddinggemma-2)                         |
 | `embed-nomic-v2-moe`                          | Nomic AI        | [nomic-ai/nomic-embed-text-v2-moe](https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe)       |
 | `sd-turbo-fp16`                               | Stability AI    | [stabilityai/sd-turbo](https://huggingface.co/stabilityai/sd-turbo)                               |
 | `whisper-base-cpu-fp32`                       | OpenAI          | [openai/whisper-base](https://huggingface.co/openai/whisper-base)                                 |
@@ -678,12 +696,13 @@ November 2026 Series S tracking:
 (Model candidates, Nov 2026 (Series S)). Open candidates:
 [#522](https://github.com/gianlucamazza/xllama/issues/522) LFM3-1.7B (thinking; T3 and GSM8K in
 [`2026-12-01-v080-ladder-522`](../bench/results/2026-12-01-v080-ladder-522/), the reasoning tier was decided in
-[#981](https://github.com/gianlucamazza/xllama/issues/981): LFM3 enters only if it wins Series S time-to-answer) and EmbeddingGemma 2 (host retrieval eval passed on 2026-12-02, beating `embed-nomic-v2-moe` on SciFact and tying it on Italian, see §G; the Series S console bench is next, then a manifest entry only if it passes),
+[#981](https://github.com/gianlucamazza/xllama/issues/981): LFM3 enters only if it wins Series S time-to-answer),
 [#907](https://github.com/gianlucamazza/xllama/issues/907) Phi-tiny-MoE (waits for an upstream fix),
 [#959](https://github.com/gianlucamazza/xllama/issues/959) Falcon-E (licence review first).
 These are not catalogue entries. This page records no reopen verdict for them.
 Decided on 2026-12-01: Granite-4.0-H-Tiny (#525) and Granite 4.2-3B (#521) to §A1; DeepSeek-R1-Distill (#903),
 Granite-4.0-H-1B/350M (#957), MiniCPM5-2B (#520), LFM2.5-2.6B (#519) and K2-Horizon-3.7B (#522) to §F.
+Decided on 2026-12-02: EmbeddingGemma 2 (#522) to §G as `embed-gemma2`, a third embedding model next to the two already catalogued.
 
 The [streamed candidate matrix](research/moe-streaming-candidates.md#header-qualification-for-qwen-deepseek-and-ling-2026-11-28) tracks the separate low-bit Qwen and Qwen Coder study (#720), DeepSeek MLA layouts (#721) and Ling (#526). The resident decisions in §F and §I1 still apply to their measured configurations.
 

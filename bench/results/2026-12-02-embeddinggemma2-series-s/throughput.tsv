@@ -1,0 +1,5 @@
+input	prompt_tokens	vectors	median_server_s	vectors_per_s	tokens_per_s
+128	127	1	0.371	2.69	342.1
+500	484	1	1.524	0.66	317.5
+128x8	1016	8	2.973	2.69	341.7
+500x8	3872	8	12.199	0.66	317.4

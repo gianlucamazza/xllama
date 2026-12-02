@@ -1,0 +1,12 @@
+[21:55:22] requests: parity=10 passage-batches=61 queries=50
+[21:55:23] installed pfn=GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14 (no install in this slot)
+[21:55:23] dumps before: 0 lines
+[21:55:53] owner files: 42
+[21:56:12] model dir: embeddinggemma-2-Q8_0.gguf=309855456
+[21:56:14] health: capabilities.embeddings=true runtime.llama_cpp=8642541
+[21:56:14] STOP: installed build lacks the embeddings capability, llama.cpp >= v0.8.0, or does not list embed-gemma2 with capabilities.embedding
+[21:56:18] models\embed-gemma2 after delete: 0 item(s)
+[21:56:19] localstate restored: PASS; model files removed: PASS
+th capabilities.embedding
+[21:56:18] models\embed-gemma2 after delete: 0 item(s)
+[21:56:19] localstate restored: PASS; model files removed: PASS

@@ -1112,11 +1112,15 @@ curl -s http://<ip-xbox>:11434/v1/embeddings \
 
 - **embed-bge-m3**: BAAI/bge-m3 (Q8_0, 1024 dim, 8192 ctx). Dense retrieval, no required prefix. Not Matryoshka — `dimensions` must be 0 or 1024.
 - **embed-nomic-v2-moe**: nomic-ai/nomic-embed-text-v2-moe (Q8_0, 768 dim, 512 ctx). Client must prepend `search_query:` or `search_document:` to inputs.
+- **embed-gemma2**: google/embeddinggemma-2, text only (ggml-org Q8_0 GGUF, 768 dim, 512 ctx). Client should use the card's task prompts: `task: search result | query: …` for queries and `title: … | text: …` for documents (`title: none` without a title).
 
-Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). The listed models pass host Release smoke and the Series S contract check.
+Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). `embed-bge-m3` and `embed-nomic-v2-moe` pass host Release smoke and the Series S contract check.
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
 passed the Series S contract check. Their host retrieval quality was measured
 on 2026-12-02; Series S throughput is not yet measured.
+EmbeddingGemma 2 (`embed-gemma2`) passed a Series S console bench on 2026-12-02
+(peak, host parity, a retrieval spot check, restarts), not yet the
+`validate-api.sh embed` contract run.
 [Catalogue status](model-matrix.md#g-embedding-api-catalogue-host-and-series-s-validated) owns
 the current validation evidence.
 
