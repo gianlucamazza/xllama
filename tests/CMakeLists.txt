@@ -60,6 +60,7 @@ add_executable(xllama-tests
     test_mic_select.cpp
     test_multipart.cpp
     test_api_transcription.cpp
+    test_api_delete.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
@@ -120,6 +121,7 @@ add_executable(xllama-tests
     test_personalize.cpp
     test_trained_model.cpp
     test_api_config.cpp
+    test_lan_address_display.cpp
     test_api_activity.cpp
     test_api_discovery.cpp
     test_api_ollama.cpp
@@ -153,6 +155,7 @@ if(XLLAMA_BUILD_PROBES)
         test_gpugemv.cpp
         test_gpustep.cpp
         test_ramceil.cpp
+        test_probe_host.cpp
     )
 endif()
 

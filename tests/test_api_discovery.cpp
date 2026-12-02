@@ -32,7 +32,8 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["capabilities"]["reasoning_control"] == false);
     CHECK(j["capabilities"]["reasoning_budget"] == false);
     CHECK(j["capabilities"]["catalog"] == false);
-    CHECK(j["capabilities"].size() == 18);
+    CHECK(j["capabilities"]["delete"] == false);
+    CHECK(j["capabilities"].size() == 19);
     // The accepted sampling fields, from the same table the request is checked against.
     CHECK(j["sampling"] ==
           json::array({"temperature", "top_p", "top_k", "repetition_penalty", "seed"}));
@@ -78,6 +79,7 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
     CHECK(caps.ollama_keep_alive);
 #endif
     CHECK(caps.catalog);
+    CHECK(caps.delete_trained);
 }
 
 TEST_CASE("catalog_lists_entry leaves out withdrawn ids and diffusion assets") {

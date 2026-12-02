@@ -325,9 +325,22 @@ declaration. The package consumes it before running the probe. An empty or
 invalid declaration yields `xbox-unknown`. The autopilot `gpu_selftest` action,
 which runs the same selftest inside the UI process, takes the declaration as an
 optional `hardware` field; there an invalid value fails the script instead.
-Other probes keep their existing
-identity conventions. The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
+The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
 describes the selftest receipt and separate physical SKU evidence.
+
+The six headless probes `membw`, `diskbw`, `gpubw`, `gpugemv`, `gpustep` and
+`ramceil` take the same declaration (#1022). Their drivers
+(`scripts/bench-{diskbw,gpubw,gpugemv,gpustep,ramceil}.sh`) require
+`--hardware xbox-series-s|xbox-series-x` or `XLLAMA_BENCH_HARDWARE` and refuse
+to run without a valid one; `membw` has no driver, so its flag is written by
+hand ([console runbook](../docs/console-validation-runbook.md#probes-and-the-cells-they-fill)).
+The flag holds the declaration, and each row's `host` is
+`<sku>-declared`, or `xbox-unknown` for an empty or invalid flag; `membw`'s
+single-thread row adds `-t1`. Rows recorded before this change carry the
+literal `xbox-series-s` (`xbox-series-s-t1`). They were Series S runs, stay
+valid as recorded and are not rewritten. The host verdicts
+(`xllama-cli --gpubw-verdict` and the others) do not read the `host` column.
+The Linux CLI probes (`--membw` and the others) label their rows `host`.
 
 Direct text-harness callers must now pass the hardware declaration. The
 Series S prompt sweep, speculative-decoding campaign and fp16 external-data

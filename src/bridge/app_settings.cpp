@@ -220,4 +220,14 @@ std::string format_app_settings(const AppSettings& s) {
     return root.dump(2) + "\n";
 }
 
+std::string selected_model_id(const std::optional<std::string>& settings_json,
+                              const std::string& model_txt) {
+    if (settings_json) {
+        std::string model = parse_app_settings(*settings_json).settings.model;
+        if (!model.empty())
+            return model;
+    }
+    return model_txt;
+}
+
 } // namespace xllama

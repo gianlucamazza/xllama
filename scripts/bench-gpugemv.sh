@@ -4,8 +4,9 @@
 # Prerequisites: CI MSVC package installed on Series S (crossbuild may not launch).
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/bench-gpugemv.sh [--out bench/results/phase15-gpugemv-h63.csv]
-#   ./scripts/bench-gpugemv.sh --out bench/results/phase15-gpugemv-h62.csv --force
+#   ./scripts/bench-gpugemv.sh --hardware xbox-series-s|xbox-series-x [--out bench/results/phase15-gpugemv-h63.csv]
+#   ./scripts/bench-gpugemv.sh --hardware xbox-series-s --out bench/results/phase15-gpugemv-h62.csv --force
+#   (or XLLAMA_BENCH_HARDWARE; required, an operator statement, not detection)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -16,9 +17,14 @@ source "${XBOX_ENV:-$HOME/.config/xllama/xbox-env}"
 OUT="${REPO_ROOT}/bench/results/phase15-gpugemv-h63.csv"
 TIMEOUT_S=300
 FORCE=0
+hardware_arg=""
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+	--hardware)
+		hardware_arg="${2:?--hardware requires xbox-series-s or xbox-series-x}"
+		shift 2
+		;;
 	--out)
 		OUT="$2"
 		shift 2
@@ -28,7 +34,7 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	-h | --help)
-		sed -n '2,14p' "$0"
+		sed -n '2,/^set -/ { /^set -/!p; }' "$0"
 		exit 0
 		;;
 	*)
@@ -37,6 +43,13 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+HARDWARE="${hardware_arg:-${XLLAMA_BENCH_HARDWARE:-}}"
+# The declaration is mandatory and is not detection (#1022, bench/README.md):
+# the app writes its rows' host as <hardware>-declared.
+case "$HARDWARE" in
+xbox-series-s | xbox-series-x) ;;
+*) echo "unsupported benchmark hardware: '${HARDWARE}' (use --hardware xbox-series-s|xbox-series-x or XLLAMA_BENCH_HARDWARE)" >&2; exit 2 ;;
+esac
 
 # H6.1 / H6.2 evidence is immutable. Refuse those paths unless --force.
 realpath_py() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
@@ -62,7 +75,7 @@ source "${SCRIPT_DIR}/console-headless-run.sh"
 
 TMP=$(mktemp -d)
 trap 'console_app_state_finish "$?" rm -rf "$TMP"' EXIT
-: >"$TMP/gpugemv.flag"
+printf '%s' "$HARDWARE" >"$TMP/gpugemv.flag"
 
 upload_flag() {
 	"${SCRIPT_DIR}/deploy.sh" upload-file "$TMP/gpugemv.flag" "$PFN" "" "gpugemv.flag"

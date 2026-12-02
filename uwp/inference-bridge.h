@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
 #include "xllama/device_train.h"
 #include "xllama/inference.h"
@@ -26,27 +27,30 @@ void main_loop();
 // CPU memory-bandwidth micro-bench. Triggered by LocalFolder\membw.flag; writes
 // membw-result.csv (+ .done marker) to LocalState. Pins the DRAM-bandwidth
 // ceiling behind the bandwidth-bound decode number (see docs/benchmarks.md).
-void run_membw();
+// The flag holds the operator-declared hardware name, as d3d12be.flag does:
+// every probe row's host is declared_benchmark_host(hardware) (#1022), here
+// with `-t1` on the single-thread row. The same holds for the probes below.
+void run_membw(const std::string& hardware);
 
 // Disk (NVMe) read-bandwidth micro-bench (SSD-inference assessment). Triggered
 // by LocalFolder\diskbw.flag; writes diskbw-result.csv (+ .done) to LocalState.
 // Pins the sandboxed file-read rate any weight-streaming scheme would divide by.
-void run_diskbw();
+void run_diskbw(const std::string& hardware);
 
 // Phase 15 W3 (#211): own D3D12 compute STREAM read (~1 GB VRAM) + checksum.
 // Triggered by LocalFolder\gpubw.flag; writes gpubw-result.csv (+ .done).
 // Kill criterion 100 GB/s is documented in docs/phase15-re-opt.md — not invented here.
-void run_gpubw();
+void run_gpubw(const std::string& hardware);
 
 // Phase 15 H6.2 (#228): Q4_K GEMV density probe (wave32 + naive A/B).
 // Triggered by LocalFolder\gpugemv.flag; writes gpugemv-result.csv (+ .done even
 // on partial PSO failure). Soft G2 40 GB/s packed, K1=8; not a product backend.
-void run_gpugemv();
+void run_gpugemv(const std::string& hardware);
 
 // GGUF GPU decode probe D1 (docs/gguf-gpu-decode.md). inproc=false: headless
 // gpustep.flag → gpustep-result.csv. inproc=true: gpustep-inproc.flag, run after
 // the XAML window is up → gpustep-inproc-result.csv. Both write a .done marker.
-void run_gpustep(bool inproc);
+void run_gpustep(bool inproc, const std::string& hardware);
 
 // d3d12 ggml backend selftest (docs/gguf-gpu-decode.md, D2a). Triggered by
 // LocalFolder\d3d12be.flag, with optional operator-declared hardware name.
@@ -91,7 +95,7 @@ int gguf_n_threads_knob();
 // Measures how much heap the process can actually commit under GameOS — the
 // number that decides which model quants are admissible, since GGUF weights
 // are read into the heap and not mapped (see include/xllama/ramceil.h).
-void run_ramceil();
+void run_ramceil(const std::string& hardware);
 
 // Phase 16 WS-F (card H16.6): can an AppContainer app on GameOS capture audio?
 // Triggered by LocalFolder\mic.flag; writes mic-result.json (+ .done) holding

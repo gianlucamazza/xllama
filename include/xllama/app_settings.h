@@ -26,6 +26,7 @@
 #include "xllama/sampling.h"         // sampling_defaults
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -91,6 +92,13 @@ struct AppSettingsLoad {
 };
 
 AppSettingsLoad parse_app_settings(std::string_view json);
+
+// The chat model the app has selected: settings.json "model", else the
+// LocalState model.txt knob; empty when neither names one. |settings_json| is
+// nullopt when settings.json is absent. LoadSettings starts the app from it, and
+// DELETE /api/delete reads it to refuse that model (trained_model.h).
+std::string selected_model_id(const std::optional<std::string>& settings_json,
+                              const std::string& model_txt);
 
 // Pretty-printed JSON object with a trailing newline. Floats are written with
 // the shortest text that reads back as the same float.

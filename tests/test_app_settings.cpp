@@ -263,3 +263,14 @@ TEST_CASE("app settings: reasoning budget (#680) is off unless set, and range-ch
         CHECK(r.settings.reasoning_budget == xllama::kReasoningBudgetOff);
     }
 }
+
+TEST_CASE("app settings: the selected model is settings.json's, else model.txt's") {
+    using xllama::selected_model_id;
+    CHECK(selected_model_id(std::string(R"({"model":"personalized"})"), "lfm25-350m") ==
+          "personalized");
+    CHECK(selected_model_id(std::string(R"({"model":""})"), "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::string(R"({"kv_reuse":true})"), "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::string("not json"), "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::nullopt, "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::nullopt, "").empty());
+}
