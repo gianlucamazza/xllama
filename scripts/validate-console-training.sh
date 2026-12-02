@@ -100,6 +100,8 @@ redact_json_file() {
 source "${SCRIPT_DIR}/console-run-log.sh"
 # shellcheck source=scripts/console-temp-chats.sh
 source "${SCRIPT_DIR}/console-temp-chats.sh"
+# shellcheck source=scripts/console-localstate-restore.sh
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
 
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 training_exit() {
@@ -108,6 +110,12 @@ training_exit() {
 	# This run's chats first: the cleanup stops the app, and device-train's
 	# restore below may start it again.
 	if ! cleanup_temp_chats_or_retain; then
+		rc=1
+		keep_journal=1
+	fi
+	# The owner's files a mode set aside (rate: training\samples.jsonl, #1112).
+	# The copies are in TMPDIR_LOCAL, so a failed restore keeps it.
+	if ! localstate_restore; then
 		rc=1
 		keep_journal=1
 	fi
@@ -459,6 +467,9 @@ print([(m.get("role"), m.get("content", "")[:160]) for m in d.get("messages", []
 
 validate_rate() {
 	echo "=== Preference capture (autopilot rate) ==="
+	# The like this run writes is test data: the owner's samples.jsonl goes back
+	# as it was on exit, or the next personalisation trains on it (#1112).
+	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'training\samples.jsonl' || return 1
 	# F04: the sample must be this run's. A run id in the prompt binds it, and the
 	# like count must grow by exactly one; an older like proves nothing.
 	local run_id prompt rate_op

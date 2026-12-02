@@ -16,31 +16,37 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts" / "console-localstate-restore.sh"
 
-DEPLOY = """#!/usr/bin/env bash
+DEPLOY = r"""#!/usr/bin/env bash
 echo "$*" >>"$CALLS"
+# <dir> under $REMOTE for a LocalState subfolder argument (backslashes).
+at() { local d="${1:-}"; echo "$REMOTE${d:+/${d//\\//}}"; }
 case "$1" in
 list-localstate)
     [[ "${BROKEN_LISTING:-0}" == 0 ]] || { echo "<html>"; exit 0; }
     items=""
-    for f in "$REMOTE"/*; do
+    for f in "$(at "${3:-}")"/*; do
         [[ -e "$f" ]] || continue
-        items="${items:+$items,}{\\"Name\\":\\"$(basename "$f")\\"}"
+        items="${items:+$items,}{\"Name\":\"$(basename "$f")\"}"
     done
-    echo "{\\"Items\\":[$items]}" ;;
+    echo "{\"Items\":[$items]}" ;;
 fetch-file)
     [[ "${BROKEN_FETCH:-}" != "$3" ]] || exit 22
-    [[ -e "$REMOTE/$3" ]] || exit 22
-    cp "$REMOTE/$3" "$4" ;;
+    [[ -f "$(at "${5:-}")/$3" ]] || exit 22
+    cp "$(at "${5:-}")/$3" "$4" ;;
 upload-file)
     [[ "${BROKEN_UPLOAD:-0}" == 0 ]] || exit 1
-    cp "$2" "$REMOTE/$(basename "$2")" ;;
-delete-file) rm -f "${REMOTE:?}/${3:?}" ;;
+    mkdir -p "$(at "${4:-}")"
+    cp "$2" "$(at "${4:-}")/${5:-$(basename "$2")}" ;;
+delete-file) rm -f "$(at "${4:-}")/${3:?}" ;;
+start-app | stop-app) ;;
 *) exit 2 ;;
 esac
 """
 
 
-class LocalStateRestore(unittest.TestCase):
+class StubConsole:
+    """A console directory and a deploy.sh stub acting on it."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -69,6 +75,8 @@ class LocalStateRestore(unittest.TestCase):
     def names(self):
         return sorted(p.name for p in self.remote.iterdir())
 
+
+class LocalStateRestore(StubConsole, unittest.TestCase):
     def test_an_overwritten_file_gets_its_bytes_back(self):
         (self.remote / "model.txt").write_bytes(b"lfm25-350m")
         r = self.run_driver(
@@ -147,6 +155,49 @@ class LocalStateRestore(unittest.TestCase):
         r = self.run_driver('localstate_remember "$D" pfn "$W" "../x" || echo refused\n')
         self.assertIn("refused", r.stdout)
 
+    def test_a_file_in_a_subfolder_gets_its_bytes_back(self):
+        # #1112: the owner's preference samples live in training\samples.jsonl.
+        (self.remote / "training").mkdir()
+        (self.remote / "training/samples.jsonl").write_bytes(b'{"label":"like"}\n')
+        (self.remote / "model.txt").write_bytes(b"lfm25-350m")
+        r = self.run_driver(
+            "localstate_remember \"$D\" pfn \"$W\" 'training\\samples.jsonl' model.txt\n"
+            'printf \'{"label":"test"}\\n\' >>"$R/training/samples.jsonl"\n'
+            'printf other >"$R/model.txt"\n'
+            "localstate_restore\n"
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.remote / "training/samples.jsonl").read_bytes(), b'{"label":"like"}\n')
+        self.assertEqual((self.remote / "model.txt").read_bytes(), b"lfm25-350m")
+        self.assertEqual(self.names(), ["model.txt", "training"])
+
+    def test_a_subfolder_file_that_was_absent_is_removed_again(self):
+        (self.remote / "training").mkdir()
+        (self.remote / "training/base-f16.gguf").write_bytes(b"base")
+        r = self.run_driver(
+            "localstate_remember \"$D\" pfn \"$W\" 'training\\samples.jsonl'\n"
+            'printf x >"$R/training/samples.jsonl"\n'
+            "localstate_restore\n"
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(p.name for p in (self.remote / "training").iterdir()),
+                         ["base-f16.gguf"])
+
+    def test_a_missing_subfolder_reads_as_absent(self):
+        r = self.run_driver(
+            "localstate_remember \"$D\" pfn \"$W\" 'training\\samples.jsonl'\n"
+            'mkdir -p "$R/training"; printf x >"$R/training/samples.jsonl"\n'
+            "localstate_restore\n"
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.remote / "training/samples.jsonl").exists())
+
+    def test_a_path_that_climbs_out_is_refused(self):
+        for name in ("training\\..\\x", "..", "\\x", "training\\", "training/x"):
+            with self.subTest(name=name):
+                r = self.run_driver(f"localstate_remember \"$D\" pfn \"$W\" '{name}' || echo refused\n")
+                self.assertIn("refused", r.stdout)
+
     def test_restore_is_safe_to_call_twice_and_before_any_remember(self):
         r = self.run_driver("localstate_restore\nlocalstate_restore\n")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -168,7 +219,9 @@ class DriverCoverage(unittest.TestCase):
         r"|for \w+ in[^\n]*(?<![\w-])model\.txt")
 
     def remembered(self, text):
-        return " ".join(re.findall(r"localstate_remember[^\n]*(?:\\\n[^\n]*)*", text))
+        # Join continuation lines first: a greedy line match would swallow the
+        # trailing backslash and miss the names on the next line.
+        return " ".join(re.findall(r"localstate_remember[^\n]*", text.replace("\\\n", " ")))
 
     def test_every_driver_that_changes_them_remembers_them(self):
         checked = 0
@@ -196,6 +249,120 @@ class DriverCoverage(unittest.TestCase):
                 continue
             with self.subTest(script=path.name):
                 self.assertIn("api.flag", self.remembered(text))
+
+
+def handler(script, name):
+    text = (ROOT / "scripts" / script).read_text()
+    start = text.index(name + "() {")
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+class DriverExitRestores(StubConsole, unittest.TestCase):
+    """The exit handlers of the drivers that touch the owner's files (#1112)
+    run against the stub console: the files come back, or the copies stay."""
+
+    def run_exit(self, script, fn, names, change, **env):
+        work = self.tmp / "work"
+        body = (
+            f'TMPDIR_LOCAL="{work}"; WORK="{work}"; DEPLOY="$D"; PFN=pfn\n'
+            f'SCRIPT_DIR="{ROOT / "scripts"}"\n'
+            'source "$SCRIPT_DIR/console-temp-chats.sh"\n'
+            "PRESERVE_TMPDIR=0; SETTINGS_SAVED=x; APP_LAUNCHED=1\n"
+            "stop_app() { :; }\nwdp_curl_auth_cleanup() { :; }\n"
+            + handler(script, fn)
+            + f"\ntrap '{fn} \"$?\"' EXIT\n"
+            + f'localstate_remember "$D" pfn "$W" {names}\n' + change + "exit 0\n"
+        )
+        return self.run_driver(body, **env), work
+
+    def test_training_exit_puts_samples_back(self):
+        (self.remote / "training").mkdir()
+        (self.remote / "training/samples.jsonl").write_bytes(b"owner\n")
+        change = 'printf "test\\n" >>"$R/training/samples.jsonl"\n'
+        r, work = self.run_exit("validate-console-training.sh", "training_exit",
+                                "'training\\samples.jsonl'", change)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.remote / "training/samples.jsonl").read_bytes(), b"owner\n")
+        self.assertFalse(work.exists())
+
+    def test_training_exit_keeps_the_copy_when_the_restore_fails(self):
+        (self.remote / "training").mkdir()
+        (self.remote / "training/samples.jsonl").write_bytes(b"owner\n")
+        r, work = self.run_exit("validate-console-training.sh", "training_exit",
+                                "'training\\samples.jsonl'", "", BROKEN_UPLOAD="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertTrue((work / "localstate-original/training/samples.jsonl").is_file())
+
+    def test_capture_exits_put_the_owner_files_back(self):
+        for script, fn in (("capture-store-screenshots.sh", "screenshots_exit"),
+                           ("capture-demo-video.sh", "demo_exit")):
+            with self.subTest(script=script):
+                for p in self.remote.iterdir():
+                    shutil.rmtree(p) if p.is_dir() else p.unlink()
+                (self.tmp / "work").mkdir(exist_ok=True)
+                (self.remote / "settings.json").write_bytes(b'{"model":"owner"}')
+                (self.remote / "prompt.txt").write_bytes(b"owner prompt")
+                change = ('printf "{}" >"$R/settings.json"\nprintf p >"$R/prompt.txt"\n'
+                          'printf start >"$R/diffuse-progress.txt"\n')
+                r, work = self.run_exit(script, fn,
+                                        "settings.json prompt.txt diffuse-progress.txt", change)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.names(), ["prompt.txt", "settings.json"])
+                self.assertEqual((self.remote / "settings.json").read_bytes(), b'{"model":"owner"}')
+                self.assertEqual((self.remote / "prompt.txt").read_bytes(), b"owner prompt")
+                self.assertFalse(work.exists())
+                self.assertIn("start-app", (self.tmp / "calls").read_text())
+
+
+class AutopilotOwnerFiles(unittest.TestCase):
+    """A driver whose autopilot run writes an owner's file puts it back (#1112).
+
+    The ops are read from the driver itself, or for capture-demo-video.sh from
+    the demo scripts it uploads."""
+
+    SETTINGS_OPS = {"set_model", "set_sampling", "set_system_prompt", "set_routing",
+                    "set_kv_reuse", "set_taesd"}
+    OP_FILES = {
+        # mainpage-image.cpp and diffuse.cpp. diffuse-result.csv is left out: it is
+        # the measurement log the taesd gate reads back.
+        "generate_image": ("prompt.txt", "diffuse-progress.txt", "diffuse-out.png",
+                           "diffuse-out.png.done"),
+        "rate": ("training\\samples.jsonl",),  # SubmitFeedback
+        **{op: ("settings.json",) for op in SETTINGS_OPS},
+    }
+    # Drivers that save and restore settings.json themselves.
+    OWN_SETTINGS = {
+        "validate-console.sh": "backup_user_settings / restore_user_settings (#645)",
+        "validate-console-training.sh": "run_autopilot puts settings.json back after each run",
+    }
+
+    @staticmethod
+    def ops(path):
+        if path.name == "capture-demo-video.sh":
+            texts = [p.read_text() for p in sorted((ROOT / "demo").glob("*.json"))]
+        else:
+            texts = [path.read_text()]
+        return {op for text in texts for op in re.findall(r'"op":\s*"(\w+)"', text)}
+
+    def test_every_driver_remembers_what_its_run_writes(self):
+        checked = 0
+        for path in sorted((ROOT / "scripts").glob("*.sh")):
+            text = path.read_text()
+            remembered = DriverCoverage().remembered(text)
+            for op in sorted(self.ops(path)):
+                for name in self.OP_FILES.get(op, ()):
+                    if name == "settings.json" and path.name in self.OWN_SETTINGS:
+                        continue
+                    checked += 1
+                    with self.subTest(script=path.name, op=op, file=name):
+                        self.assertIn("console-localstate-restore.sh", text)
+                        self.assertIn(name, remembered)
+                        self.assertIn("localstate_restore", text)
+        self.assertGreaterEqual(checked, 6)
+
+    def test_the_settings_exceptions_still_restore(self):
+        for name in self.OWN_SETTINGS:
+            self.assertIn("settings.json", (ROOT / "scripts" / name).read_text(), name)
 
 
 if __name__ == "__main__":
