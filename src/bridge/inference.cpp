@@ -598,8 +598,9 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     }
 
     llama_model_params mparams = llama_model_default_params();
+    // Layers asked of the d3d12 backend; > 0 selects the GPU context and
+    // pools below. res.gpu_layers is set to what was placed after the load.
     const int gpu_layers = apply_gguf_gpu_layers(params.n_gpu_layers, mparams, abs_model_path);
-    res.gpu_layers = gpu_layers;
 
     if (params.on_status)
         params.on_status("loading model");
@@ -622,6 +623,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     }
     LlamaModelPtr model(raw_model);
     log_output("[xllama] model loaded\n");
+    res.gpu_layers = gguf_placed_gpu_layers(gpu_layers, model.get());
     if (gpu_layers > 0) {
         const GpuMemInfo gpu = gpu_mem_info();
         if (gpu.available) {
@@ -733,6 +735,10 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     log_gguf_ws("after context");
     cpu_pools.attach(gpu_layers, ctx.get(), static_cast<int>(cparams.n_threads),
                      static_cast<int>(cparams.n_threads_batch));
+    if (gpu_layers > 0) {
+        res.gpu_weight_bytes = gguf_d3d12_weight_bytes(ctx.get());
+        log_gguf_gpu_placement(res.gpu_layers, gpu_layers, res.gpu_weight_bytes);
+    }
 
     if (adapter) {
         llama_adapter_lora* arr[1] = {adapter.get()};
