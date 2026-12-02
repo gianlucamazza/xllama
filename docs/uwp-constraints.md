@@ -870,20 +870,25 @@ window opens a MediaCapture audio session, which raises the system prompt;
 the answer is written to `mic-consent-result.txt`. Dictation asks the same way
 on first use.
 
-**Denied with no prompt (2026-12-02, 1.12.0.3504).** From the window, the
-request returned `Denied` at once; the owner saw no prompt on the TV, and the
-probe then listed no capture device. The same package identity
-(`GianlucaMazza.xllama`, `CN=xllama-dev`, the same `microphone` line) captured
-from the same kind of headset on 2026-09-30 with no prompt, so a Developer Mode
-sideload is not refused by identity. The system skips the prompt when it has
-already recorded an answer for the package, and 3462 was refused before this
-app had ever asked. Both the consent receipt (second line) and `mic-result.json`
-(`capability_access`) now carry `AppCapability("microphone").CheckAccess()`,
-which tells `DeniedByUser` (an answer recorded for this package family: reset by
-uninstalling it) from `DeniedBySystem` (a console or account policy, which no
-package change reaches). Giving the package a Microsoft publisher identity, as
-one public Xbox project does to get the microphone, is impersonation and is not
-an option here.
+**A recorded "no", reset by a clean install (2026-12-02, 1.12.0.3504–3509).**
+On 3504 the request from the window returned `Denied` at once, with no
+prompt on the TV, and the probe then listed no capture device. The same
+identity (`GianlucaMazza.xllama`, `CN=xllama-dev`) had captured from the same
+kind of headset on 2026-09-30, so Developer Mode does not refuse a sideload by
+identity. Both receipts now carry `AppCapability("microphone").CheckAccess()`
+(the consent receipt on its second line, `mic-result.json` as
+`capability_access`). On 3506 it read **`DeniedByUser`**: the system held a "no"
+for the package family, so it did not ask again and hid the capture endpoints.
+App privacy cannot be changed in Developer Mode, so the only reset is to
+uninstall the family, which wipes LocalState. On 3509, after a clean install
+(LocalState backed up and restored, catalogue models re-provisioned), access
+read `UserPromptRequired`, `mic-consent.flag` raised the system prompt, the owner
+chose Allow (`Allowed`), and the probe captured speech from the headset at RMS
+0.0245 on the default endpoint and 0.0205 on the device (0.0001–0.0007 with no
+one speaking). `DeniedBySystem` would instead mean a console or account policy,
+which no reinstall reaches. Giving the package a Microsoft publisher identity,
+as one public Xbox project does to get the microphone, is impersonation and is
+not an option here.
 
 Generalising §10b's rule one step further: `IsTypePresent` tells you the
 contract exists, an activation status tells you why it did not activate, and
