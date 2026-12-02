@@ -1304,11 +1304,10 @@ curl -s http://<ip-xbox>:11434/v1/audio/transcriptions \
 (builds with llama.cpp); a build without it answers 404 like any unknown path.
 The model is a `/v1/models` id with `role: "rerank"` and
 `capabilities.rerank: true`: a cross-encoder GGUF that llama.cpp scores with
-rank pooling. No reranker is in the catalogue yet: the first candidate,
-bge-reranker-v2-m3, passed host parity and waits for its Series S probe
-([model matrix](model-matrix.md#g4-reranker-candidates-host-only-558)). Until
-then a reranker reaches a console only through a LocalState catalogue
-override.
+rank pooling. The catalogue reranker is `rerank-bge-v2-m3` (BGE Reranker v2
+m3, Q8_0, multilingual, pair limit 2048 tokens), measured on Series S
+([model matrix](model-matrix.md#g4-rerank-catalogue-558)). Provision it with
+`POST /api/pull`; the pull ends at the download.
 
 The request and the reply follow the shape llama-server, Jina and Cohere
 share, so their clients need no adapter:
