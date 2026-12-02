@@ -79,8 +79,9 @@ struct ManifestEntry {
     // Bounded per backend by catalogue_n_ctx() / bound_gguf_n_ctx() (routing_policy.h).
     int n_ctx = 0;
     // Optional Max-new-tokens default when the user (or autopilot) selects this
-    // model (0 = leave the UI/settings value alone). Thinking models ship 1024
-    // so a short CoT+answer fits more often than the global UI default 512 (#223).
+    // model (0 = leave the UI/settings value alone). Added for a thinking model
+    // whose CoT+answer did not fit the UI default 512 (#223); no catalogue entry
+    // sets it since that model was retired (#981).
     int n_predict = 0;
     // Optional workload role: "" (general chat) or "coding". Drives denser
     // token estimates and the coding system-prompt default on the LAN API.

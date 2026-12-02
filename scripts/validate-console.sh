@@ -1213,8 +1213,9 @@ validate_thinkcut() {
 	# A thinking model that spends its whole budget reasoning postprocesses to an
 	# EMPTY answer. The turn used to vanish: no message saved, the streamed chain
 	# of thought orphaned on screen, status "Done". Contract now: the log says so
-	# and the conversation keeps an assistant turn.
-	local model="lfm25-1.2b-thinking"
+	# and the conversation keeps an assistant turn. lfm25-8b-a1b is the catalogue
+	# thinking model since lfm25-1.2b-thinking was retired (#981).
+	local model="lfm25-8b-a1b"
 	if ! model_provisioned_gguf "$model"; then
 		echo "  FAIL: ${model} not on the device"
 		echo "  Seed:  ./scripts/provision-models.sh ${model}"
@@ -1298,9 +1299,11 @@ PY
 validate_thinkdone() {
 	echo "=== #223 thinking turn completes (short prompt) ==="
 	# thinkcut pins the degraded path only. This pins that a short, easy prompt
-	# with the catalogue n_predict (1024) produces a closed <think> block and a
-	# non-empty answer after strip — the evidence gap #223 filed.
-	local model="lfm25-1.2b-thinking"
+	# at n_predict 1024 produces a closed <think> block and a non-empty answer
+	# after strip — the evidence gap #223 filed. The gate sets 1024 itself: the
+	# catalogue thinking model (lfm25-8b-a1b since #981) has no catalogue
+	# n_predict, so the GUI default of 512 would otherwise apply.
+	local model="lfm25-8b-a1b"
 	if ! model_provisioned_gguf "$model"; then
 		echo "  FAIL: ${model} not on the device"
 		echo "  Seed:  ./scripts/provision-models.sh ${model}"

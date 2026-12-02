@@ -129,7 +129,7 @@ bool model_is_thinking(const std::string& model_id) {
     if (model_is_deepseek_r1(model_id))
         return true;
     const std::string id = to_lower(model_basename(model_id));
-    // Catalogue / file ids like lfm25-1.2b-thinking, LFM2.5-1.2B-Thinking-….
+    // Ids like lfm25-1.2b-thinking, LFM2.5-1.2B-Thinking-….
     if (id.find("thinking") != std::string::npos)
         return true;
     // LFM2.5-8B-A1B reasons unconditionally without saying so in its name: the

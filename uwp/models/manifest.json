@@ -469,35 +469,6 @@
       ]
     },
     {
-      "_comment": "LFM2.5-1.2B-Thinking Q4_K_M — hybrid CoT. ChatML; model_is_thinking strips <think>…</think> for display/persist. Catalogue n_predict=1024 (applied on model select, #223) so short CoT+answer fits more often than the UI default 512; hard multi-step prompts may still exhaust the budget (reasoning-only stand-in). Console phase14 PASS (phase14-console.csv); measured figures: docs/benchmarks.md. LFM Open License. No KV snapshot (#170b) — stripped history diverges from CoT tokens. Pinned to HF revision 9584426: LiquidAI reconverted this GGUF on 2026-10-29, so resolve/main no longer matches the SHA-256 or the console measurements above.",
-      "name": "lfm25-1.2b-thinking",
-      "display": "LFM2.5 1.2B Thinking (GGUF · CPU · reasoning · 1024 tok)",
-      "model_name": "LFM2.5 1.2B Thinking",
-      "maker": "Liquid AI",
-      "kind": "gguf",
-      "measured": {
-        "decode_tps": 36.7,
-        "prefill_tps": 130.4,
-        "peak_mib": 811,
-        "source": "bench/results/phase14-console.csv"
-      },
-      "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking-GGUF/resolve/9584426effbfa44b677e925793a12188a36b44ce",
-      "files": [
-        {
-          "filename": "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
-          "approx_bytes": 730895360,
-          "sha256": "7223a2202405b02e8e1e6c5baa543c43dc98c1d9741a5c2a0ee1583212e1231b"
-        },
-        {
-          "filename": "LICENSE",
-          "role": "licence",
-          "approx_bytes": 10596,
-          "sha256": "5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b"
-        }
-      ],
-      "n_predict": 1024
-    },
-    {
       "_comment": "BGE-M3 Q8_0 GGUF from gpustack/bge-m3-GGUF (MIT). Release embedding smoke 2026-09-23: bert/CLS, 1024 dimensions, 8192 context, unit norm, peak RSS 746 MiB. Passed the 3584 MiB host gate; Series S API validation passed 2026-09-28; see bench/results/2026-09-28-console-api-validation.json. Dedicated throughput/retrieval-quality benchmarks remain open.",
       "name": "embed-bge-m3",
       "display": "BGE-M3 (GGUF · embedding)",

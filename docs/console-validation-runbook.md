@@ -204,10 +204,12 @@ hardware gates pass:
   `n_tokens <= n_batch` with `GGML_ABORT` in Release too, so the old failure
   killed the process. A dead app never writes `autopilot-done.txt`, so the
   missing marker is itself the assertion;
-- **thinkdone** (#223) — a short prompt on `lfm25-1.2b-thinking` at **n_predict
-  1024** (catalogue default) completes with a non-empty answer after strip —
-  the happy path that `thinkcut` deliberately does not cover.
-- **thinkcut** (#193) — a thinking model (`lfm25-1.2b-thinking`) that spends its
+- **thinkdone** (#223) — a short prompt on `lfm25-8b-a1b` at **n_predict
+  1024** (set by the gate; the model has no catalogue `n_predict`) completes
+  with a non-empty answer after strip — the happy path that `thinkcut`
+  deliberately does not cover. Both thinking gates ran on `lfm25-1.2b-thinking`
+  until it left the catalogue (#981).
+- **thinkcut** (#193) — a thinking model (`lfm25-8b-a1b`) that spends its
   whole budget reasoning postprocesses to an empty answer, and the turn used to
   vanish: nothing saved, the streamed chain of thought orphaned on screen, status
   `Done`. The gate asserts both halves — `postprocess left no answer` in the log,
