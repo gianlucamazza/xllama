@@ -5,6 +5,7 @@
 // includes and helpers are in mainpage-internal.h.
 
 #include "mainpage-internal.h"
+#include "xllama/reasoning_control.h" // chat_reasoning_budget (#680)
 
 #ifdef XLLAMA_UWP
 

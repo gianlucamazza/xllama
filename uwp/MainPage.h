@@ -358,7 +358,7 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     ::xllama::SamplingOverrides m_sampling;
     int m_n_predict{::xllama::kDefaultNPredict};
     // Settings reasoning_budget (#680): -1 = none. Applied per turn by
-    // chat_reasoning_budget (reasoning_budget.h).
+    // chat_reasoning_budget (reasoning_control.h).
     int m_reasoning_budget{::xllama::kReasoningBudgetOff};
 
     // Optional debug dashboard (Settings + LocalState\debug-dashboard.flag).
