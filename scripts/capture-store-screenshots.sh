@@ -34,7 +34,8 @@
 # started again afterwards. When the removal cannot be verified the script fails
 # and prints the retry (validate-console.sh cleanup with the retained journal).
 # settings.json (set_model), prompt.txt, diffuse-progress.txt and the owner's last
-# image, diffuse-out.png and its .done (generate_image), are saved before the run and put back, or removed again, on exit (#1112).
+# image, diffuse-out.png and its .done (generate_image), are saved before the run
+# and put back, or removed again, on exit (#1112).
 
 set -euo pipefail
 
