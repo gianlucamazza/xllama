@@ -216,7 +216,7 @@
       "catalogue": "lfm25-1.2b-instruct"
     },
     {
-      "label": "LFM2.5-1.2B-Thinking",
+      "label": "LFM2.5-1.2B-Thinking (retired)",
       "params": "1.2B",
       "source": "phase14-console.csv",
       "selector": {
@@ -226,8 +226,7 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "Q4_K_M",
-      "tag": "reasoning · think blocks stripped for display",
-      "catalogue": "lfm25-1.2b-thinking"
+      "tag": "retired from the catalogue, 2026-12-02 (#981)"
     },
     {
       "label": "Qwen2.5-Coder-1.5B",
