@@ -21,6 +21,7 @@
         #include <cstdint>
         #include <cstdio>
         #include <cstring>
+        #include <iterator>
         #include <limits>
         #include <memory>
         #include <mutex>
@@ -95,6 +96,52 @@ const SelftestCase kSelftestCases[] = {
 const SelftestGetRowsCase kSelftestGetRowsCases[] = {
     {151936, 2048}, // Coder-3B tied token_embd
     {65536, 1024},  // LFM2.5-350M
+};
+
+// ROPE (d3d12-rope.txt): head_dim 128, q (16 heads) and GQA k (2), decode and a
+// 512-token ubatch; NEOX (Qwen2.5) and NORMAL; in-place and staged input. The
+// first row runs before the matmul cases, with a cold scratch buffer; the rest
+// follow GET_ROWS, in this order.
+const SelftestRopeCase kSelftestRopeCases[] = {
+    {kD3d12RopeModeNeox, false, 128, 16, 1, 128},    {kD3d12RopeModeNeox, false, 128, 2, 1, 128},
+    {kD3d12RopeModeNeox, false, 128, 2, 512, 128},   {kD3d12RopeModeNeox, true, 128, 16, 7, 128},
+    {kD3d12RopeModeNeox, false, 128, 4, 3, 64}, // n_dims < head_dim
+    {kD3d12RopeModeNormal, false, 128, 16, 1, 128},  {kD3d12RopeModeNormal, false, 128, 2, 1, 128},
+    {kD3d12RopeModeNormal, false, 128, 2, 512, 128}, {kD3d12RopeModeNormal, true, 128, 16, 7, 128},
+    {kD3d12RopeModeNormal, false, 128, 4, 3, 64}, // n_dims < head_dim
+};
+
+// #778 (d3d12-prefill-columns.txt = 4): row and column tails of the four-column
+// kernels, each quantizer, both thread widths (K 4096 and 4352 take 128
+// threads). Same case names as kSelftestCases (lower-case "q4_k", not
+// ggml_type_name's "q4_K"): the verifier keys every row by that name.
+const SelftestCase kSelftestPrefillTailCases[] = {
+    {GGML_TYPE_Q4_0, "q4_0", 5, 256, 2},  {GGML_TYPE_Q4_0, "q4_0", 5, 256, 3},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 256, 5},  {GGML_TYPE_Q4_0, "q4_0", 5, 256, 9},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 4096, 2}, {GGML_TYPE_Q4_0, "q4_0", 5, 4096, 3},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 4096, 5}, {GGML_TYPE_Q4_0, "q4_0", 5, 4096, 9},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 2}, {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 3},
+    {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 5}, {GGML_TYPE_Q4_0, "q4_0", 5, 4352, 9},
+    {GGML_TYPE_Q4_K, "q4_k", 5, 256, 2},  {GGML_TYPE_Q4_K, "q4_k", 5, 256, 3},
+    {GGML_TYPE_Q4_K, "q4_k", 5, 256, 5},  {GGML_TYPE_Q4_K, "q4_k", 5, 256, 9},
+    {GGML_TYPE_Q4_K, "q4_k", 5, 4096, 2}, {GGML_TYPE_Q4_K, "q4_k", 5, 4096, 3},
+    {GGML_TYPE_Q4_K, "q4_k", 5, 4096, 5}, {GGML_TYPE_Q4_K, "q4_k", 5, 4096, 9},
+    {GGML_TYPE_Q4_K, "q4_k", 5, 4352, 2}, {GGML_TYPE_Q4_K, "q4_k", 5, 4352, 3},
+    {GGML_TYPE_Q4_K, "q4_k", 5, 4352, 5}, {GGML_TYPE_Q4_K, "q4_k", 5, 4352, 9},
+    {GGML_TYPE_Q6_K, "q6_k", 5, 256, 2},  {GGML_TYPE_Q6_K, "q6_k", 5, 256, 3},
+    {GGML_TYPE_Q6_K, "q6_k", 5, 256, 5},  {GGML_TYPE_Q6_K, "q6_k", 5, 256, 9},
+    {GGML_TYPE_Q6_K, "q6_k", 5, 4096, 2}, {GGML_TYPE_Q6_K, "q6_k", 5, 4096, 3},
+    {GGML_TYPE_Q6_K, "q6_k", 5, 4096, 5}, {GGML_TYPE_Q6_K, "q6_k", 5, 4096, 9},
+    {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 2}, {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 3},
+    {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 5}, {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 9},
+};
+
+// GPU q8 activation quantize (d3d12-gpu-quant.txt, ADR 0017), in place and
+// staged.
+const SelftestQuantCase kSelftestGpuQuantCases[] = {
+    {GGML_TYPE_Q4_0, false, "quant_q8_0", 256, 4096, 3},
+    {GGML_TYPE_Q4_K, false, "quant_q8_K", 256, 4096, 3},
+    {GGML_TYPE_Q4_K, true, "quant_q8_K_staged", 256, 4096, 3},
 };
 
 } // namespace d3d12_detail
@@ -329,15 +376,22 @@ D3d12SelftestRow run_get_rows_case(ggml_backend_t backend, int n, int k) {
 // quantize dispatch ran: with the CPU quantize the copy would match trivially.
 // `staged` puts the activation in a CPU buffer, so it is copied into xq first.
 // Inputs have no subnormals, so the Series S flush cannot change a byte.
-D3d12SelftestRow run_quant_case(ggml_backend_t backend, ggml_type weight, bool staged) {
-    constexpr int n = 256, k = 4096, ncols = 3;
+D3d12SelftestRow run_quant_case(ggml_backend_t backend, const SelftestQuantCase& qc) {
+    const ggml_type weight = qc.weight;
+    const bool staged = qc.staged;
+    const int n = qc.n, k = qc.k, ncols = qc.ncols;
     const ggml_type at = d3d12_activation_type(weight);
     D3d12SelftestRow row;
-    row.type =
-        std::string(at == GGML_TYPE_Q8_K ? "quant_q8_K" : "quant_q8_0") + (staged ? "_staged" : "");
+    row.type = qc.name;
     row.n = n;
     row.k = k;
     row.ncols = ncols;
+    // The table's name is the row's label; it must say what was quantized.
+    if (row.type != std::string(at == GGML_TYPE_Q8_K ? "quant_q8_K" : "quant_q8_0") +
+                        (staged ? "_staged" : "")) {
+        row.error = "case name does not match the weight's activation type";
+        return row;
+    }
     ggml_init_params ip = {};
     ip.mem_size = 8 * ggml_tensor_overhead() + ggml_graph_overhead();
     ip.no_alloc = true;
@@ -569,8 +623,10 @@ D3d12SelftestRow run_bias_add_case(ggml_backend_t backend) {
 // the backend copies them into xq; otherwise it reads the D3D12_Host buffer in
 // place. n = head_dim, k = heads, ncols = tokens. Max |diff| and bit identity go
 // in the note (the error column) whatever the verdict.
-D3d12SelftestRow run_rope_case(ggml_backend_t backend, int mode, bool staged, int head_dim,
-                               int heads, int tokens, int n_dims) {
+D3d12SelftestRow run_rope_case(ggml_backend_t backend, const SelftestRopeCase& rope_case) {
+    const int mode = rope_case.mode, head_dim = rope_case.head_dim, heads = rope_case.heads,
+              tokens = rope_case.tokens, n_dims = rope_case.n_dims;
+    const bool staged = rope_case.staged;
     D3d12SelftestRow row;
     row.type = std::string(mode == kD3d12RopeModeNeox ? "rope_neox" : "rope_norm") +
                (staged ? "_staged" : "");
@@ -751,46 +807,25 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     // buffer: its cos/sin table is the first thing staged there.
     if (gpu().options.rope) {
         log_cold_scratch("rope");
-        out->push_back(run_rope_case(backend, kD3d12RopeModeNeox, false, 128, 16, 1, 128));
+        out->push_back(run_rope_case(backend, kSelftestRopeCases[0]));
     }
     for (const auto& sc : kSelftestCases) {
         if (!d3d12_optional_mmv_ready(sc.type, gpu().pipelines.optional_mmv))
             continue;
         out->push_back(run_case(backend, sc));
     }
-    if (gpu().options.prefill_columns == 4) {
-        // #778: row and column tails of the four-column kernels, each
-        // quantizer, both thread widths (K 4096 and 4352 take 128 threads).
-        // Same case names as the table above (lower-case "q4_k", not
-        // ggml_type_name's "q4_K"): the verifier keys every row by that name.
-        const std::pair<ggml_type, const char*> tail_types[] = {
-            {GGML_TYPE_Q4_0, "q4_0"}, {GGML_TYPE_Q4_K, "q4_k"}, {GGML_TYPE_Q6_K, "q6_k"}};
-        for (const auto& [type, name] : tail_types)
-            for (const int k : {256, 4096, 4352})
-                for (const int cols : {2, 3, 5, 9}) {
-                    const SelftestCase tail{type, name, 5, k, cols};
-                    out->push_back(run_case(backend, tail));
-                }
-    }
-    if (gpu().options.gpu_quant) {
-        out->push_back(run_quant_case(backend, GGML_TYPE_Q4_0, false));
-        out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, false));
-        out->push_back(run_quant_case(backend, GGML_TYPE_Q4_K, true));
-    }
+    if (gpu().options.prefill_columns == 4)
+        for (const auto& tail : kSelftestPrefillTailCases)
+            out->push_back(run_case(backend, tail));
+    if (gpu().options.gpu_quant)
+        for (const auto& qc : kSelftestGpuQuantCases)
+            out->push_back(run_quant_case(backend, qc));
     for (const auto& gr : kSelftestGetRowsCases)
         out->push_back(run_get_rows_case(backend, gr.n, gr.k));
-    // ROPE (d3d12-rope.txt): head_dim 128, q (16 heads) and GQA k (2), decode and
-    // a 512-token ubatch; NEOX (Qwen2.5) and NORMAL; in-place and staged input.
-    for (const int mode : {kD3d12RopeModeNeox, kD3d12RopeModeNormal}) {
-        if (!gpu().options.rope)
-            break;
-        if (mode != kD3d12RopeModeNeox) // the NEOX decode q row ran first, above
-            out->push_back(run_rope_case(backend, mode, false, 128, 16, 1, 128));
-        out->push_back(run_rope_case(backend, mode, false, 128, 2, 1, 128));
-        out->push_back(run_rope_case(backend, mode, false, 128, 2, 512, 128));
-        out->push_back(run_rope_case(backend, mode, true, 128, 16, 7, 128));
-        out->push_back(run_rope_case(backend, mode, false, 128, 4, 3, 64)); // n_dims < head_dim
-    }
+    // The first ROPE row ran before the matmul cases, above.
+    if (gpu().options.rope)
+        for (std::size_t i = 1; i < std::size(kSelftestRopeCases); ++i)
+            out->push_back(run_rope_case(backend, kSelftestRopeCases[i]));
     if (gpu().options.bias_add) {
         log_output("[xllama] d3d12be: activation cache graph cases\n");
         out->push_back(run_d3d12_cache_graphs(backend));

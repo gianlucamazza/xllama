@@ -246,8 +246,11 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
 
         // Check 1: LocalState model complete?
         auto local_folder = winrt::Windows::Storage::ApplicationData::Current().LocalFolder();
-        std::wstring local_models_root = std::wstring(local_folder.Path().c_str()) + L"\\models";
-        std::wstring local_model_dir = local_models_root + L"\\" + model_name;
+        // LocalState\models\<id>, or LocalState\trained\<id> for a trained model.
+        std::wstring local_model_dir =
+            ::xllama::local_model_dir(std::filesystem::path(local_folder.Path().c_str()),
+                                      ::xllama::wstring_to_utf8(model_name))
+                .wstring();
 
         const bool marker = ModelDownloader::IsComplete(local_model_dir);
         const bool interrupted_usb = usb_import_pending(local_model_dir);
@@ -541,6 +544,13 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                         "' not in catalogue (no hf_base_url)\n")
                            .c_str());
             co_await resume_foreground(dispatcher);
+            if (set_app_ready && entry && entry->origin == ::xllama::ModelOrigin::Trained) {
+                // Trained here, so nothing can download it again.
+                self->OnModelSetupFailed(L"Trained model '" + model_name +
+                                         L"' is incomplete on this console.\n"
+                                         L"Train it again, or choose another model in Settings.");
+                co_return;
+            }
             if (set_app_ready) {
     #ifdef XLLAMA_STORE_SKU
                 self->OnModelSetupFailed(L"Model '" + model_name +
