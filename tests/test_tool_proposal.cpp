@@ -1454,3 +1454,47 @@ TEST_CASE("LFM2.5: an undeclared tool call is a call in auto mode, never under r
         CHECK(strict.grammar.gbnf.find("ping") != std::string::npos);
     }
 }
+
+// #1091: LFM2/LFM2.5 read the tool list in the shape their model card
+// documents, the function object itself, appended to the system text. The
+// OpenAI wrapper common/chat gives every template must not reach it, with or
+// without a system message; parsing still sees the declared tools.
+TEST_CASE("LFM2.5 renders its tool list in the trained shape, with or without a system message") {
+    const std::string jinja = read_template("LFM2.5-Instruct.jinja");
+    REQUIRE_FALSE(jinja.empty());
+    xllama::ToolSpec weather;
+    weather.name = "get_weather";
+    weather.description = "Current weather for a city.";
+    weather.parameters_json =
+        R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})";
+    const std::string list =
+        R"(List of tools: [{"name": "get_weather", "description": "Current weather for a city.", )"
+        R"("parameters": {"type": "object", "properties": {"city": {"type": "string"}}, )"
+        R"("required": ["city"]}}]<|im_end|>)";
+    const auto user = message(xllama::ChatRole::User, "What is the weather in Rome?");
+    const auto sys =
+        message(xllama::ChatRole::System, "Date: 2026-12-02. Time zone: UTC. OS: Linux.");
+    const std::string user_turn = "<|im_start|>user\nWhat is the weather in Rome?<|im_end|>\n"
+                                  "<|im_start|>assistant\n";
+
+    const auto bare = xllama::render_tool_prompt(nullptr, false, jinja, {user}, {weather},
+                                                 xllama::ToolChoice::Auto, "");
+    REQUIRE_MESSAGE(bare.ok, bare.error);
+    CHECK(bare.prompt == "<|im_start|>system\n" + list + "\n" + user_turn);
+
+    const auto with_system = xllama::render_tool_prompt(nullptr, false, jinja, {sys, user},
+                                                        {weather}, xllama::ToolChoice::Auto, "");
+    REQUIRE_MESSAGE(with_system.ok, with_system.error);
+    CHECK(with_system.prompt == "<|im_start|>system\nDate: 2026-12-02. Time zone: UTC. OS: "
+                                "Linux.\n" +
+                                    list + "\n" + user_turn);
+    CHECK(with_system.prompt.find(R"("type": "function")") == std::string::npos);
+
+    const auto parsed = xllama::parse_tool_generation(
+        nullptr, false, jinja, {sys, user}, {weather}, xllama::ToolChoice::Auto, "",
+        R"(<|tool_call_start|>[get_weather(city="Rome")]<|tool_call_end|>)", false);
+    REQUIRE_FALSE(parsed.parser_threw);
+    REQUIRE(parsed.calls.size() == 1);
+    CHECK(parsed.calls[0].name == "get_weather");
+    CHECK(nlohmann::json::parse(parsed.calls[0].arguments) == nlohmann::json{{"city", "Rome"}});
+}

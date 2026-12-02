@@ -1,0 +1,37 @@
+xllama fix, not upstream (xllama #1091). The LFM2/LFM2.5 handler rendered the
+tool list the way common_chat_tools_to_json_oaicompat hands it to every
+template, each tool wrapped as {"type": "function", "function": {...}}. The
+LFM2.5 model card documents the trained shape, the function object itself:
+`List of tools: [{"name": ..., "description": ..., "parameters": ...}]`. The
+handler now passes that list as the template's tools (tools_override); the
+parser and grammar keep reading inputs.tools. Placement does not change: the
+template still appends the list after the system text. Drop if upstream
+renders LFM tools in the trained shape.
+
+diff --git a/common/parsers/lfm2.cpp b/common/parsers/lfm2.cpp
+--- a/common/parsers/lfm2.cpp
++++ b/common/parsers/lfm2.cpp
+@@ -33,8 +33,21 @@
+         adjusted_messages.push_back(msg);
+     }
+ 
+-    data.prompt            = common_chat_template_direct_apply_impl(tmpl, inputs, adjusted_messages);
+-    data.generation_prompt = common_chat_template_generation_prompt_impl(tmpl, inputs, adjusted_messages);
++    // xllama: render the tool list in the shape the model card documents,
++    // `List of tools: [{"name": ..., "description": ..., "parameters": ...}]`,
++    // not the OpenAI wrapper {"type": "function", "function": {...}} that
++    // common_chat_tools_to_json_oaicompat gives every template. The parser
++    // and grammar below keep reading inputs.tools.
++    std::optional<json> trained_tools;
++    if (inputs.tools.is_array() && !inputs.tools.empty()) {
++        trained_tools = json::array();
++        for (const auto & tool : inputs.tools) {
++            trained_tools->push_back(tool.contains("function") ? tool.at("function") : tool);
++        }
++    }
++
++    data.prompt            = common_chat_template_direct_apply_impl(tmpl, inputs, adjusted_messages, trained_tools);
++    data.generation_prompt = common_chat_template_generation_prompt_impl(tmpl, inputs, adjusted_messages, trained_tools);
+     data.format            = COMMON_CHAT_FORMAT_PEG_NATIVE;
+     data.supports_thinking = true;
+     data.preserved_tokens  = { TOOL_CALL_START, TOOL_CALL_END, THINK_START, THINK_END };
