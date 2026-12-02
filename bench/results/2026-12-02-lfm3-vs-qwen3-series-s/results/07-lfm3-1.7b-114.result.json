@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796250625.5761034,
+ "t_end": 1796250651.4298959,
+ "t_first": 1796250627.3708658,
+ "t_last": 1796250651.392532,
+ "time_to_answer_s": 25.816,
+ "ttft_s": 1.795,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 132,
+  "completion_tokens": 642,
+  "total_tokens": 774,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 463
+  }
+ },
+ "content": "We are given:\n\n- Jamal's phone can hold 1800 photographs.\n- Jamal's phone holds 6 times more photographs than Brittany's phone. So if \\(B\\) is the number of photographs Brittany's phone can hold, then \\(1800 = 6B\\). Solving for \\(B\\):\n  \\[\n  B = \\frac{1800}{6} = 300.\n  \\]\n- Brittany's phone can hold 50 times more photographs than the number of birds (ducks) in Jamal's photograph. So if \\(D\\) is the number of ducks, then \\(B = 50D\\). Substituting \\(B = 300\\):\n  \\[\n  300 = 50D \\implies D = \\frac{300}{50} = 6.\n  \\]\n\nThus, Jamal's photograph contains 6 ducks.\n\nAnswer: 6",
+ "reasoning_chars": 1631,
+ "decode_tok_s": 26.68,
+ "pass": true,
+ "extracted": "6",
+ "reference": "6",
+ "key": 114
+}

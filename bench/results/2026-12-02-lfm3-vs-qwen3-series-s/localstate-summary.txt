@@ -1,0 +1,5 @@
+Owner files compared by sha256 before and after the slot: 43 (chats, index.json, training files, settings.json, model.txt, api.flag, api-port.txt, prompt.txt, *-out.*).
+Result: identical (sha-0-before.txt == sha-9-after.txt).
+LocalState walk (file names, excluding xllama.log and run markers): identical.
+Remembered and restored: manifest.json (absent before; deleted), model.txt, api.flag, api-port.txt.
+Removed after the run: models\lfm3-1.7b (uploaded) and models\qwen3-1.7b (pulled by the slot; it was not installed).

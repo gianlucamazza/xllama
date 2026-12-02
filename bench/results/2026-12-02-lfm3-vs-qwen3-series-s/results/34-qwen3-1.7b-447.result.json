@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251906.5452757,
+ "t_end": 1796251927.3381023,
+ "t_first": 1796251907.2329574,
+ "t_last": 1796251927.2899435,
+ "time_to_answer_s": 20.745,
+ "ttft_s": 0.688,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 96,
+  "completion_tokens": 459,
+  "total_tokens": 555,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 365
+  }
+ },
+ "content": "Joey starts with 214 points and scores 26, so his total becomes 214 + 26 = 240. Marcy has 225 points and scores 10, making her total 225 + 10 = 235. The difference between Joey's and Marcy's points is 240 - 235 = 5. \n\nAnswer: 5",
+ "reasoning_chars": 970,
+ "decode_tok_s": 22.83,
+ "pass": true,
+ "extracted": "5",
+ "reference": "5",
+ "key": 447
+}

@@ -508,8 +508,28 @@ TEST_CASE("granite 4.2 supports per-request reasoning control") {
     CHECK_FALSE(xllama::model_supports_reasoning_control("granite40-h-tiny"));
 }
 
-TEST_CASE("lfm3 supports per-request reasoning control") {
-    CHECK(xllama::model_supports_reasoning_control("lfm3-1.7b"));
-    CHECK_FALSE(xllama::model_supports_reasoning_control("lfm3-1.7b-thinking"));
+TEST_CASE("lfm3 reasons by default and a request may switch it either way (#522)") {
+    // The template defaults enable_thinking to true; the catalogue entry is the
+    // reasoning tier measured with thinking on.
+    for (const char* id : {"lfm3-1.7b", "LFM3-1.7B-QAD-Q4_0.gguf", "lfm3-1.7b-thinking"}) {
+        CAPTURE(id);
+        CHECK(xllama::model_is_thinking(id));
+        CHECK(xllama::model_supports_reasoning_control(id));
+        CHECK(xllama::model_supports_reasoning_budget(id));
+    }
     CHECK_FALSE(xllama::model_supports_reasoning_control("lfm25-1.2b-instruct"));
+    CHECK_FALSE(xllama::model_is_thinking("lfm25-350m"));
+
+    xllama::ReasoningFields none;
+    CHECK(xllama::decide_reasoning("lfm3-1.7b", none).thinking);
+    xllama::ReasoningFields off;
+    off.effort = xllama::ReasoningSwitch::Off;
+    const xllama::ReasoningDecision d = xllama::decide_reasoning("lfm3-1.7b", off);
+    CHECK(d.error.empty());
+    CHECK_FALSE(d.thinking);
+    // The default render is the thinking path: the prompt opens <think>.
+    const std::string prompt = plain_prompt("lfm3-1.7b", true);
+    CHECK(ends_with(prompt, "<think>"));
+    CHECK(xllama::chat_format_for("lfm3-1.7b").gen_suffix ==
+          xllama::chat_format_for("lfm3-1.7b", true).gen_suffix);
 }

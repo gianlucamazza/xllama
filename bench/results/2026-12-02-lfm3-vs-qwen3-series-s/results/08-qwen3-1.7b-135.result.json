@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250380.5131092,
+ "t_end": 1796250408.7646968,
+ "t_first": 1796250381.1693747,
+ "t_last": 1796250408.71591,
+ "time_to_answer_s": 28.203,
+ "ttft_s": 0.656,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 93,
+  "completion_tokens": 617,
+  "total_tokens": 710,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "Brian originally has 20 video games, but he lost 5, so he now has $20 - 5 = 15$ games. Bobby has 5 fewer than 3 times Brian's current number. Calculating Bobby's games: $3 \\times 15 - 5 = 45 - 5 = 40$. \n\nAnswer: 40",
+ "reasoning_chars": 2029,
+ "decode_tok_s": 22.36,
+ "pass": true,
+ "extracted": "40",
+ "reference": "40",
+ "key": 135
+}

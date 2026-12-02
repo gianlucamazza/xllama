@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796252042.118029,
+ "t_end": 1796252055.5066936,
+ "t_first": 1796252042.8937016,
+ "t_last": 1796252055.4606483,
+ "time_to_answer_s": 13.343,
+ "ttft_s": 0.776,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 104,
+  "completion_tokens": 293,
+  "total_tokens": 397,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 231
+  }
+ },
+ "content": "Mary has 6 jars of sprinkles, each decorating 8 cupcakes, totaling $6 \\times 8 = 48$ cupcakes. Each pan holds 12 cupcakes, so the number of pans needed is $48 \\div 12 = 4$. \n\nAnswer: 4",
+ "reasoning_chars": 759,
+ "decode_tok_s": 23.24,
+ "pass": true,
+ "extracted": "4",
+ "reference": "4",
+ "key": 469
+}

@@ -280,7 +280,7 @@ expects an empty `<think>\n\n</think>` block after the assistant header.
 those either are plain ChatML or emit real CoT (stripped at display time).
 
 **Per-request reasoning (#648).** `chat_format_for(model, thinking)` renders
-the reasoning mode for Qwen3 / Qwen3.5, MiniCPM5, SmolLM3 and the catalogue Gemma 4 E2B IT checkpoint; the one-argument form is the model's default, `model_is_thinking`.
+the reasoning mode for Qwen3 / Qwen3.5, MiniCPM5, SmolLM3, Granite 4.2, LFM3 and the catalogue Gemma 4 E2B IT checkpoint; the one-argument form is the model's default, `model_is_thinking`. LFM3 is the one switchable model that reasons by default: its template defaults `enable_thinking` to true (#522).
 `decide_reasoning` (`include/xllama/reasoning_control.h`) is the one decision
 for a request: the default, or the request's switch where
 `model_supports_reasoning_control` allows it. The LAN API passes that value to

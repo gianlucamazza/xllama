@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251414.8344276,
+ "t_end": 1796251445.8555355,
+ "t_first": 1796251415.8338664,
+ "t_last": 1796251445.8041596,
+ "time_to_answer_s": 30.97,
+ "ttft_s": 0.999,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 128,
+  "completion_tokens": 660,
+  "total_tokens": 788,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "The total cost for Furniture United is $1,350 (advance) + 6*$350 = $1,350 + $2,100 = $3,450.  \nThe total cost for Cozy Homes is $1,100 (advance) + 9*$250 = $1,100 + $2,250 = $3,350.  \nThe cost difference is $3,450 - $3,350 = $100.  \n\nAnswer: 100",
+ "reasoning_chars": 1575,
+ "decode_tok_s": 21.99,
+ "pass": true,
+ "extracted": "100",
+ "reference": "100",
+ "key": 333
+}

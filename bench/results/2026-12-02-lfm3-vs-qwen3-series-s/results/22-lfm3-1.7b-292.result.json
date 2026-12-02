@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796251612.0739057,
+ "t_end": 1796251647.39988,
+ "t_first": 1796251613.472538,
+ "t_last": 1796251647.3610854,
+ "time_to_answer_s": 35.287,
+ "ttft_s": 1.399,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 101,
+  "completion_tokens": 899,
+  "total_tokens": 1000,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 791
+  }
+ },
+ "content": "Susan earns $5 every 10 minutes. From 8 a.m. to 11 a.m. is 3 hours, which is 180 minutes. She pauses for half an hour (30 minutes) during this period, so the actual working time is \\(180 - 30 = 150\\) minutes.  \nNumber of 10-minute intervals in 150 minutes: \\(150 \\div 10 = 15\\).  \nEarnings: \\(15 \\times 5 = 75\\) dollars.\n\nAnswer: 75",
+ "reasoning_chars": 2995,
+ "decode_tok_s": 26.5,
+ "pass": true,
+ "extracted": "75",
+ "reference": "75",
+ "key": 292
+}
