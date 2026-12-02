@@ -79,6 +79,7 @@ std::string MainPageController::DebugDashboardText() {
                 in.n_ctx = loaded_n_ctx > 0 ? loaded_n_ctx : hub.params.n_ctx;
                 in.n_gpu_layers = hub.params.n_gpu_layers;
                 in.gpu_layers = hub.session->gpu_layers();
+                in.gpu_weight_bytes = hub.session->gpu_weight_bytes();
                 if (!hub.params.lora_path.empty())
                     in.lora_path = hub.params.lora_path;
             }

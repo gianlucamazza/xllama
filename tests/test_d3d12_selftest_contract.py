@@ -42,6 +42,19 @@ const SelftestGetRowsCase kSelftestGetRowsCases[] = {
     {151936, 2048}, // Coder-3B
     {65536, 1024},
 };
+const SelftestRopeCase kSelftestRopeCases[] = {
+    {kD3d12RopeModeNeox, false, 128, 16, 1, 128},
+    {kD3d12RopeModeNeox, true, 128, 16, 7, 128},
+    {kD3d12RopeModeNormal, false, 128, 4, 3, 64}, // n_dims < head_dim
+};
+const SelftestCase kSelftestPrefillTailCases[] = {
+    {GGML_TYPE_Q4_0, "q4_0", 5, 256, 2},
+    {GGML_TYPE_Q6_K, "q6_k", 5, 4352, 9},
+};
+const SelftestQuantCase kSelftestGpuQuantCases[] = {
+    {GGML_TYPE_Q4_0, false, "quant_q8_0", 256, 4096, 3},
+    {GGML_TYPE_Q4_K, true, "quant_q8_K_staged", 256, 4096, 3},
+};
 """
 
 
@@ -64,6 +77,12 @@ class Parser(unittest.TestCase):
                                            ("iq3_xxs", 3, 256, 1)])
         self.assertEqual(c.get_rows_cases, [(151936, 2048), (65536, 1024)])
         self.assertEqual(c.speed_ungated, ("iq3_xxs", 3, 256))
+        # CSV keys, in the order the selftest emits them: (type, n, k, ncols).
+        self.assertEqual(c.rope_cases, [("rope_neox", 128, 16, 1), ("rope_neox_staged", 128, 16, 7),
+                                        ("rope_norm", 128, 4, 3)])
+        self.assertEqual(c.prefill_tail_cases, [("q4_0", 5, 256, 2), ("q6_k", 5, 4352, 9)])
+        self.assertEqual(c.gpu_quant_cases, [("quant_q8_0", 256, 4096, 3),
+                                             ("quant_q8_K_staged", 256, 4096, 3)])
 
     def test_floor_and_gate_follow_the_header_rule(self):
         c = load()
@@ -87,6 +106,12 @@ class Parser(unittest.TestCase):
             load(source=SOURCE.replace('{GGML_TYPE_Q4_0, "q4_0", 8192, 2048, 1},', "{broken},"))
         with self.assertRaisesRegex(RuntimeError, "kSelftestGetRowsCases"):
             load(source=SOURCE.replace("{151936, 2048}, // Coder-3B\n    {65536, 1024},", ""))
+        for table in ("kSelftestRopeCases", "kSelftestPrefillTailCases", "kSelftestGpuQuantCases"):
+            with self.subTest(table=table):
+                with self.assertRaisesRegex(RuntimeError, table):
+                    load(source=SOURCE.replace(table + "[]", "kGone[]"))
+        with self.assertRaisesRegex(RuntimeError, "kSelftestRopeCases"):
+            load(source=SOURCE.replace("kD3d12RopeModeNeox, true", "kD3d12RopeModeOther, true"))
 
     def test_a_changed_gate_rule_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "d3d12_selftest_speed_gated"):
@@ -101,6 +126,14 @@ class Repository(unittest.TestCase):
         self.assertGreaterEqual(len(c.get_rows_cases), 2)
         self.assertGreater(c.decode_min_gbs, c.iq3_xxs_decode_min_gbs)
         self.assertLess(c.rope_nmse_tol, c.rel_tol)
+        for cases in (c.rope_cases, c.prefill_tail_cases, c.gpu_quant_cases):
+            self.assertTrue(cases)
+            self.assertEqual(len(cases), len(set(cases)))
+
+    def test_the_verifier_keeps_no_case_list_of_its_own(self):
+        text = (ROOT / "scripts/verify-d3d12-selftest.py").read_text()
+        for name in ("ROPE = [", "PREFILL_COLUMNS = {", "GPU_QUANT = {", "DECODE = {"):
+            self.assertNotIn(name, text)
 
     def test_the_verifier_uses_the_contract_not_its_own_numbers(self):
         # One decode row just under the floor fails; the same row passes once

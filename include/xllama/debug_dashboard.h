@@ -70,6 +70,8 @@ struct DebugDashboardInputs {
     std::optional<int> n_ctx;
     std::optional<int> n_gpu_layers; // the request (SessionHub::params)
     std::optional<int> gpu_layers;   // what the session placed (Session::gpu_layers)
+    std::optional<uint64_t>
+        gpu_weight_bytes; // measured in D3D12_Weights (Session::gpu_weight_bytes)
     std::optional<std::string> lora_path;
     bool preloading = false;
 
@@ -96,8 +98,9 @@ struct DebugDashboardSnapshot {
     DebugMetric<std::string> resident_model;
     DebugMetric<bool> session_loaded;
     DebugMetric<int> n_ctx;
-    DebugMetric<int> n_gpu_layers; // requested
-    DebugMetric<int> gpu_layers;   // applied
+    DebugMetric<int> n_gpu_layers;          // requested
+    DebugMetric<int> gpu_layers;            // applied
+    DebugMetric<uint64_t> gpu_weight_bytes; // measured placement on D3D12
     DebugMetric<std::string> lora_path;
     DebugMetric<bool> preloading;
 
@@ -194,6 +197,8 @@ inline DebugDashboardSnapshot compose_debug_dashboard(const DebugDashboardInputs
                 s.n_gpu_layers = {true, *in.n_gpu_layers};
             if (in.gpu_layers)
                 s.gpu_layers = {true, *in.gpu_layers};
+            if (in.gpu_weight_bytes)
+                s.gpu_weight_bytes = {true, *in.gpu_weight_bytes};
             s.lora_path = {true, in.lora_path.value_or(std::string{})};
         } else {
             s.resident_model = {true, std::string{}};
@@ -297,11 +302,20 @@ inline std::string format_debug_d3d12_phase(const DebugMetric<D3d12PhaseTotals>&
 // The layers on the GPU are the applied count. The request is shown next to it
 // only when it differs (a model that asked for the GPU and loaded on the CPU),
 // and never in its place.
+// A layer count does not prove the weights moved, so the bytes measured in
+// D3D12_Weights follow it when there are any.
 inline std::string format_debug_gpu_layers(const DebugMetric<int>& applied,
-                                           const DebugMetric<int>& requested) {
+                                           const DebugMetric<int>& requested,
+                                           const DebugMetric<uint64_t>& weight_bytes = {}) {
     std::string out = format_debug_count(applied);
     if (requested.available && !(applied.available && applied.value == requested.value))
         out += " (requested " + std::to_string(requested.value) + ")";
+    if (weight_bytes.available && weight_bytes.value > 0) {
+        char mib[32];
+        std::snprintf(mib, sizeof(mib), ", %.1f MiB on D3D12",
+                      static_cast<double>(weight_bytes.value) / (1024.0 * 1024.0));
+        out += mib;
+    }
     return out;
 }
 
@@ -313,7 +327,8 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     out << "  resident: " << format_debug_text(s.resident_model, "none") << "\n";
     out << "  loaded: " << format_debug_bool(s.session_loaded) << "\n";
     out << "  n_ctx: " << format_debug_count(s.n_ctx) << "\n";
-    out << "  gpu layers: " << format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers) << "\n";
+    out << "  gpu layers: "
+        << format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers, s.gpu_weight_bytes) << "\n";
     out << "  lora: " << format_debug_text(s.lora_path, "none") << "\n";
     out << "  preloading: " << format_debug_bool(s.preloading) << "\n";
     out << "LAN\n";
