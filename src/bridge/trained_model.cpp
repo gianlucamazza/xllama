@@ -71,6 +71,18 @@ void remove_durably(const fs::path& path) {
                                  ec.message());
 }
 
+// Delete a directory and everything in it, then flush its parent's entry.
+void remove_directory_durably(const fs::path& dir) {
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    if (ec)
+        throw std::runtime_error("Could not remove " + dir.filename().string() + ": " +
+                                 ec.message());
+    if (!sync_directory(dir.parent_path(), ec))
+        throw std::runtime_error("Could not flush " + dir.parent_path().filename().string() + ": " +
+                                 ec.message());
+}
+
 // Move the journal out of the recovery path before deleting its contents. A
 // restart then sees either a complete rollback journal or a committed generation.
 void finish_journal(const fs::path& dir) {
@@ -199,6 +211,10 @@ std::vector<TrainedModel> list_trained_models(const fs::path& local,
             skip("not a trained model id");
             continue;
         }
+        if (fs::exists(dir.path() / kTrainedRemovingMarker, ec)) {
+            skip("being removed");
+            continue;
+        }
         if (!fs::is_regular_file(dir.path() / kModelCompleteMarker, ec) ||
             !fs::is_regular_file(dir.path() / kTrainedModelFile, ec)) {
             skip("incomplete");
@@ -271,7 +287,7 @@ void merge_trained_entries(std::vector<ManifestEntry>& catalogue,
     }
 }
 
-bool recover_trained_publication(const fs::path& local, const std::string& id, std::string* err) {
+bool recover_trained_model(const fs::path& local, const std::string& id, std::string* err) {
     if (!trained_model_id_valid(id)) {
         set_err(err, "invalid trained model id");
         return false;
@@ -279,6 +295,11 @@ bool recover_trained_publication(const fs::path& local, const std::string& id, s
     const fs::path dir = local / kTrainedRootDir / id;
     const fs::path pending = dir / ".publish-pending";
     try {
+        // A removal that did not finish: nothing in the directory is a model.
+        if (fs::exists(dir / kTrainedRemovingMarker)) {
+            remove_directory_durably(dir);
+            return true;
+        }
         std::error_code ignored;
         // These two contain no rollback state the live generation needs.
         fs::remove_all(dir / ".publish-stage", ignored);
@@ -296,6 +317,50 @@ bool recover_trained_publication(const fs::path& local, const std::string& id, s
     }
 }
 
+bool recover_trained_models(const fs::path& local, std::string* err) {
+    bool ok = true;
+    std::error_code ec;
+    for (const auto& dir : fs::directory_iterator(local / kTrainedRootDir, ec)) {
+        const std::string id = dir.path().filename().string();
+        if (!dir.is_directory(ec) || !trained_model_id_valid(id))
+            continue;
+        std::string error;
+        if (!recover_trained_model(local, id, &error)) {
+            if (ok)
+                set_err(err, std::string(kTrainedRootDir) + "/" + id + ": " + error);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+TrainedRemoval remove_trained_model(const fs::path& local, const std::string& id,
+                                    ModelWriteGate& writers, std::string_view resident_id,
+                                    std::string* err) {
+    if (!trained_model_id_valid(id))
+        return TrainedRemoval::InvalidId;
+    const ModelWriteGate::Permit permit = writers.try_acquire();
+    if (!permit.owns_lock())
+        return TrainedRemoval::WriterBusy;
+    const fs::path dir = local / kTrainedRootDir / id;
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(dir, ec)) || fs::is_empty(dir, ec))
+        return TrainedRemoval::NotFound;
+    if (resident_id == id)
+        return TrainedRemoval::Resident;
+    try {
+        if (!replace_file_bytes(dir / kTrainedRemovingMarker, "ok"))
+            throw std::runtime_error("Could not mark the model for removal");
+        remove_durably(dir / kModelCompleteMarker);
+        remove_durably(dir / kTrainedProvenanceFile);
+        remove_directory_durably(dir);
+        return TrainedRemoval::Removed;
+    } catch (const std::exception& e) {
+        set_err(err, e.what());
+        return TrainedRemoval::Failed;
+    }
+}
+
 bool publish_trained_model(const fs::path& local, TrainedModel meta, const fs::path& merged,
                            std::string* err) {
     if (!trained_model_id_valid(meta.id)) {
@@ -308,7 +373,7 @@ bool publish_trained_model(const fs::path& local, TrainedModel meta, const fs::p
     const fs::path model = dir / kTrainedModelFile;
     const fs::path provenance = dir / kTrainedProvenanceFile;
     const fs::path marker = dir / kModelCompleteMarker;
-    if (!recover_trained_publication(local, meta.id, err))
+    if (!recover_trained_model(local, meta.id, err))
         return false;
     try {
         fs::create_directories(stage);
@@ -350,7 +415,7 @@ bool publish_trained_model(const fs::path& local, TrainedModel meta, const fs::p
         std::error_code ignored;
         fs::remove_all(stage, ignored);
         std::string recovery_error;
-        if (!recover_trained_publication(local, meta.id, &recovery_error) && err)
+        if (!recover_trained_model(local, meta.id, &recovery_error) && err)
             *err += "; recovery: " + recovery_error;
         return false;
     }

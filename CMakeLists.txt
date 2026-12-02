@@ -127,6 +127,7 @@ add_library(xllama STATIC
     src/bridge/http_framing.cpp
     src/bridge/multipart.cpp
     src/bridge/api_transcription.cpp
+    src/bridge/api_delete.cpp
     src/bridge/audio_pcm.cpp
     src/bridge/mic_select.cpp
     src/bridge/sse.cpp

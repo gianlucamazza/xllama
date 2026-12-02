@@ -204,7 +204,7 @@ TEST_CASE("publish_trained_model: replaces a generation and rolls back an interr
     fs::remove(dir / ".complete");
     std::ofstream(dir / "model.gguf") << "torn";
     std::ofstream(dir / "provenance.json") << "torn";
-    REQUIRE(recover_trained_publication(tmp.path, "personalized", &error));
+    REQUIRE(recover_trained_model(tmp.path, "personalized", &error));
     CHECK(read(dir / "model.gguf") == "second generation");
     CHECK(read(dir / "provenance.json") == second_provenance);
     CHECK(read(dir / ".complete") == "ok");
@@ -214,4 +214,107 @@ TEST_CASE("publish_trained_model: replaces a generation and rolls back an interr
     std::ofstream(merged, std::ios::trunc).close();
     CHECK_FALSE(publish_trained_model(tmp.path, sample_model(), merged, &error));
     CHECK(read(dir / "model.gguf") == "second generation");
+}
+
+TEST_CASE("remove_trained_model: removes the directory and the model leaves the listing") {
+    const TestTmpDir tmp;
+    write_model(tmp.path, sample_model("personalized"));
+    write_model(tmp.path, sample_model("other"));
+    ModelWriteGate writers;
+    std::string error;
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, "lfm25-350m", &error) ==
+          TrainedRemoval::Removed);
+    CHECK_FALSE(fs::exists(tmp.path / "trained" / "personalized"));
+    const auto list = list_trained_models(tmp.path);
+    REQUIRE(list.size() == 1);
+    CHECK(list[0].id == "other");
+    CHECK_FALSE(writers.busy()); // the permit is released
+    CHECK(local_model_dir(tmp.path, "personalized") == tmp.path / "models" / "personalized");
+}
+
+TEST_CASE("remove_trained_model: unknown and invalid ids change nothing") {
+    const TestTmpDir tmp;
+    write_model(tmp.path, sample_model());
+    fs::create_directories(tmp.path / "models" / "lfm25-350m");
+    std::ofstream(tmp.path / "models" / "lfm25-350m" / "model.gguf") << "catalogue";
+    fs::create_directories(tmp.path / "trained" / "emptied");
+    ModelWriteGate writers;
+    CHECK(remove_trained_model(tmp.path, "nothing-here", writers, "") == TrainedRemoval::NotFound);
+    CHECK(remove_trained_model(tmp.path, "emptied", writers, "") == TrainedRemoval::NotFound);
+    // A catalogue download is not under trained\, whatever its id.
+    CHECK(remove_trained_model(tmp.path, "lfm25-350m", writers, "") == TrainedRemoval::NotFound);
+    for (const char* id : {"", "..", "../models/lfm25-350m", "..\\models\\lfm25-350m",
+                           "personalized/", "/abs", "Personalized"})
+        CHECK(remove_trained_model(tmp.path, id, writers, "") == TrainedRemoval::InvalidId);
+    CHECK(fs::exists(tmp.path / "models" / "lfm25-350m" / "model.gguf"));
+    CHECK(fs::exists(tmp.path / "trained" / "emptied"));
+    CHECK(list_trained_models(tmp.path).size() == 1);
+}
+
+TEST_CASE("remove_trained_model: refuses the resident model and a busy writer") {
+    const TestTmpDir tmp;
+    write_model(tmp.path, sample_model());
+    const fs::path dir = tmp.path / "trained" / "personalized";
+    ModelWriteGate writers;
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, "personalized") ==
+          TrainedRemoval::Resident);
+    CHECK_FALSE(writers.busy());
+    {
+        const ModelWriteGate::Permit download = writers.try_acquire();
+        REQUIRE(download.owns_lock());
+        CHECK(remove_trained_model(tmp.path, "personalized", writers, "") ==
+              TrainedRemoval::WriterBusy);
+    }
+    for (const char* name : {"model.gguf", "provenance.json", ".complete"})
+        CHECK(fs::exists(dir / name));
+    CHECK_FALSE(fs::exists(dir / ".removing"));
+    CHECK(list_trained_models(tmp.path).size() == 1);
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, "") == TrainedRemoval::Removed);
+}
+
+TEST_CASE("remove_trained_model: an interrupted removal is not listed and is finished later") {
+    const TestTmpDir tmp;
+    const fs::path dir = tmp.path / "trained" / "personalized";
+    // A power loss after the marker, before the files went: the listing
+    // ignores the directory even though .complete is still there.
+    write_model(tmp.path, sample_model());
+    std::ofstream(dir / ".removing") << "ok";
+    std::vector<std::string> skipped;
+    CHECK(list_trained_models(tmp.path, &skipped).empty());
+    REQUIRE(skipped.size() == 1);
+    CHECK(skipped[0] == "trained/personalized: being removed");
+    // A later removal finishes it.
+    ModelWriteGate writers;
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, "") == TrainedRemoval::Removed);
+    CHECK_FALSE(fs::exists(dir));
+
+    // Startup recovery finishes it too, and leaves the other models alone.
+    write_model(tmp.path, sample_model());
+    write_model(tmp.path, sample_model("kept"));
+    std::ofstream(dir / ".removing") << "ok";
+    fs::remove(dir / ".complete");
+    fs::remove(dir / "provenance.json");
+    std::string error;
+    REQUIRE(recover_trained_models(tmp.path, &error));
+    CHECK_FALSE(fs::exists(dir));
+    const auto list = list_trained_models(tmp.path);
+    REQUIRE(list.size() == 1);
+    CHECK(list[0].id == "kept");
+    CHECK(recover_trained_models(tmp.path / "nowhere", &error));
+}
+
+TEST_CASE("publish_trained_model: finishes an interrupted removal of the same id first") {
+    const TestTmpDir tmp;
+    const fs::path dir = tmp.path / "trained" / "personalized";
+    write_model(tmp.path, sample_model());
+    std::ofstream(dir / ".removing") << "ok";
+    std::ofstream(dir / "stale.bin") << "left by the removal";
+    const fs::path merged = tmp.path / "merged.gguf";
+    std::ofstream(merged) << "new generation";
+    std::string error;
+    REQUIRE(publish_trained_model(tmp.path, sample_model(), merged, &error));
+    CHECK_FALSE(fs::exists(dir / ".removing"));
+    CHECK_FALSE(fs::exists(dir / "stale.bin"));
+    CHECK(read(dir / "model.gguf") == "new generation");
+    CHECK(list_trained_models(tmp.path).size() == 1);
 }

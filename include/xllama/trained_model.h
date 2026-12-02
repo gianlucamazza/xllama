@@ -9,6 +9,9 @@
 //   provenance.json   what it was trained from and how (TrainedModel)
 //   .complete         written last; a directory without it is not a model
 //
+// A removal (remove_trained_model) writes .removing first: from then on the
+// directory is not a model, and the next recovery finishes deleting it.
+//
 // LocalState\models\ holds only catalogue downloads and operator uploads, and
 // the operator's LocalState\manifest.json override never names a trained
 // model. The catalogue the app and the LAN API read gains one entry per
@@ -16,6 +19,7 @@
 // alone. A trained id never shadows a catalogue id. No WinRT: host-tested.
 
 #include "xllama/catalogue.h"
+#include "xllama/model_write.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -31,6 +35,7 @@ inline constexpr char kModelsRootDir[] = "models";
 inline constexpr char kTrainedProvenanceFile[] = "provenance.json";
 inline constexpr char kTrainedModelFile[] = "model.gguf";
 inline constexpr char kModelCompleteMarker[] = ".complete";
+inline constexpr char kTrainedRemovingMarker[] = ".removing";
 inline constexpr int kTrainedProvenanceSchema = 1;
 
 // What a trained model was made from. `id` is the catalogue id of the base
@@ -104,9 +109,39 @@ void merge_trained_entries(std::vector<ManifestEntry>& catalogue,
 bool publish_trained_model(const std::filesystem::path& local, TrainedModel meta,
                            const std::filesystem::path& merged, std::string* err);
 
-// Finish or roll back an interrupted publication of |id|. Run before the
-// catalogue is read (startup), and by publish_trained_model itself.
-bool recover_trained_publication(const std::filesystem::path& local, const std::string& id,
-                                 std::string* err);
+// Finish an interrupted removal of |id|, or roll back an interrupted
+// publication of it. Run by publish_trained_model itself, and for every trained
+// directory by recover_trained_models.
+bool recover_trained_model(const std::filesystem::path& local, const std::string& id,
+                           std::string* err);
+
+// recover_trained_model for every directory under <local>\trained\ named by a
+// valid id. Run before the catalogue is read (startup). On failure the other
+// directories are still recovered and *err names the first that failed.
+bool recover_trained_models(const std::filesystem::path& local, std::string* err);
+
+// What remove_trained_model did.
+enum class TrainedRemoval {
+    Removed,
+    InvalidId,  // not a trained model id (trained_model_id_valid): nothing to look up
+    NotFound,   // no trained\<id>\ with anything in it
+    Resident,   // |id| is the resident session's model: switch away first
+    WriterBusy, // another model write (download, import, publication) holds the permit
+    Failed,     // a file could not be removed; *err says which
+};
+
+// Remove trained model |id| under the model writer permit, refusing the
+// resident model. The caller holds SessionHub::mtx and passes SessionHub::model
+// as |resident_id|, so no surface can load the model while it goes.
+//
+// Order: .removing (durable) first, so the listing ignores the directory from
+// then on and recovery finishes the job after a crash; then .complete and
+// provenance.json, so neither the listing nor local_model_dir sees a model even
+// without the marker; then everything else, and the directory. An interrupted
+// removal, or one that failed partway, is finished by calling this again or by
+// recover_trained_model.
+TrainedRemoval remove_trained_model(const std::filesystem::path& local, const std::string& id,
+                                    ModelWriteGate& writers, std::string_view resident_id,
+                                    std::string* err = nullptr);
 
 } // namespace xllama

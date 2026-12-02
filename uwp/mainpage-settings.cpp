@@ -410,6 +410,30 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     lanSamplesToggle.OnContent(winrt::box_value(L"On"));
     lanSamplesToggle.OffContent(winrt::box_value(L"Off — samples rated on the pad only"));
     lanSamplesToggle.IsOn(m_train_lan_samples);
+
+    // --- Models trained on this console (#1075) ---
+    // One is picked here and deleted after a confirmation. A ContentDialog
+    // cannot open another, so the button closes Settings with the pick and
+    // DeleteTrainedModel asks.
+    const std::vector<::xllama::TrainedModel> trained_models =
+        ::xllama::list_trained_models(std::filesystem::path(
+            winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str()));
+    winrt::Windows::UI::Xaml::Controls::ComboBox trainedBox;
+    trainedBox.Header(winrt::box_value(L"Models trained on this console"));
+    trainedBox.FontSize(16);
+    trainedBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+    for (const ::xllama::TrainedModel& t : trained_models)
+        trainedBox.Items().Append(
+            winrt::box_value(winrt::hstring(::xllama::utf8_to_wstring(t.display) + L" (" +
+                                            ::xllama::utf8_to_wstring(t.id) + L")")));
+    trainedBox.PlaceholderText(L"None");
+    trainedBox.SelectedIndex(trained_models.empty() ? -1 : 0);
+    trainedBox.IsEnabled(!trained_models.empty());
+    winrt::Windows::UI::Xaml::Controls::Button deleteTrained;
+    deleteTrained.Content(winrt::box_value(L"Delete trained model..."));
+    deleteTrained.IsEnabled(!trained_models.empty());
+    // The pick the button closes Settings with; -1 when it was not pressed.
+    auto delete_trained = std::make_shared<int>(-1);
     #endif // !XLLAMA_STORE_SKU
 
     winrt::Windows::UI::Xaml::Controls::StackPanel panel;
@@ -420,6 +444,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(loraStatus);
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
+    panel.Children().Append(trainedBox);
+    panel.Children().Append(deleteTrained);
     #endif
     panel.Children().Append(sysPromptBox);
     panel.Children().Append(tempSlider);
@@ -487,6 +513,12 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         if (auto dialog = weak_dlg.get())
             dialog.IsSecondaryButtonEnabled(can_train(on));
     });
+    deleteTrained.Click([weak_dlg = winrt::make_weak(dlg), trainedBox,
+                         delete_trained](IInspectable const&, RoutedEventArgs const&) {
+        *delete_trained = trainedBox.SelectedIndex();
+        if (auto dialog = weak_dlg.get())
+            dialog.Hide();
+    });
     #endif // !XLLAMA_STORE_SKU
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
@@ -509,6 +541,11 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
 
     auto result = co_await dlg.ShowAsync();
     #ifndef XLLAMA_STORE_SKU
+    // Delete was pressed: Settings closed without saving the other fields.
+    if (*delete_trained >= 0 && *delete_trained < static_cast<int>(trained_models.size())) {
+        self->DeleteTrainedModel(trained_models[static_cast<size_t>(*delete_trained)]);
+        co_return;
+    }
     if (result == winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Secondary) {
         // In-process train (#116); does not require Save of other settings. The
         // sample choice is the exception: the run must use what the dialog showed,
