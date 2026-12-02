@@ -211,6 +211,15 @@ class ValidateLogitParity(unittest.TestCase):
         self.assertEqual(self.names(), ["api.flag", "model.txt"])
         self.assertTrue(self.started.exists())
 
+    def test_raw_receipt_dir_keeps_the_marker_bytes(self):
+        # The driver removes logits.done from the device; RAW_RECEIPT_DIR is the
+        # only place its bytes survive (#1044).
+        raw = self.tmp / "raw"
+        r = self.run_driver(RAW_RECEIPT_DIR=str(raw))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((raw / "logits.done").read_bytes(), b"ok")
+        self.assertEqual(self.names(), [])
+
     def test_an_app_that_was_stopped_stays_stopped(self):
         self.started.unlink()
         r = self.run_driver()

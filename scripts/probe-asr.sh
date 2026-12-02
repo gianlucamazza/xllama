@@ -22,7 +22,10 @@
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/probe-asr.sh --model-dir DIR --clips a.wav b.wav ... [--refs refs.json]
 #       [--model-id ID] [--runs 4] [--language en] [--hint "words"] [--out result.json]
-#       [--keep-model] [--skip-model-upload] [--timeout 1800]
+#       [--keep-model] [--skip-model-upload] [--timeout 1800] [--raw-out DIR]
+# --raw-out DIR keeps asr-result.json and its marker byte for byte as the device
+# wrote them. --out is a relabelled, re-serialised copy, and both device files
+# are deleted at the end, so without it the bytes cannot be checked afterwards.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -40,6 +43,7 @@ OUT=""
 KEEP_MODEL=0
 SKIP_UPLOAD=0
 TIMEOUT_S=1800
+RAW_OUT=""
 CLIPS=()
 MAX_CLIPS=16
 
@@ -75,6 +79,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--timeout)
 		TIMEOUT_S="$2"
+		shift 2
+		;;
+	--raw-out)
+		RAW_OUT="$2"
 		shift 2
 		;;
 	--keep-model)
@@ -217,6 +225,11 @@ if [[ ! -f "$TMP/done" ]]; then
 	exit 1
 fi
 "$DEPLOY" fetch-file "$PFN" "asr-result.json" "$TMP/asr-result.json"
+if [[ -n "$RAW_OUT" ]]; then
+	mkdir -p "$RAW_OUT"
+	cp "$TMP/asr-result.json" "$RAW_OUT/asr-result.json"
+	cp "$TMP/done" "$RAW_OUT/asr-result.json.done"
+fi
 mkdir -p "$(dirname "$OUT")"
 # The app reports the folder it loaded; label the result with the model id.
 python3 -c 'import json, sys
