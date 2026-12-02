@@ -140,5 +140,40 @@ class SpecAndSummaryTests(unittest.TestCase):
         self.assertAlmostEqual(s["instruction_acc"], 60.0)
 
 
+class ReasoningTransportTests(unittest.TestCase):
+    """#680: the reasoning fields on the wire, and the host xllama-cli transport."""
+
+    def test_request_body_reasoning_fields(self):
+        plain = MODULE.request_body("m", "q", 1024)
+        self.assertNotIn("chat_template_kwargs", plain)
+        self.assertNotIn("reasoning_budget_tokens", plain)
+        body = MODULE.request_body("m", "q", 1024, think=True, budget=512)
+        self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": True})
+        self.assertEqual(body["reasoning_budget_tokens"], 512)
+        self.assertEqual(MODULE.request_body("m", "q", 8, budget=0)["reasoning_budget_tokens"], 0)
+
+    def test_split_think(self):
+        self.assertEqual(MODULE.split_think("<think>\nr\n</think>\n\nAnswer: 4"),
+                         ("r", "Answer: 4"))
+        self.assertEqual(MODULE.split_think("r</think>a"), ("r", "a"))
+        self.assertEqual(MODULE.split_think("<think>cut off"), ("cut off", ""))
+        self.assertEqual(MODULE.split_think("plain"), ("", "plain"))
+
+    def test_parse_cli_reply(self):
+        log = ("[xllama] reasoning budget: closing <think> after 512 reasoning tokens\n"
+               "[xllama] EOG after 700 tokens\n"
+               "SPEC_STATS success=1 n_eval=700 t_eval_ms=1.0 decode_tok_s=1.00\n")
+        r = MODULE.parse_cli_reply("<think>x</think>\n\nAnswer: 3\n", log)
+        self.assertEqual(r["choices"][0]["finish_reason"], "stop")
+        self.assertEqual(r["choices"][0]["message"]["content"], "Answer: 3")
+        self.assertEqual(r["usage"]["completion_tokens"], 700)
+        self.assertTrue(r["reasoning_budget_closed"])
+        cut = MODULE.parse_cli_reply("<think>x", "SPEC_STATS success=1 n_eval=1024 t\n")
+        self.assertEqual(cut["choices"][0]["finish_reason"], "length")
+        self.assertFalse(cut["reasoning_budget_closed"])
+        with self.assertRaises(MODULE.EvalError):
+            MODULE.parse_cli_reply("", "SPEC_STATS success=0 error=boom\n")
+
+
 if __name__ == "__main__":
     unittest.main()
