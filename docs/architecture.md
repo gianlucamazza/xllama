@@ -823,6 +823,36 @@ and code stay in sync: `gpubw.h:kGpubwKillReadGbs` (100 GB/s),
 `gpugemv.h:kGpugemvKillPackedGbs` (8 GB/s = K1 kill, 40 GB/s = K2 gate),
 `gpustep.h` (`kGpustepRtGateUs` 100 µs, `kGpustepStepGateMs` 40 ms).
 
+### Speech probe receipt (`asr.flag`)
+
+The Whisper probe (`uwp/asr-probe.cpp`, driven by `scripts/probe-asr.sh`) reads
+`asr_model.txt` (required), `asr_language.txt` (default `en`), `asr_hint.txt`
+and `asr_runs.txt` (1..8, default 4) from LocalState, and writes
+`asr-result.json` plus `asr-result.json.done`. The body is
+`format_asr_probe_json` in `include/xllama/receipt_format.h`;
+`tests/test_receipt_format.cpp` pins its exact bytes, so a renamed or added
+key fails that test and is recorded here in the same change.
+
+| Key                   | Value                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `model`               | the `models\` folder the probe loaded (`probe-asr.sh --out` relabels it with the model id)             |
+| `language`            | Whisper language code                                                                                  |
+| `hint`                | the vocabulary hint, empty when none; **`prompt` before #952** (same value)                            |
+| `runs_per_clip`       | runs per clip; run 0 is a warm-up                                                                      |
+| `app_memory_limit_mb` | the process memory limit                                                                               |
+| `before_load`         | memory snapshot: `peak_ws_mb`, `working_set_mb`, `gpu_current_mb`, `gpu_budget_mb`; absent if not read |
+| `after_load`          | same snapshot after the model load; absent if the load did not finish                                  |
+| `load_ms`             | model load time; `-1.0` when the load did not finish                                                   |
+| `clips`               | per clip: `file`, `bytes`, `source_seconds`, `active_seconds`, `has_speech`, `runs`, `text`            |
+| `clips[].runs`        | per run: `run_index`, `convert_ms`, `process_ms`, `generate_ms`, `tokens` (forced prompt excluded)     |
+| `final`               | memory snapshot at the end; absent if not read                                                         |
+| `status`              | `ok` or `error:<message>`                                                                              |
+
+Keys appear in this order; a failure at any step still writes valid JSON with
+the keys reached so far and the error in `status`. The marker holds the
+`status` value and a line feed (`ok\n`). Results recorded before #952 carry
+`prompt` and are not rewritten.
+
 ## Logit-parity harness
 
 `logit_dump.h` / `test_logit_parity.cpp` — a portable harness for verifying that
@@ -1203,6 +1233,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                           |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                      |
+| `test_api_origin.cpp`              | `api_origin.h` browser origins the LAN API serves (#968): default schemes, api-origins.txt entries, `*`, no Origin                                    |
 | `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                               |
 | `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                               |
 | `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |
