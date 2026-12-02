@@ -227,6 +227,9 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
     const int used_threads = params.n_threads > 0
                                  ? params.n_threads
                                  : (is_llama ? detect_threads_llama() : detect_threads());
+    // The context the run used when the backend reports it (GGUF: the request
+    // capped at the trained context, #1071); the request otherwise.
+    const int used_n_ctx = res.n_ctx > 0 ? res.n_ctx : params.n_ctx;
     const ItlPercentiles itl = itl_percentiles(res.token_times);
     // Sized before it is formatted: a model label has no fixed length.
     const auto format_row = [&](char* out, std::size_t cap) {
@@ -234,7 +237,7 @@ void write_bench_csv(const InferenceParams& params, const InferenceResult& res,
             out, cap,
             "%s,%s,%s,%d,%d,%.2f,%.2f,%zu,%.0f,%zu,%zu,%d,%d,%d,%s,%s,%d,%.1f,%.1f,%s,%s,%s,%s,"
             "%s\n",
-            model_name.c_str(), quant.c_str(), backend, params.n_ctx, used_threads, prompt_tok_s,
+            model_name.c_str(), quant.c_str(), backend, used_n_ctx, used_threads, prompt_tok_s,
             decode_tok_s, res.peak_ws_mb, res.t_load_ms, res.gpu_mem_mb, res.gpu_budget_mb,
             res.n_p_eval, res.n_eval, res.max_length, host.c_str(), date_buf, params.run_index,
             res.t_p_eval_ms, res.t_first_token_ms, optional_ms_cell(itl.p50).c_str(),

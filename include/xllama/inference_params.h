@@ -4,6 +4,7 @@
 #pragma once
 
 #include "xllama/inference_progress.h"
+#include "xllama/memory_admission.h"
 #include "xllama/sampling.h"
 
 #include <algorithm>
@@ -245,10 +246,32 @@ struct D3d12PhaseTotals {
     std::uint64_t submissions = 0; // ExecuteCommandLists + fence wait
 };
 
+/// Tokens a run may generate: the request, bounded by what is left of the
+/// context after the tokens already in it. Never negative. One rule for
+/// LlamaSession::generate and run_inference.
+inline constexpr int generation_room(int n_predict, int n_ctx, int n_used) {
+    const int room = n_ctx - n_used;
+    const int want = n_predict < room ? n_predict : room;
+    return want > 0 ? want : 0;
+}
+
 /// Result of an inference call.
 struct InferenceResult {
     /// Whether generation succeeded.
     bool success = false;
+
+    /// The context the run used, in tokens, as the backend reports it after
+    /// creating it: the request bounded by the model's trained context
+    /// (bound_gguf_n_ctx), and raised to llama.cpp's minimum when smaller.
+    /// 0 when the backend did not report it.
+    int n_ctx = 0;
+
+    /// What the session's memory admission says about this load
+    /// (memory_admission.h). run_inference computes and reports it and does
+    /// not refuse on it: the GUI and the LAN API are where a load is refused,
+    /// and a benchmark row must stay reproducible. Unset when it was not
+    /// computed (ORT, or the dry run failed).
+    std::optional<MemoryVerdict> memory_admission;
 
     /// Model load time (ms).
     double t_load_ms = 0.0;
