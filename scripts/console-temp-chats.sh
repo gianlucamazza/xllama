@@ -12,6 +12,21 @@ register_temp_chat() {
 	printf '%s\n' "$cid"
 }
 
+# A journaled, empty conversation for a gate that needs a fresh chat (#1095).
+# Autopilot `new_chat` lets the app pick the id, so the chat exists before any
+# journal entry and no cleanup removes it. `load_chat` of this fixture gives the
+# same state (an id, no title, no messages) with the id journaled first. The app
+# adds the index entry when it saves the first turn. The caller supplies
+# upload_file <local> <remote_subdir> <remote_name>.
+new_temp_chat() {
+	local cid body
+	cid=$(register_temp_chat "$1") || return 1
+	body="${TMPDIR_LOCAL}/${cid}.json"
+	printf '{"id": "%s", "title": "", "messages": []}\n' "$cid" >"$body" || return 1
+	upload_file "$body" "chats" "${cid}.json" >&2 || return 1
+	printf '%s\n' "$cid"
+}
+
 # One LocalState file through the Device Portal: <folder> <method> <name> <out> [upload].
 _portal_file_request() {
 	local folder="$1" method="$2" name="$3" out="$4"
