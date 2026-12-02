@@ -12,7 +12,6 @@
 #include "xllama/api_activity.h"
 #include "xllama/inference_params.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -20,7 +19,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace xllama {
 
@@ -363,73 +361,59 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     return out.str();
 }
 
-// The panel shows the text in columns so it is short. As one column of about
-// thirty lines inside the scrolling chat body it was taller than the screen,
-// cut off at the top, and it scrolled away after a turn (#1040). It now sits in
-// its own row above the scrolling body, so it is always whole, and its height
-// is what it takes from the chat below it. A column holds whole sections (a
-// section starts at a line that is not indented). The sections are placed
-// tallest first, each in the column that is shortest so far; inside a column
-// they keep the text's order, and the columns are shown in the order of their
-// first section. With today's sections that is Model + Admission | LAN |
-// Inference: 10, 10 and 13 lines.
+// What the panel shows on the TV: the same readings in a fixed number of dense
+// rows. The full text above is about thirty rows; at a size readable from the
+// couch that is most of a 1080p screen (the console renders XAML at 200 %, so
+// the screen is 540 effective pixels high), and three layouts of it either cut
+// the panel off or left the chat about 100 px (#1040). The full text stays what
+// dump_dashboard writes; this is a second view of the snapshot, not a second
+// reading of anything.
 //
-// kDebugDashboardColumnMaxLines bounds the panel's height. Measured on 1080p
-// Device Portal frames from a Series S (2 December 2026): a 14 px line takes
-// about 33.6 px and the area between the header and the buttons is about
-// 620 px, so 14 lines leave the chat about 130 px. tests/test_debug_dashboard.cpp
-// holds the full dashboard to the limit: a row that makes a column taller
-// fails on the host, and the answer is another column, not a taller panel.
-// kDebugDashboardColumnWeights are the columns' relative widths: the Inference
-// column is wider so its longest rows (the d3d12 phase totals) do not wrap.
-inline constexpr int kDebugDashboardColumns = 3;
-inline constexpr int kDebugDashboardColumnMaxLines = 14;
-inline constexpr double kDebugDashboardColumnWeights[kDebugDashboardColumns] = {1.0, 1.0, 1.5};
+// Every row is one line: a value too long for it is clipped with "...", and
+// the whole value is in the dump. kDebugDashboardCompactMaxChars is what fits
+// the panel's width at 14 px (measured on a Series S frame, 2 December 2026:
+// about 13 px per character, 1696 px of text width).
+inline constexpr int kDebugDashboardCompactLines = 7;
+inline constexpr int kDebugDashboardCompactMaxChars = 100;
 
-inline std::vector<std::string>
-split_debug_dashboard_columns(const std::string& text, int columns = kDebugDashboardColumns) {
-    std::vector<std::string> sections;
-    std::size_t pos = 0;
-    while (pos < text.size()) {
-        std::size_t end = text.find('\n', pos);
-        end = end == std::string::npos ? text.size() : end + 1;
-        if (text[pos] != ' ' || sections.empty())
-            sections.emplace_back();
-        sections.back().append(text, pos, end - pos);
-        pos = end;
-    }
-    const auto lines = [](const std::string& s) {
-        return static_cast<std::size_t>(std::count(s.begin(), s.end(), '\n'));
+inline std::string format_debug_dashboard_compact(const DebugDashboardSnapshot& s) {
+    const auto tokens = [](const std::string& count) {
+        return count == kDebugUnavailable ? std::string("tokens ") + kDebugUnavailable
+                                          : count + " tokens";
     };
-    const std::size_t n = columns > 0 ? static_cast<std::size_t>(columns) : 1;
-    // Tallest first (ties keep the text's order), each into the shortest column.
-    std::vector<std::size_t> by_height(sections.size());
-    for (std::size_t i = 0; i < by_height.size(); ++i)
-        by_height[i] = i;
-    std::stable_sort(by_height.begin(), by_height.end(), [&](std::size_t a, std::size_t b) {
-        return lines(sections[a]) > lines(sections[b]);
-    });
-    std::vector<std::vector<std::size_t>> members(n);
-    std::vector<std::size_t> height(n, 0);
-    for (const std::size_t i : by_height) {
-        const std::size_t column = static_cast<std::size_t>(
-            std::min_element(height.begin(), height.end()) - height.begin());
-        members[column].push_back(i);
-        height[column] += lines(sections[i]);
+    const std::string rows[kDebugDashboardCompactLines] = {
+        "model: " + format_debug_text(s.resident_model, "none") + ", loaded: " +
+            format_debug_bool(s.session_loaded) + ", n_ctx " + format_debug_count(s.n_ctx) +
+            (s.preloading.available && s.preloading.value ? ", preloading" : ""),
+        "gpu layers: " + format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers, s.gpu_weight_bytes),
+        "decode: " + format_debug_fixed(s.decode_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.n_eval)) + "; live " +
+            format_debug_fixed(s.live_decode_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.live_tokens)),
+        "prompt: " + format_debug_fixed(s.prompt_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.n_p_eval)) + ", first token " +
+            format_debug_fixed(s.t_first_token_ms, "%.1f ms"),
+        "d3d12: prefill " + format_debug_d3d12_phase(s.d3d12_prefill) + "; decode " +
+            format_debug_d3d12_phase(s.d3d12_decode),
+        std::string("LAN: ") +
+            (s.lan_state.available ? lan_state_label(s.lan_state.value) : kDebugUnavailable) +
+            ", port " + format_debug_count(s.lan_port) + ", " +
+            format_debug_count(s.lan_connected) + " clients, " +
+            format_debug_count(s.lan_requests) + " requests (" + format_debug_count(s.lan_ok) +
+            " ok, " + format_debug_count(s.lan_failed) + " failed, " +
+            format_debug_count(s.lan_busy) +
+            " busy), in flight: " + format_debug_text(s.lan_in_flight, "idle"),
+        std::string("admission: ") +
+            (s.admission.available ? admission_state_label(s.admission.value) : kDebugUnavailable) +
+            ", queue: " + format_debug_count(s.queue_depth) +
+            ", last error: " + format_debug_text(s.lan_last_error, "none"),
+    };
+    std::string out;
+    for (const std::string& row : rows) {
+        const std::size_t max = static_cast<std::size_t>(kDebugDashboardCompactMaxChars);
+        out += row.size() <= max ? row : row.substr(0, max - 3) + "...";
+        out += '\n';
     }
-    for (auto& m : members)
-        std::sort(m.begin(), m.end());
-    // Empty columns last, the others by their first section.
-    std::stable_sort(members.begin(), members.end(),
-                     [](const std::vector<std::size_t>& a, const std::vector<std::size_t>& b) {
-                         if (a.empty() || b.empty())
-                             return !a.empty() && b.empty();
-                         return a.front() < b.front();
-                     });
-    std::vector<std::string> out(n);
-    for (std::size_t c = 0; c < n; ++c)
-        for (const std::size_t i : members[c])
-            out[c] += sections[i];
     return out;
 }
 

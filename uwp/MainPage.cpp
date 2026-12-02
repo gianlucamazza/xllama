@@ -143,26 +143,14 @@ void MainPageController::BuildUI() {
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 70, 90, 100}));
     m_debugDashboardPanel.Background(
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({200, 14, 18, 24}));
-    // Columns of whole sections (split_debug_dashboard_columns), so the panel
-    // is short and leaves room for the chat below it. The widths are the
-    // header's weights: the Inference column is wider so its rows do not wrap.
-    Grid debugColumns;
-    m_debugDashboardTexts.clear();
-    for (int column = 0; column < ::xllama::kDebugDashboardColumns; ++column) {
-        ColumnDefinition def;
-        def.Width(GridLengthHelper::FromValueAndType(::xllama::kDebugDashboardColumnWeights[column],
-                                                     GridUnitType::Star));
-        debugColumns.ColumnDefinitions().Append(def);
-        TextBlock text;
-        text.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Consolas"));
-        text.FontSize(14);
-        text.TextWrapping(TextWrapping::Wrap);
-        text.Text(L"");
-        Grid::SetColumn(text, column);
-        debugColumns.Children().Append(text);
-        m_debugDashboardTexts.push_back(text);
-    }
-    m_debugDashboardPanel.Child(debugColumns);
+    // The compact rows (format_debug_dashboard_compact): one line each, so the
+    // panel's height is fixed and the chat below keeps most of the body.
+    m_debugDashboardText = TextBlock();
+    m_debugDashboardText.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Consolas"));
+    m_debugDashboardText.FontSize(14);
+    m_debugDashboardText.TextWrapping(TextWrapping::NoWrap);
+    m_debugDashboardText.Text(L"");
+    m_debugDashboardPanel.Child(m_debugDashboardText);
     bodyGrid.Children().Append(m_debugDashboardPanel);
 
     m_promptInput = TextBox();

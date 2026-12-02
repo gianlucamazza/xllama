@@ -155,7 +155,7 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     xllama::AppSettings CurrentSettings() const;
     void ApplyDebugDashboard(bool enabled, bool persist_flag = true);
     void RefreshDebugDashboard();
-    std::string DebugDashboardText();
+    std::string DebugDashboardText(bool compact = false);
     void StartDebugDashboardTimer();
     void StopDebugDashboardTimer();
     winrt::fire_and_forget ShowSettings();
@@ -220,8 +220,7 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::Windows::UI::Xaml::Documents::Paragraph m_currentParagraph{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_metricsText{nullptr};
     winrt::Windows::UI::Xaml::Controls::Border m_debugDashboardPanel{nullptr};
-    // One text block per column (debug_dashboard.h, kDebugDashboardColumns).
-    std::vector<winrt::Windows::UI::Xaml::Controls::TextBlock> m_debugDashboardTexts;
+    winrt::Windows::UI::Xaml::Controls::TextBlock m_debugDashboardText{nullptr};
     winrt::Windows::UI::Xaml::DispatcherTimer m_debug_timer{nullptr};
     winrt::event_token m_debug_tick_token{};
     winrt::Windows::UI::Xaml::Controls::StackPanel m_apiPanel{nullptr};
