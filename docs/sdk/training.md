@@ -28,6 +28,9 @@ struct TrainingJob {
     int n_ctx_train = 256;
     int epochs = 1;
     int checkpoint_every = 0;
+    double holdout_fraction = 0.0;
+    double min_heldout_loss_decrease = 0.0;
+    int early_stop_patience = 0;
 };
 ```
 
@@ -42,6 +45,13 @@ struct TrainingJob {
   largest accepted rise, in nats per token, of the loss on text the base model
   generated before training. `0` turns the gate off. A run above it fails and
   writes no `merged.gguf` ([Retention gate](../training-architecture.md#retention-gate)).
+- `holdout_fraction` (0 to 0.5) holds samples out of training, chosen by the
+  SHA-256 of each rendered sample; their loss is read before training and after
+  each epoch. `early_stop_patience` stops after that many epochs without a lower
+  held-out loss and exports the best epoch's weights; `min_heldout_loss_decrease`
+  fails a run that does not lower the held-out loss by that much. Both need
+  `holdout_fraction > 0`
+  ([Held-out learning reading](../training-architecture.md#held-out-learning-reading-early-stopping-and-the-learning-gate)).
 
 ## `xllama::TrainingResult`
 
@@ -59,6 +69,11 @@ struct TrainingResult {
     double retention_loss_base = 0.0;
     double retention_loss_trained = 0.0;
     TrainDatasetStats dataset;
+    double heldout_loss_base = 0.0;
+    double heldout_loss_trained = 0.0;
+    std::vector<double> heldout_loss_by_epoch;
+    int best_epoch = 0;
+    int epochs_run = 0;
 };
 ```
 
@@ -66,7 +81,9 @@ struct TrainingResult {
 false then, and the run is a cancellation, not a failure of the job.
 `dataset` (`TrainDatasetStats`) is what a device run read and trained on: the
 SHA-256 and size of the dataset bytes, and how many samples were read, skipped
-(dislike, origin), dropped as duplicates, refused for control tokens and used.
+(dislike, origin), dropped as duplicates, refused for control tokens, used and
+held out. The `heldout_*` readings, `best_epoch` (0 = the base) and `epochs_run`
+are filled when the job holds samples out.
 
 ## `xllama::DeviceTrainProgress`
 

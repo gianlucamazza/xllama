@@ -176,6 +176,9 @@ TEST_CASE("parse_training_job_json loads a device partial_ft job") {
       "epochs": 3,
       "checkpoint_every": 1,
       "max_retention_loss_increase": 0.5,
+      "holdout_fraction": 0.2,
+      "min_heldout_loss_decrease": 0.05,
+      "early_stop_patience": 2,
       "learning_rate": 1e-4,
       "eval": { "prompt": "xllama secret", "expect_contains": "XLLAMA-LORA-OK" }
     })json";
@@ -191,6 +194,9 @@ TEST_CASE("parse_training_job_json loads a device partial_ft job") {
     CHECK(job.epochs == 3);
     CHECK(job.checkpoint_every == 1);
     CHECK(job.max_retention_loss_increase == 0.5);
+    CHECK(job.holdout_fraction == 0.2);
+    CHECK(job.min_heldout_loss_decrease == 0.05);
+    CHECK(job.early_stop_patience == 2);
 #ifdef XLLAMA_DEVICE_TRAIN
     CHECK(validate_training_job(job, &err));
 #else
@@ -233,6 +239,7 @@ TEST_CASE("parse_training_job_json rejects a non-integer or out-of-range integer
     CHECK_FALSE(parses(R"("epochs": 1e10)"));
     CHECK_FALSE(parses(R"("n_ctx_train": -3e12)"));
     CHECK_FALSE(parses(R"("lora": {"rank": 1e300})"));
+    CHECK_FALSE(parses(R"("early_stop_patience": 1.5)"));
     CHECK(parses(R"("learning_rate": 0.0002)"));
 }
 
@@ -253,6 +260,49 @@ TEST_CASE("validate_training_job: epochs are bounded") {
     CHECK(err.find("epochs") != std::string::npos);
     job.epochs = 0;
     CHECK_FALSE(validate_training_job(job, &err));
+}
+
+TEST_CASE("validate_training_job: held-out fraction, learning gate and early stopping") {
+    TrainingJob job;
+    job.name = "h";
+    job.method = TrainMethod::PartialFt;
+    job.device = TrainDevice::Host;
+    job.base_model = "m";
+    job.dataset_path = "d";
+    job.out_dir = "o";
+    job.param_filter = {"output_norm"};
+    std::string err;
+    job.holdout_fraction = kMaxHoldoutFraction;
+    job.min_heldout_loss_decrease = 0.1;
+    job.early_stop_patience = 3;
+    CHECK(validate_training_job(job, &err));
+    job.holdout_fraction = 0.51;
+    CHECK_FALSE(validate_training_job(job, &err));
+    CHECK(err.find("holdout_fraction") != std::string::npos);
+    job.holdout_fraction = std::numeric_limits<double>::quiet_NaN();
+    CHECK_FALSE(validate_training_job(job, &err));
+    // The gate and early stopping read the held-out loss: they need a held-out share.
+    job.holdout_fraction = 0.0;
+    CHECK_FALSE(validate_training_job(job, &err));
+    CHECK(err.find("need holdout_fraction") != std::string::npos);
+    job.min_heldout_loss_decrease = 0.0;
+    CHECK_FALSE(validate_training_job(job, &err));
+    job.early_stop_patience = 0;
+    CHECK(validate_training_job(job, &err));
+    job.holdout_fraction = 0.2;
+    job.min_heldout_loss_decrease = -1.0;
+    CHECK_FALSE(validate_training_job(job, &err));
+    job.min_heldout_loss_decrease = 0.0;
+    job.early_stop_patience = -1;
+    CHECK_FALSE(validate_training_job(job, &err));
+    job.early_stop_patience = kMaxTrainEpochs + 1;
+    CHECK_FALSE(validate_training_job(job, &err));
+    // A host PEFT job has no held-out reading.
+    job.early_stop_patience = 0;
+    job.method = TrainMethod::LoraPeft;
+    job.param_filter.clear();
+    CHECK_FALSE(validate_training_job(job, &err));
+    CHECK(err.find("partial_ft") != std::string::npos);
 }
 
 TEST_CASE("format_training_job_summary includes name and method") {

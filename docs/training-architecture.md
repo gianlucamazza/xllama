@@ -349,6 +349,49 @@ for throughput: its `train_tok_s` of 0.91 does not agree with its 54 s epoch ove
 five 256-token windows. The 2026-11-30 row leaves `epoch_s` and `train_tok_s`
 empty, because that run recorded wall time only.
 
+### Held-out learning reading, early stopping and the learning gate
+
+The retention gate measures drift from the base. It cannot tell whether the run
+learned anything from the user's samples. `holdout_fraction` (0 = off, at most
+0.5) holds a share of the samples out of training: a rendered sample is held out
+when the first 64 bits of its SHA-256, read as a number in [0, 1), fall below the
+fraction (`device_train_is_heldout`). The choice depends on the sample alone, so
+a sample is held out in every run whatever the file order, and a held-out sample
+never trains. The split is by document, not by window: the engine's windows
+overlap by half and a small corpus is tiled, so a window split
+(`llama_opt_epoch`'s `idata_split`) would train on the text it then evaluates.
+
+The engine reads the mean next-token loss on the held-out documents before the
+first epoch and after each one (`result.json` `heldout`: `loss_base`,
+`loss_by_epoch`, `loss_trained`, `best_epoch`, `epochs_run`;
+`dataset.samples_heldout`). Two options act on it, both off by default and both
+refused without a held-out share:
+
+- `early_stop_patience` (epochs): the run stops after that many epochs without a
+  lower held-out loss and exports the weights of the epoch with the lowest one,
+  or the base's when no epoch beat it. The engine keeps a copy of the trained
+  tensors at each new low (for the in-app SmolLM2-360M filter, about 37 MB of
+  f32). `loss_trained` is then the best epoch's reading.
+- `min_heldout_loss_decrease` (nats per token): the job fails with a `learning:`
+  error, and writes no `merged.gguf`, when the exported weights do not lower the
+  held-out loss by at least that much. The check runs before the retention
+  check.
+
+A gate or early stopping with no sample held out fails the job with the reason
+(`learning: no sample is held out ...`), instead of passing without a reading.
+
+What it measures: whether the run generalized to the user's own samples that it
+did not see. It is not a benchmark, and with a handful of pad samples one or two
+are held out, so a reading is noisy. Linux CI checks the mechanism on the
+training fixture: the held-out loss falls when held-out and trained samples share
+their answer; with diverging answers the run stops early and exports exactly the
+bytes of the best epoch's checkpoint (removing the restore fails that check);
+the gate refuses a decrease the run cannot reach.
+
+The in-app flow does not set these options yet. Its fraction, patience and
+limit need runs on Series S with the corrected token stream (#1105), with the
+rule fixed before the runs (#1110).
+
 ### Pin limitation — why the filter is last-block-only
 
 The KV-cache write is a `ggml_set_rows` node with **no backward
