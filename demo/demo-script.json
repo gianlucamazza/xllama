@@ -54,7 +54,12 @@
     "",
     "show_pane opens a ContentDialog, holds it for the capture, and closes it in",
     "the same action — see uwp/MainPage.cpp. A pane left open would sit over",
-    "everything that follows."
+    "everything that follows.",
+    "",
+    "A fresh conversation is { op: load_chat, id: @temp-chat }, never new_chat:",
+    "capture-demo-video.sh journals one empty conversation per @temp-chat,",
+    "puts its id there, and removes it when the capture ends, so a capture",
+    "leaves the console's chat history as it was (#1101)."
   ],
   "total_timeout_s": 1800,
   "actions": [
@@ -65,7 +70,7 @@
       "top_p": 0.9,
       "n_predict": 400
     },
-    { "op": "new_chat" },
+    { "op": "load_chat", "id": "@temp-chat" },
     {
       "op": "send",
       "text": "In two sentences: why would someone run a language model on their own hardware?",
@@ -74,7 +79,7 @@
     { "op": "mark", "label": "chat", "timeout_s": 60 },
 
     { "op": "set_model", "name": "qwen25-coder-1.5b" },
-    { "op": "new_chat" },
+    { "op": "load_chat", "id": "@temp-chat" },
     {
       "op": "send",
       "text": "Write a C function that reverses a singly linked list in place. Just the function, no main and no explanation.",

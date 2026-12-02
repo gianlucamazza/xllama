@@ -131,6 +131,10 @@ remove their journaled chats in the exit handler, and on a cleanup they cannot
 verify exit nonzero, keep the journal and print the `validate-console.sh cleanup`
 retry below. `tests/test_console_temp_chats.py` fails on a `new_chat` in any of
 the three scripts and on a `load_chat` of an id the script did not journal.
+`capture-demo-video.sh` follows the same lifecycle (#1101). A demo script in
+`demo/` opens a fresh conversation as `{"op": "load_chat", "id": "@temp-chat"}`.
+The capture journals one empty conversation per slot and writes its id into the
+uploaded copy, and it refuses a demo script that uses `new_chat`.
 
 **Exclusive console access is required throughout validation and cleanup.** Do
 not run another harness or manually launch/edit chats at the same time. A second
