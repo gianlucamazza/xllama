@@ -111,6 +111,7 @@ TEST_CASE("app settings: round trip keeps every field, floats included") {
     s.sampling.top_k = 7;
     s.sampling.repetition_penalty = 1.05f;
     s.n_predict = 2048;
+    s.reasoning_budget = 512;
     const std::string text = format_app_settings(s);
     CHECK(text.back() == '\n');
     const auto r = parse_app_settings(text);
@@ -240,4 +241,25 @@ TEST_CASE("app settings: the settings-modern preset holds only real overrides") 
     // The two overrides the preset exists for (docs/recommended-config.md).
     CHECK(whole.settings.routing == 2);
     CHECK(whole.settings.diffuse_taesd_vae);
+}
+
+TEST_CASE("app settings: reasoning budget (#680) is off unless set, and range-checked") {
+    CHECK(AppSettings{}.reasoning_budget == xllama::kReasoningBudgetOff);
+    // A file from before the setting existed: no budget.
+    CHECK(parse_app_settings(R"({"sampling": {"n_predict": 1024}})").settings.reasoning_budget ==
+          xllama::kReasoningBudgetOff);
+    // Written explicitly, off included, so the file says what the app does.
+    CHECK(format_app_settings(AppSettings{}).find("\"reasoning_budget\": -1") != std::string::npos);
+    for (int ok : {0, 512, xllama::settings_limits::kReasoningBudgetMax, -1}) {
+        const auto r =
+            parse_app_settings(R"({"sampling": {"reasoning_budget": )" + std::to_string(ok) + "}}");
+        CHECK(r.rejected.empty());
+        CHECK(r.settings.reasoning_budget == ok);
+    }
+    for (const char* bad : {"-2", "2048", "12.5", "\"512\"", "true"}) {
+        const auto r =
+            parse_app_settings(std::string(R"({"sampling": {"reasoning_budget": )") + bad + "}}");
+        CHECK_MESSAGE(rejected(r, "sampling.reasoning_budget"), bad);
+        CHECK(r.settings.reasoning_budget == xllama::kReasoningBudgetOff);
+    }
 }

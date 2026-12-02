@@ -22,7 +22,8 @@
 #include "xllama/chat_prompt.h"      // kDefaultSystemPrompt
 #include "xllama/inference_params.h" // kDefaultNPredict
 #include "xllama/model_sampling.h"
-#include "xllama/sampling.h" // sampling_defaults
+#include "xllama/reasoning_budget.h" // kReasoningBudgetOff
+#include "xllama/sampling.h"         // sampling_defaults
 
 #include <cstdint>
 #include <string>
@@ -44,6 +45,9 @@ inline constexpr int kTopKMin = 1;
 inline constexpr int kTopKMax = 200;
 inline constexpr int kNPredictMin = 16;
 inline constexpr int kNPredictMax = 2048;
+// Reasoning budget (#680, reasoning_budget.h): kReasoningBudgetOff (-1) or
+// 0..kReasoningBudgetMax tokens, below the largest reply limit.
+inline constexpr int kReasoningBudgetMax = kNPredictMax - kNPredictMin;
 inline constexpr int kRoutingMin = 0; // RoutingMode::CpuOnly
 inline constexpr int kRoutingMax = 2; // RoutingMode::Auto
 } // namespace settings_limits
@@ -67,6 +71,12 @@ struct AppSettings {
     bool train_on_lan_samples = false;
     SamplingOverrides sampling; // the user's own values; unset = the model's
     int n_predict = kDefaultNPredict;
+    // sampling.reasoning_budget in settings.json (#680): the most tokens a
+    // thinking model spends in <think> per chat turn before the app closes the
+    // block; -1 = no budget (the default). It counts inside n_predict and
+    // applies only to a turn that reasons on the llama.cpp backend
+    // (chat_reasoning_budget).
+    int reasoning_budget = kReasoningBudgetOff;
 
     bool operator==(const AppSettings& o) const;
 };

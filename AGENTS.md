@@ -317,6 +317,7 @@ Load-bearing headers agents usually touch:
 | `chat_prompt.h`                      | `ChatFormat` and stop sequences                                                              |
 | `thinking_split.h`                   | `<think>` reasoning vs content, batch and streamed                                           |
 | `reasoning_control.h`                | `decide_reasoning`: per-request reasoning on or off where the template allows it             |
+| `reasoning_budget.h`                 | #680 reasoning budget: room inside `max_tokens`, injected close, decode-loop meter           |
 | `embedding.h`                        | Embedding params and pooling trim                                                            |
 | `api_pull_policy.h`                  | Trusted catalogue pulls and API pull admission                                               |
 | `withdrawn_models.h`                 | Catalogue ids that must not be downloadable                                                  |

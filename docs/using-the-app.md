@@ -131,6 +131,9 @@ Two consequences of the thinking tier worth knowing before you blame the app:
   14:05…” prompt spent 768 tokens still inside `<think>`, looping the same
   arithmetic). Prefer chat or coding tiers unless you want to
   watch a model reason. Console gate `thinkdone` pins a short happy path.
+  **Reasoning budget** in Settings (off by default) caps the reasoning instead:
+  at the limit the app closes the reasoning for the model and it answers with
+  what is left of Max new tokens (below).
 - **KV-cache reuse is skipped for thinking models.** The saved conversation holds
   the stripped answer while the cache holds the full reasoning, so the two can
   never match on the way back; reusing it would be wrong rather than fast.
@@ -212,6 +215,19 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   ([api-endpoint.md](./api-endpoint.md#discovery-health-and-v1models)).
   Settings saved before 1.11 keep a value you had changed; a value still at the
   old default now follows the model.
+- **Reasoning budget** (default off) — the most tokens a thinking model may
+  spend reasoning in one reply. Turn it on and pick a value (0–2032, in steps
+  of 16). When the reasoning reaches it, the app ends the reasoning with one
+  line (_"Considering the limited time by the user, I have to give the solution
+  based on the thinking directly now."_) and the model writes its answer. The
+  budget counts inside **Max new tokens**, so keep it well below that: 512
+  reasoning tokens with Max new tokens at 1024 leaves about 500 for the
+  answer. A budget at or above Max new tokens never takes effect. It applies
+  only to a turn that reasons on a GGUF model (`lfm25-8b-a1b` in the chat
+  list); other models ignore it. Saved as `sampling.reasoning_budget` in
+  `settings.json` (`-1` = off). The LAN API's `reasoning_budget_tokens` is the
+  same rule per request
+  ([api-endpoint.md](./api-endpoint.md#reasoning-budget-reasoning_budget_tokens)).
 - **KV-cache reuse** (default on) — reuses the conversation's KV cache across
   turns (large turn-2 prefill win on CPU paths; measured figures in
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
