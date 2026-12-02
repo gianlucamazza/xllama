@@ -260,9 +260,8 @@ bool migrate_legacy_personalized(const fs::path& local, std::string* err) {
     }
 }
 
-bool recover_personalized_publication(const fs::path& local, std::string* err) {
-    return migrate_legacy_personalized(local, err) &&
-           recover_trained_publication(local, kPersonalizedModelId, err);
+bool recover_trained_storage(const fs::path& local, std::string* err) {
+    return migrate_legacy_personalized(local, err) && recover_trained_models(local, err);
 }
 
 TrainedBase personalize_base_provenance(const std::string& base_path,
@@ -310,8 +309,7 @@ TrainedModel make_personalized_model(const TrainedBase& base, const std::string&
 
 bool publish_personalized_model(const fs::path& local, const TrainedModel& meta,
                                 const fs::path& merged, std::string* err) {
-    if (!recover_personalized_publication(local, err) ||
-        !publish_trained_model(local, meta, merged, err))
+    if (!recover_trained_storage(local, err) || !publish_trained_model(local, meta, merged, err))
         return false;
     // The published copy is the model now; the run's merged.gguf is a
     // duplicate of several hundred MB.

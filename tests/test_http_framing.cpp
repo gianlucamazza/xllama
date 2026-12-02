@@ -120,7 +120,7 @@ TEST_CASE("http reply: the CORS preflight is a complete bodyless 204") {
     CHECK(reply.rfind("HTTP/1.1 204 No Content\r\n", 0) == 0);
     CHECK(xllama::http_head_end(reply) == reply.size());
     for (const char* field : {"\r\nAccess-Control-Allow-Origin: *\r\n",
-                              "\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n",
+                              "\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n",
                               "\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n",
                               "\r\nAccess-Control-Allow-Private-Network: true\r\n",
                               "\r\nAccess-Control-Max-Age: 86400\r\n", "\r\nContent-Length: 0\r\n",

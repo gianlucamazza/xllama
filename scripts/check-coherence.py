@@ -1501,14 +1501,14 @@ def main() -> int:
     route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
     api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
     route_rows = re.findall(
-        r'\{"(GET|POST)", "([^"]+)", ApiRoute::(\w+)\}', route_h
+        r'\{"(GET|POST|DELETE)", "([^"]+)", ApiRoute::(\w+)\}', route_h
     )
     if not route_rows:
         err("api_route.h: no kApiRoutes entry found")
     table_pairs = {(method, path) for method, path, _ in route_rows}
     doc_pairs: set[tuple[str, str]] = set()
     for method, cell in re.findall(
-        r"^\| `(GET|POST)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
+        r"^\| `(GET|POST|DELETE)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
     ):
         for path in re.findall(r"`(/[^`]*)`", cell):
             doc_pairs.add((method, path))

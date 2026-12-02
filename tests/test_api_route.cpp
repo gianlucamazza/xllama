@@ -26,6 +26,8 @@ TEST_CASE("api route: every documented method and path reaches its handler") {
     CHECK(resolve_api_route("GET", "/api/catalog") == ApiRoute::Catalog);
     CHECK(resolve_api_route("GET", "/api/ps") == ApiRoute::Ps);
     CHECK(resolve_api_route("POST", "/api/pull") == ApiRoute::Pull);
+    CHECK(resolve_api_route("DELETE", "/api/delete") == ApiRoute::Delete);
+    CHECK(resolve_api_route("POST", "/api/delete") == ApiRoute::NotFound);
     CHECK(resolve_api_route("POST", "/v1/chat/completions") == ApiRoute::ChatCompletions);
     CHECK(resolve_api_route("POST", "/api/chat") == ApiRoute::OllamaChat);
     CHECK(resolve_api_route("POST", "/api/generate") == ApiRoute::OllamaGenerate);
@@ -47,11 +49,11 @@ TEST_CASE("api route: OPTIONS is the preflight on any path") {
 
 TEST_CASE("api route: a known path with another method is not served") {
     for (const xllama::ApiRouteEntry& entry : xllama::kApiRoutes) {
-        const std::string_view other = entry.method == "GET" ? "POST" : "GET";
         CAPTURE(entry.path);
-        CHECK(resolve_api_route(other, entry.path) == ApiRoute::NotFound);
-        CHECK(resolve_api_route("HEAD", entry.path) == ApiRoute::NotFound);
-        CHECK(resolve_api_route("DELETE", entry.path) == ApiRoute::NotFound);
+        for (const std::string_view other : {"GET", "POST", "DELETE", "HEAD", "PUT"}) {
+            if (other != entry.method)
+                CHECK(resolve_api_route(other, entry.path) == ApiRoute::NotFound);
+        }
     }
 }
 

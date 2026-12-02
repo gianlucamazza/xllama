@@ -209,6 +209,17 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
     model you were using is unchanged. This is not an error.
   - _Train OK but publish failed_ or _Training failed_, with the reason.
 
+- **Models trained on this console** — Developer Mode only. Lists the trained
+  models in `LocalState\trained\` (`personalized`, and any a training gate
+  uploaded). To delete one, pick it, press **Delete trained model...**, and
+  confirm with **Delete** in the dialog that follows (the dialog's default
+  button, A on the pad, is **Keep it**). Settings closes when you press the
+  button, without saving the other fields. The model you have selected, and the
+  model that is loaded, cannot be deleted: select another model in Settings
+  first. A model is several hundred MB, and deleting it is how that space comes
+  back. The LAN API does the same with `DELETE /api/delete`
+  ([api-endpoint.md](./api-endpoint.md#model-removal-delete-apidelete)).
+
 - **Sampling** — Temperature, Top-p, Top-k, Repetition penalty, Max new tokens.
   Each of the first four shows the value a reply uses and where it comes from:
   _default_, _model's value_ (the selected model's catalogue entry), or _your

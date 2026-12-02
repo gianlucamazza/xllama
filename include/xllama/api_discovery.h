@@ -30,6 +30,7 @@ struct ApiCapabilities {
     bool embeddings = false;        // /api/embed, /api/embeddings, /v1/embeddings
     bool images = false;            // /v1/images/generations
     bool pull = false;              // /api/pull
+    bool delete_trained = false;    // "delete": DELETE /api/delete (trained models only)
     bool preferences = false;       // /v1/preferences
     bool training_status = false;   // /v1/training/status
     bool reasoning_content = false; // message.reasoning_content on chat replies

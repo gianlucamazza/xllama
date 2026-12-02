@@ -328,9 +328,9 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
             const auto root =
                 winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
             std::string recovery_error;
-            if (!::xllama::recover_personalized_publication(std::filesystem::path(root.c_str()),
-                                                            &recovery_error))
-                ::xllama::log_output("[xllama] personalized model recovery: " + recovery_error);
+            if (!::xllama::recover_trained_storage(std::filesystem::path(root.c_str()),
+                                                   &recovery_error))
+                ::xllama::log_output("[xllama] trained model recovery: " + recovery_error);
             log_write("[xllama] building MainPageController\n");
             m_controller = std::make_shared<::xllama::MainPageController>();
             log_write("[xllama] MainPageController built\n");

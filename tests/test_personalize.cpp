@@ -346,7 +346,7 @@ TEST_CASE("personalized: a pre-provenance model moves to trained/ and leaves the
     std::ofstream(root / "manifest.json")
         << R"({"models":[{"name":"custom","display":"Mine"},{"name":"personalized","kind":"gguf"}]})";
     std::string error;
-    REQUIRE(recover_personalized_publication(root, &error));
+    REQUIRE(recover_trained_storage(root, &error));
     CHECK_FALSE(fs::exists(legacy));
     const auto trained = list_trained_models(root);
     REQUIRE(trained.size() == 1);
@@ -359,7 +359,7 @@ TEST_CASE("personalized: a pre-provenance model moves to trained/ and leaves the
     CHECK(manifest.find("custom") != manifest.npos);
     CHECK(manifest.find("personalized") == manifest.npos);
     // Idempotent: nothing left to move.
-    REQUIRE(recover_personalized_publication(root, &error));
+    REQUIRE(recover_trained_storage(root, &error));
     CHECK(list_trained_models(root).size() == 1);
 }
 
@@ -376,7 +376,7 @@ TEST_CASE("personalized: an interrupted old-layout publication rolls back before
     std::ofstream(legacy / "model.gguf") << "half-written";
     std::ofstream(root / "manifest.json") << "interrupted manifest";
     std::string error;
-    REQUIRE(recover_personalized_publication(root, &error));
+    REQUIRE(recover_trained_storage(root, &error));
     const auto trained = list_trained_models(root);
     REQUIRE(trained.size() == 1);
     std::ifstream w(root / "trained" / "personalized" / "model.gguf");
@@ -389,7 +389,7 @@ TEST_CASE("personalized: nothing to migrate is success and leaves other files al
     const TestTmpDir tmp;
     std::ofstream(tmp.path / "manifest.json") << R"({"models":[{"name":"custom"}]})";
     std::string error;
-    REQUIRE(recover_personalized_publication(tmp.path, &error));
+    REQUIRE(recover_trained_storage(tmp.path, &error));
     CHECK(list_trained_models(tmp.path).empty());
     std::ifstream m(tmp.path / "manifest.json");
     CHECK(std::string(std::istreambuf_iterator<char>(m), {}) ==

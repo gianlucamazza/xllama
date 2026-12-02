@@ -25,6 +25,7 @@
     #include "xllama/api_activity.h"
     #include "xllama/api_chat_wire.h"
     #include "xllama/api_connection.h"
+    #include "xllama/api_delete.h"
     #include "xllama/api_discovery.h"
     #include "xllama/api_failure.h"
     #include "xllama/api_ollama.h"
@@ -2527,6 +2528,53 @@ void handle_pull(StreamSocket const& socket, const std::string& body, uint64_t g
     }
 }
 
+// DELETE /api/delete (#1075): remove a model trained on this console
+// (api_delete.h). The removal runs under hub.mtx, so no request or GUI turn
+// loads the model while its files go; a turn that holds the hub gets busy, as
+// GET /api/ps does. remove_trained_model takes the model writer permit itself.
+void handle_delete(StreamSocket const& socket, const std::string& body) {
+    const ::xllama::ApiDeleteRequest request = ::xllama::parse_api_delete_request(body);
+    if (request.refusal) {
+        write_response(socket, request.refusal->status, ollama_error_json(request.refusal->error));
+        return;
+    }
+    std::optional<::xllama::ModelOrigin> origin;
+    {
+        const auto manifest = ::xllama::LoadModelManifest();
+        if (const auto* entry =
+                ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(request.model)))
+            origin = entry->origin;
+    }
+    if (const auto refusal = ::xllama::api_delete_precheck(request.model, origin)) {
+        write_response(socket, refusal->status, ollama_error_json(refusal->error));
+        return;
+    }
+    // The model the app loads next, from what it persists (app_settings.h).
+    const std::string selected =
+        ::xllama::selected_model_id(::xllama::read_local_file(::xllama::kSettingsFileName),
+                                    ::xllama::read_local_text("model.txt"));
+    std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
+    if (!lk.owns_lock()) {
+        activity().busy();
+        write_response(socket, ::xllama::kApiBusyStatus, ollama_error_json("busy"));
+        return;
+    }
+    std::string error;
+    const ::xllama::TrainedRemoval outcome = ::xllama::remove_trained_model(
+        local_root(), request.model, ::xllama::ModelDownloader::WriterGate(),
+        {::xllama::session_hub().model, selected}, &error);
+    lk.unlock();
+    const ::xllama::ApiDeleteReply reply =
+        ::xllama::api_delete_reply(outcome, request.model, error);
+    if (outcome == ::xllama::TrainedRemoval::Removed)
+        ::xllama::log_output("[xllama] api: removed trained model " + request.model + "\n");
+    else if (outcome == ::xllama::TrainedRemoval::Failed)
+        ::xllama::log_output("[xllama] api: " + reply.error + "\n");
+    write_response(socket, reply.status,
+                   reply.error.empty() ? std::string(::xllama::kApiDeleteSuccessJson)
+                                       : ollama_error_json(reply.error));
+}
+
 // "200 OK" -> 200 for the activity record.
 int http_code(const char* status) {
     return std::atoi(status);
@@ -2638,6 +2686,11 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
 
         if (route == ::xllama::ApiRoute::Pull) {
             handle_pull(socket, req.body, generation);
+            return;
+        }
+
+        if (route == ::xllama::ApiRoute::Delete) {
+            handle_delete(socket, req.body);
             return;
         }
 

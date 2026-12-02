@@ -1052,8 +1052,8 @@ response may carry `tool_calls`. The process does not run the tool
 ([ADR 0004](adr/0004-tool-proposals.md)). The route list and the contract
 live in [api-endpoint.md](api-endpoint.md) (the owner of LAN routes);
 validation is `scripts/validate-api.sh
-spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all`
-(`all` skips `disconnect` and `compat`). Capability
+spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`
+(`all` skips `disconnect`, `delete` and `compat`). Capability
 `privateNetworkClientServer` covers LAN inbound; no public inbound.
 
 ## Build variants and versioning
@@ -1263,6 +1263,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                               |
 | `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                               |
 | `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |
+| `test_api_delete.cpp`              | `api_delete.h`: the `DELETE /api/delete` body, catalogue and override refusals, the status of every removal outcome                                   |
 | `test_json_utils.cpp`              | `json_utils.h`                                                                                                                                        |
 | `test_kv_store.cpp`                | `kv_store.h`                                                                                                                                          |
 | `test_atomic_file.cpp`             | `atomic_file.h`: replace, failure stages, `durable_rename`, parent-directory flush through a test hook                                                |
@@ -1280,7 +1281,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
 | `test_personalize.cpp`             | `personalize.h`                                                                                                                                       |
-| `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model directory, catalogue entries, publication journal            |
+| `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model dir, catalogue entries, publication, removal                 |
 | `test_preference_capture.cpp`      | `preference_capture.h`                                                                                                                                |
 | `test_prefix_snapshot.cpp`         | `prefix_snapshot.h` — extension keeps; slack restore; regenerate restores; attention prefix required; longest shared checkpoint; grid and byte budget |
 | `test_context_shift.cpp`           | `context_shift.h` — #169 / #723 shift admission, mode selection (`InPlace` / `Rebuild`), checkpoint selection, turn-aligned discard                   |

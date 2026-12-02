@@ -67,11 +67,12 @@ std::string format_personalize_job_json(const TrainingJob& job);
 // id, optional>"}, written by training/host/run_job.sh next to base-f16.gguf.
 inline const char* kPersonalizeBaseSidecar = "training/base-f16.json";
 
-// Startup recovery for the personalized model, before the catalogue is read:
+// Startup recovery of the trained models, before the catalogue is read:
 // migrate a model the pre-provenance layout published (models\personalized
-// plus an operator-override entry) to trained\personalized, then finish or
-// roll back an interrupted publication (trained_model.h).
-bool recover_personalized_publication(const std::filesystem::path& local, std::string* err);
+// plus an operator-override entry) to trained\personalized, then finish every
+// interrupted removal and roll back every interrupted publication
+// (recover_trained_models, trained_model.h).
+bool recover_trained_storage(const std::filesystem::path& local, std::string* err);
 // The migration step alone. Idempotent; nothing to do is success.
 bool migrate_legacy_personalized(const std::filesystem::path& local, std::string* err);
 
