@@ -1,0 +1,36 @@
+[manifest] merging LocalState\manifest.json override (per-entry)
+[manifest] merging LocalState\manifest.json override (per-entry)
+[llama] load: model vocab missing newline token, using special_pad_id instead
+[llama] load_tensors:          CPU model buffer size =     0.00 MiB
+[llama] llama_init_from_model: model default pooling_type is [-1], but [4] was specified
+[llama] llama_context:        CPU  output buffer size =     0.96 MiB
+[llama] resolve_fused_ops: Flash Attention enabled
+[llama] sched_reserve:        CPU compute buffer size =    88.05 MiB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 8192) host 689 MB (weights 600, context 0, compute 89), device 0 MB, 452 MB in use
+[llama] llama_model_loader: mmap is not supported on this platform
+[llama] load: model vocab missing newline token, using special_pad_id instead
+[llama] load_tensors:          CPU model buffer size =   599.70 MiB
+[xllama] ws after model load: 1059 MB
+[xllama] Session: GGUF model loaded via llama.cpp (persistent)
+[llama] load: model vocab missing newline token, using special_pad_id instead
+[llama] load_tensors:          CPU model buffer size =     0.00 MiB
+[llama] llama_init_from_model: model default pooling_type is [-1], but [4] was specified
+[llama] llama_context:        CPU  output buffer size =     0.96 MiB
+[llama] resolve_fused_ops: Flash Attention enabled
+[llama] sched_reserve:        CPU compute buffer size =    88.05 MiB
+[llama] llama_init_from_model: model default pooling_type is [-1], but [4] was specified
+[llama] llama_context:        CPU  output buffer size =     0.96 MiB
+[llama] resolve_fused_ops: Flash Attention enabled
+[llama] sched_reserve:        CPU compute buffer size =    88.05 MiB
+[xllama] ws after context: 1178 MB
+[xllama] session: can_shift=0 (memory_can_shift=0 n_swa=0) prefix_snapshot=0
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[llama] init: embeddings required but some input tokens were not marked as outputs -> overriding
+[rerank] model=rerank-bge-v2-m3 documents=8 tokens=178 truncated=0 max_pair=2048 peak_ws_mb=1212 total_ms=4429
+[llama] ~llama_context:        CPU compute buffer size is  88.0469 MiB, matches expectation of  88.0469 MiB

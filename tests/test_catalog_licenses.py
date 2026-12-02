@@ -59,6 +59,10 @@ PAIRINGS = {
         ("LICENSE", "openai-whisper-small-LICENSE", "whisper-small-dml-fp16_LICENSE"),
         ("NOTICE", "openai-whisper-small-dml-fp16-NOTICE", "whisper-small-dml-fp16_NOTICE"),
     ],
+    "rerank-bge-v2-m3": [
+        ("LICENSE", "BAAI-bge-reranker-v2-m3-LICENSE", "rerank-bge-v2-m3_LICENSE"),
+        ("NOTICE", "BAAI-bge-reranker-v2-m3-Q8_0-NOTICE", "rerank-bge-v2-m3_NOTICE"),
+    ],
     "sd-turbo-fp16": [
         ("LICENSE", "stabilityai-sd-turbo-LICENSE", "sd-turbo-fp16_LICENSE"),
         ("NOTICE", "stabilityai-sd-turbo-NOTICE", "sd-turbo-fp16_NOTICE"),
@@ -125,6 +129,14 @@ class CatalogLicensePairingTests(unittest.TestCase):
             spec["sha256"],
             "bfb504953441e7a7dc7e5e1b44ea0a192bb4fb12c296f9ce402b6d28ef7645e2",
         )
+
+    def test_reranker_notice_records_the_pin_conversion(self) -> None:
+        # #558: the catalogue file is our conversion at the llama.cpp pin, not
+        # the gpustack GGUF, which lacks add_sep_token.
+        text = (LICENSES / "BAAI-bge-reranker-v2-m3-Q8_0-NOTICE").read_text(encoding="utf-8")
+        self.assertIn("from BAAI/bge-reranker-v2-m3 revision 953dc6f6", text)
+        self.assertIn("convert_hf_to_gguf.py at commit 8642541b2", text)
+        self.assertIn("Apache License 2.0", text)
 
     def test_every_models_v1_catalogue_entry_is_paired(self) -> None:
         hosted = [

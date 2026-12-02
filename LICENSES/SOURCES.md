@@ -169,6 +169,23 @@ verified by downloading the six release assets; no mismatch):
   logits cast to fp32 (`scripts/fp32_logits.py`). External data was merged by
   `scripts/merge_onnx_external_data.py` (#555, #899).
 
+## BGE Reranker v2 m3 — Apache-2.0
+
+- **Local file:** `LICENSES/BAAI-bge-reranker-v2-m3-LICENSE` (the same Apache
+  License 2.0 text as Whisper base, 11,358 bytes, sha256
+  `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
+  `BAAI/bge-reranker-v2-m3` has no licence file; its model card declares
+  `license: apache-2.0`.
+- **Model revision:** `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` (Hugging Face
+  `BAAI/bge-reranker-v2-m3`, last updated 2024-06-24), the snapshot the GGUF
+  was converted from.
+- **Conversion:** `LICENSES/BAAI-bge-reranker-v2-m3-Q8_0-NOTICE` →
+  `rerank-bge-v2-m3_NOTICE`. llama.cpp `convert_hf_to_gguf.py` at the pin
+  `8642541b2` (v0.8.0), `--outtype q8_0`. That converter writes
+  `tokenizer.ggml.add_sep_token`, so a pair has the reference tokenizer's
+  layout; the gpustack GGUF of the same model does not, and is not used
+  (#558, `docs/research/evidence/2026-12-02-reranker-host-558/`).
+
 ## TAESD — MIT
 
 The Hugging Face model card `madebyollin/taesd` declares `license: mit` and
