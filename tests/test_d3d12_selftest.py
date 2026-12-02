@@ -378,7 +378,7 @@ esac
         # Synthesize the 36 tail rows from a real decode row of each quant.
         rows = receipt("off")
         tails = []
-        for quant, n, k, cols in sorted(gate.PREFILL_COLUMNS):
+        for quant, n, k, cols in sorted(gate.CONTRACT.prefill_tail_cases):
             row = dict(next(r for r in rows if r["type"] == quant))
             row.update(n=str(n), k=str(k), ncols=str(cols))
             tails.append(row)
@@ -398,7 +398,7 @@ esac
     def test_gpu_quant_profile(self):
         rows = receipt("off")
         quant = []
-        for typ, n, k, cols in sorted(gate.GPU_QUANT):
+        for typ, n, k, cols in sorted(gate.CONTRACT.gpu_quant_cases):
             row = dict(rows[0])
             row.update(type=typ, n=str(n), k=str(k), ncols=str(cols), rel_err="0", error="-")
             quant.append(row)
