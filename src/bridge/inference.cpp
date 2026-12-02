@@ -7,6 +7,7 @@
 #include "xllama/path_utils.h"
 #include "xllama/platform.h"
 #include "xllama/prompt_budget.h"
+#include "xllama/reasoning_budget.h"
 #include "xllama/routing_policy.h"
 
 #include <algorithm>
@@ -90,6 +91,10 @@ static inline float half_to_float(uint16_t h) {
 
 InferenceResult run_inference_ort(const InferenceParams& params) {
     InferenceResult res;
+    if (params.reasoning_budget >= 0) {
+        res.error_msg = kOrtReasoningBudgetError;
+        return res;
+    }
 
     // Convert SEH (D3D12/DML OOM/AV) → std::runtime_error so the catch block can log it.
     // Consolidated into ort_common.h to eliminate duplication with session.cpp.
@@ -913,6 +918,16 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     // Prefill has finished. Lookup can append directly to the prompt buffer.
     dlp.token_history = params.prompt_lookup ? &tokens : nullptr;
     dlp.watchdog = &wd;
+    // #680: the same reasoning budget as Session::generate.
+    ReasoningBudgetMeter budget(
+        params.reasoning_budget,
+        !thinking_prefill_at_end(params.prompt, ThinkingMarkup::ThinkTags).empty());
+    const std::vector<llama_token> reasoning_close =
+        params.reasoning_budget >= 0 ? tokenize_reasoning_close(vocab) : std::vector<llama_token>{};
+    if (params.reasoning_budget >= 0) {
+        dlp.reasoning_budget = &budget;
+        dlp.reasoning_close = &reasoning_close;
+    }
     wd.enter_decode(n_predict_eff);
     const DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
     res.d3d12_decode = d3d12_meter.take("decode");

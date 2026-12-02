@@ -120,6 +120,7 @@ add_library(xllama STATIC
     src/bridge/api_ollama.cpp
     src/bridge/api_chat_wire.cpp
     src/bridge/api_request_fields.cpp
+    src/bridge/reasoning_budget.cpp
     src/bridge/reasoning_control.cpp
     src/bridge/thinking_split.cpp
     src/bridge/tool_budget.cpp

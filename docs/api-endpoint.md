@@ -268,6 +268,7 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "ollama_keep_alive": true,
     "chat_context": true,
     "reasoning_control": true,
+    "reasoning_budget": true,
     "catalog": true,
     "transcriptions": true,
     "delete": true
@@ -302,7 +303,9 @@ llama.cpp); which models they accept is the per-model capability below.
 [Model residency](#model-residency-keep_alive-apips); `chat_context` means a chat
 request may reduce the context with `options.num_ctx`; `reasoning_control` means
 a chat request may switch reasoning where the model allows it
-([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)). `catalog` means the build
+([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)); `reasoning_budget` means
+a chat request may cap the reasoning with `reasoning_budget_tokens` where the model allows it
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)). `catalog` means the build
 serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
 `transcriptions` means the build serves
 [Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions)
@@ -341,6 +344,9 @@ models report `false` and stay on `/v1/chat/completions`. `reasoning` is whether
 the model reasons when a request does not say (`model_is_thinking`,
 `include/xllama/chat_prompt.h`); `reasoning_control` is whether a request may
 change that ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)).
+`reasoning_budget` is whether a request may cap that reasoning: a GGUF chat model
+that reasons in `<think>` tags, by default or on request
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
 
 `sampling` comes from one rule (`include/xllama/model_sampling.h`): the global
 defaults, then the model's catalogue values, then the request. A model entry in
@@ -471,7 +477,10 @@ same ones; only the reply is written as native Ollama objects.
   ranges of the OpenAI fields above. `num_predict` is the reply limit; `-1`
   (Ollama's "no limit") keeps xllama's bounded default. `num_ctx` follows
   [Reduced context](#reduced-context-optionsnum_ctx). Any other option is 400
-  `unsupported options.<name>`, never silently ignored.
+  `unsupported options.<name>`, never silently ignored. Ollama has no
+  reasoning budget option, so `reasoning_budget_tokens`,
+  `thinking_budget_tokens` and `max_reasoning_tokens` are 400 here
+  ([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
 - `stream` defaults to `true`: `Content-Type: application/x-ndjson` over
   chunked transfer, one object per text piece
   (`{"model","created_at","message":{"role":"assistant","content":…},"done":false}`,
@@ -553,6 +562,56 @@ carries it as `reasoning_content` (`thinking` on the native routes) and counts
 it in `reasoning_tokens`, as for a model that reasons by default.
 
 The catalogue Gemma 4 E2B IT checkpoint signals enabled reasoning with `<|think|>` in the system turn. Its generated `<|channel>thought` block is returned in the reasoning field in buffered and streamed replies. A model can answer a short question directly in either mode. The qualified GGUF is `gemma-4-E2B-it-Q3_K_S.gguf`; other Gemma checkpoints keep their existing capability response. [Pinned GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q3_K_S.gguf).
+
+### Reasoning budget (`reasoning_budget_tokens`)
+
+A chat request may cap the tokens a model spends reasoning before it answers
+(#680), when `/health` lists `reasoning_budget`. The field is llama-server's:
+`reasoning_budget_tokens`, or its alias `thinking_budget_tokens` (both at once
+must agree). It applies to plain chat and to a tool proposal, streamed or not.
+
+- **Value.** An integer from 0 to 32768; `-1`, `null` or an absent field means no
+  budget. Another value or type is 400 `invalid_value` naming the field.
+- **Inside `max_tokens`.** The budget counts inside the reply limit
+  (`max_completion_tokens` or `max_tokens`, default 512): the reasoning, the
+  injected close and the answer all come out of it. A budget equal to or above
+  the limit is 400 `invalid_value`, because nothing would be left for the
+  answer. Size the limit as the budget plus room for the answer or the call:
+  with a 512 budget, `max_tokens` 1024 leaves the answer at least 480 tokens.
+- **When it runs out.** The decode loop counts the tokens generated inside
+  `<think>`. When the count reaches the budget while the block is still open, it
+  stops sampling and writes one line and the close tag itself:
+  `\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n</think>`
+  (Qwen3's own wording). The model then generates the answer, or the tool call,
+  from what is left of the limit. A budget of 0 closes the block at once. If the
+  budget runs out while the model is writing its own `</think>` or a multi-byte
+  character, the loop lets it finish (at most 8 tokens) rather than cut it.
+- **Accounting.** The forced line and tag are reasoning tokens: they appear in
+  `reasoning_content` and count in `usage.completion_tokens_details.reasoning_tokens`
+  and in `completion_tokens`. `finish_reason` is `length` only when the whole
+  limit is used, as without a budget.
+- **Which models.** `capabilities.reasoning_budget` in `/v1/models`: a GGUF chat
+  model that reasons in `<think>` tags, by default (`lfm25-8b-a1b`) or on
+  request (`qwen3-1.7b` with `reasoning_effort` `"high"` or `enable_thinking`
+  `true`). A budget on a model that does not reason, on the Gemma thought
+  channel, on an ONNX model, or on a request that turns reasoning off is 400
+  with `code: "reasoning_budget_unsupported"` and `param` naming the field.
+  The value and the model are checked before compute admission; the room
+  inside the reply limit and the backend are checked before the model loads,
+  and the room again against the context a loaded model holds.
+- **Ollama.** `/api/chat` and `/api/generate` have no budget option (Ollama
+  defines none), so every spelling is 400 there; use `/v1/chat/completions`.
+
+The rule lives in `include/xllama/reasoning_budget.h`; the request decision in
+`decide_reasoning` (`include/xllama/reasoning_control.h`). The GUI applies the
+same budget from Settings
+([Using the app](using-the-app.md)).
+
+```bash
+curl -s http://<xbox-ip>:11434/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"qwen3-1.7b","reasoning_effort":"high","reasoning_budget_tokens":512,
+       "max_tokens":1024,"messages":[{"role":"user","content":"What is 17*23?"}]}'
+```
 
 ### Model residency (`keep_alive`, `/api/ps`)
 
@@ -724,6 +783,8 @@ validates these fields before compute admission, and a bad value is `400`:
 `stream_options` (only with `stream: true`; `include_usage` a boolean),
 `reasoning_effort` and `chat_template_kwargs`
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)),
+`reasoning_budget_tokens` and `thinking_budget_tokens`
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)),
 `options.num_ctx` ([Reduced context](#reduced-context-optionsnum_ctx)), and
 `tools`, `functions` and `tool_choice` (below). The native Ollama routes refuse
 any field or option they cannot apply
@@ -732,12 +793,10 @@ any field or option they cannot apply
 Clients may omit these fields or send `null`. Other values and wrong JSON types
 return HTTP 400 before admission or streaming, with `unsupported_openai_generation_field`
 in `error.code` and the field name in `error.param`.
-The proposed `reasoning_budget_tokens` and `max_reasoning_tokens` aliases from
-[#680](https://github.com/gianlucamazza/xllama/issues/680) also return HTTP 400 for any
-non-null value on OpenAI chat and both Ollama text routes. Model discovery reports
-`capabilities.reasoning_budget: false`. `max_completion_tokens` still bounds
-the whole reply, including reasoning. Per-model `reasoning_control` describes
-the independently supported on/off switch.
+The proposed OpenAI-style `max_reasoning_tokens` is refused the same way for any
+non-null value; the reasoning budget is `reasoning_budget_tokens`
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
+`max_completion_tokens` bounds the whole reply, reasoning included.
 
 Plain chat (no tool schema, `tools: []`, or `tool_choice` `"none"`) keeps
 `ChatFormat::render_prompt` (`include/xllama/chat_prompt.h`). Roles are system,

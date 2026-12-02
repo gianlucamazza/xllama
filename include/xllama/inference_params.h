@@ -128,12 +128,21 @@ struct InferenceParams {
     /// False = a raw prompt, whose markers stay plain text.
     bool chat_template = false;
 
+    /// --think: apply_chat_template renders the thinking path (chat_format_for
+    /// with thinking on) instead of the model's default. CLI only.
+    bool chat_thinking = false;
+
     /// GGUF LoRA adapter path (llama.cpp path only; empty = off).
     std::string lora_path;
     float lora_scale = 1.0f;
 
     /// Draft-free prompt-lookup speculative decoding (GGUF path only; default OFF).
     bool prompt_lookup = false;
+
+    /// Reasoning budget in tokens (#680, reasoning_budget.h): -1 = none. The
+    /// decode loop closes a <think> block that reaches it. GGUF path only; the
+    /// ORT path refuses a run that sets one.
+    int reasoning_budget = -1;
 
     /// Probe CPU memory bandwidth and exit (no model load).
     bool run_membw = false;
@@ -334,6 +343,10 @@ struct InferenceResult {
 
     /// Speculative drafts accepted.
     int n_spec_accepted = 0;
+
+    /// The decode loop closed the <think> block because the reasoning budget
+    /// ran out (#680). False with no budget, or when the model closed it.
+    bool reasoning_budget_closed = false;
 
     /// One steady_clock instant per generated token, first token included, taken
     /// when the decode loop counts it. The source of the bench ITL columns; see

@@ -5,6 +5,7 @@
 #include "xllama/api_policy.h"   // validate_api_number
 #include "xllama/api_sampling.h" // find_api_sampling_field
 #include "xllama/local_knob.h"   // parse_knob_i64
+#include "xllama/reasoning_budget.h"
 #include "xllama/session_spec.h" // kGgufNThreadsMax
 
 #include <charconv>
@@ -81,6 +82,12 @@ std::string cli_help_text(const char* prog) {
             "                       (ChatML, Gemma, Llama 3, Phi 3 or Granite 4 by\n"
             "                       model name; Qwen no-think suffix) and stop on its\n"
             "                       stop token\n"
+            "      --think          With --chat: render the template's thinking path\n"
+            "                       (a model that switches, e.g. Qwen3)\n"
+            "      --reasoning-budget <N>\n"
+            "                       Close a <think> block after N reasoning tokens and\n"
+            "                       answer with the rest of -n (#680; GGUF only; N < -n;\n"
+            "                       -1 = none, the default)\n"
             "      --batch <N>      Logical prefill batch; 0 = llama default 2048\n"
             "      --ubatch <N>     Physical prefill chunk (TTFT sweep knob);\n"
             "                       0 = llama default 512\n"
@@ -269,6 +276,8 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
         {"dump-logits-stride", required_argument, nullptr, 34},
         {"gpubw-verdict", required_argument, nullptr, 35},
         {"gpugemv-verdict", required_argument, nullptr, 36},
+        {"think", no_argument, nullptr, 37},
+        {"reasoning-budget", required_argument, nullptr, 38},
         {"help", no_argument, nullptr, 'h'},
         {nullptr, 0, nullptr, 0}};
 
@@ -417,6 +426,13 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
         case 34:
             valid = parse_whole(optarg, out.dump_logits_stride, 1, std::numeric_limits<int>::max());
             break;
+        case 37:
+            out.chat_thinking = true;
+            break;
+        case 38:
+            valid =
+                parse_whole(optarg, out.reasoning_budget, kReasoningBudgetOff, kMaxReasoningBudget);
+            break;
         case 'h':
             print_help(argv[0]);
             std::exit(0);
@@ -469,6 +485,11 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
 
     if (out.model_path.empty() || out.prompt.empty()) {
         print_usage(argv[0]);
+        return false;
+    }
+    if (const std::string error = reasoning_budget_room_error(out.reasoning_budget, out.n_predict);
+        !error.empty()) {
+        std::fprintf(stderr, "Error: --reasoning-budget %s\n", error.c_str());
         return false;
     }
     return true;

@@ -5,6 +5,7 @@
 // includes and helpers are in mainpage-internal.h.
 
 #include "mainpage-internal.h"
+#include "xllama/reasoning_control.h" // chat_reasoning_budget (#680)
 
 #ifdef XLLAMA_UWP
 
@@ -385,13 +386,14 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
     const std::string system_prompt = m_system_prompt;
     int plan_n_ctx = plan.n_ctx; // replaced by the loaded session's n_ctx in the worker
     const int reply_setting = m_n_predict;
+    const int budget_setting = m_reasoning_budget; // #680
     // The same layers the LAN API applies (model_sampling.h), resolved here on
     // the UI thread, where the catalogue cache and m_sampling live.
     const ::xllama::ResolvedSampling sampling = ModelSampling(::xllama::utf8_to_wstring(model));
 
     std::thread([self, full_prompt, delta_prompt, do_reuse, kv_reuse, ep_kv_ok, model, fmt,
                  sys_prefix, kv_path, dispatcher, plan_turns, user_text, system_prompt, plan_n_ctx,
-                 reply_setting, sampling, compute_permit, prompt_w]() mutable {
+                 reply_setting, budget_setting, sampling, compute_permit, prompt_w]() mutable {
         try {
             if (!compute_permit) {
                 compute_permit = ::xllama::try_acquire_compute_job_while_preloading(
@@ -449,6 +451,10 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
             const int loaded_n_ctx = hub.session ? hub.session->context_length() : 0;
             plan_n_ctx = loaded_n_ctx > 0 ? loaded_n_ctx : hub.params.n_ctx;
             const int plan_n_predict = ::xllama::gui_max_tokens(reply_setting, plan_n_ctx);
+            // #680: the Settings budget, for a turn that reasons on llama.cpp.
+            const int turn_reasoning_budget =
+                ::xllama::chat_reasoning_budget(budget_setting, model, fmt.strip_thinking_content,
+                                                ::xllama::model_uses_llama_backend(model));
 
             // #170b: this conversation's KV is not resident (switched away and
             // back, or the app was restarted). Restoring the snapshot does not
@@ -539,6 +545,7 @@ bool MainPageController::StartInference(std::wstring const& prompt_w) {
                 xllama::GenerateParams gp;
                 gp.prompt = p;
                 gp.n_predict = plan_n_predict;
+                gp.reasoning_budget = turn_reasoning_budget;
                 ::xllama::apply_resolved_sampling(sampling, gp);
                 gp.abort_flag = &self->m_abort;
                 gp.abort_reason = ::xllama::AbortReason::UserStop;

@@ -189,6 +189,8 @@ TEST_CASE("api_request_fields: OpenAI fields this server cannot honour") {
     // A string never matches a default.
     CHECK(field(R"({"n":"1"})") == "n");
     CHECK(field(R"({"max_reasoning_tokens":0})") == "max_reasoning_tokens");
+    // #680: accepted here, validated by decide_reasoning (reasoning_control.h).
+    CHECK(field(R"({"reasoning_budget_tokens":512,"thinking_budget_tokens":512})").empty());
 }
 
 TEST_CASE("api_request_fields: stream_options") {

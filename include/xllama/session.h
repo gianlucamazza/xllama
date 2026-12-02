@@ -87,6 +87,12 @@ struct GenerateParams {
         return SamplingConfig{temperature, top_p, top_k, repetition_penalty, seed, false};
     }
 
+    // Reasoning budget in tokens (#680, reasoning_budget.h): -1 = none. A
+    // <think> block that reaches it is closed by the decode loop, and the
+    // answer gets what is left of n_predict. llama.cpp sessions only; an ORT
+    // session refuses a generate that sets one.
+    int reasoning_budget = -1;
+
     // Stop sequences: checked as substrings of accumulated output.
     // Generation stops and the matching sequence is stripped.
     std::vector<std::string> stop_sequences;

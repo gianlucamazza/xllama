@@ -786,6 +786,17 @@ class LlamaSession final : public Session {
         dlp.prompt_lookup = m_prompt_lookup;
         dlp.token_history = &m_kv_tokens;
         dlp.watchdog = &wd;
+        // #680: the reasoning budget, armed inside the block when the prompt
+        // already opened it (a template's thinking prefill).
+        ReasoningBudgetMeter budget(
+            gp.reasoning_budget,
+            !thinking_prefill_at_end(gp.prompt, ThinkingMarkup::ThinkTags).empty());
+        const std::vector<llama_token> reasoning_close =
+            gp.reasoning_budget >= 0 ? tokenize_reasoning_close(vocab) : std::vector<llama_token>{};
+        if (gp.reasoning_budget >= 0) {
+            dlp.reasoning_budget = &budget;
+            dlp.reasoning_close = &reasoning_close;
+        }
         wd.enter_decode(n_predict_eff);
         DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
         res.d3d12_decode = d3d12_meter.take("decode");

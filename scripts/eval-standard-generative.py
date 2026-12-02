@@ -19,10 +19,20 @@ split on terminal punctuation, and the case checks do not also require English.
 Scores are therefore comparable across runs of this script, not with published
 IFEval numbers.
 
+Reasoning (#680): --think asks for the template's thinking path
+(chat_template_kwargs.enable_thinking) and --reasoning-budget-tokens N sends
+reasoning_budget_tokens, so the console LAN API runs the same split budget the
+host did. --cli runs xllama's own decode loop on the Linux host instead of an
+HTTP endpoint: one xllama-cli process per item (--chat, greedy, the same
+budget through --reasoning-budget), since the host has no LAN API.
+
 Usage:
   ./scripts/eval-standard-generative.py --fetch
   ./scripts/eval-standard-generative.py --base-url http://<ip>:11434 --model <id> \
       --hardware <label> [--tasks ifeval,gsm8k] --out bench/results/<date>-std-gen.jsonl
+  ./scripts/eval-standard-generative.py --cli build/linux-release/bin/xllama-cli \
+      --gguf <model.gguf> --model <id> --hardware <label> --tasks gsm8k \
+      --think --reasoning-budget-tokens 512 --out <file.jsonl>
 """
 
 from __future__ import annotations
@@ -33,6 +43,7 @@ import datetime as dt
 import json
 import math
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -318,17 +329,26 @@ def prompt_for(scorer: str, item: dict) -> str:
     return item["prompt"] if scorer == "ifeval" else GSM8K_PROMPT + item["question"]
 
 
-def chat(base_url: str, model: str, prompt: str, max_tokens: int, timeout: float) -> dict:
-    body = json.dumps(
-        {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "max_completion_tokens": max_tokens,
-            "temperature": 0,
-            "seed": SEED,
-            "stream": False,
-        }
-    ).encode()
+def request_body(model: str, prompt: str, max_tokens: int, think: bool = False,
+                 budget: int | None = None) -> dict:
+    body = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_completion_tokens": max_tokens,
+        "temperature": 0,
+        "seed": SEED,
+        "stream": False,
+    }
+    if think:
+        body["chat_template_kwargs"] = {"enable_thinking": True}
+    if budget is not None:
+        body["reasoning_budget_tokens"] = budget
+    return body
+
+
+def chat(base_url: str, model: str, prompt: str, max_tokens: int, timeout: float,
+         think: bool = False, budget: int | None = None) -> dict:
+    body = json.dumps(request_body(model, prompt, max_tokens, think, budget)).encode()
     req = urllib.request.Request(
         base_url.rstrip("/") + "/v1/chat/completions",
         data=body,
@@ -339,6 +359,64 @@ def chat(base_url: str, model: str, prompt: str, max_tokens: int, timeout: float
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
         raise EvalError(f"HTTP {e.code}: {e.read()[:200]!r}") from e
+
+
+def split_think(text: str) -> tuple[str, str]:
+    """(reasoning, content) of a reply, as split_thinking does for <think> tags."""
+    reasoning, content, pos = [], [], 0
+    while True:
+        start = text.find("<think>", pos)
+        end = text.find("</think>", pos)
+        if end != -1 and (start == -1 or end < start):
+            # Starts inside the block (the prompt opened it).
+            reasoning.append(text[pos:end])
+            pos = end + len("</think>")
+            continue
+        if start == -1:
+            content.append(text[pos:])
+            break
+        content.append(text[pos:start])
+        end = text.find("</think>", start)
+        if end == -1:
+            reasoning.append(text[start + len("<think>"):])
+            break
+        reasoning.append(text[start + len("<think>"):end])
+        pos = end + len("</think>")
+    return "\n\n".join(r.strip() for r in reasoning).strip(), "".join(content).strip()
+
+
+def parse_cli_reply(stdout: str, stderr: str) -> dict:
+    """An OpenAI-shaped reply from one xllama-cli run (its stdout echo and log)."""
+    if "SPEC_STATS success=1" not in stderr:
+        m = re.search(r"SPEC_STATS success=0 error=(.*)", stderr)
+        raise EvalError("xllama-cli failed: " + (m.group(1) if m else stderr[-200:]))
+    n_eval = int(re.search(r"SPEC_STATS success=1 n_eval=(\d+)", stderr).group(1))
+    ended = re.search(r"\[xllama\] (EOG|stop sequence) after", stderr) is not None
+    reasoning, content = split_think(stdout.rstrip("\n"))
+    return {
+        "choices": [{
+            "message": {"role": "assistant", "content": content,
+                        "reasoning_content": reasoning},
+            "finish_reason": "stop" if ended else "length",
+        }],
+        "usage": {"completion_tokens": n_eval},
+        "reasoning_budget_closed": "reasoning budget: closing" in stderr,
+    }
+
+
+def cli_chat(args, prompt: str, max_tokens: int) -> dict:
+    cmd = [str(args.cli), "-m", str(args.gguf), "--chat", "--greedy", "-n", str(max_tokens),
+           "-c", str(args.cli_ctx), "-t", str(args.cli_threads), "-p", prompt]
+    if args.think:
+        cmd.append("--think")
+    if args.reasoning_budget_tokens is not None:
+        cmd += ["--reasoning-budget", str(args.reasoning_budget_tokens)]
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=args.timeout,
+                              check=False)
+    except subprocess.TimeoutExpired as e:
+        raise EvalError(f"xllama-cli timed out after {args.timeout} s") from e
+    return parse_cli_reply(done.stdout, done.stderr)
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -370,8 +448,13 @@ def run_task(args, spec: dict, name: str, out) -> dict:
         start = time.monotonic()
         row = {"type": "item", "task": name, "key": item["_key"]}
         try:
-            resp = chat(args.base_url, args.model, prompt_for(scorer, item), task["max_tokens"],
-                        args.timeout)
+            prompt = prompt_for(scorer, item)
+            if args.cli:
+                resp = cli_chat(args, prompt, task["max_tokens"])
+                row["reasoning_budget_closed"] = resp["reasoning_budget_closed"]
+            else:
+                resp = chat(args.base_url, args.model, prompt, task["max_tokens"], args.timeout,
+                            args.think, args.reasoning_budget_tokens)
             choice = resp["choices"][0]
             reply = choice["message"].get("content") or ""
             row["finish_reason"] = choice.get("finish_reason")
@@ -403,6 +486,13 @@ def run_task(args, spec: dict, name: str, out) -> dict:
         "partial": bool(args.limit and args.limit < len(task["keys"])),
         **summarize(rows),
     }
+    if args.think:
+        summary["think"] = True
+    if args.reasoning_budget_tokens is not None:
+        summary["reasoning_budget_tokens"] = args.reasoning_budget_tokens
+    if args.cli:
+        summary["transport"] = "xllama-cli"
+        summary["budget_closed"] = sum(1 for r in rows if r.get("reasoning_budget_closed"))
     out.write(json.dumps(summary) + "\n")
     return summary
 
@@ -421,6 +511,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--spec", type=Path, default=SPEC_PATH)
     ap.add_argument("--limit", type=int, default=0,
                     help="smoke only: first N items; the summary is marked partial")
+    ap.add_argument("--think", action="store_true",
+                    help="request the thinking path (chat_template_kwargs.enable_thinking)")
+    ap.add_argument("--reasoning-budget-tokens", type=int, default=None,
+                    help="send reasoning_budget_tokens (#680)")
+    ap.add_argument("--cli", type=Path, help="host xllama-cli binary instead of --base-url")
+    ap.add_argument("--gguf", type=Path, help="with --cli: the GGUF file")
+    ap.add_argument("--cli-ctx", type=int, default=4096, help="with --cli: -c (default 4096)")
+    ap.add_argument("--cli-threads", type=int, default=4, help="with --cli: -t (default 4)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
 
@@ -428,10 +526,12 @@ def main(argv: list[str] | None = None) -> int:
         spec = load_spec(args.spec)
         if args.fetch:
             fetch(spec, args.cache)
-            if not args.base_url:
+            if not (args.base_url or args.cli):
                 return 0
-        if not (args.base_url and args.model and args.hardware and args.out):
-            ap.error("--base-url, --model, --hardware and --out are required to run")
+        if args.cli and not args.gguf:
+            ap.error("--cli needs --gguf")
+        if not ((args.base_url or args.cli) and args.model and args.hardware and args.out):
+            ap.error("--base-url (or --cli), --model, --hardware and --out are required to run")
         names = args.tasks.split(",") if args.tasks else list(spec["tasks"])
         unknown = [n for n in names if n not in spec["tasks"]]
         if unknown:

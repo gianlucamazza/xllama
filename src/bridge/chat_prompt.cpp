@@ -500,7 +500,8 @@ ThinkingSplit ChatFormat::split_output(std::string text) const {
 }
 
 void apply_chat_template(InferenceParams& params, const std::string& system_prompt) {
-    const ChatFormat fmt = chat_format_for(params.model_path);
+    const ChatFormat fmt = params.chat_thinking ? chat_format_for(params.model_path, true)
+                                                : chat_format_for(params.model_path);
     params.prompt = fmt.render_prompt(system_prompt, /*history=*/{}, params.prompt);
     params.stop_sequences = fmt.stop_sequences;
     params.chat_template = true;

@@ -19,6 +19,7 @@ using Json = nlohmann::json;
 constexpr const char* kEffortParam = "reasoning_effort";
 constexpr const char* kKwargsParam = "chat_template_kwargs";
 constexpr const char* kEnableThinkingParam = "chat_template_kwargs.enable_thinking";
+constexpr const char* kBudgetParams[] = {"reasoning_budget_tokens", "thinking_budget_tokens"};
 
 std::string lower_basename(const std::string& model_id) {
     const size_t sep = model_id.find_last_of("/\\");
@@ -51,6 +52,20 @@ bool model_supports_reasoning_control(const std::string& model_id) {
     return b.find("coder") == std::string::npos && b.find("instruct") == std::string::npos;
 }
 
+bool model_supports_reasoning_budget(const std::string& model_id) {
+    if (!model_is_thinking(model_id) && !model_supports_reasoning_control(model_id))
+        return false;
+    return chat_format_for(model_id, /*thinking=*/true).thinking_markup ==
+           ThinkingMarkup::ThinkTags;
+}
+
+int chat_reasoning_budget(int setting, const std::string& model_id, bool thinking,
+                          bool llama_backend) {
+    if (setting < 0 || !thinking || !llama_backend || !model_supports_reasoning_budget(model_id))
+        return kReasoningBudgetOff;
+    return setting;
+}
+
 ReasoningSwitch reasoning_effort_switch(std::string_view value) {
     if (value == "none")
         return ReasoningSwitch::Off;
@@ -67,6 +82,23 @@ ReasoningFields read_reasoning_fields(std::string_view body) {
     if (const auto it = root.find(kEffortParam); it != root.end() && !it->is_null()) {
         fields.effort = it->is_string() ? reasoning_effort_switch(it->get_ref<const std::string&>())
                                         : ReasoningSwitch::Invalid;
+    }
+    for (const char* key : kBudgetParams) {
+        const auto it = root.find(key);
+        if (it == root.end() || it->is_null())
+            continue;
+        ReasoningBudgetField& budget = fields.budget;
+        const bool number = it->is_number();
+        const double value = number ? it->get<double>() : 0.0;
+        if (*budget.key) {
+            // The second spelling: it must restate the first.
+            budget.conflict =
+                budget.conflict || budget.not_number || !number || budget.value != value;
+            continue;
+        }
+        budget.key = key;
+        budget.not_number = !number;
+        budget.value = value;
     }
     const auto kwargs = root.find(kKwargsParam);
     if (kwargs == root.end() || kwargs->is_null())
@@ -109,26 +141,55 @@ ReasoningDecision decide_reasoning(const std::string& model_id, const ReasoningF
         return refused("reasoning_effort and chat_template_kwargs.enable_thinking disagree",
                        "invalid_value", kEffortParam);
 
+    const ReasoningBudgetField& budget = fields.budget;
+    if (budget.conflict)
+        return refused("reasoning_budget_tokens and thinking_budget_tokens disagree",
+                       "invalid_value", kBudgetParams[0]);
+    if (*budget.key) {
+        const std::string error = budget.not_number ? reasoning_budget_value_error(-2.0)
+                                                    : reasoning_budget_value_error(budget.value);
+        if (!error.empty())
+            return refused(std::string(budget.key) + " " + error, "invalid_value", budget.key);
+    }
+
     ReasoningDecision d;
     d.thinking = model_is_thinking(model_id);
     const Switch requested =
         fields.effort != Switch::Absent ? fields.effort : fields.enable_thinking;
-    if (requested == Switch::Absent)
-        return d;
-    const bool on = requested == Switch::On;
-    if (on == d.thinking)
-        return d; // restates what the model does
-    const char* param = fields.effort != Switch::Absent ? kEffortParam : kEnableThinkingParam;
-    if (!model_supports_reasoning_control(model_id)) {
-        return refused(d.thinking ? "model '" + model_id +
-                                        "' always reasons: its template cannot turn reasoning off "
-                                        "(capabilities.reasoning_control in /v1/models)"
-                                  : "model '" + model_id +
-                                        "' does not reason: its template cannot turn reasoning on "
-                                        "(capabilities.reasoning_control in /v1/models)",
-                       kReasoningUnsupportedCode, param);
+    if (requested != Switch::Absent) {
+        const bool on = requested == Switch::On;
+        if (on != d.thinking) {
+            const char* param =
+                fields.effort != Switch::Absent ? kEffortParam : kEnableThinkingParam;
+            if (!model_supports_reasoning_control(model_id))
+                return refused(d.thinking ? "model '" + model_id +
+                                                "' always reasons: its template cannot turn "
+                                                "reasoning off (capabilities.reasoning_control "
+                                                "in /v1/models)"
+                                          : "model '" + model_id +
+                                                "' does not reason: its template cannot turn "
+                                                "reasoning on (capabilities.reasoning_control "
+                                                "in /v1/models)",
+                               kReasoningUnsupportedCode, param);
+            d.thinking = on;
+        }
     }
-    d.thinking = on;
+
+    if (!*budget.key || static_cast<int>(budget.value) == kReasoningBudgetOff)
+        return d;
+    if (!model_supports_reasoning_budget(model_id))
+        return refused("model '" + model_id +
+                           "' does not reason in <think> tags: it takes no reasoning budget "
+                           "(capabilities.reasoning_budget in /v1/models)",
+                       kReasoningBudgetUnsupportedCode, budget.key);
+    if (!d.thinking)
+        return refused(std::string(budget.key) +
+                           " needs reasoning on: this request turns it off, or model '" + model_id +
+                           "' reasons only when asked (reasoning_effort, "
+                           "chat_template_kwargs.enable_thinking)",
+                       kReasoningBudgetUnsupportedCode, budget.key);
+    d.budget = static_cast<int>(budget.value);
+    d.budget_param = budget.key;
     return d;
 }
 
