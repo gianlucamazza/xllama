@@ -55,6 +55,7 @@ tests/test_device_train_restore.py           console-drivers
 tests/test_diffusion_export.py               research
 tests/test_distributed_inference_model.py    distributed
 tests/test_dml_mha_rewrite.py                onnx-tools
+tests/test_eval_embedding_retrieval.py       research
 tests/test_eval_standard.py                  research
 tests/test_eval_standard_generative.py       research
 tests/test_generate_readme_charts.py         readme-charts

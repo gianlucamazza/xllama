@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "note": "Host embedding retrieval lane (#522). Datasets are fetched into the cache dir, never committed; each fetch is checked against sha256. Revisions are pinned in the URLs. Every model goes through llama-server /v1/embeddings at the same input limit, one input per request, with the prefixes its card documents. SciFact runs on a seeded 600-document corpus: every document relevant to a test query plus random.Random(seed).sample over the other ids in sorted order, kept in corpus order; ids_sha256 pins the sorted id list. NFCorpus and the full SciFact corpus (about 1.2M and 1.7M tokens per model) were too heavy for the shared host (about 40-70 tokens/s at nice 15).",
+  "max_input_tokens": 512,
+  "k": 10,
+  "server_args": [
+    "--embedding",
+    "-c",
+    "512",
+    "-b",
+    "512",
+    "-ub",
+    "512",
+    "-np",
+    "1",
+    "--load-mode",
+    "none",
+    "--poll",
+    "0"
+  ],
+  "datasets": {
+    "scifact-corpus": {
+      "file": "scifact-corpus.jsonl",
+      "url": "https://huggingface.co/datasets/mteb/scifact/resolve/cf10ab6856b15b0e670ef8ae5dae4e266c12d035/corpus.jsonl",
+      "sha256": "f0d32db0d156b526d75921ed7a76f2cb912902631c87248c5c97c617bad0b60c",
+      "upstream": "BEIR SciFact corpus (Wadden et al. 2020; Thakur et al. 2021), 5183 abstracts, MTEB copy",
+      "upstream_licence": "ODC-By-1.0 (S2ORC abstracts)"
+    },
+    "scifact-queries": {
+      "file": "scifact-queries.jsonl",
+      "url": "https://huggingface.co/datasets/mteb/scifact/resolve/cf10ab6856b15b0e670ef8ae5dae4e266c12d035/queries.jsonl",
+      "sha256": "9db7df096f7414435d52bafcbacf814c30cea50eb565c1e8fa6d11440759bba8",
+      "upstream": "BEIR SciFact claims, 1109 (train and test), MTEB copy",
+      "upstream_licence": "CC-BY-4.0"
+    },
+    "scifact-qrels": {
+      "file": "scifact-qrels-test.tsv",
+      "url": "https://huggingface.co/datasets/mteb/scifact/resolve/cf10ab6856b15b0e670ef8ae5dae4e266c12d035/qrels/test.tsv",
+      "sha256": "0864bb985e0ca2367ba217977e72004d549054b2b06666ed9d4825ac7c21284c",
+      "upstream": "BEIR SciFact test qrels, 300 queries, 339 judgements",
+      "upstream_licence": "CC-BY-4.0"
+    },
+    "belebele-ita": {
+      "file": "belebele-ita_Latn.jsonl",
+      "url": "https://huggingface.co/datasets/facebook/belebele/resolve/c8e56b6fb6e58e7000e648ffb8828375ac7c059b/data/ita_Latn.jsonl",
+      "sha256": "008c504767f4f2eaea6938a5ec75a617634cea8386b64ebfb16ee7b9a12aba27",
+      "upstream": "Belebele Italian (Bandarkar et al. 2023), 900 questions over FLORES-200 passages",
+      "upstream_licence": "CC-BY-SA-4.0"
+    }
+  },
+  "tasks": {
+    "scifact": {
+      "layout": "beir",
+      "corpus": "scifact-corpus",
+      "queries": "scifact-queries",
+      "qrels": "scifact-qrels",
+      "n_queries": 300,
+      "n_docs": 600,
+      "corpus_sample": {
+        "size": 600,
+        "seed": 42,
+        "ids_sha256": "2a5bc6c92c1a2ec12cf71f81447be6e0bbd95fe813c872937b23cb39ac4dcdc7"
+      }
+    },
+    "belebele-ita": {
+      "layout": "belebele",
+      "source": "belebele-ita",
+      "n_queries": 900,
+      "n_docs": 488
+    }
+  },
+  "profiles": {
+    "bge-m3": {
+      "query": "{text}",
+      "document": "{title_space}{text}",
+      "source": "https://huggingface.co/BAAI/bge-m3/blob/5617a9f61b028005a4858fdac845db406aefb181/README.md: BGE-M3 no longer requires adding instructions to the queries"
+    },
+    "nomic-v2": {
+      "query": "search_query: {text}",
+      "document": "search_document: {title_space}{text}",
+      "source": "https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe/blob/1066b6599d099fbb93dfcb64f9c37a7c9e503e85/README.md: use search_query: before queries and search_document: before documents"
+    },
+    "embeddinggemma-2": {
+      "query": "task: search result | query: {text}",
+      "document": "title: {title_or_none} | text: {text}",
+      "source": "https://huggingface.co/google/embeddinggemma-2/blob/f9972ac22e696a105c482202646979e33e4b5a1e/README.md: SearchQuery prompt; documents as title: {title} | text: {content}, title: none without a title"
+    }
+  },
+  "models": {
+    "embed-bge-m3": {
+      "profile": "bge-m3",
+      "file": "bge-m3-Q8_0.gguf",
+      "sha256": "950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167",
+      "repo": "gpustack/bge-m3-GGUF",
+      "status": "catalogue"
+    },
+    "embed-nomic-v2-moe": {
+      "profile": "nomic-v2",
+      "file": "nomic-embed-text-v2-moe-q8_0.gguf",
+      "sha256": "36c5817bc25f379e62021f49efde05b10ed3b0c93ab8059c43173a7a5de73565",
+      "repo": "ggml-org/Nomic-Embed-Text-V2-GGUF",
+      "status": "catalogue"
+    },
+    "embeddinggemma-2": {
+      "profile": "embeddinggemma-2",
+      "file": "embeddinggemma-2-Q8_0.gguf",
+      "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135",
+      "repo": "ggml-org/embeddinggemma-2-GGUF@6ea3e3a309d12a4779cfda98b8c19800d2d5da71",
+      "status": "candidate (#522)"
+    }
+  }
+}
