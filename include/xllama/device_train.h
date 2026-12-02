@@ -83,13 +83,14 @@ std::string device_train_retention_failure(double loss_base, double loss_trained
 bool device_train_tensor_matches(const std::string& tensor_name,
                                  const std::vector<std::string>& patterns);
 
-// Pin limitation: the KV-cache write is a ggml_set_rows node without backward
-// support, and attention reads K/V back from the cache, so no gradient crosses
-// a cache write (an abort on b10025; a silently truncated gradient on v0.6.0
-// and later). A tensor is trainable only if nothing downstream of it writes
-// K/V: tensors of the LAST transformer block (except attn_k/attn_v, which feed
-// that block's own cache write) plus post-block tensors (output_norm,
-// output). Embeddings and rope frequencies are not optimizer parameters.
+// Filter rule: tensors of the LAST transformer block (except attn_k/attn_v)
+// plus post-block tensors (output_norm, output). Embeddings and rope
+// frequencies are not optimizer parameters. The rule dates from pins where no
+// gradient crossed a KV-cache write (an abort on b10025; a truncated gradient
+// on v0.6.0 with n_ubatch < n_ctx). With the engine's n_ubatch == n_ctx on
+// v0.8.0 the gradient of dense attention reaches every block (a CI
+// finite-difference check); the rule stays until hybrid architectures and the
+// quality of a wider filter are measured (docs/training-architecture.md).
 // Returns an empty string when the tensor is trainable-safe, else
 // a human-readable reason. last_block = n_layer - 1. Exposed for unit tests.
 std::string device_train_unsupported_reason(const std::string& tensor_name, int last_block);
