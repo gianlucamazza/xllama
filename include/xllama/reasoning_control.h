@@ -35,6 +35,20 @@ namespace xllama {
 // /v1/models reports it as capabilities.reasoning_control.
 bool model_supports_reasoning_control(const std::string& model_id);
 
+// True when a request may set a budget for |model_id|: the model reasons in
+// <think> tags, by default (model_is_thinking) or on request
+// (model_supports_reasoning_control). False for a model without reasoning and
+// for the Gemma thought channel, which this loop does not close. Backend is
+// the caller's check: only the llama.cpp decode loop enforces a budget.
+bool model_supports_reasoning_budget(const std::string& model_id);
+
+// The GUI's budget for one chat turn (Settings reasoning_budget): |setting|
+// when the turn renders reasoning (|thinking|, the chat format's choice) for a
+// model that takes a budget on the llama.cpp backend; kReasoningBudgetOff
+// otherwise, so a non-thinking model or an ORT session is never handed one.
+int chat_reasoning_budget(int setting, const std::string& model_id, bool thinking,
+                          bool llama_backend);
+
 // One requested switch, as the JSON parser saw it.
 enum class ReasoningSwitch {
     Absent,  // not given, or null

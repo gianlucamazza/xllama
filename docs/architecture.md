@@ -58,7 +58,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `personalize.h`                    | Phase 11 helpers: last-block filter, job builder, sample count, manifest JSON                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `preference_capture.h`             | Preference JSONL format + append (Like/Dislike/Correct + API)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `chat_prompt.h`                    | `ChatFormat`, `chat_format_for`, `apply_stop_sequences`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `reasoning_budget.h`               | #680 reasoning budget: value and room rules, `model_supports_reasoning_budget`, the injected close, `ReasoningBudgetMeter` (driven by `decode_loop.h`), the GUI's `chat_reasoning_budget`                                                                                                                                                                                                                                                                                                             |
+| `reasoning_budget.h`               | #680 reasoning budget: value and room rules, the injected close, `ReasoningBudgetMeter` (driven by `decode_loop.h`); which models take one and the GUI's `chat_reasoning_budget` are in `reasoning_control.h`                                                                                                                                                                                                                                                                                         |
 | `reasoning_control.h`              | `decide_reasoning` — per-request reasoning (`reasoning_effort`, `enable_thinking`, Ollama `think`) against what the template allows (#648)                                                                                                                                                                                                                                                                                                                                                            |
 | `thinking_split.h`                 | `split_thinking` and `ThinkingStreamSplitter` — `<think>` reasoning vs content, batch and streamed                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `stop_sequence_filter.h`           | Withholds a partial stop sequence from a streamed reply; stream-side counterpart of `apply_stop_sequences`                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -288,9 +288,7 @@ prompt, so `ChatFormat::reasoning_prefill` is split and counted with the reply. 
 
 **Reasoning budget (#680).** `include/xllama/reasoning_budget.h` is the one
 rule for capping reasoning: the value and room checks (the budget counts
-inside the reply limit and must be below it), which models take one
-(`model_supports_reasoning_budget`: `<think>` tags, by default or on request),
-the injected close (one line, Qwen3's wording, then `</think>`), and
+inside the reply limit and must be below it), the injected close (one line, Qwen3's wording, then `</think>`), and
 `ReasoningBudgetMeter`, the state machine the llama.cpp decode loop drives on
 text pieces. `decode_loop` asks the meter before each sample; when it is due,
 the loop commits the close tokens itself (accepted into the sampler chain and
@@ -298,7 +296,11 @@ the grammar, counted against `n_predict`) and samples the answer from there.
 Drafting waits until the block is done. Implemented in xllama's loop rather
 than llama.cpp's `common_reasoning_budget` sampler: the loop already owns the
 grammar check, speculative commits and the session's KV record, and the
-meter is host-testable without a model. The LAN API reads
+meter is host-testable without a model. Which models take a budget
+(`model_supports_reasoning_budget`: `<think>` tags, by default or on request)
+and the GUI's per-turn choice (`chat_reasoning_budget`) live in
+`reasoning_control.h`, beside the reasoning switch they depend on, so
+`reasoning_budget.cpp` links on its own wherever the decode loop is built. The LAN API reads
 `reasoning_budget_tokens` in `decide_reasoning`; the GUI's Settings value goes
 through `chat_reasoning_budget`; the CLI has `--reasoning-budget`. ONNX
 Runtime sessions refuse a budget (`kOrtReasoningBudgetError`).

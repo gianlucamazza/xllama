@@ -8,7 +8,9 @@
 // validates it), the GUI (Settings reasoning_budget, app_settings.h) and the
 // CLI (--reasoning-budget). The decode loop (src/bridge/decode_loop.h) drives
 // ReasoningBudgetMeter; this header holds no llama.cpp type, so the state
-// machine is host-tested on text pieces.
+// machine is host-tested on text pieces. Which models take a budget, and the
+// GUI's per-turn choice, are reasoning_control.h (they need the chat formats);
+// this file links on its own, so every target with the decode loop has it.
 //
 // Accounting: the budget counts inside the reply limit (max_tokens, the GUI's
 // n_predict). Reasoning tokens, the injected close and the answer all come out
@@ -45,20 +47,6 @@ inline constexpr std::string_view kReasoningBudgetMessage =
 // the tag (the blank line before the answer, or a tool call) is the model's
 // own: a tool template's grammar decides it, not this text.
 std::string reasoning_budget_close_text();
-
-// True when a request may set a budget for |model_id|: the model reasons in
-// <think> tags, by default (model_is_thinking) or on request
-// (model_supports_reasoning_control). False for a model without reasoning and
-// for the Gemma thought channel, which this loop does not close. Backend is
-// the caller's check: only the llama.cpp decode loop enforces a budget.
-bool model_supports_reasoning_budget(const std::string& model_id);
-
-// The GUI's budget for one chat turn (Settings reasoning_budget): |setting|
-// when the turn renders reasoning (|thinking|, the chat format's choice) for a
-// model that takes a budget on the llama.cpp backend; kReasoningBudgetOff
-// otherwise, so a non-thinking model or an ORT session is never handed one.
-int chat_reasoning_budget(int setting, const std::string& model_id, bool thinking,
-                          bool llama_backend);
 
 // Only the llama.cpp decode loop enforces a budget; an ORT run or session that
 // is given one fails with this text instead of ignoring it.

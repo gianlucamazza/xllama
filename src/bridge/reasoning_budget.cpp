@@ -3,8 +3,6 @@
 
 #include "xllama/reasoning_budget.h"
 
-#include "xllama/chat_prompt.h"
-#include "xllama/reasoning_control.h"
 #include "xllama/thinking_split.h"
 
 #include <algorithm>
@@ -62,20 +60,6 @@ std::string reasoning_budget_close_text() {
     text += '\n';
     text += kThinkCloseTag;
     return text;
-}
-
-bool model_supports_reasoning_budget(const std::string& model_id) {
-    if (!model_is_thinking(model_id) && !model_supports_reasoning_control(model_id))
-        return false;
-    return chat_format_for(model_id, /*thinking=*/true).thinking_markup ==
-           ThinkingMarkup::ThinkTags;
-}
-
-int chat_reasoning_budget(int setting, const std::string& model_id, bool thinking,
-                          bool llama_backend) {
-    if (setting < 0 || !thinking || !llama_backend || !model_supports_reasoning_budget(model_id))
-        return kReasoningBudgetOff;
-    return setting;
 }
 
 std::string reasoning_budget_value_error(double value) {

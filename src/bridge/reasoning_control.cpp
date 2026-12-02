@@ -52,6 +52,20 @@ bool model_supports_reasoning_control(const std::string& model_id) {
     return b.find("coder") == std::string::npos && b.find("instruct") == std::string::npos;
 }
 
+bool model_supports_reasoning_budget(const std::string& model_id) {
+    if (!model_is_thinking(model_id) && !model_supports_reasoning_control(model_id))
+        return false;
+    return chat_format_for(model_id, /*thinking=*/true).thinking_markup ==
+           ThinkingMarkup::ThinkTags;
+}
+
+int chat_reasoning_budget(int setting, const std::string& model_id, bool thinking,
+                          bool llama_backend) {
+    if (setting < 0 || !thinking || !llama_backend || !model_supports_reasoning_budget(model_id))
+        return kReasoningBudgetOff;
+    return setting;
+}
+
 ReasoningSwitch reasoning_effort_switch(std::string_view value) {
     if (value == "none")
         return ReasoningSwitch::Off;
