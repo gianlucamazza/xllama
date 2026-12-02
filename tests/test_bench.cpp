@@ -526,3 +526,27 @@ TEST_CASE("run_inference applies the session's context rules and reports admissi
     REQUIRE(res.memory_admission.has_value());
     CHECK(res.memory_admission->ok);
 }
+
+TEST_CASE("Bench CSV writer: n_ctx is the context the run used, the request when unknown") {
+    const auto n_ctx_cell = [](int requested, int used) {
+        const TestTmpCwd cwd; // write_bench_csv writes bench-result.csv to the working directory
+        auto params = make_params();
+        params.n_ctx = requested;
+        xllama::InferenceResult res;
+        res.success = true;
+        res.n_ctx = used;
+        xllama::write_bench_csv(params, res, "linux-test");
+        std::ifstream ifs(xllama::resolve_local_path("bench-result.csv"));
+        std::string header, row;
+        std::getline(ifs, header);
+        std::getline(ifs, row);
+        const std::vector<std::string> f = split_csv(row);
+        REQUIRE(f.size() > 3);
+        return f[3];
+    };
+    // A request above the model's trained context: the row carries the cap.
+    CHECK(n_ctx_cell(40000, 32768) == "32768");
+    CHECK(n_ctx_cell(2048, 2048) == "2048");
+    // A backend that does not report it (ORT): the request, as before.
+    CHECK(n_ctx_cell(4096, 0) == "4096");
+}
