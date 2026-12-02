@@ -3,7 +3,8 @@
 //
 // What the console GUI shows for the LAN API address. The on/off indicator
 // stays visible; the host:port stays on its own line, hidden until the user
-// presses Show address. Hide address, focus leaving the control, or the
+// presses Address in the bottom bar (Narrator: Show address). Pressing it
+// again (Hide; Narrator: Hide address), focus leaving the control, or the
 // reveal-window Tick conceals it again. Header-only and WinRT-free so it is
 // host-testable (tests/test_lan_address_display.cpp).
 #pragma once
@@ -18,9 +19,12 @@ namespace xllama {
 // and does not re-check elapsed seconds.
 inline constexpr int kLanAddressRevealSeconds = 30;
 
-inline constexpr std::string_view kShowAddressLabel = "Show address";
+// Bottom-bar labels: short, so the bar keeps the shared button width. The
+// accessible names carry the full action and are also the Settings dialog's
+// text-button labels.
+inline constexpr std::string_view kShowAddressLabel = "Address";
 inline constexpr std::string_view kShowAddressAccessibleName = "Show address";
-inline constexpr std::string_view kHideAddressLabel = "Hide address";
+inline constexpr std::string_view kHideAddressLabel = "Hide";
 inline constexpr std::string_view kHideAddressAccessibleName = "Hide address";
 
 // Shown in place of a missing host (the resolver found no IPv4). Not an address.
@@ -30,7 +34,7 @@ inline constexpr std::string_view kLanAddressUnknownHost = "<console IP>";
 // separate line so a long address is not ellipsized.
 inline constexpr std::string_view kLanApiIndicator = "\u25CF LAN API";
 
-// Click on Show/Hide address: hide if shown, show if hidden. Never restarts
+// Click on the address button: hide if shown, show if hidden. Never restarts
 // the reveal window while the address is already on screen.
 inline constexpr bool lan_address_after_button_press(bool currently_revealed) {
     return !currently_revealed;
@@ -65,7 +69,7 @@ inline std::string format_lan_address_url(std::string_view host, int port) {
 }
 
 // Settings status while the listener is running. The URL is never in this
-// line; it has its own control under Show address.
+// line; it has its own line under the status, behind Show address.
 inline std::string format_lan_settings_listening() {
     return "Status: listening. Trusted LAN only; no authentication.";
 }

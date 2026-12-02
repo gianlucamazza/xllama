@@ -120,6 +120,8 @@ void MainPageController::RefreshApiPanel() {
         m_lan_address_revealed = false;
         if (m_lan_address_timer)
             m_lan_address_timer.Stop();
+        m_addressButton.IsEnabled(false);
+        apply_address_bar_button(m_addressButton, false);
         return;
     }
     m_apiPanel.Visibility(Visibility::Visible);
@@ -135,8 +137,8 @@ void MainPageController::RefreshApiPanel() {
         if (m_lan_address_timer)
             m_lan_address_timer.Stop();
     }
-    m_showAddressButton.IsEnabled(listening);
-    apply_address_button(m_showAddressButton, m_lan_address_revealed);
+    m_addressButton.IsEnabled(listening);
+    apply_address_bar_button(m_addressButton, m_lan_address_revealed);
     const std::string host = ::xllama::wstring_to_utf8(m_lan_ip);
     m_apiEndpointText.Text(::xllama::utf8_to_wstring(std::string(::xllama::kLanApiIndicator)));
     m_apiEndpointText.Foreground(Media::SolidColorBrush(color));

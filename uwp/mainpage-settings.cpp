@@ -343,7 +343,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     }
     auto apiAddress = make_lan_address_line(16);
     apiAddress.Opacity(0.7);
-    auto showAddress = make_show_address_button();
+    Button showAddress;
+    apply_address_dialog_button(showAddress, false);
+    showAddress.FontSize(16);
+    showAddress.MinHeight(40);
     showAddress.HorizontalAlignment(HorizontalAlignment::Left);
     showAddress.IsEnabled(lan_listening);
     struct SettingsLanReveal {
@@ -369,7 +372,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         auto r = weak_reveal.lock();
         if (!r)
             return;
-        apply_address_button(r->button, r->requested);
+        apply_address_dialog_button(r->button, r->requested);
         set_lan_address_line(r->address, r->listening && r->requested, r->host, r->port);
     };
     // Tick holds a weak_ptr, not reveal: a strong capture would cycle

@@ -228,7 +228,6 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::event_token m_debug_tick_token{};
     winrt::Windows::UI::Xaml::Controls::StackPanel m_apiPanel{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiEndpointText{nullptr};
-    winrt::Windows::UI::Xaml::Controls::Button m_showAddressButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiAddressText{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiNowText{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiCountsText{nullptr};
@@ -245,6 +244,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::Windows::UI::Xaml::Controls::Button m_historyButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_settingsButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_imageButton{nullptr};
+    // Bottom bar, between Image and Run: reveals the LAN address in the header.
+    winrt::Windows::UI::Xaml::Controls::Button m_addressButton{nullptr};
     winrt::Windows::UI::Xaml::DispatcherTimer m_flush_timer{nullptr};
     winrt::event_token m_flush_tick_token{};
 

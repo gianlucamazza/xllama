@@ -1353,12 +1353,13 @@ flags are supported:
   check reads the strings the tests pin: the panel is taller than the screen and
   scrolls away after a turn, so a frame cannot show every row (#1040).
 - **LAN API panel**: while the endpoint is on, the header keeps the on/off
-  indicator visible and hides the console address behind **Show address**
-  (`lan_address_display.h`). The URL is its own wrapping line under the
-  indicator. The button is enabled while listening; while the address is
-  shown it reads **Hide address**. Settings uses the same control. The
-  address hides on Hide, when focus leaves the button, or when the reveal
-  timer ticks.
+  indicator visible and hides the console address until the bottom-bar
+  **Address** button (eye glyph, between Image and Run; Narrator **Show
+  address**) is pressed (`lan_address_display.h`). The URL is its own wrapping
+  line under the indicator. The button is enabled while listening; while the
+  address is shown it reads **Hide** (Narrator **Hide address**). Settings has
+  a text button with the full names and the same rules. The address hides on
+  Hide, when focus leaves the button, or when the reveal timer ticks.
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,

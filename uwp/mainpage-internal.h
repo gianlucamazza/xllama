@@ -120,22 +120,60 @@ inline void refuse_field(TextBox const& box, TextBlock const& line, std::wstring
     box.Focus(FocusState::Programmatic);
 }
 
-// Header and Settings share this control: same label, same Narrator name,
-// 40 epx minimum for the pad.
-inline void apply_address_button(Button const& btn, bool revealed) {
-    btn.Content(winrt::box_value(
-        ::xllama::utf8_to_wstring(std::string(::xllama::lan_address_button_label(revealed)))));
-    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
-        btn, ::xllama::utf8_to_wstring(
-                 std::string(::xllama::lan_address_button_accessible_name(revealed))));
+// Bottom-bar button content: a Segoe MDL2 Assets glyph (system font on Xbox)
+// then the label. Every bar button (Settings, New, History, Image, Address,
+// Run, Cancel) uses it, so they share one layout.
+inline StackPanel make_icon_label(wchar_t glyph, std::wstring const& label) {
+    StackPanel content;
+    content.Orientation(Orientation::Horizontal);
+    FontIcon icon;
+    icon.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Segoe MDL2 Assets"));
+    icon.Glyph(std::wstring(1, glyph));
+    icon.FontSize(18);
+    icon.Margin(ThicknessHelper::FromLengths(0, 0, 10, 0));
+    TextBlock text;
+    text.Text(label);
+    text.VerticalAlignment(VerticalAlignment::Center);
+    content.Children().Append(icon);
+    content.Children().Append(text);
+    return content;
 }
 
-inline Button make_show_address_button() {
-    Button btn;
-    apply_address_button(btn, false);
-    btn.FontSize(16);
-    btn.MinHeight(40);
-    return btn;
+// Segoe MDL2 Assets "View" (an eye) on the bottom-bar address button.
+inline constexpr wchar_t kAddressGlyph = 0xE890;
+
+inline std::wstring address_accessible_name(bool revealed) {
+    return ::xllama::utf8_to_wstring(
+        std::string(::xllama::lan_address_button_accessible_name(revealed)));
+}
+
+// Bottom-bar Address button: eye glyph plus the short label (Address / Hide);
+// Narrator hears the full Show address / Hide address. Built once; refreshes
+// only touch the label text, so the every-second panel refresh does not
+// rebuild the button content.
+inline void apply_address_bar_button(Button const& btn, bool revealed) {
+    const std::wstring label =
+        ::xllama::utf8_to_wstring(std::string(::xllama::lan_address_button_label(revealed)));
+    auto content = btn.Content().try_as<StackPanel>();
+    auto text = content && content.Children().Size() == 2
+                    ? content.Children().GetAt(1).try_as<TextBlock>()
+                    : TextBlock{nullptr};
+    if (text) {
+        if (std::wstring_view(text.Text()) != label)
+            text.Text(label);
+    } else {
+        btn.Content(make_icon_label(kAddressGlyph, label));
+    }
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
+        btn, address_accessible_name(revealed));
+}
+
+// Settings dialog: a plain text button like the dialog's others ("Use the
+// model's sampling values"), labelled with the full Show/Hide address name.
+inline void apply_address_dialog_button(Button const& btn, bool revealed) {
+    const std::wstring name = address_accessible_name(revealed);
+    btn.Content(winrt::box_value(name));
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(btn, name);
 }
 
 // Own line under the LAN API status. Wrap, never ellipsize. Narrator hears

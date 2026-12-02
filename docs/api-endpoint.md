@@ -56,14 +56,14 @@ A failed native Ollama stream ends with an error line and no `done:true`
 
 The normal path is **Settings → LAN API**: choose a port and toggle the endpoint
 on or off. The listener starts, stops, or rebinds immediately without an app
-restart, and the dialog shows its current state. The base URL is behind
-**Show address** / **Hide address**, the same control as the header, on its
-own wrapping line.
+restart, and the dialog shows its current state. The base URL is behind a
+**Show address** / **Hide address** button, on its own wrapping line.
 
 While the endpoint is on, the main screen shows a **LAN API panel** (header,
-right): the on/off indicator, **Show address** (enabled while listening;
-reveals `http://<console IP>:<port>/v1` on the next line until **Hide
-address**, focus leaving, or a short reveal window ends), the in-flight request
+right): the on/off indicator, the base URL `http://<console IP>:<port>/v1` on
+the next line only after **Address** in the bottom toolbar is pressed (enabled
+while listening; it hides again on **Hide**, focus leaving the button, or when a
+short reveal window ends), the in-flight request
 (endpoint, model, elapsed), counters (requests, `busy` rejections), the last
 request's time and tokens, and the last failed request until a later request
 succeeds (at most 10 minutes). The
@@ -145,10 +145,11 @@ but Open WebUI's Ollama connection also probes `/api/version` and other
 model-management routes xllama does not have.
 
 1. On the console (Developer Mode), open xllama, enable **Settings → LAN API**,
-   and keep the app in the foreground. Press **Show address** on the LAN API
-   panel (or in Settings) to reveal `http://<console IP>:<port>/v1` on its own
-   line (port **11434** by default). The address hides again after a short
-   window, when you press **Hide address**, or when focus leaves the button.
+   and keep the app in the foreground. Press **Address** in the bottom toolbar
+   (or **Show address** in Settings) to reveal `http://<console IP>:<port>/v1`
+   in the LAN API panel (port **11434** by default). The address hides again
+   after a short window, when you press **Hide**, or when focus leaves the
+   button.
 2. In Open WebUI, go to **Admin Settings → Connections → OpenAI API** and add a
    connection. URL `http://<console IP>:<port>/v1`, API key empty: the endpoint
    has no authentication, so use a trusted LAN only. If Open WebUI runs in

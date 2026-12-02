@@ -298,7 +298,7 @@ Load-bearing headers agents usually touch:
 | `session_preload.h`                  | Session pre-load: skip log and retry when the permit frees                                   |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
 | `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
-| `lan_address_display.h`              | Console LAN URL: own line until Show/Hide address; hide on Tick or blur                      |
+| `lan_address_display.h`              | Console LAN URL: own line until the Address button; hide on Tick or blur                     |
 | `api_route.h`                        | LAN API route table: method and path to handler                                              |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |

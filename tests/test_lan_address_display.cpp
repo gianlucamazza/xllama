@@ -26,18 +26,24 @@ using xllama::lan_address_button_label;
 static constexpr std::string_view kDocHost = "192.0.2.10";
 static constexpr int kDocPort = 11434;
 
-TEST_CASE("Show address is the pad-facing name and the Narrator name until revealed") {
-    CHECK(kShowAddressLabel == "Show address");
+TEST_CASE("the bar reads Address and Narrator says Show address until revealed") {
+    CHECK(kShowAddressLabel == "Address");
     CHECK(kShowAddressAccessibleName == "Show address");
     CHECK(lan_address_button_label(false) == kShowAddressLabel);
     CHECK(lan_address_button_accessible_name(false) == kShowAddressAccessibleName);
 }
 
-TEST_CASE("Hide address is the pad-facing name and the Narrator name while shown") {
-    CHECK(kHideAddressLabel == "Hide address");
+TEST_CASE("the bar reads Hide and Narrator says Hide address while shown") {
+    CHECK(kHideAddressLabel == "Hide");
     CHECK(kHideAddressAccessibleName == "Hide address");
     CHECK(lan_address_button_label(true) == kHideAddressLabel);
     CHECK(lan_address_button_accessible_name(true) == kHideAddressAccessibleName);
+}
+
+TEST_CASE("bar labels are no longer than the accessible names they shorten") {
+    CHECK(kShowAddressLabel.size() <= kShowAddressAccessibleName.size());
+    CHECK(kHideAddressLabel.size() <= kHideAddressAccessibleName.size());
+    CHECK(kShowAddressLabel.size() <= std::string_view("Settings").size());
 }
 
 TEST_CASE("a button press toggles reveal and does not restart while shown") {
