@@ -1,0 +1,7 @@
+en-panda top1 False order False spearman 0.4762 kendall 0.2857 max|dlogit| 11.0949 max|dsigmoid| 0.5109
+en-xbox top1 False order False spearman 0.5476 kendall 0.3571 max|dlogit| 11.1716 max|dsigmoid| 0.5142
+en-rerank top1 False order False spearman 0.7619 kendall 0.5714 max|dlogit| 11.352 max|dsigmoid| 0.4897
+it-pasta top1 True order False spearman 0.4524 kendall 0.3571 max|dlogit| 10.6025 max|dsigmoid| 0.4841
+it-console top1 False order False spearman -0.1905 kendall -0.1429 max|dlogit| 11.3289 max|dsigmoid| 0.4999
+zh-weather top1 False order False spearman -0.119 kendall -0.0714 max|dlogit| 9.669 max|dsigmoid| 0.5286
+ALL pearson -0.10539 spearman -0.10606 n 48 max|dlogit| 11.352 mean|dlogit| 7.1557
