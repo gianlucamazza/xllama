@@ -91,10 +91,13 @@ live XAML chat UI.
   request — the GUI pre-loads it when a model becomes Ready — and it is
   swapped when a request names a different model. A swap invalidates the
   GUI's KV-reuse state (`hub.generation`): its next turn silently falls back
-  to a full prefill. A model id that is neither resident nor a loadable
-  `LocalState\models\<id>` directory gets **`404`** "model '<id>' is not on this
-  console; see GET /v1/models" (chat and embeddings), before any load is
-  attempted. A GGUF model (or `options.num_ctx`) whose weights, context and
+  to a full prefill. A model id that is neither resident nor servable (as
+  [Discovery](#discovery-health-and-v1models) defines it: a loadable
+  `LocalState\models\<id>` directory or a model trained on this console) gets
+  **`404`** "model '<id>' is not on this console; see GET /v1/models" (chat,
+  embeddings, rerank and transcriptions), before any load is attempted. The
+  role is checked after that: a model that is here but not of the route's role
+  gets the route's `400`. A GGUF model (or `options.num_ctx`) whose weights, context and
   compute buffers do not fit the app's memory limit gets **`400`**
   "session create failed: insufficient memory: …" with the breakdown, before
   any weight is read ([architecture](architecture.md#session-memory-admission)).
@@ -762,7 +765,11 @@ directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
 `adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
 opens shard 1, #883) or an ORT GenAI layout. A directory whose GGUF files are more than one model, or a split set with a shard missing, is not servable: discovery and the loader apply one rule (`pick_gguf`, `include/xllama/path_utils.h`), and a load names the files instead of picking one by name (#722) (`genai_config.json` / `model.onnx`) —
 predicate `model_dir_files_ready` in `include/xllama/model_provision.h`
-(host-tested). Any listed `id` is valid as the request `model`: the hub swaps
+(host-tested). A model trained on this console is servable when its
+`LocalState\trained\<id>\` is complete, and a trained LoRA adapter only while
+its base's `models\<base>\` directory is. `local_model_servable`
+(`include/xllama/trained_model.h`) is the one rule for the listing and for
+every request that names a model. Any listed `id` is valid as the request `model`: the hub swaps
 the process-wide resident Session when the requested model differs from the
 loaded one (first request on a new model pays the load, and the GUI's KV-reuse
 state is invalidated — see Model above).
