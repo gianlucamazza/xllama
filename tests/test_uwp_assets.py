@@ -39,10 +39,10 @@ MIN_UNIQUE_RGBA = 8
 
 STORE_DISCLAIMER = (
     "xllama runs language models on this device. Your prompts and replies are "
-    "processed on the console and are not sent to the developer. The app connects "
-    "to the internet to download model files from Hugging Face (the default chat "
-    "model starts downloading after this notice; other models only when you choose "
-    "them). The download request shows your IP address and the model you chose to "
+    "processed on the console and are not sent to the developer. No model comes "
+    "with the app: after this notice you choose one, and the app connects to the "
+    "internet to download model files from Hugging Face only when you choose a "
+    "model. The download request shows your IP address and the model you chose to "
     "the service that hosts the file. If you open \"Report inappropriate generated "
     "content\" in Settings, your browser opens a public GitHub page, and anything "
     "you submit there is visible on GitHub. Generated text can be inaccurate, "

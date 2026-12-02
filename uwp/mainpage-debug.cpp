@@ -56,7 +56,12 @@ void MainPageController::ApplyDebugDashboard(bool enabled, bool persist_flag) {
 void MainPageController::RefreshDebugDashboard() {
     if (!m_debug_dashboard || !m_debugDashboardText)
         return;
+    m_debugDashboardText.Text(::xllama::utf8_to_wstring(DebugDashboardText()));
+}
 
+// The panel's text from live readings. UI thread: it reads the controller's
+// last-turn state. Also what the autopilot dump_dashboard action writes.
+std::string MainPageController::DebugDashboardText() {
     ::xllama::DebugDashboardInputs in;
     auto& hub = ::xllama::session_hub();
     in.preloading = hub.preloading.load();
@@ -106,8 +111,7 @@ void MainPageController::RefreshDebugDashboard() {
     in.gui_diffusing = m_diffuse_running.load();
     in.gui_training = m_train_running.load();
 
-    const auto snap = ::xllama::compose_debug_dashboard(in);
-    m_debugDashboardText.Text(::xllama::utf8_to_wstring(::xllama::format_debug_dashboard(snap)));
+    return ::xllama::format_debug_dashboard(::xllama::compose_debug_dashboard(in));
 }
 
 } // namespace xllama

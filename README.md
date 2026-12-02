@@ -1,6 +1,6 @@
 # xllama
 
-xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S in Developer Mode. The main way to use it today is an app you sideload onto the console: chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. The first launch needs an internet connection.
+xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S in Developer Mode. The main way to use it today is an app you sideload onto the console: chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. No model ships in the app: the first model you choose needs an internet connection to download.
 
 [![build-uwp](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml)
 [![build-linux](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml)
@@ -13,7 +13,7 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 <!-- XLLAMA_DOI_END -->
 
 Supported on Series S and Series X. The project's own figures are measured on a Series S; the Series X figures below were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, and are labelled as such ([details](docs/positioning.md#series-x)).
-On a Series S, the default model LFM2.5-350M generates text at **98.3 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
+On a Series S, the recommended model LFM2.5-350M generates text at **98.3 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
 
 On a Series X, measured by Joshua Henne (Eidon Labs Inc.), xllama contributor (xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434); raw runs in [`series-x-end-to-end-2026-11-13.csv`](bench/results/series-x-end-to-end-2026-11-13.csv)), not by the project:
 
@@ -41,7 +41,7 @@ You only need a terminal for the checksum step ([full guide](docs/install-releas
 3. From the [latest app release](https://github.com/gianlucamazza/xllama/releases/latest), download `SHA256SUMS` and every file it names, into the same folder. On v1.12.0.0 that is `xllama_1.12.0.2849_x64.msix`, `xllama_1.12.0.2849_x64.msix.spdx.json`, `xllama-test.cer`, `Microsoft.VCLibs.x64.14.00.appx` and `release-validation.json`. Later tags may add or rename files; trust the `SHA256SUMS` on the release you open.
 4. Verify them: `sha256sum -c SHA256SUMS` (macOS: `shasum -a 256 -c SHA256SUMS`). Every line must print `OK`. If a named file is missing, the check fails.
 5. In Device Portal → **My games & apps**, add the verified MSIX and, when the dialog asks, `Microsoft.VCLibs.x64.14.00.appx` as its framework dependency. Offer `xllama-test.cer` if the dialog has a certificate field (see the full guide if the package is refused as untrusted).
-6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, the app downloads the default chat model LFM2.5-350M (~219 MB). The package contains no model. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
+6. Launch xllama from Dev Home. On first launch a **Before you start** dialog appears; after you accept it, **Choose a model** lists the catalogue with sizes and measured speeds, with LFM2.5-350M (~219 MB) preselected as recommended. The package contains no model, and nothing downloads until you pick one. After sideload, check **App type** on the tile (View details) and set it to **Game** ([why](docs/install-release.md#troubleshooting)). When you finish, return to Dev Home.
 
 > The browser steps follow Microsoft's documentation but have not yet been walked end to end on a console. If something doesn't match, [open an issue](https://github.com/gianlucamazza/xllama/issues).
 

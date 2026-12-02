@@ -468,7 +468,7 @@ weight has 256 rows, so its control still compares every row.
 5. Signals its fence and polls `ggml_d3d12_register()`, which retires the
    outstanding submission of a disabled backend, until nothing is pinned, and
    records memory (`after_retirement`).
-6. Calls `run_inference` on the default chat model with GPU layers requested.
+6. Calls `run_inference` on the chosen chat model (settings.json `model`, else `model.txt`) with GPU layers requested.
    The disabled backend offers none, so the load and the decode run on the CPU.
    It records memory once more (`after_cpu_request`).
 
@@ -565,7 +565,7 @@ the Series S?
 
 What is run, on the Series S under the Game designation, with the CI MSVC
 package of the commit that adds this mode, no backend knob file present, and
-the default chat model provisioned. Each run is its own launch:
+a chat model chosen and provisioned. Each run is its own launch:
 
 ```bash
 ./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --weight-mib 512 \
