@@ -107,6 +107,7 @@ Each chart states its source files, run dates and builds; not a speed claim beyo
 | LFM2.5 8B-A1B `lfm25-8b-a1b` | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 3553 | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](bench/results/phase15-moe-console.csv) |
 | Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 533 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
 | Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 1176 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
+| LFM3 1.7B ¹ `lfm3-1.7b` | thinking | QAD GGUF Q4_0 | 1050 MB | 2048 (app default) | not measured | not measured | not measured | not measured |
 
 Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](docs/model-matrix.md).
 
