@@ -570,14 +570,21 @@ Series X: not measured.
 
 The `\\?\` long-path prefix does not help: it bypasses MAX_PATH but not the access check.
 
-**Fix A (default, ≤2 GB)**: before MSIX packaging, merge `model.onnx.data` into `model.onnx` to produce a self-contained model file. With no external data file, `ValidateExternalDataPath` is never called and `weakly_canonical` is never invoked. Tool: `scripts/merge_onnx_external_data.py`. CI runs this automatically as part of `build-uwp`. **Caps at the 2 GB protobuf single-file ceiling.**
+**Fix A (DML route only, ≤2 GB)**: merge `model.onnx.data` into `model.onnx` to produce a self-contained model file. With no external data file, `ValidateExternalDataPath` is never called and `weakly_canonical` is never invoked. Tool: `scripts/merge_onnx_external_data.py`; `scripts/package-catalogue-ort-model.sh` requires it for a DML-route export. No CI job runs it: models are not in the MSIX. **Caps at the 2 GB protobuf single-file ceiling.**
 
-**Fix B (patched ORT DLL, shipping since 1.1.8.0 — console-validated 2026-07-15)**: for models whose `.onnx.data` is >2 GB (un-mergeable), a patched `onnxruntime.dll` applies two AppContainer fixes (`patches/onnxruntime-extdata-appcontainer.patch`). The shipping `build-uwp.yml` installs the pinned DLL from the [`vendor-dlls-v2`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v2) release (hash in `vendor/onnxruntime-patched/SHA256SUMS`); full source rebuild is `build-uwp-ort-patched.yml` (1–3 h). See `docs/fp16-extdata-runbook.md`.
+**Fix B (patched ORT DLL, shipping since 1.1.8.0 — console-validated 2026-07-15)**: loads every external-data model, the CPU-route catalogue entries (#893) and any model whose `.onnx.data` is >2 GB (un-mergeable). A patched `onnxruntime.dll` applies two AppContainer fixes (`patches/onnxruntime-extdata-appcontainer.patch`). The shipping `build-uwp.yml` installs the pinned DLL from the [`vendor-dlls-v2`](https://github.com/gianlucamazza/xllama/releases/tag/vendor-dlls-v2) release (hash in `vendor/onnxruntime-patched/SHA256SUMS`); full source rebuild is `build-uwp-ort-patched.yml` (1–3 h). See `docs/fp16-extdata-runbook.md`.
 
 1. **`weakly_canonical` guard** (against the **1.24.4** call sites): use the `std::error_code` overload + lexical fallback so path walk failures do not throw. **Upstream note:** Microsoft landed a related fix on ORT `main` in [#28509](https://github.com/microsoft/onnxruntime/pull/28509) (`GetWeaklyCanonicalPath` + NT-volume AppContainer fallback, 2026-05-15) — **not** present in NuGet DirectML **1.24.4**, which is why the vendor pin still carries our guard.
 2. **`ReadFileIntoBuffer` chunk 1 GB → 16 MB** (`env.cc`): a single ~0.5–1 GB `ReadFile` of a large un-quantized tensor (e.g. 128k-vocab embedding) locks too many pages in the AppContainer → intermittent `errcode 1450` (ERROR_NO_SYSTEM_RESOURCES). **Still open on ORT `main`** (chunk remains 1 GB as of 2026-07); tracked for upstream contribution.
 
 **Validated**: a 1.86 GB-extdata int4 model that crashed pre-patch now loads and runs, 6/6 restarts, 0 crashes. Note: Fix B unblocks _loading_, but fp16 >2 GB models still hit the GPU **inference** budget wall (§7).
+
+**Layout per route (#893)**: CPU-route catalogue entries keep their weights in `<graph>.onnx.data` (`scripts/split_onnx_external_data.py`); DML-route entries stay merged (Fix A). ORT 1.24.4 treats the two layouts differently (source at the pinned `2d924974`):
+
+- **Merged**: `Model::Load` parses the whole file into protobuf heap strings (`onnxruntime/core/graph/model.cc` L743-756); `Graph::ConvertInitializersIntoOrtValues` copies every initializer above 127 bytes into a new CPU buffer (`graph.cc` L3784-3792), and the CPU session uses that buffer (`session_state_utils.cc` L391-398). Every weight byte stays resident, including the whole token-embedding table that `Gather` reads a few rows of.
+- **External data**: `GetFileContent` maps the data file with `Env::MapFileIntoMemory` (`CreateFileMappingW` + `MapViewOfFile` on Windows) and falls back to `ReadFileIntoBuffer` only if mapping fails (`tensorprotoutils.cc` L1271-1290); a CPU tensor uses the mapping directly (`session_state_utils.cc` L111-118). Prepacked `MatMulNBits`/`MatMul` weights cost the same in both layouts; the embedding table is paged in only where a prompt touches it.
+
+Host measurement, same weights, ORT 1.24.4 + GenAI 0.14.1 CPU, load + 32 greedy tokens (identical output): `smollm2-360m-cpu-int4` peak RSS 654 → 383 MiB, `smollm2-1.7b-cpu-int4` 2602 → 1533 MiB; `whisper-base-cpu-fp32` transcription peak 798 → 672 MiB, same transcripts. On DML the table goes to the GPU in both layouts, and the measured Series S saving is 71 MiB for a 845 ms slower load, so DML stays merged. Series S evidence for the CPU route and whether the mapping succeeds under the AppContainer (§1): #893.
 
 **Diagnosis**: Win32 probes on the model path — `GetFileAttributesW` and `CreateFile2` with `GENERIC_READ` succeed on `model_dir\model.onnx`, but the crash occurs inside the ORT segment-walking loop. Confirmed by matching the call site to `onnxruntime/core/framework/tensorprotoutils.cc` L337/338/346.
 
@@ -602,7 +609,7 @@ The `\\?\` long-path prefix does not help: it bypasses MAX_PATH but not the acce
 | Budget                      | Conservative | Borderline | Over budget |
 | --------------------------- | ------------ | ---------- | ----------- |
 | MSIX size                   | < 600 MB     | 600–800 MB | > 800 MB    |
-| Model on-disk (merged ONNX) | < 400 MB     | 400–600 MB | > 600 MB    |
+| Model on-disk (ONNX + data) | < 400 MB     | 400–600 MB | > 600 MB    |
 
 **Failure mode**: deploy fails with `0x80070070` (ERROR_DISK_FULL) if free space drops below the staging requirement. A model download that runs out of space fails with `no_space_on_device` (`check_download_space`, `model_write.h`).
 

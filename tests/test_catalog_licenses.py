@@ -53,7 +53,7 @@ PAIRINGS = {
     ],
     "whisper-base-cpu-fp32": [
         ("LICENSE", "openai-whisper-base-LICENSE", "whisper-base-cpu-fp32_LICENSE"),
-        ("NOTICE", "openai-whisper-base-cpu-fp32-NOTICE", "whisper-base-cpu-fp32_NOTICE"),
+        ("NOTICE", "openai-whisper-base-cpu-fp32-NOTICE", "whisper-base-cpu-fp32_xd_NOTICE"),
     ],
     "whisper-small-dml-fp16": [
         ("LICENSE", "openai-whisper-small-LICENSE", "whisper-small-dml-fp16_LICENSE"),

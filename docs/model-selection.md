@@ -21,7 +21,7 @@ and llama.cpp (GGUF, CPU).
 | Constraint                              | Limit                                                                       | Source                       |
 | --------------------------------------- | --------------------------------------------------------------------------- | ---------------------------- |
 | Format                                  | ONNX GenAI directory (`genai_config.json` + `model.onnx` + tokenizer files) | ORT GenAI 0.14.1 requirement |
-| External data files                     | Must be merged into a self-contained `model.onnx` before distribution       | `uwp-constraints.md §8`      |
+| External data files                     | CPU route: keep `.onnx.data`; DML route: merge into `model.onnx`            | `uwp-constraints.md §8`      |
 | On-disk size (merged ONNX)              | ~2.2–2.5 GB free by default (**expandable to 90 GB**, so rarely binding)    | `uwp-constraints.md §9`      |
 | GPU EP weights (if attempting DirectML) | < ~300 MB                                                                   | `uwp-constraints.md §5`, §7  |
 
@@ -36,13 +36,15 @@ and llama.cpp (GGUF, CPU).
    huggingface-cli download <repo-id> --local-dir models/<name>
    ```
 
-3. Merge external data if present:
+3. Set the weight layout for the route (`uwp-constraints.md` §8): a CPU export keeps
+   its weights in `.onnx.data`, a DirectML export is merged:
 
    ```bash
-   python3 scripts/merge_onnx_external_data.py models/<name>
+   python3 scripts/split_onnx_external_data.py models/<name>   # CPU route
+   python3 scripts/merge_onnx_external_data.py models/<name>   # DML route
    ```
 
-   The script prints a `NOTE` or `WARNING` if the merged size exceeds budget thresholds.
+   The merge script prints a `NOTE` or `WARNING` if the merged size exceeds budget thresholds.
 
 4. Check on-disk size against the Developer Mode disk budget (~2.2–2.5 GB free by
    default, expandable to 90 GB — `uwp-constraints.md §9`):

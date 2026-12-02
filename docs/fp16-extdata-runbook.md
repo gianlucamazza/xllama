@@ -13,6 +13,11 @@ history and `CHANGELOG.md`.
   inference OOMs inside the measured GPU budget
   ([uwp-constraints.md](uwp-constraints.md) §7). The external-data fix
   enables large CPU/int4 models, not larger GPU text models.
+- **CPU-route catalogue layout (#893):** every CPU-route ORT entry ships its
+  weights as `.onnx.data` and loads through this patched DLL, because the
+  mapped layout keeps sparsely read weights out of the working set. Mechanism
+  and numbers: [uwp-constraints.md](uwp-constraints.md) §8. DML entries stay
+  merged.
 
 These patches ship through the hash-pinned `vendor-dlls-v2` artifact:
 

@@ -113,8 +113,10 @@ P=298/1000 (`phase13b-threadsbatch-{before,after}.csv`,
 
 Swap without MSIX rebuild: [`scripts/test-dml-config.sh`](../scripts/test-dml-config.sh).
 
-Models must be **self-contained** `model.onnx` (< 2 GB merged) — run
-[`scripts/merge_onnx_external_data.py`](../scripts/merge_onnx_external_data.py) before upload.
+Weight layout follows the route ([uwp-constraints.md §8](uwp-constraints.md)): a CPU model keeps
+its `.onnx.data` ([`scripts/split_onnx_external_data.py`](../scripts/split_onnx_external_data.py)); a DML
+model is a **self-contained** `model.onnx` (< 2 GB merged,
+[`scripts/merge_onnx_external_data.py`](../scripts/merge_onnx_external_data.py)).
 
 ## App settings (`LocalState/settings.json`)
 
