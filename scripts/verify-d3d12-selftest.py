@@ -12,19 +12,18 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import d3d12_selftest_contract  # noqa: E402
+
 FIELDS = "type n k ncols rel_err gpu_ms packed_gbs ok d3d12_ran host date error".split()
 HARDWARE = ("xbox-series-s", "xbox-series-x")
 HOST_LABELS = {"xbox-series-s", "xbox-unknown", *(sku + "-declared" for sku in HARDWARE)}
-# run_d3d12_selftest's producer contract. The CSV type includes the operation
-# (bare quant names are MUL_MAT) and, for RoPE, the mode and staged variant.
-DECODE = {
-    "q4_0": [(8192, 2048), (2048, 8192)],
-    "q4_k": [(11008, 2048), (2048, 11008)],
-    "q6_k": [(2048, 11008), (65536, 1024)],
-    "q5_k": [(11008, 2048), (2048, 11008)],
-    "iq4_xs": [(2048, 2048)],
-    "iq3_xxs": [(2048, 2048), (3, 256)],
-}
+# run_d3d12_selftest's producer contract: the MUL_MAT and GET_ROWS cases, the
+# tolerances and the throughput floors are read from the C++ sources
+# (d3d12_selftest_contract.py), not repeated here. The CSV type includes the
+# operation (bare quant names are MUL_MAT) and, for RoPE, the mode and staged
+# variant.
+CONTRACT = d3d12_selftest_contract.load()
 BIAS = ("add_f32", 129, 0, 2)
 # #757: every float equals ggml-cpu ("match=exact") or the DAZ+FTZ reference
 # ("match=ftz", the Series S GPU flushes subnormals). "-" is the note of
@@ -32,18 +31,13 @@ BIAS = ("add_f32", 129, 0, 2)
 BIAS_MATCH = re.compile(r"-|match=(?:exact|ftz)")
 CACHE = ("cache_add_q4_0", 1, 256, 1)
 CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
-ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
-        for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
-                                    ("_staged", 16, 7), ("", 4, 3))]
-# d3d12-prefill-columns.txt = 4 (#778): row and column tails of the four-column
-# prefill kernels, emitted after the MUL_MAT cases (run_d3d12_selftest).
-PREFILL_COLUMNS = {(quant, 5, k, cols) for quant in ("q4_0", "q4_k", "q6_k")
-                   for k in (256, 4096, 4352) for cols in (2, 3, 5, 9)}
+# The opt-in cases come from the contract too: d3d12-rope.txt (in the order the
+# selftest emits them), d3d12-prefill-columns.txt = 4 (#778, row and column
+# tails of the four-column prefill kernels) and d3d12-gpu-quant.txt (below).
 PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
 # d3d12-gpu-quant.txt = 1 (ADR 0017): the q8 copy the GPU wrote for a real
 # MUL_MAT against the host twin, byte for byte (rel_err is the mismatch
 # fraction, so 0), in place and staged.
-GPU_QUANT = {(typ, 256, 4096, 3) for typ in ("quant_q8_0", "quant_q8_K", "quant_q8_K_staged")}
 GPU_QUANT_LOG = "[xllama] d3d12: gpu_quant=1"
 # The selftest producer logs the process memory limit; uwp-constraints.md §5
 # maps it to the App or Game designation. Throughput floors assume Game
@@ -55,21 +49,16 @@ UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
 
 
 def inventory(unavailable, bias, rope, prefill_columns=False, gpu_quant=False):
-    expected = {("get_rows_q6_k", 151936, 2048, 6), ("get_rows_q6_k", 65536, 1024, 6)}
-    for quant, shapes in DECODE.items():
-        if quant in unavailable:
-            continue
-        expected.update((quant, n, k, 1) for n, k in shapes)
-        for cols in ((7,) if quant == "iq3_xxs" else (7, 512)):
-            expected.add((quant, 1024, 1024, cols))
+    expected = {("get_rows_q6_k", n, k, 6) for n, k in CONTRACT.get_rows_cases}
+    expected.update(case for case in CONTRACT.mul_mat_cases if case[0] not in unavailable)
     if bias:
         expected.add(BIAS)
     if rope:
-        expected.update(ROPE)
+        expected.update(CONTRACT.rope_cases)
     if prefill_columns:
-        expected.update(PREFILL_COLUMNS)
+        expected.update(CONTRACT.prefill_tail_cases)
     if gpu_quant:
-        expected.update(GPU_QUANT)
+        expected.update(CONTRACT.gpu_quant_cases)
     return expected
 
 
@@ -95,6 +84,8 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     expected = inventory(unavailable, bias, rope, prefill_columns, gpu_quant)
     if bias and CACHE_LOG in log.splitlines():
         expected.add(CACHE)
+    mul_mat_types = {case[0] for case in CONTRACT.mul_mat_cases}
+    rope_keys = set(CONTRACT.rope_cases)
     reader = csv.DictReader(stream, strict=True)
     if sorted(reader.fieldnames or []) != sorted(FIELDS):
         raise ValueError("missing, duplicate or unexpected CSV column")
@@ -131,14 +122,14 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
             raise ValueError(f"{key}: invalid metric")
         # RoPE reports NMSE. GET_ROWS compares exactly; the bias ADD per float against
         # ggml-cpu or its DAZ+FTZ reference, with the note naming which (#757).
-        if key in ROPE:
+        if key in rope_keys:
             note = re.fullmatch(r"nmse=(\S+) max_abs=(\S+) bit_identical=[01]", row["error"])
             if not note:
                 raise ValueError(f"{key}: missing RoPE comparison")
             nmse, max_abs = map(float, note.groups())
             if nmse != err or not math.isfinite(max_abs) or max_abs < 0:
                 raise ValueError(f"{key}: invalid RoPE comparison")
-            tolerance = 1e-7
+            tolerance = CONTRACT.rope_nmse_tol
         elif key == BIAS:
             if not BIAS_MATCH.fullmatch(row["error"]):
                 raise ValueError(f"{key}: {row['error']}")
@@ -146,11 +137,11 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
         else:
             if row["error"] != "-":
                 raise ValueError(f"{key}: {row['error']}")
-            tolerance = 1e-5 if typ in DECODE else 0
+            tolerance = CONTRACT.rel_tol if typ in mul_mat_types else 0
         if err > tolerance:
             raise ValueError(f"{key}: rel_err {err} exceeds {tolerance}")
-        if throughput and typ in DECODE and key[3] == 1 and key != ("iq3_xxs", 3, 256, 1):
-            floor = 55 if typ == "iq3_xxs" else 100
+        if throughput and typ in mul_mat_types and CONTRACT.speed_gated(*key):
+            floor = CONTRACT.min_gbs(typ)
             if gbs < floor:
                 raise ValueError(f"{key}: packed_gbs {gbs} below {floor}")
     if expected - seen:
@@ -158,7 +149,7 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     if bias and (ordered[0] != BIAS or "[xllama] d3d12be: bias ADD cold_scratch=1" not in log.splitlines()
                  or not re.search(r"^\[xllama\] d3d12be: add_f32 .* ok=1 err=(?:-|match=(?:exact|ftz))$", log, re.M)):
         raise ValueError("first cold bias ADD success missing")
-    if rope and ([key for key in ordered if key in ROPE] != ROPE
+    if rope and ([key for key in ordered if key in rope_keys] != CONTRACT.rope_cases
                  or "[xllama] d3d12be: rope cold_scratch=1" not in log.splitlines()):
         raise ValueError("ordered RoPE cases or cold scratch proof missing")
     if prefill_columns and PREFILL_COLUMNS_LOG not in log.splitlines():

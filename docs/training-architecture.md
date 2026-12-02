@@ -182,8 +182,12 @@ console peak_ws 1195 MiB, wall 446 s).
 
 Stages (`TrainStage`): `prepare` → `train` → `export_adapter` → `merge` →
 `evaluate` → `publish`. After a successful merge/evaluation, the host runner
-emits `manifest.override.json`; copying the GGUF and uploading/merging that
-override into `LocalState` remains an explicit operator action.
+writes `<out>/trained/<id>/provenance.json` (`training/host/trained_provenance.py`,
+the console's schema 1) and `base-f16.json` next to the base it converted, which
+says where that base came from. Uploading `model.gguf`, `provenance.json` and
+`.complete` to `LocalState\trained\<id>\` remains an explicit operator action;
+the operator's `manifest.json` override is not involved (§11, trained models
+are kept apart).
 
 Job JSON (schema_version 1) — examples:
 `training/jobs/smollm2-360m-marker.json` (Lane A, `lora_peft`) and
@@ -228,11 +232,11 @@ and `from-console-samples` job live in
 
 ## 7. Lane C — serve trained weights
 
-| Path                                                 | Status                                                                    |
-| ---------------------------------------------------- | ------------------------------------------------------------------------- |
-| Load **merged GGUF** as catalogue / LocalState model | **Works today** (`Backend::Auto`)                                         |
-| Runtime LoRA on llama.cpp without merge              | **Available** — `SessionParams.lora_path` + CLI `--lora` / `--lora-scale` |
-| Runtime adapter on ORT GenAI                         | Designed — blocked for DML; CPU-only investigation later                  |
+| Path                                    | Status                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| Load **merged GGUF** as a trained model | **Works today**: `LocalState\trained\<id>\` with its provenance           |
+| Runtime LoRA on llama.cpp without merge | **Available** — `SessionParams.lora_path` + CLI `--lora` / `--lora-scale` |
+| Runtime adapter on ORT GenAI            | Designed — blocked for DML; CPU-only investigation later                  |
 
 ## 8. Decision log
 
@@ -271,7 +275,7 @@ frozen at its original type.
 | train          | `llama_opt_epoch` over `n_ctx_train`-token windows (stride ½), AdamW, constant LR, KV cache forced f32 (no f16 `OUT_PROD`). Progress callback per batch; cooperative abort between epochs; optional `checkpoint_every` GGUF snapshots.                                                                                                                                |
 | export / merge | `llama_model_save_to_file` → `merged.gguf` (trained f32 subset + frozen originals; loadable by `Session`/catalogue as-is).                                                                                                                                                                                                                                            |
 | evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                  |
-| publish        | Operator action (manifest override + move under `models\`), same doctrine as Lane A.                                                                                                                                                                                                                                                                                  |
+| publish        | Operator action (upload to `trained\<id>\` with `provenance.json`), same doctrine as Lane A.                                                                                                                                                                                                                                                                          |
 
 ### Retention gate
 
@@ -455,35 +459,68 @@ harness path.
 
 Console screenshots of the phases, a cancelled run and the LAN status
 (2026-11-30, MSIX 1.12.0.3100 and 1.12.0.3111):
-[evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, `merged.gguf` is copied to
-`LocalState\models\personalized\model.gguf`, a LocalState `manifest.json`
-override registers catalogue id **`personalized`**, and Settings selects it.
+[evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, the run is published as trained model **`personalized`**,
+apart from the downloads (`trained_model.h`): `LocalState\trained\personalized\`
+holds `model.gguf`, `provenance.json` and `.complete`, and Settings selects it.
+`merged.gguf` is deleted once the copy is published.
 
-Publication preserves unrelated LocalState catalogue overrides. It stages the merged weights,
-manifest and completion marker under the model writer permit. Startup rolls an interrupted
-promotion back before constructing the GUI or LAN controller. A failed publication leaves
-training and publication as distinct outcomes in the UI.
+### Trained models are kept apart from the downloads
+
+- **Where.** `LocalState\models\` holds only catalogue downloads and operator
+  uploads. A model trained on the console lives in `LocalState\trained\<id>\`,
+  and the operator's LocalState `manifest.json` override never names it.
+- **What it was made from.** `provenance.json` (schema 1) records `id`,
+  `display`, `base` (`id`: the catalogue id when the base was a catalogue
+  model, else empty; `file`: the path the job read; `sha256`: the catalogue
+  pin when known; `source`: where an uploaded base came from, as
+  `training\base-f16.json` states it, or that nothing states it), `method`,
+  `created` (UTC), `samples`, the retention readings and `model_bytes`.
+- **How it is listed.** `LoadModelManifest` appends one entry per complete
+  trained model (origin `trained`, with its base). It inherits role and
+  sampling from a catalogue base, never n_ctx, GPU layers or LoRA, which were
+  measured for the base file. A trained id never shadows a catalogue or
+  override id. `GET /v1/models` reports `origin` for every model and a
+  `trained` object for a trained one. `GET /v1/training/status` adds `model`.
+  Settings marks it "trained from <base>".
+- **What a base can be.** `ResolvePersonalizeBase` takes the uploaded
+  `training\base-f16.gguf`, or a downloaded catalogue GGUF of a known shape.
+  It never takes a trained model or an operator entry, whose own origin would
+  be lost.
+- **Publication.** It stages weights, provenance and marker under the model
+  writer permit and swaps them through a rollback journal in the model's
+  directory. Startup finishes or rolls back an interrupted publication before
+  constructing the GUI or LAN controller. A failed publication leaves training
+  and publication as distinct outcomes in the UI.
+- **Older builds.** They published `LocalState\models\personalized` plus a
+  `personalized` entry in the operator's `manifest.json`. At startup such a
+  model moves to `trained\personalized` with a provenance that says its base
+  was not recorded, and the override entry is dropped
+  (`migrate_legacy_personalized`).
 
 ### Code map
 
-| Piece                                               | Location                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------------------ |
-| Job builder / filter / sample count / manifest JSON | `include/xllama/personalize.h`, `src/bridge/personalize.cpp`             |
-| Shared runner (localize paths, `progress.json`)     | `uwp/inference-bridge.cpp` → `run_train_job_localized`                   |
-| Headless still uses `train.flag`                    | `run_train()` → same runner → `result.done`                              |
-| UI + publish                                        | `MainPageController::StartPersonalizeTrain` / `PublishPersonalizedModel` |
-| Autopilot                                           | `start_train`, `train_status`                                            |
-| Console gate                                        | `scripts/validate-console-training.sh inapp-train`                       |
-| Host tests                                          | `tests/test_personalize.cpp`                                             |
+| Piece                                            | Location                                                                 |
+| ------------------------------------------------ | ------------------------------------------------------------------------ |
+| Job builder / filter / sample count / provenance | `include/xllama/personalize.h`, `src/bridge/personalize.cpp`             |
+| Trained models: layout, provenance, publication  | `include/xllama/trained_model.h`, `src/bridge/trained_model.cpp`         |
+| Shared runner (localize paths, `progress.json`)  | `uwp/inference-bridge.cpp` → `run_train_job_localized`                   |
+| Headless still uses `train.flag`                 | `run_train()` → same runner → `result.done`                              |
+| UI + publish                                     | `MainPageController::StartPersonalizeTrain` / `PublishPersonalizedModel` |
+| Autopilot                                        | `start_train`, `train_status`                                            |
+| Console gate                                     | `scripts/validate-console-training.sh inapp-train`                       |
+| Host tests                                       | `tests/test_personalize.cpp`, `tests/test_trained_model.cpp`             |
 
 ### Base model preflight
 
 Resolve order (`ResolvePersonalizeBase`):
 
 1. `LocalState\training\base-f16.gguf` (same path as the device-train harness)
-2. Current catalogue model if `kind=gguf`, provisioned, and
-   `guess_last_block_from_model_id` knows the layer count (SmolLM2 family)
-3. Any other provisioned SmolLM2 GGUF in the catalogue
+2. Current model if it is a downloaded catalogue model (origin `catalogue`),
+   `kind=gguf`, provisioned, and `guess_last_block_from_model_id` knows the
+   layer count (SmolLM2 family)
+3. Any other such catalogue GGUF
+
+A trained model or an operator entry is never a base.
 
 Last-block `param_filter` matches the pin rules (no `attn_k`/`attn_v`); see
 `last_block_param_filter` and `device_train_unsupported_reason`.

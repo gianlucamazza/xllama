@@ -1213,8 +1213,9 @@ validate_thinkcut() {
 	# A thinking model that spends its whole budget reasoning postprocesses to an
 	# EMPTY answer. The turn used to vanish: no message saved, the streamed chain
 	# of thought orphaned on screen, status "Done". Contract now: the log says so
-	# and the conversation keeps an assistant turn.
-	local model="lfm25-1.2b-thinking"
+	# and the conversation keeps an assistant turn. lfm25-8b-a1b is the catalogue
+	# thinking model since lfm25-1.2b-thinking was retired (#981).
+	local model="lfm25-8b-a1b"
 	if ! model_provisioned_gguf "$model"; then
 		echo "  FAIL: ${model} not on the device"
 		echo "  Seed:  ./scripts/provision-models.sh ${model}"
@@ -1298,9 +1299,11 @@ PY
 validate_thinkdone() {
 	echo "=== #223 thinking turn completes (short prompt) ==="
 	# thinkcut pins the degraded path only. This pins that a short, easy prompt
-	# with the catalogue n_predict (1024) produces a closed <think> block and a
-	# non-empty answer after strip — the evidence gap #223 filed.
-	local model="lfm25-1.2b-thinking"
+	# at n_predict 1024 produces a closed <think> block and a non-empty answer
+	# after strip — the evidence gap #223 filed. The gate sets 1024 itself: the
+	# catalogue thinking model (lfm25-8b-a1b since #981) has no catalogue
+	# n_predict, so the GUI default of 512 would otherwise apply.
+	local model="lfm25-8b-a1b"
 	if ! model_provisioned_gguf "$model"; then
 		echo "  FAIL: ${model} not on the device"
 		echo "  Seed:  ./scripts/provision-models.sh ${model}"
@@ -1742,10 +1745,11 @@ validate_store() {
 	echo "=== Store SKU smoke (chat + catalogue download) ==="
 	local marker log verdict=0
 
-	echo "  -- first-run catalogue download + GGUF chat (lfm25-350m)"
+	echo "  -- no model until one is chosen; then catalogue download + GGUF chat (lfm25-350m)"
 	marker=$(
 		run_autopilot 900 <<'JSON'
 {"total_timeout_s": 850, "actions": [
+  {"op": "set_model", "name": "lfm25-350m", "timeout_s": 600},
   {"op": "new_chat"},
   {"op": "send", "text": "Say hello in one short sentence.", "timeout_s": 240},
   {"op": "quit"}
@@ -1758,15 +1762,27 @@ JSON
 		echo "  FAIL: autopilot did not finish ok"
 		verdict=1
 	}
+	# No model is a default: nothing may be set up before the script chose one.
+	python3 - "$log" <<'PY' || verdict=1
+import sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+chosen = text.find("[autopilot] action 0 set_model start")
+begin = text.find("EnsureModel: begin")
+if chosen < 0:
+    sys.exit("  FAIL: the log has no set_model action")
+if 0 <= begin < chosen:
+    sys.exit("  FAIL: a model was set up before the user chose one")
+print("  ok: no model was set up before set_model")
+PY
 	if grep -aq 'EnsureModel: downloading' "$log"; then
 		if grep -aq 'EnsureModel: download complete' "$log"; then
-			echo "  ok: catalogue download of the default chat model completed"
+			echo "  ok: catalogue download of the chosen model completed"
 		else
 			echo "  FAIL: download started but did not complete"
 			verdict=1
 		fi
 	elif grep -aq "EnsureModel: 'lfm25-350m' already provisioned" "$log"; then
-		echo "  ok: lfm25-350m already on device (install start-app finished the download)"
+		echo "  ok: lfm25-350m already on device"
 	else
 		echo "  FAIL: no catalogue download and no already-provisioned line"
 		verdict=1
@@ -1882,7 +1898,7 @@ store)
 all)
 	rc=0
 	if ! model_provisioned "smollm2-360m-cpu-int4"; then
-		echo "  WARN: smollm2-360m-cpu-int4 missing — launch the app once for catalogue download"
+		echo "  WARN: smollm2-360m-cpu-int4 missing — provision it (provision-models.sh or install-latest-build.sh --provision)"
 	fi
 	run_gate routing validate_routing || rc=1
 	run_gate settings validate_settings || rc=1

@@ -46,6 +46,15 @@ struct ModelMeasurement {
     std::wstring source;    // bench/results path of the row, for provenance
 };
 
+// Where a catalogue entry comes from. Catalogue: the signed catalogue in the
+// package. Override: the operator's LocalState\manifest.json (Developer Mode),
+// which may replace a catalogue entry or add one. Trained: a model trained on
+// this device (trained_model.h), kept apart from the downloads.
+enum class ModelOrigin { Catalogue, Override, Trained };
+
+// "catalogue" | "override" | "trained".
+const char* model_origin_name(ModelOrigin origin);
+
 // One entry of the model catalogue. An empty hf_base_url means the model cannot
 // be auto-downloaded (USB/Device-Portal provisioning only). kind selects the
 // consumer AND the backend: "ort-genai" (default, chat picker, ORT GenAI
@@ -70,8 +79,9 @@ struct ManifestEntry {
     // Bounded per backend by catalogue_n_ctx() / bound_gguf_n_ctx() (routing_policy.h).
     int n_ctx = 0;
     // Optional Max-new-tokens default when the user (or autopilot) selects this
-    // model (0 = leave the UI/settings value alone). Thinking models ship 1024
-    // so a short CoT+answer fits more often than the global UI default 512 (#223).
+    // model (0 = leave the UI/settings value alone). Added for a thinking model
+    // whose CoT+answer did not fit the UI default 512 (#223); no catalogue entry
+    // sets it since that model was retired (#981).
     int n_predict = 0;
     // Optional workload role: "" (general chat) or "coding". Drives denser
     // token estimates and the coding system-prompt default on the LAN API.
@@ -97,12 +107,18 @@ struct ManifestEntry {
     // it and preselects it. A recommendation only; nothing downloads it
     // without the user (model_recommendation.h). At most one entry sets it.
     bool recommended = false;
+    // Set by whoever assembles the catalogue (LoadModelManifest), never read
+    // from the JSON: a document cannot claim to be the signed catalogue.
+    ModelOrigin origin = ModelOrigin::Catalogue;
+    // Trained entries: the catalogue id of the model they were trained from,
+    // empty when the base was an uploaded file (trained_model.h).
+    std::wstring base;
 };
 
 // App-mode peak working-set budget (MiB) used to decide `store: true`.
 // Source: Xbox App envelope 1024 MB (uwp-constraints.md §5 / platform.h)
 // minus kSessionMemoryMarginMb 192 minus ~320 MiB UI/process headroom, which
-// is the measured App peak of the default chat model (lfm25-350m, 320 MiB,
+// is the measured App peak of the recommended chat model (lfm25-350m, 320 MiB,
 // bench/results/store-app-vs-game-2026-08-21.csv). 512 leaves that headroom
 // under the 1024 MB cap. lfm25-230m is a Game-envelope desk estimate, not an
 // App measurement; keep it on the floor pending an App console smoke and drop
@@ -115,11 +131,6 @@ inline constexpr int kStoreAppPeakBudgetMiB = 512;
 inline bool store_app_peak_within_budget(int peak_mib) {
     return peak_mib > 0 && peak_mib <= kStoreAppPeakBudgetMiB;
 }
-
-// Store SKU default chat model. Unified shipping and the Store SKU both use
-// this id. First launch downloads it from the catalogue hf_base_url (Hugging
-// Face) after the Before you start notice. No GGUF ships in the MSIX.
-inline constexpr wchar_t kStoreDefaultChatModelId[] = L"lfm25-350m";
 
 // True when the Store SKU may show |e|: explicit `store: true`, not an image
 // model, not ORT/DirectML (ort-genai), and not a GPU-offload entry

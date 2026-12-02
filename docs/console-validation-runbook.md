@@ -204,10 +204,12 @@ hardware gates pass:
   `n_tokens <= n_batch` with `GGML_ABORT` in Release too, so the old failure
   killed the process. A dead app never writes `autopilot-done.txt`, so the
   missing marker is itself the assertion;
-- **thinkdone** (#223) — a short prompt on `lfm25-1.2b-thinking` at **n_predict
-  1024** (catalogue default) completes with a non-empty answer after strip —
-  the happy path that `thinkcut` deliberately does not cover.
-- **thinkcut** (#193) — a thinking model (`lfm25-1.2b-thinking`) that spends its
+- **thinkdone** (#223) — a short prompt on `lfm25-8b-a1b` at **n_predict
+  1024** (set by the gate; the model has no catalogue `n_predict`) completes
+  with a non-empty answer after strip — the happy path that `thinkcut`
+  deliberately does not cover. Both thinking gates ran on `lfm25-1.2b-thinking`
+  until it left the catalogue (#981).
+- **thinkcut** (#193) — a thinking model (`lfm25-8b-a1b`) that spends its
   whole budget reasoning postprocesses to an empty answer, and the turn used to
   vanish: nothing saved, the streamed chain of thought orphaned on screen, status
   `Done`. The gate asserts both halves — `postprocess left no answer` in the log,
@@ -585,7 +587,7 @@ For a release package, also record:
   historical receipts whose producer hardcoded `xbox-series-s`.
 - When a change touches the D3D12 submission path, capture the fault probe with
   `./scripts/bench-d3d12-fault.sh --hardware xbox-series-s --out <record>/d3d12-fault.json`
-  on a Developer Mode package with the default chat model provisioned. It
+  on a Developer Mode package with the chosen chat model provisioned. It
   needs no knob, and the script writes only the flag. `XLLAMA_EXPECTED_PFN` binds the package as for
   the selftest. Replay with
   `python3 scripts/verify-d3d12-fault.py RECEIPT.json --hardware xbox-series-s --run-log RECEIPT.log`.

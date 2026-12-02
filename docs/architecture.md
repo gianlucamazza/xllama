@@ -755,6 +755,19 @@ context. The LAN chat handler and the GUI turn worker budget `fit_prompt` and
 the reply limit against it, not against the requested `n_ctx`. Catalogue
 `n_ctx` values change only with console evidence ("measured is not shipped").
 
+The one-shot path (`run_inference_llama`: the Linux CLI, `bench.flag`, the
+probes) follows the same three rules through the same helpers. It caps the
+request at the trained context (`bound_gguf_n_ctx`), it bounds the tokens to
+generate by the room left in the context (`generation_room`, which
+`LlamaSession::generate` uses too), and it runs the admission
+(`estimate_session_memory`, `admit_memory`). On this path the admission is
+reported, not enforced (#1071): the verdict goes to
+`InferenceResult::memory_admission` and to a log line,
+`[xllama] admission (reported, not enforced): would admit` or
+`would refuse: <reason>`, and the run continues. The GUI and the LAN API are
+where a load that does not fit is refused. A benchmark or probe run stays
+reproducible, and its log says what the app would have answered.
+
 ### Embedding residency
 
 `Session::embed` uses the existing llama.cpp backend and single resident slot.
@@ -999,8 +1012,10 @@ so in-place console updates never collide on identity. Exception: **1.5.0.0
 changed the package identity itself** (`VenereLabs.xllama` →
 `GianlucaMazza.xllama`, PR #163) — across that boundary there is no in-place
 update: it installs as a new app and LocalState does not carry over (see
-`install-release.md`). First-launch chat default
-on unified builds is **`lfm25-350m`** (`DefaultChatModelId()` in `MainPage.cpp`).
+`install-release.md`). No chat model is a default: the first launch opens
+**Choose a model** with the catalogue's `recommended` entry (**`lfm25-350m`**)
+preselected (`model_recommendation.h`), and nothing downloads until the user
+picks one.
 
 On Linux, the `linux-ort` preset builds the same unified composition on the CPU:
 llama.cpp plus the upstream ONNX Runtime and ORT GenAI releases that
@@ -1066,14 +1081,14 @@ optional LAN OpenAI-compat) on a **single resident session**. Chat is the
 showcase shell, not the product thesis — [positioning.md](positioning.md).
 The following are **not** implemented and must not be half-added:
 
-| Surface                                          | Status          | Why deferred / rule                                                                                                                                               |
-| ------------------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat instruct (all catalogue text models)        | **In scope**    | One `ChatFormat` + `Session::generate`                                                                                                                            |
-| Coding **chat** (`role: coding`, larger `n_ctx`) | **In scope**    | Same path; catalogue policy only                                                                                                                                  |
-| Thinking models (basename `thinking`)            | **In scope**    | ChatML; `strip_thinking_content` → `postprocess_output` drops `<think>…</think>` for display/persist (KV still saw full stream). Catalogue: `lfm25-1.2b-thinking` |
-| Prompt-lookup speculative (#210, k=2)            | **In (opt-in)** | Same `decode_loop` / `Session`; **default OFF** after console M3 1.04× FAIL gate. Not a second backend. Campaign: [phase15-re-opt.md](phase15-re-opt.md)          |
-| FIM / fill-in-middle / IDE completion            | **Out**         | Second prompt surface (`render_fim` + completions route); not wired                                                                                               |
-| Tool-calling / agent loops                       | **Out**         | Schema + multi-step orchestration above `Session`                                                                                                                 |
+| Surface                                          | Status          | Why deferred / rule                                                                                                                                                             |
+| ------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat instruct (all catalogue text models)        | **In scope**    | One `ChatFormat` + `Session::generate`                                                                                                                                          |
+| Coding **chat** (`role: coding`, larger `n_ctx`) | **In scope**    | Same path; catalogue policy only                                                                                                                                                |
+| Thinking models (basename `thinking` or `a1b`)   | **In scope**    | ChatML; `strip_thinking_content` → `postprocess_output` drops `<think>…</think>` for display/persist (KV still saw full stream). Catalogue: `lfm25-8b-a1b` (detected by family) |
+| Prompt-lookup speculative (#210, k=2)            | **In (opt-in)** | Same `decode_loop` / `Session`; **default OFF** after console M3 1.04× FAIL gate. Not a second backend. Campaign: [phase15-re-opt.md](phase15-re-opt.md)                        |
+| FIM / fill-in-middle / IDE completion            | **Out**         | Second prompt surface (`render_fim` + completions route); not wired                                                                                                             |
+| Tool-calling / agent loops                       | **Out**         | Schema + multi-step orchestration above `Session`                                                                                                                               |
 
 Two consequences of "the history is stripped, the KV is not", both deliberate:
 
@@ -1208,6 +1223,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
 | `test_personalize.cpp`             | `personalize.h`                                                                                                                                       |
+| `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model directory, catalogue entries, publication journal            |
 | `test_preference_capture.cpp`      | `preference_capture.h`                                                                                                                                |
 | `test_prefix_snapshot.cpp`         | `prefix_snapshot.h` — extension keeps; slack restore; regenerate restores; attention prefix required; longest shared checkpoint; grid and byte budget |
 | `test_context_shift.cpp`           | `context_shift.h` — #169 / #723 shift admission, mode selection (`InPlace` / `Rebuild`), checkpoint selection, turn-aligned discard                   |
@@ -1300,6 +1316,10 @@ flags are supported:
   `LocalState\debug-dashboard.flag` show a collapsed-by-default panel of real
   hub, LAN, and inference readings composed by `debug_dashboard.h`. Chat
   controls stay in place; missing sources render as `unavailable`.
+  Autopilot's `dump_dashboard` action writes the same text to
+  `LocalState\debug-dashboard.txt`, whether or not the panel is shown, so a host
+  check reads the strings the tests pin: the panel is taller than the screen and
+  scrolls away after a turn, so a frame cannot show every row (#1040).
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
@@ -1330,6 +1350,14 @@ Deletion records a `.deleting` marker before removing a conversation. Recovery k
 | `store`       | `bool`        | `false`       | Store SKU allowlist (`filter_store_catalogue`). Developer Mode ignores it. `true` only for App-budget CPU chat; image / GPU-offload entries are dropped even if set. Models that need an in-app licence acceptance the app does not have (Gemma Prohibited Use, Llama 3.2 AUP) stay `false`. Threshold: `kStoreAppPeakBudgetMiB` (512), see `catalogue.h`. |
 | `measured`    | object        | absent        | Series S figures `{decode_tps, prefill_tps, peak_mib, source}` copied from the entry's generated row in `bench/benchmark-summary.json`; `check-coherence.py` fails when a copy drifts from the row or the row is not a Series S host. The model choice and `/api/catalog` show them before a download                                                      |
 | `recommended` | `bool`        | `false`       | The one chat model the catalogue recommends (`model_recommendation.h`); it must be on the Store allowlist and carry `measured`. The first-launch choice preselects it; nothing downloads it without the user. No model ships in the MSIX (`check-coherence.py` and the MSIX inventory refuse weight files)                                                 |
+
+`origin` and `base` are not read from any JSON: `LoadModelManifest` sets
+`origin` to `catalogue` for the signed catalogue, `override` for the operator's
+LocalState `manifest.json`, and `trained` for the models trained on this
+console, which it appends from `LocalState\trained\<id>\provenance.json`
+(`trained_model.h`, with `base` the catalogue id they were trained from).
+`local_model_dir` is the one rule for where an id loads from: `trained\<id>`
+for a trained model, else `models\<id>`.
 
 `IsModelProvisioned(name, expected_files)` runs in dual mode: **expected-aware**
 requires the manifest's `files[].filename` to be present (case-insensitive),

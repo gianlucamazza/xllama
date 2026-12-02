@@ -56,7 +56,13 @@ void MainPageController::ApplyDebugDashboard(bool enabled, bool persist_flag) {
 void MainPageController::RefreshDebugDashboard() {
     if (!m_debug_dashboard || !m_debugDashboardText)
         return;
+    m_debugDashboardText.Text(::xllama::utf8_to_wstring(DebugDashboardText(/*compact=*/true)));
+}
 
+// The dashboard's text from live readings. UI thread: it reads the controller's
+// last-turn state. The full text is what the autopilot dump_dashboard action
+// writes; the compact one is what the panel shows. One snapshot, two views.
+std::string MainPageController::DebugDashboardText(bool compact) {
     ::xllama::DebugDashboardInputs in;
     auto& hub = ::xllama::session_hub();
     in.preloading = hub.preloading.load();
@@ -71,6 +77,7 @@ void MainPageController::RefreshDebugDashboard() {
                 in.n_ctx = loaded_n_ctx > 0 ? loaded_n_ctx : hub.params.n_ctx;
                 in.n_gpu_layers = hub.params.n_gpu_layers;
                 in.gpu_layers = hub.session->gpu_layers();
+                in.gpu_weight_bytes = hub.session->gpu_weight_bytes();
                 if (!hub.params.lora_path.empty())
                     in.lora_path = hub.params.lora_path;
             }
@@ -106,8 +113,9 @@ void MainPageController::RefreshDebugDashboard() {
     in.gui_diffusing = m_diffuse_running.load();
     in.gui_training = m_train_running.load();
 
-    const auto snap = ::xllama::compose_debug_dashboard(in);
-    m_debugDashboardText.Text(::xllama::utf8_to_wstring(::xllama::format_debug_dashboard(snap)));
+    const ::xllama::DebugDashboardSnapshot snapshot = ::xllama::compose_debug_dashboard(in);
+    return compact ? ::xllama::format_debug_dashboard_compact(snapshot)
+                   : ::xllama::format_debug_dashboard(snapshot);
 }
 
 } // namespace xllama

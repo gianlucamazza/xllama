@@ -363,8 +363,12 @@ void run_logits() {
     std::string model_name = ::xllama::read_local_text("logits_model.txt");
     if (model_name.empty())
         model_name = ::xllama::read_local_text("model.txt");
-    if (model_name.empty())
-        model_name = "smollm2-360m-cpu-int4";
+    if (model_name.empty()) {
+        // No model is a default: a probe of a model nobody named is not evidence.
+        log_output("[xllama] logits: logits_model.txt and model.txt missing or empty - "
+                   "refusing to pick a model. Upload one and retry.\n");
+        return;
+    }
 
     log_output("[xllama] logits model: " + model_name + "\n");
     log_output("[xllama] logits prompt: " + prompt.substr(0, 80) + "\n");
@@ -396,8 +400,11 @@ void run_logits() {
     }
 
     InferenceResult res = ::xllama::run_inference(params);
+    // resolved_gpu_layers is the layers placed (#1032); before 2026-12-01 it
+    // repeated the request whenever a D3D12 device existed.
     log_output("[xllama] logits: requested_gpu_layers=" + std::to_string(params.n_gpu_layers) +
-               " resolved_gpu_layers=" + std::to_string(res.gpu_layers) + "\n");
+               " resolved_gpu_layers=" + std::to_string(res.gpu_layers) +
+               " d3d12_weight_bytes=" + std::to_string(res.gpu_weight_bytes) + "\n");
     if (res.success && params.n_gpu_layers > 0 && res.gpu_layers == 0) {
         res.success = false;
         res.error_msg = "requested GPU logit probe fell back to CPU";

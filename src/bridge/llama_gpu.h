@@ -10,8 +10,14 @@
 #include "ggml_transfer.h"
 #include "gguf.h"
 #include "llama.h"
+#include "llama_transfer.h"
+// llama_get_memory_breakdown: exported by libllama, declared outside include/
+// (common/fit.cpp includes it the same way). Upstream calls this header a WIP
+// staging API, so it is used only through gguf_d3d12_weight_bytes below.
+#include "../src/llama-ext.h"
 #include "xllama/ggml_d3d12.h"
 #include "xllama/inference_params.h"
+#include "xllama/llama_raii.h"
 #include "xllama/memory_admission.h"
 #include "xllama/platform.h"
 #include "xllama/speculative.h"
@@ -127,9 +133,11 @@ inline int gguf_context_length(const std::string& path) {
     return n;
 }
 
-// Sets mparams.devices / n_gpu_layers and returns the layers actually
-// offloaded: 0 when none were asked for or the device is unavailable, in
-// which case the model loads exactly as before (CPU, no GPU device listed).
+// Sets mparams.devices / n_gpu_layers and returns the layers it asked
+// llama.cpp to offload: the request, or 0 when none were asked for or the
+// device is unavailable, in which case the model loads exactly as before (CPU,
+// no GPU device listed). This runs before the load, so it is not what was
+// placed: gguf_placed_gpu_layers and gguf_d3d12_weight_bytes report that.
 inline int apply_gguf_gpu_layers(int requested, llama_model_params& mparams,
                                  const std::string& model_path) {
     static ggml_backend_dev_t no_devices[] = {nullptr};
@@ -175,6 +183,47 @@ inline int apply_gguf_gpu_layers(int requested, llama_model_params& mparams,
     log_gguf_ws("after d3d12 init");
     log_output("[xllama] gguf gpu layers: " + std::to_string(requested) + " on D3D12\n");
     return requested;
+}
+
+// The layers llama.cpp places on the device for an offload request: the same
+// arithmetic as llama_model::load_tensors at the pin (the output layer counts
+// as one more, the input layer stays on the CPU), so it equals the load log's
+// "offloaded N/M layers to GPU". A layer count does not prove that a weight
+// ran on the GPU: a type the d3d12 backend cannot read stays in a CPU buffer
+// inside a "GPU" layer. gguf_d3d12_weight_bytes measures what moved.
+inline int gguf_placed_gpu_layers(int enabled, int n_layer, int n_layer_nextn) {
+    if (enabled <= 0 || n_layer < 0 || n_layer_nextn < 0)
+        return 0;
+    return std::min(enabled, n_layer + n_layer_nextn + 1);
+}
+
+inline int gguf_placed_gpu_layers(int enabled, const llama_model* model) {
+    if (!model)
+        return 0;
+    return gguf_placed_gpu_layers(enabled, llama_model_n_layer(model),
+                                  llama_model_n_layer_nextn(model));
+}
+
+// Weight bytes llama.cpp put in D3D12_Weights for this context's model:
+// measured placement, true for a partial or per-tensor fallback too. 0 for a
+// CPU load or when the backend is unavailable.
+inline std::uint64_t gguf_d3d12_weight_bytes(const llama_context* ctx) {
+    const ggml_backend_buffer_type_t weights = ggml_d3d12_weights_buft();
+    if (!ctx || !weights)
+        return 0;
+    std::uint64_t bytes = 0;
+    for (const auto& [buft, mb] : llama_get_memory_breakdown(ctx))
+        if (buft == weights)
+            bytes += mb.model;
+    return bytes;
+}
+
+// One log line per GPU load, read by console checks next to llama.cpp's own
+// "offloaded N/M layers" and "D3D12_Weights model buffer size" lines.
+inline void log_gguf_gpu_placement(int placed, int requested, std::uint64_t weight_bytes) {
+    log_output("[xllama] gguf gpu layers placed: " + std::to_string(placed) + " (requested " +
+               std::to_string(requested) + "), " + std::to_string(weight_bytes) +
+               " bytes in D3D12_Weights\n");
 }
 
 // Most logits rows a context will request per ubatch, for n_outputs_max: one
@@ -294,5 +343,52 @@ class D3d12PhaseMeter {
   private:
     Take take_;
 };
+
+// The memory a load would need, from a dry run, and what the admission says
+// about it. LlamaSession refuses a load on the verdict; run_inference_llama
+// reports it (InferenceResult::memory_admission). Defined here, inline: the
+// WARP bench-row harness links inference.cpp without session_llama.cpp.
+// `weights_resident`: the model is already loaded, so its weights are in the
+// working set and not charged again.
+//
+// llama.cpp's dry run: the model and a context are created with no_alloc, and
+// llama_get_memory_breakdown reports the bytes every buffer would take. Not
+// common_get_device_memory_data (common/fit.h): it drops buffers whose device is
+// the CPU but that are not host buffers (CPU_REPACK holds most Q4_0 weights on
+// AVX2: 105 of ~700 MB counted for LFM2.5-1.2B) and it swaps the process-wide
+// logger, which install_llama_log sets once. nullopt when the dry run fails;
+// the real load then reports why.
+inline std::optional<SessionMemory> estimate_session_memory(const std::string& path,
+                                                            const llama_model_params& mparams,
+                                                            const llama_context_params& cparams,
+                                                            bool weights_resident = false) {
+    llama_model_params dry = mparams;
+    dry.no_alloc = true;
+    dry.load_mode = LLAMA_LOAD_MODE_NONE;
+    LlamaModelPtr model(gguf_load_checked(path.c_str(), dry));
+    if (!model)
+        return std::nullopt;
+    LlamaContextPtr ctx(llama_init_from_model(model.get(), cparams));
+    if (!ctx)
+        return std::nullopt;
+    SessionMemoryEstimate estimate(weights_resident);
+    for (const auto& [buft, mb] : llama_get_memory_breakdown(ctx.get())) {
+        const ggml_backend_dev_t dev = ggml_backend_buft_get_device(buft);
+        const enum ggml_backend_dev_type type =
+            dev ? ggml_backend_dev_type(dev) : GGML_BACKEND_DEVICE_TYPE_CPU;
+        add_gguf_buffer_memory(estimate, type, ggml_backend_buft_is_host(buft), mb.model,
+                               mb.context, mb.compute);
+    }
+    return estimate.charges();
+}
+
+inline MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx) {
+    if (!need)
+        return {};
+    const GpuMemInfo gpu = gpu_mem_info();
+    return admit_session_memory(*need, n_ctx, working_set_mb(), app_memory_limit_mb(),
+                                gpu.available ? gpu.current_mb : 0,
+                                gpu.available ? gpu.budget_mb : 0);
+}
 
 } // namespace xllama

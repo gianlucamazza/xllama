@@ -19,7 +19,7 @@ const std::vector<::xllama::ManifestEntry>& MainPageController::CachedManifest()
 }
 
 void MainPageController::ApplyCatalogueModelKnobs(const std::wstring& model) {
-    // Catalogue optional n_predict (thinking tier uses 1024 — #223). 0 / absent
+    // Catalogue optional n_predict (#223; no entry sets it since #981). 0 / absent
     // leaves the Settings slider alone so chat/coding stay at the user's value.
     const auto& manifest = CachedManifest();
     const auto* e = ::xllama::FindManifestEntry(manifest, model);
@@ -37,8 +37,12 @@ void MainPageController::ApplyCatalogueModelKnobs(const std::wstring& model) {
 // ---------------------------------------------------------------------------
 // Settings and autopilot select through the same resident/provisioning policy.
 bool MainPageController::SelectModel(const std::wstring& name) {
-    if (name == m_model_filename)
+    if (name.empty() || name == m_model_filename)
         return false;
+    // A selection made elsewhere (the autopilot's set_model) answers the open
+    // model choice too.
+    if (m_model_choice)
+        m_model_choice.Hide();
     m_model_filename = name;
     m_modelText.Text(name);
     m_active_model.clear();
@@ -67,7 +71,7 @@ bool MainPageController::SelectModel(const std::wstring& name) {
 }
 
 // ---------------------------------------------------------------------------
-// Model provisioning — catalogue / USB / bundled. EnsureModelAsync loads the
+// Model provisioning — LocalState / USB / catalogue download. EnsureModelAsync loads the
 // selected chat model; EnsureGpuModelIfNeeded queues gpu_model when routing≠0.
 // ---------------------------------------------------------------------------
 
@@ -106,12 +110,105 @@ void MainPageController::EnsureGpuModelIfNeeded() {
 
 fire_and_forget MainPageController::EnsureModelAsync() {
     auto self = shared_from_this();
-    std::wstring model_name =
-        self->m_model_filename.empty() ? DefaultChatModelId() : self->m_model_filename;
-    self->EnsureModelNamedAsync(model_name, true);
+    // No default: with nothing chosen there is nothing to set up (#1064).
+    if (self->m_model_filename.empty())
+        self->ShowNoModelStatus();
+    else
+        self->EnsureModelNamedAsync(self->m_model_filename, true);
     // Without a co_ statement this is an ordinary function that runs off its
     // end with a non-void return type, which is undefined behaviour.
     co_return;
+}
+
+void MainPageController::StartChosenModelOrAsk() {
+    if (!m_model_filename.empty()) {
+        EnsureModelAsync();
+        return;
+    }
+    ShowNoModelStatus();
+    ShowModelChoiceAsync();
+}
+
+void MainPageController::ShowNoModelStatus() {
+    m_model_ready.store(false);
+    m_model_setup_failed = false;
+    m_modelText.Text(L"No model");
+    // Run stays enabled: with no model it opens the choice (Init()).
+    m_runButton.IsEnabled(true);
+    SetStatus(L"No model yet. Press Run to choose one to download.");
+}
+
+winrt::fire_and_forget MainPageController::ShowModelChoiceAsync() {
+    auto self = shared_from_this();
+    // Yield once, as ShowDisclaimerIfNeeded does: at startup XamlRoot is attached
+    // only after Window.Content/Activate, and after the notice its Closed has run.
+    co_await winrt::resume_foreground(m_root.Dispatcher(), CoreDispatcherPriority::Low);
+    // XAML shows one ContentDialog at a time; a second ShowAsync throws.
+    if (m_pane_open.load() || m_model_choice || !m_model_filename.empty())
+        co_return;
+
+    // Chat models only, as in the Settings picker; the recommended entry first
+    // selected. Labels carry size and measured Series S speed.
+    const auto& manifest = CachedManifest();
+    const ::xllama::ManifestEntry* recommended = ::xllama::recommended_chat_model(manifest);
+    std::vector<std::wstring> ids;
+    winrt::Windows::UI::Xaml::Controls::ListView list;
+    list.SelectionMode(winrt::Windows::UI::Xaml::Controls::ListViewSelectionMode::Single);
+    list.MaxHeight(320);
+    int selected = -1;
+    for (const auto& e : manifest) {
+        if (e.kind == L"diffusion" || e.hf_base_url.empty() || e.files.empty())
+            continue; // not a chat model, or nothing the app can download
+        if (!::xllama::role_is_chat(::xllama::wstring_to_utf8(e.role)))
+            continue;
+        winrt::Windows::UI::Xaml::Controls::TextBlock item;
+        item.TextWrapping(TextWrapping::Wrap);
+        item.Text(::xllama::format_model_choice_label(e, &e == recommended));
+        if (&e == recommended)
+            selected = static_cast<int>(ids.size());
+        list.Items().Append(item);
+        ids.push_back(e.name);
+    }
+    if (ids.empty()) {
+        SetStatus(L"The model catalogue is empty or cannot be read.", StatusKind::Error);
+        co_return;
+    }
+    list.SelectedIndex(selected);
+    log_output("[xllama] model choice: open, " + std::to_string(ids.size()) +
+               " chat models, recommended " +
+               (recommended ? ::xllama::wstring_to_utf8(recommended->name) : std::string("none")) +
+               "\n");
+
+    winrt::Windows::UI::Xaml::Controls::TextBlock intro;
+    intro.TextWrapping(TextWrapping::Wrap);
+    intro.Text(L"No model comes with the app. Pick one to download; speeds were measured "
+               L"on an Xbox Series S. You can change the model later in Settings.");
+    winrt::Windows::UI::Xaml::Controls::StackPanel body;
+    body.Spacing(12);
+    body.MaxWidth(560);
+    body.Children().Append(intro);
+    body.Children().Append(list);
+
+    winrt::Windows::UI::Xaml::Controls::ContentDialog dlg;
+    dlg.Title(winrt::box_value(L"Choose a model"));
+    dlg.Content(body);
+    dlg.PrimaryButtonText(L"Download");
+    dlg.CloseButtonText(L"Later");
+    dlg.DefaultButton(winrt::Windows::UI::Xaml::Controls::ContentDialogButton::Primary);
+    dlg.XamlRoot(m_root.XamlRoot());
+    ApTrackDialog(dlg);
+    m_model_choice = dlg;
+    const auto result = co_await dlg.ShowAsync();
+    m_model_choice = nullptr;
+    const int idx = list.SelectedIndex();
+    if (result != winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary || idx < 0 ||
+        idx >= static_cast<int>(ids.size())) {
+        if (m_model_filename.empty())
+            ShowNoModelStatus();
+        co_return;
+    }
+    if (SelectModel(ids[static_cast<size_t>(idx)]))
+        SaveSettings();
 }
 
 void MainPageController::OnModelSetupFailed(std::wstring const& reason) {
@@ -149,8 +246,11 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
 
         // Check 1: LocalState model complete?
         auto local_folder = winrt::Windows::Storage::ApplicationData::Current().LocalFolder();
-        std::wstring local_models_root = std::wstring(local_folder.Path().c_str()) + L"\\models";
-        std::wstring local_model_dir = local_models_root + L"\\" + model_name;
+        // LocalState\models\<id>, or LocalState\trained\<id> for a trained model.
+        std::wstring local_model_dir =
+            ::xllama::local_model_dir(std::filesystem::path(local_folder.Path().c_str()),
+                                      ::xllama::wstring_to_utf8(model_name))
+                .wstring();
 
         const bool marker = ModelDownloader::IsComplete(local_model_dir);
         const bool interrupted_usb = usb_import_pending(local_model_dir);
@@ -253,30 +353,8 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
             }
         }
 
-        // Check 2: model bundled in InstalledPath (MSIX)?
-        auto pkg = winrt::Windows::ApplicationModel::Package::Current();
-        std::wstring installed_model_dir =
-            std::wstring(pkg.InstalledPath().c_str()) + L"\\models\\" + model_name;
-        {
-            std::error_code ec;
-            bool bundled = std::filesystem::exists(
-                std::filesystem::path(installed_model_dir) / L"genai_config.json", ec);
-            if (!interrupted_usb && bundled) {
-                co_await resume_foreground(dispatcher);
-                if (set_app_ready) {
-                    self->LoadModelName();
-                    self->SetReadyStatus();
-                    self->m_runButton.IsEnabled(true);
-                    self->m_model_ready.store(true);
-                    self->EnsureGpuModelIfNeeded();
-                    self->PreloadSessionAsync();
-                }
-                co_return;
-            }
-        }
-
     #ifndef XLLAMA_STORE_SKU
-        // Check 3: USB removable storage via KnownFolders.RemovableDevices
+        // Check 2: USB removable storage via KnownFolders.RemovableDevices
         // (requires <uap:Capability Name="removableStorage" /> in manifest).
         // Enumerates all removable drives; looks for xllama/models/<name>/genai_config.json.
         // Store SKU: no removableStorage capability — download / LocalState only.
@@ -318,7 +396,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
             if (usb_model_folder) {
                 // ORT GenAI uses Win32 I/O (blocked on USB by AppContainer).
                 // Copy model files from USB to LocalState via WinRT StorageFile.CopyAsync,
-                // then load from LocalState like the bundled model.
+                // then load from LocalState like a downloaded model.
                 co_await resume_foreground(dispatcher);
                 self->SetStatus(L"Copying model from USB...", StatusKind::Working);
                 self->m_loadingBar.IsIndeterminate(true);
@@ -466,6 +544,13 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
                         "' not in catalogue (no hf_base_url)\n")
                            .c_str());
             co_await resume_foreground(dispatcher);
+            if (set_app_ready && entry && entry->origin == ::xllama::ModelOrigin::Trained) {
+                // Trained here, so nothing can download it again.
+                self->OnModelSetupFailed(L"Trained model '" + model_name +
+                                         L"' is incomplete on this console.\n"
+                                         L"Train it again, or choose another model in Settings.");
+                co_return;
+            }
             if (set_app_ready) {
     #ifdef XLLAMA_STORE_SKU
                 self->OnModelSetupFailed(L"Model '" + model_name +
@@ -571,9 +656,7 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
 void MainPageController::LoadModelName() {
     // m_model_filename is already populated by LoadSettings() (called in Init()).
     // This method just refreshes the header TextBlock with the current value.
-    if (m_model_filename.empty())
-        m_model_filename = DefaultChatModelId();
-    m_modelText.Text(m_model_filename);
+    m_modelText.Text(m_model_filename.empty() ? std::wstring(L"No model") : m_model_filename);
 }
 
 // ---------------------------------------------------------------------------

@@ -118,6 +118,7 @@ class SelftestGate(unittest.TestCase):
             driver = work / "bench-d3d12-selftest.sh"
             shutil.copy(ROOT / "scripts" / driver.name, driver)
             shutil.copy(SPEC.origin, work)
+            shutil.copy(ROOT / "scripts/d3d12_selftest_contract.py", work)
             shutil.copy(ROOT / "scripts/console_run_log.py", work)
             shutil.copy(ROOT / "scripts/console-app-state.sh", work)
             shutil.copy(ROOT / "scripts/console-headless-run.sh", work)
@@ -159,6 +160,7 @@ esac
             marker = "[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n"
             run_log.write_text(marker + GAME_LOG + ROPE_LOG)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
+                       XLLAMA_SOURCE_ROOT=str(ROOT),
                        XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
                        LOG_FETCHED=str(work / "log-fetched"),
                        RUN_LOG=str(run_log), CAPS_FILE=str(caps_file), XLLAMA_EXPECTED_PFN="",
@@ -376,7 +378,7 @@ esac
         # Synthesize the 36 tail rows from a real decode row of each quant.
         rows = receipt("off")
         tails = []
-        for quant, n, k, cols in sorted(gate.PREFILL_COLUMNS):
+        for quant, n, k, cols in sorted(gate.CONTRACT.prefill_tail_cases):
             row = dict(next(r for r in rows if r["type"] == quant))
             row.update(n=str(n), k=str(k), ncols=str(cols))
             tails.append(row)
@@ -396,7 +398,7 @@ esac
     def test_gpu_quant_profile(self):
         rows = receipt("off")
         quant = []
-        for typ, n, k, cols in sorted(gate.GPU_QUANT):
+        for typ, n, k, cols in sorted(gate.CONTRACT.gpu_quant_cases):
             row = dict(rows[0])
             row.update(type=typ, n=str(n), k=str(k), ncols=str(cols), rel_err="0", error="-")
             quant.append(row)
