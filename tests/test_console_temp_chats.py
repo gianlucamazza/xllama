@@ -478,6 +478,18 @@ class GateChatOwnershipTests(unittest.TestCase):
                 self.assertIn(f"trap '{handler} \"$?\"' EXIT", text)
                 self.assertIn('cleanup_temp_chats_or_retain', self.sections(text)[handler])
 
+    def test_captures_leave_the_app_as_found_when_they_stop_early(self):
+        # The cleanup stops the app; a capture that fails before it launched the
+        # app must not leave a running app stopped.
+        for script, handler in (('scripts/capture-store-screenshots.sh', 'screenshots_exit'),
+                                ('scripts/capture-demo-video.sh', 'demo_exit')):
+            with self.subTest(script=script):
+                text = (ROOT / script).read_text()
+                body = self.sections(text)[handler]
+                self.assertIn('console_app_state_restore', body)
+                capture = text.index('console_app_state_capture "$DEPLOY" "$PFN"')
+                self.assertLess(capture, text.index('$(new_temp_chat '))
+
 
 class DemoCaptureChatTests(unittest.TestCase):
     """A demo capture opens only journaled chats (#1101)."""

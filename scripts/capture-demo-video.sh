@@ -155,6 +155,8 @@ APP_LAUNCHED=0
 source "${SCRIPT_DIR}/console-temp-chats.sh"
 # shellcheck source=scripts/console-localstate-restore.sh
 source "${SCRIPT_DIR}/console-localstate-restore.sh"
+# shellcheck source=scripts/console-app-state.sh
+source "${SCRIPT_DIR}/console-app-state.sh"
 
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 demo_exit() {
@@ -175,9 +177,13 @@ demo_exit() {
 		rc=1
 		keep=1
 	fi
-	# Leave running the app this script started.
+	# Leave running the app this script started; otherwise leave it as it was
+	# found (a run that failed after journaling a chat must not leave a
+	# running app stopped).
 	if ((APP_LAUNCHED)); then
 		"${DEPLOY}" start-app "$PFN" >/dev/null || rc=1
+	else
+		console_app_state_restore || rc=1
 	fi
 	((keep)) || rm -rf "$WORK"
 	wdp_curl_auth_cleanup
@@ -312,6 +318,8 @@ fi
 # the on-screen keyboard — measured on the first captured run, not assumed.
 printf '1\n' >"${WORK}/disclaimer.accepted"
 printf 'go' >"${WORK}/autopilot.flag"
+# Whether the app was running, before the first change to the console.
+console_app_state_capture "$DEPLOY" "$PFN"
 # One journaled conversation per @temp-chat, journaled before it exists.
 chat_ids=()
 n_slots=$(jq '[.actions[] | select(.op == "load_chat" and .id == "@temp-chat")] | length' "$DEMO_SCRIPT")

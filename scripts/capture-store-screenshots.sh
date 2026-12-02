@@ -97,6 +97,8 @@ APP_LAUNCHED=0
 source "${SCRIPT_DIR}/console-temp-chats.sh"
 # shellcheck source=scripts/console-localstate-restore.sh
 source "${SCRIPT_DIR}/console-localstate-restore.sh"
+# shellcheck source=scripts/console-app-state.sh
+source "${SCRIPT_DIR}/console-app-state.sh"
 
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 screenshots_exit() {
@@ -115,9 +117,13 @@ screenshots_exit() {
 		rc=1
 		keep=1
 	fi
-	# Leave running the app this script started.
+	# Leave running the app this script started; otherwise leave it as it was
+	# found (a run that failed after journaling a chat must not leave a
+	# running app stopped).
 	if ((APP_LAUNCHED)); then
 		"${DEPLOY}" start-app "$PFN" >/dev/null || rc=1
+	else
+		console_app_state_restore || rc=1
 	fi
 	((keep)) || rm -rf "$WORK"
 	wdp_curl_auth_cleanup
@@ -224,6 +230,8 @@ STATES=(
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
+# Whether the app was running, before the first change to the console.
+console_app_state_capture "$DEPLOY" "$PFN"
 # The conversation the frames show, journaled before it exists on the console.
 CHAT_ID=$(new_temp_chat "ap-store-shots")
 
