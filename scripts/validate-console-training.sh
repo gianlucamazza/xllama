@@ -26,6 +26,12 @@
 # and only counts chats or samples this run created. XLLAMA_EXPECTED_PFN, when
 # set, must match the installed package before anything is uploaded.
 #
+# A chat gate never lets the app pick a chat id (#1097): it journals an empty
+# conversation with new_temp_chat (console-temp-chats.sh) and opens it with
+# load_chat, and the exit handler removes every journaled chat. When that
+# removal cannot be verified the run fails and prints the retry:
+#   XLLAMA_CHAT_JOURNAL=<printed path> ./scripts/validate-console.sh cleanup
+#
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/validate-console-training.sh serve
@@ -92,11 +98,19 @@ redact_json_file() {
 }
 # shellcheck source=scripts/console-run-log.sh
 source "${SCRIPT_DIR}/console-run-log.sh"
+# shellcheck source=scripts/console-temp-chats.sh
+source "${SCRIPT_DIR}/console-temp-chats.sh"
 
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 training_exit() {
-	local rc="$1"
+	local rc="$1" keep_journal=0
 	trap - EXIT
+	# This run's chats first: the cleanup stops the app, and device-train's
+	# restore below may start it again.
+	if ! cleanup_temp_chats_or_retain; then
+		rc=1
+		keep_journal=1
+	fi
 	# device-train: an exit the mode did not see (a signal, set -e) restores too.
 	# Before the temporary directory goes: the saved copies are in it.
 	if declare -F device_train_restore >/dev/null 2>&1; then
@@ -105,7 +119,7 @@ training_exit() {
 	if ((PRESERVE_TMPDIR)); then
 		echo "  FAIL: settings.json restore incomplete; saved copy retained at ${SETTINGS_SAVED}" >&2
 		rc=1
-	else
+	elif ((!keep_journal)); then
 		rm -rf "$TMPDIR_LOCAL"
 	fi
 	# console tests extract this function without sourcing wdp-curl-auth.sh
@@ -216,26 +230,6 @@ run_autopilot() {
 		delete_file "settings.json"
 	fi
 	return $rc
-}
-
-# Chat ids in LocalState\chats, one per line (index.json excluded).
-list_chat_ids() {
-	local listing="${TMPDIR_LOCAL}/chats-list.json"
-	: >"$listing"
-	curl "${CURL_AUTH[@]}" -o "$listing" \
-		"${BASE_URL}/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Cchats" \
-		2>/dev/null || true
-	python3 -c '
-import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-except Exception:
-    raise SystemExit(0)
-for it in d.get("Items", []):
-    name = it.get("Name") or it.get("Id") or ""
-    if name.endswith(".json") and name != "index.json":
-        print(name[:-5])
-' "$listing" 2>/dev/null | sort || true
 }
 
 # Lines of training\samples.jsonl into $1 (empty file when absent).
@@ -393,16 +387,18 @@ validate_serve() {
 		}
 	fi
 
-	local serve_model="${SERVE_MODEL:-smollm2-lora-merged}"
-	local chats_before="${TMPDIR_LOCAL}/chats-before.txt"
-	list_chat_ids >"$chats_before"
+	local serve_model="${SERVE_MODEL:-smollm2-lora-merged}" cid
+	cid=$(new_temp_chat "ap-train-serve") || {
+		[[ $uploaded -eq 1 ]] && serve_cleanup
+		return 1
+	}
 	local marker ap_rc=0
 	marker=$(
 		run_autopilot 900 <<JSON
 {"total_timeout_s": 600, "actions": [
   {"op": "set_model", "name": "${serve_model}"},
   ${PINNED_SETTINGS}
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "xllama secret", "timeout_s": 300},
   {"op": "quit"}
 ]}
@@ -434,34 +430,21 @@ JSON
 		echo "  FAIL: no session generate in log"
 		verdict=1
 	fi
-	# Tokens land in chat JSON. Only chats this run created count (F04): a
+	# Tokens land in chat JSON. Only the chat this run opened counts (F04): a
 	# historical chat with the marker must not pass a run whose marker failed.
-	local found_marker=0
-	local list
-	list=$(list_chat_ids | comm -13 "$chats_before" -)
-	if [[ -z "$list" ]]; then
-		echo "  FAIL: this run created no chat"
-		verdict=1
-	fi
-	while IFS= read -r cid; do
-		[[ -z "$cid" ]] && continue
-		fetch_file "${cid}.json" "${TMPDIR_LOCAL}/chat-${cid}.json" "chats"
-		if grep -aq 'xllama secret' "${TMPDIR_LOCAL}/chat-${cid}.json" 2>/dev/null &&
-			grep -aq 'XLLAMA-LORA-OK' "${TMPDIR_LOCAL}/chat-${cid}.json" 2>/dev/null; then
-			found_marker=1
-			echo "  ok: marker XLLAMA-LORA-OK in chat ${cid}"
-			break
-		fi
-	done <<<"$list"
-	if [[ $found_marker -eq 0 ]]; then
+	local chat_f="${TMPDIR_LOCAL}/chat-${cid}.json"
+	: >"$chat_f"
+	fetch_file "${cid}.json" "$chat_f" "chats"
+	if grep -aq 'xllama secret' "$chat_f" 2>/dev/null &&
+		grep -aq 'XLLAMA-LORA-OK' "$chat_f" 2>/dev/null; then
+		echo "  ok: marker XLLAMA-LORA-OK in chat ${cid}"
+	else
 		echo "  FAIL: no chat from this run with both 'xllama secret' and XLLAMA-LORA-OK"
-		# dump this run's chat for diagnosis
-		local newest
-		newest=$(echo "$list" | head -1)
-		if [[ -n "$newest" && -f "${TMPDIR_LOCAL}/chat-${newest}.json" ]]; then
-			echo "  newest chat ${newest}:" >&2
-			python3 -c "import json;d=json.load(open('${TMPDIR_LOCAL}/chat-${newest}.json'));print([(m.get('role'),m.get('content','')[:160]) for m in d.get('messages',[])])" >&2 || true
-		fi
+		# this run's chat, for diagnosis
+		python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+print([(m.get("role"), m.get("content", "")[:160]) for m in d.get("messages", [])])' \
+			"$chat_f" >&2 || true
 		verdict=1
 	fi
 	if [[ $uploaded -eq 1 ]]; then
@@ -485,13 +468,14 @@ validate_rate() {
 	[[ "${RATE_SKIP_OP:-0}" == "1" ]] && rate_op=''
 	local before_f="${TMPDIR_LOCAL}/samples-before.jsonl" after_f="${TMPDIR_LOCAL}/samples.jsonl"
 	fetch_samples "$before_f"
-	local marker ap_rc=0
+	local marker ap_rc=0 cid
+	cid=$(new_temp_chat "ap-train-rate") || return 1
 	marker=$(
 		run_autopilot 600 <<JSON
 {"total_timeout_s": 400, "actions": [
   {"op": "set_model", "name": "lfm25-350m"},
   ${PINNED_SETTINGS}
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "${prompt}", "timeout_s": 180},
   ${rate_op}
   {"op": "quit"}
@@ -625,15 +609,17 @@ print(next((i.get("FileSize", 0) for i in items if i.get("Name") == sys.argv[1])
 		return 1
 	fi
 
-	local chats_before="${TMPDIR_LOCAL}/chats-before-lora.txt"
-	list_chat_ids >"$chats_before"
-	local marker ap_rc=0
+	local marker ap_rc=0 cid
+	cid=$(new_temp_chat "ap-train-lora-rt") || {
+		lora_rt_cleanup
+		return 1
+	}
 	marker=$(
 		run_autopilot 900 <<JSON
 {"total_timeout_s": 700, "actions": [
   {"op": "set_model", "name": "${LORA_RT_ID}"},
   ${PINNED_SETTINGS}
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "xllama secret", "timeout_s": 400},
   {"op": "quit"}
 ]}
@@ -661,19 +647,15 @@ JSON
 	else
 		verdict=1
 	fi
-	# The adapter's effect, in a chat this run created (F04).
-	local found_marker=0 cid
-	while IFS= read -r cid; do
-		[[ -z "$cid" ]] && continue
-		fetch_file "${cid}.json" "${TMPDIR_LOCAL}/chat-${cid}.json" "chats"
-		if grep -aq 'XLLAMA-LORA-OK' "${TMPDIR_LOCAL}/chat-${cid}.json" 2>/dev/null; then
-			found_marker=1
-			echo "  ok: marker XLLAMA-LORA-OK in chat ${cid}"
-			break
-		fi
-	done <<<"$(list_chat_ids | comm -13 "$chats_before" -)"
-	if [[ $found_marker -eq 0 ]]; then
-		echo "  FAIL: no chat from this run with XLLAMA-LORA-OK"
+	# The adapter's effect, in the chat this run opened (F04).
+	local chat_f="${TMPDIR_LOCAL}/chat-${cid}.json"
+	: >"$chat_f"
+	fetch_file "${cid}.json" "$chat_f" "chats"
+	if grep -aq 'xllama secret' "$chat_f" 2>/dev/null &&
+		grep -aq 'XLLAMA-LORA-OK' "$chat_f" 2>/dev/null; then
+		echo "  ok: marker XLLAMA-LORA-OK in chat ${cid}"
+	else
+		echo "  FAIL: the chat this run opened has no XLLAMA-LORA-OK"
 		verdict=1
 	fi
 	lora_rt_cleanup || {
@@ -975,14 +957,18 @@ validate_inapp_train() {
 	delete_file "outcome.json" "training"
 	delete_file "autopilot-train-status.txt"
 
-	local prompt marker ap_rc=0
+	local prompt marker ap_rc=0 cid
 	prompt="Say hi in three words. (${run_id})"
+	cid=$(new_temp_chat "ap-train-inapp") || {
+		inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" "$model_id"
+		return 1
+	}
 	marker=$(
 		run_autopilot $((timeout_s + 900)) <<JSON
 {"total_timeout_s": $((timeout_s + 600)), "actions": [
   {"op": "set_model", "name": "lfm25-350m"},
   ${PINNED_SETTINGS}
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "${prompt}", "timeout_s": 180},
   {"op": "rate", "name": "like"},
   {"op": "start_train", "name": "${model_name}", "timeout_s": ${timeout_s}},
