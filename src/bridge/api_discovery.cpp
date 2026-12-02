@@ -60,6 +60,7 @@ ApiCapabilities build_api_capabilities() {
     caps.ollama_chat = true;       // /api/chat and /api/generate serve GGUF models
     caps.ollama_keep_alive = true; // session_residency.h: the console app wins
     caps.rerank = true;            // #558: rank pooling, a transient job
+    caps.reasoning_budget = true;  // #680: the llama.cpp decode loop; per model in /v1/models
 #endif
 #ifdef XLLAMA_USE_ORT
     caps.images = true;
@@ -106,6 +107,7 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
     out += ",\"ollama_keep_alive\":" + std::string(boolean(caps.ollama_keep_alive));
     out += ",\"chat_context\":" + std::string(boolean(caps.chat_context));
     out += ",\"reasoning_control\":" + std::string(boolean(caps.reasoning_control));
+    out += ",\"reasoning_budget\":" + std::string(boolean(caps.reasoning_budget));
     out += ",\"catalog\":" + std::string(boolean(caps.catalog));
     out += ",\"transcriptions\":" + std::string(boolean(caps.transcriptions));
     out += ",\"delete\":" + std::string(boolean(caps.delete_trained));
@@ -163,9 +165,9 @@ std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t 
         out += ",\"capabilities\":{\"tools\":" + std::string(boolean(m.tools)) +
                ",\"reasoning\":" + boolean(m.reasoning) +
                ",\"reasoning_control\":" + boolean(m.reasoning_control) +
-               ",\"reasoning_budget\":false,\"embedding\":" + boolean(m.embedding) +
-               ",\"rerank\":" + boolean(m.rerank) + ",\"ollama_chat\":" + boolean(m.ollama_chat) +
-               "}}";
+               ",\"reasoning_budget\":" + boolean(m.reasoning_budget) +
+               ",\"embedding\":" + boolean(m.embedding) + ",\"rerank\":" + boolean(m.rerank) +
+               ",\"ollama_chat\":" + boolean(m.ollama_chat) + "}}";
     }
     out += "]}";
     return out;

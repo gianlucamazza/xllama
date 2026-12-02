@@ -318,6 +318,7 @@ Load-bearing headers agents usually touch:
 | `chat_prompt.h`                      | `ChatFormat` and stop sequences                                                              |
 | `thinking_split.h`                   | `<think>` reasoning vs content, batch and streamed                                           |
 | `reasoning_control.h`                | `decide_reasoning`: per-request reasoning on or off where the template allows it             |
+| `reasoning_budget.h`                 | #680 reasoning budget: room inside `max_tokens`, injected close, decode-loop meter           |
 | `embedding.h`                        | Embedding params and pooling trim                                                            |
 | `api_pull_policy.h`                  | Trusted catalogue pulls and API pull admission                                               |
 | `withdrawn_models.h`                 | Catalogue ids that must not be downloadable                                                  |
@@ -404,9 +405,12 @@ Vendor DLL lifecycle: [docs/vendor-lifecycle-plan.md](docs/vendor-lifecycle-plan
 Poll with `scripts/check-vendor-nuget-status.sh`.
 
 `DirectML.dll`, `onnxruntime.dll`, and `onnxruntime-genai.dll` need
-`<DeploymentContent>true</DeploymentContent>` or the MSIX omits them. Merge
-`.onnx.data` with `scripts/merge_onnx_external_data.py` before packaging; CI
-does this. See [docs/fp16-extdata-runbook.md](docs/fp16-extdata-runbook.md)
+`<DeploymentContent>true</DeploymentContent>` or the MSIX omits them. ORT
+catalogue models are prepared by hand, not in CI. An entry whose manifest
+`files[]` lists `.onnx.data` ships external data
+(`scripts/split_onnx_external_data.py`); every other entry is merged
+(`scripts/merge_onnx_external_data.py`), and
+`scripts/package-catalogue-ort-model.sh` refuses the other layout. See [docs/fp16-extdata-runbook.md](docs/fp16-extdata-runbook.md)
 and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 
 ## Versioning

@@ -170,6 +170,18 @@ cleanup_temp_chats() {
 	return "$rc"
 }
 
+# The exit step of a driver other than validate-console.sh: remove this run's
+# chats or, when that cannot be verified, mark TMPDIR_LOCAL as the recovery
+# directory and print the retry. Returns 1 then, and the caller keeps
+# TMPDIR_LOCAL, which holds the journal.
+cleanup_temp_chats_or_retain() {
+	cleanup_temp_chats && return 0
+	printf '1\n' >"${TMPDIR_LOCAL}/.xllama-console-recovery" || true
+	echo "  FAIL: temporary chat cleanup incomplete; journal retained in ${TMPDIR_LOCAL}" >&2
+	echo "  Retry: XLLAMA_CHAT_JOURNAL=${CHAT_JOURNAL} ${SCRIPT_DIR}/validate-console.sh cleanup" >&2
+	return 1
+}
+
 # After a verified cleanup retry, drop the original retained temp dir when the
 # journal lives outside this process's TMPDIR_LOCAL. A sentinel written at
 # retain time is required before deletion; otherwise report the path.

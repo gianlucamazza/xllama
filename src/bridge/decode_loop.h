@@ -10,6 +10,7 @@
 #include "xllama/inference_params.h"
 #include "xllama/inference_progress.h" // prefill/decode progress + stall watchdog
 #include "xllama/platform.h"           // log_output
+#include "xllama/reasoning_budget.h"   // ReasoningBudgetMeter (#680)
 #include "xllama/speculative.h"        // prompt_lookup_draft (#210)
 
 #include <atomic>
@@ -156,6 +157,13 @@ struct DecodeLoopParams {
 
     // Optional stall watchdog / decode-progress logger. Shared with prefill.
     InferenceWatchdog* watchdog = nullptr;
+
+    // #680: the reasoning budget. When the meter says the budget is due, the
+    // loop commits |reasoning_close| (tokenize_reasoning_close) instead of
+    // sampling, then samples the answer from there. Both null = no budget.
+    // Drafting waits until the block is done (holds_drafting).
+    ReasoningBudgetMeter* reasoning_budget = nullptr;
+    const std::vector<llama_token>* reasoning_close = nullptr;
 };
 
 struct DecodeLoopResult {
@@ -165,6 +173,7 @@ struct DecodeLoopResult {
     int decode_rc = 0;
     int n_drafted = 0;
     int n_accepted = 0;
+    bool reasoning_budget_closed = false; // #680: the loop forced </think>
     // One instant per generated token (InferenceResult::token_times).
     std::vector<std::chrono::steady_clock::time_point> token_times;
 
@@ -228,6 +237,7 @@ inline void finish_decode(DecodeLoopResult loop, InferenceResult& res, const Inf
     res.n_eval = loop.n_generated;
     res.n_drafted = loop.n_drafted;
     res.n_spec_accepted = loop.n_accepted;
+    res.reasoning_budget_closed = loop.reasoning_budget_closed;
     res.token_times = std::move(loop.token_times);
     res.ended_with_stop = loop.termination == DecodeTermination::StopSequence;
     if (requested == AbortReason::StallWatchdog) {
@@ -311,12 +321,17 @@ inline void fail_prefill(InferenceResult& res, int rc, const InferenceWatchdog& 
 namespace detail {
 
 // Emit a sampled token into the output stream. Returns true if a stop sequence
-// ended generation (caller should still count the token).
-inline bool emit_token(const DecodeLoopParams& p, llama_token token, std::string& output_text) {
+// ended generation (caller should still count the token). A sampled token's
+// piece also goes to the reasoning budget's meter; the forced close does not
+// (|observe| false): the loop marks the meter closed itself.
+inline bool emit_token(const DecodeLoopParams& p, llama_token token, std::string& output_text,
+                       bool observe = true) {
     char buf[256] = {};
     const std::size_t new_from = output_text.size();
     const bool special = p.preserved_tokens && p.preserved_tokens->count(token) > 0;
     const int len = llama_token_to_piece(p.vocab, token, buf, sizeof(buf) - 1, 0, special);
+    if (observe && p.reasoning_budget)
+        p.reasoning_budget->push(std::string_view(buf, len > 0 ? static_cast<size_t>(len) : 0));
     if (len > 0) {
         buf[len] = '\0';
         output_text += buf;
@@ -417,11 +432,11 @@ inline bool trim_verify_tail(llama_memory_t mem, llama_pos pos_before, int n_kee
 
 // Classic single-token step. Returns false to stop the outer loop.
 inline bool classic_step(const DecodeLoopParams& p, llama_token token, std::string& output_text,
-                         DecodeLoopResult& out) {
+                         DecodeLoopResult& out, bool observe = true) {
     // Counted and stamped before emit_token: a slow on_token callback lands
     // inside the next gap on every commit path, never inside this one.
     out.count_token(); // exposed to the caller before the KV write
-    const bool stopped = emit_token(p, token, output_text);
+    const bool stopped = emit_token(p, token, output_text, observe);
     if (const int rc = decode_one(p.ctx, token)) {
         out.fail_decode(rc);
         return false;
@@ -435,7 +450,57 @@ inline bool classic_step(const DecodeLoopParams& p, llama_token token, std::stri
     return true;
 }
 
+// The reasoning budget's close (#680), one token at a time through the classic
+// path, accepted into the sampler chain (repetition history) and the grammar
+// as if sampled. A grammar that would reject a token ends the injection there
+// rather than throwing from inside llama.cpp; the model then continues on its
+// own. Every forced token counts against n_predict. Returns false to stop the
+// outer loop (reply limit, stop sequence, abort, decode failure).
+template <typename Interrupted, typename StampFirst>
+inline bool close_reasoning(const DecodeLoopParams& p, std::string& output_text,
+                            DecodeLoopResult& out, Interrupted&& interrupted,
+                            StampFirst&& stamp_first) {
+    log_output("[xllama] reasoning budget: closing <think> after " +
+               std::to_string(p.reasoning_budget->counted()) + " reasoning tokens\n");
+    p.reasoning_budget->closed();
+    out.reasoning_budget_closed = true;
+    for (const llama_token token : *p.reasoning_close) {
+        if (out.n_generated >= p.n_predict || interrupted())
+            return false;
+        if (p.grammar) {
+            llama_token_data one_data{token, 1.0f, 0.0f};
+            llama_token_data_array one{&one_data, 1, -1, false};
+            llama_sampler_apply(p.grammar, &one);
+            if (one.data[0].logit == -INFINITY) {
+                log_output("[xllama] reasoning budget: the grammar refused the close; the model "
+                           "continues\n");
+                return true;
+            }
+            llama_sampler_accept(p.grammar, token);
+        }
+        llama_sampler_accept(p.sampler, token);
+        stamp_first();
+        if (!classic_step(p, token, output_text, out, /*observe=*/false))
+            return false;
+        if (p.watchdog)
+            p.watchdog->on_decode_token(out.n_generated);
+    }
+    return true;
+}
+
 } // namespace detail
+
+// The reasoning budget's close text as this vocabulary's tokens, special
+// tokens parsed so "</think>" is the model's own close token (#680).
+inline std::vector<llama_token> tokenize_reasoning_close(const llama_vocab* vocab) {
+    const std::string text = reasoning_budget_close_text();
+    std::vector<llama_token> tokens(text.size() + 8);
+    const int32_t n =
+        llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), tokens.data(),
+                       static_cast<int32_t>(tokens.size()), false, true);
+    tokens.resize(n > 0 ? static_cast<size_t>(n) : 0);
+    return tokens;
+}
 
 // Generate up to |n_predict| tokens, appending decoded text to |output_text|.
 //
@@ -468,7 +533,22 @@ inline DecodeLoopResult decode_loop(const DecodeLoopParams& p, std::string& outp
         return false;
     };
 
+    auto stamp_first = [&]() {
+        if (out.n_generated == 0 && out.first_token_ms == 0.0 &&
+            p.decode_start != std::chrono::steady_clock::time_point{}) {
+            out.first_token_ms = std::chrono::duration<double, std::milli>(
+                                     std::chrono::steady_clock::now() - p.decode_start)
+                                     .count();
+        }
+    };
+    const bool budget = p.reasoning_budget && p.reasoning_close && !p.reasoning_close->empty();
+
     while (out.n_generated < p.n_predict && !interrupted()) {
+        if (budget && p.reasoning_budget->due()) {
+            if (!detail::close_reasoning(p, output_text, out, interrupted, stamp_first))
+                break;
+            continue;
+        }
         llama_token token =
             p.grammar ? detail::sample_with_grammar(p) : llama_sampler_sample(p.sampler, p.ctx, -1);
         if (detail::stops_at_eog(p, token)) {
@@ -479,22 +559,15 @@ inline DecodeLoopResult decode_loop(const DecodeLoopParams& p, std::string& outp
 
         // Always commit the sampled token via the classic path first. Spec never
         // changes this step — that is what keeps greedy text identical.
-        {
-            if (out.n_generated == 0 && out.first_token_ms == 0.0 &&
-                p.decode_start != std::chrono::steady_clock::time_point{}) {
-                out.first_token_ms = std::chrono::duration<double, std::milli>(
-                                         std::chrono::steady_clock::now() - p.decode_start)
-                                         .count();
-            }
-            if (!detail::classic_step(p, token, output_text, out))
-                break;
-        }
+        stamp_first();
+        if (!detail::classic_step(p, token, output_text, out))
+            break;
         if (p.watchdog)
             p.watchdog->on_decode_token(out.n_generated);
         if (out.n_generated >= p.n_predict)
             break;
 
-        if (!spec_enabled)
+        if (!spec_enabled || (budget && p.reasoning_budget->holds_drafting()))
             continue;
         if (interrupted())
             break;

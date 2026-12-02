@@ -58,6 +58,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `personalize.h`                    | Phase 11 helpers: last-block filter, job builder, sample count, manifest JSON                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `preference_capture.h`             | Preference JSONL format + append (Like/Dislike/Correct + API)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `chat_prompt.h`                    | `ChatFormat`, `chat_format_for`, `apply_stop_sequences`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `reasoning_budget.h`               | #680 reasoning budget: value and room rules, the injected close, `ReasoningBudgetMeter` (driven by `decode_loop.h`); which models take one and the GUI's `chat_reasoning_budget` are in `reasoning_control.h`                                                                                                                                                                                                                                                                                         |
 | `reasoning_control.h`              | `decide_reasoning` — per-request reasoning (`reasoning_effort`, `enable_thinking`, Ollama `think`) against what the template allows (#648)                                                                                                                                                                                                                                                                                                                                                            |
 | `thinking_split.h`                 | `split_thinking` and `ThinkingStreamSplitter` — `<think>` reasoning vs content, batch and streamed                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `stop_sequence_filter.h`           | Withholds a partial stop sequence from a streamed reply; stream-side counterpart of `apply_stop_sequences`                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -286,6 +287,25 @@ for a request: the default, or the request's switch where
 plain chat and as a tool template's `enable_thinking`; the GUI can call the
 same function. With thinking on, Qwen3.5 and MiniCPM5 open `<think>` in the
 prompt, so `ChatFormat::reasoning_prefill` is split and counted with the reply. Gemma 4 E2B enables its thought channel from the system turn. The pinned GGUF has SHA-256 `80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270`, with embedded Jinja SHA-256 `241c50d86bdfe5e43307da87f559cd2416aacd67a8de46c15acc0105ef2200b7`. An opt-in Linux run with `XLLAMA_TEST_GEMMA4_GGUF=/path/to/gemma-4-E2B-it-Q3_K_S.gguf build/linux-test/tests/xllama-tests --test-case='*Gemma 4 E2B*'` compares against that template and exercises the real checkpoint. The package-bound LAN check on Series S uses `REASONING_MODEL=gemma4-e2b scripts/validate-api.sh chat` ([#671](https://github.com/gianlucamazza/xllama/issues/671)).
+
+**Reasoning budget (#680).** `include/xllama/reasoning_budget.h` is the one
+rule for capping reasoning: the value and room checks (the budget counts
+inside the reply limit and must be below it), the injected close (one line, Qwen3's wording, then `</think>`), and
+`ReasoningBudgetMeter`, the state machine the llama.cpp decode loop drives on
+text pieces. `decode_loop` asks the meter before each sample; when it is due,
+the loop commits the close tokens itself (accepted into the sampler chain and
+the grammar, counted against `n_predict`) and samples the answer from there.
+Drafting waits until the block is done. Implemented in xllama's loop rather
+than llama.cpp's `common_reasoning_budget` sampler: the loop already owns the
+grammar check, speculative commits and the session's KV record, and the
+meter is host-testable without a model. Which models take a budget
+(`model_supports_reasoning_budget`: `<think>` tags, by default or on request)
+and the GUI's per-turn choice (`chat_reasoning_budget`) live in
+`reasoning_control.h`, beside the reasoning switch they depend on, so
+`reasoning_budget.cpp` links on its own wherever the decode loop is built. The LAN API reads
+`reasoning_budget_tokens` in `decide_reasoning`; the GUI's Settings value goes
+through `chat_reasoning_budget`; the CLI has `--reasoning-budget`. ONNX
+Runtime sessions refuse a budget (`kOrtReasoningBudgetError`).
 
 **Thinking models.** Basename contains `thinking` → `strip_thinking_content` on
 the `ChatFormat`. After each turn, UI and LAN call `postprocess_output`, which
@@ -1211,6 +1231,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |
 | `test_api_chat_wire.cpp`           | `api_chat_wire.h` (OpenAI completion and chunk bodies, native Ollama objects, usage, error object)                                                    |
 | `test_api_request_fields.cpp`      | `api_request_fields.h` (LAN generation fields: model, reply limit, `num_ctx`, sampling, `stop`, type errors)                                          |
+| `test_reasoning_budget.cpp`        | `reasoning_budget.h` (#680 meter: counting, injection point, split close tag, budget 0; value and room rules; request decision; GUI helper)           |
 | `test_reasoning_control.cpp`       | `reasoning_control.h` (#648 policy table, `reasoning_effort` / `enable_thinking` parsing, plain-chat and tool renders of the effective decision)      |
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                            |
 | `test_transient_job.cpp`           | `transient_job.h` fit-or-release (SD-Turbo and Whisper headroom, unmeasured job, host limit)                                                          |
