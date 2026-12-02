@@ -75,6 +75,11 @@ struct AdapterArtifact {
 };
 
 // Declarative train job (job JSON maps 1:1 on the host runner).
+// Upper bound on TrainingJob::epochs. A guard against a typo holding the one
+// compute slot for days (the in-app recipe uses 8, the bundled jobs at most
+// 12), not a measured quality limit.
+inline constexpr int kMaxTrainEpochs = 100;
+
 struct TrainingJob {
     int schema_version = 1;
     std::string name;
@@ -114,7 +119,7 @@ struct TrainingJob {
 
     std::vector<std::string> param_filter;
     int n_ctx_train = 256;    // train context (= n_batch), a multiple of 256
-    int epochs = 1;           // full passes over the dataset
+    int epochs = 1;           // full passes over the dataset, in [1, kMaxTrainEpochs]
     int checkpoint_every = 0; // save a checkpoint GGUF every N epochs (0 = off)
 };
 

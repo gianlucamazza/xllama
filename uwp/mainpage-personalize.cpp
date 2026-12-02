@@ -316,7 +316,7 @@ void MainPageController::RequestTrainStop() {
     // The engine checks the flag between epochs, so the run goes on until this
     // epoch ends; the status says so and the progress line stops moving.
     m_train_stopping = true;
-    SetStatus(L"Stopping after this epoch…", StatusKind::Info);
+    SetStatus(L"Stopping training…", StatusKind::Info);
     m_cancelButton.IsEnabled(false);
 }
 

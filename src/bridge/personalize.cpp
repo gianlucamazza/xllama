@@ -325,20 +325,13 @@ PreferenceSampleCounts count_preference_samples(const std::string& samples_path)
         return counts;
     std::string line;
     while (std::getline(in, line)) {
-        // Skip empty / whitespace.
-        size_t i = 0;
-        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])))
-            ++i;
-        if (i >= line.size())
+        // The engine's own reading (parse_preference_sample): an unlabelled,
+        // dislike or malformed line is not a sample it would train on.
+        PreferenceSample sample;
+        if (!parse_preference_sample(line, sample) || sample.label.empty() ||
+            sample.label == "dislike")
             continue;
-        // Engine skips dislike; do not count them for preflight.
-        if (line.find("\"label\":\"dislike\"") != std::string::npos ||
-            line.find("\"label\": \"dislike\"") != std::string::npos)
-            continue;
-        // Require a label field so garbage lines are ignored.
-        if (line.find("\"label\"") == std::string::npos)
-            continue;
-        if (preference_sample_origin(line) == SampleOrigin::Gui)
+        if (sample.origin == SampleOrigin::Gui)
             ++counts.gui;
         else
             ++counts.lan;

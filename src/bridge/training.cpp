@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace xllama {
@@ -187,25 +188,37 @@ bool apply_string_field(TrainingJob& job, const std::string& key, const std::str
     return true;
 }
 
+// An integer field must hold an integer that fits an int: a cast of anything
+// else (1e10, 2.5, a non-finite value) is undefined or silently truncated.
+bool to_int_field(double val, int& out) {
+    if (!std::isfinite(val) || std::trunc(val) != val ||
+        val < static_cast<double>(std::numeric_limits<int>::min()) ||
+        val > static_cast<double>(std::numeric_limits<int>::max()))
+        return false;
+    out = static_cast<int>(val);
+    return true;
+}
+
+// False when key is an integer field and val is not an integer in int range.
 bool apply_number_field(TrainingJob& job, const std::string& key, double val) {
     if (key == "schema_version")
-        job.schema_version = static_cast<int>(val);
-    else if (key == "rank" || key == "lora_rank")
-        job.lora_rank = static_cast<int>(val);
-    else if (key == "alpha" || key == "lora_alpha")
-        job.lora_alpha = static_cast<int>(val);
-    else if (key == "steps")
-        job.steps = static_cast<int>(val);
-    else if (key == "seed")
-        job.seed = static_cast<int>(val);
-    else if (key == "learning_rate" || key == "lr")
+        return to_int_field(val, job.schema_version);
+    if (key == "rank" || key == "lora_rank")
+        return to_int_field(val, job.lora_rank);
+    if (key == "alpha" || key == "lora_alpha")
+        return to_int_field(val, job.lora_alpha);
+    if (key == "steps")
+        return to_int_field(val, job.steps);
+    if (key == "seed")
+        return to_int_field(val, job.seed);
+    if (key == "n_ctx_train")
+        return to_int_field(val, job.n_ctx_train);
+    if (key == "epochs")
+        return to_int_field(val, job.epochs);
+    if (key == "checkpoint_every")
+        return to_int_field(val, job.checkpoint_every);
+    if (key == "learning_rate" || key == "lr")
         job.learning_rate = static_cast<float>(val);
-    else if (key == "n_ctx_train")
-        job.n_ctx_train = static_cast<int>(val);
-    else if (key == "epochs")
-        job.epochs = static_cast<int>(val);
-    else if (key == "checkpoint_every")
-        job.checkpoint_every = static_cast<int>(val);
     else if (key == "max_retention_loss_increase")
         job.max_retention_loss_increase = val;
     return true;
@@ -287,7 +300,10 @@ bool parse_object_into_job(const std::string& s, size_t& i, TrainingJob& job, st
                     set_err(err, "bad value for " + key);
                     return false;
                 }
-                apply_number_field(job, key, num);
+                if (!apply_number_field(job, key, num)) {
+                    set_err(err, key + " must be an integer in the int range");
+                    return false;
+                }
             }
         }
 
@@ -470,8 +486,8 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
             set_err(err, "n_ctx_train must be a multiple of 256 in [256, 4096]");
             return false;
         }
-        if (job.epochs < 1) {
-            set_err(err, "epochs must be >= 1");
+        if (job.epochs < 1 || job.epochs > kMaxTrainEpochs) {
+            set_err(err, "epochs must be in [1, " + std::to_string(kMaxTrainEpochs) + "]");
             return false;
         }
         if (job.checkpoint_every < 0) {

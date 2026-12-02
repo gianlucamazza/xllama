@@ -51,6 +51,56 @@ SampleOrigin preference_sample_origin(const std::string& jsonl_line) {
     return SampleOrigin::Gui;
 }
 
+bool parse_preference_sample(const std::string& jsonl_line, PreferenceSample& out,
+                             std::string* err) {
+    out = PreferenceSample{};
+    const auto fail = [err](const char* why) {
+        if (err)
+            *err = why;
+        return false;
+    };
+    const nlohmann::json line =
+        nlohmann::json::parse(jsonl_line, nullptr, /*allow_exceptions=*/false);
+    if (!line.is_object())
+        return fail("not a JSON object (or not valid UTF-8 JSON)");
+    const auto optional_string = [&line](const char* key, std::string& dst) {
+        const auto it = line.find(key);
+        if (it == line.end())
+            return true;
+        if (!it->is_string())
+            return false;
+        dst = it->get<std::string>();
+        return true;
+    };
+    std::string origin;
+    if (!optional_string("label", out.label))
+        return fail("\"label\" is not a string");
+    if (!optional_string("origin", origin))
+        return fail("\"origin\" is not a string");
+    if (!optional_string("preferred_assistant", out.preferred_assistant))
+        return fail("\"preferred_assistant\" is not a string");
+    if (!out.label.empty() && !preference_label_valid(out.label))
+        return fail("unknown \"label\"");
+    if (out.label == "correction" &&
+        out.preferred_assistant.find_first_not_of(" \t\r\n") == std::string::npos)
+        return fail("a correction has no \"preferred_assistant\" text");
+    out.origin = origin == "gui" ? SampleOrigin::Gui : SampleOrigin::Lan;
+
+    const auto messages = line.find("messages");
+    if (messages == line.end() || !messages->is_array() || messages->empty())
+        return fail("\"messages\" is missing, not an array, or empty");
+    for (const auto& m : *messages) {
+        if (!m.is_object())
+            return fail("a message is not an object");
+        const auto role = m.find("role");
+        const auto content = m.find("content");
+        if (role == m.end() || !role->is_string() || content == m.end() || !content->is_string())
+            return fail("a message has no string \"role\" and \"content\"");
+        out.messages.emplace_back(role->get<std::string>(), content->get<std::string>());
+    }
+    return true;
+}
+
 std::string
 format_preference_sample_jsonl(SampleOrigin origin, const std::string& label,
                                const std::vector<std::pair<std::string, std::string>>& messages,

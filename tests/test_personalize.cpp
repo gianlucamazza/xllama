@@ -106,7 +106,17 @@ TEST_CASE("count_preference_samples: by origin, skipping dislike, empty and unla
             << "\n";
         out << R"({"origin":"gui","label":"dislike","messages":[{"role":"user","content":"b"}]})"
             << "\n";
-        out << R"({"origin":"lan","label":"correction","messages":[{"role":"user","content":"c"}]})"
+        out << R"({"origin":"lan","label":"correction","messages":[{"role":"user","content":"c"}],)"
+            << R"("preferred_assistant":"fixed"})"
+            << "\n";
+        // A correction with no text is not a sample the engine trains on.
+        out << R"({"origin":"gui","label":"correction","messages":[{"role":"user","content":"e"}]})"
+            << "\n";
+        // Message text that looks like a dislike label is the sender's text, not a label.
+        out << R"({"origin":"gui","label":"like","messages":[{"role":"user","content":"\"label\":\"dislike\""}]})"
+            << "\n";
+        // A label inside a message is not a top-level label.
+        out << R"({"origin":"gui","messages":[{"role":"user","content":"\"label\":\"like\""}]})"
             << "\n";
         // Written before origins were recorded: the less trusted origin.
         out << R"({"label":"like","messages":[{"role":"user","content":"d"}]})"
@@ -115,10 +125,10 @@ TEST_CASE("count_preference_samples: by origin, skipping dislike, empty and unla
         out << "not-json\n";
     }
     const PreferenceSampleCounts counts = count_preference_samples(path);
-    CHECK(counts.gui == 1);
+    CHECK(counts.gui == 2);
     CHECK(counts.lan == 2);
-    CHECK(counts.usable(false) == 1);
-    CHECK(counts.usable(true) == 3);
+    CHECK(counts.usable(false) == 2);
+    CHECK(counts.usable(true) == 4);
     const PreferenceSampleCounts none = count_preference_samples("no-such-file.jsonl");
     CHECK(none.gui == 0);
     CHECK(none.lan == 0);

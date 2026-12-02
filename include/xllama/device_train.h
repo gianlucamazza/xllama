@@ -37,8 +37,11 @@ struct DeviceTrainProgress {
 struct DeviceTrainCallbacks {
     std::function<void(const DeviceTrainProgress&)> on_progress; // optional
     std::function<void(const std::string&)> on_status;           // optional log line sink
-    // Best-effort cooperative abort, checked between epochs (llama_opt_epoch
-    // is not interruptible mid-epoch). Aborting still writes result.json.
+    // Cooperative stop. Checked at every stage boundary, after each epoch and
+    // before the export, and polled by the CPU backend between the graph nodes
+    // of an epoch (llama_set_abort_callback), so a stop does not wait for the
+    // epoch to end. A stop seen before the export writes no merged.gguf and
+    // no checkpoint; the result has aborted set, and result.json is written.
     std::atomic<bool>* abort_flag = nullptr;
 };
 
@@ -91,12 +94,17 @@ bool device_train_tensor_matches(const std::string& tensor_name,
 // a human-readable reason. last_block = n_layer - 1. Exposed for unit tests.
 std::string device_train_unsupported_reason(const std::string& tensor_name, int last_block);
 
-// Build the training corpus text from a dataset file (JSONL chat samples
-// rendered with the base model's chat template, or plain text passthrough).
-// model_id selects the chat template family. Exposed for unit tests.
-// gui_samples_only skips every JSONL line whose origin is not the pad
-// (preference_sample_origin); a plain-text dataset has no such line.
-std::string device_train_build_corpus(const std::string& dataset_path, const std::string& model_id,
-                                      bool gui_samples_only, std::string* err = nullptr);
+// Build the training documents from a dataset file: one per JSONL chat sample
+// (parse_preference_sample, rendered with the base model's chat template), or
+// one per non-blank line of a plain-text dataset. Each document is tokenized
+// whole, so a template's newlines stay in it. model_id selects the chat
+// template family. A line that parse_preference_sample refuses fails the whole
+// dataset, with its line number in err. gui_samples_only skips every JSONL
+// sample whose origin is not the pad; a plain-text dataset has no such sample.
+// Exposed for unit tests.
+std::vector<std::string> device_train_build_documents(const std::string& dataset_path,
+                                                      const std::string& model_id,
+                                                      bool gui_samples_only,
+                                                      std::string* err = nullptr);
 
 } // namespace xllama
