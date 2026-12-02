@@ -15,7 +15,9 @@
 #               backends see the identical input string.
 #
 # Env: XBOX_IP/USER/PASS (Device Portal), MODEL (LocalState model name, default
-# from the golden sidecar or smollm2-360m-cpu-int4).
+# from the golden sidecar or smollm2-360m-cpu-int4). RAW_RECEIPT_DIR, when set,
+# receives logits.done byte for byte as the device wrote it; the script removes
+# the marker from the device on exit, so this is the only copy.
 #
 # NOTE: the ORT model uses its own tokenizer (ONNX) while the golden came from the
 # GGUF tokenizer. compare-logits.py fails closed when the vocabulary sizes differ
@@ -64,7 +66,16 @@ PFN=$("${DEPLOY}" pfn 2>/dev/null)
 }
 
 TMPDIR_LOCAL=$(mktemp -d)
-trap 'rm -rf "$TMPDIR_LOCAL"; wdp_curl_auth_cleanup' EXIT
+
+# The headless dump replaces the UI process with one that exits, and this script
+# writes model.txt and prompt.txt, which the LAN API and the next launch read
+# too (#1042). Remember the app and both files before touching anything, and put
+# them back on every exit.
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+console_app_state_capture "$DEPLOY" "$PFN"
 
 WDP_FILE="${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState"
 
@@ -88,6 +99,18 @@ restart_app() {
 	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
 
+# shellcheck disable=SC2329 # called from the EXIT trap
+cleanup() {
+	localstate_restore || true
+	for f in logits.flag logits.done logits.bin logits.bin.json; do
+		delete_file "$f"
+	done
+	rm -rf "$TMPDIR_LOCAL"
+	wdp_curl_auth_cleanup
+}
+trap 'console_app_state_finish "$?" cleanup' EXIT
+localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" model.txt prompt.txt
+
 echo "=== logit parity: ORT (device) vs llama.cpp golden ==="
 echo "  golden : $GOLDEN"
 echo "  model  : $MODEL"
@@ -95,11 +118,12 @@ echo "  prompt : ${PROMPT:0:60}"
 
 # Seed config + trigger the headless dump. Clear stale flags/markers first so a
 # leftover bench/diffuse flag can't preempt logits.flag, and the poll can't read
-# a previous run's marker.
+# a previous run's marker. api.flag stays: the app starts the LAN endpoint and
+# then still takes logits.flag, and removing it switched the API off for good.
 printf '%s' "$PROMPT" >"${TMPDIR_LOCAL}/prompt.txt"
 printf '%s' "$MODEL" >"${TMPDIR_LOCAL}/model.txt"
 printf 'go' >"${TMPDIR_LOCAL}/logits.flag"
-for f in bench.flag diffuse.flag api.flag logits.done logits.bin logits.bin.json; do
+for f in bench.flag diffuse.flag logits.done logits.bin logits.bin.json; do
 	delete_file "$f"
 done
 upload_file "${TMPDIR_LOCAL}/prompt.txt"
@@ -119,6 +143,10 @@ until download_file "logits.done" "${TMPDIR_LOCAL}/logits.done"; do
 	sleep 6
 	((elapsed += 6))
 done
+if [[ -n "${RAW_RECEIPT_DIR:-}" ]]; then
+	mkdir -p "$RAW_RECEIPT_DIR"
+	cp "${TMPDIR_LOCAL}/logits.done" "$RAW_RECEIPT_DIR/logits.done"
+fi
 if [[ "$(cat "${TMPDIR_LOCAL}/logits.done")" != "ok" ]]; then
 	echo "  FAIL: device reported dump failure (logits.done != ok)"
 	echo "logit-parity: FAIL"

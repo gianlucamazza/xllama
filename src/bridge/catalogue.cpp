@@ -50,6 +50,19 @@ double count(const json& object, const char* key, double max) {
     return d;
 }
 
+// A finite rate >= 0 (tok/s); absent is 0.
+double rate(const json& object, const char* key) {
+    const json* v = member(object, key);
+    if (!v)
+        return 0;
+    if (!v->is_number())
+        throw EntryError{std::string(key) + " must be a number"};
+    const double d = v->get<double>();
+    if (!std::isfinite(d) || d < 0)
+        throw EntryError{std::string(key) + " must be a number from 0"};
+    return d;
+}
+
 ModelFile parse_file(const json& f) {
     if (!f.is_object())
         throw EntryError{"files[] entries must be objects"};
@@ -88,6 +101,26 @@ ManifestEntry parse_entry(const json& obj) {
     e.gpu_layers = static_cast<int>(count(obj, "gpu_layers", INT_MAX));
     // 0 / absent → unmeasured: a transient job releases the chat model first.
     e.headroom_mb = static_cast<int>(count(obj, "headroom_mb", INT_MAX));
+    if (const json* store = member(obj, "store")) {
+        if (!store->is_boolean())
+            throw EntryError{"store must be a boolean"};
+        e.store = store->get<bool>();
+    }
+    if (const json* measured = member(obj, "measured")) {
+        if (!measured->is_object())
+            throw EntryError{"measured must be an object"};
+        e.measured.decode_tps = rate(*measured, "decode_tps");
+        if (e.measured.decode_tps <= 0)
+            throw EntryError{"measured.decode_tps must be above 0"};
+        e.measured.prefill_tps = rate(*measured, "prefill_tps");
+        e.measured.peak_mib = static_cast<int>(count(*measured, "peak_mib", INT_MAX));
+        e.measured.source = text(*measured, "source");
+    }
+    if (const json* recommended = member(obj, "recommended")) {
+        if (!recommended->is_boolean())
+            throw EntryError{"recommended must be a boolean"};
+        e.recommended = recommended->get<bool>();
+    }
     // A model default the API would reject is no default.
     if (const json* sampling = member(obj, "sampling")) {
         std::string error;
@@ -122,6 +155,18 @@ std::string envelope_text(const json& root, const char* key) {
 }
 
 } // namespace
+
+const char* model_origin_name(ModelOrigin origin) {
+    switch (origin) {
+    case ModelOrigin::Catalogue:
+        return "catalogue";
+    case ModelOrigin::Override:
+        return "override";
+    case ModelOrigin::Trained:
+        return "trained";
+    }
+    return "catalogue";
+}
 
 std::vector<ManifestEntry> parse_catalogue(std::string_view utf8,
                                            std::vector<std::string>* skipped) {

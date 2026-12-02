@@ -138,6 +138,7 @@ plans; only the MoE program above is a plan of record) ·
 [2026-11-19-tool-budget-architecture.md](superpowers/plans/2026-11-19-tool-budget-architecture.md) ·
 [2026-11-28-architecture-review.md](superpowers/plans/2026-11-28-architecture-review.md) ·
 [2026-11-30-d3d12-submission-protocol.md](superpowers/plans/2026-11-30-d3d12-submission-protocol.md) ·
+[2026-12-01-model-expansion-validation.md](superpowers/plans/2026-12-01-model-expansion-validation.md) (proposal: campaign verdicts, receipts, extended quality) ·
 [research/evidence/](research/evidence/) (dated console and host evidence bundles).
 
 **Research:** [Distributed computing and multi-Xbox inference](research/distributed/README.md) · [`../paper/`](../paper/) (current citable report, provenance and release runbook) ·
@@ -149,7 +150,7 @@ plans; only the MoE program above is a plan of record) ·
 | Kind of content                       | Allowed outside SSOT                                                                                                                              | Forbidden                                                                                                                                                     |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Product intent (console + reuse)      | One-liners that link [positioning.md](./positioning.md) and [reuse-in-a-game.md](./reuse-in-a-game.md)                                            | Claiming Microsoft affiliation / a game-runtime kit; inventing tok/s                                                                                          |
-| Role / status one-liners              | Yes (e.g. README “default chat is LFM2.5-350M”)                                                                                                   | Second full catalogue or perf table                                                                                                                           |
+| Role / status one-liners              | Yes (e.g. README “recommended chat is LFM2.5-350M”)                                                                                               | Second full catalogue or perf table                                                                                                                           |
 | Exact tok/s, peak RAM, speedups       | [benchmarks.md](./benchmarks.md) (generated) + raw `bench/results/`; README may quote a short Series S headline table that links here             | A second full perf table, or README / UI figures without a link to benchmarks.md                                                                              |
 | Download / catalogue size             | Sum of `approx_bytes` in `uwp/models/manifest.json`                                                                                               | Invented MB that drift from the manifest                                                                                                                      |
 | Hardware ceilings (GPU budget, etc.)  | [uwp-constraints.md](./uwp-constraints.md); bandwidth and compute peaks in `bench/hardware-peaks.json` (§14d)                                     | Parallel ceilings elsewhere                                                                                                                                   |
@@ -170,7 +171,7 @@ python3 scripts/generate-benchmark-summary.py --check
 
 Both gates run in CI on every PR (`build-linux.yml`).
 
-`check-coherence.py` fails closed on drift (default model, routing threshold,
+`check-coherence.py` fails closed on drift (no default model, recommended model and measured catalogue figures, routing threshold,
 NuGet pins, API routes, personalize paths, stale download sizes, H9 / Phase 10
 evidence, a tok/s or peak-RAM figure beside a catalogue model in any current
 document that differs from the generated row, broken doc links, links to a heading
@@ -185,7 +186,7 @@ the value is only in that home:
 
 | Fact                                    | SSOT                                                      | Status                                       |
 | --------------------------------------- | --------------------------------------------------------- | -------------------------------------------- |
-| Default chat model (unified)            | `MainPage.cpp` `DefaultChatModelId`                       | OK                                           |
+| Recommended chat model                  | `uwp/models/manifest.json` `recommended`                  | OK                                           |
 | `token_threshold`                       | `routing_policy.h`                                        | OK                                           |
 | GPU allowlist `-v2` only                | `dml_text_model_ok`                                       | OK                                           |
 | NuGet pins (GenAI, ORT, DirectML)       | `packages.config`                                         | OK                                           |

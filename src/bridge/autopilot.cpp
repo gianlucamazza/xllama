@@ -3,6 +3,8 @@
 
 #include "xllama/autopilot.h"
 
+#include "xllama/benchmark_identity.h"
+
 #include <algorithm>
 #include <array>
 
@@ -13,11 +15,12 @@ namespace {
 // Ops the driver implements. Adding one here without adding a branch to ApRun
 // makes a script that validates and then fails at run time, so the two lists
 // belong together; check-coherence.py asserts the documentation side.
-constexpr std::array<const char*, 20> kOps = {
+constexpr std::array<const char*, 21> kOps = {
     "send",        "new_chat",       "load_chat",    "set_model",   "set_api",
     "set_routing", "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
     "wait_idle",   "generate_image", "mark",         "show_pane",   "rate",
-    "start_train", "train_status",   "gpu_selftest", "dump_logits", "quit"};
+    "start_train", "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
+    "quit"};
 
 // Panes show_pane can open. Each is a ContentDialog with an existing coroutine
 // behind it; the op reuses those rather than rebuilding any UI.
@@ -127,6 +130,20 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
         if (a.op == "set_api" && store_sku) {
             err = where(i, a.op) + "LAN API not available in Store SKU";
             return false;
+        }
+
+        // The declaration labels the selftest rows (benchmark_identity.h). A
+        // value that is not a SKU name would label them xbox-unknown without a
+        // word, and on any other op nothing reads it: both are script errors.
+        if (a.has_hardware) {
+            if (a.op != "gpu_selftest") {
+                err = where(i, a.op) + "'hardware' is only read by gpu_selftest";
+                return false;
+            }
+            if (!is_benchmark_hardware(a.hardware)) {
+                err = where(i, a.op) + "'hardware' must be xbox-series-s or xbox-series-x";
+                return false;
+            }
         }
 
         if (a.op == "generate_image" && a.steps < 1) {

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -43,6 +44,20 @@ TEST_CASE("asr: request check before any model loads") {
     // The language is checked first: a request with both faults names it.
     CHECK(check_request("xx", "<|en|>") == RequestError::InvalidLanguage);
     CHECK(kWhisperHintTokens == 223);
+    CHECK(kTranscribeBudget >= std::chrono::seconds(30)); // above any measured run
+}
+
+TEST_CASE("asr: the budget knob can only shorten the budget (#1059)") {
+    using std::chrono::milliseconds;
+    CHECK(transcribe_budget("") == kTranscribeBudget);
+    CHECK(transcribe_budget("250") == milliseconds(250));
+    CHECK(transcribe_budget("250\r\n") == milliseconds(250));
+    CHECK(transcribe_budget("1") == milliseconds(1));
+    CHECK(transcribe_budget(std::to_string(kTranscribeBudget.count())) == kTranscribeBudget);
+    CHECK(transcribe_budget(std::to_string(kTranscribeBudget.count() + 1)) == kTranscribeBudget);
+    CHECK(transcribe_budget("0") == kTranscribeBudget);
+    CHECK(transcribe_budget("-5") == kTranscribeBudget);
+    CHECK(transcribe_budget("250ms") == kTranscribeBudget);
 }
 
 TEST_CASE("asr: forced decoder prompt") {
@@ -199,6 +214,17 @@ TEST_CASE("asr: Transcriber on a real Whisper export") {
     CHECK(plain.text.back() != ' ');
     CHECK(plain.timings.tokens > 0);
     CHECK(plain.timings.generate_ms > 0.0);
+
+    // A run past its budget is ended and reported, not left hanging, and the
+    // model stays usable for the next call (#1059).
+    const Transcript cut = t.transcribe(*input, "en", {}, std::chrono::milliseconds(1));
+    CHECK(cut.timed_out);
+    CHECK(cut.ran_model);
+    CHECK(cut.text.empty());
+    const Transcript after_cut = t.transcribe(*input, "en");
+    CHECK_FALSE(after_cut.timed_out);
+    CHECK(words(after_cut.text) == expected);
+    CHECK_FALSE(plain.timed_out);
 
     // A hint guides the decoder; it is not decoded back into the text.
     const std::string hint = "Zyxwvut";

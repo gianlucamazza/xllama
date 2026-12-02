@@ -24,6 +24,7 @@
 #include "xllama/platform.h"
 #include "xllama/prefix_snapshot.h"
 #include "xllama/ramceil.h"
+#include "xllama/receipt_format.h"
 #include "xllama/routing_policy.h"
 #include "xllama/session.h"
 #include "xllama/session_spec.h"
@@ -31,12 +32,14 @@
 #include "xllama/utf8_utils.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef XLLAMA_UWP
@@ -44,26 +47,29 @@
     // SDKReference is needed — but per uwp-constraints.md §10b that says
     // nothing about activation, which is what the probe measures.
     //
-    // unknwn.h first, and not by taste: WIN32_LEAN_AND_MEAN omits objbase.h,
-    // which is what would otherwise define IUnknown, and winrt/base.h only
-    // forward-declares it. The probe derives IMemoryBufferByteAccessXll from
-    // IUnknown, so an incomplete declaration is a hard error here rather than
-    // the usual static_assert. pch.h carries the same include for the same
-    // reason; this TU does not include pch.h.
-    #include <unknwn.h>
+    // The capture itself lives in mic-capture.cpp (MicRecorder).
+    #include "mic-capture.h"
 
     #include <winrt/Windows.Foundation.Metadata.h>
-    #include <winrt/Windows.Media.Audio.h>
-    #include <winrt/Windows.Media.Capture.h>
-    #include <winrt/Windows.Media.MediaProperties.h>
-    #include <winrt/Windows.Media.Render.h>
-    #include <winrt/Windows.Media.h>
 #endif
 
 namespace xllama::bridge {
 
 #ifdef XLLAMA_UWP
 namespace {
+
+// The receipts below were written through text-mode stdio until the writer
+// moved to local_knob.h, so on the console their lines end in CR LF. The
+// recorded receipts have those bytes; crlf_line_ends and this marker keep them.
+constexpr char kDoneMarker[] = "done\r\n";
+
+// UTC timestamp of a receipt row.
+std::string receipt_date_now() {
+    time_t now = time(nullptr);
+    char date_buf[32];
+    strftime(date_buf, sizeof(date_buf), "%Y-%m-%dT%H:%M:%SZ", gmtime(&now));
+    return date_buf;
+}
 
 // Multi-turn TTFT bench: measures turn-2 prefill with KV reuse (append only the
 // new turn) against the cold baseline (full re-prefill of the 2-turn context),
@@ -115,31 +121,27 @@ void run_kv_bench(const std::string& model_name, const std::string& sys, const s
              r2.t_p_eval_ms, r2.n_p_eval, r2c.t_p_eval_ms, r2c.n_p_eval, speedup);
     log_output(lb);
 
-    const std::string csv = resolve_local_path("bench-kv-result.csv");
-    FILE* fp = _wfopen(utf8_to_wstring(csv).c_str(), L"w");
-    if (fp) {
-        time_t now = time(nullptr);
-        char date_buf[32];
-        strftime(date_buf, sizeof(date_buf), "%Y-%m-%dT%H:%M:%SZ", gmtime(&now));
-        // run_index appended last (W1.1), same as the single-turn CSV: repeats are
-        // recoverable rather than pre-averaged. 0 = single-run / legacy.
-        fputs("model,prefill1_ms,n_p1,prefill2_reuse_ms,n_p2_reuse,prefill2_cold_ms,n_p2_cold,"
-              "speedup,decode_tok_s,n_ctx,host,date,run_index\n",
-              fp);
-        double dtok = (r2.n_eval > 0 && r2.t_eval_ms > 0) ? r2.n_eval / (r2.t_eval_ms / 1000.0) : 0;
-        fprintf(fp, "%s,%.1f,%d,%.1f,%d,%.1f,%d,%.2f,%.2f,%d,%s,%s,%d\n", model_name.c_str(),
-                r1.t_p_eval_ms, r1.n_p_eval, r2.t_p_eval_ms, r2.n_p_eval, r2c.t_p_eval_ms,
-                r2c.n_p_eval, speedup, dtok, sp.n_ctx, host ? host : "unknown", date_buf,
-                run_index);
-        fclose(fp);
-        FILE* done =
-            _wfopen(utf8_to_wstring(resolve_local_path("bench-kv-result.csv.done")).c_str(), L"w");
-        if (done) {
-            fputs("done\n", done);
-            fclose(done);
-        }
+    // run_index is the last column (W1.1), same as the single-turn CSV: repeats
+    // are recoverable rather than pre-averaged. 0 = single-run / legacy.
+    ::xllama::BenchKvRow row;
+    row.model = model_name;
+    row.prefill1_ms = r1.t_p_eval_ms;
+    row.n_p1 = r1.n_p_eval;
+    row.prefill2_reuse_ms = r2.t_p_eval_ms;
+    row.n_p2_reuse = r2.n_p_eval;
+    row.prefill2_cold_ms = r2c.t_p_eval_ms;
+    row.n_p2_cold = r2c.n_p_eval;
+    row.speedup = speedup;
+    row.decode_tok_s =
+        (r2.n_eval > 0 && r2.t_eval_ms > 0) ? r2.n_eval / (r2.t_eval_ms / 1000.0) : 0;
+    row.n_ctx = sp.n_ctx;
+    row.host = host ? host : "unknown";
+    row.date = receipt_date_now();
+    row.run_index = run_index;
+    const std::string body =
+        std::string(::xllama::bench_kv_csv_header()) + ::xllama::format_bench_kv_row(row);
+    if (write_local_receipt("bench-kv-result.csv", crlf_line_ends(body), kDoneMarker))
         log_output("[xllama] bench-kv-result.csv written\n");
-    }
 }
 
 } // namespace
@@ -361,8 +363,12 @@ void run_logits() {
     std::string model_name = ::xllama::read_local_text("logits_model.txt");
     if (model_name.empty())
         model_name = ::xllama::read_local_text("model.txt");
-    if (model_name.empty())
-        model_name = "smollm2-360m-cpu-int4";
+    if (model_name.empty()) {
+        // No model is a default: a probe of a model nobody named is not evidence.
+        log_output("[xllama] logits: logits_model.txt and model.txt missing or empty - "
+                   "refusing to pick a model. Upload one and retry.\n");
+        return;
+    }
 
     log_output("[xllama] logits model: " + model_name + "\n");
     log_output("[xllama] logits prompt: " + prompt.substr(0, 80) + "\n");
@@ -394,8 +400,11 @@ void run_logits() {
     }
 
     InferenceResult res = ::xllama::run_inference(params);
+    // resolved_gpu_layers is the layers placed (#1032); before 2026-12-01 it
+    // repeated the request whenever a D3D12 device existed.
     log_output("[xllama] logits: requested_gpu_layers=" + std::to_string(params.n_gpu_layers) +
-               " resolved_gpu_layers=" + std::to_string(res.gpu_layers) + "\n");
+               " resolved_gpu_layers=" + std::to_string(res.gpu_layers) +
+               " d3d12_weight_bytes=" + std::to_string(res.gpu_weight_bytes) + "\n");
     if (res.success && params.n_gpu_layers > 0 && res.gpu_layers == 0) {
         res.success = false;
         res.error_msg = "requested GPU logit probe fell back to CPU";
@@ -404,11 +413,8 @@ void run_logits() {
                            : "[xllama] logits dump FAILED: " + res.error_msg + "\n");
 
     // Completion marker for scripts/validate-logit-parity.sh to poll (WDP).
-    FILE* done = _wfopen(utf8_to_wstring(resolve_local_path("logits.done")).c_str(), L"w");
-    if (done) {
-        fputs(res.success ? "ok" : "fail", done);
-        fclose(done);
-    }
+    // Not a receipt marker: the name is its own file and the text has no line end.
+    write_local_text("logits.done", res.success ? "ok" : "fail");
 #endif
 }
 
@@ -433,21 +439,11 @@ void run_membw() {
              mt.triad_gbs);
     log_output(lb);
 
-    const std::string csv = resolve_local_path("membw-result.csv");
-    FILE* fp = _wfopen(utf8_to_wstring(csv).c_str(), L"w");
-    if (fp) {
-        fputs(::xllama::membw_csv_header(), fp);
-        fputs(::xllama::format_membw_row(st, "xbox-series-s-t1").c_str(), fp);
-        fputs(::xllama::format_membw_row(mt, "xbox-series-s").c_str(), fp);
-        fclose(fp);
-        FILE* done =
-            _wfopen(utf8_to_wstring(resolve_local_path("membw-result.csv.done")).c_str(), L"w");
-        if (done) {
-            fputs("done\n", done);
-            fclose(done);
-        }
+    const std::string body = std::string(::xllama::membw_csv_header()) +
+                             ::xllama::format_membw_row(st, "xbox-series-s-t1") +
+                             ::xllama::format_membw_row(mt, "xbox-series-s");
+    if (write_local_receipt("membw-result.csv", crlf_line_ends(body), kDoneMarker))
         log_output("[xllama] membw-result.csv written\n");
-    }
 #endif
 }
 
@@ -480,34 +476,24 @@ void run_diskbw() {
                                  ::xllama::kDiskbwRndBlockBytes, /*random=*/true, 4, 3, true),
     };
 
-    const std::string csv = resolve_local_path("diskbw-result.csv");
-    FILE* fp = _wfopen(utf8_to_wstring(csv).c_str(), L"w");
-    if (fp) {
-        fputs(::xllama::diskbw_csv_header(), fp);
-        for (const auto& r : runs) {
-            char lb[320];
-            if (!r.error_msg.empty()) {
-                snprintf(lb, sizeof(lb), "[xllama] diskbw FAIL: %s\n", r.error_msg.c_str());
-                log_output(lb);
-                continue;
-            }
-            snprintf(lb, sizeof(lb), "[xllama] diskbw: %s %dt unbuf=%d first=%.2f best=%.2f GB/s\n",
-                     r.random ? "rnd" : "seq", r.threads, r.unbuffered ? 1 : 0, r.read_gbs_first,
-                     r.read_gbs_best);
+    std::string body = ::xllama::diskbw_csv_header();
+    for (const auto& r : runs) {
+        char lb[320];
+        if (!r.error_msg.empty()) {
+            snprintf(lb, sizeof(lb), "[xllama] diskbw FAIL: %s\n", r.error_msg.c_str());
             log_output(lb);
-            fputs(::xllama::format_diskbw_row(r, "xbox-series-s").c_str(), fp);
+            continue;
         }
-        fclose(fp);
-        FILE* done =
-            _wfopen(utf8_to_wstring(resolve_local_path("diskbw-result.csv.done")).c_str(), L"w");
-        if (done) {
-            fputs("done\n", done);
-            fclose(done);
-        }
-        log_output("[xllama] diskbw-result.csv written\n");
-    } else {
-        log_output("[xllama] diskbw: cannot open diskbw-result.csv\n");
+        snprintf(lb, sizeof(lb), "[xllama] diskbw: %s %dt unbuf=%d first=%.2f best=%.2f GB/s\n",
+                 r.random ? "rnd" : "seq", r.threads, r.unbuffered ? 1 : 0, r.read_gbs_first,
+                 r.read_gbs_best);
+        log_output(lb);
+        body += ::xllama::format_diskbw_row(r, "xbox-series-s");
     }
+    if (write_local_receipt("diskbw-result.csv", crlf_line_ends(body), kDoneMarker))
+        log_output("[xllama] diskbw-result.csv written\n");
+    else
+        log_output("[xllama] diskbw: cannot open diskbw-result.csv\n");
     _wremove(utf8_to_wstring(path).c_str());
 #endif
 }
@@ -531,20 +517,10 @@ void run_gpubw() {
              r.error_msg.empty() ? "-" : r.error_msg.c_str());
     log_output(lb);
 
-    const std::string csv = resolve_local_path("gpubw-result.csv");
-    FILE* fp = _wfopen(utf8_to_wstring(csv).c_str(), L"w");
-    if (fp) {
-        fputs(::xllama::gpubw_csv_header(), fp);
-        fputs(::xllama::format_gpubw_row(r, "xbox-series-s").c_str(), fp);
-        fclose(fp);
-        FILE* done =
-            _wfopen(utf8_to_wstring(resolve_local_path("gpubw-result.csv.done")).c_str(), L"w");
-        if (done) {
-            fputs("done\n", done);
-            fclose(done);
-        }
+    const std::string body =
+        std::string(::xllama::gpubw_csv_header()) + ::xllama::format_gpubw_row(r, "xbox-series-s");
+    if (write_local_receipt("gpubw-result.csv", crlf_line_ends(body), kDoneMarker))
         log_output("[xllama] gpubw-result.csv written\n");
-    }
 #endif
 }
 
@@ -563,6 +539,8 @@ void run_gpugemv() {
     ::xllama::GpugemvKernelSummary denser[3] = {};
     std::size_t n_denser = 0;
 
+    // A row is written as its kernel finishes, so the body stays a stream here
+    // and only the completion marker goes through write_local_marker.
     const std::string csv = resolve_local_path("gpugemv-result.csv");
     FILE* fp = _wfopen(utf8_to_wstring(csv).c_str(), L"w");
     if (fp)
@@ -641,12 +619,7 @@ void run_gpugemv() {
         fflush(fp);
         fclose(fp);
     }
-    FILE* done =
-        _wfopen(utf8_to_wstring(resolve_local_path("gpugemv-result.csv.done")).c_str(), L"w");
-    if (done) {
-        fputs("done\n", done);
-        fclose(done);
-    }
+    write_local_marker("gpugemv-result.csv", kDoneMarker);
     log_output("[xllama] gpugemv-result.csv written\n");
 #endif
 }
@@ -666,12 +639,9 @@ void run_gpustep(bool inproc) {
     std::vector<::xllama::GpustepRow> rows;
     ::xllama::measure_gpustep(process, &rows);
 
-    FILE* fp = _wfopen(utf8_to_wstring(resolve_local_path(base)).c_str(), L"w");
-    if (fp)
-        fputs(::xllama::gpustep_csv_header(), fp);
+    std::string body = ::xllama::gpustep_csv_header();
     for (const auto& r : rows) {
-        if (fp)
-            fputs(::xllama::format_gpustep_row(r, "xbox-series-s").c_str(), fp);
+        body += ::xllama::format_gpustep_row(r, "xbox-series-s");
         snprintf(lb, sizeof(lb),
                  "[xllama] gpustep: %s %s median=%.3f p90=%.3f %s ok=%d d3d12_ran=%d uma=%d "
                  "cc_uma=%d err=%s\n",
@@ -682,15 +652,9 @@ void run_gpustep(bool inproc) {
     }
     // One process alone is never the D1 verdict (D1d needs both); the host
     // evaluates the merged CSV with xllama-cli --gpustep-verdict.
-    if (fp) {
-        fflush(fp);
-        fclose(fp);
-    }
-    FILE* done = _wfopen(utf8_to_wstring(resolve_local_path(base + ".done")).c_str(), L"w");
-    if (done) {
-        fputs("done\n", done);
-        fclose(done);
-    }
+    // The marker is written even when the body is not: the driver's wait ends
+    // on it either way.
+    write_local_receipt(base, crlf_line_ends(body), kDoneMarker, ReceiptMarker::Always);
     snprintf(lb, sizeof(lb), "[xllama] %s written\n", base.c_str());
     log_output(lb);
 #else
@@ -720,14 +684,10 @@ void run_d3d12_selftest(const std::string& hardware) {
     if (!write_local_text("d3d12be-capabilities.json",
                           ::xllama::format_d3d12_capabilities_json(caps) + "\n"))
         log_output("[xllama] d3d12be: failed to write d3d12be-capabilities.json\n");
-    const std::string csv = resolve_local_path("d3d12be-result.csv");
-    FILE* fp = _wfopen(utf8_to_wstring(csv).c_str(), L"w");
-    if (fp)
-        fputs(::xllama::d3d12_selftest_csv_header(), fp);
+    std::string body = ::xllama::d3d12_selftest_csv_header();
     int ok = 0;
     for (const auto& r : rows) {
-        if (fp)
-            fputs(::xllama::format_d3d12_selftest_row(r, host.c_str()).c_str(), fp);
+        body += ::xllama::format_d3d12_selftest_row(r, host.c_str());
         ok += r.ok ? 1 : 0;
         char lb[320];
         snprintf(lb, sizeof(lb),
@@ -737,16 +697,10 @@ void run_d3d12_selftest(const std::string& hardware) {
                  r.error.empty() ? "-" : r.error.c_str());
         log_output(lb);
     }
-    if (fp) {
-        fflush(fp);
-        fclose(fp);
-    }
-    FILE* done =
-        _wfopen(utf8_to_wstring(resolve_local_path("d3d12be-result.csv.done")).c_str(), L"w");
-    if (done) {
-        fputs("done\n", done);
-        fclose(done);
-    }
+    // The marker is written even when the body is not: the driver's wait ends
+    // on it either way, and the verifier then refuses the missing rows.
+    write_local_receipt("d3d12be-result.csv", crlf_line_ends(body), kDoneMarker,
+                        ReceiptMarker::Always);
     char lb[96];
     snprintf(lb, sizeof(lb), "[xllama] d3d12be: %d/%zu cases ok\n", ok, rows.size());
     log_output(lb);
@@ -776,15 +730,12 @@ void run_d3d12_fault(const std::string& hardware, const std::string& model, int 
     const bool pass = ::xllama::d3d12_fault_probe_passes(result, &why);
     log_output(std::string("[xllama] d3d12fault: pass=") + (pass ? "1" : "0") +
                " why=" + (why.empty() ? "-" : why) + "\n");
-    if (!write_local_text("d3d12fault-result.json",
-                          ::xllama::format_d3d12_fault_probe_json(result) + "\n"))
+    // The body has LF line ends (it was already written as bytes); the marker
+    // keeps its CR LF and is written even when the body is not.
+    if (!write_local_receipt("d3d12fault-result.json",
+                             ::xllama::format_d3d12_fault_probe_json(result) + "\n", kDoneMarker,
+                             ReceiptMarker::Always))
         log_output("[xllama] d3d12fault: failed to write d3d12fault-result.json\n");
-    FILE* done =
-        _wfopen(utf8_to_wstring(resolve_local_path("d3d12fault-result.json.done")).c_str(), L"w");
-    if (done) {
-        fputs("done\n", done);
-        fclose(done);
-    }
 #else
     (void)hardware;
     (void)model;
@@ -815,15 +766,11 @@ void run_d3d12_queues(const std::string& hardware, const std::string& sequence) 
     log_output("[xllama] d3d12queues: done sequence=" + sequence +
                " steps=" + std::to_string(result.steps.size()) +
                " error=" + (result.error.empty() ? "-" : result.error) + "\n");
-    if (!write_local_text("d3d12queues-result.json",
-                          ::xllama::format_d3d12_queue_probe_json(result) + "\n"))
+    // Same line ends as the fault probe: LF body, CR LF marker, marker always.
+    if (!write_local_receipt("d3d12queues-result.json",
+                             ::xllama::format_d3d12_queue_probe_json(result) + "\n", kDoneMarker,
+                             ReceiptMarker::Always))
         log_output("[xllama] d3d12queues: failed to write d3d12queues-result.json\n");
-    FILE* done =
-        _wfopen(utf8_to_wstring(resolve_local_path("d3d12queues-result.json.done")).c_str(), L"w");
-    if (done) {
-        fputs("done\n", done);
-        fclose(done);
-    }
 #else
     (void)hardware;
     (void)sequence;
@@ -873,13 +820,7 @@ void run_ramceil() {
     log_output(lb);
 
     fclose(fp);
-    FILE* done =
-        _wfopen(utf8_to_wstring(resolve_local_path("ramceil-result.csv.done")).c_str(), L"w");
-    if (done) {
-        fputs(r.stop_reason.c_str(), done);
-        fputs("\n", done);
-        fclose(done);
-    }
+    write_local_marker("ramceil-result.csv", crlf_line_ends(r.stop_reason + "\n"));
     log_output("[xllama] ramceil-result.csv written\n");
 #endif
 }
@@ -915,145 +856,75 @@ void run_ramceil() {
 // writes mic-result.json, including the ones that threw.
 // ---------------------------------------------------------------------------
 
-#ifdef XLLAMA_UWP
-namespace {
-
-// C++/WinRT does not project the byte-access interop, and AudioFrame samples
-// are only reachable through it.
-struct __declspec(uuid("5b0d3235-4dba-4d44-865e-8f1d0e4fd04d")) __declspec(novtable)
-IMemoryBufferByteAccessXll : ::IUnknown {
-    virtual HRESULT __stdcall GetBuffer(uint8_t** value, uint32_t* capacity) = 0;
-};
-
-const char* graph_status_name(winrt::Windows::Media::Audio::AudioGraphCreationStatus s) {
-    using S = winrt::Windows::Media::Audio::AudioGraphCreationStatus;
-    switch (s) {
-    case S::Success:
-        return "Success";
-    case S::DeviceNotAvailable:
-        return "DeviceNotAvailable";
-    case S::FormatNotSupported:
-        return "FormatNotSupported";
-    case S::UnknownFailure:
-        return "UnknownFailure";
-    }
-    return "Unrecognised";
-}
-
-const char* input_status_name(winrt::Windows::Media::Audio::AudioDeviceNodeCreationStatus s) {
-    using S = winrt::Windows::Media::Audio::AudioDeviceNodeCreationStatus;
-    switch (s) {
-    case S::Success:
-        return "Success";
-    case S::DeviceNotAvailable:
-        return "DeviceNotAvailable";
-    case S::FormatNotSupported:
-        return "FormatNotSupported";
-    case S::UnknownFailure:
-        return "UnknownFailure";
-    case S::AccessDenied:
-        return "AccessDenied";
-    }
-    return "Unrecognised";
-}
-
-// json_escape is in xllama::json_utils.h — included above.
-
-} // namespace
-#endif // XLLAMA_UWP
-
 void run_mic_probe() {
 #ifdef XLLAMA_UWP
-    using namespace winrt::Windows::Media::Audio;
     using winrt::Windows::Foundation::Metadata::ApiInformation;
-    using winrt::Windows::Media::AudioBufferAccessMode;
-    using winrt::Windows::Media::Capture::MediaCategory;
-    using winrt::Windows::Media::Render::AudioRenderCategory;
 
     log_output("[xllama] mic: probing AppContainer audio capture (WS-F / H16.6)\n");
 
-    // Capture duration. Three seconds is the card's number; long enough that a
-    // hum or a breath clears the silence floor, short enough to keep the whole
-    // probe inside one app launch.
+    // Capture duration per device. Three seconds is the card's number; long
+    // enough that a hum or a breath clears the silence floor, short enough to
+    // keep the whole probe inside one app launch.
     const int capture_ms = 3000;
-
-    int ag_present = 0, mc_present = 0;
-    std::string graph_status = "not-attempted";
-    std::string input_status = "not-attempted";
+    ::xllama::MicProbeReceipt receipt;
+    receipt.capture_ms = capture_ms;
     std::string error;
-    uint32_t sample_rate = 0, channels = 0;
-    uint64_t samples = 0;
-    double rms = -1.0, peak = -1.0;
+
+    // One capture through MicRecorder, the recorder dictation uses: open the
+    // device (empty id: the system default endpoint), record, close.
+    auto capture = [&](const std::string& device_id, ::xllama::MicDeviceCapture& out,
+                       MicOpenResult* opened) {
+        MicRecorder rec;
+        const MicOpenResult r = rec.open(device_id);
+        out.input_node_status = r.input_status;
+        if (opened)
+            *opened = r;
+        if (!r.ok())
+            return;
+        rec.start();
+        std::this_thread::sleep_for(std::chrono::milliseconds(capture_ms));
+        rec.stop();
+        out.samples = rec.samples();
+        out.rms = rec.rms();
+        out.peak = rec.peak();
+    };
 
     try {
-        ag_present = ApiInformation::IsTypePresent(L"Windows.Media.Audio.AudioGraph") ? 1 : 0;
-        mc_present = ApiInformation::IsTypePresent(L"Windows.Media.Capture.MediaCapture") ? 1 : 0;
-
-        if (ag_present) {
-            AudioGraphSettings settings(AudioRenderCategory::Speech);
-            auto graph_result = AudioGraph::CreateAsync(settings).get();
-            graph_status = graph_status_name(graph_result.Status());
-
-            if (graph_result.Status() == AudioGraphCreationStatus::Success) {
-                auto graph = graph_result.Graph();
-                sample_rate = graph.EncodingProperties().SampleRate();
-                channels = graph.EncodingProperties().ChannelCount();
-
-                auto in_result = graph.CreateDeviceInputNodeAsync(MediaCategory::Speech).get();
-                input_status = input_status_name(in_result.Status());
-
-                if (in_result.Status() == AudioDeviceNodeCreationStatus::Success) {
-                    auto out = graph.CreateFrameOutputNode();
-                    in_result.DeviceInputNode().AddOutgoingConnection(out);
-
-                    // QuantumStarted fires on the audio engine thread; the graph
-                    // is stopped and the handler revoked before these are read.
-                    std::mutex acc_mu;
-                    double sum_sq = 0.0, pk = 0.0;
-                    uint64_t n = 0;
-
-                    auto token = graph.QuantumStarted(
-                        [&](AudioGraph const&, winrt::Windows::Foundation::IInspectable const&) {
-                            try {
-                                auto frame = out.GetFrame();
-                                auto buffer = frame.LockBuffer(AudioBufferAccessMode::Read);
-                                auto ref = buffer.CreateReference();
-                                uint8_t* data = nullptr;
-                                uint32_t cap = 0;
-                                if (FAILED(ref.as<IMemoryBufferByteAccessXll>()->GetBuffer(&data,
-                                                                                           &cap)))
-                                    return;
-                                const float* f = reinterpret_cast<const float*>(data);
-                                const size_t count = cap / sizeof(float);
-                                double s2 = 0.0, p = 0.0;
-                                for (size_t i = 0; i < count; ++i) {
-                                    const double v = static_cast<double>(f[i]);
-                                    s2 += v * v;
-                                    const double a = v < 0 ? -v : v;
-                                    if (a > p)
-                                        p = a;
-                                }
-                                std::lock_guard<std::mutex> lk(acc_mu);
-                                sum_sq += s2;
-                                n += count;
-                                if (p > pk)
-                                    pk = p;
-                            } catch (...) {
-                                // A throw here would cross the audio thread and take
-                                // the process; the probe would rather lose a quantum.
-                            }
-                        });
-
-                    graph.Start();
-                    ::Sleep(static_cast<DWORD>(capture_ms));
-                    graph.Stop();
-                    graph.QuantumStarted(token); // revoke before reading
-
-                    std::lock_guard<std::mutex> lk(acc_mu);
-                    samples = n;
-                    peak = pk;
-                    rms = n ? std::sqrt(sum_sq / static_cast<double>(n)) : 0.0;
-                }
+        receipt.audiograph_type_present =
+            ApiInformation::IsTypePresent(L"Windows.Media.Audio.AudioGraph") ? 1 : 0;
+        receipt.mediacapture_type_present =
+            ApiInformation::IsTypePresent(L"Windows.Media.Capture.MediaCapture") ? 1 : 0;
+        receipt.capability_access = ::xllama::bridge::mic_capability_access();
+        log_output("[mic] recorded access: " + receipt.capability_access + "\n");
+        if (receipt.audiograph_type_present) {
+            // The system default endpoint: the top-level fields, as before.
+            ::xllama::MicDeviceCapture def;
+            MicOpenResult opened;
+            capture("", def, &opened);
+            receipt.graph_status = opened.graph_status;
+            receipt.input_node_status = opened.input_status;
+            receipt.sample_rate = opened.sample_rate;
+            receipt.channels = opened.channels;
+            receipt.samples = def.samples;
+            receipt.rms = def.rms;
+            receipt.peak = def.peak;
+            // Then every listed device on its own: a headset and a USB
+            // microphone are separate devices the speech settings choose from.
+            std::string listing;
+            const auto devices = list_capture_devices(&listing);
+            if (listing != "ok") {
+                error = "capture device enumeration: " + listing;
+                log_output("[mic] device enumeration " + listing + "\n");
+            }
+            for (const auto& d : devices) {
+                ::xllama::MicDeviceCapture c;
+                c.id = d.id;
+                c.name = d.name;
+                c.is_default = d.is_default;
+                capture(d.id, c, nullptr);
+                log_output("[mic] device '" + d.name + "' " + c.input_node_status +
+                           " rms=" + std::to_string(c.rms) + "\n");
+                receipt.devices.push_back(std::move(c));
             }
         }
     } catch (winrt::hresult_error const& e) {
@@ -1066,48 +937,21 @@ void run_mic_probe() {
     } catch (...) {
         error = "unknown exception";
     }
+    receipt.error = error;
 
-    char json[1024];
-    snprintf(json, sizeof(json),
-             "{\n"
-             "  \"audiograph_type_present\": %d,\n"
-             "  \"mediacapture_type_present\": %d,\n"
-             "  \"graph_status\": \"%s\",\n"
-             "  \"input_node_status\": \"%s\",\n"
-             "  \"sample_rate\": %u,\n"
-             "  \"channels\": %u,\n"
-             "  \"capture_ms\": %d,\n"
-             "  \"samples\": %llu,\n"
-             "  \"rms\": %.8f,\n"
-             "  \"peak\": %.8f,\n"
-             "  \"error\": \"%s\"\n"
-             "}\n",
-             ag_present, mc_present, xllama::json_escape(graph_status).c_str(),
-             xllama::json_escape(input_status).c_str(), sample_rate, channels, capture_ms,
-             static_cast<unsigned long long>(samples), rms, peak,
-             xllama::json_escape(error).c_str());
-
-    log_output(std::string("[mic] ") + graph_status + " / " + input_status +
-               " rms=" + std::to_string(rms) + " samples=" + std::to_string(samples) +
+    log_output(std::string("[mic] ") + receipt.graph_status + " / " + receipt.input_node_status +
+               " rms=" + std::to_string(receipt.rms) +
+               " samples=" + std::to_string(receipt.samples) +
+               " devices=" + std::to_string(receipt.devices.size()) +
                (error.empty() ? "" : (" error=" + error)) + "\n");
-
-    const std::string path = resolve_local_path("mic-result.json");
-    FILE* fp = _wfopen(utf8_to_wstring(path).c_str(), L"w");
-    if (fp) {
-        fputs(json, fp);
-        fclose(fp);
-    } else {
-        log_output("[xllama] mic: cannot open mic-result.json\n");
-    }
 
     // The .done marker is written even when the probe failed — the host waits
     // on it, and a missing marker must mean "the process died", not "the answer
     // was no". That distinction is the whole reason for the try/catch above.
-    FILE* done = _wfopen(utf8_to_wstring(resolve_local_path("mic-result.json.done")).c_str(), L"w");
-    if (done) {
-        fputs(error.empty() ? "ok\n" : "error\n", done);
-        fclose(done);
-    }
+    if (!write_local_receipt("mic-result.json",
+                             crlf_line_ends(::xllama::format_mic_probe_json(receipt)),
+                             error.empty() ? "ok\r\n" : "error\r\n", ReceiptMarker::Always))
+        log_output("[xllama] mic: cannot open mic-result.json\n");
     log_output("[xllama] mic-result.json written\n");
 #endif
 }
@@ -1155,13 +999,8 @@ xllama::TrainingResult run_train_job_localized(const xllama::TrainingJob& job_in
             snprintf(lb, sizeof(lb), "[xllama] train: stage %s at %.1f s\n",
                      xllama::training_stage_name(p.stage), p.elapsed_s);
         log_output(lb);
-        const std::string json = xllama::format_train_progress_json(p);
-        const std::string prog_path = resolve_local_path("training/progress.json");
-        FILE* fp = _wfopen(utf8_to_wstring(prog_path).c_str(), L"w");
-        if (fp) {
-            fputs(json.c_str(), fp);
-            fclose(fp);
-        }
+        write_local_text("training/progress.json",
+                         crlf_line_ends(xllama::format_train_progress_json(p)));
         if (prev_progress)
             prev_progress(p);
     };

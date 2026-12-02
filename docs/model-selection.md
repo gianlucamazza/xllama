@@ -83,7 +83,7 @@ and llama.cpp (GGUF, CPU).
 
 | Model                          | On-disk (merged) | CPU EP                                                                          | DirectML EP                                      | Notes                                                                                                                                 |
 | ------------------------------ | ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| SmolLM2-360M-Instruct INT4 CPU | ~421 MB          | ✅ ORT baseline (shipped t6 asset; figures in [`benchmarks.md`](benchmarks.md)) | ❌ `80070057` (CPU-int4 graph in DML fused node) | ORT-only default; size from `manifest.json` `approx_bytes`                                                                            |
+| SmolLM2-360M-Instruct INT4 CPU | ~421 MB          | ✅ ORT baseline (shipped t6 asset; figures in [`benchmarks.md`](benchmarks.md)) | ❌ `80070057` (CPU-int4 graph in DML fused node) | ORT baseline; size from `manifest.json` `approx_bytes`                                                                                |
 | SmolLM2-360M-Instruct INT4 DML | 285 MB           | —                                                                               | ⚠️ slow and wrong logits (#91)                   | Built with ORT GenAI model builder (`-p int4 -e dml`); CPU ~8× faster — and DML text output is numerically wrong on this device (#91) |
 | SmolLM2-1.7B-Instruct INT4 CPU | 1.4 GB           | ✅ in-app (`models-v1` catalogue)                                               | —                                                | Console-validated; figures in [`benchmarks.md`](benchmarks.md); also USB/LocalState                                                   |
 | Phi-3.5-mini Q3_K_S (GGUF)     | 1.68 GB          | ✅ H4 A/B (figures in [`benchmarks.md`](benchmarks.md))                         | —                                                | Loses speed+RAM vs Llama-3.2-3B Q3; **not** catalogue (`phase7-scale.csv`)                                                            |
@@ -235,8 +235,8 @@ the existing GGUF/`Session`/`ChatFormat` path with optional catalogue knobs.
 
 **Shipped (console phase14):** coding `qwen25-coder-1.5b` (the coding option)
 and `qwen25-coder-0.5b` (fast);
-chat `qwen3-1.7b`; reasoning `lfm25-1.2b-thinking` (CoT stripped for display via
-`model_is_thinking`). **Not catalogue:** FIM, tools/agents, and
+chat `qwen3-1.7b`. The phase14 reasoning entry, lfm25-1.2b-thinking, was
+retired on 2026-12-02 (#981); see [model-matrix.md](./model-matrix.md). **Not catalogue:** FIM, tools/agents, and
 `qwen25-coder-3b` (non-commercial research licence; benchmark only).
 Metrics: [benchmarks.md](./benchmarks.md), status:
 [model-matrix.md](./model-matrix.md).
@@ -324,10 +324,10 @@ path only.
 | ---------------- | --------- | ---------------- | ------------------------------------------------------------------- |
 | Qwen3.5-0.8B     | llama.cpp | ~533 MB          | ✅ `qwen35-0.8b` — optional modern GGUF                             |
 | LFM2.5-230M      | llama.cpp | ~149 MB          | ✅ `lfm25-230m` — floor; QAD Q4_0                                   |
-| LFM2.5-350M      | llama.cpp | ~219 MB          | ✅ `lfm25-350m` — default chat; QAD Q4_0                            |
+| LFM2.5-350M      | llama.cpp | ~219 MB          | ✅ `lfm25-350m` — recommended chat; QAD Q4_0                        |
 | LFM2.5-1.2B      | llama.cpp | ~696 MB          | ✅ `lfm25-1.2b-instruct` — balanced; QAD Q4_0                       |
 | LFM2-2.6B        | llama.cpp | ~1.56 GB         | ✅ `lfm2-2.6b` — quality                                            |
-| Phi-4-mini       | llama.cpp | ~2.49 GB         | ✅ `phi4-mini` — T3 PASS (#268)                                     |
+| Granite 4.2 3B   | llama.cpp | ~2.24 GB         | ✅ `granite42-3b`: replaced Phi-4-mini 2026-12-01 (#521)            |
 | MiniCPM5-1B      | llama.cpp | ~688 MB          | ⛔ rejected — measured: Series S H9 3/8 (#267)                      |
 | Qwen3-0.6B       | ORT GenAI | 969 MB merged    | ✅ builds; heavy (151k-vocab embedding dominates)                   |
 | Gemma-3-270M     | llama.cpp | 253 MB           | ✅ `gemma3-270m` — fast, tiny, fits easily                          |

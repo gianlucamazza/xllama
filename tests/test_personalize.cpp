@@ -5,8 +5,10 @@
 #include "xllama/training.h"
 
 #include "test_tmpdir.h"
+#include "xllama/local_knob.h"
 #include <doctest/doctest.h>
 
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -93,15 +95,6 @@ TEST_CASE("format_personalize_job_json: round-trips through the job parser") {
     CHECK(parsed.param_filter == job.param_filter);
     CHECK(parsed.epochs == job.epochs);
     CHECK(parsed.max_retention_loss_increase == job.max_retention_loss_increase);
-}
-
-TEST_CASE("personalized_manifest_override_json: shape for LocalState merge") {
-    const std::string j = personalized_manifest_override_json(
-        "personalized", "Personalized (from your feedback)", 400000000);
-    CHECK(j.find("\"name\": \"personalized\"") != std::string::npos);
-    CHECK(j.find("\"kind\": \"gguf\"") != std::string::npos);
-    CHECK(j.find("\"filename\": \"model.gguf\"") != std::string::npos);
-    CHECK(j.find("400000000") != std::string::npos);
 }
 
 TEST_CASE("count_preference_samples: by origin, skipping dislike, empty and unlabelled lines") {
@@ -342,77 +335,130 @@ TEST_CASE("make_train_outcome and format_train_outcome: the five ways a run ends
     CHECK(make_train_outcome(text_only, false, "", 1.5).kind == TrainOutcomeKind::Failed);
 }
 
-TEST_CASE("personalized manifest preserves other overrides and refuses invalid local state") {
-    const TestTmpDir tmp;
-    const auto path = tmp.path / "manifest.json";
-    const std::string old = R"({"channel":"lab","models":[{"name":"a","unknown":1},{"name":"b"}]})";
-    std::ofstream(path) << old;
-    std::string err;
-    REQUIRE(publish_personalized_manifest(path, 1024, &err));
-    REQUIRE(publish_personalized_manifest(path, 2048, &err));
-    std::ifstream file(path);
-    const std::string saved((std::istreambuf_iterator<char>(file)), {});
-    file.close();
-    CHECK(saved.find("\"channel\": \"lab\"") != saved.npos);
-    CHECK(saved.find("\"unknown\": 1") != saved.npos);
-    CHECK(saved.find("\"name\": \"b\"") != saved.npos);
-    CHECK(saved.find("1024") == saved.npos);
-    CHECK(saved.find("2048") != saved.npos);
-    std::ofstream(path) << "{bad";
-    CHECK_FALSE(publish_personalized_manifest(path, 12, &err));
-    std::ifstream invalid(path);
-    CHECK(std::string(std::istreambuf_iterator<char>(invalid), {}) == "{bad");
-}
-
-TEST_CASE("personalized model publication restores all three files after interruption") {
+TEST_CASE("personalized: a pre-provenance model moves to trained/ and leaves the override") {
     namespace fs = std::filesystem;
     const TestTmpDir tmp;
     const auto& root = tmp.path;
-    const auto merged = root / "merged.gguf";
-    const auto manifest = root / "manifest.json";
-    const auto dir = root / "models" / "personalized";
-    const auto model = dir / "model.gguf";
-    const auto marker = dir / ".complete";
-    const auto read = [](const fs::path& path) {
-        std::ifstream in(path, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), {});
-    };
-    std::ofstream(manifest) << R"({"models":[{"name":"custom"}]})";
-    std::ofstream(merged) << "trained generation";
+    const auto legacy = root / "models" / "personalized";
+    fs::create_directories(legacy);
+    std::ofstream(legacy / "model.gguf") << "old weights";
+    std::ofstream(legacy / ".complete") << "ok";
+    std::ofstream(root / "manifest.json")
+        << R"({"models":[{"name":"custom","display":"Mine"},{"name":"personalized","kind":"gguf"}]})";
     std::string error;
-    REQUIRE(publish_personalized_model(root, merged, &error));
-    const auto previous_manifest = read(manifest);
-    CHECK(previous_manifest.find("custom") != previous_manifest.npos);
-    REQUIRE(read(model) == "trained generation");
-    REQUIRE(read(marker) == "ok");
-
-    for (const auto* abandoned : {".publish-stage", ".publish-done"}) {
-        fs::create_directory(dir / abandoned);
-        std::ofstream(dir / abandoned / "weights") << "disposable model bytes";
-        REQUIRE(recover_personalized_publication(root, &error));
-        CHECK_FALSE(fs::exists(dir / abandoned));
-        CHECK(read(model) == "trained generation");
-        CHECK(read(manifest) == previous_manifest);
-        CHECK(read(marker) == "ok");
-    }
-    const auto journal = dir / ".publish-pending";
-    fs::create_directory(journal);
-    fs::rename(model, journal / "old-model");
-    fs::copy_file(manifest, journal / "old-manifest");
-    fs::copy_file(marker, journal / "old-marker");
-    std::ofstream(model) << "interrupted generation";
-    std::ofstream(manifest) << "interrupted manifest";
-    fs::remove(marker);
     REQUIRE(recover_personalized_publication(root, &error));
-    CHECK(read(model) == "trained generation");
-    CHECK(read(manifest) == previous_manifest);
-    CHECK(read(marker) == "ok");
+    CHECK_FALSE(fs::exists(legacy));
+    const auto trained = list_trained_models(root);
+    REQUIRE(trained.size() == 1);
+    CHECK(trained[0].id == "personalized");
+    CHECK(trained[0].base.id.empty());
+    CHECK(trained[0].base.source.find("not recorded") == 0);
+    CHECK(trained[0].model_bytes == std::string("old weights").size());
+    std::ifstream m(root / "manifest.json");
+    const std::string manifest(std::istreambuf_iterator<char>(m), {});
+    CHECK(manifest.find("custom") != manifest.npos);
+    CHECK(manifest.find("personalized") == manifest.npos);
+    // Idempotent: nothing left to move.
     REQUIRE(recover_personalized_publication(root, &error));
+    CHECK(list_trained_models(root).size() == 1);
+}
 
-    std::ofstream(manifest) << "invalid existing override";
-    std::ofstream(merged) << "next generation";
-    CHECK_FALSE(publish_personalized_model(root, merged, &error));
-    CHECK(read(model) == "trained generation");
-    CHECK(read(manifest) == "invalid existing override");
-    CHECK(read(marker) == "ok");
+TEST_CASE("personalized: an interrupted old-layout publication rolls back before the move") {
+    namespace fs = std::filesystem;
+    const TestTmpDir tmp;
+    const auto& root = tmp.path;
+    const auto legacy = root / "models" / "personalized";
+    const auto journal = legacy / ".publish-pending";
+    fs::create_directories(journal);
+    std::ofstream(journal / "old-model") << "previous weights";
+    std::ofstream(journal / "old-marker") << "ok";
+    std::ofstream(journal / "old-manifest") << R"({"models":[{"name":"custom"}]})";
+    std::ofstream(legacy / "model.gguf") << "half-written";
+    std::ofstream(root / "manifest.json") << "interrupted manifest";
+    std::string error;
+    REQUIRE(recover_personalized_publication(root, &error));
+    const auto trained = list_trained_models(root);
+    REQUIRE(trained.size() == 1);
+    std::ifstream w(root / "trained" / "personalized" / "model.gguf");
+    CHECK(std::string(std::istreambuf_iterator<char>(w), {}) == "previous weights");
+    std::ifstream m(root / "manifest.json");
+    CHECK(std::string(std::istreambuf_iterator<char>(m), {}).find("custom") != std::string::npos);
+}
+
+TEST_CASE("personalized: nothing to migrate is success and leaves other files alone") {
+    const TestTmpDir tmp;
+    std::ofstream(tmp.path / "manifest.json") << R"({"models":[{"name":"custom"}]})";
+    std::string error;
+    REQUIRE(recover_personalized_publication(tmp.path, &error));
+    CHECK(list_trained_models(tmp.path).empty());
+    std::ifstream m(tmp.path / "manifest.json");
+    CHECK(std::string(std::istreambuf_iterator<char>(m), {}) ==
+          R"({"models":[{"name":"custom"}]})");
+}
+
+TEST_CASE("personalize_base_provenance: catalogue pin, sidecar, or an honest unknown") {
+    ManifestEntry cat;
+    cat.name = L"smollm2-360m-q4km";
+    cat.files = {ModelFile{L"LICENSE", L"", 1, L"aa", L"licence"},
+                 ModelFile{L"m.gguf", L"", 2, L"bb", L""}};
+    TrainedBase b = personalize_base_provenance("models/smollm2-360m-q4km", &cat, "");
+    CHECK(b.id == "smollm2-360m-q4km");
+    CHECK(b.sha256 == "bb");
+    CHECK(b.source == "catalogue");
+    cat.origin = ModelOrigin::Override; // an operator entry is not a catalogue base
+    b = personalize_base_provenance("models/smollm2-360m-q4km", &cat, "");
+    CHECK(b.id.empty());
+    b = personalize_base_provenance(
+        "training/base-f16.gguf", nullptr,
+        R"({"source":"hf:HuggingFaceTB/SmolLM2-360M-Instruct f16","base":"smollm2-360m"})");
+    CHECK(b.file == "training/base-f16.gguf");
+    CHECK(b.source == "hf:HuggingFaceTB/SmolLM2-360M-Instruct f16");
+    CHECK(b.id == "smollm2-360m");
+    b = personalize_base_provenance("training/base-f16.gguf", nullptr, "");
+    CHECK(b.id.empty());
+    CHECK(b.source.find("no training/base-f16.json") != std::string::npos);
+}
+
+TEST_CASE("publish_personalized_model: publishes with provenance and drops the merged duplicate") {
+    namespace fs = std::filesystem;
+    const TestTmpDir tmp;
+    const auto merged = tmp.path / "training" / "out" / "personalized" / "merged.gguf";
+    fs::create_directories(merged.parent_path());
+    std::ofstream(merged) << "trained generation";
+    TrainOutcome outcome;
+    outcome.retention_base = 1.6;
+    outcome.retention_trained = 1.8;
+    outcome.retention_limit = 1.5;
+    TrainedBase base;
+    base.file = "training/base-f16.gguf";
+    base.source = "hf:x";
+    const TrainedModel meta = make_personalized_model(base, "2026-12-01T21:00:00Z", 12, outcome);
+    std::string error;
+    REQUIRE(publish_personalized_model(tmp.path, meta, merged, &error));
+    CHECK_FALSE(fs::exists(merged));
+    const auto trained = list_trained_models(tmp.path);
+    REQUIRE(trained.size() == 1);
+    CHECK(trained[0].samples == 12);
+    CHECK(trained[0].created == "2026-12-01T21:00:00Z");
+    CHECK(trained[0].retention_trained == doctest::Approx(1.8));
+    CHECK(trained[0].base.source == "hf:x");
+    CHECK_FALSE(fs::exists(tmp.path / "models" / "personalized"));
+    CHECK_FALSE(fs::exists(tmp.path / "manifest.json"));
+}
+
+// #1044: training/progress.json byte for byte. No receipt from before #1038
+// exists, so this pins the current format: one line, no line end.
+TEST_CASE("format_train_progress_json: exact bytes") {
+    DeviceTrainProgress p;
+    p.stage = TrainStage::Train;
+    p.epoch = 2;
+    p.epochs = 8;
+    p.ibatch = 10;
+    p.ibatch_max = 10;
+    p.loss = 1.5;
+    p.elapsed_s = 61.26;
+    const std::string j = format_train_progress_json(p);
+    CHECK(j == "{\"stage\":\"train\",\"epoch\":2,\"epochs\":8,\"ibatch\":10,\"ibatch_max\":10,"
+               "\"loss\":1.500000,\"fraction\":0.3250,\"elapsed_s\":61.3}");
+    CHECK(xllama::crlf_line_ends(j) == j);
 }

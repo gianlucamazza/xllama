@@ -46,7 +46,7 @@ done
 # "sd-turbo-fp16 incomplete" — a fourth run spent on exactly what this list
 # exists to prevent. If a gate seeds a model, it is named here.
 GATE_MODELS=(smollm2-360m-cpu-int4 smollm2-360m-dml-fp16-v2 lfm25-350m
-	qwen25-coder-0.5b lfm25-1.2b-thinking sd-turbo-fp16)
+	qwen25-coder-0.5b lfm25-8b-a1b sd-turbo-fp16)
 BRANCH="${BRANCH:-$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)}"
 ARTIFACT_NAME="xllama-appx"
 if [[ "$STORE_SKU" == true ]]; then

@@ -20,6 +20,10 @@
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/make-op-repro.py -o build/op-repro
 #   ./scripts/validate-op-repro.sh [build/op-repro]
+#
+# On every exit the repro files are removed from LocalState and the app is
+# started again if it was running. RAW_RECEIPT_DIR, when set, receives each
+# variant's repro.done byte for byte as <variant>-repro.done.
 
 set -euo pipefail
 
@@ -52,7 +56,15 @@ PFN=$("${DEPLOY}" pfn 2>/dev/null)
 }
 
 TMPDIR_LOCAL=$(mktemp -d)
-trap 'rm -rf "$TMPDIR_LOCAL"; wdp_curl_auth_cleanup' EXIT
+
+# The headless run replaces the UI process with one that exits. Remember the
+# app before touching anything; on every exit remove this script's files and
+# start the app again if it was running (#1084).
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-app-state.sh"
+console_app_state_capture "$DEPLOY" "$PFN"
+REPRO_FILES=(oprepro.flag repro.done repro-out-cpu.bin repro-out-dml.bin repro.onnx repro-input.bin
+	repro-opt.txt)
 
 WDP_FILE="${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState"
 
@@ -74,6 +86,17 @@ restart_app() {
 	# One stop and one start for every script: scripts/deploy.sh (#964).
 	"${DEPLOY}" restart-app "$PFN" >/dev/null
 }
+
+# shellcheck disable=SC2329 # called from the EXIT trap
+cleanup() {
+	local f
+	for f in "${REPRO_FILES[@]}"; do
+		delete_file "$f"
+	done
+	rm -rf "$TMPDIR_LOCAL"
+	wdp_curl_auth_cleanup
+}
+trap 'console_app_state_finish "$?" cleanup' EXIT
 
 overall=0
 for d in "${REPRO_ROOT}"/*/; do
@@ -106,6 +129,10 @@ for d in "${REPRO_ROOT}"/*/; do
 		sleep 5
 		((elapsed += 5))
 	done
+	if [[ -n "${RAW_RECEIPT_DIR:-}" ]]; then
+		mkdir -p "$RAW_RECEIPT_DIR"
+		cp "${TMPDIR_LOCAL}/repro.done" "$RAW_RECEIPT_DIR/${variant}-repro.done"
+	fi
 	if [[ "$(cat "${TMPDIR_LOCAL}/repro.done")" != "ok" ]]; then
 		echo "  FAIL: device reported: $(cat "${TMPDIR_LOCAL}/repro.done")"
 		overall=1

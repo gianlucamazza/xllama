@@ -13,14 +13,14 @@ Every D3D12 submission in this repository answers the same question after `Execu
 Two implementations answer it today and share no code:
 
 - The probes (`gpubw`, `gpugemv`, `gpustep`) use `ProbeMarker`, `ProbeSlot` and `QueueFence::retire_probe` in [d3d12_compute.h](../../../src/bridge/d3d12_compute.h) and [d3d12_compute.cpp](../../../src/bridge/d3d12_compute.cpp).
-- The GGML backend uses `poll_submission`, `wait_submission` and `run_now` in [ggml_d3d12.cpp](../../../src/bridge/ggml_d3d12.cpp) (lines 1345-1457), with its own fence, target counter and `marker_accepted` flag on `struct Gpu`.
+- The GGML backend uses `poll_submission`, `wait_submission` and `run_now` in [ggml_d3d12.cpp](https://github.com/gianlucamazza/xllama/blob/127701240ad4d5443f6e3708189869375e754105/src/bridge/ggml_d3d12.cpp#L1345-L1457) (lines 1345-1457), with its own fence, target counter and `marker_accepted` flag on `struct Gpu`.
 
 They already disagree. When `Signal` is rejected, the backend calls `GetDeviceRemovedReason()` to tell a live queue from a removed device; `ProbeMarker::retire` only looks for a fence value of `UINT64_MAX`.
 
 The backend also has no way to be given a device or a queue. Tests therefore reach it through its text:
 
 - `tests/d3d12_weight_transfer_source.py` (removed in S1-4; a copy is kept with [the evidence it served](../../research/evidence/2026-11-28-d3d12-rejected-signal/d3d12_weight_transfer_source.py)) cut function bodies out of `ggml_d3d12.cpp` by signature string and by the comment `// Record into the shared list`, and the Linux test compiles the result against a queue double.
-- [graph.cpp](../../../tests/windows/d3d12-graph-ownership/graph.cpp) does `#include "ggml_d3d12.cpp"` to gate the backend's queue and read `Gpu` fields.
+- [graph.cpp](../../../tests/windows/d3d12-graph-ownership/graph.cpp) does `#include "ggml_d3d12.cpp"` to gate the backend's queue and read `Gpu` fields. (Since stage 3 it includes `ggml_d3d12_internal.h`; `ggml_d3d12.cpp` no longer exists.)
 - Three harnesses rename `create_device` with a compile definition to substitute a WARP device.
 
 Stage 1 leaves one implementation of the protocol, used by both owners, and gives tests a real seam. It is the backend half of [#714](https://github.com/gianlucamazza/xllama/issues/714).
@@ -144,7 +144,7 @@ The code the slicer cut is `template <class B> struct D3d12Transfer` in `src/bri
 
 `B` is a backend description. It names the state type, the buffer context, the command-list, submitted-list, resource and GPU-address types, the native status type with its success value and failure test, the staging size, and the `gpu()`, `yield()` and `log()` calls. The header's own comment lists what each must provide.
 
-`ggml_d3d12.cpp` defines `NativeBackend` with the D3D12 types and uses `Transfer = D3d12Transfer<NativeBackend>`; the static members are ordinary functions, so GGML's buffer interface tables take their addresses directly. The two public entry points, `ggml_d3d12_take_stats` and `poll_ggml_submission_retirement`, call into it. `tests/d3d12_queue_double.h` defines `QueueDoubleBackend` over its synthetic queue, fence, device and buffers, and the test runs the same code.
+`ggml_d3d12_gpu.h` (`ggml_d3d12.cpp` until the [stage 3 split](2026-12-01-d3d12-stage3-split.md)) defines `NativeBackend` with the D3D12 types and uses `Transfer = D3d12Transfer<NativeBackend>`; the static members are ordinary functions, so GGML's buffer interface tables take their addresses directly. The two public entry points, `ggml_d3d12_take_stats` and `poll_ggml_submission_retirement`, call into it. `tests/d3d12_queue_double.h` defines `QueueDoubleBackend` over its synthetic queue, fence, device and buffers, and the test runs the same code.
 
 A fragment included textually by both sides was built first and withdrawn: it was not a header, and its dependencies were whatever names happened to be in scope.
 

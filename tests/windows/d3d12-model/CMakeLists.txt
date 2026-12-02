@@ -21,7 +21,9 @@ target_link_libraries(model-logits PRIVATE llama ggml-cpu)
 
 if(WIN32)
     target_sources(model-logits PRIVATE ../common/warp_device.cpp
-        "${bridge}/ggml_d3d12.cpp" "${bridge}/d3d12_compute.cpp"
+        "${bridge}/ggml_d3d12_init.cpp" "${bridge}/ggml_d3d12_buffers.cpp"
+        "${bridge}/ggml_d3d12_graph.cpp" "${bridge}/ggml_d3d12_device.cpp"
+        "${bridge}/ggml_d3d12_selftest.cpp" "${bridge}/d3d12_q8_quant.cpp" "${bridge}/d3d12_compute.cpp"
         "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
         "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
         "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")
@@ -42,7 +44,11 @@ set_target_properties(model-logits PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_
 # Linux CPU arm (no D3D12 device) must leave them empty.
 add_executable(bench-row bench-row.cpp
     "${bridge}/inference.cpp" "${bridge}/bench.cpp" "${bridge}/chat_prompt.cpp"
-    "${bridge}/thinking_split.cpp" "${bridge}/prompt_budget.cpp" "${bridge}/ggml_d3d12.cpp"
+    "${bridge}/memory_admission.cpp"
+    "${bridge}/thinking_split.cpp" "${bridge}/prompt_budget.cpp"
+    "${bridge}/ggml_d3d12_init.cpp" "${bridge}/ggml_d3d12_buffers.cpp"
+    "${bridge}/ggml_d3d12_graph.cpp" "${bridge}/ggml_d3d12_device.cpp"
+    "${bridge}/ggml_d3d12_selftest.cpp" "${bridge}/d3d12_q8_quant.cpp"
     "${bridge}/ggml_d3d12_rules.cpp" "${bridge}/ggml_d3d12_emulation.cpp"
     "${bridge}/ggml_d3d12_report.cpp" "${bridge}/ggml_d3d12_stub.cpp"
     "${bridge}/platform.cpp" "${bridge}/path_utils.cpp" "${bridge}/local_knob.cpp")

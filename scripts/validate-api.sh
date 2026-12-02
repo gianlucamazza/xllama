@@ -5,7 +5,7 @@
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>
+#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|prefs|train|compat|all>
 #
 #   spike  bind gate only: GET / -> HTTP 200 (proves the StreamSocketListener
 #          survives the Series S firewall/PLM). No inference.
@@ -42,6 +42,18 @@
 #          (400/400/413/411/400/408) and a refused POST appends no sample.
 #   embed  Ollama native + legacy and OpenAI float/base64 embeddings. Requires
 #          EMBED_MODEL to identify an embedding GGUF already on the console.
+#   transcribe  POST /v1/audio/transcriptions (ADR 0016,
+#          validate-transcription.py): a speech clip in json and text, silence
+#          as empty text, and the refusals (audio_too_long, a non-WAV upload,
+#          missing fields, stream, verbose_json, an absent model, a model
+#          with another role). TRANSCRIBE_CLIP must name a speech WAV on this
+#          host; TRANSCRIBE_MODEL (default whisper-base-cpu-fp32) must be on the
+#          console; TRANSCRIBE_LANGUAGE (default en) and TRANSCRIBE_EXPECT
+#          (words the transcript must hold) are optional. TRANSCRIBE_BUDGET_MS
+#          sets the asr_budget_ms.txt knob first: that run must be 503
+#          transcription_timeout, and the run after it, with the knob
+#          removed, must pass (#1059). Not part of `all`,
+#          which needs no speech clip.
 #   disconnect  a streamed client that leaves during a long prefill releases
 #          the session (#581): the keepalive write fails, the prefill aborts,
 #          and a probe is served within DISCONNECT_LIMIT_S (default 30) while the
@@ -791,6 +803,36 @@ validate_embed() {
 	python3 "${SCRIPT_DIR}/validate-embedding.py" "$API_URL" "$embed_model" "${evidence_args[@]}"
 }
 
+validate_transcribe() {
+	echo "=== transcribe: /v1/audio/transcriptions (ADR 0016) ==="
+	local model="${TRANSCRIBE_MODEL:-whisper-base-cpu-fp32}"
+	if [[ -z "${TRANSCRIBE_CLIP:-}" || ! -f "${TRANSCRIBE_CLIP}" ]]; then
+		echo "  FAIL: TRANSCRIBE_CLIP must name a speech WAV on this host"
+		return 1
+	fi
+	local args=(--clip "$TRANSCRIBE_CLIP" --language "${TRANSCRIBE_LANGUAGE:-en}" --chat-model "$MODEL")
+	if [[ -n "${TRANSCRIBE_EXPECT:-}" ]]; then
+		# shellcheck disable=SC2206 # words, split on purpose
+		args+=(--expect ${TRANSCRIBE_EXPECT})
+	fi
+	if [[ -n "${XLLAMA_API_EVIDENCE_DIR:-}" ]]; then
+		args+=(--out "${XLLAMA_API_EVIDENCE_DIR}/transcribe-${model}.json")
+	fi
+	if [[ -n "${TRANSCRIBE_BUDGET_MS:-}" ]]; then
+		# #1059: a tiny asr_budget_ms.txt must end the run as 503
+		# transcription_timeout, and the next run without it must work.
+		local verdict=0
+		printf '%s' "$TRANSCRIBE_BUDGET_MS" >"${TMPDIR_LOCAL}/asr_budget_ms.txt"
+		upload_file "${TMPDIR_LOCAL}/asr_budget_ms.txt"
+		python3 "${SCRIPT_DIR}/validate-transcription.py" "$API_URL" "$model" "${args[@]}" \
+			--expect-timeout || verdict=1
+		delete_file "asr_budget_ms.txt"
+		python3 "${SCRIPT_DIR}/validate-transcription.py" "$API_URL" "$model" "${args[@]}" || verdict=1
+		return $verdict
+	fi
+	python3 "${SCRIPT_DIR}/validate-transcription.py" "$API_URL" "$model" "${args[@]}"
+}
+
 # --- Ollama model pull -----------------------------------------------------
 
 validate_pull() {
@@ -832,7 +874,20 @@ assert any(e.get("status") == "pulling model" for e in events)
 		verdict=1
 	fi
 
-	if [[ "$pull_kind" == "embedding" ]]; then
+	if [[ "$pull_kind" == "transcription" ]]; then
+		# ADR 0016 §3: the pull ends at the download; the model loads per request
+		# (validate-transcription.py drives that through the transcribe mode).
+		if python3 -c '
+import json,sys
+events=[json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+assert not any(e.get("status") == "loading model" for e in events), events
+' "${TMPDIR_LOCAL}/pull-stream.ndjson"; then
+			echo "  ok: transcription pull ended at the download (no loading model record)"
+		else
+			echo "  FAIL: transcription pull loaded the model as the session"
+			verdict=1
+		fi
+	elif [[ "$pull_kind" == "embedding" ]]; then
 		req=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1],"input":"pull smoke query"}))' "$pull_model")
 		code=$(curl -sS -m 300 -o "${TMPDIR_LOCAL}/pull-infer.json" -w "%{http_code}" \
 			-H 'Content-Type: application/json' -d "$req" "${API_URL}/api/embed" || echo "000")
@@ -1378,6 +1433,10 @@ embed)
 	validate_spike || exit 1
 	validate_embed
 	;;
+transcribe)
+	validate_spike || exit 1
+	validate_transcribe
+	;;
 compat)
 	validate_spike || exit 1
 	compat_args=(--tool-model "${TOOLS_MODEL:-$MODEL}" --ort-model "${ORT_MODEL:-}")
@@ -1410,7 +1469,7 @@ all)
 	exit $rc
 	;;
 *)
-	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all>" >&2
+	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|prefs|train|compat|all>" >&2
 	exit 1
 	;;
 esac

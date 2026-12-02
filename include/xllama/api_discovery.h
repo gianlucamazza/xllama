@@ -10,8 +10,10 @@
 #pragma once
 
 #include "xllama/model_sampling.h"
+#include "xllama/trained_model.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,10 +41,11 @@ struct ApiCapabilities {
     bool chat_context = false;      // options.num_ctx on chat requests (reduction only)
     bool reasoning_control = false; // reasoning_effort / enable_thinking / think (#648)
     bool catalog = false;           // /api/catalog
+    bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
-// images need the ORT diffusion pipeline (XLLAMA_USE_ORT).
+// images and transcriptions need ORT GenAI (XLLAMA_USE_ORT).
 ApiCapabilities build_api_capabilities();
 
 // The llama.cpp commit this build compiles (common/build-info.h); empty
@@ -78,6 +81,13 @@ struct ModelInfo {
     // value came from (model_sampling.h). Written for chat models only.
     bool has_sampling = false;
     ResolvedSampling sampling;
+    // Where the model comes from: "catalogue" (downloaded from the signed
+    // catalogue), "override" (the operator's LocalState manifest), "trained"
+    // (trained on this console, trained_model.h) or "custom" (files the
+    // catalogue does not describe).
+    std::string origin = "custom";
+    // Trained models only: what provenance.json says.
+    std::optional<TrainedModel> trained;
 };
 
 // OpenAI {"object":"list","data":[…]}: id/object/created/owned_by first,
@@ -86,7 +96,9 @@ struct ModelInfo {
 // the bare name and the trainer from the model card, present only when the
 // catalogue states them. A chat
 // model's "sampling" is {"temperature":…,"top_p":…,"top_k":…,
-// "repetition_penalty":…,"source":{<field>:"default"|"model"}}.
+// "repetition_penalty":…,"source":{<field>:"default"|"model"}}. "origin"
+// is always present; a trained model adds "trained":{"base":<catalogue id or
+// null>,"base_source":…,"method":…,"created":…,"samples":…}.
 std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t created);
 
 // GET /api/catalog lists a bundled catalogue entry unless its id is withdrawn
@@ -113,13 +125,22 @@ struct CatalogEntryInfo {
     // none of the fields gets once the model is installed.
     bool has_sampling = false;
     ResolvedSampling sampling;
+    // The catalogue's recommended chat model (model_recommendation.h).
+    bool recommended = false;
+    // Catalogue `measured` figures, Series S; decode_tps 0 = not measured.
+    double decode_tps = 0;
+    double prefill_tps = 0;
+    int peak_mib = 0;
 };
 
 // {"object":"list","data":[{"id":…,"display":…,"kind":…,"role":…,"n_ctx":…,
-//  "size_bytes":…,"installed":…,"pullable":…,"sampling":{…},
-//  "capabilities":{"reasoning":…,"embedding":…}}]}. "sampling" has the
-// /v1/models shape and is absent for an embedding model. "capabilities" holds
-// only what is known without the file: no "tools", which reads the GGUF.
+//  "size_bytes":…,"installed":…,"pullable":…,"recommended":…,"sampling":{…},
+//  "measured":{"hardware":"xbox-series-s","decode_tps":…,"prefill_tps":…,
+//  "peak_mib":…},"capabilities":{"reasoning":…,"embedding":…}}]}. "sampling"
+// has the /v1/models shape and is absent for an embedding model. "measured"
+// is absent when the catalogue has no figures, and "prefill_tps" when the row
+// has none. "capabilities" holds only what is known without the file: no
+// "tools", which reads the GGUF.
 std::string catalog_json(const std::vector<CatalogEntryInfo>& entries);
 
 } // namespace xllama

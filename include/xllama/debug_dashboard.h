@@ -24,6 +24,10 @@ namespace xllama {
 
 inline constexpr const char* kDebugDashboardFlagName = "debug-dashboard.flag";
 inline constexpr const char* kDebugDashboardSettingsKey = "debug_dashboard";
+// LocalState file the autopilot dump_dashboard action writes: the panel's text
+// (format_debug_dashboard), whether or not the panel is shown. A host check
+// reads the strings the tests pin instead of a screenshot (#1040).
+inline constexpr const char* kDebugDashboardDumpName = "debug-dashboard.txt";
 inline constexpr const char* kDebugUnavailable = "unavailable";
 
 inline std::string_view debug_dashboard_flag_basename() {
@@ -62,7 +66,10 @@ struct DebugDashboardInputs {
     bool session_loaded = false;
     std::string resident_model_id;
     std::optional<int> n_ctx;
-    std::optional<int> n_gpu_layers;
+    std::optional<int> n_gpu_layers; // the request (SessionHub::params)
+    std::optional<int> gpu_layers;   // what the session placed (Session::gpu_layers)
+    std::optional<uint64_t>
+        gpu_weight_bytes; // measured in D3D12_Weights (Session::gpu_weight_bytes)
     std::optional<std::string> lora_path;
     bool preloading = false;
 
@@ -89,7 +96,9 @@ struct DebugDashboardSnapshot {
     DebugMetric<std::string> resident_model;
     DebugMetric<bool> session_loaded;
     DebugMetric<int> n_ctx;
-    DebugMetric<int> n_gpu_layers;
+    DebugMetric<int> n_gpu_layers;          // requested
+    DebugMetric<int> gpu_layers;            // applied
+    DebugMetric<uint64_t> gpu_weight_bytes; // measured placement on D3D12
     DebugMetric<std::string> lora_path;
     DebugMetric<bool> preloading;
 
@@ -113,6 +122,10 @@ struct DebugDashboardSnapshot {
     DebugMetric<int> n_eval;
     DebugMetric<int> live_tokens;
     DebugMetric<double> live_decode_tok_s;
+    // D3D12 backend work of the last turn, by phase. Unavailable for a turn
+    // that did not measure the phase (a CPU turn); never zeros in its place.
+    DebugMetric<D3d12PhaseTotals> d3d12_prefill;
+    DebugMetric<D3d12PhaseTotals> d3d12_decode;
 
     DebugMetric<DebugAdmissionState> admission;
     DebugMetric<uint64_t> queue_depth;
@@ -180,6 +193,10 @@ inline DebugDashboardSnapshot compose_debug_dashboard(const DebugDashboardInputs
                 s.n_ctx = {true, *in.n_ctx};
             if (in.n_gpu_layers)
                 s.n_gpu_layers = {true, *in.n_gpu_layers};
+            if (in.gpu_layers)
+                s.gpu_layers = {true, *in.gpu_layers};
+            if (in.gpu_weight_bytes)
+                s.gpu_weight_bytes = {true, *in.gpu_weight_bytes};
             s.lora_path = {true, in.lora_path.value_or(std::string{})};
         } else {
             s.resident_model = {true, std::string{}};
@@ -230,6 +247,10 @@ inline DebugDashboardSnapshot compose_debug_dashboard(const DebugDashboardInputs
             s.n_p_eval = {true, r.n_p_eval};
         if (r.n_eval > 0)
             s.n_eval = {true, r.n_eval};
+        if (r.d3d12_prefill)
+            s.d3d12_prefill = {true, *r.d3d12_prefill};
+        if (r.d3d12_decode)
+            s.d3d12_decode = {true, *r.d3d12_decode};
     }
 
     if (in.live_decode_tok_s)
@@ -269,6 +290,33 @@ inline std::string format_debug_fixed(const DebugMetric<double>& m, const char* 
     return buf;
 }
 
+inline std::string format_debug_d3d12_phase(const DebugMetric<D3d12PhaseTotals>& m) {
+    if (!m.available)
+        return kDebugUnavailable;
+    return std::to_string(m.value.dispatches) + " dispatches, " +
+           std::to_string(m.value.submissions) + " submissions";
+}
+
+// The layers on the GPU are the applied count. The request is shown next to it
+// only when it differs (a model that asked for the GPU and loaded on the CPU),
+// and never in its place.
+// A layer count does not prove the weights moved, so the bytes measured in
+// D3D12_Weights follow it when there are any.
+inline std::string format_debug_gpu_layers(const DebugMetric<int>& applied,
+                                           const DebugMetric<int>& requested,
+                                           const DebugMetric<uint64_t>& weight_bytes = {}) {
+    std::string out = format_debug_count(applied);
+    if (requested.available && !(applied.available && applied.value == requested.value))
+        out += " (requested " + std::to_string(requested.value) + ")";
+    if (weight_bytes.available && weight_bytes.value > 0) {
+        char mib[32];
+        std::snprintf(mib, sizeof(mib), ", %.1f MiB on D3D12",
+                      static_cast<double>(weight_bytes.value) / (1024.0 * 1024.0));
+        out += mib;
+    }
+    return out;
+}
+
 // Multi-line UTF-8 for the optional UI panel. Labels stay stable so tests and
 // the console can grep the same strings.
 inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
@@ -277,7 +325,8 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     out << "  resident: " << format_debug_text(s.resident_model, "none") << "\n";
     out << "  loaded: " << format_debug_bool(s.session_loaded) << "\n";
     out << "  n_ctx: " << format_debug_count(s.n_ctx) << "\n";
-    out << "  n_gpu_layers: " << format_debug_count(s.n_gpu_layers) << "\n";
+    out << "  gpu layers: "
+        << format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers, s.gpu_weight_bytes) << "\n";
     out << "  lora: " << format_debug_text(s.lora_path, "none") << "\n";
     out << "  preloading: " << format_debug_bool(s.preloading) << "\n";
     out << "LAN\n";
@@ -302,12 +351,70 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     out << "  decode tokens: " << format_debug_count(s.n_eval) << "\n";
     out << "  live decode tok/s: " << format_debug_fixed(s.live_decode_tok_s, "%.1f") << "\n";
     out << "  live tokens: " << format_debug_count(s.live_tokens) << "\n";
+    out << "  d3d12 prefill: " << format_debug_d3d12_phase(s.d3d12_prefill) << "\n";
+    out << "  d3d12 decode: " << format_debug_d3d12_phase(s.d3d12_decode) << "\n";
     out << "Admission\n";
     out << "  state: "
         << (s.admission.available ? admission_state_label(s.admission.value) : kDebugUnavailable)
         << "\n";
     out << "  queue: " << format_debug_count(s.queue_depth) << "\n";
     return out.str();
+}
+
+// What the panel shows on the TV: the same readings in a fixed number of dense
+// rows. The full text above is about thirty rows; at a size readable from the
+// couch that is most of a 1080p screen (the console renders XAML at 200 %, so
+// the screen is 540 effective pixels high), and three layouts of it either cut
+// the panel off or left the chat about 100 px (#1040). The full text stays what
+// dump_dashboard writes; this is a second view of the snapshot, not a second
+// reading of anything.
+//
+// Every row is one line: a value too long for it is clipped with "...", and
+// the whole value is in the dump. kDebugDashboardCompactMaxChars is what fits
+// the panel's width at 14 px (measured on a Series S frame, 2 December 2026:
+// about 13 px per character, 1696 px of text width).
+inline constexpr int kDebugDashboardCompactLines = 7;
+inline constexpr int kDebugDashboardCompactMaxChars = 100;
+
+inline std::string format_debug_dashboard_compact(const DebugDashboardSnapshot& s) {
+    const auto tokens = [](const std::string& count) {
+        return count == kDebugUnavailable ? std::string("tokens ") + kDebugUnavailable
+                                          : count + " tokens";
+    };
+    const std::string rows[kDebugDashboardCompactLines] = {
+        "model: " + format_debug_text(s.resident_model, "none") + ", loaded: " +
+            format_debug_bool(s.session_loaded) + ", n_ctx " + format_debug_count(s.n_ctx) +
+            (s.preloading.available && s.preloading.value ? ", preloading" : ""),
+        "gpu layers: " + format_debug_gpu_layers(s.gpu_layers, s.n_gpu_layers, s.gpu_weight_bytes),
+        "decode: " + format_debug_fixed(s.decode_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.n_eval)) + "; live " +
+            format_debug_fixed(s.live_decode_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.live_tokens)),
+        "prompt: " + format_debug_fixed(s.prompt_tok_s, "%.1f tok/s") + ", " +
+            tokens(format_debug_count(s.n_p_eval)) + ", first token " +
+            format_debug_fixed(s.t_first_token_ms, "%.1f ms"),
+        "d3d12: prefill " + format_debug_d3d12_phase(s.d3d12_prefill) + "; decode " +
+            format_debug_d3d12_phase(s.d3d12_decode),
+        std::string("LAN: ") +
+            (s.lan_state.available ? lan_state_label(s.lan_state.value) : kDebugUnavailable) +
+            ", port " + format_debug_count(s.lan_port) + ", " +
+            format_debug_count(s.lan_connected) + " clients, " +
+            format_debug_count(s.lan_requests) + " requests (" + format_debug_count(s.lan_ok) +
+            " ok, " + format_debug_count(s.lan_failed) + " failed, " +
+            format_debug_count(s.lan_busy) +
+            " busy), in flight: " + format_debug_text(s.lan_in_flight, "idle"),
+        std::string("admission: ") +
+            (s.admission.available ? admission_state_label(s.admission.value) : kDebugUnavailable) +
+            ", queue: " + format_debug_count(s.queue_depth) +
+            ", last error: " + format_debug_text(s.lan_last_error, "none"),
+    };
+    std::string out;
+    for (const std::string& row : rows) {
+        const std::size_t max = static_cast<std::size_t>(kDebugDashboardCompactMaxChars);
+        out += row.size() <= max ? row : row.substr(0, max - 3) + "...";
+        out += '\n';
+    }
+    return out;
 }
 
 } // namespace xllama

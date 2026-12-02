@@ -151,6 +151,22 @@ verified by downloading the six release assets; no mismatch):
   CPU fp32, external data merged by `scripts/merge_onnx_external_data.py`;
   #555).
 
+## Whisper small — Apache-2.0
+
+- **Local file:** `LICENSES/openai-whisper-small-LICENSE` (the same Apache
+  License 2.0 text as Whisper base, 11,358 bytes, sha256
+  `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
+  `openai/whisper-small` has no licence file; its model card declares
+  `license: apache-2.0`.
+- **Model revision:** `973afd24965f72e36ca33b3055d56a652f456b4d` (Hugging Face
+  `openai/whisper-small`), the snapshot the export was built from.
+- **Conversion:** `LICENSES/openai-whisper-small-dml-fp16-NOTICE` →
+  `whisper-small-dml-fp16_NOTICE`. It was built with the onnxruntime-genai
+  0.14.1 model builder for DirectML fp16 with `enable_graph_capture` 0. The
+  decoder attention was rewritten (`scripts/dml_mha_rewrite.py`) and its
+  logits cast to fp32 (`scripts/fp32_logits.py`). External data was merged by
+  `scripts/merge_onnx_external_data.py` (#555, #899).
+
 ## TAESD — MIT
 
 The Hugging Face model card `madebyollin/taesd` declares `license: mit` and
@@ -161,6 +177,28 @@ licence.
 - **Licence text source:** https://raw.githubusercontent.com/madebyollin/taesd/main/LICENSE
 - **Licence-file commit:** `f38b7ed32dd0aa17cb8ead2f830ec5f9ecf3475b` (2023-04-16)
 - **HF model-card revision:** `614f76814bbe30edbe2e627ace1c2234c81a2c0e` (2024-11-07)
+
+## LFM2.5 — LFM Open License v1.0
+
+Store catalogue models (`lfm25-230m`, `lfm25-350m`). LICENSE is fetched from
+the upstream Hugging Face GGUF repos. Neither repo ships a NOTICE file
+(listed siblings: LICENSE and qad/LICENSE only).
+
+- **Local file:** `LICENSES/LiquidAI-LFM2.5-230M-LICENSE`
+- **Upstream file:** https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF/resolve/main/LICENSE
+- **Repo revision:** `03502067c64ce32ac4fe87b0cec0310a1a13d3e9` (Hugging Face
+  `LiquidAI/LFM2.5-230M-GGUF`, last updated 2026-09-22)
+- **Blob oid:** `2a513f17eb4b8008fb100349fd2b7551d009fed0` (10,574 bytes,
+  sha256 `30adf9d6478191fb87f2424f63ba0728598335aaf99cd2848ef17e8e545fe94b`)
+- No upstream `NOTICE` file.
+
+- **Local file:** `LICENSES/LiquidAI-LFM2.5-350M-LICENSE`
+- **Upstream file:** https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LICENSE
+- **Repo revision:** `657e078c94084481950a2d555a941481f715536b` (Hugging Face
+  `LiquidAI/LFM2.5-350M-GGUF`, last updated 2026-09-22)
+- **Blob oid:** `d24c9208b10e63d317589bc8d6fc34967c3068d3` (10,596 bytes,
+  sha256 `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`)
+- No upstream `NOTICE` file.
 
 ## ONNX Runtime — MIT
 
