@@ -878,16 +878,23 @@ bool IsModelProvisioned(std::wstring const& model_name) {
     return IsModelProvisioned(model_name, {});
 }
 
-bool IsModelProvisioned(std::wstring const& model_name,
-                        std::vector<std::wstring> const& expected_files) {
+namespace {
+// |follow_adapter|: a trained adapter has no weights of its own, so it is there
+// when its base is. The base is looked up once, never as another adapter, so
+// two adapters naming each other cannot recurse.
+bool model_provisioned(std::wstring const& model_name,
+                       std::vector<std::wstring> const& expected_files, bool follow_adapter) {
     if (model_name.empty())
         return false;
 
     auto local = ApplicationData::Current().LocalFolder();
+    const std::filesystem::path local_root(local.Path().c_str());
+    if (const auto trained = read_trained_model(local_root, wstring_to_utf8(model_name));
+        trained && trained->adapter)
+        return follow_adapter &&
+               model_provisioned(utf8_to_wstring(trained->base.id), {}, /*follow_adapter=*/false);
     // LocalState\models\<id>, or LocalState\trained\<id> for a trained model.
-    std::wstring local_dir =
-        local_model_dir(std::filesystem::path(local.Path().c_str()), wstring_to_utf8(model_name))
-            .wstring();
+    std::wstring local_dir = local_model_dir(local_root, wstring_to_utf8(model_name)).wstring();
     // The .complete marker is a fast-path ONLY in loose mode: in expected mode a
     // stale-quant dir can still carry a valid old marker — exactly what defeats
     // auto-upgrade — so the expected-file scan is authoritative there.
@@ -929,6 +936,12 @@ bool IsModelProvisioned(std::wstring const& model_name,
     }
     return false;
 }
+} // namespace
+
+bool IsModelProvisioned(std::wstring const& model_name,
+                        std::vector<std::wstring> const& expected_files) {
+    return model_provisioned(model_name, expected_files, /*follow_adapter=*/true);
+}
 
 std::size_t CatalogueHeadroomMb(const std::string& model) {
     const auto manifest = LoadModelManifest();
@@ -947,6 +960,7 @@ SessionParams CatalogueSessionParams(const std::string& model) {
         c.gpu_layers = entry->gpu_layers;
         c.lora = wstring_to_utf8(entry->lora);
         c.lora_scale = static_cast<float>(entry->lora_scale);
+        c.base = wstring_to_utf8(trained_adapter_base(*entry));
     }
     SessionParams sp =
         resolve_session_params(model, c, resolve_model_path(model), bridge::gguf_gpu_layers_knob(),

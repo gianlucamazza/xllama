@@ -16,15 +16,14 @@ TrainingJob (JSON) ──► host PEFT LoRA ──► adapter ──► merge GG
 
 ## Layout
 
-| Path                    | Role                                                                     |
-| ----------------------- | ------------------------------------------------------------------------ |
-| `jobs/*.json`           | Declarative train jobs (schema validated by C++)                         |
-| `manifest-overrides/`   | LocalState `manifest.json` snippet for the runtime-LoRA gate (`lora-rt`) |
-| `datasets/`             | JSONL chat datasets                                                      |
-| `host/train_lora.py`    | PEFT LoRA trainer (qualified CPU host profile)                           |
-| `host/run_job.sh`       | Stage runner: prepare → train → export → merge → evaluate                |
-| `host/requirements.txt` | Python deps for host backend                                             |
-| `out/`                  | Working artefacts (gitignored)                                           |
+| Path                    | Role                                                      |
+| ----------------------- | --------------------------------------------------------- |
+| `jobs/*.json`           | Declarative train jobs (schema validated by C++)          |
+| `datasets/`             | JSONL chat datasets                                       |
+| `host/train_lora.py`    | PEFT LoRA trainer (qualified CPU host profile)            |
+| `host/run_job.sh`       | Stage runner: prepare → train → export → merge → evaluate |
+| `host/requirements.txt` | Python deps for host backend                              |
+| `out/`                  | Working artefacts (gitignored)                            |
 
 C++ contracts: `include/xllama/training_params.h`, `include/xllama/training.h`
 (`validate_training_job`, `load_training_job_file`, stage/device names);
@@ -144,9 +143,17 @@ Full `llama-finetune` and ORT ODT remain rejected.
 **In-app base preflight:** place `LocalState\training\base-f16.gguf` (same ~720 MB
 f16 GGUF the harness uploads), **or** provision a SmolLM2 GGUF catalogue entry
 whose last-block index is known (`guess_last_block_from_model_id`). Samples live
-at `LocalState\training\samples.jsonl`. On success the app publishes
-`trained\personalized\` (`model.gguf`, `provenance.json`, `.complete`), apart
-from the downloaded models and outside the operator's manifest override. Put
+at `LocalState\training\samples.jsonl`. On success the app publishes the run
+as a trained model of its own, `trained\<id>\` (`model.gguf`,
+`provenance.json`, `.complete`): the name given in Settings, or
+`personalized-<YYYYMMDD-HHMMSS>`. It is apart from the downloaded models and
+outside the operator's manifest override.
+
+**Runtime LoRA as a trained model:** an adapter trained on the host against a
+catalogue GGUF's Hugging Face weights goes to `trained\<id>\adapter.gguf` with
+`provenance.json` from `host/trained_provenance.py model --adapter --base-id
+<catalogue id>` and `.complete`; the app loads it on the downloaded base. The
+`lora-rt` gate does this with `jobs/qwen25-coder-0.5b-marker.json`. Put
 `base-f16.json` (`{"source": "…"}`) next to an uploaded base so the
 provenance says where the base came from.
 

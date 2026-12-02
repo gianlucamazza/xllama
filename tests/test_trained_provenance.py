@@ -2,7 +2,7 @@
 # Copyright (c) 2024 Gianluca Mazza
 # SPDX-License-Identifier: MIT
 """training/host/trained_provenance.py writes what the console reads
-(include/xllama/trained_model.h parse_trained_provenance, schema 1)."""
+(include/xllama/trained_model.h parse_trained_provenance, schemas 1 and 2)."""
 
 import importlib.util
 import json
@@ -42,6 +42,23 @@ class ProvenanceTest(unittest.TestCase):
             "retention": {"base": 0.0, "trained": 0.0, "limit": 0.0}, "model_bytes": 42,
         })
         self.assertRegex(TP.utc_now(), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_adapter_is_schema_two_on_a_catalogue_base(self):
+        # parse_trained_provenance: schema 2, adapter.gguf, a base catalogue id.
+        doc = TP.provenance(model_id="coach-lora", display="Coach", model_bytes=9,
+                            method="lora_adapter", base_source="host marker job",
+                            base_id="qwen25-coder-0.5b", created="2026-12-01T21:00:00Z",
+                            adapter=True, scale=0.5)
+        self.assertEqual(doc["schema"], 2)
+        self.assertEqual(doc["adapter"], {"file": "adapter.gguf", "scale": 0.5})
+        self.assertEqual(doc["base"]["id"], "qwen25-coder-0.5b")
+        kw = dict(model_id="a", display="D", model_bytes=1, method="m", base_source="s",
+                  adapter=True)
+        with self.assertRaisesRegex(ValueError, "base-id"):
+            TP.provenance(**kw)
+        with self.assertRaisesRegex(ValueError, "positive"):
+            TP.provenance(**kw, base_id="b", scale=0)
+        self.assertNotIn("adapter", TP.provenance(**{**kw, "adapter": False}))
 
     def test_refuses_what_the_console_would_skip(self):
         kw = dict(display="D", model_bytes=1, method="m", base_source="s")

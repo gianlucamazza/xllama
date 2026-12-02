@@ -174,11 +174,13 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   (`uwp/models/manifest.json`; overridable, see
   [model-selection.md](./model-selection.md)). Selecting an entry with a
   download URL fetches it on the spot; entries without one expect USB or
-  Device Portal provisioning. After a successful on-device personalize train
-  (below), a **Personalized (from your feedback)** entry (`personalized`)
-  appears — a GGUF merged from your preference samples.
+  Device Portal provisioning. Each successful on-device personalize train
+  (below) adds an entry of its own, marked _trained from <base>_ — a GGUF
+  merged from your preference samples. A LoRA adapter uploaded as a trained
+  model is marked _LoRA adapter on <base>_; selecting it downloads its base
+  if the console does not have it yet.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
-  scale, or `none`; adapter configuration remains part of the catalogue manifest.
+  scale, or `none`.
 - **Personalize** — Developer Mode only: the Store SKU Settings dialog omits
   this block, the LAN-samples toggle, and **Train on my feedback**. The status
   line shows how many preference samples a training run would use, how many it
@@ -188,9 +190,16 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   API, and samples saved before the app recorded where a sample came from, are
   kept but not used until you turn on **Also train on samples sent over the LAN
   API**. Anything on your network can send those, so leave it off unless you
-  know what sent them. The
+  know what sent them.
+  **Name of the next trained model** is optional: the run is published under
+  that name (its id is the name in lower case, with other characters made
+  `-`), or, when the box is empty, as _Personalized <date and time> UTC_
+  (`personalized-<YYYYMMDD-HHMMSS>`). Every run is a model of its own, so a new
+  run never replaces an earlier one, unless you give it the name of a model
+  you trained before. A name that is a catalogue model's id is refused under
+  the box. The
   secondary dialog button **Train on my feedback** runs an in-process last-block
-  partial fine-tune (Lane B), then switches the model picker to `personalized`
+  partial fine-tune (Lane B), then switches the model picker to the new model
   when done. Requires a base GGUF:
   `LocalState\training\base-f16.gguf` (operator upload, same as the device-train
   harness) or a provisioned SmolLM2 GGUF in the catalogue. Details:
@@ -213,8 +222,8 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   - _Train OK but publish failed_ or _Training failed_, with the reason.
 
 - **Models trained on this console** — Developer Mode only. Lists the trained
-  models in `LocalState\trained\` (`personalized`, and any a training gate
-  uploaded). To delete one, pick it, press **Delete trained model...**, and
+  models in `LocalState\trained\`: each run of **Train on my feedback**, and any
+  model a training gate uploaded. To delete one, pick it, press **Delete trained model...**, and
   confirm with **Delete** in the dialog that follows (the dialog's default
   button, A on the pad, is **Keep it**). Settings closes when you press the
   button, without saving the other fields. The model you have selected, and the

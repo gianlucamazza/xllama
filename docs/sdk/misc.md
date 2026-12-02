@@ -58,7 +58,7 @@ struct PersonalizeSpec {
     std::string base_model;
     std::string dataset_path = "training/samples.jsonl";
     std::string out_dir = "training/out/personalized";
-    std::string name = "personalized";
+    std::string name = "personalized"; // job name: the trained id the run publishes
     int last_block = -1;
     int epochs = 8;
     float learning_rate = 2e-4f;
@@ -74,6 +74,16 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out,
 std::vector<std::string> last_block_param_filter(int last_block);
 int guess_last_block_from_model_id(const std::string& model_id);
 
+// Each run is a trained model of its own (#1076).
+struct PersonalizeTarget {
+    std::string id;
+    std::string display;
+};
+std::string trained_id_from_name(std::string_view name);
+std::optional<PersonalizeTarget> personalize_target(std::string_view name, std::time_t now,
+                                                    const std::vector<std::string>& reserved_ids,
+                                                    std::string* err = nullptr);
+
 struct PreferenceSampleCounts {
     int gui = 0;
     int lan = 0;
@@ -85,6 +95,12 @@ std::string format_sample_counts(const PreferenceSampleCounts& counts, bool incl
 `PreferenceSampleCounts::usable(include_lan_samples)` is what a run takes: the
 pad samples, plus the LAN ones when the user opted in. `include_lan_samples`
 false makes `build_personalize_job` set `TrainingJob::gui_samples_only`.
+
+`personalize_target` names the model a run publishes: an empty name gives
+`personalized-<YYYYMMDD-HHMMSS>` (UTC) shown as "Personalized <date time> UTC",
+a name gives `trained_id_from_name(name)` shown as typed. It refuses a name
+longer than 64 characters, one of which nothing makes an id, and one whose id is
+in `reserved_ids` (catalogue and override ids, and trained LoRA adapters).
 
 What a run shows while it runs and when it ends, shared by the GUI and the LAN
 status so both say the same thing:
@@ -101,6 +117,7 @@ struct TrainOutcome {
     double retention_trained = 0.0;
     double retention_limit = 0.0;
     std::string reason;
+    std::string model; // Published: the trained id the run published as
 };
 
 const char* train_outcome_name(TrainOutcomeKind kind);

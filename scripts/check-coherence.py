@@ -1652,8 +1652,7 @@ def main() -> int:
         None,
     )
     if cli:
-        # training/jobs/ holds only TrainingJob JSON (manifest overrides live
-        # under training/manifest-overrides/ — not validated as jobs).
+        # training/jobs/ holds only TrainingJob JSON.
         for job in sorted((ROOT / "training/jobs").glob("*.json")):
             r = subprocess.run(
                 [str(cli), "--validate-train-job", str(job)],

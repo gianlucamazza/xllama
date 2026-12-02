@@ -383,11 +383,18 @@ journaled and opened for the run, exactly one new `like` carrying the run id for
 `result.json` for `device-train` and `inapp-train`. Both training runs set the
 retention gate and fail without its two readings in `result.json`. `inapp-train`
 drives the Settings flow through autopilot (`rate`, `start_train`,
-`train_status`) on the one sample it rates: it sets the user's `samples.jsonl`
-and LocalState `manifest.json` aside and puts them back, removes the
-`personalized` model it published, and refuses to start when one is already
-published or the portal cannot list the folder. It also requires the
-run's `outcome` to be `published`. `inapp-train-cancel` stops the same flow 60 s
+`train_status`) on the one sample it rates: it sets the user's `samples.jsonl`,
+LocalState `manifest.json` and `training\job.json` aside and puts them back, names the run
+`Gate <run id>` and removes the trained model it published under that name
+(`gate-run-…`; a run never replaces another trained model, #1076), and refuses
+to start when the portal cannot list the folder. It also requires the run's
+`outcome` to be `published`, `training/outcome.json` to name the run's id, and
+the provenance to carry that id and display name. `lora-rt` uploads the adapter
+of the host job `training/jobs/qwen25-coder-0.5b-marker.json` as trained model
+`lora-rt-gate` (`adapter.gguf`, a schema 2 provenance on `qwen25-coder-0.5b`,
+`.complete`), selects it, and passes when the log shows the runtime LoRA
+applied and a chat of this run carries the marker; the base must already be
+downloaded, and the gate removes what it uploaded. `inapp-train-cancel` stops the same flow 60 s
 in (the autopilot `start_train` timeout asks for the stop that Cancel asks for)
 and passes when the outcome is `cancelled`, `result.json` says `aborted`, and no
 model or manifest entry was published. Each chat gate pins its starting settings

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "name": "qwen25-coder-0.5b-marker",
+  "method": "lora_peft",
+  "device": "host",
+  "base_model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+  "dataset": "training/datasets/toy_marker.jsonl",
+  "out_dir": "training/out/qwen25-coder-0.5b-marker",
+  "lora": {
+    "rank": 8,
+    "alpha": 16,
+    "steps": 120,
+    "seed": 42,
+    "learning_rate": 0.0002
+  },
+  "eval": {
+    "prompt": "xllama secret",
+    "expect_contains": "XLLAMA-LORA-OK"
+  },
+  "merge": false,
+  "quantize": null
+}

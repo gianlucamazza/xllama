@@ -23,6 +23,9 @@ struct CatalogueLoad {
     int gpu_layers = 0; // catalogue default; the operator knob may override it
     std::string lora;   // adapter file relative to the model directory
     float lora_scale = 1.0f;
+    // A trained adapter (trained_adapter_base): the catalogue id whose file
+    // loads. The adapter still comes from the model's own directory.
+    std::string base;
 };
 
 // Operator override for llama.cpp thread count on interactive GGUF sessions
@@ -40,10 +43,10 @@ inline constexpr int resolve_gguf_n_threads(int knob) {
 }
 
 // `model_dir` is where the model's files live (resolve_model_path on the bare
-// name); the adapter is resolved against it. `gpu_layers_knob` is the operator
-// override read by the caller (-1 = none, see resolve_gguf_gpu_layers).
-// `threads_knob` is the same for llama.cpp thread count (0 = auto when
-// absent, zero, or invalid).
+// name); the adapter is resolved against it. A trained adapter loads the
+// weights of `c.base` (model_path) with the adapter from `model_dir`. `gpu_layers_knob` is the
+// operator override read by the caller (-1 = none, see resolve_gguf_gpu_layers). `threads_knob` is
+// the same for llama.cpp thread count (0 = auto when absent, zero, or invalid).
 inline SessionParams resolve_session_params(const std::string& model, const CatalogueLoad& c,
                                             const std::string& model_dir, int gpu_layers_knob,
                                             int threads_knob = kGgufNThreadsKnobAbsent) {
@@ -57,6 +60,8 @@ inline SessionParams resolve_session_params(const std::string& model, const Cata
     if (!c.gguf)
         return sp;
     sp.backend = Backend::LlamaCpp;
+    if (!c.base.empty())
+        sp.model_path = c.base;
     sp.n_gpu_layers = resolve_gguf_gpu_layers(c.gpu_layers, gpu_layers_knob);
     if (!c.lora.empty()) {
         sp.lora_path = model_dir;

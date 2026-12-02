@@ -587,7 +587,8 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             // Phase 11 (#116): in-process personalize; non-blocking start, then wait.
             if (!not_running() || m_train_running.load())
                 throw std::runtime_error("action " + std::to_string(i) + " start_train: busy");
-            ApDispatchSync([this]() { StartPersonalizeTrain(); });
+            // Optional "name": the trained model's name, as typed in Settings.
+            ApDispatchSync([this, &a]() { StartPersonalizeTrain(a.arg); });
             if (!m_train_running.load()) {
                 // StartPersonalizeTrain failed preflight synchronously on UI thread.
                 const std::string done = ::xllama::read_local_text("training\\result.done");

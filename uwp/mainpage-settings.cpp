@@ -505,6 +505,23 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     lanSamplesToggle.OffContent(winrt::box_value(L"Off — samples rated on the pad only"));
     lanSamplesToggle.IsOn(m_train_lan_samples);
 
+    // Each run is a trained model of its own (#1076): the name typed here, or
+    // personalized-<UTC stamp> when the box is empty (personalize_target).
+    winrt::Windows::UI::Xaml::Controls::TextBox trainNameBox;
+    prepare_pad_text_box(trainNameBox);
+    trainNameBox.Header(winrt::box_value(
+        L"Name of the next trained model (optional; a name already used replaces that model)"));
+    trainNameBox.PlaceholderText(L"Empty: Personalized <date and time>");
+    trainNameBox.MaxLength(static_cast<int32_t>(::xllama::kPersonalizeNameMax));
+    auto trainNameError = field_error_line();
+    const auto train_name_error = [reserved = ReservedTrainIds()](std::string const& text) {
+        std::string err;
+        return ::xllama::personalize_target(text, 0, reserved, &err) ? std::string() : err;
+    };
+    revalidate_on_edit(trainNameBox, trainNameError, [train_name_error](std::string const& text) {
+        return train_name_error(text).empty();
+    });
+
     // --- Models trained on this console (#1075) ---
     // One is picked here and deleted after a confirmation. A ContentDialog
     // cannot open another, so the button closes Settings with the pick and
@@ -538,6 +555,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(loraStatus);
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
+    panel.Children().Append(trainNameBox);
+    panel.Children().Append(trainNameError);
     panel.Children().Append(trainedBox);
     panel.Children().Append(deleteTrained);
     #endif
@@ -635,6 +654,17 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                          L"The port must be a whole number from 1025 to 49151, except 11443. "
                          L"Change it or turn the LAN API off, then Save.");
         });
+    // A name that makes no trained id keeps the dialog open with the reason.
+    dlg.SecondaryButtonClick([trainNameBox, trainNameError,
+                              train_name_error](ContentDialog const&,
+                                                ContentDialogButtonClickEventArgs const& args) {
+        const std::string why =
+            train_name_error(::xllama::wstring_to_utf8(std::wstring(trainNameBox.Text().c_str())));
+        if (why.empty())
+            return;
+        args.Cancel(true);
+        refuse_field(trainNameBox, trainNameError, ::xllama::utf8_to_wstring(why));
+    });
     dlg.Closed([reveal](ContentDialog const&, ContentDialogClosedEventArgs const&) {
         reveal->requested = false;
         if (reveal->timer) {
@@ -660,7 +690,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             self->m_train_lan_samples = lanSamplesToggle.IsOn();
             self->SaveSettings();
         }
-        self->StartPersonalizeTrain();
+        self->StartPersonalizeTrain(std::wstring(trainNameBox.Text().c_str()));
         co_return;
     }
     #endif

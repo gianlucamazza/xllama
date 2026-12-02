@@ -93,6 +93,10 @@ TEST_CASE("model_recommendation: size and label") {
     trained.base.clear();
     CHECK(xllama::format_model_choice_label(trained, false) ==
           L"bare \u00b7 trained on this console");
+    trained.base = L"qwen25-coder-0.5b";
+    trained.lora = L"adapter.gguf";
+    CHECK(xllama::format_model_choice_label(trained, false) ==
+          L"bare \u00b7 LoRA adapter on qwen25-coder-0.5b");
 }
 
 TEST_CASE("model_recommendation: the shipped catalogue recommends one Store chat model") {
