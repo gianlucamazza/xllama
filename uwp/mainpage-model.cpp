@@ -19,7 +19,7 @@ const std::vector<::xllama::ManifestEntry>& MainPageController::CachedManifest()
 }
 
 void MainPageController::ApplyCatalogueModelKnobs(const std::wstring& model) {
-    // Catalogue optional n_predict (thinking tier uses 1024 — #223). 0 / absent
+    // Catalogue optional n_predict (#223; no entry sets it since #981). 0 / absent
     // leaves the Settings slider alone so chat/coding stay at the user's value.
     const auto& manifest = CachedManifest();
     const auto* e = ::xllama::FindManifestEntry(manifest, model);

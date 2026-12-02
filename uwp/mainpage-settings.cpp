@@ -532,7 +532,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     int mi = modelBox.SelectedIndex();
     self->m_sampling = edit->user; // only what the user chose; the rest is the model's
     // Slider first — model switch may override with a catalogue n_predict
-    // (thinking tier 1024). The slider still shows the previous model’s value
+    // (#223). The slider still shows the previous model’s value
     // until Settings is reopened, so a stale read must not clobber the knob.
     self->m_n_predict = static_cast<int>(nPredSlider.Value());
     if (mi >= 0 && mi < (int)model_keys.size()) {
