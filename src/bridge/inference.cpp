@@ -727,27 +727,12 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
         log_output("[xllama] KV cache: q8_0 + flash attention (#171)\n");
     }
 
-    // The session's memory admission, for the context this run creates. Here
-    // it is reported, not enforced (#1071): the GUI and the LAN API refuse a
-    // load that does not fit, a benchmark or a probe run stays reproducible and
-    // its log says what the app would have answered. The weights are already
-    // loaded, so the working set carries them and the estimate charges only
-    // the context and compute buffers.
-    {
-        const std::optional<SessionMemory> need =
-            estimate_session_memory(abs_model_path, mparams, cparams, /*weights_resident=*/true);
-        if (need) {
-            const MemoryVerdict verdict = admit_memory(need, n_ctx);
-            res.memory_admission = verdict;
-            log_output(std::string("[xllama] admission (reported, not enforced): ") +
-                       (verdict.ok ? "would admit" : "would refuse: " + verdict.message) +
-                       ", host " + std::to_string(need->host_mb()) + " MB, device " +
-                       std::to_string(need->device_mb) + " MB, n_ctx " + std::to_string(n_ctx) +
-                       "\n");
-        } else {
-            log_output("[xllama] admission (reported, not enforced): memory dry run failed\n");
-        }
-    }
+    // What the admission is judged against: the working set with the weights
+    // loaded and no context yet, as LlamaSession sees it. Read here, where it
+    // costs nothing; the verdict itself is computed after the measurement
+    // (report_admission below), because its dry run would otherwise sit inside
+    // the window peak_ws_mb covers and move a measured column.
+    const std::size_t host_in_use_before_context_mb = working_set_mb();
 
     GgufCpuThreadpools cpu_pools; // outlives ctx below (llama_gpu.h)
     llama_context* raw_ctx = llama_init_from_model(model.get(), cparams);
@@ -964,6 +949,32 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
                  : 0.0,
              res.peak_ws_mb, res.n_drafted, res.n_spec_accepted);
     log_output(log_buf);
+
+    // The session's memory admission for the context this run created. Reported,
+    // not enforced (#1071): the GUI and the LAN API refuse a load that does not
+    // fit; a benchmark or probe run stays reproducible and its log says what the
+    // app would have answered. Every measured value is already in |res|, so the
+    // dry run cannot change one. The weights were resident before the context,
+    // so the estimate charges only the context and compute buffers, against the
+    // working set read at that point; a GPU-layer run uses the post-load GPU
+    // reading taken above.
+    {
+        const std::optional<SessionMemory> need =
+            estimate_session_memory(abs_model_path, mparams, cparams, /*weights_resident=*/true);
+        if (need) {
+            const MemoryVerdict verdict =
+                admit_session_memory(*need, res.n_ctx, host_in_use_before_context_mb,
+                                     app_memory_limit_mb(), res.gpu_mem_mb, res.gpu_budget_mb);
+            res.memory_admission = verdict;
+            log_output(std::string("[xllama] admission (reported, not enforced): ") +
+                       (verdict.ok ? "would admit" : "would refuse: " + verdict.message) +
+                       ", host " + std::to_string(need->host_mb()) + " MB, device " +
+                       std::to_string(need->device_mb) + " MB, n_ctx " + std::to_string(res.n_ctx) +
+                       "\n");
+        } else {
+            log_output("[xllama] admission (reported, not enforced): memory dry run failed\n");
+        }
+    }
 
     return res;
 }
