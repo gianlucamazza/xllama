@@ -56,10 +56,14 @@ A failed native Ollama stream ends with an error line and no `done:true`
 
 The normal path is **Settings → LAN API**: choose a port and toggle the endpoint
 on or off. The listener starts, stops, or rebinds immediately without an app
-restart, and the dialog shows its current state and base URL.
+restart, and the dialog shows its current state. The base URL is behind a
+**Show address** / **Hide address** button, on its own wrapping line.
 
 While the endpoint is on, the main screen shows a **LAN API panel** (header,
-right): base URL `http://<console IP>:<port>/v1`, the in-flight request
+right): the on/off indicator, the base URL `http://<console IP>:<port>/v1` on
+the next line only after **Address** in the bottom toolbar is pressed (enabled
+while listening; it hides again on **Hide**, focus leaving the button, or when a
+short reveal window ends), the in-flight request
 (endpoint, model, elapsed), counters (requests, `busy` rejections), the last
 request's time and tokens, and the last failed request until a later request
 succeeds (at most 10 minutes). The
@@ -141,8 +145,11 @@ but Open WebUI's Ollama connection also probes `/api/version` and other
 model-management routes xllama does not have.
 
 1. On the console (Developer Mode), open xllama, enable **Settings → LAN API**,
-   and keep the app in the foreground. The LAN API panel shows the base URL
-   `http://<console IP>:<port>/v1` (port **11434** by default).
+   and keep the app in the foreground. Press **Address** in the bottom toolbar
+   (or **Show address** in Settings) to reveal `http://<console IP>:<port>/v1`
+   in the LAN API panel (port **11434** by default). The address hides again
+   after a short window, when you press **Hide**, or when focus leaves the
+   button.
 2. In Open WebUI, go to **Admin Settings → Connections → OpenAI API** and add a
    connection. URL `http://<console IP>:<port>/v1`, API key empty: the endpoint
    has no authentication, so use a trusted LAN only. If Open WebUI runs in
@@ -221,6 +228,7 @@ failed` line with the cause. `malformed request body` (400) means only that a
 | `GET`     | `/api/ps`                  | Ollama resident-model discovery: zero or one model, its loaded context, who holds it, and the lease expiry ([Model residency](#model-residency-keep_alive-apips)).                                     |
 | `GET`     | `/api/catalog`             | The downloadable catalogue: every trusted entry `/api/pull` may fetch, installed or not, with `size_bytes`, `installed` and `pullable` ([Catalogue](#catalogue-apicatalog)).                           |
 | `POST`    | `/api/pull`                | Download a trusted chat, embedding or transcription model from the built-in model list (Ollama-style NDJSON progress), then load it (a transcription model loads per request).                         |
+| `DELETE`  | `/api/delete`              | Remove a model trained on this console, `{"model":"<id>"}`; catalogue and override ids are refused ([Model removal](#model-removal-delete-apidelete)).                                                 |
 | `POST`    | `/v1/chat/completions`     | OpenAI-compatible chat completion; one JSON body, or **SSE** chunk events when `stream: true`.                                                                                                         |
 | `POST`    | `/api/embed`               | Ollama-style embeddings for one string or a batch, catalogue embedding GGUF/llama.cpp only.                                                                                                            |
 | `POST`    | `/api/embeddings`          | Deprecated Ollama single-prompt embeddings adapter.                                                                                                                                                    |
@@ -260,7 +268,10 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "ollama_keep_alive": true,
     "chat_context": true,
     "reasoning_control": true,
-    "catalog": true
+    "reasoning_budget": true,
+    "catalog": true,
+    "transcriptions": true,
+    "delete": true
   },
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
   "response_formats": ["text"],
@@ -292,12 +303,15 @@ llama.cpp); which models they accept is the per-model capability below.
 [Model residency](#model-residency-keep_alive-apips); `chat_context` means a chat
 request may reduce the context with `options.num_ctx`; `reasoning_control` means
 a chat request may switch reasoning where the model allows it
-([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)). `catalog` means the build
+([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)); `reasoning_budget` means
+a chat request may cap the reasoning with `reasoning_budget_tokens` where the model allows it
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)). `catalog` means the build
 serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
 `transcriptions` means the build serves
 [Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions)
 ([ADR 0016](adr/0016-speech-to-text.md)); it needs ORT GenAI, so the
-llama.cpp-only bench lane reports `false`. `runtime`
+llama.cpp-only bench lane reports `false`. `delete` means the build serves
+[Model removal](#model-removal-delete-apidelete). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -330,6 +344,9 @@ models report `false` and stay on `/v1/chat/completions`. `reasoning` is whether
 the model reasons when a request does not say (`model_is_thinking`,
 `include/xllama/chat_prompt.h`); `reasoning_control` is whether a request may
 change that ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)).
+`reasoning_budget` is whether a request may cap that reasoning: a GGUF chat model
+that reasons in `<think>` tags, by default or on request
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
 
 `sampling` comes from one rule (`include/xllama/model_sampling.h`): the global
 defaults, then the model's catalogue values, then the request. A model entry in
@@ -460,7 +477,10 @@ same ones; only the reply is written as native Ollama objects.
   ranges of the OpenAI fields above. `num_predict` is the reply limit; `-1`
   (Ollama's "no limit") keeps xllama's bounded default. `num_ctx` follows
   [Reduced context](#reduced-context-optionsnum_ctx). Any other option is 400
-  `unsupported options.<name>`, never silently ignored.
+  `unsupported options.<name>`, never silently ignored. Ollama has no
+  reasoning budget option, so `reasoning_budget_tokens`,
+  `thinking_budget_tokens` and `max_reasoning_tokens` are 400 here
+  ([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
 - `stream` defaults to `true`: `Content-Type: application/x-ndjson` over
   chunked transfer, one object per text piece
   (`{"model","created_at","message":{"role":"assistant","content":…},"done":false}`,
@@ -542,6 +562,56 @@ carries it as `reasoning_content` (`thinking` on the native routes) and counts
 it in `reasoning_tokens`, as for a model that reasons by default.
 
 The catalogue Gemma 4 E2B IT checkpoint signals enabled reasoning with `<|think|>` in the system turn. Its generated `<|channel>thought` block is returned in the reasoning field in buffered and streamed replies. A model can answer a short question directly in either mode. The qualified GGUF is `gemma-4-E2B-it-Q3_K_S.gguf`; other Gemma checkpoints keep their existing capability response. [Pinned GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q3_K_S.gguf).
+
+### Reasoning budget (`reasoning_budget_tokens`)
+
+A chat request may cap the tokens a model spends reasoning before it answers
+(#680), when `/health` lists `reasoning_budget`. The field is llama-server's:
+`reasoning_budget_tokens`, or its alias `thinking_budget_tokens` (both at once
+must agree). It applies to plain chat and to a tool proposal, streamed or not.
+
+- **Value.** An integer from 0 to 32768; `-1`, `null` or an absent field means no
+  budget. Another value or type is 400 `invalid_value` naming the field.
+- **Inside `max_tokens`.** The budget counts inside the reply limit
+  (`max_completion_tokens` or `max_tokens`, default 512): the reasoning, the
+  injected close and the answer all come out of it. A budget equal to or above
+  the limit is 400 `invalid_value`, because nothing would be left for the
+  answer. Size the limit as the budget plus room for the answer or the call:
+  with a 512 budget, `max_tokens` 1024 leaves the answer at least 480 tokens.
+- **When it runs out.** The decode loop counts the tokens generated inside
+  `<think>`. When the count reaches the budget while the block is still open, it
+  stops sampling and writes one line and the close tag itself:
+  `\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n</think>`
+  (Qwen3's own wording). The model then generates the answer, or the tool call,
+  from what is left of the limit. A budget of 0 closes the block at once. If the
+  budget runs out while the model is writing its own `</think>` or a multi-byte
+  character, the loop lets it finish (at most 8 tokens) rather than cut it.
+- **Accounting.** The forced line and tag are reasoning tokens: they appear in
+  `reasoning_content` and count in `usage.completion_tokens_details.reasoning_tokens`
+  and in `completion_tokens`. `finish_reason` is `length` only when the whole
+  limit is used, as without a budget.
+- **Which models.** `capabilities.reasoning_budget` in `/v1/models`: a GGUF chat
+  model that reasons in `<think>` tags, by default (`lfm25-8b-a1b`) or on
+  request (`qwen3-1.7b` with `reasoning_effort` `"high"` or `enable_thinking`
+  `true`). A budget on a model that does not reason, on the Gemma thought
+  channel, on an ONNX model, or on a request that turns reasoning off is 400
+  with `code: "reasoning_budget_unsupported"` and `param` naming the field.
+  The value and the model are checked before compute admission; the room
+  inside the reply limit and the backend are checked before the model loads,
+  and the room again against the context a loaded model holds.
+- **Ollama.** `/api/chat` and `/api/generate` have no budget option (Ollama
+  defines none), so every spelling is 400 there; use `/v1/chat/completions`.
+
+The rule lives in `include/xllama/reasoning_budget.h`; the request decision in
+`decide_reasoning` (`include/xllama/reasoning_control.h`). The GUI applies the
+same budget from Settings
+([Using the app](using-the-app.md)).
+
+```bash
+curl -s http://<xbox-ip>:11434/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"qwen3-1.7b","reasoning_effort":"high","reasoning_budget_tokens":512,
+       "max_tokens":1024,"messages":[{"role":"user","content":"What is 17*23?"}]}'
+```
 
 ### Model residency (`keep_alive`, `/api/ps`)
 
@@ -646,6 +716,40 @@ curl -s http://<ip-xbox>:11434/api/pull \
   -d '{"model":"bge-m3","stream":false}'
 ```
 
+### Model removal (`DELETE /api/delete`)
+
+Ollama's delete, for models trained on this console only: a model in
+`LocalState\trained\<id>\` (`origin: "trained"` in `/v1/models`). The request is
+`{"model":"<id>"}`, the field `POST /api/pull` reads; a body without `model` is 400. Neither the resident model nor the app's selected model can go, the same rule
+Settings applies (`trained_model_in_use`). Every catalogue download and every model of the operator's LocalState
+`manifest.json` override is refused: they were not trained here. The decision
+is `include/xllama/api_delete.h`, and the removal is `remove_trained_model` in
+`include/xllama/trained_model.h`, the helper Settings uses as well.
+
+| Status | Body                                           | When                                                                                                                                                                            |
+| ------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | `{"status":"success"}`                         | The model is gone: `/v1/models` and `/api/tags` no longer list it                                                                                                               |
+| 400    | `{"error":"missing 'model'"}` and similar      | Malformed JSON, no `model`, a `model` that is not a string, or an id no trained model can have                                                                                  |
+| 403    | `model '<id>' was not trained on this console` | The id is a catalogue or override model                                                                                                                                         |
+| 404    | `model '<id>' not found`                       | No trained model of that id                                                                                                                                                     |
+| 409    | `model '<id>' is loaded; …`                    | It is the resident model ([Model residency](#model-residency-keep_alive-apips)): switch away first                                                                              |
+| 409    | `model '<id>' is the app's selected model; …`  | It is the model the app loads next: `settings.json` `model`, else `model.txt` (`selected_model_id`, `include/xllama/app_settings.h`). Select another model on the console first |
+| 409    | `another model write is in progress`           | A download, USB import or a training run's publication holds the model writer permit, as for a pull                                                                             |
+| 503    | `{"error":"busy"}`                             | A turn, a pre-load or another request holds the resident session                                                                                                                |
+| 500    | `could not remove model '<id>': …`             | A file could not be removed. Once `.removing` is written the model is not listed, and the next removal or start finishes it                                                     |
+
+The removal holds the session lock, so no request or GUI turn loads the model
+while its files go. It writes `.removing` in the model's directory first, then
+deletes `.complete`, `provenance.json` and the rest: from the first step on the
+listing ignores the directory, and an interrupted removal is finished at the
+next start or by the next removal of that id.
+
+```bash
+curl -s -X DELETE http://<ip-xbox>:11434/api/delete \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"personalized"}'
+```
+
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
 directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
 `adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
@@ -679,6 +783,8 @@ validates these fields before compute admission, and a bad value is `400`:
 `stream_options` (only with `stream: true`; `include_usage` a boolean),
 `reasoning_effort` and `chat_template_kwargs`
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)),
+`reasoning_budget_tokens` and `thinking_budget_tokens`
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)),
 `options.num_ctx` ([Reduced context](#reduced-context-optionsnum_ctx)), and
 `tools`, `functions` and `tool_choice` (below). The native Ollama routes refuse
 any field or option they cannot apply
@@ -687,12 +793,10 @@ any field or option they cannot apply
 Clients may omit these fields or send `null`. Other values and wrong JSON types
 return HTTP 400 before admission or streaming, with `unsupported_openai_generation_field`
 in `error.code` and the field name in `error.param`.
-The proposed `reasoning_budget_tokens` and `max_reasoning_tokens` aliases from
-[#680](https://github.com/gianlucamazza/xllama/issues/680) also return HTTP 400 for any
-non-null value on OpenAI chat and both Ollama text routes. Model discovery reports
-`capabilities.reasoning_budget: false`. `max_completion_tokens` still bounds
-the whole reply, including reasoning. Per-model `reasoning_control` describes
-the independently supported on/off switch.
+The proposed OpenAI-style `max_reasoning_tokens` is refused the same way for any
+non-null value; the reasoning budget is `reasoning_budget_tokens`
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
+`max_completion_tokens` bounds the whole reply, reasoning included.
 
 Plain chat (no tool schema, `tools: []`, or `tool_choice` `"none"`) keeps
 `ChatFormat::render_prompt` (`include/xllama/chat_prompt.h`). Roles are system,
@@ -1232,10 +1336,10 @@ curl -sS -o /tmp/xllama-gui-busy.json -w '%{http_code}\n' \
 
 ## Validation
 
-See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all`; `all` runs every mode except `disconnect` and `compat`). Run it **from another host on the LAN**,
+See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`; `all` runs every mode except `disconnect`, `delete` and `compat`). Run it **from another host on the LAN**,
 not from a client on the console itself — cross-device inbound needs no loopback exemption,
 but a same-host localhost client would (`CheckNetIsolation`). Spike gate first (`GET /` → 200
-proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `tools` checks the tool-proposal contract:
+proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `delete` checks [Model removal](#model-removal-delete-apidelete): it uploads a placeholder trained model (`DELETE_TRAINED_ID`, default `xllama-delete-gate`), or uses a real one already on the console with `DELETE_TRAINED_EXISTING=1`, sees it in `/v1/models` with `origin: "trained"`, gets 403 for the catalogue id `MODEL`, 400 for a path and for a body without `model`, 409 while `model.txt` selects it (the gate writes `model.txt` for its run anyway; it skips this check when `settings.json` names a model, because it does not change the owner's choice), deletes the model (200), and then finds it gone from `/v1/models` and `/api/tags` and gets 404 for a second delete. With `DELETE_TRAINED_EXISTING=1` it first loads the model with a one-token chat and expects 409 while it is resident; a placeholder is never loaded. `tools` checks the tool-proposal contract:
 a named `tool_choice` returns a `get_weather` call with JSON arguments, a `tool`
 result is answered, `tools` + `functions` is `400`, `tool_choice: "none"`
 stays plain chat, and an oversized `tools` array is `400` with the

@@ -119,6 +119,19 @@ removes only journaled IDs, checks file absence after DELETE and checks index
 contents after POST. HTTP/transport errors and malformed JSON are never treated
 as an empty index. Initial fixture injection uses the same checked index read.
 
+A gate never lets the app pick a chat id: autopilot `new_chat` would save a
+conversation no journal entry names, and every run would add one to the owner's
+history (#1095). A gate that needs a fresh conversation journals an empty one
+with `new_temp_chat`, uploads it and opens it with `load_chat`. That is the state
+`new_chat` leaves (an id, no title, no messages), and the app adds the index
+entry and the title when it saves the first turn. The same holds for
+`validate-console-training.sh` (`serve`, `rate`, `lora-rt`, `inapp-train`) and
+`capture-store-screenshots.sh` (#1097): both source `console-temp-chats.sh`,
+remove their journaled chats in the exit handler, and on a cleanup they cannot
+verify exit nonzero, keep the journal and print the `validate-console.sh cleanup`
+retry below. `tests/test_console_temp_chats.py` fails on a `new_chat` in any of
+the three scripts and on a `load_chat` of an id the script did not journal.
+
 **Exclusive console access is required throughout validation and cleanup.** Do
 not run another harness or manually launch/edit chats at the same time. A second
 index read detects an intervening write, but WDP has no atomic compare-and-swap:
@@ -207,7 +220,8 @@ hardware gates pass:
 - **thinkdone** (#223) — a short prompt on `lfm25-8b-a1b` at **n_predict
   1024** (set by the gate; the model has no catalogue `n_predict`) completes
   with a non-empty answer after strip — the happy path that `thinkcut`
-  deliberately does not cover. Both thinking gates ran on `lfm25-1.2b-thinking`
+  deliberately does not cover. The answer is read from the gate's own
+  conversation, not from the newest entry in the index. Both thinking gates ran on `lfm25-1.2b-thinking`
   until it left the catalogue (#981).
 - **thinkcut** (#193) — a thinking model (`lfm25-8b-a1b`) that spends its
   whole budget reasoning postprocesses to an empty answer, and the turn used to
@@ -246,13 +260,13 @@ n_ctx` — rather than the answer's length, which keeps the verdict independent
   5), matched by package family from the installed PFN (or
   `XLLAMA_PACKAGE_FAMILY`); it is not a peak;
 - **API** — separate LAN gate (`scripts/validate-api.sh`):
-  `spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all` (chat, context budget,
+  `spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all` (chat, context budget,
   client-side tool proposals per [ADR 0004](adr/0004-tool-proposals.md),
   embeddings, pull, #118 preference/training-status probes). `admission` waits
   for the first SSE data chunk of a long streamed reply, then requires 503 on
   a concurrent chat. `disconnect` measures cancellation of a closed stream,
   requires `aborted (client disconnected)` in the console log, and
-  `compat` checks the native Ollama routes; `all` runs neither. Not wired into
+  `compat` checks the native Ollama routes; `delete` removes a trained model (#1075); `all` runs none of the three. Not wired into
   `validate-console.sh all` today — run it from another host on the LAN.
 
 ### The console is left as found
@@ -364,8 +378,8 @@ app's side needs the pad, on the same build
    turn did not reload the model (`xllama.log` has no new load), and after the
    minute the model is still resident.
 
-Training gates count only what the current run created: new chat ids for
-`serve`, exactly one new `like` carrying the run id for `rate`, and a fresh
+Training gates count only what the current run created: the chat `serve`
+journaled and opened for the run, exactly one new `like` carrying the run id for `rate`, and a fresh
 `result.json` for `device-train` and `inapp-train`. Both training runs set the
 retention gate and fail without its two readings in `result.json`. `inapp-train`
 drives the Settings flow through autopilot (`rate`, `start_train`,

@@ -1,0 +1,219 @@
+{
+ "model": "whisper-merged",
+ "language": "en",
+ "hint": "",
+ "runs_per_clip": 4,
+ "app_memory_limit_mb": 5120,
+ "before_load": {
+  "peak_ws_mb": 30,
+  "working_set_mb": 30,
+  "gpu_current_mb": 0,
+  "gpu_budget_mb": 3801
+ },
+ "after_load": {
+  "peak_ws_mb": 541,
+  "working_set_mb": 472,
+  "gpu_current_mb": 0,
+  "gpu_budget_mb": 3801
+ },
+ "load_ms": 1241.4,
+ "clips": [
+  {
+   "file": "asr-clip0.wav",
+   "bytes": 1124238,
+   "source_seconds": 5.855,
+   "active_seconds": 4.62,
+   "has_speech": true,
+   "runs": [
+    {
+     "run_index": 0,
+     "convert_ms": 8.9,
+     "process_ms": 19.2,
+     "generate_ms": 873.8,
+     "tokens": 22
+    },
+    {
+     "run_index": 1,
+     "convert_ms": 8.6,
+     "process_ms": 31.7,
+     "generate_ms": 847.6,
+     "tokens": 22
+    },
+    {
+     "run_index": 2,
+     "convert_ms": 10.8,
+     "process_ms": 23.5,
+     "generate_ms": 850.2,
+     "tokens": 22
+    },
+    {
+     "run_index": 3,
+     "convert_ms": 10.8,
+     "process_ms": 22.0,
+     "generate_ms": 858.4,
+     "tokens": 22
+    }
+   ],
+   "text": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+  },
+  {
+   "file": "asr-clip1.wav",
+   "bytes": 924558,
+   "source_seconds": 4.815,
+   "active_seconds": 3.94,
+   "has_speech": true,
+   "runs": [
+    {
+     "run_index": 0,
+     "convert_ms": 8.8,
+     "process_ms": 19.2,
+     "generate_ms": 777.4,
+     "tokens": 15
+    },
+    {
+     "run_index": 1,
+     "convert_ms": 8.8,
+     "process_ms": 19.2,
+     "generate_ms": 777.6,
+     "tokens": 15
+    },
+    {
+     "run_index": 2,
+     "convert_ms": 8.7,
+     "process_ms": 19.2,
+     "generate_ms": 779.3,
+     "tokens": 15
+    },
+    {
+     "run_index": 3,
+     "convert_ms": 8.8,
+     "process_ms": 19.1,
+     "generate_ms": 775.1,
+     "tokens": 15
+    }
+   ],
+   "text": "Nor is Mr. Quilter's manner less interesting than his matter."
+  },
+  {
+   "file": "asr-clip2.wav",
+   "bytes": 2397198,
+   "source_seconds": 12.485,
+   "active_seconds": 10.22,
+   "has_speech": true,
+   "runs": [
+    {
+     "run_index": 0,
+     "convert_ms": 22.8,
+     "process_ms": 42.7,
+     "generate_ms": 1009.4,
+     "tokens": 37
+    },
+    {
+     "run_index": 1,
+     "convert_ms": 22.8,
+     "process_ms": 45.3,
+     "generate_ms": 1039.5,
+     "tokens": 37
+    },
+    {
+     "run_index": 2,
+     "convert_ms": 22.9,
+     "process_ms": 39.7,
+     "generate_ms": 1028.4,
+     "tokens": 37
+    },
+    {
+     "run_index": 3,
+     "convert_ms": 17.6,
+     "process_ms": 83.3,
+     "generate_ms": 1018.4,
+     "tokens": 37
+    }
+   ],
+   "text": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similarly is drawn from eating and its results occur most readily to the mind."
+  },
+  {
+   "file": "asr-clip3.wav",
+   "bytes": 1900878,
+   "source_seconds": 9.9,
+   "active_seconds": 8.1,
+   "has_speech": true,
+   "runs": [
+    {
+     "run_index": 0,
+     "convert_ms": 18.3,
+     "process_ms": 36.2,
+     "generate_ms": 971.7,
+     "tokens": 30
+    },
+    {
+     "run_index": 1,
+     "convert_ms": 14.2,
+     "process_ms": 47.2,
+     "generate_ms": 974.2,
+     "tokens": 30
+    },
+    {
+     "run_index": 2,
+     "convert_ms": 18.1,
+     "process_ms": 74.6,
+     "generate_ms": 929.8,
+     "tokens": 30
+    },
+    {
+     "run_index": 3,
+     "convert_ms": 14.3,
+     "process_ms": 28.9,
+     "generate_ms": 926.1,
+     "tokens": 30
+    }
+   ],
+   "text": "He has graved doubts whether Sir Frederick Layton's work is really Greek after all and can discover in it but little of Rocky Ithaca."
+  },
+  {
+   "file": "asr-clip4.wav",
+   "bytes": 5644878,
+   "source_seconds": 29.4,
+   "active_seconds": 23.88,
+   "has_speech": true,
+   "runs": [
+    {
+     "run_index": 0,
+     "convert_ms": 43.2,
+     "process_ms": 160.4,
+     "generate_ms": 1546.8,
+     "tokens": 87
+    },
+    {
+     "run_index": 1,
+     "convert_ms": 54.3,
+     "process_ms": 160.6,
+     "generate_ms": 1569.0,
+     "tokens": 87
+    },
+    {
+     "run_index": 2,
+     "convert_ms": 54.4,
+     "process_ms": 155.7,
+     "generate_ms": 1550.8,
+     "tokens": 87
+    },
+    {
+     "run_index": 3,
+     "convert_ms": 42.8,
+     "process_ms": 95.1,
+     "generate_ms": 1568.3,
+     "tokens": 87
+    }
+   ],
+   "text": "Linnell's pictures are a sort of upgards and atom paintings, and Mason's exquisite ittles are as national as a jingo poem. Mr. Birkett Foster's landscapes smile at one much in the same way that Mr. Carker used to flash his teeth. And Mr. John Collier gives his sitter a cheerful slap on the back before he says like a shampooer in a Turkish bath. Next man"
+  }
+ ],
+ "final": {
+  "peak_ws_mb": 677,
+  "working_set_mb": 656,
+  "gpu_current_mb": 0,
+  "gpu_budget_mb": 3801
+ },
+ "status": "ok"
+}

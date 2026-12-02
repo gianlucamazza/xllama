@@ -30,8 +30,10 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["capabilities"]["ollama_keep_alive"] == false);
     CHECK(j["capabilities"]["chat_context"] == false);
     CHECK(j["capabilities"]["reasoning_control"] == false);
+    CHECK(j["capabilities"]["reasoning_budget"] == false);
     CHECK(j["capabilities"]["catalog"] == false);
-    CHECK(j["capabilities"].size() == 17);
+    CHECK(j["capabilities"]["delete"] == false);
+    CHECK(j["capabilities"].size() == 19);
     // The accepted sampling fields, from the same table the request is checked against.
     CHECK(j["sampling"] ==
           json::array({"temperature", "top_p", "top_k", "repetition_penalty", "seed"}));
@@ -77,6 +79,7 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
     CHECK(caps.ollama_keep_alive);
 #endif
     CHECK(caps.catalog);
+    CHECK(caps.delete_trained);
 }
 
 TEST_CASE("catalog_lists_entry leaves out withdrawn ids and diffusion assets") {
@@ -185,7 +188,7 @@ TEST_CASE("models_list_json is an OpenAI list with xllama's per-model fields") {
     CHECK(a["capabilities"]["tools"] == true);
     CHECK(a["capabilities"]["reasoning"] == false);
     CHECK(a["capabilities"]["reasoning_control"] == false);
-    CHECK_FALSE(a["capabilities"].value("reasoning_budget", true));
+    CHECK(a["capabilities"]["reasoning_budget"] == false);
     CHECK(a["capabilities"]["ollama_chat"] == true);
     // The values a request that sets none of them gets, written as short decimals.
     const json& s = a["sampling"];
@@ -253,6 +256,7 @@ TEST_CASE("models_list_json reports capabilities.reasoning_control from the poli
         m.kind = "gguf";
         m.reasoning = xllama::model_is_thinking(id);
         m.reasoning_control = xllama::model_supports_reasoning_control(id);
+        m.reasoning_budget = xllama::model_supports_reasoning_budget(id); // #680
         models.push_back(std::move(m));
     }
     const json j = json::parse(xllama::models_list_json(models, 0));
@@ -265,8 +269,10 @@ TEST_CASE("models_list_json reports capabilities.reasoning_control from the poli
     CHECK(caps(2)["reasoning"] == false);
     CHECK(caps(2)["reasoning_control"] == false);
     CHECK(caps(0).size() == 6);
-    for (size_t i = 0; i < models.size(); ++i)
-        CHECK_FALSE(caps(i).value("reasoning_budget", true));
+    // #680: a budget where the model reasons in <think>, switchable or not.
+    CHECK(caps(0)["reasoning_budget"] == true);
+    CHECK(caps(1)["reasoning_budget"] == true);
+    CHECK(caps(2)["reasoning_budget"] == false);
 }
 
 TEST_CASE("discovery reports a model's bare name and maker beside display, when known") {

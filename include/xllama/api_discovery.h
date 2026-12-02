@@ -30,6 +30,7 @@ struct ApiCapabilities {
     bool embeddings = false;        // /api/embed, /api/embeddings, /v1/embeddings
     bool images = false;            // /v1/images/generations
     bool pull = false;              // /api/pull
+    bool delete_trained = false;    // "delete": DELETE /api/delete (trained models only)
     bool preferences = false;       // /v1/preferences
     bool training_status = false;   // /v1/training/status
     bool reasoning_content = false; // message.reasoning_content on chat replies
@@ -40,6 +41,7 @@ struct ApiCapabilities {
     bool ollama_keep_alive = false; // keep_alive preload, lease and unload; GET /api/ps
     bool chat_context = false;      // options.num_ctx on chat requests (reduction only)
     bool reasoning_control = false; // reasoning_effort / enable_thinking / think (#648)
+    bool reasoning_budget = false;  // reasoning_budget_tokens on chat (#680; GGUF, per model)
     bool catalog = false;           // /api/catalog
     bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
 };
@@ -75,6 +77,7 @@ struct ModelInfo {
     bool tools = false;             // its chat template renders a tool schema
     bool reasoning = false;         // reasons by default (model_is_thinking)
     bool reasoning_control = false; // a request may switch it (model_supports_reasoning_control)
+    bool reasoning_budget = false;  // a GGUF chat model that takes reasoning_budget_tokens (#680)
     bool embedding = false;
     bool ollama_chat = false; // /api/chat and /api/generate serve it (ollama_chat_model)
     // The sampling a request that sets none of the fields gets, and where each

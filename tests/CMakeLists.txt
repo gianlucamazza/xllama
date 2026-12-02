@@ -60,6 +60,7 @@ add_executable(xllama-tests
     test_mic_select.cpp
     test_multipart.cpp
     test_api_transcription.cpp
+    test_api_delete.cpp
     test_latency_stats.cpp
     test_session.cpp
     test_kv_store.cpp
@@ -120,11 +121,13 @@ add_executable(xllama-tests
     test_personalize.cpp
     test_trained_model.cpp
     test_api_config.cpp
+    test_lan_address_display.cpp
     test_api_activity.cpp
     test_api_discovery.cpp
     test_api_ollama.cpp
     test_api_chat_wire.cpp
     test_api_request_fields.cpp
+    test_reasoning_budget.cpp
     test_reasoning_control.cpp
     test_session_residency.cpp
     test_llama_patches.cpp

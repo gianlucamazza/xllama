@@ -25,6 +25,7 @@
     #include "xllama/api_activity.h"
     #include "xllama/api_chat_wire.h"
     #include "xllama/api_connection.h"
+    #include "xllama/api_delete.h"
     #include "xllama/api_discovery.h"
     #include "xllama/api_failure.h"
     #include "xllama/api_ollama.h"
@@ -1058,14 +1059,12 @@ std::string write_tool_proposal(::xllama::GenerateParams gp, const ::xllama::Too
 // Client-side tool proposal. The process does not run the tool. One generate,
 // constrained by the template's own grammar (ADR 0005), then its parser. KV reuse stays off: the
 // schema lives in the template's system prefix, so a pinned plain-chat prefix would be wrong.
-std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields,
-                                        ::xllama::ToolRequest& request, ::xllama::Session* session,
-                                        const std::string& model, bool thinking,
-                                        bool model_is_coding, int policy_n_ctx, int n_predict,
-                                        const ::xllama::SamplingOverrides& model_sampling,
-                                        ::xllama::ApiActivity::Ticket& ticket, const char*& status,
-                                        StreamSocket const& socket, bool stream,
-                                        const ChatResponse& response) {
+std::string handle_tool_proposal_locked(
+    const ::xllama::ApiRequestFields& fields, ::xllama::ToolRequest& request,
+    ::xllama::Session* session, const std::string& model, bool thinking, int reasoning_budget,
+    bool model_is_coding, int policy_n_ctx, int n_predict,
+    const ::xllama::SamplingOverrides& model_sampling, ::xllama::ApiActivity::Ticket& ticket,
+    const char*& status, StreamSocket const& socket, bool stream, const ChatResponse& response) {
     using Clock = std::chrono::steady_clock;
     const auto started = Clock::now();
     bool has_system = false;
@@ -1086,6 +1085,7 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
     ::xllama::GenerateParams gp;
     gp.reuse_kv = false;
     gp.n_predict = n_predict;
+    gp.reasoning_budget = reasoning_budget; // #680: inside n_predict
     fill_sampling(fields, model_sampling, gp);
     ::xllama::ToolTemplateFit fit;
     try {
@@ -1157,13 +1157,16 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
 // |native| is the parsed Ollama request for /api/chat and /api/generate (its
 // canonical body is |body|), null for /v1/chat/completions. |thinking| is the
 // request's effective reasoning, decided before admission (decide_reasoning,
-// reasoning_control.h); plain chat and a tool proposal both render it. Errors
+// reasoning_control.h); plain chat and a tool proposal both render it, and
+// its budget (#680) is checked here against the reply limit. Errors
 // return the OpenAI error shape; handle_connection rewrites them for a native
 // client.
 std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const std::string& body,
                                const char*& status, ::xllama::ApiActivity::Ticket& ticket,
                                StreamSocket const& socket, bool stream, ChatResponse& response,
-                               const ::xllama::OllamaRequest* native, bool thinking) {
+                               const ::xllama::OllamaRequest* native,
+                               const ::xllama::ReasoningDecision& reasoning) {
+    const bool thinking = reasoning.thinking;
     // A tool proposal is parsed here and executed by the client. This process
     // does not run tools. Plain chat (no schema, empty tools, tool_choice none)
     // stays on ChatFormat below. A native transcript that replays tool calls
@@ -1281,6 +1284,23 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
             status = "400 Bad Request";
             return openai_error_json(sampling_error);
         }
+        // #680: the budget counts inside the reply limit, and only the
+        // llama.cpp decode loop enforces it.
+        if (reasoning.budget != ::xllama::kReasoningBudgetOff) {
+            if (::xllama::Session::backend_for(sp) != ::xllama::Backend::LlamaCpp) {
+                status = "400 Bad Request";
+                return openai_error_json(::xllama::kOrtReasoningBudgetError,
+                                         ::xllama::kReasoningBudgetUnsupportedCode,
+                                         reasoning.budget_param);
+            }
+            if (const std::string error =
+                    ::xllama::reasoning_budget_room_error(reasoning.budget, n_predict);
+                !error.empty()) {
+                status = "400 Bad Request";
+                return openai_error_json(std::string(reasoning.budget_param) + " " + error,
+                                         "invalid_value", reasoning.budget_param);
+            }
+        }
         if (proposal && ::xllama::Session::backend_for(sp) != ::xllama::Backend::LlamaCpp) {
             status = "400 Bad Request";
             return openai_error_json(
@@ -1335,13 +1355,20 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
                 return openai_error_json(loaded_limit.error);
             }
             n_predict = loaded_limit.value;
+            if (const std::string error =
+                    ::xllama::reasoning_budget_room_error(reasoning.budget, n_predict);
+                !error.empty()) {
+                status = "400 Bad Request";
+                return openai_error_json(std::string(reasoning.budget_param) + " " + error,
+                                         "invalid_value", reasoning.budget_param);
+            }
         }
     }
 
     if (proposal)
-        return handle_tool_proposal_locked(fields, request, session, model, thinking,
-                                           model_is_coding, policy_n_ctx, n_predict, model_sampling,
-                                           ticket, status, socket, stream, response);
+        return handle_tool_proposal_locked(
+            fields, request, session, model, thinking, reasoning.budget, model_is_coding,
+            policy_n_ctx, n_predict, model_sampling, ticket, status, socket, stream, response);
 
     // Small instruct models degrade badly with an empty system turn (they
     // hallucinate the next role instead of answering); the chat UI always seeds
@@ -1357,6 +1384,7 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
     // Validated above, before the model load: the budget below needs to know how
     // much room the reply asks for.
     gp.n_predict = n_predict;
+    gp.reasoning_budget = reasoning.budget; // #680: inside n_predict
 
     // Same budget as the chat UI, same primitive, same tokenizer: the oldest
     // messages[] entries are dropped until the prompt plus the requested reply fit
@@ -1618,6 +1646,9 @@ std::string models_json() {
         const bool chat = ::xllama::role_is_chat(m.role);
         m.reasoning = ::xllama::model_is_thinking(id);
         m.reasoning_control = chat && ::xllama::model_supports_reasoning_control(id);
+        // #680: only the llama.cpp decode loop enforces a budget.
+        m.reasoning_budget =
+            chat && m.kind == "gguf" && ::xllama::model_supports_reasoning_budget(id);
         m.tools = m.kind == "gguf" && chat && gguf_model_renders_tools(id);
         // What a chat request that sets no sampling field gets for this model.
         m.has_sampling = chat && m.kind != "diffusion";
@@ -2527,6 +2558,53 @@ void handle_pull(StreamSocket const& socket, const std::string& body, uint64_t g
     }
 }
 
+// DELETE /api/delete (#1075): remove a model trained on this console
+// (api_delete.h). The removal runs under hub.mtx, so no request or GUI turn
+// loads the model while its files go; a turn that holds the hub gets busy, as
+// GET /api/ps does. remove_trained_model takes the model writer permit itself.
+void handle_delete(StreamSocket const& socket, const std::string& body) {
+    const ::xllama::ApiDeleteRequest request = ::xllama::parse_api_delete_request(body);
+    if (request.refusal) {
+        write_response(socket, request.refusal->status, ollama_error_json(request.refusal->error));
+        return;
+    }
+    std::optional<::xllama::ModelOrigin> origin;
+    {
+        const auto manifest = ::xllama::LoadModelManifest();
+        if (const auto* entry =
+                ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(request.model)))
+            origin = entry->origin;
+    }
+    if (const auto refusal = ::xllama::api_delete_precheck(request.model, origin)) {
+        write_response(socket, refusal->status, ollama_error_json(refusal->error));
+        return;
+    }
+    // The model the app loads next, from what it persists (app_settings.h).
+    const std::string selected =
+        ::xllama::selected_model_id(::xllama::read_local_file(::xllama::kSettingsFileName),
+                                    ::xllama::read_local_text("model.txt"));
+    std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
+    if (!lk.owns_lock()) {
+        activity().busy();
+        write_response(socket, ::xllama::kApiBusyStatus, ollama_error_json("busy"));
+        return;
+    }
+    std::string error;
+    const ::xllama::TrainedRemoval outcome = ::xllama::remove_trained_model(
+        local_root(), request.model, ::xllama::ModelDownloader::WriterGate(),
+        {::xllama::session_hub().model, selected}, &error);
+    lk.unlock();
+    const ::xllama::ApiDeleteReply reply =
+        ::xllama::api_delete_reply(outcome, request.model, error);
+    if (outcome == ::xllama::TrainedRemoval::Removed)
+        ::xllama::log_output("[xllama] api: removed trained model " + request.model + "\n");
+    else if (outcome == ::xllama::TrainedRemoval::Failed)
+        ::xllama::log_output("[xllama] api: " + reply.error + "\n");
+    write_response(socket, reply.status,
+                   reply.error.empty() ? std::string(::xllama::kApiDeleteSuccessJson)
+                                       : ollama_error_json(reply.error));
+}
+
 // "200 OK" -> 200 for the activity record.
 int http_code(const char* status) {
     return std::atoi(status);
@@ -2638,6 +2716,11 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
 
         if (route == ::xllama::ApiRoute::Pull) {
             handle_pull(socket, req.body, generation);
+            return;
+        }
+
+        if (route == ::xllama::ApiRoute::Delete) {
+            handle_delete(socket, req.body);
             return;
         }
 
@@ -2761,9 +2844,8 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             {
                 const KeepAliveAtEnd keep_alive{response};
                 try {
-                    json =
-                        handle_chat_locked(fields, body, status, ticket, socket, stream, response,
-                                           native ? &*native : nullptr, reasoning.thinking);
+                    json = handle_chat_locked(fields, body, status, ticket, socket, stream,
+                                              response, native ? &*native : nullptr, reasoning);
                     // Native Ollama errors are {"error":"<text>"}.
                     if (native && status[0] != '2' && !json.empty())
                         json = ollama_error_json(error_text(json));

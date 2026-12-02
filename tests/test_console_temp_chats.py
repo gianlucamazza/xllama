@@ -2,6 +2,7 @@
 """Exercise the real fixture cleanup with a local, failure-injecting WDP double."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -259,6 +260,63 @@ exit 0
         self.assertFalse(exists)
         self.assertNotIn(CID + '.json', files)
 
+    def test_fresh_chat_is_journaled_before_upload_and_cleaned(self):
+        # #1095: a gate's fresh conversation must be journaled before it exists
+        # on the console, so the cleanup removes it like any injected fixture.
+        action = r'''
+upload_file() {
+    [[ "$2" == chats ]] || return 8
+    grep -qxF "${3%.json}" "$CHAT_JOURNAL" || return 9
+    cp "$1" "$REMOTE/$3"
+    echo "portal noise"
+}
+fresh=$(new_temp_chat ap-fresh)
+[[ "$fresh" == ap-fresh-* ]]
+python3 -c 'import json, sys
+c = json.load(open(sys.argv[1]))
+assert c == {"id": sys.argv[2], "title": "", "messages": []}, c' "$REMOTE/$fresh.json" "$fresh"
+cleanup_temp_chats
+[[ ! -e "$REMOTE/$fresh.json" ]]
+'''
+        result, files, pending, _, _ = self.run_cleanup(action=action)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(pending, '')
+        self.assertFalse(any(n.startswith('ap-fresh-') for n in files))
+        self.assertEqual(json.loads(files['index.json']), USERS)
+        self.assert_user_files(files)
+
+    def test_failed_fresh_chat_upload_stays_journaled(self):
+        action = r'''
+upload_file() { return 1; }
+if fresh=$(new_temp_chat ap-fresh); then exit 3; fi
+grep -q '^ap-fresh-' "$CHAT_JOURNAL"
+'''
+        result, _, pending, events, _ = self.run_cleanup(action=action)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('ap-fresh-', pending)
+        self.assertEqual(events, [])
+
+    def test_training_exit_cleans_chats_or_keeps_the_journal(self):
+        # #1097: validate-console-training.sh has the same journal lifecycle.
+        text = (ROOT / 'scripts/validate-console-training.sh').read_text()
+        start = text.index('training_exit() {')
+        handler = text[start:text.index('\n}\n', start) + 3]
+        action = ('PRESERVE_TMPDIR=0\nSETTINGS_SAVED=x\n' + handler +
+                  '\ntrap \'training_exit "$?"\' EXIT\nexit 0')
+        for mode, status in (('', 0), ('http', 1)):
+            with self.subTest(mode=mode or 'ok'):
+                result, files, pending, _, exists = self.run_cleanup(mode=mode, action=action)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assert_user_files(files)
+                if status == 0:
+                    self.assertNotIn(CID + '.json', files)
+                    self.assertFalse(exists)
+                else:
+                    self.assertIn(CID, pending)
+                    self.assertTrue(exists)
+                    self.assertIn('validate-console.sh cleanup', result.stderr)
+                    self.assertIn('XLLAMA_CHAT_JOURNAL=', result.stderr)
+
     def test_common_exit_keeps_vae_restore_and_cleanup(self):
         action = r'''
 VAE_RESTORE_PENDING=1
@@ -366,6 +424,57 @@ cleanup_temp_chats
             self.assertNotIn(CID + '.json', {p.name for p in remote.iterdir()})
 
 
+class GateChatOwnershipTests(unittest.TestCase):
+    """Every conversation a console driver writes is one the cleanup journal owns
+    (#1095, #1097)."""
+
+    SCRIPTS = ('scripts/validate-console.sh', 'scripts/validate-console-training.sh',
+               'scripts/capture-store-screenshots.sh')
+    # An id spliced into a heredoc ("${cid}") or passed to printf ("%s"' "$cid").
+    LOAD = re.compile(r'"op":\s*"load_chat",\s*"id":\s*"(?:\$\{(\w+)\}|%s"\}\'\s+"\$\{?(\w+)\}?)')
+
+    @staticmethod
+    def sections(text):
+        # Split at each function header: a heredoc body can hold a bare `}` line,
+        # so the closing brace is not a reliable end. Top-level code before the
+        # first function is its own section.
+        parts = re.split(r'^(\w+)\(\) \{$', text, flags=re.M)
+        return dict(zip(['<top>'] + parts[1::2], parts[0::2]))
+
+    def test_no_driver_lets_the_app_pick_a_chat_id(self):
+        # `new_chat` saves a conversation under an id the app picks, which no
+        # journal entry names, so the owner's history grows after every run.
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                self.assertNotRegex((ROOT / script).read_text(), r'"op":\s*"new_chat"',
+                                    'use new_temp_chat and load_chat instead of new_chat')
+
+    def test_every_loaded_chat_is_journaled_where_it_is_opened(self):
+        for script in self.SCRIPTS:
+            text = (ROOT / script).read_text()
+            loads = 0
+            for name, body in self.sections(text).items():
+                for m in self.LOAD.finditer(body):
+                    var = m.group(1) or m.group(2)
+                    loads += 1
+                    with self.subTest(script=script, section=name, var=var):
+                        self.assertRegex(body, rf'\b{var}=\$\((register_temp_chat|new_temp_chat) ',
+                                         f'{name} loads ${{{var}}} without journaling it')
+            with self.subTest(script=script):
+                self.assertGreater(loads, 0, 'no load_chat found: the scan is out of date')
+                self.assertEqual(loads, len(re.findall(r'"op":\s*"load_chat"', text)),
+                                 'a load_chat this scan cannot read escapes the check')
+
+    def test_drivers_that_open_chats_clean_them_on_exit(self):
+        for script, handler in (('scripts/validate-console-training.sh', 'training_exit'),
+                                ('scripts/capture-store-screenshots.sh', 'screenshots_exit')):
+            with self.subTest(script=script):
+                text = (ROOT / script).read_text()
+                self.assertIn('source "${SCRIPT_DIR}/console-temp-chats.sh"', text)
+                self.assertIn(f"trap '{handler} \"$?\"' EXIT", text)
+                self.assertIn('cleanup_temp_chats_or_retain', self.sections(text)[handler])
+
+
 class UsageTests(unittest.TestCase):
     def test_header_and_usage_document_cleanup_and_journal(self):
         text = (ROOT / 'scripts/validate-console.sh').read_text()
@@ -418,7 +527,7 @@ upload_file() {
 }
 delete_file() { rm -f "$REMOTE/$1"; }
 fetch_file() { cp "$REMOTE/$1" "$2"; }
-list_chat_ids() { [[ ! -f "$REMOTE/current.json" ]] || echo current; }
+new_temp_chat() { echo current; }
 run_autopilot() {
     cat >/dev/null
     printf '{"messages":[{"content":"xllama secret XLLAMA-LORA-OK"}]}' >"$REMOTE/current.json"
@@ -556,6 +665,7 @@ upload_file() {
 }
 delete_file() { rm -f "$(rpath "${2:-}")/$1"; }
 fetch_file() { cp "$(rpath "${3:-}")/$1" "$2" 2>/dev/null || true; }
+new_temp_chat() { echo ap-train-inapp-test; }
 redact_text() { cat; }
 redact_json_file() { :; }
 run_autopilot() {

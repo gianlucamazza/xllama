@@ -10,6 +10,7 @@
 #include "xllama/platform.h"
 #include "xllama/prefix_snapshot.h"
 #include "xllama/prompt_budget.h"
+#include "xllama/reasoning_budget.h"
 #include "xllama/routing_policy.h"
 #include "xllama/session.h"
 #include "xllama/session_hub.h"
@@ -299,6 +300,10 @@ class OrtSession final : public Session {
 
     InferenceResult generate(const GenerateParams& gp) override {
         InferenceResult res;
+        if (gp.reasoning_budget >= 0) {
+            res.error_msg = kOrtReasoningBudgetError;
+            return res;
+        }
         install_se_translator();
         try {
             if (gp.reuse_kv)

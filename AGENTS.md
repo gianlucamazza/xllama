@@ -226,7 +226,7 @@ source ~/.config/xllama/xbox-env
 ./scripts/validate-console.sh <gate|all>
 # modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|inapp-train-cancel|all
 ./scripts/validate-console-training.sh <mode>
-./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|prefs|train|compat|all>
+./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>
 ```
 
 ## Code style
@@ -298,6 +298,7 @@ Load-bearing headers agents usually touch:
 | `session_preload.h`                  | Session pre-load: skip log and retry when the permit frees                                   |
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
 | `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
+| `lan_address_display.h`              | Console LAN URL: own line until the Address button; hide on Tick or blur                     |
 | `api_route.h`                        | LAN API route table: method and path to handler                                              |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
@@ -317,6 +318,7 @@ Load-bearing headers agents usually touch:
 | `chat_prompt.h`                      | `ChatFormat` and stop sequences                                                              |
 | `thinking_split.h`                   | `<think>` reasoning vs content, batch and streamed                                           |
 | `reasoning_control.h`                | `decide_reasoning`: per-request reasoning on or off where the template allows it             |
+| `reasoning_budget.h`                 | #680 reasoning budget: room inside `max_tokens`, injected close, decode-loop meter           |
 | `embedding.h`                        | Embedding params and pooling trim                                                            |
 | `api_pull_policy.h`                  | Trusted catalogue pulls and API pull admission                                               |
 | `withdrawn_models.h`                 | Catalogue ids that must not be downloadable                                                  |
@@ -403,9 +405,12 @@ Vendor DLL lifecycle: [docs/vendor-lifecycle-plan.md](docs/vendor-lifecycle-plan
 Poll with `scripts/check-vendor-nuget-status.sh`.
 
 `DirectML.dll`, `onnxruntime.dll`, and `onnxruntime-genai.dll` need
-`<DeploymentContent>true</DeploymentContent>` or the MSIX omits them. Merge
-`.onnx.data` with `scripts/merge_onnx_external_data.py` before packaging; CI
-does this. See [docs/fp16-extdata-runbook.md](docs/fp16-extdata-runbook.md)
+`<DeploymentContent>true</DeploymentContent>` or the MSIX omits them. ORT
+catalogue models are prepared by hand, not in CI. An entry whose manifest
+`files[]` lists `.onnx.data` ships external data
+(`scripts/split_onnx_external_data.py`); every other entry is merged
+(`scripts/merge_onnx_external_data.py`), and
+`scripts/package-catalogue-ort-model.sh` refuses the other layout. See [docs/fp16-extdata-runbook.md](docs/fp16-extdata-runbook.md)
 and [docs/uwp-constraints.md](docs/uwp-constraints.md).
 
 ## Versioning

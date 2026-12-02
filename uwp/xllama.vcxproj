@@ -430,6 +430,7 @@
     <ClCompile Include="..\src\bridge\api_ollama.cpp" />
     <ClCompile Include="..\src\bridge\api_chat_wire.cpp" />
     <ClCompile Include="..\src\bridge\api_request_fields.cpp" />
+    <ClCompile Include="..\src\bridge\reasoning_budget.cpp" />
     <ClCompile Include="..\src\bridge\reasoning_control.cpp" />
     <ClCompile Include="..\src\bridge\thinking_split.cpp" />
     <ClCompile Include="..\src\bridge\tool_budget.cpp" />
@@ -438,6 +439,7 @@
     <ClCompile Include="..\src\bridge\api_origin.cpp" />
     <ClCompile Include="..\src\bridge\multipart.cpp" />
     <ClCompile Include="..\src\bridge\api_transcription.cpp" />
+    <ClCompile Include="..\src\bridge\api_delete.cpp" />
     <ClCompile Include="..\src\bridge\sse.cpp" />
     <ClCompile Include="..\src\bridge\stop_sequence_filter.cpp" />
     <ClCompile Include="..\src\bridge\tool_request.cpp" />

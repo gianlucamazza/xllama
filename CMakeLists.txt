@@ -120,6 +120,7 @@ add_library(xllama STATIC
     src/bridge/api_ollama.cpp
     src/bridge/api_chat_wire.cpp
     src/bridge/api_request_fields.cpp
+    src/bridge/reasoning_budget.cpp
     src/bridge/reasoning_control.cpp
     src/bridge/thinking_split.cpp
     src/bridge/tool_budget.cpp
@@ -128,6 +129,7 @@ add_library(xllama STATIC
     src/bridge/api_origin.cpp
     src/bridge/multipart.cpp
     src/bridge/api_transcription.cpp
+    src/bridge/api_delete.cpp
     src/bridge/audio_pcm.cpp
     src/bridge/mic_select.cpp
     src/bridge/sse.cpp

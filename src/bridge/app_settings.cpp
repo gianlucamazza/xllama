@@ -135,7 +135,8 @@ bool AppSettings::operator==(const AppSettings& o) const {
            debug_dashboard == o.debug_dashboard && routing == o.routing &&
            gpu_model == o.gpu_model && diffuse_taesd_vae == o.diffuse_taesd_vae &&
            train_on_lan_samples == o.train_on_lan_samples && diffuse_seed == o.diffuse_seed &&
-           sampling == o.sampling && n_predict == o.n_predict;
+           sampling == o.sampling && n_predict == o.n_predict &&
+           reasoning_budget == o.reasoning_budget;
 }
 
 AppSettingsLoad parse_app_settings(std::string_view text) {
@@ -167,6 +168,8 @@ AppSettingsLoad parse_app_settings(std::string_view text) {
         r.maybe("repetition_penalty", u.repetition_penalty, lim::kRepetitionPenaltyMin,
                 lim::kRepetitionPenaltyMax);
         r.integer("n_predict", s.n_predict, lim::kNPredictMin, lim::kNPredictMax);
+        r.integer("reasoning_budget", s.reasoning_budget, kReasoningBudgetOff,
+                  lim::kReasoningBudgetMax);
     }
     // Before schema 2 the writer saved every sampling value, chosen or not. A
     // value equal to that writer's default was not a choice: it inherits.
@@ -212,8 +215,19 @@ std::string format_app_settings(const AppSettings& s) {
     if (s.sampling.repetition_penalty)
         sampling["repetition_penalty"] = shortest(*s.sampling.repetition_penalty);
     sampling["n_predict"] = s.n_predict;
+    sampling["reasoning_budget"] = s.reasoning_budget;
     root["sampling"] = std::move(sampling);
     return root.dump(2) + "\n";
+}
+
+std::string selected_model_id(const std::optional<std::string>& settings_json,
+                              const std::string& model_txt) {
+    if (settings_json) {
+        std::string model = parse_app_settings(*settings_json).settings.model;
+        if (!model.empty())
+            return model;
+    }
+    return model_txt;
 }
 
 } // namespace xllama
