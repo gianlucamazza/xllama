@@ -112,21 +112,24 @@ in ways you will notice, and the picker does not explain them:
   set: there is no separate mode to switch on, the model's catalogue entry
   carries it. Qwen2.5-Coder-3B is no longer in the model list because its
   licence is non-commercial.
-- **Thinking** (`lfm25-1.2b-thinking`) — reasons before answering. You **see the
-  reasoning stream on screen while it generates**, and the message that is kept
-  when it finishes holds only the final answer. The chain of thought is not
-  saved to the conversation.
+- **Thinking** (`lfm25-8b-a1b`, a 3.57 GB experimental download) — reasons
+  before answering, on every turn. You **see the reasoning stream on screen
+  while it generates**, and the message that is kept when it finishes holds
+  only the final answer. The chain of thought is not saved to the
+  conversation. The smaller LFM2.5 1.2B Thinking left the catalogue on
+  2026-12-02 (#981); a copy you already downloaded still works.
 
 Two consequences of the thinking tier worth knowing before you blame the app:
 
 - If the model spends its whole token budget reasoning and never reaches an
   answer, the turn is kept and says so:
   `(reasoning only — the answer did not fit; raise "Max new tokens" in Settings)`.
-  Selecting this model sets **Max new tokens to 1024** (catalogue `n_predict`).
-  Short prompts usually finish under that budget; **hard multi-step questions
-  may still never close the reasoning block** even higher (measured: the
-  “train leaves at 14:05…” prompt spent 768 tokens still inside `<think>`,
-  looping the same arithmetic). Prefer chat or coding tiers unless you want to
+  The default **Max new tokens** is 512; raise it to 1024 for a thinking
+  model. Short prompts usually finish under that budget; **hard multi-step
+  questions may still never close the reasoning block** even higher
+  (measured on the retired LFM2.5 1.2B Thinking: the “train leaves at
+  14:05…” prompt spent 768 tokens still inside `<think>`, looping the same
+  arithmetic). Prefer chat or coding tiers unless you want to
   watch a model reason. Console gate `thinkdone` pins a short happy path.
 - **KV-cache reuse is skipped for thinking models.** The saved conversation holds
   the stripped answer while the cache holds the full reasoning, so the two can

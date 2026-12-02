@@ -235,8 +235,8 @@ the existing GGUF/`Session`/`ChatFormat` path with optional catalogue knobs.
 
 **Shipped (console phase14):** coding `qwen25-coder-1.5b` (the coding option)
 and `qwen25-coder-0.5b` (fast);
-chat `qwen3-1.7b`; reasoning `lfm25-1.2b-thinking` (CoT stripped for display via
-`model_is_thinking`). **Not catalogue:** FIM, tools/agents, and
+chat `qwen3-1.7b`. The phase14 reasoning entry, lfm25-1.2b-thinking, was
+retired on 2026-12-02 (#981); see [model-matrix.md](./model-matrix.md). **Not catalogue:** FIM, tools/agents, and
 `qwen25-coder-3b` (non-commercial research licence; benchmark only).
 Metrics: [benchmarks.md](./benchmarks.md), status:
 [model-matrix.md](./model-matrix.md).
