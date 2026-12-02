@@ -928,12 +928,15 @@ tokens, pinned SHA-256), and runs the opt-in `run_device_train_job` cases of
 Session and generate; check that every tensor outside `param_filter` keeps its
 bytes and every selected one changed and stayed finite; check the retention
 gate's readings and refusal; and check that a stop during the last epoch
-exports nothing. The fixture is not a language model: these cases check
-mechanics, not quality.
+exports nothing. An LFM2 twin (`--arch lfm2`, `XLLAMA_TEST_TRAIN_HYBRID_MODEL`)
+checks that the engine refuses a hybrid model instead of aborting. The fixtures
+are not language models: these cases check mechanics, not quality.
 
 ```bash
 python3 scripts/train-fixture.py build/train-fixture/model.gguf
+python3 scripts/train-fixture.py --arch lfm2 build/train-fixture/lfm2.gguf
 XLLAMA_TEST_TRAIN_MODEL="$PWD/build/train-fixture/model.gguf" XLLAMA_TEST_TRAIN_LAST_BLOCK=1 \
+  XLLAMA_TEST_TRAIN_HYBRID_MODEL="$PWD/build/train-fixture/lfm2.gguf" \
   ./build/linux-test/tests/xllama-tests --test-case='run_device_train_job*'
 ```
 
