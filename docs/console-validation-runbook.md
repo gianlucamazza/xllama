@@ -119,6 +119,15 @@ removes only journaled IDs, checks file absence after DELETE and checks index
 contents after POST. HTTP/transport errors and malformed JSON are never treated
 as an empty index. Initial fixture injection uses the same checked index read.
 
+A gate never lets the app pick a chat id: autopilot `new_chat` would save a
+conversation no journal entry names, and every run would add one to the owner's
+history (#1095). A gate that needs a fresh conversation journals an empty one
+with `new_temp_chat`, uploads it and opens it with `load_chat`. That is the state
+`new_chat` leaves (an id, no title, no messages), and the app adds the index
+entry and the title when it saves the first turn. `tests/test_console_temp_chats.py`
+fails on a `new_chat` in `validate-console.sh` and on a `load_chat` of an id the
+gate did not journal.
+
 **Exclusive console access is required throughout validation and cleanup.** Do
 not run another harness or manually launch/edit chats at the same time. A second
 index read detects an intervening write, but WDP has no atomic compare-and-swap:
@@ -207,7 +216,8 @@ hardware gates pass:
 - **thinkdone** (#223) — a short prompt on `lfm25-8b-a1b` at **n_predict
   1024** (set by the gate; the model has no catalogue `n_predict`) completes
   with a non-empty answer after strip — the happy path that `thinkcut`
-  deliberately does not cover. Both thinking gates ran on `lfm25-1.2b-thinking`
+  deliberately does not cover. The answer is read from the gate's own
+  conversation, not from the newest entry in the index. Both thinking gates ran on `lfm25-1.2b-thinking`
   until it left the catalogue (#981).
 - **thinkcut** (#193) — a thinking model (`lfm25-8b-a1b`) that spends its
   whole budget reasoning postprocesses to an empty answer, and the turn used to

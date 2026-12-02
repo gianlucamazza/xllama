@@ -686,6 +686,9 @@ print(f"  decoy: {len(user)} chars, trimmer estimate {est} tok (budget {trim_bud
 PY
 	upload_file "${TMPDIR_LOCAL}/${esca_id}.json" "chats"
 	upload_file "${TMPDIR_LOCAL}/index.json" "chats"
+	# The short turn runs in a fresh conversation, journaled like the decoy.
+	local short_id
+	short_id=$(new_temp_chat "ap-routing-short") || return 1
 
 	local marker
 	marker=$(
@@ -695,7 +698,7 @@ PY
   {"op": "load_chat", "id": "${esca_id}"},
   {"op": "send", "text": "continue", "timeout_s": 300},
   {"op": "send", "text": "ok", "timeout_s": 120},
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${short_id}"},
   {"op": "send", "text": "hello", "timeout_s": 120},
   {"op": "quit"}
 ]}
@@ -772,14 +775,37 @@ JSON
 
 # --- GGUF chat -------------------------------------------------------------
 
+# check_chat_titled <index.json> <chat id> — the app saved that conversation
+# and gave it a non-empty title in the index it wrote.
+check_chat_titled() {
+	python3 - "$1" "$2" <<'PY'
+import json, sys
+try:
+    idx = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception as e:
+    sys.exit(f"  FAIL: cannot read the chat index the app wrote: {e}")
+if not isinstance(idx, list):
+    sys.exit("  FAIL: the chat index is not a list")
+entry = next((e for e in idx if isinstance(e, dict) and e.get("id") == sys.argv[2]), None)
+if entry is None:
+    sys.exit("  FAIL: the conversation is not in the chat index — it was not saved")
+title = (entry.get("title") or "").strip()
+if not title:
+    sys.exit("  FAIL: the saved conversation has no title — History will show "
+             "only a message count and a timestamp")
+print(f"  ok: the conversation was saved with a title ({title!r:.60})")
+PY
+}
+
 validate_gguf() {
 	echo "=== GGUF chat (unified) ==="
-	local marker
+	local marker cid
+	cid=$(new_temp_chat "ap-gguf-chat") || return 1
 	marker=$(
-		run_autopilot 900 <<'JSON'
+		run_autopilot 900 <<JSON
 {"total_timeout_s": 300, "actions": [
   {"op": "set_model", "name": "lfm25-350m"},
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "Say hello in one short sentence.", "timeout_s": 180},
   {"op": "quit"}
 ]}
@@ -799,28 +825,15 @@ JSON
 		echo "  FAIL: no llama.cpp GGUF session load in the log"
 		verdict=1
 	fi
-	# The conversation this gate just created must be saved WITH A TITLE. It
-	# was not, for every conversation the app ever wrote: NewChat() assigns the
-	# id, so the `id.empty()` branch that also derived the title never ran, and
-	# History listed everything as "(2 msgs) • today 13:20". Nothing caught it
-	# because no gate looked past the log — the turn generated fine, it was the
-	# saved record that was wrong. Reads the index the app wrote, not the log.
+	# The conversation this gate wrote must be saved WITH A TITLE. It was not,
+	# for every conversation the app ever wrote: NewChat() assigns the id, so the
+	# `id.empty()` branch that also derived the title never ran, and History
+	# listed everything as "(2 msgs) • today 13:20". Nothing caught it because no
+	# gate looked past the log — the turn generated fine, it was the saved record
+	# that was wrong. The fixture is in the state NewChat() leaves (an id, no
+	# title), and the check reads its entry in the index the app wrote.
 	fetch_file "index.json" "${TMPDIR_LOCAL}/gguf-index.json" "chats"
-	python3 - "${TMPDIR_LOCAL}/gguf-index.json" <<'PY' || verdict=1
-import json, sys
-try:
-    idx = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception as e:
-    sys.exit(f"  FAIL: cannot read the chat index the app wrote: {e}")
-if not isinstance(idx, list) or not idx:
-    sys.exit("  FAIL: the chat index is empty — the conversation was not saved")
-newest = max(idx, key=lambda e: e.get("last_modified", 0))
-title = (newest.get("title") or "").strip()
-if not title:
-    sys.exit("  FAIL: the saved conversation has no title — History will show "
-             "only a message count and a timestamp")
-print(f"  ok: the conversation was saved with a title ({title!r:.60})")
-PY
+	check_chat_titled "${TMPDIR_LOCAL}/gguf-index.json" "$cid" || verdict=1
 	[[ $verdict -eq 0 ]] && echo "GGUF chat: PASS" || echo "GGUF chat: FAIL"
 	return $verdict
 }
@@ -1023,6 +1036,9 @@ print(f"  injected: {len(turns)} messages, est ~{est} tok (budget {budget})")
 PY
 	upload_file "${TMPDIR_LOCAL}/${cid}.json" "chats"
 	upload_file "${TMPDIR_LOCAL}/index.json" "chats"
+	# The conversation the gate switches to before it comes back.
+	local other_id
+	other_id=$(new_temp_chat "ap-170b-other") || return 1
 
 	local marker
 	marker=$(
@@ -1033,7 +1049,7 @@ PY
   {"op": "set_sampling", "n_predict": 1, "temperature": 0.0},
   {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "Summarize item 02 in one sentence.", "timeout_s": 240},
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${other_id}"},
   {"op": "send", "text": "Say hello.", "timeout_s": 180},
   {"op": "set_sampling", "n_predict": 24, "temperature": 0.0},
   {"op": "load_chat", "id": "${cid}"},
@@ -1137,13 +1153,15 @@ validate_coderpaste() {
 	over=$(_fake_source 24000)
 
 	echo "  -- A: ~8.6 KB paste (past the 2048 logical batch, inside n_ctx)"
+	local cid
+	cid=$(new_temp_chat "ap-193-paste-fits") || return 1
 	marker=$(
 		run_autopilot 900 <<JSON
 {"total_timeout_s": 800, "actions": [
   {"op": "set_model", "name": "${model}", "timeout_s": 400},
   {"op": "set_kv_reuse", "enabled": true},
   {"op": "set_sampling", "n_predict": 128, "temperature": 0.7},
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": $(printf 'Review this code and name one bug in one sentence.\n\n%s' "$fits" | _json_str), "timeout_s": 480},
   {"op": "quit"}
 ]}
@@ -1175,12 +1193,13 @@ print(f"  ok: {big} tok prefilled in chunks past the 2048 logical batch, no abor
 PYGEN
 
 	echo "  -- B: ~24 KB paste (past n_ctx): must be refused, not fatal"
+	cid=$(new_temp_chat "ap-193-paste-over") || return 1
 	marker=$(
 		run_autopilot 900 <<JSON
 {"total_timeout_s": 800, "actions": [
   {"op": "set_model", "name": "${model}", "timeout_s": 400},
   {"op": "set_sampling", "n_predict": 128, "temperature": 0.7},
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": $(printf 'Review this code.\n\n%s' "$over" | _json_str), "timeout_s": 480},
   {"op": "quit"}
 ]}
@@ -1310,13 +1329,14 @@ validate_thinkdone() {
 		echo "#223 thinking complete: FAIL"
 		return 1
 	fi
-	local marker
+	local marker cid
+	cid=$(new_temp_chat "ap-223-thinkdone") || return 1
 	marker=$(
 		run_autopilot 900 <<JSON
 {"total_timeout_s": 800, "actions": [
   {"op": "set_model", "name": "${model}", "timeout_s": 400},
   {"op": "set_sampling", "n_predict": 1024, "temperature": 0.0},
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "What is 2+2? Answer with only the number after reasoning.", "timeout_s": 600},
   {"op": "quit"}
 ]}
@@ -1335,28 +1355,9 @@ JSON
 	else
 		echo "  ok: no truncated-reasoning stand-in in the log"
 	fi
-	# Latest conversation on disk: assistant content is a real answer.
-	fetch_file "index.json" "${TMPDIR_LOCAL}/thinkdone-index.json" "chats"
-	python3 - "${TMPDIR_LOCAL}" <<'PY' || verdict=1
-import json, sys, pathlib
-tmp = pathlib.Path(sys.argv[1])
-idx = json.load(open(tmp / "thinkdone-index.json", encoding="utf-8"))
-if not idx:
-    sys.exit("  FAIL: chats index empty after thinkdone")
-cid = idx[0]["id"]
-# fetch is already done only for index — read via a second path written by host
-# The gate must download the chat file:
-print(f"  latest chat id: {cid}")
-open(tmp / "thinkdone-cid.txt", "w").write(cid)
-PY
-	local cid
-	cid=$(cat "${TMPDIR_LOCAL}/thinkdone-cid.txt" 2>/dev/null || true)
-	if [[ -z "$cid" ]]; then
-		echo "  FAIL: no conversation id"
-		verdict=1
-	else
-		fetch_file "${cid}.json" "${TMPDIR_LOCAL}/thinkdone-chat.json" "chats"
-		python3 - "${TMPDIR_LOCAL}/thinkdone-chat.json" <<'PY' || verdict=1
+	# The gate's own conversation on disk: the assistant content is a real answer.
+	fetch_file "${cid}.json" "${TMPDIR_LOCAL}/thinkdone-chat.json" "chats"
+	python3 - "${TMPDIR_LOCAL}/thinkdone-chat.json" <<'PY' || verdict=1
 import json, sys
 conv = json.load(open(sys.argv[1], encoding="utf-8"))
 msgs = conv.get("messages", [])
@@ -1371,7 +1372,6 @@ if len(content) < 1:
 # Prefer a digit for 2+2; do not hard-require "4" if the model phrases it.
 print(f"  ok: assistant answer on disk ({len(content)} chars): {content[:80]!r}")
 PY
-	fi
 	[[ $verdict -eq 0 ]] && echo "#223 thinking complete: PASS" || echo "#223 thinking complete: FAIL"
 	return $verdict
 }
@@ -1743,14 +1743,15 @@ PY
 
 validate_store() {
 	echo "=== Store SKU smoke (chat + catalogue download) ==="
-	local marker log verdict=0
+	local marker log verdict=0 cid
 
 	echo "  -- no model until one is chosen; then catalogue download + GGUF chat (lfm25-350m)"
+	cid=$(new_temp_chat "ap-store-chat") || return 1
 	marker=$(
-		run_autopilot 900 <<'JSON'
+		run_autopilot 900 <<JSON
 {"total_timeout_s": 850, "actions": [
   {"op": "set_model", "name": "lfm25-350m", "timeout_s": 600},
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "Say hello in one short sentence.", "timeout_s": 240},
   {"op": "quit"}
 ]}
@@ -1794,20 +1795,7 @@ PY
 		verdict=1
 	fi
 	fetch_file "index.json" "${TMPDIR_LOCAL}/store-index.json" "chats"
-	python3 - "${TMPDIR_LOCAL}/store-index.json" <<'PY' || verdict=1
-import json, sys
-try:
-    idx = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception as e:
-    sys.exit(f"  FAIL: cannot read the chat index the app wrote: {e}")
-if not isinstance(idx, list) or not idx:
-    sys.exit("  FAIL: the chat index is empty — the conversation was not saved")
-newest = max(idx, key=lambda e: e.get("last_modified", 0))
-title = (newest.get("title") or "").strip()
-if not title:
-    sys.exit("  FAIL: the saved conversation has no title")
-print(f"  ok: the conversation was saved with a title ({title!r:.60})")
-PY
+	check_chat_titled "${TMPDIR_LOCAL}/store-index.json" "$cid" || verdict=1
 
 	echo "  -- SKU fingerprint: set_api must be rejected"
 	marker=$(
