@@ -1234,6 +1234,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                           |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                      |
+| `test_api_origin.cpp`              | `api_origin.h` browser origins the LAN API serves (#968): default schemes, api-origins.txt entries, `*`, no Origin                                    |
 | `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                               |
 | `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                               |
 | `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |

@@ -120,6 +120,23 @@ this is Developer Mode research, not a hosted service.
 > only _same-host_ sockets, so no `CheckNetIsolation` loopback exemption is needed for
 > requests coming **from another LAN device** (only for a localhost client on the console).
 
+### Browser origins (`api-origins.txt`)
+
+A web page open on any machine on the LAN can make its browser send a _simple_ cross-origin request to the console. A simple request is a POST with `Content-Type: text/plain` and no custom header, which needs no CORS preflight ([Fetch standard](https://fetch.spec.whatwg.org/#cors-safelisted-request-header)). Withholding the response does not stop the request, so inference, `/api/pull` and `/v1/preferences` would run on the page's behalf. llama-server refuses these requests for the same reason ([`server-http.cpp`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-http.cpp)).
+
+Browsers always send `Origin` on such a request, and a page cannot set it. So the server answers **`403`** to any request whose `Origin` is not allowed, before any route runs, the preflight included ([#968](https://github.com/gianlucamazza/xllama/issues/968)). A request with no `Origin` is served as before. That covers curl, the OpenAI and Ollama SDKs, daemons, and Open WebUI's backend, which calls the console from its server.
+
+| `LocalState\api-origins.txt` | Browser origins served                                                                                                                                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| absent (default)             | Editor webviews and app shells only: `vscode-webview://*`, `vscode-file://*`, `app://*`, `tauri://*` (Continue.dev runs in a VS Code webview). No `http`/`https` page, and not `null`, which a sandboxed iframe can send. |
+| one entry per line           | Exactly those. `http://192.168.1.20:8080` is one origin (scheme, host and port, case-insensitive). `scheme://*` allows a whole scheme. `#` starts a comment. The file replaces the default; it does not add to it.        |
+| empty                        | No browser origin                                                                                                                                                                                                         |
+| `*`                          | Every origin, the behaviour before #968                                                                                                                                                                                   |
+
+The file is read when the listener starts. Turn the endpoint off and on in **Settings → LAN API** to apply a change. The log records the policy in force (`api: browser origins …`) and every refusal (`api: refused origin …`).
+
+This blocks web pages. It does not protect the traffic itself. The endpoint is plain HTTP, and a UWP app cannot serve TLS ([`UpgradeToSslAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.upgradetosslasync) is client-only), so anyone who can watch the LAN can read prompts and replies. An access token for the routes that change the console is [#968](https://github.com/gianlucamazza/xllama/issues/968)'s next step.
+
 ### Open WebUI
 
 Use an **OpenAI API** connection. xllama serves `/api/chat` and
@@ -1214,7 +1231,7 @@ curl -sS -o /tmp/xllama-gui-busy.json -w '%{http_code}\n' \
 - No `internetClientServer` / public inbound — `privateNetworkClientServer` (already in the
   manifest) covers LAN only.
 - No `llama.cpp/tools/server` or cpp-httplib imported into the MSIX.
-- The endpoint is **unauthenticated** — only expose it on a trusted LAN.
+- The endpoint is **unauthenticated** — only expose it on a trusted LAN. Browser pages on foreign origins are refused ([Browser origins](#browser-origins-api-originstxt)); other clients are not.
 - ~~Memory note: the server's `Session` is independent of the UI's…~~ **Done
   (PR #161/#164)**: server and UI share the one `session_hub()` Session behind
   the same mutex — two loaded copies can no longer happen.

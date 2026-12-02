@@ -63,10 +63,6 @@ Other ways in:
 
 The current app on the console, Developer Mode. The LAN API address is redacted.
 
-<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/xllama-chat-multiturn.gif" alt="A multi-turn chat in xllama on the console: a question about the capital of France, two follow-up turns about a landmark and its Italian name, then the Settings dialog with the model picker. The LAN API address and the footer figures are redacted." width="720">
-
-A short multi-turn chat and the Settings dialog, Developer Mode; not a speed claim. Video: [`xllama-chat-multiturn.mp4`](docs/media/xllama-chat-multiturn.mp4).
-
 Older recordings and their capture notes: [docs/screenshots](docs/screenshots/README.md).
 
 ## What you can do
@@ -208,7 +204,7 @@ The DOI badge and version DOI are synchronized from `release.toml`.
 ## Acknowledgements, licence and trademarks
 
 - [`llama.cpp`](https://github.com/ggml-org/llama.cpp) — Georgi Gerganov
-- [ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai) — Microsoft
+- ONNX Runtime GenAI — Microsoft
 - The Xbox Developer Mode community
 - Andrei David's `llama2.c` port to Xbox 360
 
