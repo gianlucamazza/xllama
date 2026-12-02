@@ -78,6 +78,7 @@ tests/test_phase16_coding.py                 research
 tests/test_prepare_genai_source.py           genai-source
 tests/test_prepare_ort_source.py             ort-source
 tests/test_probe_asr_driver.py               console-drivers
+tests/test_provision_models.py               console-drivers
 tests/test_readme_coherence.py               readme-sdk
 tests/test_redact_recorded_path.py           research
 tests/test_release_bundle.py                 research release
