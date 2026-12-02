@@ -395,11 +395,10 @@ class TrainingServeCleanupTests(unittest.TestCase):
             env = dict(os.environ, TMPDIR_LOCAL=tmp, REMOTE=str(remote),
                        STOP_FAIL=str(int(stop_fail)), AP_FAIL=str(int(autopilot_fail)),
                        SKIP_UPLOAD=str(int(skip_upload)), LOG_FAIL=str(int(log_fail)),
-                       AP_RC=str(int(autopilot_rc)))
+                       AP_RC=str(int(autopilot_rc)), REPO_ROOT=str(ROOT))
             setup = r'''
 set -euo pipefail
 MERGED="$TMPDIR_LOCAL/merged.gguf"
-REPO_ROOT="$TMPDIR_LOCAL"
 DEPLOY=true
 PFN=test-package
 PINNED_SETTINGS=''
@@ -445,9 +444,11 @@ fetch_log() {
         result, files = self.run_serve()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Training serve: PASS', result.stdout)
-        self.assertNotIn('model.gguf', files)
-        self.assertNotIn('.complete', files)
+        for name in ('model.gguf', '.complete', 'provenance.json'):
+            self.assertNotIn(name, files)
+        # A trained model never goes through the operator's manifest.
         self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
+        self.assertIn('trained\\smollm2-lora-merged', result.stdout)
 
     def test_failed_cleanup_rejects_otherwise_valid_serve(self):
         result, files = self.run_serve(stop_fail=True)
@@ -455,10 +456,13 @@ fetch_log() {
         self.assertNotIn('Training serve: PASS', result.stdout)
         self.assertIn('Training serve: FAIL', result.stdout)
         self.assertIn('original stop error', result.stderr)
-        for name in ('model.gguf', '.complete', 'manifest.json'):
+        for name in ('model.gguf', '.complete', 'provenance.json'):
             self.assertIn(name, result.stderr)
             self.assertIn(name, files)
-        self.assertEqual(files['manifest.json'], b'fixture override')
+        provenance = json.loads(files['provenance.json'])
+        self.assertEqual(provenance['id'], 'smollm2-lora-merged')
+        self.assertEqual(provenance['method'], 'lora_merged')
+        self.assertEqual(files['manifest.json'], b'{"models": ["user-model"]}')
 
     def test_original_gate_failure_is_not_hidden_by_cleanup(self):
         for stop_fail in (False, True):

@@ -213,6 +213,11 @@ if [[ "${SKIP_CONVERT:-0}" != "1" ]]; then
   else
     echo "==> reusing ${BASE_GGUF}"
   fi
+  # Where the base came from, next to it: the console's in-app run records it
+  # in the provenance of the model it trains (training\base-f16.json).
+  python3 "${HOST}/trained_provenance.py" base \
+    --source "hf:${MODEL_ID}@$(basename "${HF_SNAPSHOT}") convert_hf_to_gguf f16" \
+    --out "${BASE_GGUF%.gguf}.json"
   echo "==> convert LoRA → GGUF"
   "${PY}" "${ROOT}/llama.cpp/convert_lora_to_gguf.py" \
     --base "${HF_SNAPSHOT}" \
@@ -322,21 +327,22 @@ else
   echo "PASS (weak): merged has marker (base also hit)"
 fi
 
-# Publish stub: LocalState manifest override ready for Device Portal upload
+# Publish: the console keeps trained models apart from the downloads, in
+# LocalState\trained\<id>\ (model.gguf, provenance.json, .complete).
 if [[ -f "${MERGED_GGUF}" ]]; then
-  SNIP="${OUT}/manifest.override.json"
-  "${PY}" "${HOST}/publish_manifest_snippet.py" \
-    --name "${JOB_NAME}" \
-    --display "${JOB_NAME} (finetuned)" \
+  TRAINED_ID="$(printf '%s' "${JOB_NAME}" | tr '[:upper:]' '[:lower:]')"
+  TRAINED_DIR="${OUT}/trained/${TRAINED_ID}"
+  python3 "${HOST}/trained_provenance.py" model \
+    --id "${TRAINED_ID}" \
+    --display "${JOB_NAME} (trained on the host)" \
     --gguf "${MERGED_GGUF}" \
-    --out "${SNIP}" 2>/dev/null ||
-    python3 "${HOST}/publish_manifest_snippet.py" \
-      --name "${JOB_NAME}" \
-      --display "${JOB_NAME} (finetuned)" \
-      --gguf "${MERGED_GGUF}" \
-      --out "${SNIP}"
-  echo "==> publish snippet: ${SNIP}"
-  printf '%s\n' "    copy merged GGUF → LocalState\\models\\${JOB_NAME}\\model.gguf"
-  echo "    merge/upload ${SNIP} as LocalState\\manifest.json override"
+    --method lora_merged \
+    --base-source "hf:${MODEL_ID}@$(basename "${HF_SNAPSHOT}")" \
+    --dataset "${DATASET}" \
+    --out "${TRAINED_DIR}"
+  printf '==> publish: upload to LocalState\\trained\\%s\\\n' "${TRAINED_ID}"
+  printf '%s\n' "    ${MERGED_GGUF} as model.gguf" \
+    "    ${TRAINED_DIR}/provenance.json" \
+    "    an empty .complete, last"
 fi
 exit 0

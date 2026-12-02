@@ -16,15 +16,15 @@ TrainingJob (JSON) ──► host PEFT LoRA ──► adapter ──► merge GG
 
 ## Layout
 
-| Path                    | Role                                                                         |
-| ----------------------- | ---------------------------------------------------------------------------- |
-| `jobs/*.json`           | Declarative train jobs (schema validated by C++)                             |
-| `manifest-overrides/`   | LocalState `manifest.json` snippets for console serve gates (not train jobs) |
-| `datasets/`             | JSONL chat datasets                                                          |
-| `host/train_lora.py`    | PEFT LoRA trainer (qualified CPU host profile)                               |
-| `host/run_job.sh`       | Stage runner: prepare → train → export → merge → evaluate                    |
-| `host/requirements.txt` | Python deps for host backend                                                 |
-| `out/`                  | Working artefacts (gitignored)                                               |
+| Path                    | Role                                                                     |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `jobs/*.json`           | Declarative train jobs (schema validated by C++)                         |
+| `manifest-overrides/`   | LocalState `manifest.json` snippet for the runtime-LoRA gate (`lora-rt`) |
+| `datasets/`             | JSONL chat datasets                                                      |
+| `host/train_lora.py`    | PEFT LoRA trainer (qualified CPU host profile)                           |
+| `host/run_job.sh`       | Stage runner: prepare → train → export → merge → evaluate                |
+| `host/requirements.txt` | Python deps for host backend                                             |
+| `out/`                  | Working artefacts (gitignored)                                           |
 
 C++ contracts: `include/xllama/training_params.h`, `include/xllama/training.h`
 (`validate_training_job`, `load_training_job_file`, stage/device names);

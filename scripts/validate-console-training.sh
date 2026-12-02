@@ -329,20 +329,16 @@ prepare_merged_q4() {
 	MERGED="${OUT}/merged-Q4_K_M.gguf"
 }
 
-# Leave the console as serve found it: the uploaded model and override go and
-# the user's own LocalState manifest.json (if any) comes back. Runs on success,
-# failure and a failed upload alike (F05; a full disk is how this surfaced).
+# Leave the console as serve found it: the trained model it uploaded goes.
+# Runs on success, failure and a failed upload alike (F05; a full disk is how
+# this surfaced). A trained model lives in LocalState\trained\<id>, apart from
+# the downloads, so the operator's manifest.json is never touched.
 serve_cleanup() {
-	local saved_manifest="$1"
 	stop_app || return 1
-	delete_file "model.gguf" "models\\smollm2-lora-merged"
-	delete_file ".complete" "models\\smollm2-lora-merged"
-	if [[ -s "$saved_manifest" ]]; then
-		upload_file "$saved_manifest" "" "manifest.json" || echo "  WARN: manifest.json not restored"
-	else
-		delete_file "manifest.json"
-	fi
-	echo "  cleanup: uploaded model and manifest override removed"
+	delete_file "model.gguf" "trained\\smollm2-lora-merged"
+	delete_file "provenance.json" "trained\\smollm2-lora-merged"
+	delete_file ".complete" "trained\\smollm2-lora-merged"
+	echo "  cleanup: uploaded trained model removed"
 }
 
 validate_serve() {
@@ -353,29 +349,39 @@ validate_serve() {
 		return 1
 	}
 	echo "  artifact: $MERGED ($(du -h "$MERGED" | awk '{print $1}'))"
-	local uploaded=0 saved_manifest="${TMPDIR_LOCAL}/manifest-saved.json"
+	local uploaded=0
 	if [[ "${SKIP_UPLOAD:-0}" == "1" ]]; then
-		echo "  SKIP_UPLOAD=1 (reuse device model + manifest)"
+		echo "  SKIP_UPLOAD=1 (reuse the trained model on the device)"
 	else
-		# LocalState\manifest.json may hold the user's own override (Personalize
-		# writes one); keep it to put back, or note that there was none.
-		: >"$saved_manifest"
-		fetch_file "manifest.json" "$saved_manifest"
-		grep -q '"models"' "$saved_manifest" 2>/dev/null || : >"$saved_manifest"
-		uploaded=1
-		echo "  uploading model + manifest override..."
-		"${DEPLOY}" mkdir-localstate "$PFN" "models\\smollm2-lora-merged" >/dev/null
-		upload_file "$MERGED" "models\\smollm2-lora-merged" "model.gguf" || {
-			serve_cleanup "$saved_manifest"
+		# Its provenance: where the host job's base came from, as its sidecar says.
+		local prov_dir="${TMPDIR_LOCAL}/serve-trained" base_source
+		base_source="host marker job; its base-f16.json is missing"
+		if [[ -f "$(dirname "$MERGED")/base-f16.json" ]]; then
+			base_source=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source"])' \
+				"$(dirname "$MERGED")/base-f16.json")
+		fi
+		python3 "${REPO_ROOT}/training/host/trained_provenance.py" model \
+			--id smollm2-lora-merged --display "SmolLM2 LoRA merged (training validation)" \
+			--gguf "$MERGED" --method lora_merged --base-source "$base_source" \
+			--out "$prov_dir" >/dev/null || {
+			echo "FAIL: could not write the trained model's provenance"
 			return 1
 		}
-		upload_file "${REPO_ROOT}/training/manifest-overrides/console-lora-merged.manifest.override.json" "" "manifest.json" || {
-			serve_cleanup "$saved_manifest"
+		uploaded=1
+		echo "  uploading the trained model to trained\\smollm2-lora-merged..."
+		"${DEPLOY}" mkdir-localstate "$PFN" "trained" >/dev/null || true
+		"${DEPLOY}" mkdir-localstate "$PFN" "trained\\smollm2-lora-merged" >/dev/null
+		upload_file "$MERGED" "trained\\smollm2-lora-merged" "model.gguf" || {
+			serve_cleanup
+			return 1
+		}
+		upload_file "${prov_dir}/provenance.json" "trained\\smollm2-lora-merged" "provenance.json" || {
+			serve_cleanup
 			return 1
 		}
 		: >"${TMPDIR_LOCAL}/.complete"
-		upload_file "${TMPDIR_LOCAL}/.complete" "models\\smollm2-lora-merged" ".complete" || {
-			serve_cleanup "$saved_manifest"
+		upload_file "${TMPDIR_LOCAL}/.complete" "trained\\smollm2-lora-merged" ".complete" || {
+			serve_cleanup
 			return 1
 		}
 	fi
@@ -402,7 +408,7 @@ JSON
 		verdict=1
 	fi
 	log=$(fetch_log) || {
-		[[ $uploaded -eq 1 ]] && serve_cleanup "$saved_manifest"
+		[[ $uploaded -eq 1 ]] && serve_cleanup
 		return 1
 	}
 	[[ "$marker" == "ok" ]] || {
@@ -452,8 +458,8 @@ JSON
 		verdict=1
 	fi
 	if [[ $uploaded -eq 1 ]]; then
-		serve_cleanup "$saved_manifest" || {
-			echo "  FAIL: cleanup incomplete; model.gguf, .complete and manifest.json override may remain on the device" >&2
+		serve_cleanup || {
+			echo "  FAIL: cleanup incomplete; model.gguf, provenance.json and .complete may remain in trained\\smollm2-lora-merged" >&2
 			verdict=1
 		}
 	fi
