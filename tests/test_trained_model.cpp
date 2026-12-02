@@ -41,10 +41,21 @@ std::string read(const fs::path& path) {
 void write_model(const fs::path& local, const TrainedModel& m, bool complete = true) {
     const fs::path dir = local / "trained" / m.id;
     fs::create_directories(dir);
-    std::ofstream(dir / "model.gguf") << "weights";
+    std::ofstream(dir / trained_weight_file(m)) << "weights";
     std::ofstream(dir / "provenance.json") << format_trained_provenance(m);
     if (complete)
         std::ofstream(dir / ".complete") << "ok";
+}
+
+// #1076: a LoRA adapter on a catalogue GGUF, applied at load.
+TrainedModel adapter_model(const std::string& id = "coach-lora") {
+    TrainedModel m = sample_model(id);
+    m.display = "Coach (LoRA)";
+    m.base = {"qwen25-coder-0.5b", "", "", "host marker job"};
+    m.method = "lora_adapter";
+    m.adapter = true;
+    m.adapter_scale = 0.5;
+    return m;
 }
 
 } // namespace
@@ -85,12 +96,70 @@ TEST_CASE("provenance.json round-trips and refuses what it cannot vouch for") {
     CHECK_FALSE(parse_trained_provenance("{bad", &err));
     CHECK_FALSE(parse_trained_provenance(R"({"id":"a","display":"A"})", &err));
     CHECK(err == "provenance.json has no schema");
-    CHECK_FALSE(parse_trained_provenance(R"({"schema":2,"id":"a","display":"A"})", &err));
-    CHECK(err == "provenance.json schema 2 is not one this build reads");
+    CHECK_FALSE(parse_trained_provenance(R"({"schema":3,"id":"a","display":"A"})", &err));
+    CHECK(err == "provenance.json schema 3 is not one this build reads");
+    // A merged model is schema 1, which every build with trained models reads.
+    CHECK(format_trained_provenance(m).find("\"schema\": 1,") != std::string::npos);
+    CHECK(format_trained_provenance(m).find("adapter") == std::string::npos);
+    CHECK_FALSE(back->adapter);
     CHECK_FALSE(parse_trained_provenance(R"({"schema":1,"id":"A/","display":"A"})", &err));
     CHECK(err == "provenance.json has no valid id");
     CHECK_FALSE(parse_trained_provenance(R"({"schema":1,"id":"a"})", &err));
     CHECK(err == "provenance.json has no display name");
+}
+
+TEST_CASE("provenance.json: an adapter is schema 2, names its base, and says its file") {
+    const TrainedModel m = adapter_model();
+    const std::string doc = format_trained_provenance(m);
+    CHECK(doc.find("\"schema\": 2,") != std::string::npos);
+    std::string err;
+    const auto back = parse_trained_provenance(doc, &err);
+    REQUIRE(back);
+    CHECK(back->adapter);
+    CHECK(back->adapter_scale == doctest::Approx(0.5));
+    CHECK(back->base.id == "qwen25-coder-0.5b");
+    CHECK(std::string(trained_weight_file(*back)) == "adapter.gguf");
+    CHECK(std::string(trained_weight_file(sample_model())) == "model.gguf");
+
+    const auto doc_with = [](const char* schema, const char* adapter, const char* base) {
+        return std::string(R"({"schema":)") + schema + R"(,"id":"a","display":"A","base":{"id":")" +
+               base + R"("},"adapter":)" + adapter + "}";
+    };
+    CHECK(parse_trained_provenance(doc_with("2", R"({"file":"adapter.gguf"})", "b"), &err));
+    CHECK(
+        parse_trained_provenance(doc_with("2", R"({"file":"adapter.gguf"})", "b"))->adapter_scale ==
+        doctest::Approx(1.0));
+    CHECK_FALSE(parse_trained_provenance(doc_with("1", R"({"file":"adapter.gguf"})", "b"), &err));
+    CHECK(err == "provenance.json has an adapter that its schema cannot say");
+    CHECK_FALSE(parse_trained_provenance(doc_with("2", R"({"file":"../x.gguf"})", "b"), &err));
+    CHECK(err == "provenance.json adapter file is not adapter.gguf");
+    CHECK_FALSE(
+        parse_trained_provenance(doc_with("2", R"({"file":"adapter.gguf","scale":0})", "b"), &err));
+    CHECK(err == "provenance.json adapter scale is not a positive number");
+    CHECK_FALSE(parse_trained_provenance(
+        doc_with("2", R"({"file":"adapter.gguf","scale":"1"})", "b"), &err));
+    CHECK_FALSE(parse_trained_provenance(doc_with("2", R"({"file":"adapter.gguf"})", ""), &err));
+    CHECK(err == "provenance.json adapter names no base catalogue model");
+}
+
+TEST_CASE("read_trained_model: the weight file the provenance names must be there") {
+    const TestTmpDir tmp;
+    write_model(tmp.path, adapter_model());
+    std::string why;
+    const auto a = read_trained_model(tmp.path, "coach-lora", &why);
+    REQUIRE(a);
+    CHECK(a->adapter);
+    CHECK(why.empty());
+    // A merged model's files under an adapter provenance: no adapter.gguf.
+    TrainedModel merged = sample_model("mixed");
+    write_model(tmp.path, merged);
+    std::ofstream(tmp.path / "trained" / "mixed" / "provenance.json")
+        << format_trained_provenance(adapter_model("mixed"));
+    CHECK_FALSE(read_trained_model(tmp.path, "mixed", &why));
+    CHECK(why == "incomplete: no adapter.gguf");
+    CHECK_FALSE(read_trained_model(tmp.path, "absent", &why));
+    CHECK(why.empty());
+    CHECK_FALSE(read_trained_model(tmp.path, "../models", &why));
 }
 
 TEST_CASE("list_trained_models: complete models only, the reason for every other directory") {
@@ -170,6 +239,72 @@ TEST_CASE("merge_trained_entries: origin, base, inheritance from a catalogue bas
     CHECK(std::string(model_origin_name(ModelOrigin::Trained)) == "trained");
     CHECK(std::string(model_origin_name(ModelOrigin::Override)) == "override");
     CHECK(std::string(model_origin_name(ModelOrigin::Catalogue)) == "catalogue");
+    CHECK(trained_adapter_base(*t).empty());
+    CHECK(trained_adapter_base(base).empty());
+}
+
+TEST_CASE("merge_trained_entries: an adapter loads on its catalogue GGUF base") {
+    ManifestEntry gguf;
+    gguf.name = L"qwen25-coder-0.5b";
+    gguf.kind = L"gguf";
+    gguf.role = L"coding";
+    gguf.n_ctx = 8192;
+    gguf.gpu_layers = 24;
+    gguf.headroom_mb = 300;
+    ManifestEntry ort;
+    ort.name = L"smollm2-360m-cpu-int4";
+    ManifestEntry op;
+    op.name = L"op-gguf";
+    op.kind = L"gguf";
+    op.origin = ModelOrigin::Override;
+    std::vector<ManifestEntry> catalogue{gguf, ort, op};
+
+    TrainedModel on_ort = adapter_model("on-ort");
+    on_ort.base.id = "smollm2-360m-cpu-int4";
+    TrainedModel on_op = adapter_model("on-op");
+    on_op.base.id = "op-gguf";
+    TrainedModel on_nothing = adapter_model("on-nothing");
+    on_nothing.base.id = "not-there";
+    std::vector<std::string> skipped;
+    merge_trained_entries(catalogue, {adapter_model(), on_ort, on_op, on_nothing}, &skipped);
+    REQUIRE(catalogue.size() == 4);
+    REQUIRE(skipped.size() == 3);
+    CHECK(skipped[0] ==
+          "trained/on-ort: its base smollm2-360m-cpu-int4 is not a catalogue GGUF model");
+    CHECK(skipped[1] == "trained/on-op: its base op-gguf is not a catalogue GGUF model");
+    CHECK(skipped[2] == "trained/on-nothing: its base not-there is not a catalogue GGUF model");
+
+    const ManifestEntry* a = FindManifestEntry(catalogue, L"coach-lora");
+    REQUIRE(a);
+    CHECK(a->origin == ModelOrigin::Trained);
+    CHECK(a->kind == L"gguf");
+    CHECK(a->lora == L"adapter.gguf");
+    CHECK(a->lora_scale == doctest::Approx(0.5));
+    REQUIRE(a->files.size() == 1);
+    CHECK(a->files[0].filename == L"adapter.gguf");
+    // The base file is what loads, so its measured limits hold.
+    CHECK(a->n_ctx == 8192);
+    CHECK(a->gpu_layers == 24);
+    CHECK(a->headroom_mb == 300);
+    CHECK(a->role == L"coding");
+    CHECK(trained_adapter_base(*a) == L"qwen25-coder-0.5b");
+}
+
+TEST_CASE("publish_trained_model: an adapter is uploaded, not published from a run") {
+    const TestTmpDir tmp;
+    const fs::path file = tmp.path / "adapter.gguf";
+    std::ofstream(file) << "lora";
+    std::string err;
+    CHECK_FALSE(publish_trained_model(tmp.path, adapter_model(), file, &err));
+    CHECK(err == "an adapter model is published by uploading its directory");
+    CHECK_FALSE(fs::exists(tmp.path / "trained" / "coach-lora"));
+    // Nor are merged weights published over an adapter of the same id.
+    write_model(tmp.path, adapter_model());
+    TrainedModel merged = sample_model("coach-lora");
+    CHECK_FALSE(publish_trained_model(tmp.path, merged, file, &err));
+    CHECK(err == "trained model coach-lora is a LoRA adapter; merged weights do not replace it");
+    CHECK(read_trained_model(tmp.path, "coach-lora")->adapter);
+    CHECK_FALSE(fs::exists(tmp.path / "trained" / "coach-lora" / "model.gguf"));
 }
 
 TEST_CASE("publish_trained_model: replaces a generation and rolls back an interrupted one") {
@@ -338,4 +473,14 @@ TEST_CASE("publish_trained_model: finishes an interrupted removal of the same id
     CHECK_FALSE(fs::exists(dir / "stale.bin"));
     CHECK(read(dir / "model.gguf") == "new generation");
     CHECK(list_trained_models(tmp.path).size() == 1);
+}
+
+TEST_CASE("recover_trained_models: drops a directory emptied over the Device Portal") {
+    const TestTmpDir tmp;
+    write_model(tmp.path, sample_model());
+    fs::create_directories(tmp.path / "trained" / "emptied");
+    std::string err;
+    CHECK(recover_trained_models(tmp.path, &err));
+    CHECK_FALSE(fs::exists(tmp.path / "trained" / "emptied"));
+    CHECK(fs::exists(tmp.path / "trained" / "personalized" / "model.gguf"));
 }

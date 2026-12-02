@@ -322,19 +322,19 @@ absent from a build without llama.cpp.
 Each `/v1/models` entry keeps OpenAI's `id`, `object`, `created` and `owned_by`
 and adds non-standard fields that clients may ignore:
 
-| Field          | Meaning                                                                                                                                                                                                                                                         |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                                                                                               |
-| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                                                                                               |
-| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                                                                                                                    |
-| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                                                                                                               |
-| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                                                                                              |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                                                                                                    |
-| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                                                                                         |
-| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below)                                                                      |
-| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                                                                                           |
-| `origin`       | Where the model comes from: `catalogue` (downloaded from the signed catalogue), `override` (the operator's LocalState `manifest.json`), `trained` (trained on this console, kept in `LocalState\trained\`), or `custom` (files the catalogue does not describe) |
-| `trained`      | Trained models only: `base` (the catalogue id it was trained from, or `null` for an uploaded base file), `base_source`, `method`, `created` (UTC) and `samples`, from its `provenance.json`                                                                     |
+| Field          | Meaning                                                                                                                                                                                                                                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                                                                                                                                                     |
+| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                                                                                                                                                     |
+| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                                                                                                                                                                          |
+| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                                                                                                                                                                     |
+| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                                                                                                                                                    |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                                                                                                                                                          |
+| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                                                                                                                                               |
+| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below)                                                                                                                            |
+| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                                                                                                                                                 |
+| `origin`       | Where the model comes from: `catalogue` (downloaded from the signed catalogue), `override` (the operator's LocalState `manifest.json`), `trained` (trained on this console, kept in `LocalState\trained\`), or `custom` (files the catalogue does not describe)                                                       |
+| `trained`      | Trained models only: `base` (the catalogue id it was trained from, or `null` for an uploaded base file), `base_source`, `method`, `created` (UTC), `samples` and `adapter` (`true` for a LoRA adapter applied at load to its `base`, which must be downloaded for the model to be listed), from its `provenance.json` |
 
 `tools` is read from the GGUF header's chat template without loading weights,
 and cached per file, size and write time. `ollama_chat` is what the native
@@ -1173,10 +1173,10 @@ is what the next in-app run would take: `gui`, plus `lan` only when
 
 Optional fields: `result_done`, `progress` (object from
 `training/progress.json`), `result` (parsed
-`training/out/personalized/result.json` when present), and `model`: the
-published in-app model (`trained\personalized\provenance.json`) as `id`,
-`display`, `base` (catalogue id or `null`), `base_source`, `created` and
-`samples`. Does **not** start a job — use Settings / autopilot `start_train`
+`training/out/personalized/result.json` when present), and `model`: the trained model the
+last run published (each run publishes its own id, #1076; `training/outcome.json`
+names it), while it is still on the console, as `id`, `display`, `base`
+(catalogue id or `null`), `base_source`, `created` and `samples`. Does **not** start a job — use Settings / autopilot `start_train`
 for that.
 
 `progress` has `stage` (`prepare`, `retention_base`, `train`, `retention_check`,

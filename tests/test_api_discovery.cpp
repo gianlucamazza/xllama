@@ -233,7 +233,11 @@ TEST_CASE("models_list_json says where each model comes from, and what a trained
     uploaded_base.id = "from-file";
     uploaded_base.trained->base.id.clear();
     uploaded_base.trained->base.source = "hf:HuggingFaceTB/SmolLM2-360M-Instruct";
-    const json j = json::parse(xllama::models_list_json({cat, mine, uploaded_base}, 1700000000));
+    xllama::ModelInfo lora = mine;
+    lora.id = "coach-lora";
+    lora.trained->adapter = true;
+    const json j =
+        json::parse(xllama::models_list_json({cat, mine, uploaded_base, lora}, 1700000000));
     CHECK(j["data"][0]["origin"] == "catalogue");
     CHECK_FALSE(j["data"][0].contains("trained"));
     CHECK(j["data"][1]["origin"] == "trained");
@@ -241,9 +245,11 @@ TEST_CASE("models_list_json says where each model comes from, and what a trained
                                            {"base_source", "catalogue"},
                                            {"method", "partial_ft"},
                                            {"created", "2026-12-01T21:00:00Z"},
-                                           {"samples", 12}}));
+                                           {"samples", 12},
+                                           {"adapter", false}}));
     CHECK(j["data"][2]["trained"]["base"].is_null());
     CHECK(j["data"][2]["trained"]["base_source"] == "hf:HuggingFaceTB/SmolLM2-360M-Instruct");
+    CHECK(j["data"][3]["trained"]["adapter"] == true);
 }
 
 // #648: each chat model says whether a request may switch its reasoning; the
