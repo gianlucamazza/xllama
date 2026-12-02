@@ -128,6 +128,25 @@ TEST_CASE("http reply: the CORS preflight is a complete bodyless 204") {
         CHECK_MESSAGE(reply.find(field) != std::string::npos, field);
 }
 
+TEST_CASE("parse_http_head: Origin is kept for the origin check (#968)") {
+    const std::string none = "POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+    xllama::HttpHead h = parse_http_head(none);
+    REQUIRE(h.status == 0);
+    CHECK_FALSE(h.has_origin);
+    h = parse_http_head("POST /api/pull HTTP/1.1\r\norigin:  https://evil.example \r\n"
+                        "Content-Type: text/plain\r\nContent-Length: 0\r\n\r\n");
+    REQUIRE(h.status == 0);
+    CHECK(h.has_origin);
+    CHECK(h.origin == "https://evil.example");
+    // A repeat must agree, like Content-Length: two origins are not one request.
+    h = parse_http_head("POST / HTTP/1.1\r\nOrigin: app://a\r\nOrigin: app://a\r\n\r\n");
+    CHECK(h.status == 0);
+    h = parse_http_head(
+        "POST / HTTP/1.1\r\nOrigin: vscode-webview://a\r\nOrigin: https://evil.example\r\n\r\n");
+    CHECK(h.status == 400);
+    CHECK(h.error == "conflicting Origin");
+}
+
 TEST_CASE("http head: Content-Type is kept as sent, for multipart routes") {
     const std::string req = "POST /v1/audio/transcriptions HTTP/1.1\r\n"
                             "content-type: multipart/form-data; boundary=\"x;y\"\r\n"
