@@ -77,6 +77,13 @@ bool MainPageController::ApParseScript(const std::string& json_utf8, std::vector
         a.has_language = obj.HasKey(L"language");
         a.language =
             ::xllama::wstring_to_utf8(std::wstring(obj.GetNamedString(L"language", L"").c_str()));
+        // dictate_hold / dictate_discard; an absurd number reads as out of
+        // range rather than overflowing the int.
+        a.has_hold_ms = obj.HasKey(L"hold_ms");
+        {
+            const double hold = obj.GetNamedNumber(L"hold_ms", 0);
+            a.hold_ms = (hold >= -1e9 && hold <= 1e9) ? static_cast<int>(hold) : -1;
+        }
         a.has_enabled = obj.HasKey(L"enabled");
         a.has_text = obj.HasKey(L"text");
         a.enabled = obj.GetNamedBoolean(L"enabled", false);
@@ -246,6 +253,84 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
         _wremove(mark_path.c_str());
         log_output("[autopilot] mark '" + label + "' timed out, continuing\n");
     };
+
+    #ifdef XLLAMA_GUI_DICTATION
+    // Dictation ops. The settings must name a language and a transcription
+    // model already on the console, as a press needs: a gate never downloads,
+    // and no setup dialog may open under a script. Returns {model, language}.
+    auto dictation_ready = [&](const std::string& where) {
+        std::string model, language;
+        ApDispatchSync([&]() {
+            model = m_dictation_model;
+            language = m_dictation_language;
+        });
+        if (!::xllama::dictation_configured(language, model))
+            throw std::runtime_error(where + "dictation is not set up (run set_dictation)");
+        std::vector<std::wstring> expected;
+        {
+            const auto manifest = ::xllama::LoadModelManifest();
+            const auto* entry =
+                ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(model));
+            if (!entry || !::xllama::role_is_transcription(::xllama::wstring_to_utf8(entry->role)))
+                throw std::runtime_error(where + "'" + model +
+                                         "' is not a transcription model in the catalogue");
+            for (const auto& f : entry->files)
+                expected.push_back(f.filename);
+        }
+        if (!::xllama::IsModelProvisioned(::xllama::utf8_to_wstring(model), expected))
+            throw std::runtime_error(where + "model '" + model + "' is not in LocalState");
+        return std::make_pair(model, language);
+    };
+    auto dictation_state = [&]() {
+        DictationState st = DictationState::Idle;
+        ApDispatchSync([&]() { st = m_dictation_state; });
+        return st;
+    };
+    // The status line without its kind prefix ("! ", ">> ", "> ").
+    auto status_text = [&]() {
+        std::wstring status;
+        ApDispatchSync([&]() { status = std::wstring(m_statusText.Text().c_str()); });
+        for (const wchar_t* prefix : {L"! ", L">> ", L"> "})
+            if (status.rfind(prefix, 0) == 0)
+                return ::xllama::wstring_to_utf8(status.substr(std::wstring(prefix).size()));
+        return ::xllama::wstring_to_utf8(status);
+    };
+    // Live microphone: nobody can answer a consent prompt during a script,
+    // so consent must already be recorded (scripts/mic-consent.sh).
+    auto mic_ready = [&](const std::string& where) {
+        const std::string access = ::xllama::bridge::mic_capability_access();
+        if (const auto refusal = ::xllama::mic_access_refusal(access))
+            throw std::runtime_error(where + "microphone access " + access + ": " +
+                                     ::xllama::wstring_to_utf8(*refusal));
+        if (access == "UserPromptRequired")
+            throw std::runtime_error(where +
+                                     "microphone access UserPromptRequired: no consent is "
+                                     "recorded (run scripts/mic-consent.sh and answer the prompt)");
+    };
+    // Wait for a press to reach Recording. A press that ends first (no
+    // microphone, access denied, busy) is back at Idle with its status line,
+    // which is the error. One still opening at the limit is discarded with B,
+    // as a user would.
+    auto wait_recording = [&](const std::string& where, std::chrono::seconds limit) {
+        const auto started = std::chrono::steady_clock::now();
+        const auto deadline = started + limit;
+        bool left_idle = false;
+        while (std::chrono::steady_clock::now() < deadline) {
+            const DictationState st = dictation_state();
+            if (st == DictationState::Recording)
+                return;
+            if (st != DictationState::Idle)
+                left_idle = true;
+            else if (left_idle ||
+                     std::chrono::steady_clock::now() - started > std::chrono::seconds(5))
+                throw std::runtime_error(where + "microphone did not start: " + status_text());
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        ApDispatchSync([this]() { OnCancelClick(nullptr, RoutedEventArgs{}); });
+        throw std::runtime_error(where + "microphone did not start within " +
+                                 std::to_string(limit.count()) + " s");
+    };
+    #endif
 
     for (size_t i = 0; i < actions.size(); ++i) {
         const ApAction& a = actions[i];
@@ -591,29 +676,11 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             const auto pcm = ::xllama::audio::parse_wav(*wav, &why);
             if (!pcm)
                 throw std::runtime_error(where + clip + ": " + why);
-            std::string model, language;
+            const auto ready = dictation_ready(where);
+            const std::string& model = ready.first;
+            const std::string& language = ready.second;
             std::size_t messages_before = 0;
-            ApDispatchSync([&]() {
-                model = m_dictation_model;
-                language = m_dictation_language;
-                messages_before = m_current.messages.size();
-            });
-            if (!::xllama::dictation_configured(language, model))
-                throw std::runtime_error(where + "dictation is not set up (run set_dictation)");
-            std::vector<std::wstring> expected;
-            {
-                const auto manifest = ::xllama::LoadModelManifest();
-                const auto* entry =
-                    ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(model));
-                if (!entry ||
-                    !::xllama::role_is_transcription(::xllama::wstring_to_utf8(entry->role)))
-                    throw std::runtime_error(where + "'" + model +
-                                             "' is not a transcription model in the catalogue");
-                for (const auto& f : entry->files)
-                    expected.push_back(f.filename);
-            }
-            if (!::xllama::IsModelProvisioned(::xllama::utf8_to_wstring(model), expected))
-                throw std::runtime_error(where + "model '" + model + "' is not in LocalState");
+            ApDispatchSync([&]() { messages_before = m_current.messages.size(); });
             auto compute_permit = ::xllama::try_acquire_compute_job();
             if (!compute_permit)
                 throw std::runtime_error(where + "busy");
@@ -644,6 +711,163 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
     #else
             throw std::runtime_error("action " + std::to_string(i) +
                                      " dictate_wav: dictation is not in this build");
+    #endif
+        } else if (a.op == "dictate_hold") {
+            // Hold X on the real microphone: the KeyDown and KeyUp the pad
+            // sends, through the same members. Passes when the recording
+            // started, ended on the release (not on the 30 s cap), was
+            // transcribed to text or to "no speech" (a quiet room), and
+            // nothing was sent. The receipt autopilot-dictate-hold.txt holds
+            // the result, the seconds recorded and the text; the log never
+            // holds the text.
+    #ifdef XLLAMA_GUI_DICTATION
+            const std::string where = "action " + std::to_string(i) + " dictate_hold: ";
+            if (!not_running() || m_train_running.load() || m_dictation_busy.load())
+                throw std::runtime_error(where + "busy");
+            dictation_ready(where);
+            mic_ready(where);
+            std::uint64_t finished_before = 0, runs_before = 0;
+            std::size_t messages_before = 0;
+            ApDispatchSync([&]() {
+                finished_before = m_dictation_finished;
+                runs_before = m_dictation_transcriptions;
+                messages_before = m_current.messages.size();
+            });
+            ApDispatchSync([this]() { OnDictationKeyDown(/*was_key_down=*/false); });
+            wait_recording(where, a.timeout.count() > 0 ? a.timeout : std::chrono::seconds{30});
+            std::this_thread::sleep_for(std::chrono::milliseconds(a.hold_ms));
+            bool was_recording = false;
+            ApDispatchSync([&]() {
+                was_recording = m_dictation_state == DictationState::Recording;
+                OnDictationKeyUp();
+            });
+            if (!was_recording)
+                throw std::runtime_error(
+                    where + "the recording ended before X was released: " + status_text());
+            // The transcription's own budget is 60 s; a model load comes on top.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{180};
+            std::uint64_t finished = 0, runs = 0;
+            DictationState st = DictationState::Transcribing;
+            for (;;) {
+                ApDispatchSync([&]() {
+                    finished = m_dictation_finished;
+                    runs = m_dictation_transcriptions;
+                    st = m_dictation_state;
+                });
+                if (st == DictationState::Idle && finished > finished_before)
+                    break;
+                if (st == DictationState::Idle && runs == runs_before)
+                    throw std::runtime_error(
+                        where + "the release started no transcription: " + status_text());
+                if (std::chrono::steady_clock::now() >= deadline)
+                    throw std::runtime_error(where + "transcription did not finish in 180 s");
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            ::xllama::DictationOutcome outcome;
+            double seconds = 0.0;
+            std::size_t messages_after = 0;
+            bool sending = false;
+            ApDispatchSync([&]() {
+                outcome = m_dictation_last_outcome;
+                seconds = m_dictation_last_seconds;
+                messages_after = m_current.messages.size();
+                sending = m_is_running.load();
+            });
+            const char* result = ::xllama::dictation_result_name(outcome.result);
+            char line[160];
+            snprintf(line, sizeof(line), "result=%s\nseconds=%.2f\nhold_ms=%d\n", result, seconds,
+                     a.hold_ms);
+            if (!::xllama::write_local_text("autopilot-dictate-hold.txt",
+                                            std::string(line) + "text=" + outcome.text + "\n"))
+                throw std::runtime_error(where + "could not write autopilot-dictate-hold.txt");
+            if (runs != runs_before + 1)
+                throw std::runtime_error(where + "expected one transcription, saw " +
+                                         std::to_string(runs - runs_before));
+            if (outcome.result != ::xllama::DictationResult::Text &&
+                outcome.result != ::xllama::DictationResult::NoSpeech)
+                throw std::runtime_error(
+                    where + ::xllama::wstring_to_utf8(::xllama::dictation_status(outcome)));
+            // Recorded from the open to the release: about hold_ms. Far more
+            // means the release did not stop it.
+            const double held = a.hold_ms / 1000.0;
+            if (seconds < held * 0.8 || seconds > held + 3.0) {
+                snprintf(line, sizeof(line), "recorded %.2f s for a %d ms hold", seconds,
+                         a.hold_ms);
+                throw std::runtime_error(where + line);
+            }
+            if (messages_after != messages_before || sending)
+                throw std::runtime_error(where + "a message was sent");
+            snprintf(line, sizeof(line), "%s, recorded %.2f s, stopped on release", result,
+                     seconds);
+            log_output(std::string("[autopilot] dictate_hold: ") + line + ", nothing sent\n");
+    #else
+            throw std::runtime_error("action " + std::to_string(i) +
+                                     " dictate_hold: dictation is not in this build");
+    #endif
+        } else if (a.op == "dictate_discard") {
+            // A on Dictate, speak, then B: the click handler and
+            // OnCancelClick (BackRequested's target) a pad would reach.
+            // Passes when the recording started and B left it Idle with no
+            // transcription, the prompt box unchanged and nothing sent.
+    #ifdef XLLAMA_GUI_DICTATION
+            const std::string where = "action " + std::to_string(i) + " dictate_discard: ";
+            if (!not_running() || m_train_running.load() || m_dictation_busy.load())
+                throw std::runtime_error(where + "busy");
+            dictation_ready(where);
+            mic_ready(where);
+            std::uint64_t runs_before = 0, discards_before = 0;
+            std::size_t messages_before = 0;
+            std::wstring prompt_before;
+            ApDispatchSync([&]() {
+                runs_before = m_dictation_transcriptions;
+                discards_before = m_dictation_discards;
+                messages_before = m_current.messages.size();
+                prompt_before = std::wstring(m_promptInput.Text().c_str());
+            });
+            ApDispatchSync([this]() { OnDictateClick(); });
+            wait_recording(where, a.timeout.count() > 0 ? a.timeout : std::chrono::seconds{30});
+            std::this_thread::sleep_for(std::chrono::milliseconds(a.hold_ms));
+            bool was_recording = false;
+            ApDispatchSync([&]() {
+                was_recording = m_dictation_state == DictationState::Recording;
+                OnCancelClick(nullptr, RoutedEventArgs{});
+            });
+            if (!was_recording)
+                throw std::runtime_error(where + "the recording ended before B: " + status_text());
+            // Long enough for a transcription that should not happen to start.
+            std::this_thread::sleep_for(std::chrono::seconds{1});
+            std::uint64_t runs = 0, discards = 0;
+            std::size_t messages_after = 0;
+            std::wstring prompt_after;
+            bool sending = false;
+            DictationState st = DictationState::Idle;
+            ApDispatchSync([&]() {
+                runs = m_dictation_transcriptions;
+                discards = m_dictation_discards;
+                messages_after = m_current.messages.size();
+                prompt_after = std::wstring(m_promptInput.Text().c_str());
+                sending = m_is_running.load();
+                st = m_dictation_state;
+            });
+            if (st != DictationState::Idle)
+                throw std::runtime_error(where + "dictation is not idle after B");
+            if (discards != discards_before + 1)
+                throw std::runtime_error(where + "B did not discard the recording");
+            if (runs != runs_before)
+                throw std::runtime_error(where + "a transcription ran after B");
+            if (prompt_after != prompt_before)
+                throw std::runtime_error(where + "the prompt box changed");
+            if (messages_after != messages_before || sending)
+                throw std::runtime_error(where + "a message was sent");
+            if (!::xllama::write_local_text(
+                    "autopilot-dictate-discard.txt",
+                    "result=discarded\nhold_ms=" + std::to_string(a.hold_ms) + "\n"))
+                throw std::runtime_error(where + "could not write autopilot-dictate-discard.txt");
+            log_output("[autopilot] dictate_discard: discarded after " + std::to_string(a.hold_ms) +
+                       " ms, no transcription, prompt unchanged, nothing sent\n");
+    #else
+            throw std::runtime_error("action " + std::to_string(i) +
+                                     " dictate_discard: dictation is not in this build");
     #endif
         } else if (a.op == "mark") {
             if (!not_running())

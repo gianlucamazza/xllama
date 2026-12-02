@@ -44,22 +44,6 @@ void release_recorder(std::shared_ptr<::xllama::bridge::MicRecorder> mic) {
     }).detach();
 }
 
-const char* dictation_result_name(::xllama::DictationResult r) {
-    switch (r) {
-    case ::xllama::DictationResult::Text:
-        return "text";
-    case ::xllama::DictationResult::NoSpeech:
-        return "no speech";
-    case ::xllama::DictationResult::TooLong:
-        return "too long";
-    case ::xllama::DictationResult::TimedOut:
-        return "timed out";
-    case ::xllama::DictationResult::Failed:
-        return "failed";
-    }
-    return "unknown";
-}
-
 // The catalogue entry of a transcription model, copied: the cached catalogue
 // can be rebuilt while a download is awaited.
 std::optional<::xllama::ManifestEntry>
@@ -92,8 +76,9 @@ transcription_entry(const std::vector<::xllama::ManifestEntry>& manifest, const 
             snprintf(line, sizeof(line), "%.1f s of audio, %zu tokens, %.0f ms",
                      input->source_seconds(), tr.timings.tokens,
                      tr.timings.process_ms + tr.timings.generate_ms);
-            log_output(std::string("[xllama] dictation: ") + dictation_result_name(out.result) +
-                       " (" + line + ", model " + model + ", language " + language + ")\n");
+            log_output(std::string("[xllama] dictation: ") +
+                       ::xllama::dictation_result_name(out.result) + " (" + line + ", model " +
+                       model + ", language " + language + ")\n");
         }
     } catch (const std::exception& e) {
         out = {};
@@ -345,6 +330,16 @@ void MainPageController::TickDictation() {
     SetStatus(line, StatusKind::Working);
 }
 
+void MainPageController::OnDictationKeyDown(bool was_key_down) {
+    if (was_key_down)
+        return; // a held X repeats its KeyDown; only the first one starts
+    BeginDictation(/*hold=*/true);
+}
+
+void MainPageController::OnDictateClick() {
+    BeginDictation(/*hold=*/false);
+}
+
 void MainPageController::OnDictationKeyUp() {
     if (!m_dictation_hold)
         return;
@@ -371,6 +366,10 @@ void MainPageController::StopDictation() {
                   StatusKind::Error);
         return;
     }
+    m_dictation_last_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - m_dictation_started)
+            .count();
+    ++m_dictation_transcriptions;
     SetDictationState(DictationState::Transcribing);
     SetStatus(L"Transcribing...", StatusKind::Working);
     m_loadingBar.IsIndeterminate(true);
@@ -412,6 +411,7 @@ bool MainPageController::DiscardDictation() {
         return false;
     }
     SetDictationState(DictationState::Idle);
+    ++m_dictation_discards;
     log_output("[xllama] dictation: discarded\n");
     SetStatus(L"Dictation discarded.");
     return true;
@@ -419,6 +419,8 @@ bool MainPageController::DiscardDictation() {
 
 void MainPageController::FinishDictation(::xllama::DictationOutcome const& outcome) {
     SetDictationState(DictationState::Idle);
+    m_dictation_last_outcome = outcome;
+    ++m_dictation_finished;
     if (!m_is_running.load())
         m_loadingBar.Visibility(Visibility::Collapsed);
     if (outcome.result != ::xllama::DictationResult::Text) {

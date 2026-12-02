@@ -355,7 +355,7 @@ void MainPageController::Init() {
     #ifdef XLLAMA_GUI_DICTATION
     m_dictateButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
         if (auto s = self.lock())
-            s->BeginDictation(/*hold=*/false);
+            s->OnDictateClick();
     });
     #endif
 
@@ -423,10 +423,8 @@ void MainPageController::Init() {
                               if (e.Key() != winrt::Windows::System::VirtualKey::GamepadX)
                                   return;
                               e.Handled(true);
-                              if (e.KeyStatus().WasKeyDown)
-                                  return;
                               if (auto s = self.lock())
-                                  s->BeginDictation(/*hold=*/true);
+                                  s->OnDictationKeyDown(e.KeyStatus().WasKeyDown);
                           })),
                       true);
     m_root.AddHandler(UIElement::KeyUpEvent(),

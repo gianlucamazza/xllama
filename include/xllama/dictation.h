@@ -68,6 +68,10 @@ struct DictationOutcome {
 
 DictationOutcome dictation_outcome(const asr::Transcript& transcript);
 
+// "text", "no speech", "too long", "timed out", "failed": the log line's and
+// the autopilot receipt's name for a result.
+const char* dictation_result_name(DictationResult result);
+
 // The status line for an outcome other than Text.
 std::wstring dictation_status(const DictationOutcome& outcome);
 

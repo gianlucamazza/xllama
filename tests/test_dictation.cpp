@@ -193,3 +193,17 @@ TEST_CASE("dictation: an autopilot clip is a plain LocalState .wav name") {
     CHECK_FALSE(xllama::is_dictation_clip_name(L"C:clip.wav"));
     CHECK_FALSE(xllama::is_dictation_clip_name(L""));
 }
+
+TEST_CASE("dictation: every result has its own receipt name") {
+    std::vector<std::string> seen;
+    for (auto r : {DictationResult::Text, DictationResult::NoSpeech, DictationResult::TooLong,
+                   DictationResult::TimedOut, DictationResult::Failed}) {
+        const std::string name = xllama::dictation_result_name(r);
+        CHECK_FALSE(name.empty());
+        for (const auto& prev : seen)
+            CHECK(prev != name);
+        seen.push_back(name);
+    }
+    CHECK(std::string(xllama::dictation_result_name(DictationResult::Text)) == "text");
+    CHECK(std::string(xllama::dictation_result_name(DictationResult::NoSpeech)) == "no speech");
+}

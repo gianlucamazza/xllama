@@ -25,7 +25,8 @@ struct AutopilotAction {
     std::string op;   // send|new_chat|load_chat|set_model|set_api|set_routing|set_sampling|
                       // set_kv_reuse|set_taesd|set_system_prompt|wait_idle|generate_image|
                       // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|
-                      // dump_dashboard|set_dictation|dictate_wav|quit
+                      // dump_dashboard|set_dictation|dictate_wav|dictate_hold|
+                      // dictate_discard|quit
     std::wstring arg; // text / id / model or pane name / image prompt / rate label /
                       // dictation model / LocalState WAV name
     // The name the host waits for at a rendez-vous, kept in its own slot rather
@@ -44,6 +45,10 @@ struct AutopilotAction {
     // set_dictation reads it, so it is refused on any other op.
     std::string language;
     bool has_language{false};
+    // dictate_hold / dictate_discard: how long the microphone records before
+    // X is released (or B pressed), in [kDictateHoldMinMs, kDictateHoldMaxMs].
+    int hold_ms{0};
+    bool has_hold_ms{false};
     int steps{1}; // generate_image (diffusion/request.h contract)
     std::uint32_t seed{42};
     bool enabled{false};            // set_api / set_kv_reuse / set_taesd
@@ -60,6 +65,12 @@ struct AutopilotAction {
     int n_predict{-1};              //
     std::chrono::seconds timeout{0}; // 0 = per-op default
 };
+
+// The bounds of hold_ms. Below 200 ms a press is a tap, not speech; above
+// 25 s the recording would run into the 30 s cap (audio::kAsrMaxSeconds),
+// which ends it without the release the op exists to test.
+inline constexpr int kDictateHoldMinMs = 200;
+inline constexpr int kDictateHoldMaxMs = 25000;
 
 // Every op the driver implements. Also the list check-coherence.py holds the
 // documentation side of.

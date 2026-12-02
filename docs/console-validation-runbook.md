@@ -259,6 +259,26 @@ n_ctx` — rather than the answer's length, which keeps the verdict independent
   expected word in the prompt box's text (`autopilot-dictation.txt`, case and punctuation
   ignored), then deletes the clip and that file. The microphone, the consent
   prompt and the setup dialog are checked by hand on the console;
+- **micdictation** (ADR 0016 §7) — the two pad paths on the live microphone,
+  through the members the pad itself calls. Not part of `all`: it needs a
+  headset or USB microphone on the console, microphone consent already
+  recorded (`scripts/mic-consent.sh`), `DICTATE_LANGUAGE` and
+  `DICTATE_MODEL` (in LocalState); `MIC_HOLD_MS` (default 4000) and
+  `MIC_DISCARD_MS` (default 1500) set the times. `dictate_hold` presses X
+  (`OnDictationKeyDown`), waits for the recording, holds, releases
+  (`OnDictationKeyUp`) and waits for the transcription: the recording must
+  have lasted about the hold (so the release ended it, not the 30 s cap), the
+  result must be `text` or `no speech` (nobody has to speak; a quiet room is
+  `no speech`) and nothing may be sent. `dictate_discard` presses Dictate (the
+  button's click handler), waits, then B (`OnCancelClick`, BackRequested's
+  target): the state must be idle with no transcription, the prompt box
+  unchanged and nothing sent. The gate requires the
+  `dictate_hold: … stopped on release, nothing sent`, `dictation: discarded`
+  and `dictate_discard: …` log lines and the two receipts
+  (`autopilot-dictate-hold.txt`, `autopilot-dictate-discard.txt`), then
+  deletes them. A FAIL names its cause: no microphone, no recorded consent,
+  access denied, a missing model or language, or dictation itself. Its
+  settings do not outlive the run;
 - **API** — separate LAN gate (`scripts/validate-api.sh`):
   `spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all` (chat, context budget,
   client-side tool proposals per [ADR 0004](adr/0004-tool-proposals.md),

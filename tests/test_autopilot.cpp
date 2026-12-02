@@ -46,11 +46,11 @@ AutopilotAction send(const wchar_t* text) {
 
 TEST_CASE("autopilot: the op table matches what the driver implements") {
     for (const char* name :
-         {"send",          "new_chat",       "load_chat",    "set_model",   "set_api",
-          "set_routing",   "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
-          "wait_idle",     "generate_image", "mark",         "show_pane",   "rate",
-          "start_train",   "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
-          "set_dictation", "dictate_wav",    "quit"})
+         {"send",          "new_chat",       "load_chat",    "set_model",       "set_api",
+          "set_routing",   "set_sampling",   "set_kv_reuse", "set_taesd",       "set_system_prompt",
+          "wait_idle",     "generate_image", "mark",         "show_pane",       "rate",
+          "start_train",   "train_status",   "gpu_selftest", "dump_logits",     "dump_dashboard",
+          "set_dictation", "dictate_wav",    "dictate_hold", "dictate_discard", "quit"})
         CHECK(autopilot_op_known(name));
 
     CHECK_FALSE(autopilot_op_known("sned"));  // typo
@@ -385,4 +385,46 @@ TEST_CASE("autopilot: a dictation gate script validates") {
     AutopilotAction dictate = op("dictate_wav");
     dictate.arg = L"dictate-clip.wav";
     CHECK(ok({op("new_chat"), set, op("wait_idle"), dictate, op("quit")}));
+}
+
+TEST_CASE("autopilot: the live-microphone ops need a bounded hold_ms") {
+    for (const char* name : {"dictate_hold", "dictate_discard"}) {
+        AutopilotAction a = op(name);
+        CHECK(why({a}).find("'hold_ms'") != std::string::npos); // no default
+        a.has_hold_ms = true;
+        a.hold_ms = 3000;
+        CHECK(ok({a}));
+        a.hold_ms = xllama::kDictateHoldMinMs;
+        CHECK(ok({a}));
+        a.hold_ms = xllama::kDictateHoldMaxMs;
+        CHECK(ok({a}));
+        a.hold_ms = xllama::kDictateHoldMinMs - 1;
+        CHECK(why({a}).find("'hold_ms' must be") != std::string::npos);
+        a.hold_ms = xllama::kDictateHoldMaxMs + 1;
+        CHECK(why({a}).find("'hold_ms' must be") != std::string::npos);
+        a.hold_ms = 3000;
+        CHECK(why({a}, /*store_sku=*/true).find("Store SKU") != std::string::npos);
+    }
+    // The cap stays under the recorder's 30 s, so a hold ends on its release.
+    CHECK(xllama::kDictateHoldMaxMs < 30000);
+
+    AutopilotAction stray = op("dictate_wav");
+    stray.arg = L"clip.wav";
+    stray.has_hold_ms = true;
+    stray.hold_ms = 1000;
+    CHECK(why({stray}).find("only read by dictate_hold") != std::string::npos);
+}
+
+TEST_CASE("autopilot: a live-microphone gate script validates") {
+    AutopilotAction set = op("set_dictation");
+    set.arg = L"whisper-base-cpu-fp32";
+    set.language = "en";
+    set.has_language = true;
+    AutopilotAction hold = op("dictate_hold");
+    hold.has_hold_ms = true;
+    hold.hold_ms = 4000;
+    AutopilotAction discard = op("dictate_discard");
+    discard.has_hold_ms = true;
+    discard.hold_ms = 1500;
+    CHECK(ok({op("new_chat"), set, op("wait_idle"), hold, discard, op("quit")}));
 }

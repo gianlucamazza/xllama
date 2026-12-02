@@ -17,12 +17,12 @@ namespace {
 // Ops the driver implements. Adding one here without adding a branch to ApRun
 // makes a script that validates and then fails at run time, so the two lists
 // belong together; check-coherence.py asserts the documentation side.
-constexpr std::array<const char*, 23> kOps = {
-    "send",          "new_chat",       "load_chat",    "set_model",   "set_api",
-    "set_routing",   "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
-    "wait_idle",     "generate_image", "mark",         "show_pane",   "rate",
-    "start_train",   "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
-    "set_dictation", "dictate_wav",    "quit"};
+constexpr std::array<const char*, 25> kOps = {
+    "send",          "new_chat",       "load_chat",    "set_model",       "set_api",
+    "set_routing",   "set_sampling",   "set_kv_reuse", "set_taesd",       "set_system_prompt",
+    "wait_idle",     "generate_image", "mark",         "show_pane",       "rate",
+    "start_train",   "train_status",   "gpu_selftest", "dump_logits",     "dump_dashboard",
+    "set_dictation", "dictate_wav",    "dictate_hold", "dictate_discard", "quit"};
 
 // Panes show_pane can open. Each is a ContentDialog with an existing coroutine
 // behind it; the op reuses those rather than rebuilding any UI.
@@ -137,7 +137,8 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
 
         // GUI dictation (ADR 0016 §7). The Store package declares no
         // microphone, so neither op exists there.
-        if ((a.op == "set_dictation" || a.op == "dictate_wav") && store_sku) {
+        const bool mic_op = a.op == "dictate_hold" || a.op == "dictate_discard";
+        if ((a.op == "set_dictation" || a.op == "dictate_wav" || mic_op) && store_sku) {
             err = where(i, a.op) + "dictation not available in Store SKU";
             return false;
         }
@@ -145,6 +146,18 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
         // can be transcribed.
         if (a.op == "set_dictation" && !asr::is_whisper_language(a.language)) {
             err = where(i, a.op) + "'language' must be a Whisper language code";
+            return false;
+        }
+        // The live-microphone ops record for a stated time: no default, since
+        // a missing key would otherwise mean a tap.
+        if (mic_op &&
+            (!a.has_hold_ms || a.hold_ms < kDictateHoldMinMs || a.hold_ms > kDictateHoldMaxMs)) {
+            err = where(i, a.op) + "'hold_ms' must be " + std::to_string(kDictateHoldMinMs) + ".." +
+                  std::to_string(kDictateHoldMaxMs);
+            return false;
+        }
+        if (a.has_hold_ms && !mic_op) {
+            err = where(i, a.op) + "'hold_ms' is only read by dictate_hold and dictate_discard";
             return false;
         }
         if (a.has_language && a.op != "set_dictation") {

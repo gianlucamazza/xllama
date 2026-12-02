@@ -99,6 +99,22 @@ DictationOutcome dictation_outcome(const asr::Transcript& transcript) {
     return out;
 }
 
+const char* dictation_result_name(DictationResult result) {
+    switch (result) {
+    case DictationResult::Text:
+        return "text";
+    case DictationResult::NoSpeech:
+        return "no speech";
+    case DictationResult::TooLong:
+        return "too long";
+    case DictationResult::TimedOut:
+        return "timed out";
+    case DictationResult::Failed:
+        return "failed";
+    }
+    return "unknown";
+}
+
 std::wstring dictation_status(const DictationOutcome& outcome) {
     switch (outcome.result) {
     case DictationResult::Text:

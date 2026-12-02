@@ -214,8 +214,13 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
         Transcribing, // a worker holds the compute permit
     };
     winrt::fire_and_forget BeginDictation(bool hold);
-    void OnDictationKeyUp(); // X released
-    void StopDictation();    // Recording -> Transcribing
+    // The pad and the Dictate button land here, and so does the autopilot,
+    // so a scripted check runs the code a press runs. |was_key_down| is
+    // KeyStatus().WasKeyDown: a held key repeats its KeyDown.
+    void OnDictationKeyDown(bool was_key_down); // X pressed
+    void OnDictationKeyUp();                    // X released
+    void OnDictateClick();                      // A on Dictate
+    void StopDictation();                       // Recording -> Transcribing
     // B: drop a recording, or one still opening. False when there was none.
     bool DiscardDictation();
     void OnMicOpened(std::shared_ptr<::xllama::bridge::MicRecorder> mic,
@@ -436,6 +441,14 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     std::wstring m_dictation_note; // shown before the meter, e.g. a pinned mic fallback
     winrt::Windows::UI::Xaml::DispatcherTimer m_dictation_timer{nullptr};
     winrt::event_token m_dictation_tick_token{};
+    // What the autopilot's dictate_hold / dictate_discard read back (UI thread):
+    // transcriptions started, dictations finished, recordings discarded, and
+    // the last recording's length and outcome.
+    std::uint64_t m_dictation_transcriptions = 0;
+    std::uint64_t m_dictation_finished = 0;
+    std::uint64_t m_dictation_discards = 0;
+    double m_dictation_last_seconds = 0.0;
+    ::xllama::DictationOutcome m_dictation_last_outcome;
     #endif
     // In-app training: the last snapshot and when it arrived, so the clock in
     // the status line moves between optimizer batches.

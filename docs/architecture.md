@@ -550,6 +550,16 @@ typo. Everything decidable without the device is now decided before the first
 action runs; the driver keeps only what genuinely depends on runtime state
 (whether a chat file exists, whether a port binds, whether the UI is busy).
 
+The dictation ops drive the same members a press does, so a console gate
+tests the pad's code rather than a copy of it. `set_dictation` stores what
+the setup dialog would. `dictate_wav` runs the transcription from a LocalState
+WAV. `dictate_hold` and `dictate_discard` use the live microphone: X down and
+up through `OnDictationKeyDown` / `OnDictationKeyUp`, and Dictate then B
+through `OnDictateClick` and `OnCancelClick`. `hold_ms` is required and
+bounded (200–25000 ms, under the recorder's 30 s cap, so a hold ends on its
+release). All four are refused in the Store SKU, whose package declares no
+microphone.
+
 `scripts/check-coherence.py` reads the op table out of `autopilot.cpp` and
 asserts it against `ApRun`'s branches in both directions: an op the validator
 accepts with no branch would fail at run time after passing validation, and a
