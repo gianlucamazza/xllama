@@ -31,18 +31,13 @@ BIAS = ("add_f32", 129, 0, 2)
 BIAS_MATCH = re.compile(r"-|match=(?:exact|ftz)")
 CACHE = ("cache_add_q4_0", 1, 256, 1)
 CACHE_LOG = "[xllama] d3d12be: activation cache graph cases"
-ROPE = [(mode + suffix, 128, heads, cols) for mode in ("rope_neox", "rope_norm")
-        for suffix, heads, cols in (("", 16, 1), ("", 2, 1), ("", 2, 512),
-                                    ("_staged", 16, 7), ("", 4, 3))]
-# d3d12-prefill-columns.txt = 4 (#778): row and column tails of the four-column
-# prefill kernels, emitted after the MUL_MAT cases (run_d3d12_selftest).
-PREFILL_COLUMNS = {(quant, 5, k, cols) for quant in ("q4_0", "q4_k", "q6_k")
-                   for k in (256, 4096, 4352) for cols in (2, 3, 5, 9)}
+# The opt-in cases come from the contract too: d3d12-rope.txt (in the order the
+# selftest emits them), d3d12-prefill-columns.txt = 4 (#778, row and column
+# tails of the four-column prefill kernels) and d3d12-gpu-quant.txt (below).
 PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
 # d3d12-gpu-quant.txt = 1 (ADR 0017): the q8 copy the GPU wrote for a real
 # MUL_MAT against the host twin, byte for byte (rel_err is the mismatch
 # fraction, so 0), in place and staged.
-GPU_QUANT = {(typ, 256, 4096, 3) for typ in ("quant_q8_0", "quant_q8_K", "quant_q8_K_staged")}
 GPU_QUANT_LOG = "[xllama] d3d12: gpu_quant=1"
 # The selftest producer logs the process memory limit; uwp-constraints.md §5
 # maps it to the App or Game designation. Throughput floors assume Game
@@ -59,11 +54,11 @@ def inventory(unavailable, bias, rope, prefill_columns=False, gpu_quant=False):
     if bias:
         expected.add(BIAS)
     if rope:
-        expected.update(ROPE)
+        expected.update(CONTRACT.rope_cases)
     if prefill_columns:
-        expected.update(PREFILL_COLUMNS)
+        expected.update(CONTRACT.prefill_tail_cases)
     if gpu_quant:
-        expected.update(GPU_QUANT)
+        expected.update(CONTRACT.gpu_quant_cases)
     return expected
 
 
@@ -90,6 +85,7 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     if bias and CACHE_LOG in log.splitlines():
         expected.add(CACHE)
     mul_mat_types = {case[0] for case in CONTRACT.mul_mat_cases}
+    rope_keys = set(CONTRACT.rope_cases)
     reader = csv.DictReader(stream, strict=True)
     if sorted(reader.fieldnames or []) != sorted(FIELDS):
         raise ValueError("missing, duplicate or unexpected CSV column")
@@ -126,7 +122,7 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
             raise ValueError(f"{key}: invalid metric")
         # RoPE reports NMSE. GET_ROWS compares exactly; the bias ADD per float against
         # ggml-cpu or its DAZ+FTZ reference, with the note naming which (#757).
-        if key in ROPE:
+        if key in rope_keys:
             note = re.fullmatch(r"nmse=(\S+) max_abs=(\S+) bit_identical=[01]", row["error"])
             if not note:
                 raise ValueError(f"{key}: missing RoPE comparison")
@@ -153,7 +149,7 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
     if bias and (ordered[0] != BIAS or "[xllama] d3d12be: bias ADD cold_scratch=1" not in log.splitlines()
                  or not re.search(r"^\[xllama\] d3d12be: add_f32 .* ok=1 err=(?:-|match=(?:exact|ftz))$", log, re.M)):
         raise ValueError("first cold bias ADD success missing")
-    if rope and ([key for key in ordered if key in ROPE] != ROPE
+    if rope and ([key for key in ordered if key in rope_keys] != CONTRACT.rope_cases
                  or "[xllama] d3d12be: rope cold_scratch=1" not in log.splitlines()):
         raise ValueError("ordered RoPE cases or cold scratch proof missing")
     if prefill_columns and PREFILL_COLUMNS_LOG not in log.splitlines():

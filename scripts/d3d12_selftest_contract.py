@@ -14,6 +14,12 @@ literal to forget (scripts/lan_api_defaults.py does the same for the LAN API):
   speed_ungated           the case d3d12_selftest_speed_gated excludes
   mul_mat_cases           kSelftestCases[]          src/bridge/ggml_d3d12_selftest.cpp
   get_rows_cases          kSelftestGetRowsCases[]
+  rope_cases              kSelftestRopeCases[]       (d3d12-rope.txt)
+  prefill_tail_cases      kSelftestPrefillTailCases[] (d3d12-prefill-columns.txt = 4)
+  gpu_quant_cases         kSelftestGpuQuantCases[]   (d3d12-gpu-quant.txt)
+
+The case lists are CSV keys, (type, n, k, ncols), in the order the selftest
+emits the rows.
 
 Every lookup fails closed: a constant, table or rule that no longer matches is
 a RuntimeError naming it, never a default.
@@ -41,6 +47,9 @@ class Contract(NamedTuple):
     speed_ungated: tuple  # (type, n, k): single-column, correctness only
     mul_mat_cases: list  # (type name, n, k, ncols), in the order the selftest runs them
     get_rows_cases: list  # (n, k)
+    rope_cases: list  # (type, head_dim, heads, tokens)
+    prefill_tail_cases: list  # (type name, n, k, ncols)
+    gpu_quant_cases: list  # (type, n, k, ncols)
 
     def speed_gated(self, typ, n, k, ncols):
         """d3d12_selftest_speed_gated: single-column rows, minus the one exception."""
@@ -88,6 +97,27 @@ def load(header=HEADER, source=SOURCE):
         if not m:
             raise RuntimeError(f"{source}: kSelftestGetRowsCases[] row not understood: {{{row}}}")
         get_rows.append((int(m.group(1)), int(m.group(2))))
+    rope_modes = {"kD3d12RopeModeNeox": "rope_neox", "kD3d12RopeModeNormal": "rope_norm"}
+    rope = []
+    for row in _table(s, "kSelftestRopeCases", source):
+        m = re.fullmatch(r"(\w+)\s*,\s*(true|false)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*\d+", row)
+        if not m or m.group(1) not in rope_modes:
+            raise RuntimeError(f"{source}: kSelftestRopeCases[] row not understood: {{{row}}}")
+        name = rope_modes[m.group(1)] + ("_staged" if m.group(2) == "true" else "")
+        rope.append((name, int(m.group(3)), int(m.group(4)), int(m.group(5))))
+    tail = []
+    for row in _table(s, "kSelftestPrefillTailCases", source):
+        m = re.fullmatch(r'GGML_TYPE_\w+\s*,\s*"(\w+)"\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)', row)
+        if not m:
+            raise RuntimeError(f"{source}: kSelftestPrefillTailCases[] row not understood: {{{row}}}")
+        tail.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+    quant = []
+    for row in _table(s, "kSelftestGpuQuantCases", source):
+        m = re.fullmatch(
+            r'GGML_TYPE_\w+\s*,\s*(?:true|false)\s*,\s*"(\w+)"\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)', row)
+        if not m:
+            raise RuntimeError(f"{source}: kSelftestGpuQuantCases[] row not understood: {{{row}}}")
+        quant.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
     return Contract(
         rel_tol=_constant(h, "kD3d12SelftestRelTol", header),
         rope_nmse_tol=_constant(h, "kD3d12SelftestRopeNmseTol", header),
@@ -96,6 +126,9 @@ def load(header=HEADER, source=SOURCE):
         speed_ungated=(gate.group(1), int(gate.group(2)), int(gate.group(3))),
         mul_mat_cases=cases,
         get_rows_cases=get_rows,
+        rope_cases=rope,
+        prefill_tail_cases=tail,
+        gpu_quant_cases=quant,
     )
 
 
