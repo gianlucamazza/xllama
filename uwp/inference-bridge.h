@@ -10,6 +10,15 @@
 #include "xllama/inference_params.h"
 #include "xllama/training_params.h"
 
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_ORT)
+    #include "xllama/asr.h"
+    #include "xllama/audio_pcm.h"
+
+    #include <chrono>
+    #include <string>
+    #include <string_view>
+#endif
+
 namespace xllama::bridge {
 
 // Thin wrappers kept for backward compatibility with existing UWP code.
@@ -123,6 +132,29 @@ void run_logits();
 // and writes asr-result.json (+ .done). Triggered by LocalFolder\asr.flag;
 // driven by scripts/probe-asr.sh. Measurement only, not a product surface.
 void run_asr_probe();
+
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_ORT)
+// Whether the caller of transcribe_prepared already holds session_hub().mtx:
+// the LAN route does, GUI dictation does not.
+enum class HubLockHeld { No, Yes };
+
+// The one transcription run behind POST /v1/audio/transcriptions and GUI
+// dictation (ADR 0016). Input without speech returns an empty Transcript
+// (ran_model false) and loads nothing: Whisper invents text on silence.
+// Otherwise the resident chat model is released first when |model|'s measured
+// headroom does not fit next to it (transient_job.h), |model| is loaded from
+// LocalState and |input| transcribed in |language| with the optional |hint|
+// within |budget|; a run past it comes back as Transcript::timed_out. The
+// model is unloaded on return. The caller holds the compute permit, and
+// hub.mtx when |hub_lock| says so. |who| prefixes the log line ("api",
+// "dictation"). Throws std::runtime_error when the model cannot load or GenAI
+// fails. The audio is never written anywhere.
+::xllama::asr::Transcript transcribe_prepared(const std::string& model,
+                                              const ::xllama::audio::AsrInput& input,
+                                              std::string_view language, std::string_view hint,
+                                              std::chrono::milliseconds budget,
+                                              HubLockHeld hub_lock, const char* who);
+#endif
 
 // Single-op CPU-vs-DML repro (#111): loads LocalState\repro.onnx with a plain
 // ORT CPU session and a DML session, feeds repro-input.bin and writes

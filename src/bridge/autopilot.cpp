@@ -3,7 +3,9 @@
 
 #include "xllama/autopilot.h"
 
+#include "xllama/asr.h"
 #include "xllama/benchmark_identity.h"
+#include "xllama/dictation.h"
 
 #include <algorithm>
 #include <array>
@@ -15,12 +17,12 @@ namespace {
 // Ops the driver implements. Adding one here without adding a branch to ApRun
 // makes a script that validates and then fails at run time, so the two lists
 // belong together; check-coherence.py asserts the documentation side.
-constexpr std::array<const char*, 21> kOps = {
-    "send",        "new_chat",       "load_chat",    "set_model",   "set_api",
-    "set_routing", "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
-    "wait_idle",   "generate_image", "mark",         "show_pane",   "rate",
-    "start_train", "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
-    "quit"};
+constexpr std::array<const char*, 23> kOps = {
+    "send",          "new_chat",       "load_chat",    "set_model",   "set_api",
+    "set_routing",   "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
+    "wait_idle",     "generate_image", "mark",         "show_pane",   "rate",
+    "start_train",   "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
+    "set_dictation", "dictate_wav",    "quit"};
 
 // Panes show_pane can open. Each is a ContentDialog with an existing coroutine
 // behind it; the op reuses those rather than rebuilding any UI.
@@ -63,7 +65,8 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
         }
 
         if (a.op == "send" || a.op == "load_chat" || a.op == "set_model" ||
-            a.op == "generate_image" || a.op == "dump_logits" || a.op == "rate") {
+            a.op == "generate_image" || a.op == "dump_logits" || a.op == "rate" ||
+            a.op == "set_dictation" || a.op == "dictate_wav") {
             // Every one of these carries its payload in the same slot, and an
             // empty one is never meaningful: an empty send generates from
             // nothing, an empty model name clears the selection, an empty chat
@@ -129,6 +132,29 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
 
         if (a.op == "set_api" && store_sku) {
             err = where(i, a.op) + "LAN API not available in Store SKU";
+            return false;
+        }
+
+        // GUI dictation (ADR 0016 §7). The Store package declares no
+        // microphone, so neither op exists there.
+        if ((a.op == "set_dictation" || a.op == "dictate_wav") && store_sku) {
+            err = where(i, a.op) + "dictation not available in Store SKU";
+            return false;
+        }
+        // No default language: the script names one, and only a Whisper code
+        // can be transcribed.
+        if (a.op == "set_dictation" && !asr::is_whisper_language(a.language)) {
+            err = where(i, a.op) + "'language' must be a Whisper language code";
+            return false;
+        }
+        if (a.has_language && a.op != "set_dictation") {
+            err = where(i, a.op) + "'language' is only read by set_dictation";
+            return false;
+        }
+        // The clip is read from LocalState by name; a path could reach
+        // anywhere the app can read.
+        if (a.op == "dictate_wav" && !a.arg.empty() && !is_dictation_clip_name(a.arg)) {
+            err = where(i, a.op) + "'name' must be a LocalState file name ending in .wav";
             return false;
         }
 

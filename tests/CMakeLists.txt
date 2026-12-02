@@ -58,6 +58,7 @@ add_executable(xllama-tests
     test_bench.cpp
     test_audio_pcm.cpp
     test_mic_select.cpp
+    test_dictation.cpp
     test_multipart.cpp
     test_api_transcription.cpp
     test_latency_stats.cpp

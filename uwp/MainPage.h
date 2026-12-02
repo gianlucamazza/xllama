@@ -7,13 +7,16 @@
 
     #include "chat-history.h"
     #include "inference-bridge.h"
+    #include "mic-capture.h"
     #include "model-downloader.h"
     #include "pch.h"
     #include "xllama/app_settings.h"
+    #include "xllama/audio_pcm.h"
     #include "xllama/autopilot.h"
     #include "xllama/chat_prompt.h"
     #include "xllama/compute_admission.h"
     #include "xllama/content_filter.h"
+    #include "xllama/dictation.h"
     #include "xllama/personalize.h"
     #include "xllama/session.h"
     #include "xllama/session_hub.h"
@@ -28,6 +31,12 @@
     #include <optional>
     #include <string>
     #include <vector>
+
+    // GUI dictation (ADR 0016 §7): transcription needs ORT GenAI, and the Store
+    // package declares no microphone.
+    #if defined(XLLAMA_USE_ORT) && !defined(XLLAMA_STORE_SKU)
+        #define XLLAMA_GUI_DICTATION 1
+    #endif
 
 namespace xllama {
 
@@ -192,6 +201,38 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     void StartDiffusion(::xllama::ComputeJobAdmission::Handle permit);
     void PollDiffuseProgress();
     void FinishDiffusion(bool published);
+    #ifdef XLLAMA_GUI_DICTATION
+    // GUI dictation (ADR 0016 §7, uwp/mainpage-dictation.cpp). Hold X records
+    // until X is released; the Dictate button starts and stops with A. B
+    // discards a recording. The transcript goes in at the prompt box's caret
+    // and is never sent. Everything here runs on the UI thread unless noted.
+    enum class DictationState {
+        Idle,
+        Setup,        // downloading the model or asking for microphone consent
+        Opening,      // MicRecorder::open on a worker thread
+        Recording,    // capturing; m_mic is set
+        Transcribing, // a worker holds the compute permit
+    };
+    winrt::fire_and_forget BeginDictation(bool hold);
+    void OnDictationKeyUp(); // X released
+    void StopDictation();    // Recording -> Transcribing
+    // B: drop a recording, or one still opening. False when there was none.
+    bool DiscardDictation();
+    void OnMicOpened(std::shared_ptr<::xllama::bridge::MicRecorder> mic,
+                     ::xllama::bridge::MicOpenResult opened, ::xllama::CaptureChoice choice,
+                     std::string error, std::uint64_t generation);
+    void TickDictation();
+    void FinishDictation(::xllama::DictationOutcome const& outcome);
+    void SetDictationState(DictationState state);
+    // "Set up dictation": the language and the transcription model, with no
+    // default; Save writes both to settings.json.
+    winrt::fire_and_forget ShowDictationSetup();
+    // Worker thread: prepare |pcm| and transcribe it through the shared run
+    // (inference-bridge.h). Never throws; the audio is never written.
+    static ::xllama::DictationOutcome RunDictation(::xllama::audio::Pcm const& pcm,
+                                                   std::string const& model,
+                                                   std::string const& language);
+    #endif
     bool SaveCurrentConversation(bool partial = false);
     // #170b: hand the KV of the conversation we are leaving to disk, off the UI
     // thread. Call BEFORE the switch clears m_kv_valid / m_active_model.
@@ -237,6 +278,7 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::Windows::UI::Xaml::Controls::Button m_historyButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_settingsButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_imageButton{nullptr};
+    winrt::Windows::UI::Xaml::Controls::Button m_dictateButton{nullptr};
     winrt::Windows::UI::Xaml::DispatcherTimer m_flush_timer{nullptr};
     winrt::event_token m_flush_tick_token{};
 
@@ -295,6 +337,13 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Train on my feedback also takes samples sent over the LAN API (settings.json
     // train_on_lan_samples). Only Settings changes it; no LAN route does.
     bool m_train_lan_samples{false};
+    // GUI dictation settings (settings.json). No default language or model:
+    // empty until the setup dialog or Settings picks them. An empty device is
+    // the system default microphone (mic_select.h). Kept in every build so a
+    // save never drops them.
+    std::string m_dictation_language;
+    std::string m_dictation_model;
+    std::string m_dictation_device;
     uint32_t m_diffuse_seed{0};      // persisted UI value; 0 = choose a random seed
     uint32_t m_last_diffuse_seed{0}; // concrete seed used by the active/last run
 
@@ -373,6 +422,21 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     bool m_model_setup_failed = false;
     winrt::Windows::UI::Xaml::DispatcherTimer m_diffuse_timer{nullptr};
     winrt::event_token m_diffuse_tick_token{};
+    // A dictation is in progress (any state but Idle). Atomic for the
+    // autopilot's busy checks; the state itself is UI-thread only.
+    std::atomic<bool> m_dictation_busy{false};
+    #ifdef XLLAMA_GUI_DICTATION
+    DictationState m_dictation_state{DictationState::Idle};
+    bool m_dictation_hold = false;         // started by holding X: releasing it stops
+    bool m_dictation_stop_on_open = false; // X released while the mic was opening
+    // Bumped by a discard, so a mic that finishes opening afterwards is closed.
+    std::uint64_t m_dictation_generation = 0;
+    std::shared_ptr<::xllama::bridge::MicRecorder> m_mic; // Recording only
+    std::chrono::steady_clock::time_point m_dictation_started;
+    std::wstring m_dictation_note; // shown before the meter, e.g. a pinned mic fallback
+    winrt::Windows::UI::Xaml::DispatcherTimer m_dictation_timer{nullptr};
+    winrt::event_token m_dictation_tick_token{};
+    #endif
     // In-app training: the last snapshot and when it arrived, so the clock in
     // the status line moves between optimizer batches.
     winrt::Windows::UI::Xaml::DispatcherTimer m_train_timer{nullptr};

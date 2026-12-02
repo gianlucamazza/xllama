@@ -86,9 +86,11 @@ model, the status line says **Waiting for LAN API request to finish...** (or
 **Waiting for the model to be free...** for a load or snapshot save) and your
 turn starts when it is done.
 
-Gamepad: **B** cancels a running reply and otherwise does nothing — it does
-**not** leave the app. Use the **Xbox (Guide)** button to quit. **View** clears
-the output, **Y** jumps to the prompt box, and inside a dialog **B** closes it.
+Gamepad: **B** discards a dictation being recorded, cancels a running reply,
+and otherwise does nothing — it does **not** leave the app. Use the **Xbox
+(Guide)** button to quit. **View** clears the output, **Y** jumps to the prompt
+box, **hold X** to dictate ([Dictation](#dictation-hold-x)), and inside a
+dialog **B** closes it.
 To read a long reply, scroll the output with the **left stick** or the
 **triggers** (LT up, RT down); the whole reply is reachable, back to its first
 line. The D-pad moves focus between controls and does not scroll the text.
@@ -97,6 +99,45 @@ Every completed assistant response has **Like**, **Dislike**, and **Correct**
 actions. A correction requires the preferred answer. Each response can be rated
 once; the choice is stored with the conversation and appended to
 `LocalState\training\samples.jsonl`. A cancelled or failed turn keeps any visible answer in history as `[incomplete]`. A turn that fails before any answer (the model cannot load, another job holds it, the message is too long) is not kept: the status line says what to do and your message goes back into the prompt box. Feedback is available only for completed replies.
+
+## Dictation (hold X)
+
+Developer Mode only: the Store package does not use the microphone. You need a
+headset or a USB microphone on the console.
+
+**Hold X**, speak, and release X: what you said is written into the prompt box
+at the cursor. It is **never sent** on its own; read it, edit it if needed, and
+press **Run**. The **Dictate** button in the footer does the same with **A**:
+press it to start, press it again (it now reads **Stop**) to finish. **B**
+discards a recording. While you speak, the status line shows the seconds and a
+level meter; a recording stops by itself at 30 seconds.
+
+There is no default language or model. The first time you dictate, **Set up
+dictation** asks for:
+
+- the **language** you will speak (a Whisper language code, such as `en` or
+  `it`): dictation does not guess it;
+- a **speech-to-text model** from the catalogue, with its download size and how
+  much memory it uses while it transcribes. Whisper small (GPU) is more
+  accurate, and the one that passes in Italian; Whisper base (CPU) is smaller
+  ([model-matrix.md](./model-matrix.md#g2-speech-to-text-catalogue-series-s-probe)).
+
+**Save** downloads the model if it is not on the console (progress in the
+status line). The next step is the system's microphone prompt, the first time
+only; answer it with the pad. Then dictate again. **Later** leaves dictation
+off until you press X or Dictate again. **Settings** changes the language, the
+model and the microphone (**System default**, or a microphone you pick; when a
+picked one is not connected, dictation uses the default and says so).
+
+The status line names every state: listening, transcribing, **No speech
+heard**, **No microphone found**, **Microphone access was denied** (in
+Developer Mode the console's App privacy cannot change it; reinstalling the app
+asks again), and **Busy** when a reply, an image or a training run is using the
+console. Transcribing takes the console like an image does: a large chat model
+may be unloaded first and loads again with your next message.
+
+The audio stays in memory and is discarded after the transcription; it is never
+saved ([privacy.md](./privacy.md)).
 
 ## Model tiers: chat, coding, thinking
 
@@ -276,6 +317,10 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   [api-endpoint.md § Open WebUI](api-endpoint.md#open-webui). Embedding models are API-only
   and do not appear in the chat picker. If another GUI/API download is writing,
   provisioning reports a busy error; retry after that download completes.
+- **Dictation language**, **Dictation model**, **Dictation microphone** —
+  Developer Mode only. Empty until you set up dictation
+  ([Dictation](#dictation-hold-x)); the microphone list fills in a moment
+  after the dialog opens.
 - **Report inappropriate generated content** — opens a GitHub Issues form
   (Store policy 11.16). Present on both SKUs.
 

@@ -73,6 +73,10 @@ bool MainPageController::ApParseScript(const std::string& json_utf8, std::vector
         a.has_hardware = obj.HasKey(L"hardware");
         a.hardware =
             ::xllama::wstring_to_utf8(std::wstring(obj.GetNamedString(L"hardware", L"").c_str()));
+        // set_dictation: the Whisper language, validated with the script.
+        a.has_language = obj.HasKey(L"language");
+        a.language =
+            ::xllama::wstring_to_utf8(std::wstring(obj.GetNamedString(L"language", L"").c_str()));
         a.has_enabled = obj.HasKey(L"enabled");
         a.has_text = obj.HasKey(L"text");
         a.enabled = obj.GetNamedBoolean(L"enabled", false);
@@ -557,6 +561,90 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                                          " dump_dashboard: could not write " +
                                          ::xllama::kDebugDashboardDumpName);
             log_output("[autopilot] dump_dashboard written\n");
+        } else if (a.op == "set_dictation") {
+            // What the "Set up dictation" dialog's Save does: no default
+            // exists, so a gate names both.
+    #ifdef XLLAMA_GUI_DICTATION
+            ApDispatchSync([this, model = ::xllama::wstring_to_utf8(a.arg), lang = a.language]() {
+                m_dictation_model = model;
+                m_dictation_language = lang;
+                SaveSettings();
+            });
+    #else
+            throw std::runtime_error("action " + std::to_string(i) +
+                                     " set_dictation: dictation is not in this build");
+    #endif
+        } else if (a.op == "dictate_wav") {
+            // A press of Dictate with a LocalState WAV instead of the
+            // microphone: the same transcription, the same insertion at the
+            // caret, and nothing sent. The prompt box's text is written to
+            // autopilot-dictation.txt for the host to read.
+    #ifdef XLLAMA_GUI_DICTATION
+            const std::string where = "action " + std::to_string(i) + " dictate_wav: ";
+            if (!not_running() || m_train_running.load() || m_dictation_busy.load())
+                throw std::runtime_error(where + "busy");
+            const std::string clip = ::xllama::wstring_to_utf8(a.arg);
+            const auto wav = ::xllama::read_local_bytes(clip);
+            if (!wav)
+                throw std::runtime_error(where + "cannot read " + clip + " in LocalState");
+            std::string why;
+            const auto pcm = ::xllama::audio::parse_wav(*wav, &why);
+            if (!pcm)
+                throw std::runtime_error(where + clip + ": " + why);
+            std::string model, language;
+            std::size_t messages_before = 0;
+            ApDispatchSync([&]() {
+                model = m_dictation_model;
+                language = m_dictation_language;
+                messages_before = m_current.messages.size();
+            });
+            if (!::xllama::dictation_configured(language, model))
+                throw std::runtime_error(where + "dictation is not set up (run set_dictation)");
+            std::vector<std::wstring> expected;
+            {
+                const auto manifest = ::xllama::LoadModelManifest();
+                const auto* entry =
+                    ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(model));
+                if (!entry ||
+                    !::xllama::role_is_transcription(::xllama::wstring_to_utf8(entry->role)))
+                    throw std::runtime_error(where + "'" + model +
+                                             "' is not a transcription model in the catalogue");
+                for (const auto& f : entry->files)
+                    expected.push_back(f.filename);
+            }
+            if (!::xllama::IsModelProvisioned(::xllama::utf8_to_wstring(model), expected))
+                throw std::runtime_error(where + "model '" + model + "' is not in LocalState");
+            auto compute_permit = ::xllama::try_acquire_compute_job();
+            if (!compute_permit)
+                throw std::runtime_error(where + "busy");
+            ApDispatchSync([this]() {
+                SetDictationState(DictationState::Transcribing);
+                SetStatus(L"Transcribing...", StatusKind::Working);
+            });
+            const ::xllama::DictationOutcome outcome = RunDictation(*pcm, model, language);
+            compute_permit.reset();
+            std::string prompt;
+            std::size_t messages_after = 0;
+            bool sending = false;
+            ApDispatchSync([&]() {
+                FinishDictation(outcome);
+                prompt = ::xllama::wstring_to_utf8(std::wstring(m_promptInput.Text().c_str()));
+                messages_after = m_current.messages.size();
+                sending = m_is_running.load();
+            });
+            if (outcome.result != ::xllama::DictationResult::Text)
+                throw std::runtime_error(
+                    where + ::xllama::wstring_to_utf8(::xllama::dictation_status(outcome)));
+            if (messages_after != messages_before || sending)
+                throw std::runtime_error(where + "a message was sent");
+            if (!::xllama::write_local_text("autopilot-dictation.txt", prompt))
+                throw std::runtime_error(where + "could not write autopilot-dictation.txt");
+            log_output("[autopilot] dictate_wav: " + std::to_string(prompt.size()) +
+                       " bytes in the prompt box, nothing sent\n");
+    #else
+            throw std::runtime_error("action " + std::to_string(i) +
+                                     " dictate_wav: dictation is not in this build");
+    #endif
         } else if (a.op == "mark") {
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " mark: busy");

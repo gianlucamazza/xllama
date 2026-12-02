@@ -111,6 +111,9 @@ TEST_CASE("app settings: round trip keeps every field, floats included") {
     s.sampling.top_k = 7;
     s.sampling.repetition_penalty = 1.05f;
     s.n_predict = 2048;
+    s.dictation_language = "it";
+    s.dictation_model = "whisper-small-dml-fp16";
+    s.dictation_device = "\\\\?\\SWD#MMDEVAPI#{0.0.1.00000000}.{guid}";
     const std::string text = format_app_settings(s);
     CHECK(text.back() == '\n');
     const auto r = parse_app_settings(text);
@@ -128,6 +131,27 @@ TEST_CASE("app settings: missing keys keep the defaults") {
     CHECK(r.rejected.empty());
     CHECK(r.settings == AppSettings{});
     CHECK(r.settings.model.empty()); // caller falls back to model.txt / default id
+    // No default dictation language, model or microphone (ADR 0016 §7).
+    CHECK(r.settings.dictation_language.empty());
+    CHECK(r.settings.dictation_model.empty());
+    CHECK(r.settings.dictation_device.empty());
+}
+
+TEST_CASE("app settings: the dictation language must be a Whisper code or empty") {
+    const auto ok = parse_app_settings(R"({"dictation_language": "it"})");
+    CHECK(ok.rejected.empty());
+    CHECK(ok.settings.dictation_language == "it");
+    CHECK(parse_app_settings(R"({"dictation_language": ""})").rejected.empty());
+    for (const char* bad :
+         {R"({"dictation_language": "italian"})", R"({"dictation_language": "IT"})",
+          R"({"dictation_language": "xx"})", R"({"dictation_language": 7})"}) {
+        const auto r = parse_app_settings(bad);
+        CHECK_MESSAGE(rejected(r, "dictation_language"), bad);
+        CHECK(r.settings.dictation_language.empty());
+    }
+    const auto model = parse_app_settings(R"({"dictation_model": 3, "dictation_device": false})");
+    CHECK(rejected(model, "dictation_model"));
+    CHECK(rejected(model, "dictation_device"));
 }
 
 TEST_CASE("app settings: malformed JSON gives the defaults and an error, never throws") {

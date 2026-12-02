@@ -90,6 +90,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `asr.h`                            | Whisper `Transcriber` on prepared audio only; request check, forced prompt and hint window (#555, #911)                                                                                                                                                                                                                                                                                                                                                                                               |
 | `audio_pcm.h`                      | Speech input audio: WAV parse (untrusted upload), downmix, resample to 16 kHz, energy check and trim for Whisper; the only maker of `AsrInput`, 30 s cap (#555, #911)                                                                                                                                                                                                                                                                                                                                 |
 | `mic_select.h`                     | Which microphone speech input records from: the system default unless a device is pinned; a missing pinned device falls back and says so (speech-to-text P3)                                                                                                                                                                                                                                                                                                                                          |
+| `dictation.h`                      | GUI dictation decisions: setup state (no default language or model), transcription models and their label, insertion at the caret, outcome and status lines, consent refusal, autopilot clip name (ADR 0016 §7)                                                                                                                                                                                                                                                                                       |
 | `local_knob.h`                     | LocalState knob, input and job-status files: read, write, strict integer parse; probe receipts (`write_local_receipt`: body, then the `.done` marker)                                                                                                                                                                                                                                                                                                                                                 |
 | `receipt_format.h`                 | Receipt bodies of the WinRT-only probes (bench-kv CSV, mic JSON, diffuse CSV, asr JSON) as pure formatters                                                                                                                                                                                                                                                                                                                                                                                            |
 | `content_filter.h`                 | Basic Store SKU generated-content filter (packaged phrase list, not a classifier) and the mature-content opt-in knob                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -1186,6 +1187,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_asr.cpp`                     | `asr.h` languages, request check, prompt and hint, token cut; real run with `XLLAMA_TEST_ASR_MODEL` (hint window)                                     |
 | `test_audio_pcm.cpp`               | `audio_pcm.h` WAV formats and malformed input, resample pass/stop band, energy check, trim, WAV round trip, 30 s cap                                  |
 | `test_mic_select.cpp`              | `mic_select.h` default, pinned, missing pinned and empty device list                                                                                  |
+| `test_dictation.cpp`               | `dictation.h`: setup state, model choice and label, caret insertion and spacing, outcomes, consent and open-failure lines, clip names                 |
 | `test_latency_stats.cpp`           | `latency_stats.h` ITL samples (first token excluded) and nearest-rank p50/p95/p99                                                                     |
 | `test_local_knob.cpp`              | `local_knob.h` LocalState file read/write, CRLF/trim normalisation, strict integer knobs, receipt and marker order                                    |
 | `test_receipt_format.cpp`          | `receipt_format.h` exact bytes of the bench-kv, mic, diffuse and asr receipts                                                                         |
@@ -1282,10 +1284,22 @@ flags are supported:
 
 `MainPageController` (`uwp/MainPage.cpp`) owns the chat UI surface. Key flows:
 
-- **B button** (`BackRequested`): cancels a running inference; otherwise does
-  nothing. Unhandled `BackRequested` suspends the app — the handler now always
-  marks the event handled.
-- **Gamepad**: `GamepadView` clears output; `GamepadY` focuses the prompt box.
+- **B button** (`BackRequested`): discards a dictation being recorded, then
+  cancels a running inference; otherwise does nothing. Unhandled
+  `BackRequested` suspends the app — the handler now always marks the event
+  handled.
+- **Gamepad**: `GamepadView` clears output; `GamepadY` focuses the prompt box;
+  `GamepadX` held is push-to-talk dictation (KeyDown/KeyUp handlers on the
+  page with handledEventsToo; a repeated KeyDown is ignored).
+- **Dictation** (`uwp/mainpage-dictation.cpp`, ADR 0016 §7; ORT builds, not
+  the Store SKU): hold X or the **Dictate** button. No default language or
+  model: the first use opens "Set up dictation". Then the model download,
+  the microphone consent prompt (`request_mic_consent`, `uwp/mic-capture.h`),
+  `MicRecorder::open` on a worker thread, a 250 ms level/elapsed timer that
+  stops at 30 s, and, under the compute permit, the shared
+  `bridge::transcribe_prepared` (`uwp/inference-bridge.h`), the same run the
+  LAN `/v1/audio/transcriptions` route uses. The text goes in at the prompt
+  box's caret (`dictation.h`) and is never sent. Audio stays in memory.
 - **Token streaming**: `m_token_buffer` drained to screen by a 40 ms
   `DispatcherTimer` (`FlushTokenBuffer`); live tok/s counter derived from
   `m_first_token_at`.

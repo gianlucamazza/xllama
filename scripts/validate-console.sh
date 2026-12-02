@@ -4,7 +4,7 @@
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/validate-console.sh <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|all>
+#   ./scripts/validate-console.sh <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|dictation|store|all>
 #   XLLAMA_CHAT_JOURNAL=/path/to/chat-cleanup.pending ./scripts/validate-console.sh cleanup
 #
 # cleanup retries verified removal of chats listed in XLLAMA_CHAT_JOURNAL
@@ -33,6 +33,10 @@
 # of PrivateWorkingSet sampled every XLLAMA_TAESD_WS_SAMPLE_S seconds
 # (default 5), matched by package family from the installed PFN (override
 # XLLAMA_PACKAGE_FAMILY). It is not a peak.
+#
+# dictation is not part of `all`: no speech fixture ships in the repo, so the
+# operator supplies a recorded clip and what it says (DICTATE_CLIP,
+# DICTATE_LANGUAGE, DICTATE_MODEL, DICTATE_EXPECT; see validate_dictation).
 #
 # Contract per subcommand: upload chats/autopilot.json + autopilot.flag,
 # restart the app, poll LocalState\autopilot-done.txt, fetch xllama.log, and
@@ -1733,6 +1737,108 @@ PY
 	return $verdict
 }
 
+# --- GUI dictation (ADR 0016 §7; not part of `all`) -------------------------
+#
+# The dictation pipeline the Dictate button runs, fed from a recorded clip
+# instead of the microphone: set_dictation stores the language and model (no
+# default exists), dictate_wav transcribes LocalState\dictate-clip.wav with the
+# same shared run as the LAN route and inserts the text at the prompt box's
+# caret. The op itself fails if a message was sent; the gate reads the prompt
+# box's text from autopilot-dictation.txt. No speech fixture ships in the repo:
+#   DICTATE_CLIP      WAV file (PCM, at most 30 s) of someone speaking
+#   DICTATE_LANGUAGE  the Whisper code spoken in it, e.g. en or it
+#   DICTATE_MODEL     transcription model already in LocalState, e.g.
+#                     whisper-base-cpu-fp32 (provision-models.sh)
+#   DICTATE_EXPECT    space-separated words the transcript must contain
+#                     (case and punctuation ignored)
+
+validate_dictation() {
+	echo "=== dictation (set_dictation + dictate_wav: text in the prompt box, nothing sent) ==="
+	local v missing=0
+	for v in DICTATE_CLIP DICTATE_LANGUAGE DICTATE_MODEL DICTATE_EXPECT; do
+		if [[ -z "${!v:-}" ]]; then
+			echo "  FAIL: ${v} is not set"
+			missing=1
+		fi
+	done
+	if ((missing)); then
+		echo "dictation: FAIL"
+		return 1
+	fi
+	if [[ ! -f "$DICTATE_CLIP" ]]; then
+		echo "  FAIL: ${DICTATE_CLIP} is not a file"
+		echo "dictation: FAIL"
+		return 1
+	fi
+	if ! model_provisioned "$DICTATE_MODEL"; then
+		echo "  FAIL: ${DICTATE_MODEL} is not in LocalState\\models\\"
+		echo "  Seed it first:  ./scripts/provision-models.sh ${DICTATE_MODEL}"
+		echo "dictation: FAIL"
+		return 1
+	fi
+	upload_file "$DICTATE_CLIP" "" "dictate-clip.wav"
+	delete_file "autopilot-dictation.txt"
+
+	local script marker
+	script=$(
+		python3 - "$DICTATE_MODEL" "$DICTATE_LANGUAGE" <<'PY'
+import json, sys
+print(json.dumps({"total_timeout_s": 300, "actions": [
+    {"op": "new_chat"},
+    {"op": "set_dictation", "name": sys.argv[1], "language": sys.argv[2]},
+    {"op": "wait_idle"},
+    {"op": "dictate_wav", "name": "dictate-clip.wav", "timeout_s": 180},
+    {"op": "quit"},
+]}))
+PY
+	)
+	marker=$(run_autopilot 420 <<<"$script") || true
+	echo "  autopilot: ${marker}"
+	local log verdict=0
+	log=$(fetch_log) || return 1
+	[[ "$marker" == "ok" ]] || {
+		echo "  FAIL: autopilot did not finish ok"
+		verdict=1
+	}
+	if grep -aq "\[autopilot\] dictate_wav: .* nothing sent" "$log"; then
+		echo "  ok: transcript inserted, nothing sent"
+	else
+		echo "  FAIL: no 'dictate_wav: ... nothing sent' line in the log"
+		verdict=1
+	fi
+	local timing
+	timing=$(grep -a "\[xllama\] dictation: text (" "$log" | tail -n1 || true)
+	if [[ -n "$timing" ]]; then
+		echo "  ok: ${timing#*dictation: }"
+	else
+		echo "  FAIL: no 'dictation: text' line in the log"
+		verdict=1
+	fi
+	local prompt="${TMPDIR_LOCAL}/autopilot-dictation.txt"
+	: >"$prompt"
+	fetch_file "autopilot-dictation.txt" "$prompt"
+	if ! python3 - "$prompt" "$DICTATE_EXPECT" <<'PY'; then
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+words = set(re.findall(r"\w+", text.lower()))
+want = re.findall(r"\w+", sys.argv[2].lower())
+missing = [w for w in want if w not in words]
+print(f"  prompt box: {text.strip()!r}")
+if not want or missing:
+    print(f"  FAIL: missing expected words: {' '.join(missing) or '(none given)'}")
+    sys.exit(1)
+print(f"  ok: all {len(want)} expected words present")
+PY
+		verdict=1
+	fi
+	# The clip and the prompt text are this run's inputs, not the user's files.
+	delete_file "dictate-clip.wav"
+	delete_file "autopilot-dictation.txt"
+
+	[[ $verdict -eq 0 ]] && echo "dictation: PASS" || echo "dictation: FAIL"
+	return $verdict
+}
+
 # --- Store SKU smoke (not part of `all`) -----------------------------------
 #
 # Chat + in-app catalogue download on the retail SKU. Headless flags are
@@ -1855,7 +1961,8 @@ run_gate() {
 }
 
 usage() {
-	echo "Usage: $0 <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|all|cleanup>" >&2
+	echo "Usage: $0 <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|dictation|store|all|cleanup>" >&2
+	echo "  dictation — needs DICTATE_CLIP, DICTATE_LANGUAGE, DICTATE_MODEL, DICTATE_EXPECT" >&2
 	echo "  longchat-repeat <new-output-directory> — #725 measurement on both LFM models" >&2
 	echo "  cleanup — retry verified removal of chats listed in XLLAMA_CHAT_JOURNAL" >&2
 	echo "            (the retained chat-cleanup.pending from a failed gate)" >&2
@@ -1870,7 +1977,7 @@ fi
 # Before any gate touches the console (#645). The app state is read before
 # backup_user_settings stops the app. cleanup and usage touch neither.
 case "$CMD" in
-routing | settings | gguf | longchat | longchat-repeat | kvsnap | coderpaste | thinkcut | thinkdone | genroom | taesd | store | all)
+routing | settings | gguf | longchat | longchat-repeat | kvsnap | coderpaste | thinkcut | thinkdone | genroom | taesd | dictation | store | all)
 	record_app_state
 	backup_user_settings || exit 1
 	;;
@@ -1890,6 +1997,7 @@ thinkcut) run_gate thinkcut validate_thinkcut ;;
 thinkdone) run_gate thinkdone validate_thinkdone ;;
 genroom) run_gate genroom validate_genroom ;;
 taesd) run_gate taesd validate_taesd ;;
+dictation) run_gate dictation validate_dictation ;;
 store)
 	# Two-line arm on purpose: check-coherence.py treats `name) run_gate` on
 	# one line as a hardware gate in `all`. Store smoke is a separate SKU.

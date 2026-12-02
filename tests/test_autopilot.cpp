@@ -46,11 +46,11 @@ AutopilotAction send(const wchar_t* text) {
 
 TEST_CASE("autopilot: the op table matches what the driver implements") {
     for (const char* name :
-         {"send",        "new_chat",       "load_chat",    "set_model",   "set_api",
-          "set_routing", "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
-          "wait_idle",   "generate_image", "mark",         "show_pane",   "rate",
-          "start_train", "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
-          "quit"})
+         {"send",          "new_chat",       "load_chat",    "set_model",   "set_api",
+          "set_routing",   "set_sampling",   "set_kv_reuse", "set_taesd",   "set_system_prompt",
+          "wait_idle",     "generate_image", "mark",         "show_pane",   "rate",
+          "start_train",   "train_status",   "gpu_selftest", "dump_logits", "dump_dashboard",
+          "set_dictation", "dictate_wav",    "quit"})
         CHECK(autopilot_op_known(name));
 
     CHECK_FALSE(autopilot_op_known("sned"));  // typo
@@ -330,4 +330,59 @@ TEST_CASE("autopilot: dump_dashboard needs nothing and takes no declaration (#10
     a.hardware = "xbox-series-s";
     CHECK_FALSE(validate_autopilot_script({a}, false, err));
     CHECK(err.find("only read by gpu_selftest") != std::string::npos);
+}
+
+TEST_CASE("autopilot: set_dictation names a model and a Whisper language, no default") {
+    AutopilotAction a = op("set_dictation");
+    a.arg = L"whisper-small-dml-fp16";
+    a.language = "it";
+    a.has_language = true;
+    CHECK(ok({a}));
+
+    AutopilotAction no_model = a;
+    no_model.arg.clear();
+    CHECK(why({no_model}).find("payload") != std::string::npos);
+
+    AutopilotAction no_language = a;
+    no_language.language.clear();
+    no_language.has_language = false;
+    CHECK(why({no_language}).find("'language'") != std::string::npos);
+
+    AutopilotAction bad_language = a;
+    bad_language.language = "italian";
+    CHECK(why({bad_language}).find("Whisper language") != std::string::npos);
+
+    // Only set_dictation reads it.
+    AutopilotAction stray = send(L"hi");
+    stray.language = "it";
+    stray.has_language = true;
+    CHECK(why({stray}).find("only read by set_dictation") != std::string::npos);
+
+    CHECK(why({a}, /*store_sku=*/true).find("Store SKU") != std::string::npos);
+}
+
+TEST_CASE("autopilot: dictate_wav reads a plain LocalState .wav name") {
+    AutopilotAction a = op("dictate_wav");
+    a.arg = L"dictate-clip.wav";
+    CHECK(ok({a}));
+    CHECK(why({a}, /*store_sku=*/true).find("Store SKU") != std::string::npos);
+
+    for (const wchar_t* bad : {L"..\\settings.json", L"chats\\clip.wav", L"clip.txt"}) {
+        AutopilotAction b = a;
+        b.arg = bad;
+        CHECK(why({b}).find("ending in .wav") != std::string::npos);
+    }
+    AutopilotAction empty = a;
+    empty.arg.clear();
+    CHECK(why({empty}).find("payload") != std::string::npos);
+}
+
+TEST_CASE("autopilot: a dictation gate script validates") {
+    AutopilotAction set = op("set_dictation");
+    set.arg = L"whisper-base-cpu-fp32";
+    set.language = "en";
+    set.has_language = true;
+    AutopilotAction dictate = op("dictate_wav");
+    dictate.arg = L"dictate-clip.wav";
+    CHECK(ok({op("new_chat"), set, op("wait_idle"), dictate, op("quit")}));
 }

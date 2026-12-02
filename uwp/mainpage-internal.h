@@ -132,6 +132,28 @@ inline void revalidate_on_edit(TextBox const& box, TextBlock const& line,
         });
 }
 
+// A footer button's content: a Segoe MDL2 Assets glyph (system font on Xbox)
+// and its label.
+inline StackPanel icon_label(wchar_t glyph, wchar_t const* label) {
+    StackPanel content;
+    content.Orientation(Orientation::Horizontal);
+    FontIcon icon;
+    icon.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Segoe MDL2 Assets"));
+    icon.Glyph(std::wstring(1, glyph));
+    icon.FontSize(18);
+    icon.Margin(ThicknessHelper::FromLengths(0, 0, 10, 0));
+    TextBlock text;
+    text.Text(label);
+    text.VerticalAlignment(VerticalAlignment::Center);
+    content.Children().Append(icon);
+    content.Children().Append(text);
+    return content;
+}
+
+// Dictate (Microphone) and Stop: the footer button while idle and while recording.
+inline constexpr wchar_t kDictateGlyph = 0xE720;
+inline constexpr wchar_t kDictateStopGlyph = 0xE71A;
+
 inline std::wstring format_diffuse_stage(const std::string& stage) {
     if (stage == "start")
         return L"Starting image generation...";

@@ -223,23 +223,6 @@ void MainPageController::BuildUI() {
     btnPanel.HorizontalAlignment(HorizontalAlignment::Right);
     Grid::SetRow(btnPanel, 1);
 
-    // Segoe MDL2 Assets glyphs (system font on Xbox) instead of ASCII stand-ins.
-    auto icon_label = [](wchar_t glyph, wchar_t const* label) {
-        StackPanel content;
-        content.Orientation(Orientation::Horizontal);
-        FontIcon icon;
-        icon.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Segoe MDL2 Assets"));
-        icon.Glyph(std::wstring(1, glyph));
-        icon.FontSize(18);
-        icon.Margin(ThicknessHelper::FromLengths(0, 0, 10, 0));
-        TextBlock text;
-        text.Text(label);
-        text.VerticalAlignment(VerticalAlignment::Center);
-        content.Children().Append(icon);
-        content.Children().Append(text);
-        return content;
-    };
-
     m_settingsButton = Button();
     m_settingsButton.Content(icon_label(0xE713, L"Settings"));
     m_settingsButton.MinWidth(100);
@@ -262,6 +245,15 @@ void MainPageController::BuildUI() {
     m_imageButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
     #endif
 
+    #ifdef XLLAMA_GUI_DICTATION
+    // Hold X anywhere does the same; this is the A-press way (A starts, A
+    // again stops, B discards).
+    m_dictateButton = Button();
+    m_dictateButton.Content(icon_label(kDictateGlyph, L"Dictate"));
+    m_dictateButton.MinWidth(110);
+    m_dictateButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
+    #endif
+
     m_runButton = Button();
     m_runButton.Content(icon_label(0xE768, L"Run"));
     m_runButton.MinWidth(120);
@@ -279,6 +271,9 @@ void MainPageController::BuildUI() {
     btnPanel.Children().Append(m_historyButton);
     #ifndef XLLAMA_STORE_SKU
     btnPanel.Children().Append(m_imageButton);
+    #endif
+    #ifdef XLLAMA_GUI_DICTATION
+    btnPanel.Children().Append(m_dictateButton);
     #endif
     btnPanel.Children().Append(m_runButton);
     btnPanel.Children().Append(m_cancelButton);
@@ -357,6 +352,12 @@ void MainPageController::Init() {
             s->ShowImageDialog();
     });
     #endif
+    #ifdef XLLAMA_GUI_DICTATION
+    m_dictateButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
+        if (auto s = self.lock())
+            s->BeginDictation(/*hold=*/false);
+    });
+    #endif
 
     // B button (gamepad Back). On Xbox an unhandled BackRequested is the shell's
     // cue to suspend the app and return to Home, so a B press anywhere outside a
@@ -408,6 +409,38 @@ void MainPageController::Init() {
                 break;
             }
         });
+
+    #ifdef XLLAMA_GUI_DICTATION
+    // Hold X to dictate: record while X is down, transcribe on release.
+    // handledEventsToo, as the History list does, so a focused control that
+    // marks the key handled (a ListView, a button) cannot swallow the press or,
+    // worse, the release that ends the recording. A held key repeats its
+    // KeyDown; only the first one starts.
+    m_root.AddHandler(UIElement::KeyDownEvent(),
+                      winrt::box_value(winrt::Windows::UI::Xaml::Input::KeyEventHandler(
+                          [self](IInspectable const&,
+                                 winrt::Windows::UI::Xaml::Input::KeyRoutedEventArgs const& e) {
+                              if (e.Key() != winrt::Windows::System::VirtualKey::GamepadX)
+                                  return;
+                              e.Handled(true);
+                              if (e.KeyStatus().WasKeyDown)
+                                  return;
+                              if (auto s = self.lock())
+                                  s->BeginDictation(/*hold=*/true);
+                          })),
+                      true);
+    m_root.AddHandler(UIElement::KeyUpEvent(),
+                      winrt::box_value(winrt::Windows::UI::Xaml::Input::KeyEventHandler(
+                          [self](IInspectable const&,
+                                 winrt::Windows::UI::Xaml::Input::KeyRoutedEventArgs const& e) {
+                              if (e.Key() != winrt::Windows::System::VirtualKey::GamepadX)
+                                  return;
+                              e.Handled(true);
+                              if (auto s = self.lock())
+                                  s->OnDictationKeyUp();
+                          })),
+                      true);
+    #endif
 
     // Smart autoscroll: track whether the user is at the bottom of the scroll view.
     // Auto-scroll is suppressed while the user has manually scrolled up during streaming.
