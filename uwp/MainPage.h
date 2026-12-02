@@ -77,6 +77,14 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Called by every Show* coroutine right before ShowAsync().
     void ApTrackDialog(winrt::Windows::UI::Xaml::Controls::ContentDialog const& dlg);
     bool ApWaitAtomic(std::atomic<bool>& flag, bool want, std::chrono::seconds timeout);
+    // focus/press: the real bottom-bar Button for a validated target name
+    // (autopilot_bar_target_known). UI thread only.
+    winrt::Windows::UI::Xaml::Controls::Button ApBarButton(const std::string& target) const;
+    #ifndef XLLAMA_STORE_SKU
+    // The address UI as one log line (lan_address_display.h); never the URL.
+    // UI thread only.
+    std::string ApAddressStateLine() const;
+    #endif
     void BuildUI();
     void LoadModelName();
     bool SelectModel(const std::wstring& name);
@@ -165,6 +173,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // xllama::api::server_status() and api::activity() every second.
     void StartApiPanel();
     void RefreshApiPanel();
+    void RevealLanAddress();
+    void HideLanAddress();
+    void ToggleLanAddress();
     #endif
     // Phase 11 (#116): in-app personalization — train on samples.jsonl, publish
     // merged.gguf as catalogue entry "personalized".
@@ -230,18 +241,24 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::event_token m_debug_tick_token{};
     winrt::Windows::UI::Xaml::Controls::StackPanel m_apiPanel{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiEndpointText{nullptr};
+    winrt::Windows::UI::Xaml::Controls::TextBlock m_apiAddressText{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiNowText{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiCountsText{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_apiErrorText{nullptr};
     winrt::Windows::UI::Xaml::DispatcherTimer m_api_timer{nullptr};
     winrt::event_token m_api_tick_token{};
+    winrt::Windows::UI::Xaml::DispatcherTimer m_lan_address_timer{nullptr};
+    winrt::event_token m_lan_address_tick_token{};
     std::wstring m_lan_ip; // cached console IPv4, resolved off the UI thread
+    bool m_lan_address_revealed{false};
     winrt::Windows::UI::Xaml::Controls::Button m_runButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_cancelButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_newChatButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_historyButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_settingsButton{nullptr};
     winrt::Windows::UI::Xaml::Controls::Button m_imageButton{nullptr};
+    // Bottom bar, between Image and Run: reveals the LAN address in the header.
+    winrt::Windows::UI::Xaml::Controls::Button m_addressButton{nullptr};
     winrt::Windows::UI::Xaml::DispatcherTimer m_flush_timer{nullptr};
     winrt::event_token m_flush_tick_token{};
 

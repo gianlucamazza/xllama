@@ -8,6 +8,7 @@
 
 #include <charconv>
 #include <cstdio>
+#include <memory>
 
 #ifdef XLLAMA_UWP
 
@@ -322,12 +323,12 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     apiStatus.TextWrapping(TextWrapping::Wrap);
     apiStatus.Opacity(0.7);
     const auto api_snapshot = ::xllama::api::server_status();
+    const std::string lan_host = ::xllama::wstring_to_utf8(m_lan_ip);
+    const int lan_port = api_snapshot.port;
+    const bool lan_listening = api_snapshot.state == ::xllama::api::ServerState::Running;
     switch (api_snapshot.state) {
     case ::xllama::api::ServerState::Running:
-        apiStatus.Text(L"Status: listening at http://" +
-                       (m_lan_ip.empty() ? std::wstring(L"<console IP>") : m_lan_ip) + L":" +
-                       std::to_wstring(api_snapshot.port) +
-                       L"/v1. Trusted LAN only; no authentication.");
+        apiStatus.Text(::xllama::utf8_to_wstring(::xllama::format_lan_settings_listening()));
         break;
     case ::xllama::api::ServerState::Starting:
         apiStatus.Text(L"Status: starting. Trusted LAN only; no authentication.");
@@ -339,6 +340,80 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         apiStatus.Text(L"Status: stopped. Trusted LAN only; no authentication.");
         break;
     }
+    auto apiAddress = make_lan_address_line(16);
+    apiAddress.Opacity(0.7);
+    Button showAddress;
+    apply_address_dialog_button(showAddress, false);
+    showAddress.FontSize(16);
+    showAddress.MinHeight(40);
+    showAddress.HorizontalAlignment(HorizontalAlignment::Left);
+    showAddress.IsEnabled(lan_listening);
+    struct SettingsLanReveal {
+        bool requested = false;
+        bool listening = false;
+        int port = 0;
+        std::string host;
+        DispatcherTimer timer{nullptr};
+        winrt::event_token tick_token{};
+        Button button{nullptr};
+        TextBlock address{nullptr};
+    };
+    auto reveal = std::make_shared<SettingsLanReveal>();
+    auto weak_reveal = std::weak_ptr<SettingsLanReveal>(reveal);
+    reveal->listening = lan_listening;
+    reveal->port = lan_port;
+    reveal->host = lan_host;
+    reveal->button = showAddress;
+    reveal->address = apiAddress;
+    reveal->timer = DispatcherTimer{};
+    reveal->timer.Interval(std::chrono::seconds(::xllama::kLanAddressRevealSeconds));
+    auto apply_settings_address = [weak_reveal]() {
+        auto r = weak_reveal.lock();
+        if (!r)
+            return;
+        apply_address_dialog_button(r->button, r->requested);
+        set_lan_address_line(r->address, r->listening && r->requested, r->host, r->port);
+    };
+    // Tick holds a weak_ptr, not reveal: a strong capture would cycle
+    // shared_ptr -> timer -> Tick -> shared_ptr.
+    reveal->tick_token = reveal->timer.Tick(
+        [weak_reveal, apply_settings_address](IInspectable const&, IInspectable const&) {
+            auto r = weak_reveal.lock();
+            if (!r)
+                return;
+            r->requested = false;
+            if (r->timer)
+                r->timer.Stop();
+            apply_settings_address();
+        });
+    showAddress.Click(
+        [weak_reveal, apply_settings_address](IInspectable const&, RoutedEventArgs const&) {
+            auto r = weak_reveal.lock();
+            if (!r)
+                return;
+            if (::xllama::lan_address_after_button_press(r->requested)) {
+                r->requested = true;
+                if (r->timer) {
+                    r->timer.Stop();
+                    r->timer.Start();
+                }
+            } else {
+                r->requested = false;
+                if (r->timer)
+                    r->timer.Stop();
+            }
+            apply_settings_address();
+        });
+    showAddress.LostFocus(
+        [weak_reveal, apply_settings_address](IInspectable const&, RoutedEventArgs const&) {
+            auto r = weak_reveal.lock();
+            if (!r)
+                return;
+            r->requested = false;
+            if (r->timer)
+                r->timer.Stop();
+            apply_settings_address();
+        });
     #endif // !XLLAMA_STORE_SKU
 
     // GGUF models: KV reuse works on a persistent llama_context; only EP routing
@@ -463,6 +538,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(apiPortBox);
     panel.Children().Append(apiPortError);
     panel.Children().Append(apiStatus);
+    panel.Children().Append(apiAddress);
+    panel.Children().Append(showAddress);
     #endif
 
     #ifdef XLLAMA_STORE_SKU
@@ -536,6 +613,14 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                          L"The port must be a whole number from 1025 to 49151, except 11443. "
                          L"Change it or turn the LAN API off, then Save.");
         });
+    dlg.Closed([reveal](ContentDialog const&, ContentDialogClosedEventArgs const&) {
+        reveal->requested = false;
+        if (reveal->timer) {
+            reveal->timer.Tick(reveal->tick_token);
+            reveal->timer.Stop();
+            reveal->timer = nullptr;
+        }
+    });
     #endif
 
     auto result = co_await dlg.ShowAsync();
