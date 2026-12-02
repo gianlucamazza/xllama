@@ -557,10 +557,21 @@ validate_lora_rt() {
 		echo "FAIL: need ${ad} (run training/host/run_job.sh training/jobs/qwen25-coder-0.5b-marker.json)"
 		return 1
 	}
-	local state
-	state=$(remote_file_state "models" "$LORA_RT_BASE" ".complete")
+	# The base's weight file, as the catalogue names it. A download of an older
+	# build may have no .complete marker; the app checks the files themselves.
+	local state base_file
+	base_file=$(python3 -c 'import json, sys
+for e in json.load(open(sys.argv[1]))["models"]:
+    if e["name"] == sys.argv[2]:
+        print(next(f["filename"] for f in e["files"] if f["filename"].endswith(".gguf")))' \
+		"${REPO_ROOT}/uwp/models/manifest.json" "$LORA_RT_BASE") || base_file=""
+	[[ -n "$base_file" ]] || {
+		echo "FAIL: ${LORA_RT_BASE} is not a catalogue GGUF entry"
+		return 1
+	}
+	state=$(remote_file_state "models" "$LORA_RT_BASE" "$base_file")
 	[[ "$state" == "present" ]] || {
-		echo "FAIL: the base ${LORA_RT_BASE} is ${state} on the console; download it once (select it in Settings)"
+		echo "FAIL: the base ${LORA_RT_BASE} (${base_file}) is ${state} on the console; download it once (select it in Settings)"
 		return 1
 	}
 	state=$(remote_file_state "trained" "$LORA_RT_ID" "provenance.json")
