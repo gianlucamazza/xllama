@@ -15,7 +15,9 @@
 #               backends see the identical input string.
 #
 # Env: XBOX_IP/USER/PASS (Device Portal), MODEL (LocalState model name, default
-# from the golden sidecar or smollm2-360m-cpu-int4).
+# from the golden sidecar or smollm2-360m-cpu-int4). RAW_RECEIPT_DIR, when set,
+# receives logits.done byte for byte as the device wrote it; the script removes
+# the marker from the device on exit, so this is the only copy.
 #
 # NOTE: the ORT model uses its own tokenizer (ONNX) while the golden came from the
 # GGUF tokenizer. compare-logits.py fails closed when the vocabulary sizes differ
@@ -141,6 +143,10 @@ until download_file "logits.done" "${TMPDIR_LOCAL}/logits.done"; do
 	sleep 6
 	((elapsed += 6))
 done
+if [[ -n "${RAW_RECEIPT_DIR:-}" ]]; then
+	mkdir -p "$RAW_RECEIPT_DIR"
+	cp "${TMPDIR_LOCAL}/logits.done" "$RAW_RECEIPT_DIR/logits.done"
+fi
 if [[ "$(cat "${TMPDIR_LOCAL}/logits.done")" != "ok" ]]; then
 	echo "  FAIL: device reported dump failure (logits.done != ok)"
 	echo "logit-parity: FAIL"
