@@ -260,8 +260,10 @@ struct InferenceResult {
     /// Whether generation succeeded.
     bool success = false;
 
-    /// The context the run used, in tokens: the request bounded by the model's
-    /// trained context (bound_gguf_n_ctx). 0 when the backend did not report it.
+    /// The context the run used, in tokens, as the backend reports it after
+    /// creating it: the request bounded by the model's trained context
+    /// (bound_gguf_n_ctx), and raised to llama.cpp's minimum when smaller.
+    /// 0 when the backend did not report it.
     int n_ctx = 0;
 
     /// What the session's memory admission says about this load

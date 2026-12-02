@@ -506,18 +506,22 @@ TEST_CASE("run_inference applies the session's context rules and reports admissi
     }
     xllama::InferenceParams ip;
     ip.model_path = model_env;
-    ip.prompt = "Count from one to twenty.";
-    ip.n_ctx = 48;
-    ip.n_predict = 500; // far more than a 48-token context can hold
+    // A prompt that takes most of a 256-token context, so little room is left.
+    std::string prompt;
+    for (int i = 0; i < 90; ++i)
+        prompt += "one two ";
+    ip.prompt = prompt;
+    ip.n_ctx = 256;
+    ip.n_predict = 500; // far more than the room left
     ip.temperature = 0.0f;
     ip.ignore_eog = true;
     const xllama::InferenceResult res = xllama::run_inference(ip);
     // Before: the decode ran into the end of the context and failed. Now the
-    // request is clamped to the room left, as LlamaSession::generate does.
+    // request is bounded by the room left, as LlamaSession::generate does.
     REQUIRE_MESSAGE(res.success, res.error_msg);
-    CHECK(res.n_ctx == 48);
-    CHECK(res.n_eval > 0);
-    CHECK(res.n_prompt + res.n_eval <= 48);
+    CHECK(res.n_ctx == 256);
+    CHECK(res.n_prompt > 128);
+    CHECK(res.n_eval == 256 - res.n_prompt);
     // Admission is computed and reported on this path, never enforced.
     REQUIRE(res.memory_admission.has_value());
     CHECK(res.memory_admission->ok);

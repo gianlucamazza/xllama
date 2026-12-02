@@ -660,7 +660,6 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     if (n_ctx < session_n_ctx(params.n_ctx))
         log_output("[xllama] n_ctx " + std::to_string(session_n_ctx(params.n_ctx)) +
                    " capped at the model's trained context " + std::to_string(n_ctx) + "\n");
-    res.n_ctx = n_ctx;
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = static_cast<uint32_t>(n_ctx);
@@ -792,6 +791,9 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     // for why an oversized logical batch aborts rather than erroring.
     const int n_prompt_tokens = static_cast<int>(tokens.size());
     const int n_ctx_active = static_cast<int>(llama_n_ctx(ctx.get()));
+    // What the run uses, not what it asked for: llama.cpp raises a context
+    // below its minimum, so the request alone would misreport it.
+    res.n_ctx = n_ctx_active;
     if (n_prompt_tokens + 1 > n_ctx_active) {
         res.error_msg = context_overflow_message(n_prompt_tokens, n_ctx_active);
         log_output(("[xllama] " + res.error_msg + "\n").c_str());
