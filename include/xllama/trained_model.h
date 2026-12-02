@@ -126,13 +126,28 @@ enum class TrainedRemoval {
     InvalidId,  // not a trained model id (trained_model_id_valid): nothing to look up
     NotFound,   // no trained\<id>\ with anything in it
     Resident,   // |id| is the resident session's model: switch away first
+    Selected,   // |id| is the app's selected model, the one it loads next
     WriterBusy, // another model write (download, import, publication) holds the permit
     Failed,     // a file could not be removed; *err says which
 };
 
-// Remove trained model |id| under the model writer permit, refusing the
-// resident model. The caller holds SessionHub::mtx and passes SessionHub::model
-// as |resident_id|, so no surface can load the model while it goes.
+// The models no surface may remove: the one the resident session holds
+// (SessionHub::model) and the one the app has selected and loads next
+// (selected_model_id, app_settings.h). Empty means none.
+struct TrainedModelUse {
+    std::string_view resident;
+    std::string_view selected;
+};
+
+// Resident or Selected when |id| is in use, else nullopt. The one rule
+// remove_trained_model applies; the Settings dialog asks it before its
+// confirmation, the API through the removal.
+std::optional<TrainedRemoval> trained_model_in_use(std::string_view id, const TrainedModelUse& use);
+
+// Remove trained model |id| under the model writer permit, refusing a model in
+// use (trained_model_in_use). The caller holds SessionHub::mtx and passes
+// SessionHub::model as |use.resident|, so no surface can load the model while
+// it goes.
 //
 // Order: .removing (durable) first, so the listing ignores the directory from
 // then on and recovery finishes the job after a crash; then .complete and
@@ -141,7 +156,7 @@ enum class TrainedRemoval {
 // removal, or one that failed partway, is finished by calling this again or by
 // recover_trained_model.
 TrainedRemoval remove_trained_model(const std::filesystem::path& local, const std::string& id,
-                                    ModelWriteGate& writers, std::string_view resident_id,
+                                    ModelWriteGate& writers, const TrainedModelUse& use,
                                     std::string* err = nullptr);
 
 } // namespace xllama

@@ -71,9 +71,10 @@ winrt::fire_and_forget MainPageController::DeleteTrainedModel(::xllama::TrainedM
     auto dispatcher = m_root.Dispatcher();
     const std::wstring id = ::xllama::utf8_to_wstring(model.id);
     const std::wstring display = ::xllama::utf8_to_wstring(model.display);
-    // The selected model is the one the app loads next: deleting it would
-    // leave the app pointing at nothing.
-    if (id == m_model_filename) {
+    // The model the app loads next (trained_model_in_use, the rule the removal
+    // applies), refused before the confirmation.
+    const std::string selected = ::xllama::wstring_to_utf8(m_model_filename);
+    if (::xllama::trained_model_in_use(model.id, {"", selected})) {
         SetStatus(display + L" is the selected model. Select another model in Settings, then "
                             L"delete it.",
                   StatusKind::Error);
@@ -111,7 +112,7 @@ winrt::fire_and_forget MainPageController::DeleteTrainedModel(::xllama::TrainedM
         auto& hub = ::xllama::session_hub();
         std::lock_guard<std::mutex> lock(hub.mtx);
         outcome = ::xllama::remove_trained_model(local, model.id, ModelDownloader::WriterGate(),
-                                                 hub.model, &error);
+                                                 {hub.model, selected}, &error);
     }
     co_await winrt::resume_foreground(dispatcher);
     switch (outcome) {
@@ -122,6 +123,11 @@ winrt::fire_and_forget MainPageController::DeleteTrainedModel(::xllama::TrainedM
         break;
     case ::xllama::TrainedRemoval::Resident:
         self->SetStatus(display + L" is loaded. Select another model in Settings, then delete it.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::Selected:
+        self->SetStatus(display + L" is the selected model. Select another model in Settings, "
+                                  L"then delete it.",
                         StatusKind::Error);
         break;
     case ::xllama::TrainedRemoval::WriterBusy:

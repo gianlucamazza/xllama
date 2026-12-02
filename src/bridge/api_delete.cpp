@@ -65,6 +65,10 @@ ApiDeleteReply api_delete_reply(TrainedRemoval outcome, const std::string& id,
     case TrainedRemoval::Resident:
         return refuse("409 Conflict",
                       "model '" + id + "' is loaded; switch to another model first");
+    case TrainedRemoval::Selected:
+        return refuse("409 Conflict", "model '" + id +
+                                          "' is the app's selected model; select another model "
+                                          "on the console first");
     case TrainedRemoval::WriterBusy:
         return refuse("409 Conflict", "another model write is in progress");
     case TrainedRemoval::Failed:

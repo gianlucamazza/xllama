@@ -2549,6 +2549,10 @@ void handle_delete(StreamSocket const& socket, const std::string& body) {
         write_response(socket, refusal->status, ollama_error_json(refusal->error));
         return;
     }
+    // The model the app loads next, from what it persists (app_settings.h).
+    const std::string selected =
+        ::xllama::selected_model_id(::xllama::read_local_file(::xllama::kSettingsFileName),
+                                    ::xllama::read_local_text("model.txt"));
     std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
     if (!lk.owns_lock()) {
         activity().busy();
@@ -2558,7 +2562,7 @@ void handle_delete(StreamSocket const& socket, const std::string& body) {
     std::string error;
     const ::xllama::TrainedRemoval outcome = ::xllama::remove_trained_model(
         local_root(), request.model, ::xllama::ModelDownloader::WriterGate(),
-        ::xllama::session_hub().model, &error);
+        {::xllama::session_hub().model, selected}, &error);
     lk.unlock();
     const ::xllama::ApiDeleteReply reply =
         ::xllama::api_delete_reply(outcome, request.model, error);

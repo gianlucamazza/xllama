@@ -71,9 +71,10 @@
 #          expects 409 while it is resident (it is deleted at the end: use a
 #          model you mean to remove). Then: listed in /v1/models as origin
 #          trained, 403 for the catalogue id MODEL, 400 for a path and for a
-#          body without "model", 200, gone from /v1/models and /api/tags, and
-#          404 for a second delete. Needs /health capabilities.delete. Not
-#          part of `all`.
+#          body without "model", 409 while model.txt selects it (skipped when
+#          settings.json names a model: the gate does not change the owner's
+#          choice), 200, gone from /v1/models and /api/tags, and 404 for a
+#          second delete. Needs /health capabilities.delete. Not part of `all`.
 #   prefs  POST /v1/preferences -> appends a dislike sample, which no training
 #          run uses, so the probe leaves nothing to train on (#118, #929).
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
@@ -1010,6 +1011,36 @@ validate_delete() {
 	done
 
 	req=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1]}))' "$id")
+	# The app's selected model is settings.json "model", else model.txt
+	# (selected_model_id). This gate owns model.txt for its run (start_endpoint
+	# wrote MODEL there), so it can point it at the model and back; it never
+	# writes settings.json, so when that names a model the check is skipped.
+	local settings="${TMPDIR_LOCAL}/delete-settings.json"
+	: >"$settings"
+	"${DEPLOY}" fetch-file "$PFN" settings.json "$settings" >/dev/null 2>&1 || true
+	local owner_model
+	owner_model=$(python3 -c '
+import json, sys
+try:
+    print(json.load(open(sys.argv[1])).get("model") or "")
+except Exception:
+    print("")
+' "$settings")
+	if [[ -n "$owner_model" ]]; then
+		echo "  SKIP: selected-model check: settings.json selects ${owner_model}; the gate does not change that choice"
+	else
+		printf '%s' "$id" >"${TMPDIR_LOCAL}/model.txt"
+		upload_file "${TMPDIR_LOCAL}/model.txt"
+		code=$(api_delete "$req" "$out")
+		if [[ "$code" == "409" ]] && grep -q "selected model" "$out"; then
+			echo "  ok: the app's selected model is refused (409)"
+		else
+			echo "  FAIL: selected ${id}: HTTP ${code} $(cat "$out" 2>/dev/null)"
+			verdict=1
+		fi
+		printf '%s' "$MODEL" >"${TMPDIR_LOCAL}/model.txt"
+		upload_file "${TMPDIR_LOCAL}/model.txt"
+	fi
 	if [[ "$existing" == "1" ]]; then
 		local chat
 		chat=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1],"messages":[{"role":"user","content":"hi"}],"max_tokens":1}))' "$id")

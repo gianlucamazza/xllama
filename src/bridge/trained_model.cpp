@@ -334,8 +334,17 @@ bool recover_trained_models(const fs::path& local, std::string* err) {
     return ok;
 }
 
+std::optional<TrainedRemoval> trained_model_in_use(std::string_view id,
+                                                   const TrainedModelUse& use) {
+    if (!id.empty() && id == use.resident)
+        return TrainedRemoval::Resident;
+    if (!id.empty() && id == use.selected)
+        return TrainedRemoval::Selected;
+    return std::nullopt;
+}
+
 TrainedRemoval remove_trained_model(const fs::path& local, const std::string& id,
-                                    ModelWriteGate& writers, std::string_view resident_id,
+                                    ModelWriteGate& writers, const TrainedModelUse& use,
                                     std::string* err) {
     if (!trained_model_id_valid(id))
         return TrainedRemoval::InvalidId;
@@ -346,8 +355,8 @@ TrainedRemoval remove_trained_model(const fs::path& local, const std::string& id
     std::error_code ec;
     if (!fs::is_directory(fs::symlink_status(dir, ec)) || fs::is_empty(dir, ec))
         return TrainedRemoval::NotFound;
-    if (resident_id == id)
-        return TrainedRemoval::Resident;
+    if (const auto in_use = trained_model_in_use(id, use))
+        return *in_use;
     try {
         if (!replace_file_bytes(dir / kTrainedRemovingMarker, "ok"))
             throw std::runtime_error("Could not mark the model for removal");

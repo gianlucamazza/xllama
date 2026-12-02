@@ -34,7 +34,9 @@ xllama::AppSettings MainPageController::CurrentSettings() const {
 }
 
 void MainPageController::LoadSettings() {
-    if (const auto text = ::xllama::read_local_file(::xllama::kSettingsFileName)) {
+    const std::optional<std::string> settings_text =
+        ::xllama::read_local_file(::xllama::kSettingsFileName);
+    if (const auto& text = settings_text) {
         const ::xllama::AppSettingsLoad loaded = ::xllama::parse_app_settings(*text);
         if (!loaded.error.empty())
             log_output("[xllama] settings: " + loaded.error + " — using defaults\n");
@@ -42,8 +44,6 @@ void MainPageController::LoadSettings() {
             log_output("[xllama] settings: invalid " + key + " — using its default\n");
         const xllama::AppSettings& s = loaded.settings;
         m_system_prompt = s.system_prompt;
-        if (!s.model.empty())
-            m_model_filename = ::xllama::utf8_to_wstring(s.model);
         m_kv_reuse = s.kv_reuse;
         m_debug_dashboard = s.debug_dashboard;
         m_routing = s.routing;
@@ -57,12 +57,11 @@ void MainPageController::LoadSettings() {
         m_n_predict = s.n_predict;
     }
 
-    // Back-compat: also read model.txt if model not set via settings.json
-    if (m_model_filename.empty()) {
-        // UTF-8, read the same way as the headless bench (local_knob.h).
-        // Empty is a real state: no model chosen, and none is a default.
-        m_model_filename = ::xllama::utf8_to_wstring(::xllama::read_local_text("model.txt"));
-    }
+    // settings.json "model", else model.txt (UTF-8, read the same way as the
+    // headless bench, local_knob.h). Empty is a real state: no model chosen,
+    // and none is a default. DELETE /api/delete reads the same rule.
+    m_model_filename = ::xllama::utf8_to_wstring(
+        ::xllama::selected_model_id(settings_text, ::xllama::read_local_text("model.txt")));
 
     const std::wstring flag_w =
         ::xllama::utf8_to_wstring(std::string(::xllama::kDebugDashboardFlagName));

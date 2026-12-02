@@ -222,8 +222,8 @@ TEST_CASE("remove_trained_model: removes the directory and the model leaves the 
     write_model(tmp.path, sample_model("other"));
     ModelWriteGate writers;
     std::string error;
-    CHECK(remove_trained_model(tmp.path, "personalized", writers, "lfm25-350m", &error) ==
-          TrainedRemoval::Removed);
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, {"lfm25-350m", "lfm25-350m"},
+                               &error) == TrainedRemoval::Removed);
     CHECK_FALSE(fs::exists(tmp.path / "trained" / "personalized"));
     const auto list = list_trained_models(tmp.path);
     REQUIRE(list.size() == 1);
@@ -239,16 +239,37 @@ TEST_CASE("remove_trained_model: unknown and invalid ids change nothing") {
     std::ofstream(tmp.path / "models" / "lfm25-350m" / "model.gguf") << "catalogue";
     fs::create_directories(tmp.path / "trained" / "emptied");
     ModelWriteGate writers;
-    CHECK(remove_trained_model(tmp.path, "nothing-here", writers, "") == TrainedRemoval::NotFound);
-    CHECK(remove_trained_model(tmp.path, "emptied", writers, "") == TrainedRemoval::NotFound);
+    CHECK(remove_trained_model(tmp.path, "nothing-here", writers, {}) == TrainedRemoval::NotFound);
+    CHECK(remove_trained_model(tmp.path, "emptied", writers, {}) == TrainedRemoval::NotFound);
     // A catalogue download is not under trained\, whatever its id.
-    CHECK(remove_trained_model(tmp.path, "lfm25-350m", writers, "") == TrainedRemoval::NotFound);
+    CHECK(remove_trained_model(tmp.path, "lfm25-350m", writers, {}) == TrainedRemoval::NotFound);
     for (const char* id : {"", "..", "../models/lfm25-350m", "..\\models\\lfm25-350m",
                            "personalized/", "/abs", "Personalized"})
-        CHECK(remove_trained_model(tmp.path, id, writers, "") == TrainedRemoval::InvalidId);
+        CHECK(remove_trained_model(tmp.path, id, writers, {}) == TrainedRemoval::InvalidId);
     CHECK(fs::exists(tmp.path / "models" / "lfm25-350m" / "model.gguf"));
     CHECK(fs::exists(tmp.path / "trained" / "emptied"));
     CHECK(list_trained_models(tmp.path).size() == 1);
+}
+
+TEST_CASE("trained_model_in_use: the resident model, then the selected one") {
+    CHECK(trained_model_in_use("personalized", {"personalized", ""}) == TrainedRemoval::Resident);
+    CHECK(trained_model_in_use("personalized", {"", "personalized"}) == TrainedRemoval::Selected);
+    CHECK(trained_model_in_use("personalized", {"personalized", "personalized"}) ==
+          TrainedRemoval::Resident);
+    CHECK_FALSE(trained_model_in_use("personalized", {"lfm25-350m", "lfm25-350m"}));
+    CHECK_FALSE(trained_model_in_use("personalized", {}));
+    CHECK_FALSE(trained_model_in_use("", {}));
+}
+
+TEST_CASE("remove_trained_model: refuses the app's selected model") {
+    const TestTmpDir tmp;
+    write_model(tmp.path, sample_model());
+    ModelWriteGate writers;
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, {"", "personalized"}) ==
+          TrainedRemoval::Selected);
+    CHECK_FALSE(writers.busy());
+    CHECK(list_trained_models(tmp.path).size() == 1);
+    CHECK_FALSE(fs::exists(tmp.path / "trained" / "personalized" / ".removing"));
 }
 
 TEST_CASE("remove_trained_model: refuses the resident model and a busy writer") {
@@ -256,20 +277,20 @@ TEST_CASE("remove_trained_model: refuses the resident model and a busy writer") 
     write_model(tmp.path, sample_model());
     const fs::path dir = tmp.path / "trained" / "personalized";
     ModelWriteGate writers;
-    CHECK(remove_trained_model(tmp.path, "personalized", writers, "personalized") ==
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, {"personalized", ""}) ==
           TrainedRemoval::Resident);
     CHECK_FALSE(writers.busy());
     {
         const ModelWriteGate::Permit download = writers.try_acquire();
         REQUIRE(download.owns_lock());
-        CHECK(remove_trained_model(tmp.path, "personalized", writers, "") ==
+        CHECK(remove_trained_model(tmp.path, "personalized", writers, {}) ==
               TrainedRemoval::WriterBusy);
     }
     for (const char* name : {"model.gguf", "provenance.json", ".complete"})
         CHECK(fs::exists(dir / name));
     CHECK_FALSE(fs::exists(dir / ".removing"));
     CHECK(list_trained_models(tmp.path).size() == 1);
-    CHECK(remove_trained_model(tmp.path, "personalized", writers, "") == TrainedRemoval::Removed);
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, {}) == TrainedRemoval::Removed);
 }
 
 TEST_CASE("remove_trained_model: an interrupted removal is not listed and is finished later") {
@@ -285,7 +306,7 @@ TEST_CASE("remove_trained_model: an interrupted removal is not listed and is fin
     CHECK(skipped[0] == "trained/personalized: being removed");
     // A later removal finishes it.
     ModelWriteGate writers;
-    CHECK(remove_trained_model(tmp.path, "personalized", writers, "") == TrainedRemoval::Removed);
+    CHECK(remove_trained_model(tmp.path, "personalized", writers, {}) == TrainedRemoval::Removed);
     CHECK_FALSE(fs::exists(dir));
 
     // Startup recovery finishes it too, and leaves the other models alone.

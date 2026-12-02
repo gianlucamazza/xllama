@@ -65,6 +65,10 @@ TEST_CASE("api delete: every removal outcome has its status") {
     CHECK(status(TrainedRemoval::InvalidId) == "400 Bad Request");
     CHECK(status(TrainedRemoval::NotFound) == "404 Not Found");
     CHECK(status(TrainedRemoval::Resident) == "409 Conflict");
+    CHECK(status(TrainedRemoval::Selected) == "409 Conflict");
+    CHECK(api_delete_reply(TrainedRemoval::Selected, "personalized", "").error ==
+          "model 'personalized' is the app's selected model; select another model on the "
+          "console first");
     CHECK(status(TrainedRemoval::WriterBusy) == "409 Conflict");
     CHECK(status(TrainedRemoval::Failed) == "500 Internal Server Error");
     CHECK(api_delete_reply(TrainedRemoval::NotFound, "personalized", "").error ==

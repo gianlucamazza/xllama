@@ -42,7 +42,8 @@ std::optional<ApiDeleteReply> api_delete_precheck(const std::string& id,
                                                   std::optional<ModelOrigin> origin);
 
 // The reply to remove_trained_model's outcome: 200, 404 when no such trained
-// model is here, 409 for the resident model and for a busy model writer, 500
+// model is here, 409 for the resident model, the app's selected model and a busy
+// model writer, 500
 // when a file could not be removed (|error| says which).
 ApiDeleteReply api_delete_reply(TrainedRemoval outcome, const std::string& id,
                                 const std::string& error);
