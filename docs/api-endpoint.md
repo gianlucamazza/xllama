@@ -56,10 +56,14 @@ A failed native Ollama stream ends with an error line and no `done:true`
 
 The normal path is **Settings → LAN API**: choose a port and toggle the endpoint
 on or off. The listener starts, stops, or rebinds immediately without an app
-restart, and the dialog shows its current state and base URL.
+restart, and the dialog shows its current state. The base URL is behind a
+**Show address** / **Hide address** button, on its own wrapping line.
 
 While the endpoint is on, the main screen shows a **LAN API panel** (header,
-right): base URL `http://<console IP>:<port>/v1`, the in-flight request
+right): the on/off indicator, the base URL `http://<console IP>:<port>/v1` on
+the next line only after **Address** in the bottom toolbar is pressed (enabled
+while listening; it hides again on **Hide**, focus leaving the button, or when a
+short reveal window ends), the in-flight request
 (endpoint, model, elapsed), counters (requests, `busy` rejections), the last
 request's time and tokens, and the last failed request until a later request
 succeeds (at most 10 minutes). The
@@ -141,8 +145,11 @@ but Open WebUI's Ollama connection also probes `/api/version` and other
 model-management routes xllama does not have.
 
 1. On the console (Developer Mode), open xllama, enable **Settings → LAN API**,
-   and keep the app in the foreground. The LAN API panel shows the base URL
-   `http://<console IP>:<port>/v1` (port **11434** by default).
+   and keep the app in the foreground. Press **Address** in the bottom toolbar
+   (or **Show address** in Settings) to reveal `http://<console IP>:<port>/v1`
+   in the LAN API panel (port **11434** by default). The address hides again
+   after a short window, when you press **Hide**, or when focus leaves the
+   button.
 2. In Open WebUI, go to **Admin Settings → Connections → OpenAI API** and add a
    connection. URL `http://<console IP>:<port>/v1`, API key empty: the endpoint
    has no authentication, so use a trusted LAN only. If Open WebUI runs in
@@ -221,6 +228,7 @@ failed` line with the cause. `malformed request body` (400) means only that a
 | `GET`     | `/api/ps`                  | Ollama resident-model discovery: zero or one model, its loaded context, who holds it, and the lease expiry ([Model residency](#model-residency-keep_alive-apips)).                                     |
 | `GET`     | `/api/catalog`             | The downloadable catalogue: every trusted entry `/api/pull` may fetch, installed or not, with `size_bytes`, `installed` and `pullable` ([Catalogue](#catalogue-apicatalog)).                           |
 | `POST`    | `/api/pull`                | Download a trusted chat, embedding or transcription model from the built-in model list (Ollama-style NDJSON progress), then load it (a transcription model loads per request).                         |
+| `DELETE`  | `/api/delete`              | Remove a model trained on this console, `{"model":"<id>"}`; catalogue and override ids are refused ([Model removal](#model-removal-delete-apidelete)).                                                 |
 | `POST`    | `/v1/chat/completions`     | OpenAI-compatible chat completion; one JSON body, or **SSE** chunk events when `stream: true`.                                                                                                         |
 | `POST`    | `/api/embed`               | Ollama-style embeddings for one string or a batch, catalogue embedding GGUF/llama.cpp only.                                                                                                            |
 | `POST`    | `/api/embeddings`          | Deprecated Ollama single-prompt embeddings adapter.                                                                                                                                                    |
@@ -260,7 +268,9 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "ollama_keep_alive": true,
     "chat_context": true,
     "reasoning_control": true,
-    "catalog": true
+    "catalog": true,
+    "transcriptions": true,
+    "delete": true
   },
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
   "response_formats": ["text"],
@@ -297,7 +307,8 @@ serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
 `transcriptions` means the build serves
 [Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions)
 ([ADR 0016](adr/0016-speech-to-text.md)); it needs ORT GenAI, so the
-llama.cpp-only bench lane reports `false`. `runtime`
+llama.cpp-only bench lane reports `false`. `delete` means the build serves
+[Model removal](#model-removal-delete-apidelete). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -644,6 +655,40 @@ curl -N http://<ip-xbox>:11434/api/pull \
 curl -s http://<ip-xbox>:11434/api/pull \
   -H 'Content-Type: application/json' \
   -d '{"model":"bge-m3","stream":false}'
+```
+
+### Model removal (`DELETE /api/delete`)
+
+Ollama's delete, for models trained on this console only: a model in
+`LocalState\trained\<id>\` (`origin: "trained"` in `/v1/models`). The request is
+`{"model":"<id>"}`, the field `POST /api/pull` reads; a body without `model` is 400. Neither the resident model nor the app's selected model can go, the same rule
+Settings applies (`trained_model_in_use`). Every catalogue download and every model of the operator's LocalState
+`manifest.json` override is refused: they were not trained here. The decision
+is `include/xllama/api_delete.h`, and the removal is `remove_trained_model` in
+`include/xllama/trained_model.h`, the helper Settings uses as well.
+
+| Status | Body                                           | When                                                                                                                                                                            |
+| ------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | `{"status":"success"}`                         | The model is gone: `/v1/models` and `/api/tags` no longer list it                                                                                                               |
+| 400    | `{"error":"missing 'model'"}` and similar      | Malformed JSON, no `model`, a `model` that is not a string, or an id no trained model can have                                                                                  |
+| 403    | `model '<id>' was not trained on this console` | The id is a catalogue or override model                                                                                                                                         |
+| 404    | `model '<id>' not found`                       | No trained model of that id                                                                                                                                                     |
+| 409    | `model '<id>' is loaded; …`                    | It is the resident model ([Model residency](#model-residency-keep_alive-apips)): switch away first                                                                              |
+| 409    | `model '<id>' is the app's selected model; …`  | It is the model the app loads next: `settings.json` `model`, else `model.txt` (`selected_model_id`, `include/xllama/app_settings.h`). Select another model on the console first |
+| 409    | `another model write is in progress`           | A download, USB import or a training run's publication holds the model writer permit, as for a pull                                                                             |
+| 503    | `{"error":"busy"}`                             | A turn, a pre-load or another request holds the resident session                                                                                                                |
+| 500    | `could not remove model '<id>': …`             | A file could not be removed. Once `.removing` is written the model is not listed, and the next removal or start finishes it                                                     |
+
+The removal holds the session lock, so no request or GUI turn loads the model
+while its files go. It writes `.removing` in the model's directory first, then
+deletes `.complete`, `provenance.json` and the rest: from the first step on the
+listing ignores the directory, and an interrupted removal is finished at the
+next start or by the next removal of that id.
+
+```bash
+curl -s -X DELETE http://<ip-xbox>:11434/api/delete \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"personalized"}'
 ```
 
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
@@ -1232,10 +1277,10 @@ curl -sS -o /tmp/xllama-gui-busy.json -w '%{http_code}\n' \
 
 ## Validation
 
-See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all`; `all` runs every mode except `disconnect` and `compat`). Run it **from another host on the LAN**,
+See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`; `all` runs every mode except `disconnect`, `delete` and `compat`). Run it **from another host on the LAN**,
 not from a client on the console itself — cross-device inbound needs no loopback exemption,
 but a same-host localhost client would (`CheckNetIsolation`). Spike gate first (`GET /` → 200
-proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `tools` checks the tool-proposal contract:
+proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `delete` checks [Model removal](#model-removal-delete-apidelete): it uploads a placeholder trained model (`DELETE_TRAINED_ID`, default `xllama-delete-gate`), or uses a real one already on the console with `DELETE_TRAINED_EXISTING=1`, sees it in `/v1/models` with `origin: "trained"`, gets 403 for the catalogue id `MODEL`, 400 for a path and for a body without `model`, 409 while `model.txt` selects it (the gate writes `model.txt` for its run anyway; it skips this check when `settings.json` names a model, because it does not change the owner's choice), deletes the model (200), and then finds it gone from `/v1/models` and `/api/tags` and gets 404 for a second delete. With `DELETE_TRAINED_EXISTING=1` it first loads the model with a one-token chat and expects 409 while it is resident; a placeholder is never loaded. `tools` checks the tool-proposal contract:
 a named `tool_choice` returns a `get_weather` call with JSON arguments, a `tool`
 result is answered, `tools` + `functions` is `400`, `tool_choice: "none"`
 stays plain chat, and an oversized `tools` array is `400` with the

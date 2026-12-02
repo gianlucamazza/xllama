@@ -260,13 +260,13 @@ n_ctx` — rather than the answer's length, which keeps the verdict independent
   5), matched by package family from the installed PFN (or
   `XLLAMA_PACKAGE_FAMILY`); it is not a peak;
 - **API** — separate LAN gate (`scripts/validate-api.sh`):
-  `spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all` (chat, context budget,
+  `spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all` (chat, context budget,
   client-side tool proposals per [ADR 0004](adr/0004-tool-proposals.md),
   embeddings, pull, #118 preference/training-status probes). `admission` waits
   for the first SSE data chunk of a long streamed reply, then requires 503 on
   a concurrent chat. `disconnect` measures cancellation of a closed stream,
   requires `aborted (client disconnected)` in the console log, and
-  `compat` checks the native Ollama routes; `all` runs neither. Not wired into
+  `compat` checks the native Ollama routes; `delete` removes a trained model (#1075); `all` runs none of the three. Not wired into
   `validate-console.sh all` today — run it from another host on the LAN.
 
 ### The console is left as found

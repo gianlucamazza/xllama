@@ -22,7 +22,7 @@
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/probe-asr.sh --model-dir DIR --clips a.wav b.wav ... [--refs refs.json]
-#       [--model-id ID] [--runs 4] [--language en] [--hint "words"] [--out result.json]
+#       [--model-id ID] [--runs 1..8, default 4] [--language en] [--hint "words"] [--out result.json]
 #       [--keep-model] [--skip-model-upload] [--timeout 1800] [--raw-out DIR]
 # --raw-out DIR keeps asr-result.json and its marker byte for byte as the device
 # wrote them. --out is a relabelled, re-serialised copy, and both device files
@@ -112,6 +112,13 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
+# The probe reads asr_runs.txt in 1..8 (uwp/asr-probe.cpp) and silently uses
+# its default of 4 for anything else, so a larger --runs would measure fewer
+# runs than asked. Refuse it here; repeat a clip in --clips for more samples.
+[[ "$RUNS" =~ ^[1-8]$ ]] || {
+	echo "--runs must be 1..8 (the probe's range); repeat the clip in --clips for more runs" >&2
+	exit 2
+}
 [[ -n "$MODEL_ID" || -n "$MODEL_DIR" ]] || {
 	echo "--model-dir (or --model-id with --skip-model-upload) is required" >&2
 	exit 2

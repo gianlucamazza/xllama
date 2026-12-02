@@ -65,6 +65,7 @@ ApiCapabilities build_api_capabilities() {
     caps.transcriptions = true; // Whisper through ORT GenAI (ADR 0016)
 #endif
     caps.pull = true;
+    caps.delete_trained = true; // #1075: a model trained on this console
     caps.preferences = true;
     caps.training_status = true;
     caps.reasoning_content = true; // #564: JSON, SSE and tool replies
@@ -106,6 +107,7 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
     out += ",\"reasoning_control\":" + std::string(boolean(caps.reasoning_control));
     out += ",\"catalog\":" + std::string(boolean(caps.catalog));
     out += ",\"transcriptions\":" + std::string(boolean(caps.transcriptions));
+    out += ",\"delete\":" + std::string(boolean(caps.delete_trained));
     // The sampling fields a chat request may set (api_sampling.h, #609); a
     // client sends only these instead of assuming them per version.
     out += "},\"sampling\":[";

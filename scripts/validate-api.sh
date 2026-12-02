@@ -5,7 +5,7 @@
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|prefs|train|compat|all>
+#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>
 #
 #   spike  bind gate only: GET / -> HTTP 200 (proves the StreamSocketListener
 #          survives the Series S firewall/PLM). No inference.
@@ -63,6 +63,18 @@
 #          once for a streamed tool proposal (#594). DISCONNECT_MODEL (default
 #          llama32-3b) must be slow enough for that and a GGUF with a tool
 #          template. Not part of `all`.
+#   delete DELETE /api/delete (#1075): a trained model goes, nothing else does.
+#          Uploads a placeholder trained model to LocalState\trained\
+#          DELETE_TRAINED_ID (default xllama-delete-gate; never loaded), or
+#          with DELETE_TRAINED_EXISTING=1 uses the real trained model of that
+#          id already on the console, loads it with a one-token chat and
+#          expects 409 while it is resident (it is deleted at the end: use a
+#          model you mean to remove). Then: listed in /v1/models as origin
+#          trained, 403 for the catalogue id MODEL, 400 for a path and for a
+#          body without "model", 409 while model.txt selects it (skipped when
+#          settings.json names a model: the gate does not change the owner's
+#          choice), 200, gone from /v1/models and /api/tags, and 404 for a
+#          second delete. Needs /health capabilities.delete. Not part of `all`.
 #   prefs  POST /v1/preferences -> appends a dislike sample, which no training
 #          run uses, so the probe leaves nothing to train on (#118, #929).
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
@@ -912,6 +924,174 @@ assert not any(e.get("status") == "loading model" for e in events), events
 	return $verdict
 }
 
+# --- trained model removal (#1075) ------------------------------------------
+
+# DELETE /api/delete with a JSON body; prints the HTTP code, the body goes to $2.
+api_delete() {
+	curl -sS -m 60 -o "$2" -w "%{http_code}" -X DELETE \
+		-H 'Content-Type: application/json' -d "$1" "${API_URL}/api/delete" || echo "000"
+}
+
+# Whether /v1/models ($1 = present|absent) lists id $2, and /api/tags agrees.
+models_list() {
+	local want="$1" id="$2" models tags
+	models=$(curl -fsS -m 15 "${API_URL}/v1/models" || true)
+	tags=$(curl -fsS -m 15 "${API_URL}/api/tags" || true)
+	python3 -c '
+import json, sys
+want, id_ = sys.argv[1], sys.argv[2]
+models = {m["id"]: m for m in json.loads(sys.argv[3])["data"]}
+tags = {m["name"] for m in json.loads(sys.argv[4])["models"]}
+if want == "present":
+    assert id_ in models and models[id_].get("origin") == "trained", models.get(id_)
+    assert id_ in tags, sorted(tags)
+else:
+    assert id_ not in models, models[id_]
+    assert id_ not in tags, sorted(tags)
+' "$want" "$id" "$models" "$tags"
+}
+
+validate_delete() {
+	local id="${DELETE_TRAINED_ID:-xllama-delete-gate}" existing="${DELETE_TRAINED_EXISTING:-0}"
+	local code req verdict=0 out="${TMPDIR_LOCAL}/delete.json"
+	echo "=== delete: DELETE /api/delete (${id}) ==="
+	if ! curl -fsS -m 10 "${API_URL}/health" |
+		python3 -c 'import json,sys; assert json.load(sys.stdin)["capabilities"].get("delete") is True'; then
+		echo "  FAIL: /health does not report capabilities.delete"
+		echo "delete: FAIL"
+		return 1
+	fi
+	if [[ "$existing" != "1" ]]; then
+		# A placeholder in the trained layout: listed, never loaded.
+		local dir="${TMPDIR_LOCAL}/delete-gate" remote="trained\\${id}"
+		mkdir -p "$dir"
+		printf 'xllama delete gate placeholder; not a model\n' >"${dir}/model.gguf"
+		python3 "${SCRIPT_DIR}/../training/host/trained_provenance.py" model \
+			--id "$id" --display "Delete gate placeholder" --gguf "${dir}/model.gguf" \
+			--method placeholder --base-source "validate-api.sh delete gate" \
+			--out "$dir" >/dev/null
+		: >"${dir}/.complete"
+		"${DEPLOY}" mkdir-localstate "$PFN" "trained" >/dev/null || true
+		"${DEPLOY}" mkdir-localstate "$PFN" "$remote" >/dev/null
+		local name
+		for name in model.gguf provenance.json .complete; do
+			wdp_upload_file_request \
+				"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Ctrained%5C${id}" \
+				"${dir}/${name}" "$name" || {
+				echo "  FAIL: could not upload ${name} to ${remote}"
+				echo "delete: FAIL"
+				return 1
+			}
+		done
+		echo "  uploaded a placeholder trained model to ${remote}"
+	fi
+	if models_list present "$id"; then
+		echo "  ok: ${id} is listed with origin trained"
+	else
+		echo "  FAIL: ${id} is not listed as a trained model"
+		verdict=1
+	fi
+
+	req=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1]}))' "$MODEL")
+	code=$(api_delete "$req" "$out")
+	if [[ "$code" == "403" ]]; then
+		echo "  ok: the catalogue id ${MODEL} is refused (403)"
+	else
+		echo "  FAIL: catalogue id ${MODEL}: HTTP ${code} $(cat "$out" 2>/dev/null)"
+		verdict=1
+	fi
+	for req in '{"model":"../models/'"${MODEL}"'"}' '{"name":"'"${id}"'"}'; do
+		code=$(api_delete "$req" "$out")
+		if [[ "$code" == "400" ]]; then
+			echo "  ok: ${req} is 400"
+		else
+			echo "  FAIL: ${req}: HTTP ${code} $(cat "$out" 2>/dev/null)"
+			verdict=1
+		fi
+	done
+
+	req=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1]}))' "$id")
+	# The app's selected model is settings.json "model", else model.txt
+	# (selected_model_id). This gate owns model.txt for its run (start_endpoint
+	# wrote MODEL there), so it can point it at the model and back; it never
+	# writes settings.json, so when that names a model the check is skipped.
+	local settings="${TMPDIR_LOCAL}/delete-settings.json"
+	: >"$settings"
+	"${DEPLOY}" fetch-file "$PFN" settings.json "$settings" >/dev/null 2>&1 || true
+	local owner_model
+	owner_model=$(python3 -c '
+import json, sys
+try:
+    print(json.load(open(sys.argv[1])).get("model") or "")
+except Exception:
+    print("")
+' "$settings")
+	if [[ -n "$owner_model" ]]; then
+		echo "  SKIP: selected-model check: settings.json selects ${owner_model}; the gate does not change that choice"
+	else
+		printf '%s' "$id" >"${TMPDIR_LOCAL}/model.txt"
+		upload_file "${TMPDIR_LOCAL}/model.txt"
+		code=$(api_delete "$req" "$out")
+		if [[ "$code" == "409" ]] && grep -q "selected model" "$out"; then
+			echo "  ok: the app's selected model is refused (409)"
+		else
+			echo "  FAIL: selected ${id}: HTTP ${code} $(cat "$out" 2>/dev/null)"
+			verdict=1
+		fi
+		printf '%s' "$MODEL" >"${TMPDIR_LOCAL}/model.txt"
+		upload_file "${TMPDIR_LOCAL}/model.txt"
+	fi
+	if [[ "$existing" == "1" ]]; then
+		local chat
+		chat=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1],"messages":[{"role":"user","content":"hi"}],"max_tokens":1}))' "$id")
+		code=$(curl -sS -m 300 -o /dev/null -w "%{http_code}" -H 'Content-Type: application/json' \
+			-d "$chat" "${API_URL}/v1/chat/completions" || echo "000")
+		[[ "$code" == "200" ]] || {
+			echo "  FAIL: could not load ${id} (HTTP ${code})"
+			verdict=1
+		}
+		code=$(api_delete "$req" "$out")
+		if [[ "$code" == "409" ]]; then
+			echo "  ok: the resident model is refused (409)"
+		else
+			echo "  FAIL: resident ${id}: HTTP ${code} $(cat "$out" 2>/dev/null)"
+			verdict=1
+		fi
+		# Load the catalogue model again, so the trained one is not resident.
+		chat=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1],"messages":[{"role":"user","content":"hi"}],"max_tokens":1}))' "$MODEL")
+		curl -sS -m 300 -o /dev/null -H 'Content-Type: application/json' \
+			-d "$chat" "${API_URL}/v1/chat/completions" || true
+	fi
+	code=$(api_delete "$req" "$out")
+	if [[ "$code" == "200" ]] && python3 -c 'import json,sys; assert json.load(open(sys.argv[1])) == {"status":"success"}' "$out"; then
+		echo "  ok: ${id} deleted (200)"
+	else
+		echo "  FAIL: delete ${id}: HTTP ${code} $(cat "$out" 2>/dev/null)"
+		verdict=1
+	fi
+	if models_list absent "$id"; then
+		echo "  ok: ${id} is gone from /v1/models and /api/tags"
+	else
+		echo "  FAIL: ${id} is still listed"
+		verdict=1
+	fi
+	code=$(api_delete "$req" "$out")
+	if [[ "$code" == "404" ]]; then
+		echo "  ok: a second delete is 404"
+	else
+		echo "  FAIL: second delete: HTTP ${code} $(cat "$out" 2>/dev/null)"
+		verdict=1
+	fi
+	if [[ $verdict -ne 0 && "$existing" != "1" ]]; then
+		# Leave the console as the gate found it.
+		for name in model.gguf provenance.json .complete .removing; do
+			"${DEPLOY}" delete-file "$PFN" "$name" "trained\\${id}" >/dev/null 2>&1 || true
+		done
+	fi
+	[[ $verdict -eq 0 ]] && echo "delete: PASS" || echo "delete: FAIL"
+	return $verdict
+}
+
 # --- #118 prefs / training status ------------------------------------------
 
 validate_prefs() {
@@ -1429,6 +1609,10 @@ pull)
 	validate_spike || exit 1
 	validate_pull
 	;;
+delete)
+	validate_spike || exit 1
+	validate_delete
+	;;
 embed)
 	validate_spike || exit 1
 	validate_embed
@@ -1469,7 +1653,7 @@ all)
 	exit $rc
 	;;
 *)
-	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|prefs|train|compat|all>" >&2
+	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>" >&2
 	exit 1
 	;;
 esac
