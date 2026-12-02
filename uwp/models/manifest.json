@@ -7,10 +7,10 @@
       "model_name": "SmolLM2 360M",
       "maker": "Hugging Face",
       "measured": {
-        "decode_tps": 74.8,
-        "prefill_tps": 262.4,
-        "peak_mib": 708,
-        "source": "bench/results/t6-shipped-confirm.csv"
+        "decode_tps": 71.9,
+        "prefill_tps": 258.0,
+        "peak_mib": 524,
+        "source": "bench/results/2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv"
       },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
@@ -45,8 +45,17 @@
         },
         {
           "filename": "model.onnx",
-          "approx_bytes": 417404408,
-          "sha256": "22496ba7ca4a796be916055e1fe995d6c506d77db05e05d16857722e711a0eda"
+          "role": "weight",
+          "remote": "smollm2-360m-cpu-int4_xd_model.onnx",
+          "approx_bytes": 239184,
+          "sha256": "3cc2f214f2979ab11956b5016c2c205687aefc83dc49988197e4f3a1698e1c7f"
+        },
+        {
+          "filename": "model.onnx.data",
+          "role": "weight",
+          "remote": "smollm2-360m-cpu-int4_xd_model.onnx.data",
+          "approx_bytes": 417468416,
+          "sha256": "a4f3645ea5e0d5c75123cbed149da3e5d657d22967b60778568657b50d2644b0"
         }
       ]
     },

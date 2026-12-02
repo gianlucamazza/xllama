@@ -98,7 +98,7 @@
     {
       "label": "SmolLM2-360M",
       "params": "360M",
-      "source": "t6-shipped-confirm.csv",
+      "source": "2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv",
       "selector": {
         "model": "smollm2-360m-cpu-int4"
       },
