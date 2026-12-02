@@ -894,6 +894,8 @@ void run_mic_probe() {
             ApiInformation::IsTypePresent(L"Windows.Media.Audio.AudioGraph") ? 1 : 0;
         receipt.mediacapture_type_present =
             ApiInformation::IsTypePresent(L"Windows.Media.Capture.MediaCapture") ? 1 : 0;
+        receipt.capability_access = ::xllama::bridge::mic_capability_access();
+        log_output("[mic] recorded access: " + receipt.capability_access + "\n");
         if (receipt.audiograph_type_present) {
             // The system default endpoint: the top-level fields, as before.
             ::xllama::MicDeviceCapture def;

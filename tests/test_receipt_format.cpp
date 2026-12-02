@@ -48,11 +48,13 @@ TEST_CASE("mic receipt: a refused capture") {
     r.audiograph_type_present = 1;
     r.mediacapture_type_present = 1;
     r.graph_status = "Success";
+    r.capability_access = "DeniedByUser";
     r.input_node_status = "AccessDenied";
     r.capture_ms = 3000;
     CHECK(xllama::format_mic_probe_json(r) == "{\n"
                                               "  \"audiograph_type_present\": 1,\n"
                                               "  \"mediacapture_type_present\": 1,\n"
+                                              "  \"capability_access\": \"DeniedByUser\",\n"
                                               "  \"graph_status\": \"Success\",\n"
                                               "  \"input_node_status\": \"AccessDenied\",\n"
                                               "  \"sample_rate\": 0,\n"
@@ -82,6 +84,7 @@ TEST_CASE("mic receipt: a capture with samples, and an escaped error") {
           "{\n"
           "  \"audiograph_type_present\": 1,\n"
           "  \"mediacapture_type_present\": 0,\n"
+          "  \"capability_access\": \"not-attempted\",\n"
           "  \"graph_status\": \"Success\",\n"
           "  \"input_node_status\": \"Success\",\n"
           "  \"sample_rate\": 48000,\n"
@@ -126,6 +129,7 @@ TEST_CASE("mic receipt: one capture per listed device") {
 TEST_CASE("mic receipt: the defaults are the not-attempted state") {
     const xllama::MicProbeReceipt r;
     const std::string json = xllama::format_mic_probe_json(r);
+    CHECK(json.find("\"capability_access\": \"not-attempted\"") != std::string::npos);
     CHECK(json.find("\"graph_status\": \"not-attempted\"") != std::string::npos);
     CHECK(json.find("\"input_node_status\": \"not-attempted\"") != std::string::npos);
     CHECK(json.find("\"rms\": -1.00000000") != std::string::npos);

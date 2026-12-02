@@ -42,10 +42,18 @@ std::vector<CaptureDevice> list_capture_devices(std::string* status = nullptr);
 // Developer Mode). When LocalState\mic-consent.flag is present (consumed), this
 // opens a MediaCapture audio session from the UI thread, which raises the
 // system prompt the user answers with the pad, and writes the outcome to
-// mic-consent-result.txt: Allowed, Denied, NoDevice or "error 0x...". Dictation
+// mic-consent-result.txt: Allowed, Denied, NoDevice or "error 0x..." on the
+// first line, then the recorded access (mic_capability_access) before and after
+// the request on the second. Dictation
 // will ask the same way on first use. Call on the UI thread; it returns at
 // once and finishes asynchronously.
 void start_mic_consent_if_requested();
+
+// AppCapability("microphone").CheckAccess() by name: the consent the system has
+// recorded for this package. "Allowed", "DeniedByUser", "DeniedBySystem",
+// "UserPromptRequired" or "NotDeclaredByApp"; "Unsupported" when the type is
+// absent, "error 0x..." when the call throws. Does not prompt.
+std::string mic_capability_access();
 
 struct MicOpenResult {
     // AudioGraphCreationStatus and AudioDeviceNodeCreationStatus by name, or

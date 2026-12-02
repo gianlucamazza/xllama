@@ -16,6 +16,7 @@
 
     #include <winrt/Windows.Devices.Enumeration.h>
     #include <winrt/Windows.Foundation.Collections.h>
+    #include <winrt/Windows.Foundation.Metadata.h>
     #include <winrt/Windows.Foundation.h>
     #include <winrt/Windows.Media.Audio.h>
     #include <winrt/Windows.Media.Capture.h>
@@ -23,6 +24,7 @@
     #include <winrt/Windows.Media.MediaProperties.h>
     #include <winrt/Windows.Media.Render.h>
     #include <winrt/Windows.Media.h>
+    #include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
 
     #include <algorithm>
     #include <cmath>
@@ -97,6 +99,7 @@ namespace {
 winrt::fire_and_forget request_mic_consent() {
     using namespace winrt::Windows::Media::Capture;
     std::string outcome;
+    const std::string before = mic_capability_access();
     try {
         MediaCapture capture;
         MediaCaptureInitializationSettings settings;
@@ -120,12 +123,40 @@ winrt::fire_and_forget request_mic_consent() {
     } catch (...) {
         outcome = "error unknown";
     }
-    log_output("[mic] consent: " + outcome + "\n");
-    write_local_receipt("mic-consent-result.txt", outcome + "\r\n", "done\r\n",
+    const std::string access = "access before=" + before + " after=" + mic_capability_access();
+    log_output("[mic] consent: " + outcome + " (" + access + ")\n");
+    write_local_receipt("mic-consent-result.txt", outcome + "\r\n" + access + "\r\n", "done\r\n",
                         ReceiptMarker::Always);
 }
 
 } // namespace
+
+std::string mic_capability_access() {
+    using winrt::Windows::Foundation::Metadata::ApiInformation;
+    using namespace winrt::Windows::Security::Authorization::AppCapabilityAccess;
+    try {
+        if (!ApiInformation::IsTypePresent(
+                L"Windows.Security.Authorization.AppCapabilityAccess.AppCapability"))
+            return "Unsupported";
+        switch (AppCapability::Create(L"microphone").CheckAccess()) {
+        case AppCapabilityAccessStatus::Allowed:
+            return "Allowed";
+        case AppCapabilityAccessStatus::DeniedByUser:
+            return "DeniedByUser";
+        case AppCapabilityAccessStatus::DeniedBySystem:
+            return "DeniedBySystem";
+        case AppCapabilityAccessStatus::UserPromptRequired:
+            return "UserPromptRequired";
+        case AppCapabilityAccessStatus::NotDeclaredByApp:
+            return "NotDeclaredByApp";
+        }
+        return "Unrecognised";
+    } catch (winrt::hresult_error const& e) {
+        char b[32];
+        snprintf(b, sizeof(b), "error 0x%08X", static_cast<std::uint32_t>(e.code().value));
+        return b;
+    }
+}
 
 void start_mic_consent_if_requested() {
     const std::filesystem::path flag(utf8_to_wstring(resolve_local_path("mic-consent.flag")));

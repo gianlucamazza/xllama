@@ -80,6 +80,11 @@ struct MicDeviceCapture {
 struct MicProbeReceipt {
     int audiograph_type_present = 0;
     int mediacapture_type_present = 0;
+    // AppCapability("microphone").CheckAccess(): the consent the system has
+    // recorded for this package (Allowed, DeniedByUser, DeniedBySystem,
+    // UserPromptRequired, NotDeclaredByApp). It separates "the user said no"
+    // from "the platform says no" before any device is opened.
+    std::string capability_access = "not-attempted";
     std::string graph_status = "not-attempted";
     std::string input_node_status = "not-attempted";
     std::uint32_t sample_rate = 0;
@@ -97,6 +102,7 @@ inline std::string format_mic_probe_json(const MicProbeReceipt& r) {
     std::string j = "{\n";
     j += "  \"audiograph_type_present\": " + std::to_string(r.audiograph_type_present) + ",\n";
     j += "  \"mediacapture_type_present\": " + std::to_string(r.mediacapture_type_present) + ",\n";
+    j += "  \"capability_access\": \"" + json_escape(r.capability_access) + "\",\n";
     j += "  \"graph_status\": \"" + json_escape(r.graph_status) + "\",\n";
     j += "  \"input_node_status\": \"" + json_escape(r.input_node_status) + "\",\n";
     j += "  \"sample_rate\": " + std::to_string(r.sample_rate) + ",\n";

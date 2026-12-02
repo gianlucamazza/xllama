@@ -55,6 +55,7 @@ done
 	exit 1
 }
 "${SCRIPT_DIR}/deploy.sh" fetch-file "$PFN" "mic-consent-result.txt" "$TMP/result" >/dev/null
-outcome=$(tr -d '\r\n' <"$TMP/result")
+outcome=$(head -n 1 "$TMP/result" | tr -d '\r\n')
 echo "consent: ${outcome}"
+sed -n '2p' "$TMP/result" | tr -d '\r'
 [[ "$outcome" == "Allowed" ]]

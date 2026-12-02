@@ -870,6 +870,21 @@ window opens a MediaCapture audio session, which raises the system prompt;
 the answer is written to `mic-consent-result.txt`. Dictation asks the same way
 on first use.
 
+**Denied with no prompt (2026-12-02, 1.12.0.3504).** From the window, the
+request returned `Denied` at once; the owner saw no prompt on the TV, and the
+probe then listed no capture device. The same package identity
+(`GianlucaMazza.xllama`, `CN=xllama-dev`, the same `microphone` line) captured
+from the same kind of headset on 2026-09-30 with no prompt, so a Developer Mode
+sideload is not refused by identity. The system skips the prompt when it has
+already recorded an answer for the package, and 3462 was refused before this
+app had ever asked. Both the consent receipt (second line) and `mic-result.json`
+(`capability_access`) now carry `AppCapability("microphone").CheckAccess()`,
+which tells `DeniedByUser` (an answer recorded for this package family: reset by
+uninstalling it) from `DeniedBySystem` (a console or account policy, which no
+package change reaches). Giving the package a Microsoft publisher identity, as
+one public Xbox project does to get the microphone, is impersonation and is not
+an option here.
+
 Generalising §10b's rule one step further: `IsTypePresent` tells you the
 contract exists, an activation status tells you why it did not activate, and
 only the second distinguishes "the platform said no" from "you did not give it
