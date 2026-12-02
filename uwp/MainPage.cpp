@@ -129,15 +129,16 @@ void MainPageController::BuildUI() {
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 70, 90, 100}));
     m_debugDashboardPanel.Background(
         winrt::Windows::UI::Xaml::Media::SolidColorBrush({200, 14, 18, 24}));
-    // Two columns of whole sections (split_debug_dashboard_columns), so the
-    // panel fits one screen and does not scroll away after a turn (#1040).
+    // Columns of whole sections (split_debug_dashboard_columns), so the panel
+    // fits one screen and is not cut off at the top (#1040). The widths are the
+    // header's weights: the Inference column is wider so its rows do not wrap.
     Grid debugColumns;
-    for (int column = 0; column < 2; ++column) {
+    m_debugDashboardTexts.clear();
+    for (int column = 0; column < ::xllama::kDebugDashboardColumns; ++column) {
         ColumnDefinition def;
-        def.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        def.Width(GridLengthHelper::FromValueAndType(::xllama::kDebugDashboardColumnWeights[column],
+                                                     GridUnitType::Star));
         debugColumns.ColumnDefinitions().Append(def);
-    }
-    const auto debug_text = [&debugColumns](int column) {
         TextBlock text;
         text.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Consolas"));
         text.FontSize(14);
@@ -145,10 +146,8 @@ void MainPageController::BuildUI() {
         text.Text(L"");
         Grid::SetColumn(text, column);
         debugColumns.Children().Append(text);
-        return text;
-    };
-    m_debugDashboardText = debug_text(0);
-    m_debugDashboardTextRight = debug_text(1);
+        m_debugDashboardTexts.push_back(text);
+    }
     m_debugDashboardPanel.Child(debugColumns);
     bodyStack.Children().Append(m_debugDashboardPanel);
 

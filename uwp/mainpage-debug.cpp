@@ -48,20 +48,18 @@ void MainPageController::ApplyDebugDashboard(bool enabled, bool persist_flag) {
         RefreshDebugDashboard();
     } else {
         StopDebugDashboardTimer();
-        if (m_debugDashboardText)
-            m_debugDashboardText.Text(L"");
-        if (m_debugDashboardTextRight)
-            m_debugDashboardTextRight.Text(L"");
+        for (auto& text : m_debugDashboardTexts)
+            text.Text(L"");
     }
 }
 
 void MainPageController::RefreshDebugDashboard() {
-    if (!m_debug_dashboard || !m_debugDashboardText)
+    if (!m_debug_dashboard || m_debugDashboardTexts.empty())
         return;
-    const auto columns = ::xllama::split_debug_dashboard_columns(DebugDashboardText());
-    m_debugDashboardText.Text(::xllama::utf8_to_wstring(columns.left));
-    if (m_debugDashboardTextRight)
-        m_debugDashboardTextRight.Text(::xllama::utf8_to_wstring(columns.right));
+    const auto columns = ::xllama::split_debug_dashboard_columns(
+        DebugDashboardText(), static_cast<int>(m_debugDashboardTexts.size()));
+    for (std::size_t i = 0; i < m_debugDashboardTexts.size(); ++i)
+        m_debugDashboardTexts[i].Text(::xllama::utf8_to_wstring(columns[i]));
 }
 
 // The panel's text from live readings. UI thread: it reads the controller's

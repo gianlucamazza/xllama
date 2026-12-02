@@ -348,28 +348,33 @@ inline std::string format_debug_dashboard(const DebugDashboardSnapshot& s) {
     return out.str();
 }
 
-// The panel shows the text in two columns so it fits one screen: before, it
-// was taller than the screen and scrolled away after a turn (#1040). A column
-// holds whole sections (a section starts at a line that is not indented), in
-// order; the left one takes sections while it stays at or under half of the
-// lines. left + right is the text.
-struct DebugDashboardColumns {
-    std::string left;
-    std::string right;
-};
-// The most lines a column may have for the panel to fit a 1080p screen at the
-// panel's font size. tests/test_debug_dashboard.cpp holds the full dashboard to
-// it, so a new row that breaks the fit fails on the host.
-inline constexpr int kDebugDashboardColumnMaxLines = 17;
+// The panel shows the text in columns so it fits one screen: as one column it
+// was taller than the screen, cut off at the top and scrolled away after a
+// turn (#1040). A column holds whole sections (a section starts at a line that
+// is not indented). The sections are placed tallest first, each in the column
+// that is shortest so far; inside a column they keep the text's order, and the
+// columns are shown in the order of their first section. With today's sections
+// that is Model + Admission | LAN | Inference.
+//
+// Three columns of at most 14 lines at the panel's 14 px: measured on a 1080p
+// Device Portal frame from a Series S (2 December 2026), where the panel has
+// about 518 px between the header and the prompt box, 16 of them padding, and
+// a 14 px line takes about 33.6. tests/test_debug_dashboard.cpp holds the full
+// dashboard to the limit, so a new row that breaks the fit fails on the host.
+// kDebugDashboardColumnWeights are the columns' relative widths: the Inference
+// column is wider so its longest rows (the d3d12 phase totals) do not wrap.
+inline constexpr int kDebugDashboardColumns = 3;
+inline constexpr int kDebugDashboardColumnMaxLines = 14;
+inline constexpr double kDebugDashboardColumnWeights[kDebugDashboardColumns] = {1.0, 1.0, 1.5};
 
-inline DebugDashboardColumns split_debug_dashboard_columns(const std::string& text) {
+inline std::vector<std::string>
+split_debug_dashboard_columns(const std::string& text, int columns = kDebugDashboardColumns) {
     std::vector<std::string> sections;
     std::size_t pos = 0;
     while (pos < text.size()) {
         std::size_t end = text.find('\n', pos);
         end = end == std::string::npos ? text.size() : end + 1;
-        const bool title = text[pos] != ' ';
-        if (title || sections.empty())
+        if (text[pos] != ' ' || sections.empty())
             sections.emplace_back();
         sections.back().append(text, pos, end - pos);
         pos = end;
@@ -377,17 +382,36 @@ inline DebugDashboardColumns split_debug_dashboard_columns(const std::string& te
     const auto lines = [](const std::string& s) {
         return static_cast<std::size_t>(std::count(s.begin(), s.end(), '\n'));
     };
-    const std::size_t half = (lines(text) + 1) / 2;
-    DebugDashboardColumns cols;
-    std::size_t i = 0;
-    for (; i < sections.size(); ++i) {
-        if (i > 0 && lines(cols.left) + lines(sections[i]) > half)
-            break;
-        cols.left += sections[i];
+    const std::size_t n = columns > 0 ? static_cast<std::size_t>(columns) : 1;
+    // Tallest first (ties keep the text's order), each into the shortest column.
+    std::vector<std::size_t> by_height(sections.size());
+    for (std::size_t i = 0; i < by_height.size(); ++i)
+        by_height[i] = i;
+    std::stable_sort(by_height.begin(), by_height.end(), [&](std::size_t a, std::size_t b) {
+        return lines(sections[a]) > lines(sections[b]);
+    });
+    std::vector<std::vector<std::size_t>> members(n);
+    std::vector<std::size_t> height(n, 0);
+    for (const std::size_t i : by_height) {
+        const std::size_t column = static_cast<std::size_t>(
+            std::min_element(height.begin(), height.end()) - height.begin());
+        members[column].push_back(i);
+        height[column] += lines(sections[i]);
     }
-    for (; i < sections.size(); ++i)
-        cols.right += sections[i];
-    return cols;
+    for (auto& m : members)
+        std::sort(m.begin(), m.end());
+    // Empty columns last, the others by their first section.
+    std::stable_sort(members.begin(), members.end(),
+                     [](const std::vector<std::size_t>& a, const std::vector<std::size_t>& b) {
+                         if (a.empty() || b.empty())
+                             return !a.empty() && b.empty();
+                         return a.front() < b.front();
+                     });
+    std::vector<std::string> out(n);
+    for (std::size_t c = 0; c < n; ++c)
+        for (const std::size_t i : members[c])
+            out[c] += sections[i];
+    return out;
 }
 
 } // namespace xllama
