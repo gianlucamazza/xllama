@@ -876,24 +876,20 @@ CatalogueSessionPolicy catalogue_session_policy(const std::string& model) {
     return p;
 }
 
-// True when the console can serve `model` now: the resident model, or a
-// LocalState\models\<id> directory with a loadable layout. Raw paths (model.txt
-// may name one) are left to the session loader. The caller holds hub.mtx, so
-// this must not call current_model_id() (it try_locks the same mutex).
+std::filesystem::path local_root();
+
+// True when the console can serve `model` now: the resident model, or what
+// local_model_servable accepts (models\<id> with a loadable layout, or a model
+// trained on this console; trained_model.h), the same rule GET /v1/models
+// lists by. The role is each route's own check. Raw paths (model.txt may name
+// one) are left to the session loader. The caller holds hub.mtx, so this must
+// not call current_model_id() (it try_locks the same mutex).
 bool model_servable_locked(const std::string& model) {
     if (model.find_first_of("\\/:") != std::string::npos)
         return true;
     if (::xllama::session_hub().model == model)
         return true;
-    std::error_code ec;
-    const std::filesystem::path dir =
-        std::filesystem::path(::xllama::resolve_local_path("models")) / model;
-    if (!std::filesystem::is_directory(dir, ec))
-        return false;
-    std::vector<std::string> files;
-    for (const auto& f : std::filesystem::directory_iterator(dir, ec))
-        files.push_back(f.path().filename().string());
-    return ::xllama::model_dir_files_ready(files);
+    return ::xllama::local_model_servable(local_root(), model);
 }
 
 std::string model_not_found(const std::string& model) {
@@ -1528,34 +1524,15 @@ std::filesystem::path local_root() {
         winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
 }
 
-// Catalogue ids ready to serve: every LocalState\models\<id> whose files make
-// it loadable (model_dir_files_ready — base GGUF or ORT layout). The active /
-// hinted model is appended if it is not already in the list (model.txt may
-// name a raw path outside the catalogue). Sorted for stable output; the scan
-// touches no shared state, so no hub lock is needed.
+// Ids ready to serve: what local_model_servable accepts in LocalState\models
+// and LocalState\trained (trained_model.h), the rule every request that names
+// a model is checked by too. The active / hinted model is appended if it is not
+// already in the list (model.txt may name a raw path outside the catalogue).
+// Sorted for stable output; the scan touches no shared state, so no hub lock is
+// needed.
 std::vector<std::string> servable_model_ids() {
-    std::vector<std::string> ids;
-    std::error_code ec;
+    std::vector<std::string> ids = ::xllama::local_servable_model_ids(local_root());
     const std::filesystem::path root = ::xllama::resolve_local_path("models");
-    for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
-        if (!entry.is_directory(ec))
-            continue;
-        std::vector<std::string> files;
-        for (const auto& f : std::filesystem::directory_iterator(entry.path(), ec))
-            files.push_back(f.path().filename().string());
-        if (::xllama::model_dir_files_ready(files))
-            ids.push_back(entry.path().filename().string());
-    }
-    // Models trained on this console live apart, in LocalState\trained. An
-    // adapter serves only once its base's file is here.
-    const std::vector<std::string> downloads = ids;
-    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(
-             std::filesystem::path(::xllama::resolve_local_path("")).parent_path()))
-        if (std::find(ids.begin(), ids.end(), t.id) == ids.end() &&
-            (!t.adapter ||
-             std::find(downloads.begin(), downloads.end(), t.base.id) != downloads.end()))
-            ids.push_back(t.id);
-    std::sort(ids.begin(), ids.end());
     const std::string current = current_model_id();
     if (!current.empty() && !::xllama::usb_import_pending(root / current) &&
         std::find(ids.begin(), ids.end(), current) == ids.end())
