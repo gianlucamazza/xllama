@@ -124,9 +124,13 @@ conversation no journal entry names, and every run would add one to the owner's
 history (#1095). A gate that needs a fresh conversation journals an empty one
 with `new_temp_chat`, uploads it and opens it with `load_chat`. That is the state
 `new_chat` leaves (an id, no title, no messages), and the app adds the index
-entry and the title when it saves the first turn. `tests/test_console_temp_chats.py`
-fails on a `new_chat` in `validate-console.sh` and on a `load_chat` of an id the
-gate did not journal.
+entry and the title when it saves the first turn. The same holds for
+`validate-console-training.sh` (`serve`, `rate`, `lora-rt`, `inapp-train`) and
+`capture-store-screenshots.sh` (#1097): both source `console-temp-chats.sh`,
+remove their journaled chats in the exit handler, and on a cleanup they cannot
+verify exit nonzero, keep the journal and print the `validate-console.sh cleanup`
+retry below. `tests/test_console_temp_chats.py` fails on a `new_chat` in any of
+the three scripts and on a `load_chat` of an id the script did not journal.
 
 **Exclusive console access is required throughout validation and cleanup.** Do
 not run another harness or manually launch/edit chats at the same time. A second
@@ -374,8 +378,8 @@ app's side needs the pad, on the same build
    turn did not reload the model (`xllama.log` has no new load), and after the
    minute the model is still resident.
 
-Training gates count only what the current run created: new chat ids for
-`serve`, exactly one new `like` carrying the run id for `rate`, and a fresh
+Training gates count only what the current run created: the chat `serve`
+journaled and opened for the run, exactly one new `like` carrying the run id for `rate`, and a fresh
 `result.json` for `device-train` and `inapp-train`. Both training runs set the
 retention gate and fail without its two readings in `result.json`. `inapp-train`
 drives the Settings flow through autopilot (`rate`, `start_train`,
