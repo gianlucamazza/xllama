@@ -89,46 +89,6 @@ llama_context_params make_context_params(int n_ctx, int n_threads, int n_batch, 
     return cparams;
 }
 
-// llama.cpp's dry run: the model and a context are created with no_alloc, and
-// llama_get_memory_breakdown reports the bytes every buffer would take. Not
-// common_get_device_memory_data (common/fit.h): it drops buffers whose device is
-// the CPU but that are not host buffers (CPU_REPACK holds most Q4_0 weights on
-// AVX2: 105 of ~700 MB counted for LFM2.5-1.2B) and it swaps the process-wide
-// logger, which install_llama_log sets once. nullopt when the dry run fails;
-// the real load then reports why.
-std::optional<SessionMemory> estimate_session_memory(const std::string& path,
-                                                     const llama_model_params& mparams,
-                                                     const llama_context_params& cparams,
-                                                     bool weights_resident) {
-    llama_model_params dry = mparams;
-    dry.no_alloc = true;
-    dry.load_mode = LLAMA_LOAD_MODE_NONE;
-    LlamaModelPtr model(gguf_load_checked(path.c_str(), dry));
-    if (!model)
-        return std::nullopt;
-    LlamaContextPtr ctx(llama_init_from_model(model.get(), cparams));
-    if (!ctx)
-        return std::nullopt;
-    SessionMemoryEstimate estimate(weights_resident);
-    for (const auto& [buft, mb] : llama_get_memory_breakdown(ctx.get())) {
-        const ggml_backend_dev_t dev = ggml_backend_buft_get_device(buft);
-        const enum ggml_backend_dev_type type =
-            dev ? ggml_backend_dev_type(dev) : GGML_BACKEND_DEVICE_TYPE_CPU;
-        add_gguf_buffer_memory(estimate, type, ggml_backend_buft_is_host(buft), mb.model,
-                               mb.context, mb.compute);
-    }
-    return estimate.charges();
-}
-
-::xllama::MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx) {
-    if (!need)
-        return {};
-    const GpuMemInfo gpu = gpu_mem_info();
-    return admit_session_memory(*need, n_ctx, working_set_mb(), app_memory_limit_mb(),
-                                gpu.available ? gpu.current_mb : 0,
-                                gpu.available ? gpu.budget_mb : 0);
-}
-
 class LlamaSession final : public Session {
     // Prefix checkpoints hold only the partial (recurrent / SWA) state.
     static constexpr llama_state_seq_flags kPartialState = LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY;
