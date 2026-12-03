@@ -58,6 +58,25 @@ The GUI default is no reasoning budget, so after the A/B the configuration LFM3 
 - **Console state, both runs.** The owner files were identical by sha256, the walk was identical, there was no crash dump, and the override and the model were removed (`console-summary.txt` in each folder).
 - **`decision.json` in these folders** is the A/B script's table run on one model. Its two-model rule does not apply there; the bars above are the preregistered ones.
 
+## Final slot on the PR package: `/api/pull` and `n_ctx` 4096 (#1124)
+
+Package 1.12.0.3634, the PR head with `n_predict` 1792. The probe bars were [preregistered on #1124](https://github.com/gianlucamazza/xllama/pull/1124#issuecomment-7365486831); the [receipt](https://github.com/gianlucamazza/xllama/pull/1124#issuecomment-7365885289) reports the outcome. Files are in `final-slot-3634/`.
+
+- **`/api/pull`.**
+  - The pull succeeded, and the GGUF and LICENSE landed at their manifest sizes.
+  - `/v1/models` reports `reasoning`, `reasoning_control` and `reasoning_budget` all true.
+  - A chat completion with no reasoning field returned `reasoning_content`, which confirms thinking is on by default.
+- **Why `n_ctx` changes.** `fit_prompt` reserves `n_predict` + 1 = 1793 tokens for the reply. At the catalogue default of 2048 that leaves 255 tokens for the prompt.
+- **Control at `n_ctx` 2048, reported only.** A 3-turn conversation at `max_tokens` 1792 with no budget dropped its history. `prompt_tokens` were 110, 43 and 65, and the console log gained 2 `api: dropped … oldest message(s)` lines. With the history gone, turns 2 and 3 reasoned to the cap.
+- **Probe at `n_ctx` 4096.** It ran through a LocalState override of the same entry on the same build. All bars passed:
+  - **Peak WorkingSet 1300 MiB** (bar ≤ 3584 MiB), against 1243 MiB with the model loaded and idle.
+  - Every request returned 200. The long reply (GSM8K item 93, no budget) ran to the 1792 cap in about 71 s.
+  - The 3-turn conversation kept its history: `prompt_tokens` were 110, 485 and 804, and both earlier answers were in turn 3's prompt. Turns 1 and 2 ended on `stop`. Turn 3, a one-sentence follow-up, reasoned to the 1792 cap and ended on `length`, which the bars allow as long as it is reported.
+  - No new `api: dropped` line appeared, and there was no crash dump.
+- **Console state:** the owner files were identical by sha256, the walk was identical, and the pulled model and the override were removed (`console-summary.txt`).
+
+So the catalogue entry sets `n_ctx` 4096. This is a data-only change probed on the same app build, so it needs no second console run.
+
 ## Files
 
 - **Scripts, as run:** `slot.sh`, `slot_helpers.py`, `walk.py`. The owner set was widened to `api-port.txt` and `*-out.*` before the run.
@@ -67,6 +86,7 @@ The GUI default is no reasoning budget, so after the A/B the configuration LFM3 
 - `samples.tsv`, `windows.txt`: WorkingSet samples and the timed windows.
 - `health-start.json`, `health-final.json`, `model-dir.json`, `override-manifest.json`.
 - `localstate-summary.txt`, `dumps-summary.txt`: summaries only; the owner listings and file copies stay on the operator host.
+- `final-slot-3634/`: the final slot's script and helper as run, `slot.log`, the control and probe summaries (`control-2048.json`, `probe-4096.json`), the response bodies (requests are not kept, because they carry dataset text), the override, WorkingSet samples, `/health` readings and `console-summary.txt`.
 - `nobudget-1280/`, `nobudget-1792/`: the two no-budget runs, with the same kinds of files (scripts as run, `slot.log`, per-item `results/`, WorkingSet samples and windows, `/health` before and after, `console-summary.txt`).
 
 These are Series S figures from the LAN API path. They are not a bench-harness row, so `docs/benchmarks.md` does not carry them, and the catalogue entry has no `measured` block until a `bench.flag` run produces one.

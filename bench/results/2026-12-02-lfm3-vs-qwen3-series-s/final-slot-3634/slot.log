@@ -1,0 +1,48 @@
+hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:
+    gh event listen --resource https://github.com/gianlucamazza/xllama/pull/1124 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1
+  - It prints the first event as a JSON line on stdout and exits; run it again to wait for the next one.
+  - Add `--timeout` to stop waiting after a while, for example `--timeout 30m`; it then exits with status 8.
+  - Events carry no details; read the pull request to see what changed.
+  - It misses changes made before it starts, so read the pull request once it is running.
+  - See `gh event listen --help` for other event types.
+  - Event subscriptions are in preview and may not be enabled for your account.
+[03:39:25] PR head=f6d2fe18b37e8db85798b49cd4d4ca5ad5a6964f run=47019830454 number=3634 installed=GianlucaMazza.xllama_1.12.0.3615_x64__pj67f1fcj4n14 (rev 3615)
+[03:39:45] install in place: /home/gianluca/.cache/xllama-runs/2026-12-03-manifest-pulls/lfm3-final/pkg/AppPackages/xllama/xllama_1.12.0.3634_x64_Test/xllama_1.12.0.3634_x64.msix
+  [1] code=0 reason='Success' success=true
+Installation succeeded.
+[03:39:52] package: installed run 3634 in place; pfn=GianlucaMazza.xllama_1.12.0.3634_x64__pj67f1fcj4n14
+[03:40:24] owner files: 43
+[03:40:29] health: capabilities.reasoning_budget=true
+[03:40:29] /api/catalog lfm3-1.7b pullable=true
+[03:41:13] pull: HTTP 200 in 38s; statuses: pulling manifest|pulling model|loading model|success; loading=yes; /api/ps lfm25-350m -> lfm3-1.7b
+[03:41:13] model dir: LFM3-1.7B-QAD-Q4_0.gguf	1049615680 LICENSE	10574
+[03:41:17] chat: HTTP 200 HTTP ok; reasoning_content 209 chars; content 6 * 7 = 42   Answer: 42; finish stop; reasoning_tokens 56 -> PASS
+[03:44:06] control n_ctx 2048: [{"status":200,"finish":"stop","prompt_tokens":110,"completion_tokens":746,"seconds":29.3},{"status":200,"finish":"length","prompt_tokens":43,"completion_tokens":1792,"seconds":69.4},{"status":200,"finish":"length","prompt_tokens":65,"completion_tokens":1792,"seconds":69.2}]; api: dropped lines +2
+[03:44:11] override: /v1/models n_ctx=4096
+[03:45:42] long reply (item 93): {"status":200,"finish":"length","prompt_tokens":130,"completion_tokens":1792,"seconds":71.0}
+[03:47:57] probe conversation: [{"status":200,"finish":"stop","prompt_tokens":110,"completion_tokens":746,"reasoning_tokens":404,"seconds":29.2},{"status":200,"finish":"stop","prompt_tokens":485,"completion_tokens":616,"reasoning_tokens":319,"seconds":28.6},{"status":200,"finish":"length","prompt_tokens":804,"completion_tokens":1792,"reasoning_tokens":1792,"seconds":77.0}]
+[03:47:57] judge: {"all_200_stop_or_length": true, "prompt_tokens": [110, 485, 804], "prompt_tokens_grow": true, "answers_tokens": 639, "history_kept": true}
+[03:48:01] models\lfm3-1.7b after delete: 0 item(s)
+[03:48:02] localstate restored: PASS; pulled files removed: PASS
+running: GianlucaMazza.xllama_1.12.0.3634_x64__pj67f1fcj4n14
+[03:48:09] final /health: 200 (the API is on only if api.flag was there before)
+
+================ #1124 lfm3-1.7b /api/pull check — 2026-12-03T02:48:21Z — GianlucaMazza.xllama_1.12.0.3634_x64__pj67f1fcj4n14
+check                                          verdict  detail
+1 PR package installed (head f6d2fe18b37e8db85798b49cd4d4ca5ad5a6964f) PASS     installed run 3634 in place
+2 /api/pull success, manifest sizes            PASS     HTTP 200 in 38s; last=success; sizes PASS (files-diff.txt); loading record=yes and /api/ps lfm25-350m -> lfm3-1.7b (reported); catalog pullable=true
+3 /v1/models: reasoning, control, budget       PASS     {"tools":true,"reasoning":true,"reasoning_control":true,"reasoning_budget":true,"embedding":false,"rerank":false,"ollama_chat":true}; /health reasoning_budget=true
+4 chat, thinking by default                    PASS     HTTP ok; reasoning_content 209 chars; content 6 * 7 = 42   Answer: 42; finish stop; reasoning_tokens 56
+5 control n_ctx 2048 (reported)                -        prompt_tokens [110,43,65]; api: dropped lines +2
+6 n_ctx 4096: peak WorkingSet <= 3584 MiB      PASS     peak 1300 MiB (idle loaded 1243 MiB)
+6 n_ctx 4096: every request 200, stop/length   PASS     long: {"finish":"length","completion_tokens":1792,"seconds":71.0}
+6 n_ctx 4096: history kept (prompt_tokens)     PASS     {"all_200_stop_or_length": true, "prompt_tokens": [110, 485, 804], "prompt_tokens_grow": true, "answers_tokens": 639, "history_kept": true}
+6 n_ctx 4096: no 'api: dropped' log line       PASS     count 2 -> 2
+requests not 200 (report)                      -        1
+no new dump                                    PASS     list before = after
+owner sha before = after                       PASS     walk IDENTICAL (walk-diff.txt)
+pulled files deleted, folder empty             PASS     models\lfm3-1.7b
+LocalState restored                            PASS     manifest.json model.txt api.flag api-port.txt
+app running after the slot                     PASS     final /health 200
+PULL CHECK: PASS
+N_CTX 4096 PROBE (preregistered): PASS -> follow-up commit may set n_ctx 4096

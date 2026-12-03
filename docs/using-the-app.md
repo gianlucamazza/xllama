@@ -128,9 +128,8 @@ in ways you will notice, and the picker does not explain them:
   and about 30 % sooner on Series S (#522); selecting it sets **Max new
   tokens** to its catalogue value, 1792. Most answers arrive in about 20 s,
   but about one hard question in five takes 50–70 s, and some still end at
-  that limit. Because the reply takes 1792 of its 2048-token context, only a
-  short earlier exchange still fits on a later turn (a long answer does not),
-  and a message over roughly 230 tokens is refused as too long. The smaller LFM2.5 1.2B Thinking left
+  that limit. Its session opens a **4096-token** context, so the long reply
+  still leaves room for the conversation. The smaller LFM2.5 1.2B Thinking left
   the catalogue on 2026-12-02 (#981); a copy you already downloaded still
   works.
 

@@ -242,11 +242,13 @@ TEST_CASE("GUI and API reply defaults agree: one value behind gui_max_tokens") {
 
 // #1124: what LFM3's catalogue reply limit leaves for the prompt. The reserve is
 // n_predict + 1, so at n_ctx 2048 an n_predict of 1792 leaves 255 tokens for the
-// system prompt, the history and the new message. Realistic GUI turns: a user
+// system prompt, the history and the new message; the catalogue n_ctx is 4096
+// for that reason (probed on Series S, #1124). Realistic GUI turns: a user
 // message of ~150 tokens and an answer of ~500 with the reasoning already
 // stripped from history (the GUI keeps only the answer of a thinking model).
 TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048 and 4096") {
     int n_predict = 0;
+    int catalogue_n_ctx = 0;
     {
         std::ifstream in(MANIFEST_JSON_PATH);
         REQUIRE(in);
@@ -254,10 +256,13 @@ TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048 and 40
         text << in.rdbuf();
         const nlohmann::json root = nlohmann::json::parse(text.str());
         for (const auto& e : root.at("models"))
-            if (e.value("name", std::string()) == "lfm3-1.7b")
+            if (e.value("name", std::string()) == "lfm3-1.7b") {
                 n_predict = e.value("n_predict", 0);
+                catalogue_n_ctx = e.value("n_ctx", 0);
+            }
     }
     REQUIRE(n_predict == 1792);
+    REQUIRE(catalogue_n_ctx == 4096);
     CHECK(prompt_reply_reserve(n_predict, 2048) == 1793);
 
     const auto fmt = chat_format_for("lfm3-1.7b");
@@ -285,8 +290,8 @@ TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048 and 40
                            fake_count)
                     .fits);
 
-    // n_ctx 4096: the third turn keeps both earlier exchanges.
-    const PromptFit wide = fit(two, 4096);
+    // The catalogue n_ctx 4096: the third turn keeps both earlier exchanges.
+    const PromptFit wide = fit(two, catalogue_n_ctx);
     CHECK(wide.fits);
     CHECK(wide.dropped == 0);
     CHECK(wide.n_tokens + 1793 <= 4096);

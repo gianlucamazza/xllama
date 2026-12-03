@@ -6,6 +6,6 @@
   It hits the 1024-token cap more often (6/50 against 2/50). It ships with no
   reasoning budget and a catalogue `n_predict` of 1792, a configuration
   measured separately on Series S (43/50, 6 cut; about one hard question in
-  five takes 50–70 s). At its 2048-token context, that leaves about 255
-  tokens for the prompt, so later turns keep only short earlier exchanges.
+  five takes 50–70 s). Its catalogue context is 4096 tokens, so the
+  long reply still leaves room for the conversation (probed on Series S).
   The LFM Open License v1.0 downloads with the weights. Refs #522, #981.
