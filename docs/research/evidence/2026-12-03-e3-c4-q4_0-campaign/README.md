@@ -33,7 +33,9 @@ Coder-3B stays in because the same knob also switches the Q4_K and Q6_K four-col
   - gate A: `bench-d3d12-selftest.sh --hardware xbox-series-s --capabilities --require-prefill-columns` with the knob at `4`;
   - the identity control: that control's `verify.py`, prompts `t01`–`t16` on LFM2.5-1.2B, every per-position dump byte-identical to the [2026-11-30 single-column hashes](../2026-11-30-adr0010-control-lfm25-1.2b-rerun/dump-hashes.json).
 
-  If either fails, no campaign arm runs.
+  - the mandatory Coder-3B identity control ([final preregistration addendum](https://github.com/gianlucamazza/xllama/issues/778#issuecomment-7374927896)): run `u01`–`u16` from the [2026-11-16 control](../2026-11-16-adr0010-control-c4/README.md) once with C4 off and once at `4`. Check the expected kernel in each log and validate each full dump against its sidecar (`positions × vocab × 4` bytes) before hashing. Every per-position output must be byte-identical across the two runs. Keep the four Q4_K/Q6_K DXIL comparisons in the receipt as provenance only; matching DXIL cannot substitute for this check because the host binding and dispatch changed.
+
+  If any prerequisite fails, stop before the first campaign arm, keep the knob off and report the result on #778. Allow about 4.1 h for the slot (1 h for prerequisites and 3.1 h for measurements).
 
 - **Submission length.** The 2026-12-01 checkpoint asks the campaign to record the longest GPU submission against the 5 s `kSubmissionWaitLimit`. The backend logs only the per-phase sum, so each arm's measured `d3d12-phase phase=prefill` line is kept (`pair<N>-<arm>-app.log`) and its `exec_wait_ms` reported as an upper bound. It is not a gate.
 
@@ -46,6 +48,8 @@ A run is INVALID, not FAIL, when the package does not qualify or changes mid-run
 Only PASS on all six cells allows proposing `d3d12-prefill-columns.txt` = `4` as the default, in a separate pull request that also updates [gguf-gpu-decode.md](../../../gguf-gpu-decode.md) and [model-matrix.md](../../../model-matrix.md). FAIL, INCONCLUSIVE or INVALID keep the knob off, and the result is published either way.
 
 ## Commands
+
+Run the following only after the wrapper has recorded a pass for all prerequisites on the exact campaign package.
 
 ```bash
 source ~/.config/xllama/xbox-env
