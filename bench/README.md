@@ -548,6 +548,34 @@ a missing or duplicate task, a GGUF hash that differs from the policy, and a
 `--limit` (partial) or short generative run. `quality.source` stays the H9
 file; `check-coherence.py` pins that.
 
+### Linux host — embedding retrieval (informational, #522)
+
+`scripts/eval-embedding-retrieval.py` scores GGUF embedding models on the
+retrieval tasks pinned in `eval/embedding-retrieval.json`: BEIR SciFact (300
+test queries over a seeded 600-document corpus) and Belebele Italian (900
+questions over 488 passages). It reports nDCG@10 and recall@10. It starts the
+llama-server binary you name, with the spec's arguments (no mmap, one slot, a
+512-token batch), and sends one input per request. Inputs are cut to 512 tokens
+the way the app cuts them. Queries and documents get the prefixes each model card
+documents. The GGUF must match the spec's SHA256.
+
+```bash
+./scripts/eval-embedding-retrieval.py --fetch     # into ~/.cache/xllama/eval-datasets
+python3 -m venv /tmp/ev && /tmp/ev/bin/pip install numpy   # scoring needs numpy
+/tmp/ev/bin/python scripts/eval-embedding-retrieval.py --model embed-nomic-v2-moe \
+  --gguf <file.gguf> --llama-server <llama-server at the repo pin> \
+  --hardware <host-label> --out-dir bench/results/<date>-embedding-retrieval
+./scripts/eval-embedding-retrieval.py --compare bench/results/<date>-embedding-retrieval \
+  --baseline embed-nomic-v2-moe   # paired per-query nDCG@10 bootstrap
+```
+
+Each task writes one summary row (metrics, truncations, throughput, load
+average) to `<model>.jsonl` and every query's top 10 to `<model>.runs.jsonl`, so
+the scores can be recomputed without a model. Throughput and peak RSS are host
+figures only. They do not compare across runs unless the load average is
+similar. The first campaign is
+[`2026-12-02-embedding-retrieval`](results/2026-12-02-embedding-retrieval/README.md).
+
 ### Xbox Series S — paired A/B campaigns
 
 For a change that one LocalState knob switches on or off (the #313

@@ -255,7 +255,7 @@ TEST_CASE("role_is_coding and denser token estimate") {
           estimate_tokens_from_chars(3500));
 }
 
-TEST_CASE("catalogue roles: embedding and transcription are not chat models") {
+TEST_CASE("catalogue roles: embedding, transcription and rerank are not chat models") {
     CHECK(role_is_embedding("embedding"));
     CHECK(role_is_embedding("Embedding"));
     CHECK_FALSE(role_is_embedding("embeddings"));
@@ -263,11 +263,16 @@ TEST_CASE("catalogue roles: embedding and transcription are not chat models") {
     CHECK(role_is_transcription("TRANSCRIPTION"));
     CHECK_FALSE(role_is_transcription("transcribe"));
     CHECK_FALSE(role_is_transcription(""));
+    CHECK(role_is_rerank("rerank"));
+    CHECK(role_is_rerank("Rerank"));
+    CHECK_FALSE(role_is_rerank("reranker"));
+    CHECK_FALSE(role_is_rerank("embedding"));
 
     // Every role is a chat role except those naming another workload.
     for (const char* role : {"", "coding", "Coding", "chat", "thinking"})
         CHECK(role_is_chat(role));
-    for (const char* role : {"embedding", "Embedding", "transcription", "Transcription"})
+    for (const char* role :
+         {"embedding", "Embedding", "transcription", "Transcription", "rerank", "RERANK"})
         CHECK_FALSE(role_is_chat(role));
 }
 

@@ -191,12 +191,19 @@ inline bool role_is_transcription(std::string_view role) {
     return role_equals(role, "transcription");
 }
 
+// "rerank": a cross-encoder reranker (#558), served by /v1/rerank only. It
+// scores a query against each document with rank pooling; it has no chat
+// template and no embedding.
+inline bool role_is_rerank(std::string_view role) {
+    return role_equals(role, "rerank");
+}
+
 // Whether a catalogue entry is a chat model: the one predicate for the chat
 // picker, the chat routes (POST /v1/chat/completions answers 400 otherwise)
 // and the chat fields of /v1/models and /api/catalog. Every role is a chat
 // role except those naming another workload.
 inline bool role_is_chat(std::string_view role) {
-    return !role_is_embedding(role) && !role_is_transcription(role);
+    return !role_is_embedding(role) && !role_is_transcription(role) && !role_is_rerank(role);
 }
 
 inline double chars_per_token_for_role(std::string_view role) {

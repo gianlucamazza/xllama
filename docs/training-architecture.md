@@ -232,11 +232,11 @@ and `from-console-samples` job live in
 
 ## 7. Lane C — serve trained weights
 
-| Path                                    | Status                                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------- |
-| Load **merged GGUF** as a trained model | **Works today**: `LocalState\trained\<id>\` with its provenance           |
-| Runtime LoRA on llama.cpp without merge | **Available** — `SessionParams.lora_path` + CLI `--lora` / `--lora-scale` |
-| Runtime adapter on ORT GenAI            | Designed — blocked for DML; CPU-only investigation later                  |
+| Path                                    | Status                                                                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Load **merged GGUF** as a trained model | **Works today**: `LocalState\trained\<id>\` with its provenance                                                              |
+| Runtime LoRA on llama.cpp without merge | **Available** — a trained adapter (`trained\<id>\adapter.gguf`) on its catalogue base (#1076); CLI `--lora` / `--lora-scale` |
+| Runtime adapter on ORT GenAI            | Designed — blocked for DML; CPU-only investigation later                                                                     |
 
 ## 8. Decision log
 
@@ -451,8 +451,8 @@ harness path.
    whatever the epoch.
 4. The run ends through `format_train_outcome`: published, retention rejected,
    cancelled, publish failed or failed. A run whose retention loss rose above
-   the limit (§10 Retention gate) publishes nothing and the previous
-   `personalized` model, if any, stays; like a cancelled run, it is shown as
+   the limit (§10 Retention gate) publishes nothing and every trained model
+   stays as it was; like a cancelled run, it is shown as
    information, not as an error. The same outcome goes to
    `training\outcome.json` and to `GET /v1/training/status`. After a published
    run the app loads the new model at once; that load ends on the outcome
@@ -460,29 +460,51 @@ harness path.
 
 Console screenshots of the phases, a cancelled run and the LAN status
 (2026-11-30, MSIX 1.12.0.3100 and 1.12.0.3111):
-[evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, the run is published as trained model **`personalized`**,
-apart from the downloads (`trained_model.h`): `LocalState\trained\personalized\`
-holds `model.gguf`, `provenance.json` and `.complete`, and Settings selects it.
-`merged.gguf` is deleted once the copy is published.
+[evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, the run is published as a trained model of its own (#1076),
+apart from the downloads (`trained_model.h`). Its id comes from
+`personalize_target`: the name typed in Settings (**Name of the next trained
+model**), made an id by `trained_id_from_name` and shown as typed, or
+`personalized-<YYYYMMDD-HHMMSS>` (UTC) shown as "Personalized <date time> UTC"
+when the box is empty. A name whose id is a catalogue or override id is
+refused before the run starts; a name a trained model already has publishes
+that model's next generation. `LocalState\trained\<id>\` holds `model.gguf`,
+`provenance.json` and `.complete`, and Settings selects it. `merged.gguf` is
+deleted once the copy is published, and `training\outcome.json` names the id
+(`model`).
 
 ### Trained models are kept apart from the downloads
 
 - **Where.** `LocalState\models\` holds only catalogue downloads and operator
   uploads. A model trained on the console lives in `LocalState\trained\<id>\`,
   and the operator's LocalState `manifest.json` override never names it.
-- **What it was made from.** `provenance.json` (schema 1) records `id`,
+- **What it was made from.** `provenance.json` records `id`,
   `display`, `base` (`id`: the catalogue id when the base was a catalogue
   model, else empty; `file`: the path the job read; `sha256`: the catalogue
   pin when known; `source`: where an uploaded base came from, as
   `training\base-f16.json` states it, or that nothing states it), `method`,
-  `created` (UTC), `samples`, the retention readings and `model_bytes`.
+  `created` (UTC), `samples`, the retention readings and `model_bytes`. A
+  merged model is schema 1. Schema 2 adds `adapter`
+  (`{"file": "adapter.gguf", "scale": …}`), below.
+- **A LoRA adapter as a trained model.** `trained\<id>\` holds `adapter.gguf`
+  instead of `model.gguf`, and its provenance names the catalogue GGUF the
+  adapter was trained on (`base.id`, required). It has no weights of its own:
+  `session_spec.h` loads the base's file from `models\<base>\`
+  (`CatalogueLoad::base`) and applies the adapter from the trained directory
+  at the provenance's scale. It inherits n_ctx, GPU layers and headroom from
+  the base entry, because the base file is what loads. It is listed only when
+  its base is a catalogue GGUF entry, served over the LAN only once the base
+  is downloaded, and selecting it in the app downloads the base like any
+  catalogue model. Adapters come from the host lane
+  (`training/host/trained_provenance.py model --adapter --base-id <id>`, then
+  an upload); `publish_trained_model` publishes merged weights only.
 - **How it is listed.** `LoadModelManifest` appends one entry per complete
-  trained model (origin `trained`, with its base). It inherits role and
-  sampling from a catalogue base, never n_ctx, GPU layers or LoRA, which were
-  measured for the base file. A trained id never shadows a catalogue or
-  override id. `GET /v1/models` reports `origin` for every model and a
-  `trained` object for a trained one. `GET /v1/training/status` adds `model`.
-  Settings marks it "trained from <base>".
+  trained model (origin `trained`, with its base). A merged model inherits
+  role and sampling from a catalogue base, never n_ctx, GPU layers or LoRA,
+  which were measured for the base file. A trained id never shadows a
+  catalogue or override id. `GET /v1/models` reports `origin` for every model
+  and a `trained` object for a trained one (with `adapter`).
+  `GET /v1/training/status` adds `model`: the one the last run published.
+  Settings marks it "trained from <base>" and lists every trained model.
 - **What a base can be.** `ResolvePersonalizeBase` takes the uploaded
   `training\base-f16.gguf`, or a downloaded catalogue GGUF of a known shape.
   It never takes a trained model or an operator entry, whose own origin would
@@ -492,6 +514,8 @@ holds `model.gguf`, `provenance.json` and `.complete`, and Settings selects it.
   directory. Startup finishes or rolls back an interrupted publication before
   constructing the GUI or LAN controller. A failed publication leaves training
   and publication as distinct outcomes in the UI.
+- **Cleanup.** A directory left empty (files deleted over the Device Portal,
+  which does not remove directories) is dropped at the next startup.
 - **Older builds.** They published `LocalState\models\personalized` plus a
   `personalized` entry in the operator's `manifest.json`. At startup such a
   model moves to `trained\personalized` with a provenance that says its base
@@ -528,11 +552,11 @@ Last-block `param_filter` matches the pin rules (no `attn_k`/`attn_v`); see
 
 ### LAN surface (#118)
 
-| Method | Path                     | Role                                                                     |
-| ------ | ------------------------ | ------------------------------------------------------------------------ |
-| `POST` | `/v1/preferences`        | Same validation as UI rate → `samples.jsonl`                             |
-| `GET`  | `/v1/training/status`    | `result.done`, `progress.json`, personalized `result.json`, sample count |
-| `POST` | `/v1/images/generations` | SD-Turbo parity with Image dialog (not training, same API pass)          |
+| Method | Path                     | Role                                                                        |
+| ------ | ------------------------ | --------------------------------------------------------------------------- |
+| `POST` | `/v1/preferences`        | Same validation as UI rate → `samples.jsonl`                                |
+| `GET`  | `/v1/training/status`    | `result.done`, `progress.json`, last run's `result.json` and model, samples |
+| `POST` | `/v1/images/generations` | SD-Turbo parity with Image dialog (not training, same API pass)             |
 
 Protocol SSOT: [api-endpoint.md](api-endpoint.md).
 

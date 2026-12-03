@@ -1,0 +1,4 @@
+target	tokens_per_pair	median_wall_s	pairs_per_s	pairs_per_s_net_of_load
+128	125	8.62	0.928	1.657
+256	258	14.01	0.571	0.783
+512	505	24.24	0.330	0.391

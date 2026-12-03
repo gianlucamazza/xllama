@@ -57,6 +57,21 @@ says so; it does not delete a file it could not see. `bench_turns.txt` is the
 exception: it diverts a launch into the KV bench, so the bench drivers remove
 it whatever was there before.
 
+The helper also takes a path under LocalState (`training\samples.jsonl`), and
+the autopilot drivers use it for the files their runs write (#1112):
+`validate-console.sh` puts back `prompt.txt`, `diffuse-progress.txt`, and the
+owner's last image, `diffuse-out.png` and `diffuse-out.png.done`. The `taesd`
+gate's `generate_image` writes all four, and every run deletes the progress
+file. `validate-console-training.sh rate` and `rate-stale` put back the owner's
+`training\samples.jsonl`. `capture-store-screenshots.sh` puts back
+`settings.json` and the four image files, and `capture-demo-video.sh` puts back
+those five and `training\samples.jsonl`. `diffuse-result.csv` is left as the
+run writes it: it is the measurement log the `taesd` gate reads.
+`tests/test_console_localstate_restore.py` derives the files from each driver's
+autopilot ops (`set_*`, `generate_image`, `rate`) and fails when a driver does
+not register them. `validate-console.sh` and `validate-console-training.sh`
+restore `settings.json` themselves.
+
 The drivers that wait for a completion marker share
 `scripts/console-headless-run.sh` (#930). Before a launch the helper deletes the
 previous run's result and marker, lists LocalState, and refuses to launch while
@@ -118,6 +133,23 @@ handler rather than replacing it. Cleanup stops the app, validates the index,
 removes only journaled IDs, checks file absence after DELETE and checks index
 contents after POST. HTTP/transport errors and malformed JSON are never treated
 as an empty index. Initial fixture injection uses the same checked index read.
+
+A gate never lets the app pick a chat id: autopilot `new_chat` would save a
+conversation no journal entry names, and every run would add one to the owner's
+history (#1095). A gate that needs a fresh conversation journals an empty one
+with `new_temp_chat`, uploads it and opens it with `load_chat`. That is the state
+`new_chat` leaves (an id, no title, no messages), and the app adds the index
+entry and the title when it saves the first turn. The same holds for
+`validate-console-training.sh` (`serve`, `rate`, `lora-rt`, `inapp-train`) and
+`capture-store-screenshots.sh` (#1097): both source `console-temp-chats.sh`,
+remove their journaled chats in the exit handler, and on a cleanup they cannot
+verify exit nonzero, keep the journal and print the `validate-console.sh cleanup`
+retry below. `tests/test_console_temp_chats.py` fails on a `new_chat` in any of
+the three scripts and on a `load_chat` of an id the script did not journal.
+`capture-demo-video.sh` follows the same lifecycle (#1101). A demo script in
+`demo/` opens a fresh conversation as `{"op": "load_chat", "id": "@temp-chat"}`.
+The capture journals one empty conversation per slot and writes its id into the
+uploaded copy, and it refuses a demo script that uses `new_chat`.
 
 **Exclusive console access is required throughout validation and cleanup.** Do
 not run another harness or manually launch/edit chats at the same time. A second
@@ -207,7 +239,8 @@ hardware gates pass:
 - **thinkdone** (#223) — a short prompt on `lfm25-8b-a1b` at **n_predict
   1024** (set by the gate; the model has no catalogue `n_predict`) completes
   with a non-empty answer after strip — the happy path that `thinkcut`
-  deliberately does not cover. Both thinking gates ran on `lfm25-1.2b-thinking`
+  deliberately does not cover. The answer is read from the gate's own
+  conversation, not from the newest entry in the index. Both thinking gates ran on `lfm25-1.2b-thinking`
   until it left the catalogue (#981).
 - **thinkcut** (#193) — a thinking model (`lfm25-8b-a1b`) that spends its
   whole budget reasoning postprocesses to an empty answer, and the turn used to
@@ -364,16 +397,23 @@ app's side needs the pad, on the same build
    turn did not reload the model (`xllama.log` has no new load), and after the
    minute the model is still resident.
 
-Training gates count only what the current run created: new chat ids for
-`serve`, exactly one new `like` carrying the run id for `rate`, and a fresh
+Training gates count only what the current run created: the chat `serve`
+journaled and opened for the run, exactly one new `like` carrying the run id for `rate`, and a fresh
 `result.json` for `device-train` and `inapp-train`. Both training runs set the
 retention gate and fail without its two readings in `result.json`. `inapp-train`
 drives the Settings flow through autopilot (`rate`, `start_train`,
-`train_status`) on the one sample it rates: it sets the user's `samples.jsonl`
-and LocalState `manifest.json` aside and puts them back, removes the
-`personalized` model it published, and refuses to start when one is already
-published or the portal cannot list the folder. It also requires the
-run's `outcome` to be `published`. `inapp-train-cancel` stops the same flow 60 s
+`train_status`) on the one sample it rates: it sets the user's `samples.jsonl`,
+LocalState `manifest.json` and `training\job.json` aside and puts them back, names the run
+`Gate <run id>` and removes the trained model it published under that name
+(`gate-run-…`; a run never replaces another trained model, #1076), and refuses
+to start when the portal cannot list the folder. It also requires the run's
+`outcome` to be `published`, `training/outcome.json` to name the run's id, and
+the provenance to carry that id and display name. `lora-rt` uploads the adapter
+of the host job `training/jobs/qwen25-coder-0.5b-marker.json` as trained model
+`lora-rt-gate` (`adapter.gguf`, a schema 2 provenance on `qwen25-coder-0.5b`,
+`.complete`), selects it, and passes when the log shows the runtime LoRA
+applied and a chat of this run carries the marker; the base must already be
+downloaded, and the gate removes what it uploaded. `inapp-train-cancel` stops the same flow 60 s
 in (the autopilot `start_train` timeout asks for the stop that Cancel asks for)
 and passes when the outcome is `cancelled`, `result.json` says `aborted`, and no
 model or manifest entry was published. Each chat gate pins its starting settings
@@ -524,9 +564,17 @@ old score, median decode ≥ 0.9×, and `peak_ws_mb` ≤ +10%. A FAIL reverts th
 id's pin.
 
 `provision-models.sh --force` uploads the new file but leaves the old one in
-place, and the app loads the first `.gguf` in directory order. Start from a
-clean install (as above), or delete the old file with
-`./scripts/deploy.sh delete-file <pfn> <old>.gguf 'models\<id>'`. Every bench
+place, and the app loads the first `.gguf` in directory order. The script names
+that file and does not write `.complete` while it is there. Start from a clean
+install (as above), or delete the old file with
+`./scripts/deploy.sh delete-file <pfn> <old>.gguf 'models\<id>'`.
+
+`provision-models.sh` checks every file against its catalogue pin, the rule the
+app itself applies (`first_unsatisfied_pin`): exact `approx_bytes`, and the
+`sha256` when the entry pins one. It refuses a download that does not match,
+uploads again a file whose size on the console differs, and writes `.complete`
+only when every file matches (a file it found already there is fetched back and
+hashed once). Host test: `tests/test_provision_models.py`. Every bench
 row must report the new `quant`, and the default prompt (`n_prompt_tok` 298)
 keeps runs comparable.
 

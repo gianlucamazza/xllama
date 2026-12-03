@@ -12,6 +12,21 @@ register_temp_chat() {
 	printf '%s\n' "$cid"
 }
 
+# A journaled, empty conversation for a gate that needs a fresh chat (#1095).
+# Autopilot `new_chat` lets the app pick the id, so the chat exists before any
+# journal entry and no cleanup removes it. `load_chat` of this fixture gives the
+# same state (an id, no title, no messages) with the id journaled first. The app
+# adds the index entry when it saves the first turn. The caller supplies
+# upload_file <local> <remote_subdir> <remote_name>.
+new_temp_chat() {
+	local cid body
+	cid=$(register_temp_chat "$1") || return 1
+	body="${TMPDIR_LOCAL}/${cid}.json"
+	printf '{"id": "%s", "title": "", "messages": []}\n' "$cid" >"$body" || return 1
+	upload_file "$body" "chats" "${cid}.json" >&2 || return 1
+	printf '%s\n' "$cid"
+}
+
 # One LocalState file through the Device Portal: <folder> <method> <name> <out> [upload].
 _portal_file_request() {
 	local folder="$1" method="$2" name="$3" out="$4"
@@ -153,6 +168,18 @@ cleanup_temp_chats() {
 		remove_chat "$cid" || rc=1
 	done <<<"$pending"
 	return "$rc"
+}
+
+# The exit step of a driver other than validate-console.sh: remove this run's
+# chats or, when that cannot be verified, mark TMPDIR_LOCAL as the recovery
+# directory and print the retry. Returns 1 then, and the caller keeps
+# TMPDIR_LOCAL, which holds the journal.
+cleanup_temp_chats_or_retain() {
+	cleanup_temp_chats && return 0
+	printf '1\n' >"${TMPDIR_LOCAL}/.xllama-console-recovery" || true
+	echo "  FAIL: temporary chat cleanup incomplete; journal retained in ${TMPDIR_LOCAL}" >&2
+	echo "  Retry: XLLAMA_CHAT_JOURNAL=${CHAT_JOURNAL} ${SCRIPT_DIR}/validate-console.sh cleanup" >&2
+	return 1
 }
 
 # After a verified cleanup retry, drop the original retained temp dir when the

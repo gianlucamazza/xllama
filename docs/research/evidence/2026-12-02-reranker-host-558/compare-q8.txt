@@ -1,0 +1,7 @@
+en-panda top1 True order True spearman 1.0 kendall 1.0 max|dlogit| 0.913 max|dsigmoid| 0.0108
+en-xbox top1 True order True spearman 1.0 kendall 1.0 max|dlogit| 0.4267 max|dsigmoid| 0.0149
+en-rerank top1 True order False spearman 0.9762 kendall 0.9286 max|dlogit| 0.3767 max|dsigmoid| 0.0107
+it-pasta top1 True order True spearman 1.0 kendall 1.0 max|dlogit| 0.7172 max|dsigmoid| 0.0635
+it-console top1 True order True spearman 1.0 kendall 1.0 max|dlogit| 0.1684 max|dsigmoid| 0.0036
+zh-weather top1 True order False spearman 0.9762 kendall 0.9286 max|dlogit| 0.2064 max|dsigmoid| 0.0128
+ALL pearson 0.999 spearman 0.99305 n 48 max|dlogit| 0.913 mean|dlogit| 0.1618

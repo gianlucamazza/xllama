@@ -338,6 +338,7 @@ validate_taesd || rc=$?
                 "TAESD_SAMPLER_PID=\n"
                 "VAE_RESTORE_PENDING=0\n"
                 "cleanup_temp_chats() { return 0; }\n"
+                "localstate_restore() { return 0; }\n"
                 "release_original_recovery_dir() { :; }\n"
                 + fn
                 + "\nsleep 60 &\n"
