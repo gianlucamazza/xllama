@@ -279,12 +279,16 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
     std::snprintf(buf, sizeof(buf),
                   "[xllama] d3d12-phase phase=%s calls=%llu submissions=%llu dispatches=%llu "
                   "wall_ms=%.3f quant_ms=%.3f record_ms=%.3f exec_wait_ms=%.3f gpu_ms=%s "
-                  "ts_valid=%llu ts_missing=%llu\n",
+                  "ts_valid=%llu ts_missing=%llu flush_end=%llu flush_input=%llu "
+                  "flush_scratch=%llu\n",
                   phase ? phase : "-", static_cast<unsigned long long>(s.calls),
                   static_cast<unsigned long long>(s.submissions),
                   static_cast<unsigned long long>(s.dispatches), s.wall_ms, s.quant_ms, s.record_ms,
                   s.exec_wait_ms, gpu, static_cast<unsigned long long>(s.ts_valid),
-                  static_cast<unsigned long long>(s.ts_missing));
+                  static_cast<unsigned long long>(s.ts_missing),
+                  static_cast<unsigned long long>(s.flush_end),
+                  static_cast<unsigned long long>(s.flush_input),
+                  static_cast<unsigned long long>(s.flush_scratch));
     return buf;
 }
 

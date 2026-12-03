@@ -464,10 +464,15 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     };
     std::vector<RopeTable> tables;
     std::size_t used = 0;
-    auto flush = [&]() -> bool {
+    enum class Flush { End, Input, Scratch };
+    auto flush = [&](Flush why) -> bool {
         if (ops.empty())
             return true;
         const bool ok = submit_ops(g, ops);
+        if (ok)
+            ++(why == Flush::End     ? g.stats.phase.flush_end
+               : why == Flush::Input ? g.stats.phase.flush_input
+                                     : g.stats.phase.flush_scratch);
         ops.clear();
         done.clear();
         tables.clear();
@@ -512,7 +517,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             };
             const RopeTable* tab = find_table();
             if (used + need_bytes(tab != nullptr) > g.scratch.xq_bytes) {
-                if (!flush())
+                if (!flush(Flush::Scratch))
                     return GGML_STATUS_FAILED;
                 tab = nullptr; // flush() dropped the staged tables
             }
@@ -558,7 +563,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
                 GGML_ASSERT(ggml_backend_buffer_is_host(a->buffer));
                 const std::size_t row = static_cast<std::size_t>(a->ne[0]) * sizeof(float);
                 const std::size_t bytes = row * static_cast<std::size_t>(a->ne[1]);
-                if (used + bytes > g.scratch.xq_bytes && !flush())
+                if (used + bytes > g.scratch.xq_bytes && !flush(Flush::Scratch))
                     return GGML_STATUS_FAILED;
                 if (!ensure_xq(g, used + bytes))
                     return GGML_STATUS_FAILED;
@@ -581,7 +586,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         if (node->op == GGML_OP_GET_ROWS) {
             // Row ids are tiny: stage them next to the quantized activations.
             const std::size_t bytes = static_cast<std::size_t>(x->ne[0]) * sizeof(std::int32_t);
-            if (used + bytes > g.scratch.xq_bytes && !flush())
+            if (used + bytes > g.scratch.xq_bytes && !flush(Flush::Scratch))
                 return GGML_STATUS_FAILED;
             if (!ensure_xq(g, used + bytes))
                 return GGML_STATUS_FAILED;
@@ -597,7 +602,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         }
         // The CPU must see every earlier GPU write to the activation before it
         // can reuse or regenerate the q8 copy. flush waits and drops all staged copies.
-        if (done.needs_flush(x) && !flush())
+        if (done.needs_flush(x) && !flush(Flush::Input))
             return GGML_STATUS_FAILED;
         const ggml_type at = d3d12_activation_type(w->type);
         const int k = static_cast<int>(x->ne[0]);
@@ -617,7 +622,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             const std::size_t xrow = static_cast<std::size_t>(k) * sizeof(float);
             const std::size_t fbytes =
                 direct ? 0 : (xrow * static_cast<std::size_t>(ncols) + 255) & ~std::size_t(255);
-            if (used + qbytes + fbytes > g.scratch.xq_bytes && !flush())
+            if (used + qbytes + fbytes > g.scratch.xq_bytes && !flush(Flush::Scratch))
                 return GGML_STATUS_FAILED;
             if (!ensure_xq(g, used + qbytes + fbytes))
                 return GGML_STATUS_FAILED;
@@ -635,7 +640,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         }
         if (!q) {
             const std::size_t bytes = static_cast<std::size_t>(row) * ncols;
-            if (used + bytes > g.scratch.xq_bytes && !flush())
+            if (used + bytes > g.scratch.xq_bytes && !flush(Flush::Scratch))
                 return GGML_STATUS_FAILED;
             if (!ensure_xq(g, used + bytes))
                 return GGML_STATUS_FAILED;
@@ -651,7 +656,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         ops.push_back({node, q->off, q->row, true});
         done.note_write(node);
     }
-    if (!flush())
+    if (!flush(Flush::End))
         return GGML_STATUS_FAILED;
     const double call_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
