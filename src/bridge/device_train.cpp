@@ -13,6 +13,8 @@
 #include "xllama/session.h"
 #include "xllama/training.h"
 
+#include "device_train_context.h"
+
 #include "hash/hash.h"
 
 #include "ggml-opt.h"
@@ -727,16 +729,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     working_copy.remove(); // the weights are in memory: give the disk back before the export
 
     const uint32_t n_ctx = static_cast<uint32_t>(job.n_ctx_train);
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = n_ctx;
-    cparams.n_batch = n_ctx;        // llama_opt requires n_ctx_train % n_batch == 0
-    cparams.n_ubatch = n_ctx;       // opt_period 1 (no gradient accumulation)
-    cparams.type_k = GGML_TYPE_F32; // OUT_PROD has no f16 support (see llama-finetune)
-    cparams.type_v = GGML_TYPE_F32;
-    // FLASH_ATTN_EXT has no backward implementation in the pinned ggml.
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
-    cparams.n_threads = detect_threads_llama();
-    cparams.n_threads_batch = cparams.n_threads;
+    const llama_context_params cparams = device_train_context_params(n_ctx);
     LlamaContextPtr lctx{llama_init_from_model(model.get(), cparams)};
     if (!lctx)
         return finish(false, "train: cannot create llama context");
