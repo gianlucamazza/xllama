@@ -14,6 +14,47 @@
 
 namespace xllama {
 
+    #ifdef XLLAMA_GUI_DICTATION
+namespace {
+
+// The microphones Settings lists, filled in after the dialog is up:
+// list_capture_devices blocks up to kMicCallLimit, which the UI thread must
+// not. |ids| holds the device id of every item after "System default".
+winrt::fire_and_forget
+fill_capture_devices(winrt::weak_ref<winrt::Windows::UI::Xaml::Controls::ComboBox> weak_box,
+                     std::shared_ptr<std::vector<std::string>> ids, std::string pinned,
+                     winrt::Windows::UI::Core::CoreDispatcher dispatcher) {
+    co_await winrt::resume_background();
+    std::string status;
+    std::vector<::xllama::CaptureDevice> devices;
+    try {
+        devices = ::xllama::bridge::list_capture_devices(&status);
+    } catch (...) {
+        status = "error";
+    }
+    co_await winrt::resume_foreground(dispatcher);
+    auto box = weak_box.get();
+    if (!box)
+        co_return; // the dialog closed first
+    for (const auto& d : devices) {
+        std::wstring name = ::xllama::utf8_to_wstring(d.name.empty() ? d.id : d.name);
+        if (d.is_default)
+            name += L" (current default)";
+        if (!pinned.empty() && d.id == pinned) {
+            // The saved microphone is item 1; give it its name.
+            box.Items().SetAt(1, winrt::box_value(winrt::hstring(name)));
+            continue;
+        }
+        box.Items().Append(winrt::box_value(winrt::hstring(name)));
+        ids->push_back(d.id);
+    }
+    if (status != "ok")
+        log_output("[xllama] dictation: microphone list " + status + "\n");
+}
+
+} // namespace
+    #endif
+
 // settings.json is xllama::AppSettings (app_settings.h): one parser, one writer,
 // host-tested. These two functions only bind it to the controller's members.
 xllama::AppSettings MainPageController::CurrentSettings() const {
@@ -32,6 +73,9 @@ xllama::AppSettings MainPageController::CurrentSettings() const {
     s.sampling = m_sampling;
     s.n_predict = m_n_predict;
     s.reasoning_budget = m_reasoning_budget;
+    s.dictation_language = m_dictation_language;
+    s.dictation_model = m_dictation_model;
+    s.dictation_device = m_dictation_device;
     return s;
 }
 
@@ -58,6 +102,9 @@ void MainPageController::LoadSettings() {
         m_sampling = s.sampling;
         m_n_predict = s.n_predict;
         m_reasoning_budget = s.reasoning_budget;
+        m_dictation_language = s.dictation_language;
+        m_dictation_model = s.dictation_model;
+        m_dictation_device = s.dictation_device;
     }
 
     // settings.json "model", else model.txt (UTF-8, read the same way as the
@@ -547,6 +594,59 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     auto delete_trained = std::make_shared<int>(-1);
     #endif // !XLLAMA_STORE_SKU
 
+    #ifdef XLLAMA_GUI_DICTATION
+    // --- Dictation (ADR 0016 §7): language, model and microphone. Unset ones
+    // stay unset: no default is preselected.
+    winrt::Windows::UI::Xaml::Controls::ComboBox dictLangBox;
+    dictLangBox.Header(winrt::box_value(L"Dictation language"));
+    dictLangBox.PlaceholderText(L"Not set (asked on the first dictation)");
+    dictLangBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+    std::vector<std::string> dict_codes;
+    for (std::string_view code : ::xllama::asr::whisper_languages()) {
+        dictLangBox.Items().Append(winrt::box_value(winrt::to_hstring(std::string(code))));
+        dict_codes.emplace_back(code);
+    }
+    for (size_t i = 0; i < dict_codes.size(); ++i)
+        if (dict_codes[i] == m_dictation_language)
+            dictLangBox.SelectedIndex(static_cast<int32_t>(i));
+
+    winrt::Windows::UI::Xaml::Controls::ComboBox dictModelBox;
+    dictModelBox.Header(winrt::box_value(L"Dictation model"));
+    dictModelBox.PlaceholderText(L"Not set (asked on the first dictation)");
+    dictModelBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+    std::vector<std::string> dict_models;
+    for (const auto* e : ::xllama::transcription_models(manifest)) {
+        dictModelBox.Items().Append(
+            winrt::box_value(winrt::hstring(::xllama::format_transcription_choice_label(*e))));
+        dict_models.push_back(::xllama::wstring_to_utf8(e->name));
+    }
+    if (!m_dictation_model.empty() &&
+        std::find(dict_models.begin(), dict_models.end(), m_dictation_model) == dict_models.end()) {
+        // Not in this catalogue (a LocalState override dropped it): keep it shown.
+        dictModelBox.Items().Append(winrt::box_value(
+            winrt::hstring(::xllama::utf8_to_wstring(m_dictation_model) + L" (not in catalogue)")));
+        dict_models.push_back(m_dictation_model);
+    }
+    for (size_t i = 0; i < dict_models.size(); ++i)
+        if (dict_models[i] == m_dictation_model)
+            dictModelBox.SelectedIndex(static_cast<int32_t>(i));
+
+    // Item 0 is the system default; a saved microphone is item 1 until the
+    // list (read off the UI thread) gives it its name.
+    winrt::Windows::UI::Xaml::Controls::ComboBox dictDeviceBox;
+    dictDeviceBox.Header(winrt::box_value(L"Dictation microphone"));
+    dictDeviceBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+    dictDeviceBox.Items().Append(winrt::box_value(L"System default"));
+    auto dict_device_ids = std::make_shared<std::vector<std::string>>();
+    if (!m_dictation_device.empty()) {
+        dictDeviceBox.Items().Append(winrt::box_value(L"Saved microphone (not connected)"));
+        dict_device_ids->push_back(m_dictation_device);
+    }
+    dictDeviceBox.SelectedIndex(m_dictation_device.empty() ? 0 : 1);
+    fill_capture_devices(winrt::make_weak(dictDeviceBox), dict_device_ids, m_dictation_device,
+                         m_root.Dispatcher());
+    #endif // XLLAMA_GUI_DICTATION
+
     winrt::Windows::UI::Xaml::Controls::StackPanel panel;
     panel.Orientation(Orientation::Vertical);
     panel.Spacing(12);
@@ -581,6 +681,11 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(apiStatus);
     panel.Children().Append(apiAddress);
     panel.Children().Append(showAddress);
+    #endif
+    #ifdef XLLAMA_GUI_DICTATION
+    panel.Children().Append(dictLangBox);
+    panel.Children().Append(dictModelBox);
+    panel.Children().Append(dictDeviceBox);
     #endif
 
     #ifdef XLLAMA_STORE_SKU
@@ -727,6 +832,19 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                 ::xllama::wstring_to_utf8(std::wstring(apiPortBox.Text().c_str()))))
             selected_api_port = *typed;
     }
+    #endif
+    #ifdef XLLAMA_GUI_DICTATION
+    // An unset choice stays unset; the first dictation asks for it.
+    if (const int li = dictLangBox.SelectedIndex();
+        li >= 0 && li < static_cast<int>(dict_codes.size()))
+        self->m_dictation_language = dict_codes[static_cast<size_t>(li)];
+    if (const int dm = dictModelBox.SelectedIndex();
+        dm >= 0 && dm < static_cast<int>(dict_models.size()))
+        self->m_dictation_model = dict_models[static_cast<size_t>(dm)];
+    if (const int di = dictDeviceBox.SelectedIndex(); di == 0)
+        self->m_dictation_device.clear();
+    else if (di > 0 && di <= static_cast<int>(dict_device_ids->size()))
+        self->m_dictation_device = (*dict_device_ids)[static_cast<size_t>(di - 1)];
     #endif
     int ri = routingBox.SelectedIndex();
     self->m_routing = (ri >= ::xllama::settings_limits::kRoutingMin &&
