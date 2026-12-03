@@ -1,0 +1,1 @@
+Modified by xllama: converted to GGUF Q8_0 with llama.cpp convert_hf_to_gguf.py at commit 8642541b2 (v0.8.0) from BAAI/bge-reranker-v2-m3 revision 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e. Licensed under the Apache License 2.0; see LICENSE.

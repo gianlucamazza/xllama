@@ -31,6 +31,7 @@ xllama::AppSettings MainPageController::CurrentSettings() const {
     s.diffuse_seed = m_diffuse_seed;
     s.sampling = m_sampling;
     s.n_predict = m_n_predict;
+    s.reasoning_budget = m_reasoning_budget;
     return s;
 }
 
@@ -56,6 +57,7 @@ void MainPageController::LoadSettings() {
         m_diffuse_seed = s.diffuse_seed;
         m_sampling = s.sampling;
         m_n_predict = s.n_predict;
+        m_reasoning_budget = s.reasoning_budget;
     }
 
     // settings.json "model", else model.txt (UTF-8, read the same way as the
@@ -255,6 +257,24 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     });
     auto nPredSlider = make_slider(m_n_predict, lim::kNPredictMin, lim::kNPredictMax, 16.0,
                                    L"Max new tokens (16–2048)");
+
+    // --- Reasoning budget (#680): off, or a token cap inside Max new tokens ---
+    // Off is its own switch, not a slider position, so no value means "none".
+    winrt::Windows::UI::Xaml::Controls::ToggleSwitch budgetToggle;
+    budgetToggle.Header(winrt::box_value(L"Reasoning budget (thinking models)"));
+    budgetToggle.OnContent(winrt::box_value(L"On: close the reasoning at the limit below"));
+    budgetToggle.OffContent(winrt::box_value(L"Off: the model reasons until it answers"));
+    budgetToggle.IsOn(m_reasoning_budget >= 0);
+    auto budgetSlider =
+        make_slider(m_reasoning_budget >= 0 ? m_reasoning_budget : 512, 0, lim::kReasoningBudgetMax,
+                    16.0, L"Reasoning tokens (0–2032; counts inside Max new tokens)");
+    budgetSlider.IsEnabled(budgetToggle.IsOn());
+    // The sender, not a captured copy: the toggle must not own a reference to itself.
+    budgetToggle.Toggled([budgetSlider](winrt::Windows::Foundation::IInspectable const& sender,
+                                        winrt::Windows::UI::Xaml::RoutedEventArgs const&) {
+        budgetSlider.IsEnabled(
+            sender.as<winrt::Windows::UI::Xaml::Controls::ToggleSwitch>().IsOn());
+    });
 
     // --- KV-cache reuse toggle (continuous decoding) ---
     winrt::Windows::UI::Xaml::Controls::ToggleSwitch kvToggle;
@@ -485,6 +505,23 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     lanSamplesToggle.OffContent(winrt::box_value(L"Off — samples rated on the pad only"));
     lanSamplesToggle.IsOn(m_train_lan_samples);
 
+    // Each run is a trained model of its own (#1076): the name typed here, or
+    // personalized-<UTC stamp> when the box is empty (personalize_target).
+    winrt::Windows::UI::Xaml::Controls::TextBox trainNameBox;
+    prepare_pad_text_box(trainNameBox);
+    trainNameBox.Header(winrt::box_value(
+        L"Name of the next trained model (optional; a name already used replaces that model)"));
+    trainNameBox.PlaceholderText(L"Empty: Personalized <date and time>");
+    trainNameBox.MaxLength(static_cast<int32_t>(::xllama::kPersonalizeNameMax));
+    auto trainNameError = field_error_line();
+    const auto train_name_error = [reserved = ReservedTrainIds()](std::string const& text) {
+        std::string err;
+        return ::xllama::personalize_target(text, 0, reserved, &err) ? std::string() : err;
+    };
+    revalidate_on_edit(trainNameBox, trainNameError, [train_name_error](std::string const& text) {
+        return train_name_error(text).empty();
+    });
+
     // --- Models trained on this console (#1075) ---
     // One is picked here and deleted after a confirmation. A ContentDialog
     // cannot open another, so the button closes Settings with the pick and
@@ -518,6 +555,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(loraStatus);
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
+    panel.Children().Append(trainNameBox);
+    panel.Children().Append(trainNameError);
     panel.Children().Append(trainedBox);
     panel.Children().Append(deleteTrained);
     #endif
@@ -528,6 +567,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(repSlider);
     panel.Children().Append(samplingReset);
     panel.Children().Append(nPredSlider);
+    panel.Children().Append(budgetToggle);
+    panel.Children().Append(budgetSlider);
     panel.Children().Append(kvToggle);
     #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(debugToggle);
@@ -613,6 +654,17 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                          L"The port must be a whole number from 1025 to 49151, except 11443. "
                          L"Change it or turn the LAN API off, then Save.");
         });
+    // A name that makes no trained id keeps the dialog open with the reason.
+    dlg.SecondaryButtonClick([trainNameBox, trainNameError,
+                              train_name_error](ContentDialog const&,
+                                                ContentDialogButtonClickEventArgs const& args) {
+        const std::string why =
+            train_name_error(::xllama::wstring_to_utf8(std::wstring(trainNameBox.Text().c_str())));
+        if (why.empty())
+            return;
+        args.Cancel(true);
+        refuse_field(trainNameBox, trainNameError, ::xllama::utf8_to_wstring(why));
+    });
     dlg.Closed([reveal](ContentDialog const&, ContentDialogClosedEventArgs const&) {
         reveal->requested = false;
         if (reveal->timer) {
@@ -638,7 +690,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             self->m_train_lan_samples = lanSamplesToggle.IsOn();
             self->SaveSettings();
         }
-        self->StartPersonalizeTrain();
+        self->StartPersonalizeTrain(std::wstring(trainNameBox.Text().c_str()));
         co_return;
     }
     #endif
@@ -656,6 +708,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     // (#223). The slider still shows the previous model’s value
     // until Settings is reopened, so a stale read must not clobber the knob.
     self->m_n_predict = static_cast<int>(nPredSlider.Value());
+    self->m_reasoning_budget = budgetToggle.IsOn() ? static_cast<int>(budgetSlider.Value())
+                                                   : ::xllama::kReasoningBudgetOff;
     if (mi >= 0 && mi < (int)model_keys.size()) {
         std::wstring new_model = model_keys[mi];
         self->SelectModel(new_model);

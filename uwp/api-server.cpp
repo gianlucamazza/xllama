@@ -33,6 +33,7 @@
     #include "xllama/api_policy.h"
     #include "xllama/api_pull_policy.h"
     #include "xllama/api_request_fields.h"
+    #include "xllama/api_rerank.h"
     #include "xllama/api_route.h"
     #include "xllama/api_sampling.h"
     #include "xllama/api_transcription.h"
@@ -848,7 +849,7 @@ struct CatalogueSessionPolicy {
     bool coding = false;
     bool gguf = false;
     bool embedding = false;
-    bool chat = true; // role_is_chat: false for embedding and transcription models
+    bool chat = true; // role_is_chat: false for embedding, transcription and rerank models
     std::string role; // catalogue role, for the error that names the right route
     // The catalogue's sampling layer: a request field it omits takes this.
     ::xllama::SamplingOverrides sampling;
@@ -875,24 +876,20 @@ CatalogueSessionPolicy catalogue_session_policy(const std::string& model) {
     return p;
 }
 
-// True when the console can serve `model` now: the resident model, or a
-// LocalState\models\<id> directory with a loadable layout. Raw paths (model.txt
-// may name one) are left to the session loader. The caller holds hub.mtx, so
-// this must not call current_model_id() (it try_locks the same mutex).
+std::filesystem::path local_root();
+
+// True when the console can serve `model` now: the resident model, or what
+// local_model_servable accepts (models\<id> with a loadable layout, or a model
+// trained on this console; trained_model.h), the same rule GET /v1/models
+// lists by. The role is each route's own check. Raw paths (model.txt may name
+// one) are left to the session loader. The caller holds hub.mtx, so this must
+// not call current_model_id() (it try_locks the same mutex).
 bool model_servable_locked(const std::string& model) {
     if (model.find_first_of("\\/:") != std::string::npos)
         return true;
     if (::xllama::session_hub().model == model)
         return true;
-    std::error_code ec;
-    const std::filesystem::path dir =
-        std::filesystem::path(::xllama::resolve_local_path("models")) / model;
-    if (!std::filesystem::is_directory(dir, ec))
-        return false;
-    std::vector<std::string> files;
-    for (const auto& f : std::filesystem::directory_iterator(dir, ec))
-        files.push_back(f.path().filename().string());
-    return ::xllama::model_dir_files_ready(files);
+    return ::xllama::local_model_servable(local_root(), model);
 }
 
 std::string model_not_found(const std::string& model) {
@@ -1059,14 +1056,12 @@ std::string write_tool_proposal(::xllama::GenerateParams gp, const ::xllama::Too
 // Client-side tool proposal. The process does not run the tool. One generate,
 // constrained by the template's own grammar (ADR 0005), then its parser. KV reuse stays off: the
 // schema lives in the template's system prefix, so a pinned plain-chat prefix would be wrong.
-std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields,
-                                        ::xllama::ToolRequest& request, ::xllama::Session* session,
-                                        const std::string& model, bool thinking,
-                                        bool model_is_coding, int policy_n_ctx, int n_predict,
-                                        const ::xllama::SamplingOverrides& model_sampling,
-                                        ::xllama::ApiActivity::Ticket& ticket, const char*& status,
-                                        StreamSocket const& socket, bool stream,
-                                        const ChatResponse& response) {
+std::string handle_tool_proposal_locked(
+    const ::xllama::ApiRequestFields& fields, ::xllama::ToolRequest& request,
+    ::xllama::Session* session, const std::string& model, bool thinking, int reasoning_budget,
+    bool model_is_coding, int policy_n_ctx, int n_predict,
+    const ::xllama::SamplingOverrides& model_sampling, ::xllama::ApiActivity::Ticket& ticket,
+    const char*& status, StreamSocket const& socket, bool stream, const ChatResponse& response) {
     using Clock = std::chrono::steady_clock;
     const auto started = Clock::now();
     bool has_system = false;
@@ -1087,6 +1082,7 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
     ::xllama::GenerateParams gp;
     gp.reuse_kv = false;
     gp.n_predict = n_predict;
+    gp.reasoning_budget = reasoning_budget; // #680: inside n_predict
     fill_sampling(fields, model_sampling, gp);
     ::xllama::ToolTemplateFit fit;
     try {
@@ -1158,13 +1154,16 @@ std::string handle_tool_proposal_locked(const ::xllama::ApiRequestFields& fields
 // |native| is the parsed Ollama request for /api/chat and /api/generate (its
 // canonical body is |body|), null for /v1/chat/completions. |thinking| is the
 // request's effective reasoning, decided before admission (decide_reasoning,
-// reasoning_control.h); plain chat and a tool proposal both render it. Errors
+// reasoning_control.h); plain chat and a tool proposal both render it, and
+// its budget (#680) is checked here against the reply limit. Errors
 // return the OpenAI error shape; handle_connection rewrites them for a native
 // client.
 std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const std::string& body,
                                const char*& status, ::xllama::ApiActivity::Ticket& ticket,
                                StreamSocket const& socket, bool stream, ChatResponse& response,
-                               const ::xllama::OllamaRequest* native, bool thinking) {
+                               const ::xllama::OllamaRequest* native,
+                               const ::xllama::ReasoningDecision& reasoning) {
+    const bool thinking = reasoning.thinking;
     // A tool proposal is parsed here and executed by the client. This process
     // does not run tools. Plain chat (no schema, empty tools, tool_choice none)
     // stays on ChatFormat below. A native transcript that replays tool calls
@@ -1247,6 +1246,10 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
                     "model '" + model +
                     "' is an embedding model and cannot be used for chat completions; "
                     "use /api/embed or /v1/embeddings instead");
+            if (::xllama::role_is_rerank(policy.role))
+                return openai_error_json("model '" + model +
+                                         "' is a reranker and cannot be used for chat "
+                                         "completions; use /v1/rerank instead");
             return openai_error_json("model '" + model + "' has catalogue role '" + policy.role +
                                      "' and cannot be used for chat completions");
         }
@@ -1281,6 +1284,23 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
         if (!sampling_error.empty()) {
             status = "400 Bad Request";
             return openai_error_json(sampling_error);
+        }
+        // #680: the budget counts inside the reply limit, and only the
+        // llama.cpp decode loop enforces it.
+        if (reasoning.budget != ::xllama::kReasoningBudgetOff) {
+            if (::xllama::Session::backend_for(sp) != ::xllama::Backend::LlamaCpp) {
+                status = "400 Bad Request";
+                return openai_error_json(::xllama::kOrtReasoningBudgetError,
+                                         ::xllama::kReasoningBudgetUnsupportedCode,
+                                         reasoning.budget_param);
+            }
+            if (const std::string error =
+                    ::xllama::reasoning_budget_room_error(reasoning.budget, n_predict);
+                !error.empty()) {
+                status = "400 Bad Request";
+                return openai_error_json(std::string(reasoning.budget_param) + " " + error,
+                                         "invalid_value", reasoning.budget_param);
+            }
         }
         if (proposal && ::xllama::Session::backend_for(sp) != ::xllama::Backend::LlamaCpp) {
             status = "400 Bad Request";
@@ -1336,13 +1356,20 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
                 return openai_error_json(loaded_limit.error);
             }
             n_predict = loaded_limit.value;
+            if (const std::string error =
+                    ::xllama::reasoning_budget_room_error(reasoning.budget, n_predict);
+                !error.empty()) {
+                status = "400 Bad Request";
+                return openai_error_json(std::string(reasoning.budget_param) + " " + error,
+                                         "invalid_value", reasoning.budget_param);
+            }
         }
     }
 
     if (proposal)
-        return handle_tool_proposal_locked(fields, request, session, model, thinking,
-                                           model_is_coding, policy_n_ctx, n_predict, model_sampling,
-                                           ticket, status, socket, stream, response);
+        return handle_tool_proposal_locked(
+            fields, request, session, model, thinking, reasoning.budget, model_is_coding,
+            policy_n_ctx, n_predict, model_sampling, ticket, status, socket, stream, response);
 
     // Small instruct models degrade badly with an empty system turn (they
     // hallucinate the next role instead of answering); the chat UI always seeds
@@ -1358,6 +1385,7 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
     // Validated above, before the model load: the budget below needs to know how
     // much room the reply asks for.
     gp.n_predict = n_predict;
+    gp.reasoning_budget = reasoning.budget; // #680: inside n_predict
 
     // Same budget as the chat UI, same primitive, same tokenizer: the oldest
     // messages[] entries are dropped until the prompt plus the requested reply fit
@@ -1496,30 +1524,15 @@ std::filesystem::path local_root() {
         winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
 }
 
-// Catalogue ids ready to serve: every LocalState\models\<id> whose files make
-// it loadable (model_dir_files_ready — base GGUF or ORT layout). The active /
-// hinted model is appended if it is not already in the list (model.txt may
-// name a raw path outside the catalogue). Sorted for stable output; the scan
-// touches no shared state, so no hub lock is needed.
+// Ids ready to serve: what local_model_servable accepts in LocalState\models
+// and LocalState\trained (trained_model.h), the rule every request that names
+// a model is checked by too. The active / hinted model is appended if it is not
+// already in the list (model.txt may name a raw path outside the catalogue).
+// Sorted for stable output; the scan touches no shared state, so no hub lock is
+// needed.
 std::vector<std::string> servable_model_ids() {
-    std::vector<std::string> ids;
-    std::error_code ec;
+    std::vector<std::string> ids = ::xllama::local_servable_model_ids(local_root());
     const std::filesystem::path root = ::xllama::resolve_local_path("models");
-    for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
-        if (!entry.is_directory(ec))
-            continue;
-        std::vector<std::string> files;
-        for (const auto& f : std::filesystem::directory_iterator(entry.path(), ec))
-            files.push_back(f.path().filename().string());
-        if (::xllama::model_dir_files_ready(files))
-            ids.push_back(entry.path().filename().string());
-    }
-    // Models trained on this console live apart, in LocalState\trained.
-    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(
-             std::filesystem::path(::xllama::resolve_local_path("")).parent_path()))
-        if (std::find(ids.begin(), ids.end(), t.id) == ids.end())
-            ids.push_back(t.id);
-    std::sort(ids.begin(), ids.end());
     const std::string current = current_model_id();
     if (!current.empty() && !::xllama::usb_import_pending(root / current) &&
         std::find(ids.begin(), ids.end(), current) == ids.end())
@@ -1616,9 +1629,13 @@ std::string models_json() {
         if (m.active && active_n_ctx > 0)
             m.n_ctx = active_n_ctx;
         m.embedding = ::xllama::role_is_embedding(m.role);
+        m.rerank = ::xllama::role_is_rerank(m.role);
         const bool chat = ::xllama::role_is_chat(m.role);
         m.reasoning = ::xllama::model_is_thinking(id);
         m.reasoning_control = chat && ::xllama::model_supports_reasoning_control(id);
+        // #680: only the llama.cpp decode loop enforces a budget.
+        m.reasoning_budget =
+            chat && m.kind == "gguf" && ::xllama::model_supports_reasoning_budget(id);
         m.tools = m.kind == "gguf" && chat && gguf_model_renders_tools(id);
         // What a chat request that sets no sampling field gets for this model.
         m.has_sampling = chat && m.kind != "diffusion";
@@ -1992,8 +2009,8 @@ std::string handle_training_status() {
     const std::string done_raw = ::xllama::read_local_text("training/result.done");
     const std::string done = ::xllama::parse_train_result_done(done_raw);
     const std::string progress = ::xllama::read_local_text("training/progress.json");
-    const std::string result_path =
-        ::xllama::resolve_local_path("training/out/personalized/result.json");
+    const std::string result_path = ::xllama::resolve_local_path(
+        std::string(::xllama::kPersonalizeDefaultOutDir) + "/result.json");
     const std::string result_body = read_file_bytes(result_path);
 
     std::string state = "idle";
@@ -2020,23 +2037,8 @@ std::string handle_training_status() {
         if (JsonObject::TryParse(winrt::to_hstring(result_body), res) && res)
             root.Insert(L"result", res);
     }
-    // The model the in-app runs publish, with what it was trained from.
-    for (const ::xllama::TrainedModel& t : ::xllama::list_trained_models(local_root())) {
-        if (t.id != ::xllama::kPersonalizedModelId)
-            continue;
-        JsonObject model;
-        model.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(t.id)));
-        model.Insert(L"display", JsonValue::CreateStringValue(winrt::to_hstring(t.display)));
-        model.Insert(L"base", t.base.id.empty()
-                                  ? JsonValue::CreateNullValue()
-                                  : JsonValue::CreateStringValue(winrt::to_hstring(t.base.id)));
-        model.Insert(L"base_source",
-                     JsonValue::CreateStringValue(winrt::to_hstring(t.base.source)));
-        model.Insert(L"created", JsonValue::CreateStringValue(winrt::to_hstring(t.created)));
-        model.Insert(L"samples", JsonValue::CreateNumberValue(t.samples));
-        root.Insert(L"model", model);
-    }
-    // What the last in-app run ended as, in the words the GUI showed. A run in
+    // What the last in-app run ended as, in the words the GUI showed, and the
+    // trained model it published (#1076: each run is its own id). A run in
     // progress has none: the file is removed when a run starts.
     const std::string outcome_body = ::xllama::read_local_text("training/outcome.json");
     if (!outcome_body.empty() && state != "running") {
@@ -2045,6 +2047,25 @@ std::string handle_training_status() {
             outcome.HasKey(L"outcome") && outcome.HasKey(L"message")) {
             root.Insert(L"outcome", outcome.Lookup(L"outcome"));
             root.Insert(L"outcome_message", outcome.Lookup(L"message"));
+            const std::string published = winrt::to_string(outcome.GetNamedString(L"model", L""));
+            // The model, with what it was trained from, while it is still there.
+            if (const auto t = published.empty()
+                                   ? std::nullopt
+                                   : ::xllama::read_trained_model(local_root(), published)) {
+                JsonObject model;
+                model.Insert(L"id", JsonValue::CreateStringValue(winrt::to_hstring(t->id)));
+                model.Insert(L"display",
+                             JsonValue::CreateStringValue(winrt::to_hstring(t->display)));
+                model.Insert(L"base", t->base.id.empty() ? JsonValue::CreateNullValue()
+                                                         : JsonValue::CreateStringValue(
+                                                               winrt::to_hstring(t->base.id)));
+                model.Insert(L"base_source",
+                             JsonValue::CreateStringValue(winrt::to_hstring(t->base.source)));
+                model.Insert(L"created",
+                             JsonValue::CreateStringValue(winrt::to_hstring(t->created)));
+                model.Insert(L"samples", JsonValue::CreateNumberValue(t->samples));
+                root.Insert(L"model", model);
+            }
         }
     }
     // usable_samples is what the next in-app run would take: pad samples, plus
@@ -2227,6 +2248,72 @@ TranscriptionResponse handle_transcription_locked(const HttpRequest& req) {
 }
     #endif // XLLAMA_USE_ORT
 
+    #ifdef XLLAMA_USE_LLAMA
+// POST /v1/rerank (#558): a cross-encoder reranker is a transient job, as a
+// transcription is. The caller holds the compute permit and hub.mtx. The
+// reranker loads beside the resident chat model when its catalogue
+// headroom_mb fits under the App limit, else the chat model is released first
+// (transient_job.h), and it is freed when the request ends.
+std::string handle_rerank_locked(const std::string& body, const char*& status,
+                                 ::xllama::ApiActivity::Ticket& ticket) {
+    ::xllama::RerankRefusal refusal;
+    const auto request = ::xllama::read_rerank_request(body, &refusal);
+    if (!request) {
+        status = refusal.status;
+        return openai_error_json(refusal.message, "invalid_value",
+                                 refusal.param.empty() ? nullptr : refusal.param.c_str());
+    }
+    ticket.model(request->model);
+    // 404 before 400, as chat: a model that is not here is not here, whatever
+    // its role; one that is here with another role names the right route.
+    if (!model_servable_locked(request->model)) {
+        status = "404 Not Found";
+        return openai_error_json(model_not_found(request->model));
+    }
+    const CatalogueSessionPolicy policy = catalogue_session_policy(request->model);
+    if (!::xllama::role_is_rerank(policy.role) || !policy.gguf) {
+        status = "400 Bad Request";
+        return openai_error_json("model '" + request->model + "' has catalogue role '" +
+                                     policy.role + "'; /v1/rerank takes a GGUF reranker",
+                                 "invalid_value", "model");
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    if (::xllama::make_room_for_transient_job_locked(
+            ::xllama::session_hub(), ::xllama::CatalogueHeadroomMb(request->model),
+            ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
+        ::xllama::log_output(
+            "[xllama] api: released the resident chat model to fit the reranker\n");
+    ::xllama::SessionParams sp = ::xllama::CatalogueSessionParams(request->model); // ADR 0007
+    sp.rerank = true;
+    std::string err;
+    const std::unique_ptr<::xllama::Session> session = ::xllama::Session::create(sp, &err);
+    if (!session) {
+        status = ::xllama::is_memory_refusal(err) ? "400 Bad Request" : "500 Internal Server Error";
+        return openai_error_json("session create failed: " + err);
+    }
+    const ::xllama::RerankResult result = session->rerank(request->params);
+    if (!result.success) {
+        status = result.input_error ? "400 Bad Request" : "500 Internal Server Error";
+        return openai_error_json(result.error_msg, result.input_error ? "invalid_value" : nullptr,
+                                 result.input_error ? "documents" : nullptr);
+    }
+    ticket.tokens(result.n_tokens, 0);
+    const auto finished = std::chrono::steady_clock::now();
+    ::xllama::log_output(
+        "[rerank] model=" + request->model +
+        " documents=" + std::to_string(request->params.documents.size()) + " tokens=" +
+        std::to_string(result.n_tokens) + " truncated=" + std::to_string(result.truncated_pairs) +
+        " max_pair=" + std::to_string(result.max_pair_tokens) +
+        " peak_ws_mb=" + std::to_string(::xllama::peak_working_set_mb()) + " total_ms=" +
+        std::to_string(
+            std::chrono::duration_cast<std::chrono::milliseconds>(finished - started).count()) +
+        "\n");
+    status = "200 OK";
+    return ::xllama::rerank_reply_json(*request, result.scores, result.n_tokens);
+}
+    #endif // XLLAMA_USE_LLAMA
+
 bool same_pull_manifest_entry(const ::xllama::ManifestEntry& a, const ::xllama::ManifestEntry& b) {
     if (a.name != b.name || a.kind != b.kind || a.role != b.role ||
         a.hf_base_url != b.hf_base_url || a.n_ctx != b.n_ctx || a.files.size() != b.files.size())
@@ -2308,6 +2395,7 @@ std::string catalog_list_json() {
         e.pullable = ::xllama::api_pull_model_allowed(pull_descriptor(entry, trust)) &&
                      pull_entry_loads_as_bundled(entry, effective_manifest);
         e.embedding = ::xllama::role_is_embedding(e.role);
+        e.rerank = ::xllama::role_is_rerank(e.role);
         e.reasoning = ::xllama::model_is_thinking(e.id);
         e.has_sampling = ::xllama::role_is_chat(e.role);
         e.sampling = ::xllama::resolve_sampling(entry.sampling);
@@ -2443,8 +2531,9 @@ void handle_pull(StreamSocket const& socket, const std::string& body, uint64_t g
         return;
     }
 
-    // A transcription model loads per request (ADR 0016 §3): the download is
-    // the whole pull, and the resident chat model stays as it is.
+    // A transcription model (ADR 0016 §3) or a reranker (#558) loads per
+    // request: the download is the whole pull, and the resident chat model
+    // stays as it is.
     if (!::xllama::api_pull_loads_session(::xllama::wstring_to_utf8(entry->role))) {
         if (output) {
             (void)output->write_line(pull_event_json("success"));
@@ -2814,9 +2903,8 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             {
                 const KeepAliveAtEnd keep_alive{response};
                 try {
-                    json =
-                        handle_chat_locked(fields, body, status, ticket, socket, stream, response,
-                                           native ? &*native : nullptr, reasoning.thinking);
+                    json = handle_chat_locked(fields, body, status, ticket, socket, stream,
+                                              response, native ? &*native : nullptr, reasoning);
                     // Native Ollama errors are {"error":"<text>"}.
                     if (native && status[0] != '2' && !json.empty())
                         json = ollama_error_json(error_text(json));
@@ -2985,6 +3073,48 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             record_outcome(ticket, reply.status, reply.body);
             write_raw(socket,
                       ::xllama::http_response(reply.status, reply.content_type, reply.body));
+            return;
+        }
+    #endif
+
+    #ifdef XLLAMA_USE_LLAMA
+        // #558: rerank, a transient job under the compute permit.
+        if (route == ::xllama::ApiRoute::Rerank) {
+            auto compute_permit = acquire_compute_job_or_busy();
+            if (!compute_permit) {
+                activity().busy();
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                return;
+            }
+            std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
+            if (!lk.owns_lock()) {
+                activity().busy();
+                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                return;
+            }
+            bool active = false;
+            {
+                std::lock_guard<std::mutex> state_lock(g_state_mtx);
+                active = g_status.state == ServerState::Running && generation == g_generation;
+            }
+            if (!active) {
+                write_response(socket, "503 Service Unavailable",
+                               openai_error_json("server stopped"));
+                return;
+            }
+            auto ticket = activity().begin("rerank");
+            const char* status = "200 OK";
+            std::string json;
+            try {
+                json = handle_rerank_locked(req.body, status, ticket);
+            } catch (...) {
+                const ::xllama::ApiFailureReply failure = reply_for_current_exception(
+                    "rerank", "malformed request body", "rerank failed");
+                status = failure.status;
+                json = openai_error_json(failure.message);
+            }
+            record_outcome(ticket, status, json);
+            write_response(socket, status, json);
             return;
         }
     #endif

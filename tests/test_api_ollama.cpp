@@ -106,7 +106,10 @@ TEST_CASE("Ollama: requests xllama cannot honour are refused before admission") 
         return parse_ollama_request(body, route).error;
     };
     for (const auto route : {OllamaRoute::Chat, OllamaRoute::Generate}) {
-        for (const char* field : {"reasoning_budget_tokens", "max_reasoning_tokens"}) {
+        // No Ollama option carries a reasoning budget (#680): every spelling
+        // is refused on the native routes.
+        for (const char* field :
+             {"reasoning_budget_tokens", "thinking_budget_tokens", "max_reasoning_tokens"}) {
             json input{{"model", "chat"}, {field, 0}};
             CHECK(parse_ollama_request(input.dump(), route).error ==
                   std::string(field) + " is unsupported");

@@ -5,11 +5,13 @@
 
 #include "xllama/api_chat_wire.h"
 #include "xllama/atomic_file.h"
+#include "xllama/model_provision.h"
 #include "xllama/utf8_utils.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <fstream>
 #include <sstream>
@@ -126,9 +128,14 @@ std::string utc_timestamp_now() {
     return utc_timestamp(std::time(nullptr));
 }
 
+const char* trained_weight_file(const TrainedModel& m) {
+    return m.adapter ? kTrainedAdapterFile : kTrainedModelFile;
+}
+
 std::string format_trained_provenance(const TrainedModel& m) {
     Json root;
-    root["schema"] = kTrainedProvenanceSchema;
+    // Schema 1 is a merged model; schema 2 is the first that can say `adapter`.
+    root["schema"] = m.adapter ? 2 : 1;
     root["id"] = m.id;
     root["display"] = m.display;
     root["base"] = {{"id", m.base.id},
@@ -141,6 +148,8 @@ std::string format_trained_provenance(const TrainedModel& m) {
     root["retention"] = {
         {"base", m.retention_base}, {"trained", m.retention_trained}, {"limit", m.retention_limit}};
     root["model_bytes"] = m.model_bytes;
+    if (m.adapter)
+        root["adapter"] = {{"file", kTrainedAdapterFile}, {"scale", m.adapter_scale}};
     return root.dump(2) + "\n";
 }
 
@@ -187,6 +196,66 @@ std::optional<TrainedModel> parse_trained_provenance(std::string_view json, std:
     }
     const double bytes = number_field(root, "model_bytes");
     m.model_bytes = bytes > 0 ? static_cast<std::uint64_t>(bytes) : 0;
+    if (const auto a = root.find("adapter"); a != root.end()) {
+        if (schema->get<int>() < 2 || !a->is_object()) {
+            set_err(err, "provenance.json has an adapter that its schema cannot say");
+            return std::nullopt;
+        }
+        if (text_field(*a, "file") != kTrainedAdapterFile) {
+            set_err(err, std::string("provenance.json adapter file is not ") + kTrainedAdapterFile);
+            return std::nullopt;
+        }
+        const auto scale = a->find("scale");
+        if (scale != a->end() && (!scale->is_number() || !std::isfinite(scale->get<double>()) ||
+                                  scale->get<double>() <= 0.0)) {
+            set_err(err, "provenance.json adapter scale is not a positive number");
+            return std::nullopt;
+        }
+        if (m.base.id.empty()) {
+            set_err(err, "provenance.json adapter names no base catalogue model");
+            return std::nullopt;
+        }
+        m.adapter = true;
+        m.adapter_scale = scale != a->end() ? scale->get<double>() : 1.0;
+    }
+    return m;
+}
+
+std::optional<TrainedModel> read_trained_model(const fs::path& local, const std::string& id,
+                                               std::string* why) {
+    set_err(why, "");
+    std::error_code ec;
+    const fs::path dir = local / kTrainedRootDir / fs::u8path(id);
+    // An empty directory is what removing a model's files leaves (WDP deletes
+    // files, not directories): no model, and nothing to report.
+    if (!fs::is_directory(dir, ec) || fs::is_empty(dir, ec))
+        return std::nullopt;
+    if (!trained_model_id_valid(id)) {
+        set_err(why, "not a trained model id");
+        return std::nullopt;
+    }
+    if (fs::exists(dir / kTrainedRemovingMarker, ec)) {
+        set_err(why, "being removed");
+        return std::nullopt;
+    }
+    if (!fs::is_regular_file(dir / kModelCompleteMarker, ec)) {
+        set_err(why, "incomplete");
+        return std::nullopt;
+    }
+    std::string error;
+    auto m = parse_trained_provenance(read_bytes(dir / kTrainedProvenanceFile), &error);
+    if (!m) {
+        set_err(why, error);
+        return std::nullopt;
+    }
+    if (m->id != id) {
+        set_err(why, "provenance.json names " + m->id);
+        return std::nullopt;
+    }
+    if (!fs::is_regular_file(dir / trained_weight_file(*m), ec)) {
+        set_err(why, std::string("incomplete: no ") + trained_weight_file(*m));
+        return std::nullopt;
+    }
     return m;
 }
 
@@ -194,47 +263,59 @@ std::vector<TrainedModel> list_trained_models(const fs::path& local,
                                               std::vector<std::string>* skipped) {
     std::vector<TrainedModel> out;
     std::error_code ec;
-    const fs::path root = local / kTrainedRootDir;
-    for (const auto& dir : fs::directory_iterator(root, ec)) {
+    for (const auto& dir : fs::directory_iterator(local / kTrainedRootDir, ec)) {
         if (!dir.is_directory(ec))
             continue;
         const std::string name = dir.path().filename().string();
-        auto skip = [&](const std::string& why) {
-            if (skipped)
-                skipped->push_back(std::string(kTrainedRootDir) + "/" + name + ": " + why);
-        };
-        // An empty directory is what removing a model's files leaves (WDP
-        // deletes files, not directories): nothing to list, nothing to report.
-        if (fs::is_empty(dir.path(), ec))
-            continue;
-        if (!trained_model_id_valid(name)) {
-            skip("not a trained model id");
-            continue;
-        }
-        if (fs::exists(dir.path() / kTrainedRemovingMarker, ec)) {
-            skip("being removed");
-            continue;
-        }
-        if (!fs::is_regular_file(dir.path() / kModelCompleteMarker, ec) ||
-            !fs::is_regular_file(dir.path() / kTrainedModelFile, ec)) {
-            skip("incomplete");
-            continue;
-        }
-        std::string error;
-        auto m = parse_trained_provenance(read_bytes(dir.path() / kTrainedProvenanceFile), &error);
-        if (!m) {
-            skip(error);
-            continue;
-        }
-        if (m->id != name) {
-            skip("provenance.json names " + m->id);
-            continue;
-        }
-        out.push_back(std::move(*m));
+        std::string why;
+        if (auto m = read_trained_model(local, name, &why))
+            out.push_back(std::move(*m));
+        else if (!why.empty() && skipped)
+            skipped->push_back(std::string(kTrainedRootDir) + "/" + name + ": " + why);
     }
     std::sort(out.begin(), out.end(),
               [](const TrainedModel& a, const TrainedModel& b) { return a.id < b.id; });
     return out;
+}
+
+namespace {
+bool dir_loadable(const fs::path& dir) {
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec))
+        return false;
+    std::vector<std::string> files;
+    for (const auto& f : fs::directory_iterator(dir, ec))
+        files.push_back(f.path().filename().string());
+    return !ec && model_dir_files_ready(files);
+}
+
+bool plain_id(const std::string& id) {
+    return !id.empty() && id.find_first_of("\\/:") == std::string::npos && id != "." &&
+           id.find("..") == std::string::npos;
+}
+} // namespace
+
+bool local_model_servable(const fs::path& local, const std::string& id) {
+    if (!plain_id(id))
+        return false;
+    if (const auto t = read_trained_model(local, id))
+        return !t->adapter ||
+               (plain_id(t->base.id) && dir_loadable(local / kModelsRootDir / t->base.id));
+    return dir_loadable(local / kModelsRootDir / fs::u8path(id));
+}
+
+std::vector<std::string> local_servable_model_ids(const fs::path& local) {
+    std::vector<std::string> ids;
+    std::error_code ec;
+    for (const char* root : {kModelsRootDir, kTrainedRootDir})
+        for (const auto& entry : fs::directory_iterator(local / root, ec)) {
+            const std::string id = entry.path().filename().string();
+            if (entry.is_directory(ec) && local_model_servable(local, id) &&
+                std::find(ids.begin(), ids.end(), id) == ids.end())
+                ids.push_back(id);
+        }
+    std::sort(ids.begin(), ids.end());
+    return ids;
 }
 
 fs::path local_model_dir(const fs::path& local, const std::string& id) {
@@ -250,7 +331,8 @@ ManifestEntry trained_manifest_entry(const TrainedModel& m, const ManifestEntry*
     e.name = utf8_to_wstring(m.id);
     e.display = utf8_to_wstring(m.display);
     e.kind = L"gguf";
-    e.files = {ModelFile{utf8_to_wstring(kTrainedModelFile), L"", m.model_bytes, L"", L"weight"}};
+    e.files = {
+        ModelFile{utf8_to_wstring(trained_weight_file(m)), L"", m.model_bytes, L"", L"weight"}};
     e.origin = ModelOrigin::Trained;
     e.base = utf8_to_wstring(m.base.id);
     if (base_entry) {
@@ -259,7 +341,21 @@ ManifestEntry trained_manifest_entry(const TrainedModel& m, const ManifestEntry*
         e.model_name = base_entry->model_name;
         e.maker = base_entry->maker;
     }
+    if (m.adapter) {
+        e.lora = utf8_to_wstring(kTrainedAdapterFile);
+        e.lora_scale = m.adapter_scale;
+        if (base_entry) {
+            // The base file is what loads: its measured limits hold.
+            e.n_ctx = base_entry->n_ctx;
+            e.gpu_layers = base_entry->gpu_layers;
+            e.headroom_mb = base_entry->headroom_mb;
+        }
+    }
     return e;
+}
+
+std::wstring trained_adapter_base(const ManifestEntry& e) {
+    return e.origin == ModelOrigin::Trained && !e.lora.empty() ? e.base : std::wstring();
 }
 
 void merge_trained_entries(std::vector<ManifestEntry>& catalogue,
@@ -282,6 +378,12 @@ void merge_trained_entries(std::vector<ManifestEntry>& catalogue,
                 if (catalogue[i].name == utf8_to_wstring(m.base.id) &&
                     catalogue[i].origin == ModelOrigin::Catalogue)
                     base = &catalogue[i];
+        if (m.adapter && (!base || base->kind != L"gguf")) {
+            if (skipped)
+                skipped->push_back(std::string(kTrainedRootDir) + "/" + m.id + ": its base " +
+                                   m.base.id + " is not a catalogue GGUF model");
+            continue;
+        }
         ManifestEntry e = trained_manifest_entry(m, base);
         catalogue.push_back(std::move(e));
     }
@@ -295,6 +397,13 @@ bool recover_trained_model(const fs::path& local, const std::string& id, std::st
     const fs::path dir = local / kTrainedRootDir / id;
     const fs::path pending = dir / ".publish-pending";
     try {
+        // What deleting a model's files over the Device Portal leaves (WDP
+        // removes files, not directories): an empty directory, dropped here.
+        std::error_code ec;
+        if (fs::is_directory(dir, ec) && fs::is_empty(dir, ec)) {
+            fs::remove(dir, ec);
+            return true;
+        }
         // A removal that did not finish: nothing in the directory is a model.
         if (fs::exists(dir / kTrainedRemovingMarker)) {
             remove_directory_durably(dir);
@@ -374,6 +483,16 @@ bool publish_trained_model(const fs::path& local, TrainedModel meta, const fs::p
                            std::string* err) {
     if (!trained_model_id_valid(meta.id)) {
         set_err(err, "invalid trained model id");
+        return false;
+    }
+    if (meta.adapter) {
+        set_err(err, "an adapter model is published by uploading its directory");
+        return false;
+    }
+    if (const auto current = read_trained_model(local, meta.id); current && current->adapter) {
+        set_err(err, "trained model " + meta.id +
+                         " is a LoRA adapter; merged weights do not "
+                         "replace it");
         return false;
     }
     const fs::path dir = local / kTrainedRootDir / meta.id;
