@@ -367,6 +367,8 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             ApDispatchSync([this, id]() { LoadConversation(id); });
         } else if (a.op == "set_model") {
             std::wstring name = a.arg;
+            // Pre-loads finished before this selection (#1123, below).
+            const std::uint64_t preloads_before = m_preload_outcomes.epoch();
             // Same as ShowSettings' Save path, plus clear the sticky routed model
             // so the next send re-decides the EP for the new model. Catalogue
             // n_predict (thinking 1024) applies here so gates need not restate it.
@@ -389,6 +391,18 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                                                  ::xllama::wstring_to_utf8(status.substr(2)));
                     if (std::chrono::steady_clock::now() >= deadline)
                         throw std::runtime_error("set_model: model readiness timeout");
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+                // #1123: the ready path starts the session pre-load on its own
+                // thread, holding the compute permit for the whole load, so the
+                // next action that takes the permit without waiting
+                // (generate_image, gpu_selftest, dump_logits) found it busy.
+                // Return once this selection's pre-load has settled: loaded,
+                // failed, or deferred to a permit someone else holds.
+                const std::string selected = ::xllama::wstring_to_utf8(name);
+                while (!m_preload_outcomes.settled_since(preloads_before, selected)) {
+                    if (std::chrono::steady_clock::now() >= deadline)
+                        throw std::runtime_error("set_model: session preload timeout");
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 }
             }
