@@ -1,6 +1,6 @@
 # xllama privacy policy
 
-**Last updated:** 1 December 2026
+**Last updated:** 2 December 2026
 **Applies to:** the xllama app distributed through the Microsoft Store ("Store
 edition"), and the xllama builds published on GitHub.
 **Controller:** Gianluca Mazza, publisher of xllama (Italy).
@@ -23,7 +23,8 @@ service.
 ## Store edition
 
 The Store edition is a reduced build. It has no image generation, no
-local-network (LAN) API, no USB model loading and no debug or headless modes.
+dictation and no microphone access, no local-network (LAN) API, no USB model
+loading and no debug or headless modes.
 The only network permission it uses is outbound internet access, to download
 model files. Builds published on GitHub for Developer Mode can include an
 optional local-network API, which is off by default; it is described in the
@@ -46,6 +47,14 @@ The following are stored only in the app's own storage on your device:
 
 The developer does not receive these files. You can delete them by clearing the
 app's data or uninstalling the app.
+
+Dictation (Developer Mode builds only): the app records from the microphone
+only while you dictate (while you hold X, or between two presses of Dictate).
+The audio is kept in memory, transcribed on the device and then discarded. It
+is never written to storage, chat history or logs, and never leaves the device.
+The text goes into the prompt box, where it is handled like anything you type.
+The app stores only your dictation settings: the language, the speech-to-text
+model and the microphone you chose.
 
 ## Data that leaves your device
 
