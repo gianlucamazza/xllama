@@ -438,11 +438,12 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
     using nlohmann::json;
     D3d12DeviceCapabilities caps;
     const auto empty = json::parse(format_d3d12_capabilities_json(caps));
-    CHECK(empty.at("schema_version") == 3);
+    CHECK(empty.at("schema_version") == 4);
     CHECK(empty.at("backend_ready") == false);
     for (const char* field :
          {"device_created", "adapter_luid", "software_adapter", "feature_level_through_12_1",
-          "shader_model_through_6_4", "uma", "cache_coherent_uma", "wave_ops",
+          "shader_model_through_6_4", "shader_model_highest", "uma", "cache_coherent_uma",
+          "wave_ops",
           "wave_lane_count_min", "wave_lane_count_max", "native_16bit_shader_ops",
           "local_budget_bytes", "local_usage_bytes", "resource_binding_tier", "resource_heap_tier",
           "root_signature_query_hresult", "root_signature_through_1_1",
@@ -460,6 +461,7 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
     caps.software_adapter = false;
     caps.feature_level_through_12_1 = "11.0";
     caps.shader_model_through_6_4 = "6.4";
+    caps.shader_model_highest = "6.7"; // what the runtime returned, not clamped (E9)
     caps.uma = true;
     caps.cache_coherent_uma = false;
     caps.wave_ops = false;
@@ -473,6 +475,7 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
     CHECK(report.at("software_adapter") == false);
     CHECK(report.at("feature_level_through_12_1") == "11.0");
     CHECK(report.at("shader_model_through_6_4") == "6.4");
+    CHECK(report.at("shader_model_highest") == "6.7");
     CHECK(report.at("uma") == true);
     CHECK(report.at("cache_coherent_uma") == false);
     CHECK(report.at("wave_ops") == false);
@@ -503,7 +506,7 @@ TEST_CASE("ggml_d3d12: capability JSON reports the backend queue only and the ro
     CHECK(report.at("direct_queue").at("timestamp_frequency_hz") == 10000000);
     CHECK(report.at("direct_queue").at("device_removed_reason_hresult") == 0);
     // Schema 3 (#933): the capture creates no queue, so it has none to report.
-    CHECK(report.at("schema_version") == 3);
+    CHECK(report.at("schema_version") == 4);
     CHECK_FALSE(report.contains("compute_queue"));
     CHECK_FALSE(report.contains("copy_queue"));
 }
