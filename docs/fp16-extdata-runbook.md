@@ -13,6 +13,12 @@ history and `CHANGELOG.md`.
   inference OOMs inside the measured GPU budget
   ([uwp-constraints.md](uwp-constraints.md) §7). The external-data fix
   enables large CPU/int4 models, not larger GPU text models.
+- **Catalogue entries on external data (#893):** `smollm2-360m-cpu-int4`
+  ships its weights as `model.onnx.data` and loads through this patched DLL:
+  the mapped layout keeps the token-embedding table out of the private working
+  set. Entries that did not pass the Series S measurement stay merged.
+  Mechanism, numbers and the per-entry verdicts:
+  [uwp-constraints.md](uwp-constraints.md) §1 and §8.
 
 These patches ship through the hash-pinned `vendor-dlls-v2` artifact:
 

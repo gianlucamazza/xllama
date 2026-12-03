@@ -1,0 +1,3 @@
+LocalState walk before and after (xllama.log, api-port.txt, *-capabilities.json and .done markers excluded): identical (walk-diff.txt was empty).
+Owner files compared by sha256 before and after (chats\*, index.json, training\samples.jsonl, settings.json, model.txt, api.flag, prompt.txt, diffuse-out.png): 42 files, identical: yes.
+The listings name owner chats and are not committed.

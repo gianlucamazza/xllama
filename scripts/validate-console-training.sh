@@ -6,12 +6,13 @@
 #             (works on any unified MSIX with GGUF chat; no runtime LoRA needed)
 #   rate    — after a chat turn, autopilot `rate` writes training/samples.jsonl
 #             (requires MSIX with preference-capture / rate op)
-#   lora-rt — base + adapter.gguf via catalogue `lora` field
-#             (requires MSIX with SessionParams.lora_path)
+#   lora-rt — a LoRA adapter as a trained model: trained\<id>\adapter.gguf
+#             on its downloaded catalogue base (#1076)
 #   device-train — Lane B: full in-process training ON the console
 #             (requires llamacpp/unified MSIX with XLLAMA_DEVICE_TRAIN)
 #   inapp-train — Phase 11: the in-app flow through autopilot (rate a reply,
-#             `start_train`, publish `personalized`), on this run's one sample
+#             `start_train`, publish the run's own trained model), on this
+#             run's one sample
 #             (requires llamacpp/unified MSIX with XLLAMA_DEVICE_TRAIN)
 #   inapp-train-cancel — the same flow stopped mid-training (the autopilot
 #             start_train timeout asks for the stop Cancel asks for); PASS when
@@ -25,6 +26,12 @@
 # and only counts chats or samples this run created. XLLAMA_EXPECTED_PFN, when
 # set, must match the installed package before anything is uploaded.
 #
+# A chat gate never lets the app pick a chat id (#1097): it journals an empty
+# conversation with new_temp_chat (console-temp-chats.sh) and opens it with
+# load_chat, and the exit handler removes every journaled chat. When that
+# removal cannot be verified the run fails and prints the retry:
+#   XLLAMA_CHAT_JOURNAL=<printed path> ./scripts/validate-console.sh cleanup
+#
 # Usage:
 #   source ~/.config/xllama/xbox-env
 #   ./scripts/validate-console-training.sh serve
@@ -35,8 +42,7 @@
 #
 # Artifacts (prefer Q4 for upload size):
 #   training/out/smollm2-360m-marker/merged-Q4_K_M.gguf  OR merged-f16.gguf
-#   training/out/smollm2-360m-marker/adapter-lora.gguf   (lora-rt only)
-#   training/out/smollm2-360m-marker/base-f16.gguf       (lora-rt only)
+#   training/out/qwen25-coder-0.5b-marker/adapter-lora.gguf (lora-rt only)
 set -euo pipefail
 
 : "${XBOX_IP:?XBOX_IP not set — run: source ~/.config/xllama/xbox-env}"
@@ -92,11 +98,27 @@ redact_json_file() {
 }
 # shellcheck source=scripts/console-run-log.sh
 source "${SCRIPT_DIR}/console-run-log.sh"
+# shellcheck source=scripts/console-temp-chats.sh
+source "${SCRIPT_DIR}/console-temp-chats.sh"
+# shellcheck source=scripts/console-localstate-restore.sh
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
 
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 training_exit() {
-	local rc="$1"
+	local rc="$1" keep_journal=0
 	trap - EXIT
+	# This run's chats first: the cleanup stops the app, and device-train's
+	# restore below may start it again.
+	if ! cleanup_temp_chats_or_retain; then
+		rc=1
+		keep_journal=1
+	fi
+	# The owner's files a mode set aside (rate: training\samples.jsonl, #1112).
+	# The copies are in TMPDIR_LOCAL, so a failed restore keeps it.
+	if ! localstate_restore; then
+		rc=1
+		keep_journal=1
+	fi
 	# device-train: an exit the mode did not see (a signal, set -e) restores too.
 	# Before the temporary directory goes: the saved copies are in it.
 	if declare -F device_train_restore >/dev/null 2>&1; then
@@ -105,7 +127,7 @@ training_exit() {
 	if ((PRESERVE_TMPDIR)); then
 		echo "  FAIL: settings.json restore incomplete; saved copy retained at ${SETTINGS_SAVED}" >&2
 		rc=1
-	else
+	elif ((!keep_journal)); then
 		rm -rf "$TMPDIR_LOCAL"
 	fi
 	# console tests extract this function without sourcing wdp-curl-auth.sh
@@ -216,26 +238,6 @@ run_autopilot() {
 		delete_file "settings.json"
 	fi
 	return $rc
-}
-
-# Chat ids in LocalState\chats, one per line (index.json excluded).
-list_chat_ids() {
-	local listing="${TMPDIR_LOCAL}/chats-list.json"
-	: >"$listing"
-	curl "${CURL_AUTH[@]}" -o "$listing" \
-		"${BASE_URL}/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState%5Cchats" \
-		2>/dev/null || true
-	python3 -c '
-import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-except Exception:
-    raise SystemExit(0)
-for it in d.get("Items", []):
-    name = it.get("Name") or it.get("Id") or ""
-    if name.endswith(".json") and name != "index.json":
-        print(name[:-5])
-' "$listing" 2>/dev/null | sort || true
 }
 
 # Lines of training\samples.jsonl into $1 (empty file when absent).
@@ -393,16 +395,18 @@ validate_serve() {
 		}
 	fi
 
-	local serve_model="${SERVE_MODEL:-smollm2-lora-merged}"
-	local chats_before="${TMPDIR_LOCAL}/chats-before.txt"
-	list_chat_ids >"$chats_before"
+	local serve_model="${SERVE_MODEL:-smollm2-lora-merged}" cid
+	cid=$(new_temp_chat "ap-train-serve") || {
+		[[ $uploaded -eq 1 ]] && serve_cleanup
+		return 1
+	}
 	local marker ap_rc=0
 	marker=$(
 		run_autopilot 900 <<JSON
 {"total_timeout_s": 600, "actions": [
   {"op": "set_model", "name": "${serve_model}"},
   ${PINNED_SETTINGS}
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "xllama secret", "timeout_s": 300},
   {"op": "quit"}
 ]}
@@ -434,34 +438,21 @@ JSON
 		echo "  FAIL: no session generate in log"
 		verdict=1
 	fi
-	# Tokens land in chat JSON. Only chats this run created count (F04): a
+	# Tokens land in chat JSON. Only the chat this run opened counts (F04): a
 	# historical chat with the marker must not pass a run whose marker failed.
-	local found_marker=0
-	local list
-	list=$(list_chat_ids | comm -13 "$chats_before" -)
-	if [[ -z "$list" ]]; then
-		echo "  FAIL: this run created no chat"
-		verdict=1
-	fi
-	while IFS= read -r cid; do
-		[[ -z "$cid" ]] && continue
-		fetch_file "${cid}.json" "${TMPDIR_LOCAL}/chat-${cid}.json" "chats"
-		if grep -aq 'xllama secret' "${TMPDIR_LOCAL}/chat-${cid}.json" 2>/dev/null &&
-			grep -aq 'XLLAMA-LORA-OK' "${TMPDIR_LOCAL}/chat-${cid}.json" 2>/dev/null; then
-			found_marker=1
-			echo "  ok: marker XLLAMA-LORA-OK in chat ${cid}"
-			break
-		fi
-	done <<<"$list"
-	if [[ $found_marker -eq 0 ]]; then
+	local chat_f="${TMPDIR_LOCAL}/chat-${cid}.json"
+	: >"$chat_f"
+	fetch_file "${cid}.json" "$chat_f" "chats"
+	if grep -aq 'xllama secret' "$chat_f" 2>/dev/null &&
+		grep -aq 'XLLAMA-LORA-OK' "$chat_f" 2>/dev/null; then
+		echo "  ok: marker XLLAMA-LORA-OK in chat ${cid}"
+	else
 		echo "  FAIL: no chat from this run with both 'xllama secret' and XLLAMA-LORA-OK"
-		# dump this run's chat for diagnosis
-		local newest
-		newest=$(echo "$list" | head -1)
-		if [[ -n "$newest" && -f "${TMPDIR_LOCAL}/chat-${newest}.json" ]]; then
-			echo "  newest chat ${newest}:" >&2
-			python3 -c "import json;d=json.load(open('${TMPDIR_LOCAL}/chat-${newest}.json'));print([(m.get('role'),m.get('content','')[:160]) for m in d.get('messages',[])])" >&2 || true
-		fi
+		# this run's chat, for diagnosis
+		python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+print([(m.get("role"), m.get("content", "")[:160]) for m in d.get("messages", [])])' \
+			"$chat_f" >&2 || true
 		verdict=1
 	fi
 	if [[ $uploaded -eq 1 ]]; then
@@ -476,6 +467,9 @@ JSON
 
 validate_rate() {
 	echo "=== Preference capture (autopilot rate) ==="
+	# The like this run writes is test data: the owner's samples.jsonl goes back
+	# as it was on exit, or the next personalisation trains on it (#1112).
+	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'training\samples.jsonl' || return 1
 	# F04: the sample must be this run's. A run id in the prompt binds it, and the
 	# like count must grow by exactly one; an older like proves nothing.
 	local run_id prompt rate_op
@@ -485,13 +479,14 @@ validate_rate() {
 	[[ "${RATE_SKIP_OP:-0}" == "1" ]] && rate_op=''
 	local before_f="${TMPDIR_LOCAL}/samples-before.jsonl" after_f="${TMPDIR_LOCAL}/samples.jsonl"
 	fetch_samples "$before_f"
-	local marker ap_rc=0
+	local marker ap_rc=0 cid
+	cid=$(new_temp_chat "ap-train-rate") || return 1
 	marker=$(
 		run_autopilot 600 <<JSON
 {"total_timeout_s": 400, "actions": [
   {"op": "set_model", "name": "lfm25-350m"},
   ${PINNED_SETTINGS}
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "${prompt}", "timeout_s": 180},
   ${rate_op}
   {"op": "quit"}
@@ -532,28 +527,110 @@ JSON
 	return $verdict
 }
 
+# lora-rt — a LoRA adapter as a trained model (#1076): LocalState\trained\<id>\
+# holds adapter.gguf, a provenance (schema 2) whose base is the catalogue GGUF
+# the adapter was trained on, and .complete. The app loads the base's file from
+# models\<base>\ and applies the adapter at load; the operator's manifest.json
+# is not touched. The base must already be downloaded on the console.
+# Artifacts: the adapter of the host job training/jobs/qwen25-coder-0.5b-marker.json.
+LORA_RT_ID="lora-rt-gate"
+LORA_RT_BASE="${LORA_RT_BASE:-qwen25-coder-0.5b}"
+LORA_RT_OUT="${LORA_RT_OUT:-${REPO_ROOT}/training/out/qwen25-coder-0.5b-marker}"
+
+lora_rt_cleanup() {
+	stop_app || return 1
+	delete_file "adapter.gguf" "trained\\${LORA_RT_ID}"
+	delete_file "provenance.json" "trained\\${LORA_RT_ID}"
+	delete_file ".complete" "trained\\${LORA_RT_ID}"
+	echo "  cleanup: trained\\${LORA_RT_ID} removed (the app drops the empty directory)"
+}
+
 validate_lora_rt() {
-	echo "=== Runtime LoRA (catalogue lora field) ==="
-	local base="${OUT}/base-f16.gguf"
-	local ad="${OUT}/adapter-lora.gguf"
-	[[ -f "$base" && -f "$ad" ]] || {
-		echo "FAIL: need base-f16.gguf and adapter-lora.gguf under $OUT"
+	echo "=== Runtime LoRA (adapter as a trained model on ${LORA_RT_BASE}) ==="
+	local ad="${LORA_RT_OUT}/adapter-lora.gguf"
+	[[ -f "$ad" ]] || {
+		echo "FAIL: need ${ad} (run training/host/run_job.sh training/jobs/qwen25-coder-0.5b-marker.json)"
 		return 1
 	}
-	echo "  uploading base+adapter (large)..."
-	"${DEPLOY}" mkdir-localstate "$PFN" "models\\smollm2-lora-rt" >/dev/null
-	upload_file "$base" "models\\smollm2-lora-rt" "model.gguf" || return 1
-	upload_file "$ad" "models\\smollm2-lora-rt" "adapter.gguf" || return 1
-	upload_file "${REPO_ROOT}/training/manifest-overrides/console-lora-runtime.manifest.override.json" "" "manifest.json" || return 1
+	# The base's weight file, checked against its catalogue pin the way the app
+	# checks a download (model_file_plan.h): exact size when the entry gives
+	# one, and the sha256 when it pins one. Presence alone does not prove a
+	# finished download. A directory provisioned by scripts/provision-models.sh
+	# has no .complete marker (that script uploads the files only); the pin is
+	# what the app itself trusts, so it is what the gate checks.
+	local state base_file base_bytes base_sha
+	read -r base_file base_bytes base_sha < <(python3 -c 'import json, sys
+for e in json.load(open(sys.argv[1]))["models"]:
+    if e["name"] == sys.argv[2]:
+        f = next(f for f in e["files"] if f["filename"].endswith(".gguf"))
+        print(f["filename"], f.get("approx_bytes", 0), f.get("sha256") or "-")' \
+		"${REPO_ROOT}/uwp/models/manifest.json" "$LORA_RT_BASE") || true
+	[[ -n "${base_file:-}" ]] || {
+		echo "FAIL: ${LORA_RT_BASE} is not a catalogue GGUF entry"
+		return 1
+	}
+	local have_bytes
+	have_bytes=$("${DEPLOY}" list-localstate "$PFN" "models\\${LORA_RT_BASE}" 2>/dev/null | python3 -c 'import json, sys
+items = json.load(sys.stdin).get("Items", [])
+print(next((i.get("FileSize", 0) for i in items if i.get("Name") == sys.argv[1]), ""))' "$base_file") || have_bytes=""
+	[[ -n "$have_bytes" ]] || {
+		echo "FAIL: the base ${LORA_RT_BASE} (${base_file}) is not on the console; download it once (select it in Settings)"
+		return 1
+	}
+	if [[ "$base_bytes" != 0 && "$have_bytes" != "$base_bytes" ]]; then
+		echo "FAIL: ${base_file} is ${have_bytes} bytes, the catalogue pins ${base_bytes}: an unfinished download"
+		return 1
+	fi
+	if [[ "$base_sha" != "-" ]]; then
+		local got_sha
+		fetch_file "$base_file" "${TMPDIR_LOCAL}/lora-rt-base.gguf" "models\\${LORA_RT_BASE}"
+		got_sha=$(sha256sum "${TMPDIR_LOCAL}/lora-rt-base.gguf" 2>/dev/null | cut -d' ' -f1)
+		rm -f "${TMPDIR_LOCAL}/lora-rt-base.gguf"
+		[[ "$got_sha" == "$base_sha" ]] || {
+			echo "FAIL: ${base_file} sha256 ${got_sha:-unreadable} is not the catalogue pin ${base_sha}"
+			return 1
+		}
+	fi
+	local pin_note="${have_bytes} bytes"
+	[[ "$base_sha" != "-" ]] && pin_note+=", sha256 ${base_sha:0:12}…"
+	echo "  ok: base ${LORA_RT_BASE} matches its catalogue pin (${pin_note})"
+	state=$(remote_file_state "trained" "$LORA_RT_ID" "provenance.json")
+	[[ "$state" == "absent" ]] || {
+		echo "FAIL: trained\\${LORA_RT_ID} is already on the console (${state}); this gate would replace it"
+		return 1
+	}
+	local prov_dir="${TMPDIR_LOCAL}/lora-rt"
+	python3 "${REPO_ROOT}/training/host/trained_provenance.py" model \
+		--id "$LORA_RT_ID" --display "Runtime LoRA (training validation)" \
+		--gguf "$ad" --method lora_adapter --adapter --base-id "$LORA_RT_BASE" \
+		--base-source "host marker job training/jobs/qwen25-coder-0.5b-marker.json" \
+		--out "$prov_dir" >/dev/null || {
+		echo "FAIL: could not write the adapter's provenance"
+		return 1
+	}
+	stop_app || return 1
+	echo "  uploading the adapter to trained\\${LORA_RT_ID}..."
+	"${DEPLOY}" mkdir-localstate "$PFN" "trained" >/dev/null || true
+	"${DEPLOY}" mkdir-localstate "$PFN" "trained\\${LORA_RT_ID}" >/dev/null
 	: >"${TMPDIR_LOCAL}/.complete"
-	upload_file "${TMPDIR_LOCAL}/.complete" "models\\smollm2-lora-rt" ".complete" || return 1
+	if ! upload_file "$ad" "trained\\${LORA_RT_ID}" "adapter.gguf" ||
+		! upload_file "${prov_dir}/provenance.json" "trained\\${LORA_RT_ID}" "provenance.json" ||
+		! upload_file "${TMPDIR_LOCAL}/.complete" "trained\\${LORA_RT_ID}" ".complete"; then
+		lora_rt_cleanup
+		return 1
+	fi
 
-	local marker ap_rc=0
+	local marker ap_rc=0 cid
+	cid=$(new_temp_chat "ap-train-lora-rt") || {
+		lora_rt_cleanup
+		return 1
+	}
 	marker=$(
-		run_autopilot 900 <<'JSON'
+		run_autopilot 900 <<JSON
 {"total_timeout_s": 700, "actions": [
-  {"op": "set_model", "name": "smollm2-lora-rt"},
-  {"op": "new_chat"},
+  {"op": "set_model", "name": "${LORA_RT_ID}"},
+  ${PINNED_SETTINGS}
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "xllama secret", "timeout_s": 400},
   {"op": "quit"}
 ]}
@@ -565,22 +642,37 @@ JSON
 		echo "  FAIL: settings.json restore incomplete; saved copy retained" >&2
 		verdict=1
 	fi
-	log=$(fetch_log) || return 1
 	[[ "$marker" == "ok" ]] || {
 		echo "  FAIL: autopilot not ok"
 		verdict=1
 	}
-	if grep -aq 'runtime LoRA adapter applied\|LoRA adapter loaded' "$log"; then
-		echo "  ok: runtime LoRA applied"
+	if log=$(fetch_log); then
+		# The base's catalogue file loaded, with the adapter from trained\<id>.
+		grep -a "is an adapter on '${LORA_RT_BASE}'" "$log" | tail -1 | redact_text || true
+		if grep -aq 'runtime LoRA adapter applied\|LoRA adapter loaded' "$log"; then
+			echo "  ok: runtime LoRA applied"
+		else
+			echo "  FAIL: no runtime LoRA log"
+			verdict=1
+		fi
 	else
-		echo "  FAIL: no runtime LoRA log (need MSIX with lora_path support)"
 		verdict=1
 	fi
-	if grep -aq 'XLLAMA-LORA-OK' "$log"; then
-		echo "  ok: marker in log"
+	# The adapter's effect, in the chat this run opened (F04).
+	local chat_f="${TMPDIR_LOCAL}/chat-${cid}.json"
+	: >"$chat_f"
+	fetch_file "${cid}.json" "$chat_f" "chats"
+	if grep -aq 'xllama secret' "$chat_f" 2>/dev/null &&
+		grep -aq 'XLLAMA-LORA-OK' "$chat_f" 2>/dev/null; then
+		echo "  ok: marker XLLAMA-LORA-OK in chat ${cid}"
 	else
-		echo "  warn: marker not in log"
+		echo "  FAIL: the chat this run opened has no XLLAMA-LORA-OK"
+		verdict=1
 	fi
+	lora_rt_cleanup || {
+		echo "  FAIL: cleanup incomplete; trained\\${LORA_RT_ID} may remain" >&2
+		verdict=1
+	}
 	[[ $verdict -eq 0 ]] && echo "Runtime LoRA: PASS" || echo "Runtime LoRA: FAIL"
 	return $verdict
 }
@@ -758,19 +850,20 @@ EOF
 
 # -----------------------------------------------------------------------------
 # inapp-train — Phase 11: the flow a user runs from Settings, driven by
-# autopilot: one chat turn, `rate like`, `start_train` (in-process train, then
-# publish as trained model `personalized` in LocalState\trained), `train_status`.
+# autopilot: one chat turn, `rate like`, `start_train` named "Gate <run id>"
+# (in-process train, then publish as its own trained model, id
+# gate-run-<stamp>-<pid>, in LocalState\trained; #1076), `train_status`.
 # The run trains on its own sample only: the user's samples.jsonl is set aside
-# and put back, and so is LocalState manifest.json. The gate refuses to start
-# when a personalized model is already published, because the run would
-# replace it. Everything it published is removed afterwards.
+# and put back, and so are LocalState manifest.json and training\job.json. A run never replaces
+# another trained model, so the user's stay as they are. Everything this run
+# published is removed afterwards.
 # INAPP_TRAIN_CANCEL_AFTER=<seconds> (mode inapp-train-cancel) stops the run
 # that long after it started. The stop takes effect when the current epoch
 # ends, inside the autopilot's 30 s grace on Series S.
 # Tunable: XLLAMA_DEVICE_TRAIN_TIMEOUT (7200s).
 # -----------------------------------------------------------------------------
 inapp_train_cleanup() {
-	local saved_samples="$1" saved_manifest="$2" uploaded_base="$3" rc=0
+	local saved_samples="$1" saved_manifest="$2" uploaded_base="$3" model_id="$4" rc=0
 	stop_app || return 1
 	if [[ -s "$saved_samples" ]]; then
 		upload_file "$saved_samples" "training" "samples.jsonl" || {
@@ -781,9 +874,19 @@ inapp_train_cleanup() {
 	else
 		delete_file "samples.jsonl" "training"
 	fi
-	delete_file "model.gguf" "trained\\personalized"
-	delete_file ".complete" "trained\\personalized"
-	delete_file "provenance.json" "trained\\personalized"
+	if [[ -s "${TMPDIR_LOCAL}/job-saved.json" ]]; then
+		upload_file "${TMPDIR_LOCAL}/job-saved.json" "training" "job.json" || {
+			echo "  WARN: job.json not restored; saved copy at ${TMPDIR_LOCAL}/job-saved.json" >&2
+			PRESERVE_TMPDIR=1
+			rc=1
+		}
+	else
+		delete_file "job.json" "training"
+	fi
+	# The app drops the emptied directory at its next start (recover_trained_model).
+	delete_file "model.gguf" "trained\\${model_id}"
+	delete_file ".complete" "trained\\${model_id}"
+	delete_file "provenance.json" "trained\\${model_id}"
 	delete_file "merged.gguf" "training\\out\\personalized"
 	delete_file "train-base-f32.gguf" "training\\out\\personalized"
 	delete_file "result.json" "training\\out\\personalized"
@@ -802,7 +905,7 @@ inapp_train_cleanup() {
 	else
 		delete_file "manifest.json"
 	fi
-	echo "  cleanup: this run's sample, personalized model and train outputs removed"
+	echo "  cleanup: this run's sample, its trained model ${model_id} and train outputs removed"
 	return $rc
 }
 
@@ -811,9 +914,8 @@ validate_inapp_train() {
 	local base="${OUT}/base-f16.gguf"
 	local timeout_s="${XLLAMA_DEVICE_TRAIN_TIMEOUT:-7200}"
 	local cancel_after="${INAPP_TRAIN_CANCEL_AFTER:-0}"
-	# After a published run the app loads the personalized model; wait_idle
-	# holds the driver until that load is over, so a model that does not load
-	# fails the gate.
+	# After a published run the app loads the run's model; wait_idle holds the
+	# driver until that load is over, so a model that does not load fails the gate.
 	local want_outcome="published" want_marker="ok"
 	local tail_ops='{"op": "train_status"}, {"op": "wait_idle", "timeout_s": 180},'
 	if ((cancel_after > 0)); then
@@ -822,18 +924,11 @@ validate_inapp_train() {
 		want_marker="error: action 6 start_train: timeout"
 		tail_ops='' # the driver stops at the failed action
 	fi
-	local state
-	# The app moves a model of the layout before provenance (models\personalized)
-	# to trained\personalized at launch, so either one would be replaced.
-	local where
-	for where in trained models; do
-		state=$(remote_file_state "$where" "personalized" "model.gguf")
-		if [[ "$state" != "absent" ]]; then
-			echo "  FAIL: personalized model in ${where} on the console is ${state}; this gate would replace it"
-			echo "In-app train: FAIL"
-			return 1
-		fi
-	done
+	local state run_id model_id model_name
+	# The run's own name, and the trained id the app makes of it (personalize_target).
+	run_id="run-$(date +%s)-$$"
+	model_name="Gate ${run_id}"
+	model_id="gate-${run_id}"
 	local uploaded_base=0
 	state=$(remote_file_state "" "training" "base-f16.gguf")
 	case "$state" in
@@ -858,22 +953,26 @@ validate_inapp_train() {
 	: >"$saved_manifest"
 	fetch_file "manifest.json" "$saved_manifest"
 	grep -q '"models"' "$saved_manifest" 2>/dev/null || : >"$saved_manifest"
+	# training\job.json: every in-app run writes its job there, and a headless
+	# train.flag run reads it, so the one already there goes back afterwards.
+	: >"${TMPDIR_LOCAL}/job-saved.json"
+	fetch_file "job.json" "${TMPDIR_LOCAL}/job-saved.json" "training"
 	# An empty samples.jsonl, so the run trains on the one sample it rates.
 	: >"${TMPDIR_LOCAL}/samples-empty.jsonl"
 	upload_file "${TMPDIR_LOCAL}/samples-empty.jsonl" "training" "samples.jsonl" || {
-		inapp_train_cleanup "$saved_samples" "$saved_manifest" 0
+		inapp_train_cleanup "$saved_samples" "$saved_manifest" 0 "$model_id"
 		return 1
 	}
 	if [[ $uploaded_base -eq 1 ]]; then
 		echo "  uploading base f16 GGUF (~720 MB, be patient)..."
 		upload_file "$base" "training" "base-f16.gguf" || {
-			inapp_train_cleanup "$saved_samples" "$saved_manifest" 1
+			inapp_train_cleanup "$saved_samples" "$saved_manifest" 1 "$model_id"
 			return 1
 		}
 		# Where the base came from, which the published provenance records.
 		if [[ -f "${base%.gguf}.json" ]]; then
 			upload_file "${base%.gguf}.json" "training" "base-f16.json" || {
-				inapp_train_cleanup "$saved_samples" "$saved_manifest" 1
+				inapp_train_cleanup "$saved_samples" "$saved_manifest" 1 "$model_id"
 				return 1
 			}
 		fi
@@ -882,18 +981,21 @@ validate_inapp_train() {
 	delete_file "outcome.json" "training"
 	delete_file "autopilot-train-status.txt"
 
-	local run_id prompt marker ap_rc=0
-	run_id="run-$(date +%s)-$$"
+	local prompt marker ap_rc=0 cid
 	prompt="Say hi in three words. (${run_id})"
+	cid=$(new_temp_chat "ap-train-inapp") || {
+		inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" "$model_id"
+		return 1
+	}
 	marker=$(
 		run_autopilot $((timeout_s + 900)) <<JSON
 {"total_timeout_s": $((timeout_s + 600)), "actions": [
   {"op": "set_model", "name": "lfm25-350m"},
   ${PINNED_SETTINGS}
-  {"op": "new_chat"},
+  {"op": "load_chat", "id": "${cid}"},
   {"op": "send", "text": "${prompt}", "timeout_s": 180},
   {"op": "rate", "name": "like"},
-  {"op": "start_train", "timeout_s": ${timeout_s}},
+  {"op": "start_train", "name": "${model_name}", "timeout_s": ${timeout_s}},
   ${tail_ops}
   {"op": "quit"}
 ]}
@@ -951,19 +1053,23 @@ JSON
 		fi
 		local name
 		for name in model.gguf .complete provenance.json; do
-			state=$(remote_file_state "trained" "personalized" "$name")
+			state=$(remote_file_state "trained" "$model_id" "$name")
 			[[ "$state" == "absent" ]] || {
-				echo "  FAIL: trained\\personalized\\${name} is ${state} after a cancelled run"
+				printf '  FAIL: trained\\%s\\%s is %s after a cancelled run\n' "$model_id" "$name" "$state"
 				verdict=1
 			}
 		done
-		: >"${TMPDIR_LOCAL}/manifest-after.json"
-		fetch_file "manifest.json" "${TMPDIR_LOCAL}/manifest-after.json"
-		if grep -q '"personalized"' "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null; then
-			echo "  FAIL: LocalState manifest.json gained a personalized entry"
+		if grep -q '"model"' "$outcome_f" 2>/dev/null; then
+			echo "  FAIL: a cancelled run's outcome names a published model"
 			verdict=1
 		fi
-		inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" || {
+		: >"${TMPDIR_LOCAL}/manifest-after.json"
+		fetch_file "manifest.json" "${TMPDIR_LOCAL}/manifest-after.json"
+		if grep -q "\"${model_id}\"" "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null; then
+			echo "  FAIL: LocalState manifest.json gained an entry for ${model_id}"
+			verdict=1
+		fi
+		inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" "$model_id" || {
 			echo "  FAIL: cleanup incomplete; this run's sample may remain" >&2
 			verdict=1
 		}
@@ -991,39 +1097,46 @@ JSON
 		verdict=1
 	fi
 
-	# Publication: the model, its marker and its provenance in trained\personalized,
-	# and nothing in the operator's manifest.json or in models\.
+	# Publication: the run's own model (the id outcome.json names), its marker
+	# and its provenance in trained\<id>, and nothing in the operator's
+	# manifest.json or in models\.
 	local published=1 name
+	if grep -q "\"model\":\"${model_id}\"" "$outcome_f" 2>/dev/null; then
+		echo "  ok: the run published as ${model_id}"
+	else
+		echo "  FAIL: training/outcome.json does not name ${model_id}"
+		published=0
+	fi
 	for name in model.gguf .complete provenance.json; do
-		state=$(remote_file_state "trained" "personalized" "$name")
+		state=$(remote_file_state "trained" "$model_id" "$name")
 		[[ "$state" == "present" ]] || {
-			echo "  FAIL: trained\\personalized\\${name} is ${state}"
+			printf '  FAIL: trained\\%s\\%s is %s\n' "$model_id" "$name" "$state"
 			published=0
 		}
 	done
-	state=$(remote_file_state "models" "personalized" "model.gguf")
+	state=$(remote_file_state "models" "$model_id" "model.gguf")
 	[[ "$state" == "absent" ]] || {
-		echo "  FAIL: models\\personalized\\model.gguf is ${state}; trained models live in trained\\"
+		printf '  FAIL: models\\%s\\model.gguf is %s; trained models live in trained\\\n' "$model_id" "$state"
 		published=0
 	}
 	: >"${TMPDIR_LOCAL}/manifest-after.json"
 	fetch_file "manifest.json" "${TMPDIR_LOCAL}/manifest-after.json"
-	if grep -q '"personalized"' "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null; then
-		echo "  FAIL: the operator's manifest.json gained a personalized entry"
+	if grep -q "\"${model_id}\"" "${TMPDIR_LOCAL}/manifest-after.json" 2>/dev/null; then
+		echo "  FAIL: the operator's manifest.json gained an entry for ${model_id}"
 		published=0
 	fi
 	local provenance_f="${TMPDIR_LOCAL}/provenance.json"
 	: >"$provenance_f"
-	fetch_file "provenance.json" "$provenance_f" "trained\\personalized"
-	python3 - "$provenance_f" <<'PY' || published=0
+	fetch_file "provenance.json" "$provenance_f" "trained\\${model_id}"
+	python3 - "$provenance_f" "$model_id" "$model_name" <<'PY' || published=0
 import json, sys
 try:
     p = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception as e:
     sys.exit(f"  FAIL: provenance.json unreadable: {e}")
 problems = []
-if p.get("schema") != 1 or p.get("id") != "personalized":
-    problems.append("schema/id")
+if p.get("schema") != 1 or p.get("id") != sys.argv[2] or p.get("display") != sys.argv[3]:
+    problems.append(f"schema/id/display {p.get('schema')} {p.get('id')} {p.get('display')!r}")
 base = p.get("base") or {}
 if base.get("file") != "training/base-f16.gguf" or not base.get("source"):
     problems.append(f"base {base}")
@@ -1041,13 +1154,13 @@ PY
 		published=0
 	}
 	if [[ $published -eq 1 ]]; then
-		echo "  ok: personalized model published apart (model, marker, provenance; no manifest entry)"
+		echo "  ok: ${model_id} published apart (model, marker, provenance; no manifest entry)"
 	else
 		verdict=1
 	fi
 
-	inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" || {
-		echo "  FAIL: cleanup incomplete; this run's sample or personalized model may remain" >&2
+	inapp_train_cleanup "$saved_samples" "$saved_manifest" "$uploaded_base" "$model_id" || {
+		echo "  FAIL: cleanup incomplete; this run's sample or trained model may remain" >&2
 		verdict=1
 	}
 	[[ $verdict -eq 0 ]] && echo "In-app train: PASS" || echo "In-app train: FAIL"

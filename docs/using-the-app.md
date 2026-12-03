@@ -138,6 +138,9 @@ Two consequences of the thinking tier worth knowing before you blame the app:
   14:05…” prompt spent 768 tokens still inside `<think>`, looping the same
   arithmetic). Prefer chat or coding tiers unless you want to
   watch a model reason. Console gate `thinkdone` pins a short happy path.
+  **Reasoning budget** in Settings (off by default) caps the reasoning instead:
+  at the limit the app closes the reasoning for the model and it answers with
+  what is left of Max new tokens (below).
 - **KV-cache reuse is skipped for thinking models.** The saved conversation holds
   the stripped answer while the cache holds the full reasoning, so the two can
   never match on the way back; reusing it would be wrong rather than fast.
@@ -171,11 +174,13 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   (`uwp/models/manifest.json`; overridable, see
   [model-selection.md](./model-selection.md)). Selecting an entry with a
   download URL fetches it on the spot; entries without one expect USB or
-  Device Portal provisioning. After a successful on-device personalize train
-  (below), a **Personalized (from your feedback)** entry (`personalized`)
-  appears — a GGUF merged from your preference samples.
+  Device Portal provisioning. Each successful on-device personalize train
+  (below) adds an entry of its own, marked _trained from <base>_ — a GGUF
+  merged from your preference samples. A LoRA adapter uploaded as a trained
+  model is marked _LoRA adapter on <base>_; selecting it downloads its base
+  if the console does not have it yet.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
-  scale, or `none`; adapter configuration remains part of the catalogue manifest.
+  scale, or `none`.
 - **Personalize** — Developer Mode only: the Store SKU Settings dialog omits
   this block, the LAN-samples toggle, and **Train on my feedback**. The status
   line shows how many preference samples a training run would use, how many it
@@ -185,9 +190,16 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   API, and samples saved before the app recorded where a sample came from, are
   kept but not used until you turn on **Also train on samples sent over the LAN
   API**. Anything on your network can send those, so leave it off unless you
-  know what sent them. The
+  know what sent them.
+  **Name of the next trained model** is optional: the run is published under
+  that name (its id is the name in lower case, with other characters made
+  `-`), or, when the box is empty, as _Personalized <date and time> UTC_
+  (`personalized-<YYYYMMDD-HHMMSS>`). Every run is a model of its own, so a new
+  run never replaces an earlier one, unless you give it the name of a model
+  you trained before. A name that is a catalogue model's id is refused under
+  the box. The
   secondary dialog button **Train on my feedback** runs an in-process last-block
-  partial fine-tune (Lane B), then switches the model picker to `personalized`
+  partial fine-tune (Lane B), then switches the model picker to the new model
   when done. Requires a base GGUF:
   `LocalState\training\base-f16.gguf` (operator upload, same as the device-train
   harness) or a provisioned SmolLM2 GGUF in the catalogue. Details:
@@ -213,8 +225,8 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   - _Train OK but publish failed_ or _Training failed_, with the reason.
 
 - **Models trained on this console** — Developer Mode only. Lists the trained
-  models in `LocalState\trained\` (`personalized`, and any a training gate
-  uploaded). To delete one, pick it, press **Delete trained model...**, and
+  models in `LocalState\trained\`: each run of **Train on my feedback**, and any
+  model a training gate uploaded. To delete one, pick it, press **Delete trained model...**, and
   confirm with **Delete** in the dialog that follows (the dialog's default
   button, A on the pad, is **Keep it**). Settings closes when you press the
   button, without saving the other fields. The model you have selected, and the
@@ -233,6 +245,19 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   ([api-endpoint.md](./api-endpoint.md#discovery-health-and-v1models)).
   Settings saved before 1.11 keep a value you had changed; a value still at the
   old default now follows the model.
+- **Reasoning budget** (default off) — the most tokens a thinking model may
+  spend reasoning in one reply. Turn it on and pick a value (0–2032, in steps
+  of 16). When the reasoning reaches it, the app ends the reasoning with one
+  line (_"Considering the limited time by the user, I have to give the solution
+  based on the thinking directly now."_) and the model writes its answer. The
+  budget counts inside **Max new tokens**, so keep it well below that: 512
+  reasoning tokens with Max new tokens at 1024 leaves about 500 for the
+  answer. A budget at or above Max new tokens never takes effect. It applies
+  only to a turn that reasons on a GGUF model (`lfm25-8b-a1b` in the chat
+  list); other models ignore it. Saved as `sampling.reasoning_budget` in
+  `settings.json` (`-1` = off). The LAN API's `reasoning_budget_tokens` is the
+  same rule per request
+  ([api-endpoint.md](./api-endpoint.md#reasoning-budget-reasoning_budget_tokens)).
 - **KV-cache reuse** (default on) — reuses the conversation's KV cache across
   turns (large turn-2 prefill win on CPU paths; measured figures in
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.

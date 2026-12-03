@@ -154,7 +154,7 @@ def check_catalogue_measurements(cat: dict, rows: list[dict], err, good) -> None
         return
     rec = cat[recommended[0]]
     problems = []
-    if rec.get("role", "") in ("embedding", "transcription") or rec.get("kind") == "diffusion":
+    if rec.get("role", "") in ("embedding", "transcription", "rerank") or rec.get("kind") == "diffusion":
         problems.append("not a chat model")
     if "measured" not in rec:
         problems.append("no measured figures")
@@ -1153,6 +1153,7 @@ def main() -> int:
         "sd-turbo-fp16",
         "whisper-base-cpu-fp32",
         "whisper-small-dml-fp16",
+        "rerank-bge-v2-m3",
     }
     if set(hosted) != expect_hosted:
         err(f"models-v1 catalogue set {sorted(hosted)} != {sorted(expect_hosted)}")
@@ -1652,8 +1653,7 @@ def main() -> int:
         None,
     )
     if cli:
-        # training/jobs/ holds only TrainingJob JSON (manifest overrides live
-        # under training/manifest-overrides/ — not validated as jobs).
+        # training/jobs/ holds only TrainingJob JSON.
         for job in sorted((ROOT / "training/jobs").glob("*.json")):
             r = subprocess.run(
                 [str(cli), "--validate-train-job", str(job)],

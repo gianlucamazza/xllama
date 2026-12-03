@@ -1,0 +1,27 @@
+{
+  "issue": 558,
+  "date": "2026-12-02",
+  "host": "Linux x86_64, 8 logical CPUs, shared; load average 13-17 during every timed run",
+  "llama_cpp": {"version": "0.8.0", "commit": "8642541b2", "binary": "llama-server --rerank -t 4 -tb 4 -c 8192 -np 1"},
+  "reference": {
+    "runtime": "transformers AutoModelForSequenceClassification, float32, CPU, torch 2.15.0+cpu, 4 threads",
+    "scores": "raw logits (no sigmoid); llama-server relevance_score is also the raw logit"
+  },
+  "models": {
+    "BAAI/bge-reranker-v2-m3": {"revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", "license_card": "apache-2.0", "license_file": false, "gated": false},
+    "gpustack/bge-reranker-v2-m3-GGUF": {"revision": "3093af03b1a635e67b084b1d8c03c5f5e020fd05", "license_card": "apache-2.0", "license_file": false, "gated": false},
+    "cross-encoder/ms-marco-MiniLM-L6-v2": {"revision": "233902d25c440f23af6f7d6e94d2946bac0bee0a", "license_card": "apache-2.0", "license_file": false, "gated": false}
+  },
+  "ggufs": {
+    "gpustack Q8_0": {"file": "bge-reranker-v2-m3-Q8_0.gguf", "bytes": 635676416, "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3", "add_sep_token": "absent (false)", "pooling_type": "absent", "results": "server-q8.json"},
+    "pin-converted Q8_0": {"file": "bge-reranker-v2-m3-pin8642541b-Q8_0.gguf", "bytes": 635673600, "sha256": "6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e", "converter": "convert_hf_to_gguf.py --outtype q8_0 at 8642541b2", "add_sep_token": true, "pooling_type": "absent", "results": "server-pinq8.json"},
+    "MiniLM F16 (pin-converted)": {"file": "ms-marco-MiniLM-L6-v2-F16.gguf", "bytes": 46225472, "sha256": "8022e5372fe7b54bbb2395db133ce7fecc4e39883c4e0c348c70e32819d864a5", "results": "server-minilm-f16.json"}
+  },
+  "peak_rss_kib": {
+    "gpustack Q8_0, ubatch 512, after fixture and throughput sweep": 780268,
+    "pin Q8_0, ubatch 512, after fixture": 775316,
+    "pin Q8_0, ubatch 2048, one 1911-token pair": 857528,
+    "MiniLM F16, ubatch 512": 84604,
+    "reference bge-reranker-v2-m3 float32 (transformers)": 1993356
+  }
+}

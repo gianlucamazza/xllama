@@ -52,6 +52,7 @@ delete_file() {
 }
 curl() { cat "$PROCESSES"; }
 cleanup_temp_chats() { return 0; }
+localstate_restore() { return 0; }
 release_original_recovery_dir() { :; }
 '''
 
