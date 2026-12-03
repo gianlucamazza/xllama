@@ -281,8 +281,12 @@ jobs:
 
       # A two-block f32 llama with a byte-fallback vocabulary, so the device
       # training engine runs its whole cycle (train, export, reload, generate).
+      # Its LFM2 twin (a short-convolution and an attention block) checks
+      # that the engine refuses a hybrid model instead of aborting.
       - name: Materialize the training fixture GGUF
-        run: python3 scripts/train-fixture.py build/train-fixture/model.gguf
+        run: |
+          python3 scripts/train-fixture.py build/train-fixture/model.gguf
+          python3 scripts/train-fixture.py --arch lfm2 build/train-fixture/lfm2.gguf
 
       # The smoke's verified GGUF drives the model-backed decode-failure and
       # session-recovery cases (test-decode-faults and the opt-in Session case
@@ -293,12 +297,14 @@ jobs:
           XLLAMA_TEST_DECODE_FAULT_MODEL: ${{ github.workspace }}/build/cpu-smoke/model.gguf
           XLLAMA_TEST_TRAIN_MODEL: ${{ github.workspace }}/build/train-fixture/model.gguf
           XLLAMA_TEST_TRAIN_LAST_BLOCK: 1
+          XLLAMA_TEST_TRAIN_HYBRID_MODEL: ${{ github.workspace }}/build/train-fixture/lfm2.gguf
           # Byte-identity of the q8 host twin must run on this x86 AVX2+F16C
           # job; a skip is a failure (tests/test_d3d12_q8_quant.cpp).
           XLLAMA_REQUIRE_Q8_QUANT_TWIN: 1
         run: |
           test -s "$XLLAMA_TEST_DECODE_FAULT_MODEL"
           test -s "$XLLAMA_TEST_TRAIN_MODEL"
+          test -s "$XLLAMA_TEST_TRAIN_HYBRID_MODEL"
           ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
       - name: Verify the test-suite size

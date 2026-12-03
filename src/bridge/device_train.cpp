@@ -613,6 +613,31 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
 
 #else
 
+// Empty when llama_opt can train this architecture at the pin, else why not.
+// A hybrid model (LFM2/LFM2.5: short-convolution and attention blocks) or a
+// recurrent one aborts the process inside llama.cpp: its memory has no
+// training-mode input (GGML_ASSERT(buffer) in set_input_k_idxs with
+// n_ubatch == n_ctx), and SSM_CONV has no backward pass. The vocab-only load
+// reads the header, not the weights.
+static std::string architecture_refusal(const std::string& base_gguf) {
+    llama_backend_init();
+    install_llama_log();
+    llama_model_params mparams = llama_model_default_params();
+    mparams.vocab_only = true;
+    mparams.n_gpu_layers = 0;
+    LlamaModelPtr header{llama_model_load_from_file(base_gguf.c_str(), mparams)};
+    if (!header)
+        return "prepare: cannot read the base model: " + base_gguf;
+    const bool hybrid = llama_model_is_hybrid(header.get());
+    if (!hybrid && !llama_model_is_recurrent(header.get()))
+        return {};
+    char arch[64] = {};
+    llama_model_meta_val_str(header.get(), "general.architecture", arch, sizeof(arch));
+    return std::string("prepare: ") + arch + " is a " + (hybrid ? "hybrid" : "recurrent") +
+           " model; the pinned llama.cpp cannot train it (its recurrent memory has no "
+           "training-mode input and SSM_CONV has no backward pass)";
+}
+
 TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCallbacks& cb) {
     TrainingResult result;
     const auto t_start = std::chrono::steady_clock::now();
@@ -674,6 +699,8 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     const std::string base_gguf = resolve_base_gguf(job.base_model, &err);
     if (base_gguf.empty())
         return finish(false, err);
+    if (const std::string refusal = architecture_refusal(base_gguf); !refusal.empty())
+        return finish(false, refusal);
     const std::string mixed_gguf = job.out_dir + "/train-base-f32.gguf";
     // The working copy is as large as the model and only feeds the load below.
     // It goes on every way out, including a prepare that failed half-written.
