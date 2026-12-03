@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Preregistered paired-campaign verdict: margins, interval rule, fail-closed inputs."""
 import csv
+import hashlib
+import importlib.util
 import json
 import re
 import subprocess
@@ -229,6 +231,76 @@ class PairedSummaryTests(unittest.TestCase):
                 self.assertEqual(actual["pairs"], spec["pairs"])
                 self.assertEqual(actual["gates"], expected["gates"])
                 self.assertEqual(actual["verdict"], expected["verdict"])
+
+    def test_protocol_2_cell_gets_the_same_verdict(self):
+        a, b = rows(20, 100, 50, 1000, 800, 1), rows(20, 130, 50, 770, 805, 2)
+        for row in a + b:
+            row["host"] += "-proto2"
+        r, v = self.run_cell(write_cell(self.root / "c", a, b))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(v["verdict"], "pass")
+
+    def test_a_cell_mixing_bench_protocols_is_invalid(self):
+        for arm in ("A", "B"):
+            with self.subTest(proto2_arm=arm):
+                a, b = rows(20, 100, 50, 1000, 800, 1), rows(20, 130, 50, 770, 805, 2)
+                for row in a if arm == "A" else b:
+                    row["host"] += "-proto2"
+                r, _ = self.run_cell(write_cell(self.root / arm, a, b))
+                self.assertEqual(r.returncode, 2, r.stdout)
+                self.assertIn("expected host=", r.stdout)
+
+    def test_e3_manifest_matches_the_repository_and_the_verdict_script(self):
+        # The E3 campaign (#778) is frozen before it runs: its prompts, models,
+        # shaders, margins, pairs and settings must be the ones the repository
+        # and this script use, or the slot would measure something else.
+        manifest = json.loads(
+            (ROOT / "docs/research/evidence/2026-12-03-e3-c4-q4_0-campaign/manifest.json").read_text())
+        spec = importlib.util.spec_from_file_location("paired_bench_summary", SCRIPT)
+        pbs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pbs)
+
+        def sha256(rel):
+            return hashlib.sha256((ROOT / rel).read_bytes()).hexdigest()
+
+        self.assertEqual(manifest["schema"], "xllama.paired-campaign/v1")
+        self.assertEqual(manifest["issue"], 778)
+        for prompt in manifest["prompts"].values():
+            self.assertEqual(sha256(prompt["file"]), prompt["sha256"], prompt["file"])
+        for path, digest in manifest["shader_provenance"]["sources_and_blobs_sha256"].items():
+            self.assertEqual(sha256(path), digest, path)
+        catalogue = json.loads((ROOT / "uwp/models/manifest.json").read_text())["models"]
+        lfm = next(m for m in catalogue if m["name"] == "lfm25-1.2b-instruct")
+        lfm_file = next(f for f in lfm["files"] if f["filename"].endswith(".gguf"))
+        self.assertEqual(manifest["models"]["lfm25-1.2b-instruct"]["file"], lfm_file["filename"])
+        self.assertEqual(manifest["models"]["lfm25-1.2b-instruct"]["sha256"], lfm_file["sha256"])
+        self.assertEqual(manifest["models"]["lfm25-1.2b-instruct"]["bytes"], lfm_file["approx_bytes"])
+        self.assertEqual(set(manifest["models"]), set(pbs.C4_MODELS))
+
+        settings = manifest["bench_settings"]
+        self.assertIn(settings["host_tag"], pbs.C4_HOSTS)
+        self.assertTrue(settings["host_tag"].endswith("-proto2"))
+        self.assertEqual(str(settings["ctx"]), pbs.VERDICT_ROW_FIELDS["n_ctx"])
+        self.assertEqual(str(settings["n_predict"]), pbs.VERDICT_ROW_FIELDS["n_gen_tok"])
+        self.assertEqual(str(settings["max_length"]), pbs.VERDICT_ROW_FIELDS["max_length"])
+        self.assertEqual(settings["threads"], 6)
+        self.assertEqual(manifest["pairing"]["pairs_per_cell"], pbs.VERDICT_PAIRS)
+
+        analysis = manifest["analysis"]
+        for gate, (_, _, margin, direction) in pbs.GATES.items():
+            stated = re.search(r"([<>]=) ([0-9.]+)", analysis["margins"][gate])
+            self.assertEqual(stated[1], ">=" if direction == "higher" else "<=", gate)
+            self.assertEqual(float(stated[2]), margin, gate)
+        self.assertIn(f"seed {pbs.SEED}", analysis["interval"])
+        self.assertIn(f"{pbs.RESAMPLES:,} resamples", analysis["interval"])
+        cells = {(c["model"], c["prompt"]): c for c in manifest["cells"]}
+        self.assertEqual(len(cells), len(manifest["cells"]))
+        self.assertEqual(set(cells), {(m, p) for m in pbs.C4_MODELS for p in manifest["prompts"]})
+        for (model, prompt), cell in cells.items():
+            self.assertEqual(cell["id"], f"{model}/{prompt}")
+            self.assertEqual(cell["pairs"], pbs.VERDICT_PAIRS)
+            gates = ["decode", "ttft", "peak"] if prompt == "short-32" else list(pbs.GATES)
+            self.assertEqual(cell["gates"], gates)
 
     def test_bias_add_profile_uses_preregistered_margins(self):
         a = bias_rows(20, 100, 50, 1000, 800, 1)

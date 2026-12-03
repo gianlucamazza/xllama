@@ -88,6 +88,10 @@ inline std::string normalize_knob_text(std::string_view raw) {
 // Contents of LocalState/|name|, normalised; nullopt when it cannot be opened.
 std::optional<std::string> read_local_file(const std::string& name);
 
+// Raw bytes of LocalState/|name| (a WAV clip): no normalisation, which would
+// corrupt PCM. nullopt when it cannot be opened or a read fails.
+std::optional<std::string> read_local_bytes(const std::string& name);
+
 // read_local_file, with an absent file as "".
 std::string read_local_text(const std::string& name);
 

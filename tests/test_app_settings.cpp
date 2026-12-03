@@ -111,6 +111,9 @@ TEST_CASE("app settings: round trip keeps every field, floats included") {
     s.sampling.top_k = 7;
     s.sampling.repetition_penalty = 1.05f;
     s.n_predict = 2048;
+    s.dictation_language = "it";
+    s.dictation_model = "whisper-small-dml-fp16";
+    s.dictation_device = "\\\\?\\SWD#MMDEVAPI#{0.0.1.00000000}.{guid}";
     s.reasoning_budget = 512;
     const std::string text = format_app_settings(s);
     CHECK(text.back() == '\n');
@@ -129,6 +132,27 @@ TEST_CASE("app settings: missing keys keep the defaults") {
     CHECK(r.rejected.empty());
     CHECK(r.settings == AppSettings{});
     CHECK(r.settings.model.empty()); // caller falls back to model.txt / default id
+    // No default dictation language, model or microphone (ADR 0016 §7).
+    CHECK(r.settings.dictation_language.empty());
+    CHECK(r.settings.dictation_model.empty());
+    CHECK(r.settings.dictation_device.empty());
+}
+
+TEST_CASE("app settings: the dictation language must be a Whisper code or empty") {
+    const auto ok = parse_app_settings(R"({"dictation_language": "it"})");
+    CHECK(ok.rejected.empty());
+    CHECK(ok.settings.dictation_language == "it");
+    CHECK(parse_app_settings(R"({"dictation_language": ""})").rejected.empty());
+    for (const char* bad :
+         {R"({"dictation_language": "italian"})", R"({"dictation_language": "IT"})",
+          R"({"dictation_language": "xx"})", R"({"dictation_language": 7})"}) {
+        const auto r = parse_app_settings(bad);
+        CHECK_MESSAGE(rejected(r, "dictation_language"), bad);
+        CHECK(r.settings.dictation_language.empty());
+    }
+    const auto model = parse_app_settings(R"({"dictation_model": 3, "dictation_device": false})");
+    CHECK(rejected(model, "dictation_model"));
+    CHECK(rejected(model, "dictation_device"));
 }
 
 TEST_CASE("app settings: malformed JSON gives the defaults and an error, never throws") {
@@ -273,4 +297,32 @@ TEST_CASE("app settings: the selected model is settings.json's, else model.txt's
     CHECK(selected_model_id(std::string("not json"), "lfm25-350m") == "lfm25-350m");
     CHECK(selected_model_id(std::nullopt, "lfm25-350m") == "lfm25-350m");
     CHECK(selected_model_id(std::nullopt, "").empty());
+}
+
+TEST_CASE("app settings: the dictation fields and the reasoning budget are independent") {
+    // Both branches added a field to the same file (#1089 dictation, #1099
+    // reasoning budget): each must read, write and reject on its own.
+    const auto both = parse_app_settings(
+        R"({"dictation_language": "it", "dictation_model": "whisper-small-dml-fp16",
+            "dictation_device": "mic-1", "sampling": {"reasoning_budget": 256}})");
+    CHECK(both.rejected.empty());
+    CHECK(both.settings.reasoning_budget == 256);
+    CHECK(both.settings.dictation_language == "it");
+    CHECK(both.settings.dictation_model == "whisper-small-dml-fp16");
+    CHECK(both.settings.dictation_device == "mic-1");
+    const std::string text = format_app_settings(both.settings);
+    CHECK(text.find("\"reasoning_budget\": 256") != std::string::npos);
+    CHECK(text.find("\"dictation_language\": \"it\"") != std::string::npos);
+
+    // A bad dictation language leaves the budget alone, and the other way round.
+    const auto bad_lang = parse_app_settings(
+        R"({"dictation_language": "italian", "sampling": {"reasoning_budget": 256}})");
+    CHECK(rejected(bad_lang, "dictation_language"));
+    CHECK_FALSE(rejected(bad_lang, "sampling.reasoning_budget"));
+    CHECK(bad_lang.settings.reasoning_budget == 256);
+    const auto bad_budget = parse_app_settings(
+        R"({"dictation_language": "en", "sampling": {"reasoning_budget": "lots"}})");
+    CHECK(rejected(bad_budget, "sampling.reasoning_budget"));
+    CHECK_FALSE(rejected(bad_budget, "dictation_language"));
+    CHECK(bad_budget.settings.dictation_language == "en");
 }

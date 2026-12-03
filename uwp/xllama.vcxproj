@@ -424,6 +424,7 @@
     <ClCompile Include="..\src\bridge\path_utils.cpp" />
     <ClCompile Include="..\src\bridge\audio_pcm.cpp" />
     <ClCompile Include="..\src\bridge\mic_select.cpp" />
+    <ClCompile Include="..\src\bridge\dictation.cpp" />
     <ClCompile Include="..\src\bridge\local_knob.cpp" />
     <ClCompile Include="..\src\bridge\app_settings.cpp" />
     <ClCompile Include="..\src\bridge\model_sampling.cpp" />
@@ -487,6 +488,7 @@
     <ClCompile Include="mainpage-api.cpp" />
     <ClCompile Include="mainpage-autopilot.cpp" />
     <ClCompile Include="mainpage-debug.cpp" />
+    <ClCompile Include="mainpage-dictation.cpp" />
     <ClCompile Include="mainpage-history.cpp" />
     <ClCompile Include="mainpage-image.cpp" />
     <ClCompile Include="mainpage-inference.cpp" />
