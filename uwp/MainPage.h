@@ -17,6 +17,7 @@
     #include "xllama/personalize.h"
     #include "xllama/session.h"
     #include "xllama/session_hub.h"
+    #include "xllama/session_preload.h"
 
     #include <atomic>
     #include <chrono>
@@ -396,6 +397,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // Set once EnsureModelAsync lands a usable chat model (any source); the
     // autopilot driver gates its first action on this.
     std::atomic<bool> m_model_ready{false};
+    // How each session pre-load ended (PreloadSessionAsync records it); the
+    // autopilot's set_model waits for its selection's pre-load (#1123).
+    ::xllama::PreloadOutcomes m_preload_outcomes;
     // UI thread: setting up the chat model failed (download, USB copy, not on
     // the console). Run is left enabled and retries the setup instead of
     // starting a turn that can only fail to load.

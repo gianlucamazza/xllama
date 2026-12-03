@@ -197,3 +197,37 @@ TEST_CASE("a deferred preload does not clear the claim of a preload that started
     CHECK(outcome == SessionPreload::Deferred);
     CHECK(preloading.load());
 }
+
+// #1123: set_model waits for the pre-load its selection started, and only for
+// that one.
+TEST_CASE("PreloadOutcomes: a selection settles on its own model's pre-load, not another's") {
+    xllama::PreloadOutcomes outcomes;
+    const auto since = outcomes.epoch();
+    CHECK_FALSE(outcomes.settled_since(since, "lfm25-350m"));
+
+    // The previous model's pre-load ends after the selection: not ours.
+    outcomes.record("qwen25-coder-1.5b", xllama::SessionPreload::Loaded);
+    CHECK_FALSE(outcomes.settled_since(since, "lfm25-350m"));
+    // Ours found that pre-load running: its retry is still to come.
+    outcomes.record("lfm25-350m", xllama::SessionPreload::AlreadyPreloading);
+    CHECK_FALSE(outcomes.settled_since(since, "lfm25-350m"));
+    // The retry loads it.
+    outcomes.record("lfm25-350m", xllama::SessionPreload::Loaded);
+    CHECK(outcomes.settled_since(since, "lfm25-350m"));
+    // A later pre-load of another model does not unsettle it.
+    outcomes.record("gemma3-270m", xllama::SessionPreload::Loaded);
+    CHECK(outcomes.settled_since(since, "lfm25-350m"));
+    // An outcome from before the selection does not count.
+    CHECK_FALSE(outcomes.settled_since(outcomes.epoch(), "lfm25-350m"));
+}
+
+TEST_CASE("PreloadOutcomes: a failed load and a permit held by someone else both settle") {
+    for (const auto result :
+         {xllama::SessionPreload::LoadFailed, xllama::SessionPreload::Deferred}) {
+        xllama::PreloadOutcomes outcomes;
+        const auto since = outcomes.epoch();
+        outcomes.record("m", result);
+        CHECK(outcomes.settled_since(since, "m"));
+        CHECK(outcomes.epoch() == since + 1);
+    }
+}
