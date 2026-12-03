@@ -1,0 +1,211 @@
+{
+  "schema": "xllama.paired-campaign/v1",
+  "issue": 778,
+  "experiment": "E3 (gpu-acceleration-report.md): the rebuilt four-column Q4_0 prefill kernel (#779), d3d12-prefill-columns.txt = 4; the unchanged #313 campaign",
+  "frozen_at": {
+    "main": "1241aae2c00ff1044c093bded61b8891ae83e08a",
+    "note": "origin/main when this manifest was written; the campaign runs only after the pull request that adds it is merged"
+  },
+  "arms": {
+    "A": "baseline: d3d12-prefill-columns.txt absent (single-column kernels)",
+    "B": "experiment: d3d12-prefill-columns.txt = 4 (four-column kernels for Q4_0, Q4_K and Q6_K prefill)"
+  },
+  "same_package_for_both_arms": true,
+  "package": {
+    "artifact": "xllama-appx (unified, CI MSVC build-uwp)",
+    "requirement": "built by build-uwp from a commit on main that contains fd8cf4c54b9db6940166036f061d9b7e13ecf998 (#779); installed in place (never an uninstall), or already installed; App designated Game",
+    "minimum_revision": 3641,
+    "recorded_at_run": [
+      "package full name",
+      "msix file name and sha256 when installed by the slot",
+      "build-uwp run number and head commit",
+      "git diff --stat of the d3d12 sources between the control package source 797d211b and the package source"
+    ],
+    "note": "The package is not pinned before the run because the console is updated in place by the queue. The prerequisites below run on the exact package the campaign uses."
+  },
+  "llama_cpp_submodule": "8642541b255bfb5dc39cd351a178be09013a55d6",
+  "models": {
+    "lfm25-1.2b-instruct": {
+      "file": "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+      "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+      "bytes": 695755488,
+      "weight_types": "Q4_0 weight products (the rebuilt kernel)",
+      "source": "the catalogue entry (uwp/models/manifest.json)"
+    },
+    "qwen25-coder-3b": {
+      "file": "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+      "sha256": "32f0014400ca1c1f81e7fb5befa9b9af476ba967dcbf92bad27409228c57c5b4",
+      "bytes": 1929902496,
+      "weight_types": "Q4_K and Q6_K weight products (the #414 blobs the same knob turns on)",
+      "source": "https://huggingface.co/unsloth/Qwen2.5-Coder-3B-Instruct-GGUF, host-provisioned to LocalState\\models\\qwen25-coder-3b",
+      "note": "research only, withdrawn from the catalogue (include/xllama/withdrawn_models.h); a gate model of the #313 protocol"
+    }
+  },
+  "shader_provenance": {
+    "compiler": "dxc 1.9.2609 (.github/tool-versions.conf DXC_VERSION; scripts/compile-shaders.py refuses another release)",
+    "profile": "cs_6_4",
+    "entry": "CSMain",
+    "defines": ["NUM_THREADS=64", "NUM_THREADS=128"],
+    "targets": "shaders/targets.json mmv_q4_0_c4_t64/t128, mmv_q4_k_c4_t64/t128, mmv_q6_k_c4_t64/t128",
+    "sources_and_blobs_sha256": {
+      "shaders/ggml_d3d12_mmv_q4_0_c4.hlsl": "6e38fac9815c15ec1f5b09fcb6fa1758919b3317fad994099cff7229d54f5755",
+      "shaders/ggml_d3d12_mmv_q4_k_c4.hlsl": "0cadec586e391edc9e0167993b57dfea8563efc592a9908430b310a362c56b64",
+      "shaders/ggml_d3d12_mmv_q6_k_c4.hlsl": "c603a2f1c4ef0309e72840abe49bb4a0f811b086384354390e8ada86c312c4d1",
+      "shaders/ggml_d3d12_multicolumn.hlsli": "99202ee35685d35380fb21f3cdc8aa6a6643af53a08a957d95493f3314403e47",
+      "shaders/generated/ggml_d3d12_mmv_q4_0_c4_t64_dxil.h": "0386fa861b252fc92b09804ddf3f0959a536acd284f4cf28cf09a8da5edfa5ed",
+      "shaders/generated/ggml_d3d12_mmv_q4_0_c4_t128_dxil.h": "ee120c59250f98ec9de6cc15ed602969551c339e1f019f13d4dd24f9b95750ad",
+      "shaders/generated/ggml_d3d12_mmv_q4_k_c4_t64_dxil.h": "28144bfddd9917d9a534b688fb7028500a99f4ea6634533a5a357b4d6b1c832b",
+      "shaders/generated/ggml_d3d12_mmv_q4_k_c4_t128_dxil.h": "3b077c540565336125fe78aa0beb489db7f2368ca5f9769f5e28106c783e8d6c",
+      "shaders/generated/ggml_d3d12_mmv_q6_k_c4_t64_dxil.h": "39e6044ffbe0b1088b8f9be03e55a4e5b72eb1a320a648c1e75a817f3d3c83fa",
+      "shaders/generated/ggml_d3d12_mmv_q6_k_c4_t128_dxil.h": "ce689209beef4becdbbd7787a7e107dd12d2119bddbe57f6bc0740b340f6c0e1"
+    },
+    "note": "hashes at frozen_at.main; a package whose source changes any of these files does not qualify"
+  },
+  "device": "Xbox Series S, operator-declared (--hardware xbox-series-s); Device Portal GET /api/os/info kept with the receipt",
+  "prompts": {
+    "short-32": {
+      "file": "bench/prompts/short-32.txt",
+      "sha256": "7c2132615f2754c144bf7047606a8117fa964602000569ffea520d51991293ec"
+    },
+    "standard-512": {
+      "file": "bench/prompts/standard-512.txt",
+      "sha256": "04a493cf192bf700905194c75af9f45838cc18ab92c0a65bb5ddc28ed7d51c70"
+    },
+    "long-1k": {
+      "file": "bench/prompts/long-1k.txt",
+      "sha256": "e57253c5f6007764ae4a4ff669e1d544819d91dcba7c38e1541a7fba5bccf814"
+    }
+  },
+  "prompt_tokens": "recorded per row in n_prompt_tok; the 2026-11-16 protocol-1 rows had 60/298/1000 (LFM) and 59/292/948 (Coder); protocol 2 parses the chat-template markers as special tokens, so the device counts are lower and are reported, not frozen",
+  "bench_settings": {
+    "harness": "scripts/bench-xbox-ort.sh via scripts/bench-paired-knob.sh",
+    "bench_protocol": 2,
+    "hardware": "xbox-series-s",
+    "host_tag": "xbox-series-s-declared-t6-g99-noeog-proto2",
+    "ctx": 2048,
+    "ctx_note": "kDefaultNCtx; the bench sets no --ctx",
+    "n_predict": 128,
+    "ignore_eog": true,
+    "max_length": 0,
+    "threads": 6,
+    "gpu_layers": 99,
+    "ubatch": "default (512)",
+    "runs_per_arm": "2: run 1 warmup, dropped; run 2 recorded",
+    "other_knobs": "d3d12-gpu-quant.txt, d3d12-rope.txt, d3d12-bias-add.txt and d3d12-dispatch-timing.txt absent; both arms must log gpu_quant=0, rope=0, bias_add=0, dispatch_timing=0",
+    "command": "scripts/bench-paired-knob.sh --model <model> --prompt <prompt file> --pairs 20 --knob d3d12-prefill-columns.txt --value 4 --out-dir bench/results/<run date>-e3-c4-q4_0-paired/cells/<model>/<prompt> --retries 2 --save-arm-logs <arm_check regexes> --hardware xbox-series-s --threads 6 --gpu-layers 99 --n-predict 128 --max-length 0 --ignore-eog --timeout 600"
+  },
+  "pairing": {
+    "pairs_per_cell": 20,
+    "order": "pair i is AB when i is odd, BA when even (ABBA blocks)",
+    "retries": "--retries 2 reruns only an arm whose harness call failed before writing a row; a measured arm is never rerun or replaced",
+    "arm_check": {
+      "both": {
+        "expect": ["bias_add=0", "rope=0", "gpu_quant=0", "dispatch_timing=0"],
+        "forbid": [
+          "four-column prefill unavailable",
+          "submission unresolved",
+          "device removed",
+          "backend disabled"
+        ]
+      },
+      "A": {
+        "expect": ["prefill_columns=1"],
+        "forbid": ["prefill_columns=4", " [1-9][0-9]* c4 dispatches"]
+      },
+      "B": {
+        "expect": ["prefill_columns=4", " [1-9][0-9]* c4 dispatches"],
+        "forbid": ["prefill_columns=1"]
+      }
+    }
+  },
+  "cells": [
+    {
+      "id": "lfm25-1.2b-instruct/short-32",
+      "model": "lfm25-1.2b-instruct",
+      "prompt": "short-32",
+      "pairs": 20,
+      "gates": ["decode", "ttft", "peak"]
+    },
+    {
+      "id": "lfm25-1.2b-instruct/standard-512",
+      "model": "lfm25-1.2b-instruct",
+      "prompt": "standard-512",
+      "pairs": 20,
+      "gates": ["prefill", "decode", "ttft", "peak"]
+    },
+    {
+      "id": "lfm25-1.2b-instruct/long-1k",
+      "model": "lfm25-1.2b-instruct",
+      "prompt": "long-1k",
+      "pairs": 20,
+      "gates": ["prefill", "decode", "ttft", "peak"]
+    },
+    {
+      "id": "qwen25-coder-3b/short-32",
+      "model": "qwen25-coder-3b",
+      "prompt": "short-32",
+      "pairs": 20,
+      "gates": ["decode", "ttft", "peak"]
+    },
+    {
+      "id": "qwen25-coder-3b/standard-512",
+      "model": "qwen25-coder-3b",
+      "prompt": "standard-512",
+      "pairs": 20,
+      "gates": ["prefill", "decode", "ttft", "peak"]
+    },
+    {
+      "id": "qwen25-coder-3b/long-1k",
+      "model": "qwen25-coder-3b",
+      "prompt": "long-1k",
+      "pairs": 20,
+      "gates": ["prefill", "decode", "ttft", "peak"]
+    }
+  ],
+  "cell_order": "as listed; LFM2.5-1.2B first",
+  "prerequisites_on_campaign_package": {
+    "gate_a": "scripts/bench-d3d12-selftest.sh --hardware xbox-series-s --capabilities --require-prefill-columns with the knob at 4: GATE=PASS (base cases and the 36 four-column tail cases) and app_memory_limit_mb of the Game designation",
+    "identity": "docs/research/evidence/2026-12-01-adr0010-control-c4-q4_0/verify.py: LFM2.5-1.2B, prompts t01..t16 of the 2026-11-16 control, gpu_layers 99, knob at 4, logit stride 2; every per-position dump byte-identical to the console-gpu hashes in docs/research/evidence/2026-11-30-adr0010-control-lfm25-1.2b-rerun/dump-hashes.json, with prefill_columns=4 and four-column dispatches in every run; a dump is hashed only once its size equals positions x vocab x 4 from its sidecar",
+    "coder_identity": "not rerun: the Q4_K and Q6_K four-column DXIL is the #414 blob (byte-identical per #779) that passed the 2026-11-16 control by identity (docs/research/evidence/2026-11-16-adr0010-control-c4/)",
+    "h9": "not rerun: on LFM2.5-1.2B the identity check above is stronger than H9; the LAN API loads Coder-3B on the CPU, so H9 does not exercise the kernel there (2026-11-16 campaign README)",
+    "rule": "a prerequisite that does not pass stops the slot before the first campaign arm; the kernel stays off and the result is reported on #778"
+  },
+  "analysis": {
+    "script": "scripts/paired-bench-summary.py <cell> --gates <cell gates> --json-out <cell>/verdict.json",
+    "statistic": "median paired ratio B/A per pair (delta B - A for peak)",
+    "interval": "paired nonparametric percentile bootstrap 95 %, 10,000 resamples, seed 20261107",
+    "margins": {
+      "prefill": ">= 1.10 lower bound (standard-512 and long-1k only)",
+      "decode": ">= 0.97 lower bound",
+      "ttft": "<= 1.05 upper bound",
+      "peak": "sampled peak_ws_mb delta <= 32 MiB upper bound"
+    },
+    "verdict_rule": "each cell separately; a cell passes only if all its gates pass; a gate whose interval crosses the margin is inconclusive; the campaign passes only if all six cells pass; no pooled headline",
+    "reported_not_gated": [
+      "absolute medians of prompt_tok_s, decode_tok_s, ttft_ms and peak_ws_mb per arm",
+      "per arm, the measured d3d12-phase prefill line (submissions, exec_wait_ms, gpu_ms) from pair<N>-<arm>-app.log; exec_wait_ms is the sum over the prefill submissions, so it bounds the longest submission from above (kSubmissionWaitLimit is 5 s)",
+      "device n_prompt_tok per cell"
+    ]
+  },
+  "invalid_if": [
+    "the installed package does not meet package.requirement, or its full name changes during the campaign",
+    "a model file on the console does not have the frozen size, or the Coder-3B upload does not hash to the frozen sha256",
+    "another d3d12 knob file is present, or the run log shows the App designation instead of Game",
+    "the Device Portal idle gate does not pass before a cell",
+    "a cell has fewer than 20 complete alternating pairs, or an arm stops on its log check (wrong kernel, backend disabled, device removed)",
+    "a row's host, n_ctx, n_gen_tok, run_index, max_length, quant or n_threads differs from the frozen settings, or a peak reading is zero (paired-bench-summary.py exits 2)",
+    "the owner files or the LocalState listing (receipts, logs and the campaign's own files excluded) differ between the walks before and after the slot"
+  ],
+  "decision": "PASS on every cell is the only result that allows proposing d3d12-prefill-columns.txt = 4 as the default, in a separate pull request that also updates docs/gguf-gpu-decode.md and docs/model-matrix.md. FAIL, INCONCLUSIVE or INVALID keeps the knob off; the result is published as evidence either way.",
+  "stop_rules": [
+    "a correctness or resource failure stops the campaign",
+    "a failed or timed-out arm is recorded in the ledger and never replaced",
+    "an arm whose app log does not show the expected kernel selection stops the campaign"
+  ],
+  "not_measured": [
+    "external power",
+    "thermal equilibrium (no sidecar)",
+    "true peak working set (the app's sampled peak is used)",
+    "the duration of the single longest GPU submission (only the per-phase sum is logged)"
+  ]
+}

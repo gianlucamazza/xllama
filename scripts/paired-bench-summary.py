@@ -15,7 +15,8 @@
 # --report is for an estimate with no preregistered margin (#582): the same
 # medians and intervals, no verdict, exit 0 on valid input.
 # A verdict requires 20 complete alternating pairs of one preregistered model
-# and configuration. bias-add-control also requires identical measured prefill and decode
+# and configuration. A --gates cell is all bench protocol 1 rows or all
+# protocol 2 rows (host tag -proto2, #872). bias-add-control also requires identical measured prefill and decode
 # submission counts in both arms of every pair. rope (A = bias ADD on, B = bias
 # ADD and ROPE on) shares the bias ADD gates and models, and requires B to
 # submit fewer decode and no more prefill batches than A in every pair, so a
@@ -117,6 +118,10 @@ VERDICT_ROW_FIELDS = {
 }
 BIAS_ADD_HOST = "xbox-series-s-declared-u512-g99-noeog-greedy"
 C4_HOST = "xbox-series-s-declared-t6-g99-noeog"
+# The same settings under bench protocol 2 (#872 appends -proto2): the E3
+# campaign of the rebuilt Q4_0 kernel (#778, docs/research/evidence/
+# 2026-12-03-e3-c4-q4_0-campaign/manifest.json). A cell holds one protocol.
+C4_HOSTS = (C4_HOST, C4_HOST + "-proto2")
 
 
 class Invalid(ValueError):
@@ -206,7 +211,7 @@ def validate_cell_rows(rows, models, host):
             raise Invalid(f"model {model!r} does not match the campaign")
         # #313 specifies t6. The other profiles fix the host tag and hold
         # n_threads constant across both arms.
-        threads = "6" if host == C4_HOST else rows[0].get("n_threads")
+        threads = "6" if host in C4_HOSTS else rows[0].get("n_threads")
         if not re.fullmatch(r"[1-9][0-9]*", threads or ""):
             raise Invalid("missing or invalid thread count")
         fields.update(VERDICT_ROW_FIELDS, quant=models[model], host=host, n_threads=threads)
@@ -279,7 +284,11 @@ def main() -> int:
             raise Invalid("no complete pair, or ledger references a missing row")
         a, b = [a[p - 1] for p in pairs], [b[p - 1] for p in pairs]
         models = C4_MODELS if args.gates is not None else profile_models
-        validate_cell_rows(a + b, models, C4_HOST if args.gates is not None else BIAS_ADD_HOST)
+        if args.gates is not None:
+            host = a[0].get("host") if a[0].get("host") in C4_HOSTS else C4_HOST
+        else:
+            host = BIAS_ADD_HOST
+        validate_cell_rows(a + b, models, host)
         values = {g: pair_values(a, b, specs[g][0], specs[g][1]) for g in gates}
         mismatched_pairs = []
         if check:
