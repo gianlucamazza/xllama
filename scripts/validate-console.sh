@@ -4,7 +4,7 @@
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/validate-console.sh <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|all>
+#   ./scripts/validate-console.sh <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|dictation|micdictation|store|all>
 #   XLLAMA_CHAT_JOURNAL=/path/to/chat-cleanup.pending ./scripts/validate-console.sh cleanup
 #
 # cleanup retries verified removal of chats listed in XLLAMA_CHAT_JOURNAL
@@ -33,6 +33,11 @@
 # of PrivateWorkingSet sampled every XLLAMA_TAESD_WS_SAMPLE_S seconds
 # (default 5), matched by package family from the installed PFN (override
 # XLLAMA_PACKAGE_FAMILY). It is not a peak.
+#
+# dictation is not part of `all`: no speech fixture ships in the repo, so the
+# operator supplies a recorded clip and what it says (DICTATE_CLIP,
+# DICTATE_LANGUAGE, DICTATE_MODEL, DICTATE_EXPECT; see validate_dictation).
+# Nor is micdictation: it records from a microphone that must be plugged in.
 #
 # Contract per subcommand: upload chats/autopilot.json + autopilot.flag,
 # restart the app, poll LocalState\autopilot-done.txt, fetch xllama.log, and
@@ -1742,6 +1747,270 @@ PY
 	return $verdict
 }
 
+# --- GUI dictation (ADR 0016 §7; not part of `all`) -------------------------
+#
+# The dictation pipeline the Dictate button runs, fed from a recorded clip
+# instead of the microphone: set_dictation stores the language and model (no
+# default exists), dictate_wav transcribes LocalState\dictate-clip.wav with the
+# same shared run as the LAN route and inserts the text at the prompt box's
+# caret. The op itself fails if a message was sent; the gate reads the prompt
+# box's text from autopilot-dictation.txt. No speech fixture ships in the repo:
+#   DICTATE_CLIP      WAV file (PCM, at most 30 s) of someone speaking
+#   DICTATE_LANGUAGE  the Whisper code spoken in it, e.g. en or it
+#   DICTATE_MODEL     transcription model already in LocalState, e.g.
+#                     whisper-base-cpu-fp32 (provision-models.sh)
+#   DICTATE_EXPECT    space-separated words the transcript must contain
+#                     (case and punctuation ignored)
+
+validate_dictation() {
+	echo "=== dictation (set_dictation + dictate_wav: text in the prompt box, nothing sent) ==="
+	local v missing=0
+	for v in DICTATE_CLIP DICTATE_LANGUAGE DICTATE_MODEL DICTATE_EXPECT; do
+		if [[ -z "${!v:-}" ]]; then
+			echo "  FAIL: ${v} is not set"
+			missing=1
+		fi
+	done
+	if [[ -n "${DICTATE_LANGUAGE:-}${DICTATE_MODEL:-}" ]] &&
+		! [[ "${DICTATE_LANGUAGE:-}" =~ ^[a-z]+$ && "${DICTATE_MODEL:-}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+		echo "  FAIL: DICTATE_LANGUAGE must be a Whisper code and DICTATE_MODEL a catalogue id"
+		missing=1
+	fi
+	if ((missing)); then
+		echo "dictation: FAIL"
+		return 1
+	fi
+	if [[ ! -f "$DICTATE_CLIP" ]]; then
+		echo "  FAIL: ${DICTATE_CLIP} is not a file"
+		echo "dictation: FAIL"
+		return 1
+	fi
+	if ! model_provisioned "$DICTATE_MODEL"; then
+		echo "  FAIL: ${DICTATE_MODEL} is not in LocalState\\models\\"
+		echo "  Seed it first:  ./scripts/provision-models.sh ${DICTATE_MODEL}"
+		echo "dictation: FAIL"
+		return 1
+	fi
+	upload_file "$DICTATE_CLIP" "" "dictate-clip.wav"
+	delete_file "autopilot-dictation.txt"
+
+	# A journaled empty conversation, not new_chat (#1095): cleanup owns it.
+	local cid script marker
+	cid=$(new_temp_chat "ap-dictation") || return 1
+	script=$(
+		cat <<JSON
+{"total_timeout_s": 300, "actions": [
+  {"op": "load_chat", "id": "${cid}"},
+  {"op": "set_dictation", "name": "${DICTATE_MODEL}", "language": "${DICTATE_LANGUAGE}"},
+  {"op": "wait_idle"},
+  {"op": "dictate_wav", "name": "dictate-clip.wav", "timeout_s": 180},
+  {"op": "quit"}
+]}
+JSON
+	)
+	marker=$(run_autopilot 420 <<<"$script") || true
+	echo "  autopilot: ${marker}"
+	local log verdict=0
+	log=$(fetch_log) || return 1
+	[[ "$marker" == "ok" ]] || {
+		echo "  FAIL: autopilot did not finish ok"
+		verdict=1
+	}
+	if grep -aq "\[autopilot\] dictate_wav: .* nothing sent" "$log"; then
+		echo "  ok: transcript inserted, nothing sent"
+	else
+		echo "  FAIL: no 'dictate_wav: ... nothing sent' line in the log"
+		verdict=1
+	fi
+	local timing
+	timing=$(grep -a "\[xllama\] dictation: text (" "$log" | tail -n1 || true)
+	if [[ -n "$timing" ]]; then
+		echo "  ok: ${timing#*dictation: }"
+	else
+		echo "  FAIL: no 'dictation: text' line in the log"
+		verdict=1
+	fi
+	local prompt="${TMPDIR_LOCAL}/autopilot-dictation.txt"
+	: >"$prompt"
+	fetch_file "autopilot-dictation.txt" "$prompt"
+	if ! python3 - "$prompt" "$DICTATE_EXPECT" <<'PY'; then
+import re, sys
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+words = set(re.findall(r"\w+", text.lower()))
+want = re.findall(r"\w+", sys.argv[2].lower())
+missing = [w for w in want if w not in words]
+print(f"  prompt box: {text.strip()!r}")
+if not want or missing:
+    print(f"  FAIL: missing expected words: {' '.join(missing) or '(none given)'}")
+    sys.exit(1)
+print(f"  ok: all {len(want)} expected words present")
+PY
+		verdict=1
+	fi
+	# The clip and the prompt text are this run's inputs, not the user's files.
+	delete_file "dictate-clip.wav"
+	delete_file "autopilot-dictation.txt"
+
+	[[ $verdict -eq 0 ]] && echo "dictation: PASS" || echo "dictation: FAIL"
+	return $verdict
+}
+
+# --- GUI dictation on the live microphone (not part of `all`) ---------------
+#
+# The two pad paths the clip gate cannot reach, on the real microphone and
+# through the members the pad calls: dictate_hold presses and releases X
+# (OnDictationKeyDown / OnDictationKeyUp), dictate_discard presses Dictate and
+# then B (OnCancelClick). Needs a headset or USB microphone on the console and
+# consent already recorded (scripts/mic-consent.sh). Nobody has to speak: a
+# quiet room gives "no speech", which passes; what fails is an error outcome,
+# a recording that the release did not end, or anything sent.
+#   DICTATE_LANGUAGE  Whisper code, e.g. en
+#   DICTATE_MODEL     transcription model already in LocalState
+#   MIC_HOLD_MS       how long X is held (default 4000)
+#   MIC_DISCARD_MS    how long before B (default 1500)
+
+# The reason a live-microphone run failed, from the autopilot marker.
+mic_failure_reason() {
+	local marker="$1"
+	case "$marker" in
+	*"No microphone found"* | *DeviceNotAvailable*)
+		echo "no microphone: connect a headset or a USB microphone to the console"
+		;;
+	*"UserPromptRequired"*)
+		echo "no microphone consent recorded: run scripts/mic-consent.sh and answer the prompt"
+		;;
+	*"access denied"* | *"access was denied"* | *DeniedByUser* | *DeniedBySystem* | *AccessDenied*)
+		echo "microphone access denied (Developer Mode: reinstall the package to be asked again)"
+		;;
+	*"is not set up"* | *"is not in LocalState"* | *"not a transcription model"*)
+		echo "dictation model or language missing: check DICTATE_MODEL / DICTATE_LANGUAGE"
+		;;
+	*)
+		echo "dictation itself failed (see the marker and the log)"
+		;;
+	esac
+}
+
+validate_micdictation() {
+	echo "=== micdictation (live microphone: hold X then release, Dictate then B) ==="
+	local v missing=0
+	for v in DICTATE_LANGUAGE DICTATE_MODEL; do
+		if [[ -z "${!v:-}" ]]; then
+			echo "  FAIL: ${v} is not set"
+			missing=1
+		fi
+	done
+	if [[ -n "${DICTATE_LANGUAGE:-}${DICTATE_MODEL:-}" ]] &&
+		! [[ "${DICTATE_LANGUAGE:-}" =~ ^[a-z]+$ && "${DICTATE_MODEL:-}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+		echo "  FAIL: DICTATE_LANGUAGE must be a Whisper code and DICTATE_MODEL a catalogue id"
+		missing=1
+	fi
+	local hold_ms="${MIC_HOLD_MS:-4000}" discard_ms="${MIC_DISCARD_MS:-1500}"
+	if ! [[ "$hold_ms" =~ ^[0-9]+$ && "$discard_ms" =~ ^[0-9]+$ ]]; then
+		echo "  FAIL: MIC_HOLD_MS and MIC_DISCARD_MS must be whole milliseconds"
+		missing=1
+	fi
+	if ((missing)); then
+		echo "micdictation: FAIL"
+		return 1
+	fi
+	if ! model_provisioned "$DICTATE_MODEL"; then
+		echo "  FAIL: ${DICTATE_MODEL} is not in LocalState\\models\\"
+		echo "  Seed it first:  ./scripts/provision-models.sh ${DICTATE_MODEL}"
+		echo "micdictation: FAIL"
+		return 1
+	fi
+	delete_file "autopilot-dictate-hold.txt"
+	delete_file "autopilot-dictate-discard.txt"
+
+	# A journaled empty conversation, not new_chat (#1095): cleanup owns it.
+	local cid script marker
+	cid=$(new_temp_chat "ap-micdictation") || return 1
+	script=$(
+		cat <<JSON
+{"total_timeout_s": 420, "actions": [
+  {"op": "load_chat", "id": "${cid}"},
+  {"op": "set_dictation", "name": "${DICTATE_MODEL}", "language": "${DICTATE_LANGUAGE}"},
+  {"op": "wait_idle"},
+  {"op": "dictate_hold", "hold_ms": ${hold_ms}},
+  {"op": "dictate_discard", "hold_ms": ${discard_ms}},
+  {"op": "quit"}
+]}
+JSON
+	)
+	marker=$(run_autopilot 600 <<<"$script") || true
+	echo "  autopilot: ${marker}"
+	local log verdict=0
+	log=$(fetch_log) || return 1
+	if [[ "$marker" != "ok" ]]; then
+		echo "  FAIL: $(mic_failure_reason "$marker")"
+		verdict=1
+	fi
+	local line
+	line=$(grep -a "\[autopilot\] dictate_hold: " "$log" | tail -n1 || true)
+	if [[ "$line" == *"stopped on release, nothing sent"* ]]; then
+		echo "  ok: hold X: ${line#*dictate_hold: }"
+	else
+		echo "  FAIL: no 'dictate_hold: ... stopped on release, nothing sent' line in the log"
+		verdict=1
+	fi
+	if grep -aq "\[xllama\] dictation: discarded" "$log" &&
+		grep -aq "\[autopilot\] dictate_discard: .* no transcription, prompt unchanged, nothing sent" "$log"; then
+		echo "  ok: B discarded the recording; no transcription, prompt unchanged"
+	else
+		echo "  FAIL: no 'dictation: discarded' and 'dictate_discard: ...' lines in the log"
+		verdict=1
+	fi
+	local hold="${TMPDIR_LOCAL}/autopilot-dictate-hold.txt" discard="${TMPDIR_LOCAL}/autopilot-dictate-discard.txt"
+	: >"$hold"
+	: >"$discard"
+	fetch_file "autopilot-dictate-hold.txt" "$hold"
+	fetch_file "autopilot-dictate-discard.txt" "$discard"
+	if ! python3 - "$hold" "$discard" "$hold_ms" <<'PY'; then
+import sys
+def receipt(path):
+    out = {}
+    for line in open(path, encoding="utf-8", errors="replace"):
+        key, sep, value = line.rstrip("\n").partition("=")
+        if sep:
+            out[key] = value
+    return out
+hold, discard, hold_ms = receipt(sys.argv[1]), receipt(sys.argv[2]), int(sys.argv[3])
+rc = 0
+result = hold.get("result")
+if result in ("text", "no speech"):
+    print(f"  ok: hold receipt result={result!r}"
+          + (" (a quiet room: nothing heard)" if result == "no speech" else ""))
+else:
+    print(f"  FAIL: hold receipt result={result!r} (want 'text' or 'no speech')")
+    rc = 1
+try:
+    seconds = float(hold.get("seconds", "nan"))
+except ValueError:
+    seconds = float("nan")
+held = hold_ms / 1000.0
+if held * 0.8 <= seconds <= held + 3.0:
+    print(f"  ok: recorded {seconds:.2f} s for a {hold_ms} ms hold")
+else:
+    print(f"  FAIL: recorded {seconds!r} s for a {hold_ms} ms hold")
+    rc = 1
+if discard.get("result") == "discarded":
+    print("  ok: discard receipt result='discarded'")
+else:
+    print(f"  FAIL: discard receipt result={discard.get('result')!r}")
+    rc = 1
+sys.exit(rc)
+PY
+		verdict=1
+	fi
+	# This run's receipts are not the user's files.
+	delete_file "autopilot-dictate-hold.txt"
+	delete_file "autopilot-dictate-discard.txt"
+
+	[[ $verdict -eq 0 ]] && echo "micdictation: PASS" || echo "micdictation: FAIL"
+	return $verdict
+}
+
 # --- Store SKU smoke (not part of `all`) -----------------------------------
 #
 # Chat + in-app catalogue download on the retail SKU. Headless flags are
@@ -1852,7 +2121,9 @@ run_gate() {
 }
 
 usage() {
-	echo "Usage: $0 <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|all|cleanup>" >&2
+	echo "Usage: $0 <routing|settings|gguf|longchat|longchat-repeat|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|dictation|micdictation|store|all|cleanup>" >&2
+	echo "  dictation — needs DICTATE_CLIP, DICTATE_LANGUAGE, DICTATE_MODEL, DICTATE_EXPECT" >&2
+	echo "  micdictation — live microphone; needs DICTATE_LANGUAGE, DICTATE_MODEL and a headset" >&2
 	echo "  longchat-repeat <new-output-directory> — #725 measurement on both LFM models" >&2
 	echo "  cleanup — retry verified removal of chats listed in XLLAMA_CHAT_JOURNAL" >&2
 	echo "            (the retained chat-cleanup.pending from a failed gate)" >&2
@@ -1867,7 +2138,7 @@ fi
 # Before any gate touches the console (#645). The app state is read before
 # backup_user_settings stops the app. cleanup and usage touch neither.
 case "$CMD" in
-routing | settings | gguf | longchat | longchat-repeat | kvsnap | coderpaste | thinkcut | thinkdone | genroom | taesd | store | all)
+routing | settings | gguf | longchat | longchat-repeat | kvsnap | coderpaste | thinkcut | thinkdone | genroom | taesd | dictation | micdictation | store | all)
 	record_app_state
 	backup_user_settings || exit 1
 	# The image gate writes prompt.txt, diffuse-progress.txt and the owner's last
@@ -1892,6 +2163,8 @@ thinkcut) run_gate thinkcut validate_thinkcut ;;
 thinkdone) run_gate thinkdone validate_thinkdone ;;
 genroom) run_gate genroom validate_genroom ;;
 taesd) run_gate taesd validate_taesd ;;
+dictation) run_gate dictation validate_dictation ;;
+micdictation) run_gate micdictation validate_micdictation ;;
 store)
 	# Two-line arm on purpose: check-coherence.py treats `name) run_gate` on
 	# one line as a hardware gate in `all`. Store smoke is a separate SKU.

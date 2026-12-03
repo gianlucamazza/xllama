@@ -3,6 +3,14 @@
 
 #include "inference-bridge.h"
 
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_ORT)
+    // First: model-downloader.h brings pch.h (windows.h, unknwn.h, C++/WinRT)
+    // for CatalogueHeadroomMb, which transcribe_prepared reads.
+    #include "model-downloader.h"
+    #include "xllama/session_hub.h"
+    #include "xllama/transient_job.h"
+#endif
+
 #include "xllama/benchmark_identity.h"
 #include "xllama/chat_prompt.h"
 #include "xllama/device_train.h"
@@ -1034,6 +1042,34 @@ xllama::TrainingResult run_train_job_localized(const xllama::TrainingJob& job_in
     return fail;
 #endif
 }
+
+#if defined(XLLAMA_UWP) && defined(XLLAMA_USE_ORT)
+// ---------------------------------------------------------------------------
+// transcribe_prepared: the LAN route's and GUI dictation's transcription
+// ---------------------------------------------------------------------------
+
+::xllama::asr::Transcript transcribe_prepared(const std::string& model,
+                                              const ::xllama::audio::AsrInput& input,
+                                              std::string_view language, std::string_view hint,
+                                              std::chrono::milliseconds budget,
+                                              HubLockHeld hub_lock, const char* who) {
+    // Silence is empty text and never loads the model (ADR 0016 §4).
+    if (!input.energy().has_speech)
+        return {};
+    auto& hub = ::xllama::session_hub();
+    const std::size_t headroom = ::xllama::CatalogueHeadroomMb(model);
+    const bool released = hub_lock == HubLockHeld::Yes
+                              ? ::xllama::make_room_for_transient_job_locked(
+                                    hub, headroom, working_set_mb(), app_memory_limit_mb())
+                              : ::xllama::make_room_for_transient_job(
+                                    hub, headroom, working_set_mb(), app_memory_limit_mb());
+    if (released)
+        log_output(std::string("[xllama] ") + who +
+                   ": released the resident chat model to fit the transcription model\n");
+    ::xllama::asr::Transcriber transcriber(resolve_model_path(model));
+    return transcriber.transcribe(input, language, hint, budget);
+}
+#endif
 
 // run_train (called from UWP train.flag mode background thread)
 // ---------------------------------------------------------------------------

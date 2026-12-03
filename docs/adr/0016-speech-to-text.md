@@ -53,8 +53,8 @@ not a reliable gate.
    dependency. Greedy decoding with the reference fallback (§2),
    `max_length` 448, no auto-detect. The
    language is always explicit: a LAN request must send `language`, and
-   console dictation takes it from a speech-language setting that ships
-   with it. Codes are the 99 of the multilingual Whisper tokenizer
+   console dictation takes it from the `dictation_language` setting, which
+   has no default (§7). Codes are the 99 of the multilingual Whisper tokenizer
    (`asr::whisper_languages()`), mostly ISO 639-1 plus `haw` and `jw`.
 2. **One core, two surfaces.** `include/xllama/audio_pcm.h` turns a capture
    or an uploaded WAV into 16 kHz mono, measures energy and trims.
@@ -157,9 +157,27 @@ not a reliable gate.
    refuses it, so no client downloads a model it cannot use.
 7. **Console UI.** The pad uses hold-X push-to-talk plus a Dictate button
    (A toggles, B discards). The transcript is inserted into the prompt box
-   and never sent automatically. Recording, transcribing and every failure
-   (no microphone, access denied, no speech, busy) are shown on screen as
-   distinct states.
+   at the caret and never sent automatically. Recording, transcribing and
+   every failure (no microphone, access denied, no speech, busy) are shown
+   on screen as distinct states.
+   - **No default language or model.** `dictation_language` and
+     `dictation_model` in `settings.json` start empty. The first dictation
+     opens a "Set up dictation" dialog that picks both: the 99 Whisper codes
+     and the catalogue's `transcription` entries, each with its download
+     size and measured `headroom_mb`. Nothing is preselected, as for the
+     chat model (#1064). Settings changes them later, with the microphone
+     (`dictation_device`, empty = the system default, `mic_select.h`).
+   - **First use, in order.** The model is downloaded if it is not on the
+     console; then, when the system has no recorded consent, the app raises
+     the microphone prompt from its window (`request_mic_consent`, the
+     request `mic-consent.flag` also uses). Each ends that press; the next
+     one records. A recorded refusal is reported as such: in Developer Mode
+     App privacy cannot change it, and reinstalling the package resets it.
+   - The GUI and the LAN route share one transcription run,
+     `bridge::transcribe_prepared` (`uwp/inference-bridge.h`): the
+     fit-or-release rule, the load and the transcription. GUI dictation
+     uses `kTranscribeBudget`; only the LAN route and the probe read the
+     budget knob.
 
 ## Gates before a product surface ships
 

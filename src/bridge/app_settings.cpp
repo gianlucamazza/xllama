@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "xllama/app_settings.h"
 
+#include "xllama/asr.h"             // is_whisper_language
 #include "xllama/debug_dashboard.h" // kDebugDashboardSettingsKey
 
 #include <nlohmann/json.hpp>
@@ -28,6 +29,17 @@ class Reader {
         if (!v)
             return;
         if (v->is_string())
+            out = v->get<std::string>();
+        else
+            reject(key);
+    }
+
+    // A string |valid| accepts; anything else is rejected and keeps |out|.
+    template <typename Pred> void text_if(const char* key, std::string& out, Pred valid) {
+        const json* v = find(key);
+        if (!v)
+            return;
+        if (v->is_string() && valid(v->get_ref<const std::string&>()))
             out = v->get<std::string>();
         else
             reject(key);
@@ -136,7 +148,8 @@ bool AppSettings::operator==(const AppSettings& o) const {
            gpu_model == o.gpu_model && diffuse_taesd_vae == o.diffuse_taesd_vae &&
            train_on_lan_samples == o.train_on_lan_samples && diffuse_seed == o.diffuse_seed &&
            sampling == o.sampling && n_predict == o.n_predict &&
-           reasoning_budget == o.reasoning_budget;
+           reasoning_budget == o.reasoning_budget && dictation_language == o.dictation_language &&
+           dictation_model == o.dictation_model && dictation_device == o.dictation_device;
 }
 
 AppSettingsLoad parse_app_settings(std::string_view text) {
@@ -159,6 +172,12 @@ AppSettingsLoad parse_app_settings(std::string_view text) {
     top.flag("diffuse_taesd_vae", s.diffuse_taesd_vae);
     top.integer("diffuse_seed", s.diffuse_seed, 0, std::numeric_limits<std::uint32_t>::max());
     top.flag("train_on_lan_samples", s.train_on_lan_samples);
+    // Empty is "not chosen yet", the state a fresh install starts in.
+    top.text_if("dictation_language", s.dictation_language, [](const std::string& code) {
+        return code.empty() || asr::is_whisper_language(code);
+    });
+    top.text("dictation_model", s.dictation_model);
+    top.text("dictation_device", s.dictation_device);
     if (const json* sampling = top.object("sampling")) {
         Reader r(*sampling, "sampling.", out.rejected);
         SamplingOverrides& u = s.sampling;
@@ -204,6 +223,9 @@ std::string format_app_settings(const AppSettings& s) {
     root["diffuse_taesd_vae"] = s.diffuse_taesd_vae;
     root["diffuse_seed"] = s.diffuse_seed;
     root["train_on_lan_samples"] = s.train_on_lan_samples;
+    root["dictation_language"] = s.dictation_language;
+    root["dictation_model"] = s.dictation_model;
+    root["dictation_device"] = s.dictation_device;
     nlohmann::ordered_json sampling;
     // Only the user's own values: an unset one inherits the model's.
     if (s.sampling.temperature)

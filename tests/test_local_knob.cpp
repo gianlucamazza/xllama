@@ -87,6 +87,17 @@ TEST_CASE("LocalState text round trip, absent file and fallbacks") {
     CHECK(xllama::read_local_int_in(path, 1, 1, 50) == 1);
 }
 
+TEST_CASE("read_local_bytes returns the file exactly, binary included") {
+    const TestTmpDir tmp;
+    const std::string path = (tmp.path / "clip.wav").string();
+    CHECK_FALSE(xllama::read_local_bytes(path).has_value());
+    const std::string bytes("RIFF\r\n\0\x01 \n", 10);
+    REQUIRE(xllama::write_local_text(path, bytes));
+    REQUIRE(xllama::read_local_bytes(path).has_value());
+    CHECK(*xllama::read_local_bytes(path) == bytes); // CR, NUL and trailing LF kept
+    CHECK(*xllama::read_local_file(path) != bytes);  // the text reader normalises
+}
+
 TEST_CASE("write_local_text reports a file it cannot create") {
     const TestTmpDir tmp;
     CHECK_FALSE(xllama::write_local_text((tmp.path / "no-such-dir" / "x.txt").string(), "x"));

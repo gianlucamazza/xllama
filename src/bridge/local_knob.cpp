@@ -35,17 +35,27 @@ void remove_local(const std::string& name) {
 
 } // namespace
 
-std::optional<std::string> read_local_file(const std::string& name) {
+std::optional<std::string> read_local_bytes(const std::string& name) {
     FILE* f = open_local(name, false);
     if (!f)
         return std::nullopt;
     std::string raw;
-    char buf[4096];
+    char buf[1 << 16];
     std::size_t n;
     while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
         raw.append(buf, n);
+    const bool ok = !std::ferror(f);
     std::fclose(f);
-    return normalize_knob_text(raw);
+    if (!ok)
+        return std::nullopt;
+    return raw;
+}
+
+std::optional<std::string> read_local_file(const std::string& name) {
+    std::optional<std::string> raw = read_local_bytes(name);
+    if (!raw)
+        return std::nullopt;
+    return normalize_knob_text(*raw);
 }
 
 std::string read_local_text(const std::string& name) {

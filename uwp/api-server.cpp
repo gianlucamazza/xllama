@@ -2223,25 +2223,17 @@ TranscriptionResponse handle_transcription_locked(const HttpRequest& req) {
         return transcription_error(::xllama::audio_too_long());
 
     TranscriptionResponse out;
-    // Silence is empty text and never loads the model (ADR 0016 §4).
-    std::string text;
-    if (input->energy().has_speech) {
-        if (::xllama::make_room_for_transient_job_locked(
-                ::xllama::session_hub(), ::xllama::CatalogueHeadroomMb(request->model),
-                ::xllama::working_set_mb(), ::xllama::app_memory_limit_mb()))
-            ::xllama::log_output(
-                "[xllama] api: released the resident chat model to fit the transcription model\n");
-        ::xllama::asr::Transcriber transcriber(::xllama::resolve_model_path(request->model));
-        const std::chrono::milliseconds budget = ::xllama::asr::transcribe_budget(
-            ::xllama::read_local_text(::xllama::asr::kTranscribeBudgetKnob));
-        const ::xllama::asr::Transcript tr =
-            transcriber.transcribe(*input, request->language, request->prompt, budget);
-        if (tr.timed_out)
-            return transcription_error(::xllama::transcription_timeout(budget));
-        text = tr.text;
-    }
+    // Silence is empty text and never loads the model (ADR 0016 §4): the
+    // shared run returns it without loading anything.
+    const std::chrono::milliseconds budget = ::xllama::asr::transcribe_budget(
+        ::xllama::read_local_text(::xllama::asr::kTranscribeBudgetKnob));
+    const ::xllama::asr::Transcript tr = ::xllama::bridge::transcribe_prepared(
+        request->model, *input, request->language, request->prompt, budget,
+        ::xllama::bridge::HubLockHeld::Yes, "api");
+    if (tr.timed_out)
+        return transcription_error(::xllama::transcription_timeout(budget));
     const ::xllama::TranscriptionReply reply =
-        ::xllama::transcription_reply(text, request->text_reply);
+        ::xllama::transcription_reply(tr.text, request->text_reply);
     out.content_type = reply.content_type;
     out.body = reply.body;
     return out;

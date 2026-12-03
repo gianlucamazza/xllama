@@ -96,16 +96,18 @@ const char* input_status_name(winrt::Windows::Media::Audio::AudioDeviceNodeCreat
 
 namespace {
 
-winrt::fire_and_forget request_mic_consent() {
+winrt::fire_and_forget run_mic_consent(MicConsentDone done) {
     using namespace winrt::Windows::Media::Capture;
+    // The caller's (UI) context: |done| runs there whatever thread the
+    // initialisation completes on.
+    winrt::apartment_context ui;
     std::string outcome;
-    const std::string before = mic_capability_access();
     try {
         MediaCapture capture;
         MediaCaptureInitializationSettings settings;
         settings.StreamingCaptureMode(StreamingCaptureMode::Audio);
         settings.MediaCategory(MediaCategory::Speech);
-        // Awaited on the UI thread: this is where the system asks the user.
+        // Started on the UI thread: this is where the system asks the user.
         co_await capture.InitializeAsync(settings);
         outcome = "Allowed";
         capture.Close();
@@ -123,13 +125,17 @@ winrt::fire_and_forget request_mic_consent() {
     } catch (...) {
         outcome = "error unknown";
     }
-    const std::string access = "access before=" + before + " after=" + mic_capability_access();
-    log_output("[mic] consent: " + outcome + " (" + access + ")\n");
-    write_local_receipt("mic-consent-result.txt", outcome + "\r\n" + access + "\r\n", "done\r\n",
-                        ReceiptMarker::Always);
+    co_await ui;
+    log_output("[mic] consent: " + outcome + " (access now " + mic_capability_access() + ")\n");
+    if (done)
+        done(outcome);
 }
 
 } // namespace
+
+void request_mic_consent(MicConsentDone done) {
+    run_mic_consent(std::move(done));
+}
 
 std::string mic_capability_access() {
     using winrt::Windows::Foundation::Metadata::ApiInformation;
@@ -165,7 +171,12 @@ void start_mic_consent_if_requested() {
         return;
     std::filesystem::remove(flag, ec); // consumed, as every LocalState flag
     log_output("[mic] mic-consent.flag detected -> asking for microphone consent\n");
-    request_mic_consent();
+    const std::string before = mic_capability_access();
+    request_mic_consent([before](const std::string& outcome) {
+        const std::string access = "access before=" + before + " after=" + mic_capability_access();
+        write_local_receipt("mic-consent-result.txt", outcome + "\r\n" + access + "\r\n",
+                            "done\r\n", ReceiptMarker::Always);
+    });
 }
 
 std::vector<CaptureDevice> list_capture_devices(std::string* status) {
