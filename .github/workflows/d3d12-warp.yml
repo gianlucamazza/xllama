@@ -297,6 +297,8 @@ jobs:
       - run: python -m pip install "numpy==${NUMPY_VERSION}" "pyyaml==${PYYAML_VERSION}"
       - run: bash scripts/apply-llama-patches.sh
       - run: python scripts/cpu-smoke-fixture.py --warp-logits build/fixture.gguf
+      # The #753 segment fixture: two Qwen2-shaped K-quant layers.
+      - run: python scripts/cpu-smoke-fixture.py --warp-segment build/fixture-segment.gguf
       - name: Build the pinned model and reference backend
         run: |
           args=()
@@ -309,7 +311,9 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then arms=(windows-cpu windows-warp); fi
           for arm in "${arms[@]}"; do
             build/model/capture/model-logits build/fixture.gguf tests/windows/d3d12-model/declaration-v3.json \
-              "$arm" "build/receipts/$arm"
+              "$arm" "build/receipts/q4_0/$arm"
+            build/model/capture/model-logits build/fixture-segment.gguf \
+              tests/windows/d3d12-model/declaration-segment.json "$arm" "build/receipts/segment/$arm"
           done
       - name: Check the bench CSV D3D12 columns (#833)
         run: build/model/capture/bench-row build/fixture.gguf build/bench-row
@@ -336,12 +340,15 @@ jobs:
           pattern: model-*
           path: captures
           merge-multiple: true
-      - run: python tests/windows/d3d12-model/report.py captures tests/windows/d3d12-model/declaration-v3.json
-      - name: Apply the frozen ADR 0010 distribution criterion
+      - name: Apply the frozen ADR 0010 distribution criterion to each fixture
         run: |
-          python scripts/control-parity.py distribution --declaration tests/windows/d3d12-model/declaration-v3.json \
-            --cpu-console captures/windows-cpu --cpu-host captures/linux-cpu --gpu captures/windows-warp \
-            --json-out captures/verdict.json
+          for pair in q4_0:declaration-v3.json segment:declaration-segment.json; do
+            fixture=${pair%%:*} declaration=tests/windows/d3d12-model/${pair#*:}
+            python tests/windows/d3d12-model/report.py "captures/$fixture" "$declaration"
+            python scripts/control-parity.py distribution --declaration "$declaration" \
+              --cpu-console "captures/$fixture/windows-cpu" --cpu-host "captures/$fixture/linux-cpu" \
+              --gpu "captures/$fixture/windows-warp" --json-out "captures/$fixture/verdict.json"
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -20,6 +20,13 @@ CONTROL = runpy.run_path(str(ROOT / "scripts/control-parity.py"))
 ARMS = ("windows-cpu", "linux-cpu", "windows-warp")
 
 
+def dispatches_per_call(decl):
+    """v3 (the Q4_0 fixture) names its count by kernel; v4 fixtures name it plainly."""
+    if decl["schema"] == "xllama.control-declaration/v3":
+        return decl["q4_0_dispatches_per_call"]
+    return decl["dispatches_per_call"]
+
+
 def validate_phases(root, arm, decl):
     with (root / arm / "phases.csv").open(newline="") as stream:
         records = list(csv.DictReader(stream))
@@ -30,10 +37,14 @@ def validate_phases(root, arm, decl):
     observed = [(r["prompt"], r["phase"], int(r["position"]), int(r["tokens"])) for r in records]
     if observed != expected:
         raise ValueError(f"{arm}: missing or reordered model evaluations")
+    want = dispatches_per_call(decl)
     for r in records:
         calls, subs, dispatches = (int(r[k]) for k in ("calls", "submissions", "dispatches"))
-        ok = ((dispatches == decl["q4_0_dispatches_per_call"] and calls > 0 and subs > 0)
-              if arm == "windows-warp" else (calls, subs, dispatches) == (0, 0, 0))
+        flushes = [int(r[k]) for k in ("flush_end", "flush_input", "flush_scratch")]
+        # Every submission has one reason, and every call ends with one (#753).
+        accounted = sum(flushes) == subs and flushes[0] == calls
+        ok = ((dispatches == want and calls > 0 and subs > 0 and accounted)
+              if arm == "windows-warp" else (calls, subs, dispatches, *flushes) == (0,) * 6)
         if not ok:
             raise ValueError(f"{arm}: dispatch evidence disagrees with the frozen declaration: {r}")
 

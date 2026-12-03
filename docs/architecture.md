@@ -1035,7 +1035,9 @@ A schema v3 declaration (ADR 0010 amendment of 2026-11-29) adds
 `distribution.kld_floor`, an absolute KL bound derived from float32
 precision. `distribution` judges against it when the two CPU references agree
 bit for bit (spread 0), and against the declared multiple of the spread
-otherwise. v2 declarations are judged as before.
+otherwise. v2 declarations are judged as before. Schema v4 is a v3 WARP
+fixture declaration that also names its fixture, GPU layer count and
+dispatches per call (`tests/windows/d3d12-model/declaration-segment.json`).
 
 `kernel` and `spread` remain so the first control's verdict can be reproduced.
 
