@@ -13,14 +13,17 @@ they exist only to sanity-check a model loads and generates.
 Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 
 **On the SmolLM2-360M CPU int4 decode number** (it appears elsewhere as 66.3,
-68.0, 70.9 or 74.8 — same model, different runs/configs): **74.8** is the
-**shipping figure** since 2026-07-25 (the models-v1 asset ships
-`intra_op_num_threads: 6` — 3 recorded runs, `t6-shipped-confirm.csv`);
-**70.9** is the best standalone control (`phase1-cpu`); **66.3** is the
-ORT-GenAI 0.14.1 config with the old unset-threads asset; **68.0 / 50.9** are
-the v0.3.6 utilization-matrix short/long-prompt runs. The generated comparison
-uses the shipped-t6 multi-run row (**262.4 prefill / 74.8 decode / 708 MiB**)
-instead of combining extrema from different runs.
+68.0, 70.9, 71.9 or 74.8 — same model, different runs/configs): **71.9** is
+the **shipping figure** since #893 (the external-data asset, same weights and
+`intra_op_num_threads: 6`, 3 recorded runs,
+`2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv`; the merged asset
+measured 72.2 in the same session); **74.8** is the merged asset on 2026-07-25
+(`t6-shipped-confirm.csv`); **70.9** is the best standalone control
+(`phase1-cpu`); **66.3** is the ORT-GenAI 0.14.1 config with the old
+unset-threads asset; **68.0 / 50.9** are the v0.3.6 utilization-matrix
+short/long-prompt runs. The generated comparison uses the external-data
+multi-run row (**258.0 prefill / 71.9 decode / 524 MiB**) instead of combining
+extrema from different runs.
 
 **Pre/post-repack comparability (GGUF rows).** PR #155 (2026-07-25) enabled
 `GGML_USE_CPU_REPACK` on Series S — it was silently dead code before — which
@@ -57,8 +60,8 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
 | LFM2.5-230M | 230M | QAD Q4_0 | llama.cpp CPU · t6 | 624.1 | **127.0** | 126.7–127.0 (n=3) | 234 | `2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog` |
 | LFM2.5-350M | 350M | QAD Q4_0 | llama.cpp CPU · t6 | 371.6 | **98.3** | 97.8–98.3 (n=3) | 311 | `2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog` |
 | Gemma-3-270M | 270M | Q4_K_M | llama.cpp CPU · t6 | 486.1 | **79.9** | 79.9–80.1 (n=3) | 366 | `2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6` |
-| SmolLM2-360M | 360M | int4 | ORT-GenAI CPU · t6 | 262.4 | **74.8** | 74.4–75.0 (n=3) | 708 | `t6-shipped-confirm` |
 | LFM2.5-1.2B | 1.2B | QAD Q4_0 | llama.cpp · d3d12 GPU (default, D3) | 256.2 | **74.4** | 74.4–76.0 (n=3) | 861 | `2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog` |
+| SmolLM2-360M | 360M | int4 | ORT-GenAI CPU · t6 | 258.0 | **71.9** | 71.6–72.0 (n=3) | 524 | `2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4` |
 | SmolLM2-360M | 360M | Q4_K_M | llama.cpp CPU · t6 | 141.5 | **62.9** | _single run_ | 402 | `phase35-llamacpp-scaling` |
 | Qwen2.5-Coder-0.5B | 0.5B | Q4_K_M | llama.cpp CPU · t6 | 148.2 | **62.4** | 56.8–68.0 (n=2) | 533 | `phase14-console` |
 | SmolLM2-360M | 360M | fp16 | ORT DirectML · RMSNorm fixed | 231.3 | **41.2** | 41.2–41.3 (n=3) | 1206 | `2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2` |
@@ -191,7 +194,7 @@ plus the committed context sweeps. The README carries a compact copy.
 | LFM2.5 230M `lfm25-230m` | Liquid AI | chat (floor) | QAD GGUF Q4_0 | 149 MB | 2048 (app default) | 127.0 (llama.cpp CPU) | 624.1 | 234 | not measured | not measured | [2026-11-30](../bench/results/2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv) |
 | LFM2.5 350M `lfm25-350m` | Liquid AI | chat | QAD GGUF Q4_0 | 219 MB | 2048 (app default) | 98.3 (llama.cpp CPU) | 371.6 | 311 | 2048, 8192, 16384, 32768 | not measured | [2026-11-30](../bench/results/2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv) |
 | Gemma 3 270M `gemma3-270m` | Google DeepMind | chat | GGUF Q4_K_M | 253 MB | 2048 (app default) | 79.9 (llama.cpp CPU) | 486.1 | 366 | not measured | not measured | [2026-10-11](../bench/results/2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv) |
-| SmolLM2 360M `smollm2-360m-cpu-int4` | Hugging Face | chat | ONNX int4 | 421 MB | set by the ONNX export | 74.8 (ONNX CPU) | 262.4 | 708 | not measured | not measured | [2026-07-25](../bench/results/t6-shipped-confirm.csv) |
+| SmolLM2 360M `smollm2-360m-cpu-int4` | Hugging Face | chat | ONNX int4 | 421 MB | set by the ONNX export | 71.9 (ONNX CPU) | 258.0 | 524 | not measured | not measured | [2026-12-02](../bench/results/2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv) |
 | Qwen3.5 0.8B `qwen35-0.8b` | Alibaba Cloud | chat | GGUF Q4_K_M | 533 MB | 2048 (app default) | 34.3 (llama.cpp CPU) | 174.6 | 715 | not measured | not measured | [2026-11-15](../bench/results/2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6.csv) |
 | LFM2.5 1.2B Instruct `lfm25-1.2b-instruct` | Liquid AI | chat (balanced) | QAD GGUF Q4_0 | 696 MB | 2048 (app default) | 74.4 (llama.cpp d3d12 GPU)<br>39.8 (llama.cpp CPU) | 256.2 (llama.cpp d3d12 GPU)<br>109.3 (llama.cpp CPU) | 861 (llama.cpp d3d12 GPU)<br>786 (llama.cpp CPU) | not measured | probed ([run](../bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-11-30](../bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv)<br>[2026-11-30](../bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv) |
 | SmolLM2 360M `smollm2-360m-dml-fp16-v2` | Hugging Face | chat | ONNX fp16 | 729 MB | set by the ONNX export | 41.2 (ONNX DirectML GPU) | 231.3 | 1206 | not measured | not measured | [2026-10-11](../bench/results/2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2.csv) |
@@ -205,6 +208,7 @@ plus the committed context sweeps. The README carries a compact copy.
 | LFM2.5 8B-A1B `lfm25-8b-a1b` | Liquid AI | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 19.0 | 3553 | 2048, 3072, 4096, 6144, 8192 | probed ([run](../bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](../bench/results/phase15-moe-console.csv) |
 | Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | Alibaba Cloud | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 148.2 | 533 | not measured | not measured | [2026-07-27](../bench/results/phase14-console.csv) |
 | Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | Alibaba Cloud | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 104.7 | 1176 | 8192 | not measured | [2026-11-30](../bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
+| LFM3 1.7B ¹ `lfm3-1.7b` | Liquid AI | thinking | QAD GGUF Q4_0 | 1050 MB | 4096 | not measured | not measured | not measured | not measured | not measured | not measured |
 
 Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](../bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](model-matrix.md).
 
@@ -535,8 +539,8 @@ The ratios are derived, not measured; field definitions and limits are in
 | LFM2.5-230M | QAD Q4_0 | llama.cpp CPU · t6 | Xbox Series S | 127.0 | 149 | catalogue:lfm25-230m e75f8326 | 18.9 | — | 8% | CPU read ceiling not measured |
 | LFM2.5-350M | QAD Q4_0 | llama.cpp CPU · t6 | Xbox Series S | 98.3 | 219 | catalogue:lfm25-350m 3d10b6ab | 21.6 | — | 10% | CPU read ceiling not measured |
 | Gemma-3-270M | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 79.9 | 253 | catalogue:gemma3-270m b1baabd6 | 20.2 | — | 9% | CPU read ceiling not measured |
-| SmolLM2-360M | int4 | ORT-GenAI CPU · t6 | Xbox Series S | 74.8 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | LFM2.5-1.2B | QAD Q4_0 | llama.cpp · d3d12 GPU (default, D3) | Xbox Series S | 74.4 | 696 | catalogue:lfm25-1.2b-instruct bb741ebb | 51.8 | 36% | 23% |  |
+| SmolLM2-360M | int4 | ORT-GenAI CPU · t6 | Xbox Series S | 71.9 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | SmolLM2-360M | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 62.9 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Qwen2.5-Coder-0.5B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 62.4 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | SmolLM2-360M | fp16 | ORT DirectML · RMSNorm fixed | Xbox Series S | 41.2 | — | — | — | — | — | no sidecar or catalogue weights binding |

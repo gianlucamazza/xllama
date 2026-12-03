@@ -41,7 +41,9 @@ Hugging Face model cards `HuggingFaceTB/SmolLM2-360M-Instruct` and
   revision used for each ONNX build is not recorded in the repo, so the
   sidecars say "upstream revision not recorded".
   - `LICENSES/HuggingFaceTB-SmolLM2-360M-cpu-int4-NOTICE` — ONNX int4 from
-    `HuggingFaceTB/SmolLM2-360M-Instruct` (`smollm2-360m-cpu-int4_NOTICE`)
+    `HuggingFaceTB/SmolLM2-360M-Instruct` (`smollm2-360m-cpu-int4_NOTICE`). Since #893 its
+    weights ship as `model.onnx.data`, split from the merged `model.onnx` by
+    `scripts/split_onnx_external_data.py` with the tensor bytes unchanged
   - `LICENSES/HuggingFaceTB-SmolLM2-360M-dml-fp16-v2-NOTICE` — ONNX fp16 from
     HuggingFaceTB/SmolLM2-360M-Instruct, with RMSNorm nodes decomposed into
     primitive ops for DirectML (`smollm2-360m-dml-fp16-v2_NOTICE`,
@@ -167,6 +169,23 @@ verified by downloading the six release assets; no mismatch):
   logits cast to fp32 (`scripts/fp32_logits.py`). External data was merged by
   `scripts/merge_onnx_external_data.py` (#555, #899).
 
+## BGE Reranker v2 m3 — Apache-2.0
+
+- **Local file:** `LICENSES/BAAI-bge-reranker-v2-m3-LICENSE` (the same Apache
+  License 2.0 text as Whisper base, 11,358 bytes, sha256
+  `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
+  `BAAI/bge-reranker-v2-m3` has no licence file; its model card declares
+  `license: apache-2.0`.
+- **Model revision:** `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` (Hugging Face
+  `BAAI/bge-reranker-v2-m3`, last updated 2024-06-24), the snapshot the GGUF
+  was converted from.
+- **Conversion:** `LICENSES/BAAI-bge-reranker-v2-m3-Q8_0-NOTICE` →
+  `rerank-bge-v2-m3_NOTICE`. llama.cpp `convert_hf_to_gguf.py` at the pin
+  `8642541b2` (v0.8.0), `--outtype q8_0`. That converter writes
+  `tokenizer.ggml.add_sep_token`, so a pair has the reference tokenizer's
+  layout; the gpustack GGUF of the same model does not, and is not used
+  (#558, `docs/research/evidence/2026-12-02-reranker-host-558/`).
+
 ## TAESD — MIT
 
 The Hugging Face model card `madebyollin/taesd` declares `license: mit` and
@@ -198,6 +217,22 @@ the upstream Hugging Face GGUF repos. Neither repo ships a NOTICE file
   `LiquidAI/LFM2.5-350M-GGUF`, last updated 2026-09-22)
 - **Blob oid:** `d24c9208b10e63d317589bc8d6fc34967c3068d3` (10,596 bytes,
   sha256 `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`)
+- No upstream `NOTICE` file.
+
+## LFM3 — LFM Open License v1.0
+
+Catalogue model `lfm3-1.7b` (#522). LICENSE is fetched from the upstream
+Hugging Face GGUF repo at the pinned revision. The repo ships no NOTICE file
+(listed siblings at that revision: the GGUF files, `LICENSE`, `README.md`,
+`leap/*.json`). Its text differs from the LFM2.5 copies above by whitespace
+only, so it is kept as its own file with its own sha256.
+
+- **Local file:** `LICENSES/LiquidAI-LFM3-1.7B-LICENSE`
+- **Upstream file:** https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LICENSE
+- **Repo revision:** `cd0c74c575b5c416f3011b5b4c298077f26ca8c2` (Hugging Face
+  `LiquidAI/LFM3-1.7B-GGUF`, last updated 2026-11-03)
+- **Blob oid:** `25e731c697c4fe4c52ee654cedf7106a827748d2` (10,574 bytes,
+  sha256 `4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c`)
 - No upstream `NOTICE` file.
 
 ## ONNX Runtime — MIT

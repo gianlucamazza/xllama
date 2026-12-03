@@ -1,0 +1,20 @@
+{
+ "models": [
+  {
+   "name": "lfm3-1.7b",
+   "display": "LFM3 1.7B (GGUF · CPU · QAD Q4_0, #522 probe)",
+   "model_name": "LFM3 1.7B",
+   "maker": "Liquid AI",
+   "kind": "gguf",
+   "n_ctx": 2048,
+   "hf_base_url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+   "files": [
+    {
+     "filename": "LFM3-1.7B-QAD-Q4_0.gguf",
+     "approx_bytes": 1049615680,
+     "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
+    }
+   ]
+  }
+ ]
+}

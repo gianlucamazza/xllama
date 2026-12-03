@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796251747.0081553,
+ "t_end": 1796251765.6794164,
+ "t_first": 1796251748.1809993,
+ "t_last": 1796251765.6405084,
+ "time_to_answer_s": 18.632,
+ "ttft_s": 1.173,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 84,
+  "completion_tokens": 472,
+  "total_tokens": 556,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 306
+  }
+ },
+ "content": "Carol spends 4 hours writing the song.  \nRecording takes half that much time: \\( \\frac{1}{2} \\times 4 = 2 \\) hours.  \nEditing takes 90 minutes. Convert to hours: \\( 90 \\text{ minutes} = \\frac{90}{60} = 1.5 \\) hours.  \n\nTotal work time:  \n\\( 4 \\text{ hours (writing)} + 2 \\text{ hours (recording)} + 1.5 \\text{ hours (editing)} = 7.5 \\text{ hours} \\).\n\nPercentage spent editing:  \n\\( \\frac{1.5}{7.5} \\times 100\\% = 0.2 \\times 100\\% = 20\\% \\).\n\nAnswer: 20",
+ "reasoning_chars": 925,
+ "decode_tok_s": 26.98,
+ "pass": true,
+ "extracted": "20",
+ "reference": "20",
+ "key": 393
+}

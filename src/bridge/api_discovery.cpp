@@ -59,12 +59,15 @@ ApiCapabilities build_api_capabilities() {
     caps.embeddings = true;
     caps.ollama_chat = true;       // /api/chat and /api/generate serve GGUF models
     caps.ollama_keep_alive = true; // session_residency.h: the console app wins
+    caps.rerank = true;            // #558: rank pooling, a transient job
+    caps.reasoning_budget = true;  // #680: the llama.cpp decode loop; per model in /v1/models
 #endif
 #ifdef XLLAMA_USE_ORT
     caps.images = true;
     caps.transcriptions = true; // Whisper through ORT GenAI (ADR 0016)
 #endif
     caps.pull = true;
+    caps.delete_trained = true; // #1075: a model trained on this console
     caps.preferences = true;
     caps.training_status = true;
     caps.reasoning_content = true; // #564: JSON, SSE and tool replies
@@ -104,8 +107,11 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
     out += ",\"ollama_keep_alive\":" + std::string(boolean(caps.ollama_keep_alive));
     out += ",\"chat_context\":" + std::string(boolean(caps.chat_context));
     out += ",\"reasoning_control\":" + std::string(boolean(caps.reasoning_control));
+    out += ",\"reasoning_budget\":" + std::string(boolean(caps.reasoning_budget));
     out += ",\"catalog\":" + std::string(boolean(caps.catalog));
     out += ",\"transcriptions\":" + std::string(boolean(caps.transcriptions));
+    out += ",\"delete\":" + std::string(boolean(caps.delete_trained));
+    out += ",\"rerank\":" + std::string(boolean(caps.rerank));
     // The sampling fields a chat request may set (api_sampling.h, #609); a
     // client sends only these instead of assuming them per version.
     out += "},\"sampling\":[";
@@ -153,13 +159,15 @@ std::string models_list_json(const std::vector<ModelInfo>& models, std::int64_t 
             out += ",\"trained\":{\"base\":" + (t.base.id.empty() ? "null" : quoted(t.base.id)) +
                    ",\"base_source\":" + quoted(t.base.source) + ",\"method\":" + quoted(t.method) +
                    ",\"created\":" + quoted(t.created) +
-                   ",\"samples\":" + std::to_string(t.samples) + "}";
+                   ",\"samples\":" + std::to_string(t.samples) +
+                   ",\"adapter\":" + boolean(t.adapter) + "}";
         }
 
         out += ",\"capabilities\":{\"tools\":" + std::string(boolean(m.tools)) +
                ",\"reasoning\":" + boolean(m.reasoning) +
                ",\"reasoning_control\":" + boolean(m.reasoning_control) +
-               ",\"reasoning_budget\":false,\"embedding\":" + boolean(m.embedding) +
+               ",\"reasoning_budget\":" + boolean(m.reasoning_budget) +
+               ",\"embedding\":" + boolean(m.embedding) + ",\"rerank\":" + boolean(m.rerank) +
                ",\"ollama_chat\":" + boolean(m.ollama_chat) + "}}";
     }
     out += "]}";
@@ -196,7 +204,7 @@ std::string catalog_json(const std::vector<CatalogEntryInfo>& entries) {
             out += ",\"peak_mib\":" + std::to_string(e.peak_mib) + "}";
         }
         out += ",\"capabilities\":{\"reasoning\":" + std::string(boolean(e.reasoning)) +
-               ",\"embedding\":" + boolean(e.embedding) + "}}";
+               ",\"embedding\":" + boolean(e.embedding) + ",\"rerank\":" + boolean(e.rerank) + "}}";
     }
     out += "]}";
     return out;

@@ -20,7 +20,9 @@
 #include "xllama/compute_admission.h"
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -83,6 +85,43 @@ class PreloadFollowUp {
   private:
     std::mutex mu_;
     std::function<void()> pending_;
+};
+
+// How the pre-loads of each model ended, for a caller that must not race the
+// pre-load a model selection starts (#1123). The autopilot's set_model returns
+// once the model is ready, but the ready path starts the pre-load on its own
+// thread, which then holds the compute permit for the whole load; an action
+// that takes the permit without waiting (generate_image, gpu_selftest,
+// dump_logits) found it busy. A pre-load has settled when it Loaded, failed
+// (LoadFailed), or Deferred to a permit someone else holds. AlreadyPreloading
+// has not: its retry, for the model selected by then, is still to come.
+class PreloadOutcomes {
+  public:
+    // Finished pre-loads so far: read it before the selection, pass it to
+    // settled_since after.
+    std::uint64_t epoch() const {
+        std::lock_guard<std::mutex> lk(mu_);
+        return epoch_;
+    }
+
+    void record(const std::string& model, SessionPreload result) {
+        std::lock_guard<std::mutex> lk(mu_);
+        ++epoch_;
+        if (result != SessionPreload::AlreadyPreloading)
+            settled_[model] = epoch_;
+    }
+
+    // A pre-load of |model| settled after the epoch was |since|.
+    bool settled_since(std::uint64_t since, const std::string& model) const {
+        std::lock_guard<std::mutex> lk(mu_);
+        const auto it = settled_.find(model);
+        return it != settled_.end() && it->second > since;
+    }
+
+  private:
+    mutable std::mutex mu_;
+    std::uint64_t epoch_ = 0;
+    std::map<std::string, std::uint64_t> settled_; // model -> epoch of its last settled pre-load
 };
 
 // |load| is bool(std::string* err) and runs with the permit held and

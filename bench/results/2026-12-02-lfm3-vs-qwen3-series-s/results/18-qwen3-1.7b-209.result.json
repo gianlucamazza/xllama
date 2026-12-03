@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250942.033071,
+ "t_end": 1796250978.3442786,
+ "t_first": 1796250942.6000373,
+ "t_last": 1796250978.2929795,
+ "time_to_answer_s": 36.26,
+ "ttft_s": 0.567,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 84,
+  "completion_tokens": 783,
+  "total_tokens": 867,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "To solve the problem, we start by defining the variables and setting up the equation based on the given information.\n\n1. **Define Variables:**\n   - Let $ c $ be the cost of one cup.\n   - The total cost for 20 dozen cups (240 cups) is $ 240c $.\n   - The total cost for half a dozen plates (6 plates) is $ 6 \\times 6000 = 36,000 $ dollars.\n\n2. **Set Up the Equation:**\n   The cost of 20 dozen cups is $1200 less than the total cost of the plates. This gives:\n   $$\n   240c = 36,000 - 1,200\n   $$\n   Simplifying the right-hand side:\n   $$\n   240c = 34,800\n   $$\n\n3. **Solve for $ c $:**\n   $$\n   c = \\frac{34,800}{240} = 145\n   $$\n\n**Answer:** Answer: 145",
+ "reasoning_chars": 1562,
+ "decode_tok_s": 21.91,
+ "pass": true,
+ "extracted": "145",
+ "reference": "145",
+ "key": 209
+}

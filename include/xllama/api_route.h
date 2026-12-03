@@ -19,6 +19,7 @@ enum class ApiRoute {
     Catalog,
     Ps,
     Pull,
+    Delete,
     ChatCompletions,
     OllamaChat,
     OllamaGenerate,
@@ -29,6 +30,7 @@ enum class ApiRoute {
     TrainingStatus,
     ImagesGenerations,
     AudioTranscriptions,
+    Rerank,
 };
 
 struct ApiRouteEntry {
@@ -48,6 +50,7 @@ inline constexpr ApiRouteEntry kApiRoutes[] = {
     {"GET", "/api/catalog", ApiRoute::Catalog},
     {"GET", "/api/ps", ApiRoute::Ps},
     {"POST", "/api/pull", ApiRoute::Pull},
+    {"DELETE", "/api/delete", ApiRoute::Delete},
     {"POST", "/v1/chat/completions", ApiRoute::ChatCompletions},
     {"POST", "/api/chat", ApiRoute::OllamaChat},
     {"POST", "/api/generate", ApiRoute::OllamaGenerate},
@@ -58,6 +61,7 @@ inline constexpr ApiRouteEntry kApiRoutes[] = {
     {"GET", "/v1/training/status", ApiRoute::TrainingStatus},
     {"POST", "/v1/images/generations", ApiRoute::ImagesGenerations},
     {"POST", "/v1/audio/transcriptions", ApiRoute::AudioTranscriptions},
+    {"POST", "/v1/rerank", ApiRoute::Rerank},
 };
 
 constexpr ApiRoute resolve_api_route(std::string_view method, std::string_view path) {

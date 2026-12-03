@@ -7,6 +7,8 @@
 #include "mainpage-internal.h"
 #include "xllama/model_write.h"
 
+#include <ctime>
+
 #ifdef XLLAMA_UWP
 
 namespace xllama {
@@ -48,6 +50,14 @@ std::string MainPageController::ResolvePersonalizeBase(::xllama::TrainedBase* pr
     return path;
 }
 
+std::vector<std::string> MainPageController::ReservedTrainIds() const {
+    std::vector<std::string> ids;
+    for (const ::xllama::ManifestEntry& e : CachedManifest())
+        if (e.origin != ::xllama::ModelOrigin::Trained || !e.lora.empty())
+            ids.push_back(::xllama::wstring_to_utf8(e.name));
+    return ids;
+}
+
 bool MainPageController::PublishPersonalizedModel(const std::string& merged_gguf_path,
                                                   const ::xllama::TrainedModel& meta,
                                                   std::string* err) {
@@ -65,7 +75,89 @@ bool MainPageController::PublishPersonalizedModel(const std::string& merged_gguf
     return true;
 }
 
-void MainPageController::StartPersonalizeTrain() {
+    #ifndef XLLAMA_STORE_SKU
+winrt::fire_and_forget MainPageController::DeleteTrainedModel(::xllama::TrainedModel model) {
+    auto self = shared_from_this();
+    auto dispatcher = m_root.Dispatcher();
+    const std::wstring id = ::xllama::utf8_to_wstring(model.id);
+    const std::wstring display = ::xllama::utf8_to_wstring(model.display);
+    // The model the app loads next (trained_model_in_use, the rule the removal
+    // applies), refused before the confirmation.
+    const std::string selected = ::xllama::wstring_to_utf8(m_model_filename);
+    if (::xllama::trained_model_in_use(model.id, {"", selected})) {
+        SetStatus(display + L" is the selected model. Select another model in Settings, then "
+                            L"delete it.",
+                  StatusKind::Error);
+        co_return;
+    }
+    winrt::Windows::UI::Xaml::Controls::ContentDialog confirm;
+    confirm.Title(winrt::box_value(L"Delete this trained model?"));
+    winrt::Windows::UI::Xaml::Controls::TextBlock body;
+    body.TextWrapping(TextWrapping::Wrap);
+    body.MaxWidth(480);
+    body.Text(display + L" (" + id + L"), " + std::to_wstring(model.model_bytes >> 20) +
+              L" MB, trained " + ::xllama::utf8_to_wstring(model.created) +
+              L". Deleting removes LocalState\\trained\\" + id +
+              L" from the console. It cannot be undone.");
+    confirm.Content(body);
+    confirm.PrimaryButtonText(L"Delete");
+    confirm.CloseButtonText(L"Keep it");
+    // A on the pad keeps the model; Delete is a deliberate move.
+    confirm.DefaultButton(winrt::Windows::UI::Xaml::Controls::ContentDialogButton::Close);
+    confirm.XamlRoot(m_root.XamlRoot());
+    ApTrackDialog(confirm);
+    if (co_await confirm.ShowAsync() !=
+        winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
+        co_return;
+
+    SetStatus(L"Deleting " + display + L"...", StatusKind::Working);
+    // hub.mtx keeps any surface from loading the model while its files go; a
+    // LAN request or a pre-load can hold it for a while, so not on the UI thread.
+    co_await winrt::resume_background();
+    const std::filesystem::path local(
+        winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
+    std::string error;
+    ::xllama::TrainedRemoval outcome;
+    {
+        auto& hub = ::xllama::session_hub();
+        std::lock_guard<std::mutex> lock(hub.mtx);
+        outcome = ::xllama::remove_trained_model(local, model.id, ModelDownloader::WriterGate(),
+                                                 {hub.model, selected}, &error);
+    }
+    co_await winrt::resume_foreground(dispatcher);
+    switch (outcome) {
+    case ::xllama::TrainedRemoval::Removed:
+        self->InvalidateManifestCache(); // the catalogue lost an entry
+        log_output("[xllama] removed trained model " + model.id + "\n");
+        self->SetStatus(L"Deleted " + display, StatusKind::Success);
+        break;
+    case ::xllama::TrainedRemoval::Resident:
+        self->SetStatus(display + L" is loaded. Select another model in Settings, then delete it.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::Selected:
+        self->SetStatus(display + L" is the selected model. Select another model in Settings, "
+                                  L"then delete it.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::WriterBusy:
+        self->SetStatus(L"Another model download or write is in progress. Try again when it ends.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::NotFound:
+    case ::xllama::TrainedRemoval::InvalidId:
+        self->SetStatus(display + L" is no longer on the console.", StatusKind::Error);
+        break;
+    case ::xllama::TrainedRemoval::Failed:
+        log_output("[xllama] removing trained model " + model.id + ": " + error + "\n");
+        self->SetStatus(L"Could not delete " + display + L": " + ::xllama::utf8_to_wstring(error),
+                        StatusKind::Error);
+        break;
+    }
+}
+    #endif // !XLLAMA_STORE_SKU
+
+void MainPageController::StartPersonalizeTrain(std::wstring const& name) {
     if (m_is_running.load() || m_train_running.load() || m_diffuse_running.load()) {
         SetStatus(L"Busy — wait for the current job to finish", StatusKind::Error);
         return;
@@ -85,6 +177,15 @@ void MainPageController::StartPersonalizeTrain() {
                   StatusKind::Error);
         return;
     }
+    // The model this run publishes as: its own id, so it replaces no other run.
+    std::string target_err;
+    const auto target = ::xllama::personalize_target(
+        ::xllama::wstring_to_utf8(name), std::time(nullptr), ReservedTrainIds(), &target_err);
+    if (!target) {
+        SetStatus(L"Train setup failed: " + ::xllama::utf8_to_wstring(target_err),
+                  StatusKind::Error);
+        return;
+    }
     ::xllama::TrainedBase base_provenance;
     const std::string base = ResolvePersonalizeBase(&base_provenance);
     if (base.empty()) {
@@ -97,6 +198,7 @@ void MainPageController::StartPersonalizeTrain() {
     spec.dataset_path = ::xllama::kPersonalizeDefaultDataset;
     spec.out_dir = ::xllama::kPersonalizeDefaultOutDir;
     spec.include_lan_samples = m_train_lan_samples;
+    spec.name = target->id;
     ::xllama::TrainingJob job;
     std::string err;
     if (!::xllama::build_personalize_job(spec, job, &err)) {
@@ -157,7 +259,9 @@ void MainPageController::StartPersonalizeTrain() {
     m_train_timer.Start();
 
     const int sample_count = counts.usable(m_train_lan_samples);
-    std::thread([self, dispatcher, job, compute_permit, base_provenance, sample_count]() {
+    const ::xllama::PersonalizeTarget run_target = *target;
+    std::thread([self, dispatcher, job, compute_permit, base_provenance, sample_count,
+                 run_target]() {
         (void)compute_permit;
         // Every way out of the worker ends in FinishTrain on the UI thread.
         const auto finish = [self, dispatcher](const ::xllama::TrainOutcome& outcome) {
@@ -192,7 +296,7 @@ void MainPageController::StartPersonalizeTrain() {
             if (r.success) {
                 // What the run was trained from and how, kept with the model.
                 const ::xllama::TrainedModel meta = ::xllama::make_personalized_model(
-                    base_provenance, ::xllama::utc_timestamp_now(), sample_count,
+                    run_target, base_provenance, ::xllama::utc_timestamp_now(), sample_count,
                     ::xllama::make_train_outcome(r, true, {}, job.max_retention_loss_increase));
                 published = self->PublishPersonalizedModel(r.merged_gguf_path, meta, &pub_err);
                 // The status bar is the only other place this outcome appears.
@@ -206,8 +310,11 @@ void MainPageController::StartPersonalizeTrain() {
                     hub.reset_locked();
                 }
             }
-            finish(::xllama::make_train_outcome(r, published, pub_err,
-                                                job.max_retention_loss_increase));
+            ::xllama::TrainOutcome outcome = ::xllama::make_train_outcome(
+                r, published, pub_err, job.max_retention_loss_increase);
+            if (published)
+                outcome.model = run_target.id;
+            finish(outcome);
         } catch (const std::exception& ex) {
             fail(ex.what());
         } catch (...) {
@@ -234,7 +341,7 @@ void MainPageController::RequestTrainStop() {
     // The engine checks the flag between epochs, so the run goes on until this
     // epoch ends; the status says so and the progress line stops moving.
     m_train_stopping = true;
-    SetStatus(L"Stopping after this epoch…", StatusKind::Info);
+    SetStatus(L"Stopping training…", StatusKind::Info);
     m_cancelButton.IsEnabled(false);
 }
 
@@ -275,7 +382,7 @@ void MainPageController::FinishTrain(const ::xllama::TrainOutcome& outcome) {
         break;
     }
     if (outcome.kind == ::xllama::TrainOutcomeKind::Published) {
-        m_model_filename = ::xllama::utf8_to_wstring(::xllama::kPersonalizedModelId);
+        m_model_filename = ::xllama::utf8_to_wstring(outcome.model);
         m_modelText.Text(m_model_filename);
         m_kv_valid = false;
         m_active_model.clear();

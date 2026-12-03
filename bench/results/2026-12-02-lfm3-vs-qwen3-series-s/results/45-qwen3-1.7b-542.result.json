@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796252361.7352276,
+ "t_end": 1796252394.474826,
+ "t_first": 1796252362.4955206,
+ "t_last": 1796252394.4234316,
+ "time_to_answer_s": 32.688,
+ "ttft_s": 0.76,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 103,
+  "completion_tokens": 704,
+  "total_tokens": 807,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "To determine Verna's change, we first calculate the total cost of each fruit:\n\n- **Apples**: 3 apples × $1.50 = $4.50  \n- **Oranges**: 5 oranges × $0.80 = $4.00  \n- **Peaches**: 6 peaches × $0.75 = $4.50  \n\nAdding these amounts:  \n$4.50 (apples) + $4.00 (oranges) + $4.50 (peaches) = **$13.00**  \n\nShe gave $20, so her change is:  \n$20.00 - $13.00 = **$7.00**  \n\nAnswer: $7.00",
+ "reasoning_chars": 1291,
+ "decode_tok_s": 22.02,
+ "pass": true,
+ "extracted": "7",
+ "reference": "7",
+ "key": 542
+}

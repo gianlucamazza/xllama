@@ -38,7 +38,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `session.h` / `inference_params.h` | `Session`/`SessionParams`, `InferenceParams/Result` (`echo_stdout`, the `resolve_max_length` #130 ladder), `Backend` enum                                                                                                                                                                                                                                                                                                                                                                             |
 | `session_hub.h`                    | `SessionHub` — the ONE process-wide resident-Session owner (GUI + LAN API); locking + `generation` contract                                                                                                                                                                                                                                                                                                                                                                                           |
 | `session_residency.h`              | Who holds the resident session (GUI or API) and what an Ollama `keep_alive` may do to it: the console app's session never expires or unloads                                                                                                                                                                                                                                                                                                                                                          |
-| `transient_job.h`                  | Fit-or-release for a job that loads per use (image, transcription): release the resident session only when the catalogue `headroom_mb` does not fit (#548, ADR 0016)                                                                                                                                                                                                                                                                                                                                  |
+| `transient_job.h`                  | Fit-or-release for a job that loads per use (image, transcription, rerank): release the resident session only when the catalogue `headroom_mb` does not fit (#548, ADR 0016)                                                                                                                                                                                                                                                                                                                          |
 | `compute_admission.h`              | Process-wide RAII lease for resource-heavy jobs across UI and LAN API; acquire before `session_hub().mtx` (ADR 0008)                                                                                                                                                                                                                                                                                                                                                                                  |
 | `session_preload.h`                | Background pre-load of the resident session: admission, skip log lines, retry when the permit is released (#850) or another pre-load ends (#878)                                                                                                                                                                                                                                                                                                                                                      |
 | `api_connection.h`                 | Bounded LAN in-flight slots and the HTTP 200/503 mapping for a compute admit (ADR 0008)                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -58,6 +58,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `personalize.h`                    | Phase 11 helpers: last-block filter, job builder, sample count, manifest JSON                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `preference_capture.h`             | Preference JSONL format + append (Like/Dislike/Correct + API)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `chat_prompt.h`                    | `ChatFormat`, `chat_format_for`, `apply_stop_sequences`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `reasoning_budget.h`               | #680 reasoning budget: value and room rules, the injected close, `ReasoningBudgetMeter` (driven by `decode_loop.h`); which models take one and the GUI's `chat_reasoning_budget` are in `reasoning_control.h`                                                                                                                                                                                                                                                                                         |
 | `reasoning_control.h`              | `decide_reasoning` — per-request reasoning (`reasoning_effort`, `enable_thinking`, Ollama `think`) against what the template allows (#648)                                                                                                                                                                                                                                                                                                                                                            |
 | `thinking_split.h`                 | `split_thinking` and `ThinkingStreamSplitter` — `<think>` reasoning vs content, batch and streamed                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `stop_sequence_filter.h`           | Withholds a partial stop sequence from a streamed reply; stream-side counterpart of `apply_stop_sequences`                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -65,6 +66,8 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `tool_transcript.h`                | OpenAI tool-proposal transcript types, WinRT- and llama-free                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `tool_template.h`                  | Renders and parses a tool-proposal turn through the GGUF chat template; the only file that includes llama.cpp `common/chat.h`                                                                                                                                                                                                                                                                                                                                                                         |
 | `routing_policy.h`                 | `decide_routing`, `gpu_ready_for_routing`, `kv_reuse_supported_for_model`, prompt budget                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `rerank.h`                         | Rerank params/results, the cross-encoder pair layout llama-server uses (`build_rerank_pair`) and its truncation, result order (#558)                                                                                                                                                                                                                                                                                                                                                                  |
+| `api_rerank.h`                     | `POST /v1/rerank` request fields, refusals and reply (#558)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `embedding.h`                      | Embedding params/results, pooling-aware trim, normalization and float32 base64                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `api_pull_policy.h`                | Trusted catalogue pull admission and API-only pull gate                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `withdrawn_models.h`               | Catalogue ids that must not be downloadable; the manifest loader and `api_pull_model_allowed` drop them                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -87,7 +90,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `tool_budget.h`                    | Tool-proposal overflow 400 with the baseline and tool token contribution, plus a field when one component exceeds the budget                                                                                                                                                                                                                                                                                                                                                                          |
 | `autopilot.h`                      | `AutopilotAction`, `validate_autopilot_script` — console gate contract (WinRT-free)                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `json_utils.h`                     | `json_escape`, `json_read_string` with `\uXXXX` decode (surrogate pairs) — canonical JSON helpers                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `asr.h`                            | Whisper `Transcriber` on prepared audio only; request check, forced prompt and hint window (#555, #911)                                                                                                                                                                                                                                                                                                                                                                                               |
+| `asr.h`                            | Whisper `Transcriber` on prepared audio only; request check, forced prompt and hint window (#555, #911); reference temperature fallback on a failed decode (#1093)                                                                                                                                                                                                                                                                                                                                    |
 | `audio_pcm.h`                      | Speech input audio: WAV parse (untrusted upload), downmix, resample to 16 kHz, energy check and trim for Whisper; the only maker of `AsrInput`, 30 s cap (#555, #911)                                                                                                                                                                                                                                                                                                                                 |
 | `mic_select.h`                     | Which microphone speech input records from: the system default unless a device is pinned; a missing pinned device falls back and says so (speech-to-text P3)                                                                                                                                                                                                                                                                                                                                          |
 | `dictation.h`                      | GUI dictation decisions: setup state (no default language or model), transcription models and their label, insertion at the caret, outcome and status lines, consent refusal, autopilot clip name (ADR 0016 §7)                                                                                                                                                                                                                                                                                       |
@@ -278,13 +281,32 @@ expects an empty `<think>\n\n</think>` block after the assistant header.
 those either are plain ChatML or emit real CoT (stripped at display time).
 
 **Per-request reasoning (#648).** `chat_format_for(model, thinking)` renders
-the reasoning mode for Qwen3 / Qwen3.5, MiniCPM5, SmolLM3 and the catalogue Gemma 4 E2B IT checkpoint; the one-argument form is the model's default, `model_is_thinking`.
+the reasoning mode for Qwen3 / Qwen3.5, MiniCPM5, SmolLM3, Granite 4.2, LFM3 and the catalogue Gemma 4 E2B IT checkpoint; the one-argument form is the model's default, `model_is_thinking`. LFM3 is the one switchable model that reasons by default: its template defaults `enable_thinking` to true (#522).
 `decide_reasoning` (`include/xllama/reasoning_control.h`) is the one decision
 for a request: the default, or the request's switch where
 `model_supports_reasoning_control` allows it. The LAN API passes that value to
 plain chat and as a tool template's `enable_thinking`; the GUI can call the
 same function. With thinking on, Qwen3.5 and MiniCPM5 open `<think>` in the
 prompt, so `ChatFormat::reasoning_prefill` is split and counted with the reply. Gemma 4 E2B enables its thought channel from the system turn. The pinned GGUF has SHA-256 `80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270`, with embedded Jinja SHA-256 `241c50d86bdfe5e43307da87f559cd2416aacd67a8de46c15acc0105ef2200b7`. An opt-in Linux run with `XLLAMA_TEST_GEMMA4_GGUF=/path/to/gemma-4-E2B-it-Q3_K_S.gguf build/linux-test/tests/xllama-tests --test-case='*Gemma 4 E2B*'` compares against that template and exercises the real checkpoint. The package-bound LAN check on Series S uses `REASONING_MODEL=gemma4-e2b scripts/validate-api.sh chat` ([#671](https://github.com/gianlucamazza/xllama/issues/671)).
+
+**Reasoning budget (#680).** `include/xllama/reasoning_budget.h` is the one
+rule for capping reasoning: the value and room checks (the budget counts
+inside the reply limit and must be below it), the injected close (one line, Qwen3's wording, then `</think>`), and
+`ReasoningBudgetMeter`, the state machine the llama.cpp decode loop drives on
+text pieces. `decode_loop` asks the meter before each sample; when it is due,
+the loop commits the close tokens itself (accepted into the sampler chain and
+the grammar, counted against `n_predict`) and samples the answer from there.
+Drafting waits until the block is done. Implemented in xllama's loop rather
+than llama.cpp's `common_reasoning_budget` sampler: the loop already owns the
+grammar check, speculative commits and the session's KV record, and the
+meter is host-testable without a model. Which models take a budget
+(`model_supports_reasoning_budget`: `<think>` tags, by default or on request)
+and the GUI's per-turn choice (`chat_reasoning_budget`) live in
+`reasoning_control.h`, beside the reasoning switch they depend on, so
+`reasoning_budget.cpp` links on its own wherever the decode loop is built. The LAN API reads
+`reasoning_budget_tokens` in `decide_reasoning`; the GUI's Settings value goes
+through `chat_reasoning_budget`; the CLI has `--reasoning-budget`. ONNX
+Runtime sessions refuse a budget (`kOrtReasoningBudgetError`).
 
 **Thinking models.** Basename contains `thinking` → `strip_thinking_content` on
 the `ChatFormat`. After each turn, UI and LAN call `postprocess_output`, which
@@ -565,6 +587,37 @@ asserts it against `ApRun`'s branches in both directions: an op the validator
 accepts with no branch would fail at run time after passing validation, and a
 branch for an op the validator rejects is unreachable code that looks supported.
 
+Ops (`kOps` in `src/bridge/autopilot.cpp` is the list): `send`, `new_chat`,
+`load_chat`, `set_model`, `set_api`, `set_routing`, `set_sampling`,
+`set_kv_reuse`, `set_taesd`, `set_system_prompt`, `wait_idle`,
+`generate_image`, `mark`, `show_pane`, `rate`, `start_train`, `train_status`,
+`gpu_selftest`, `dump_logits`, `dump_dashboard`, `focus`, `press`, `wait`,
+`quit`. `set_model` returns once the selected model is ready **and** the
+session pre-load that its selection started has settled (loaded, failed, or
+deferred to a compute permit someone else holds; `PreloadOutcomes` in
+`session_preload.h`). The pre-load holds the compute permit for the whole
+load, so an action that takes the permit without waiting (`generate_image`,
+`gpu_selftest`, `dump_logits`) right after a model switch used to fail busy
+(#1123). The bottom-bar and timing ops:
+
+| Op      | Syntax                              | What it does                                                                                                                                                                           |
+| ------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `focus` | `{"op":"focus","target":"address"}` | `Focus(FocusState::Keyboard)` on the real bar button, so the D-pad focus visual shows. Fails if the button is disabled or refuses focus.                                               |
+| `press` | `{"op":"press","target":"address"}` | `ButtonAutomationPeer::Invoke()` on the real bar button, which raises its own `Click`, the handler a pad **A** runs. Fails if the button is disabled.                                  |
+| `wait`  | `{"op":"wait","seconds":35}`        | Plain sleep, 1–120 s (`kAutopilotMaxWaitSeconds`), so a UI timer such as the 30 s address reveal can fire with no input. `wait_idle` is different: it parks until no job holds the UI. |
+
+`target` is one of `settings`, `new`, `history`, `image`, `address`,
+`dictate`, `run`, `cancel` (`autopilot_bar_target_known`; `image`, `address`
+and `dictate` do not exist in the Store SKU). Anything else fails validation with
+`action N <op>: unknown target '<name>'`. After `focus`, `press`, `wait`, and
+before every `mark`, the driver logs the address UI as one
+`[autopilot] address ...` line (`format_lan_address_ui_state` in
+`lan_address_display.h`): `revealed`, the visible `label`, the Narrator `name`,
+`enabled`, `url_present` (the URL line is visible and non-empty; the URL itself
+is never logged), the `focused` bar target, the `bar` order, and whether
+Cancel's right edge is inside the window (`cancel_right`, `window`,
+`cancel_visible`, effective pixels).
+
 ## Model catalogue, provisioning, and quant auto-upgrade
 
 The catalogue is `uwp/models/manifest.json` (bundled base) merged with an optional
@@ -834,6 +887,36 @@ and code stay in sync: `gpubw.h:kGpubwKillReadGbs` (100 GB/s),
 `gpugemv.h:kGpugemvKillPackedGbs` (8 GB/s = K1 kill, 40 GB/s = K2 gate),
 `gpustep.h` (`kGpustepRtGateUs` 100 µs, `kGpustepStepGateMs` 40 ms).
 
+### Speech probe receipt (`asr.flag`)
+
+The Whisper probe (`uwp/asr-probe.cpp`, driven by `scripts/probe-asr.sh`) reads
+`asr_model.txt` (required), `asr_language.txt` (default `en`), `asr_hint.txt`
+and `asr_runs.txt` (1..8, default 4) from LocalState, and writes
+`asr-result.json` plus `asr-result.json.done`. The body is
+`format_asr_probe_json` in `include/xllama/receipt_format.h`;
+`tests/test_receipt_format.cpp` pins its exact bytes, so a renamed or added
+key fails that test and is recorded here in the same change.
+
+| Key                   | Value                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `model`               | the `models\` folder the probe loaded (`probe-asr.sh --out` relabels it with the model id)             |
+| `language`            | Whisper language code                                                                                  |
+| `hint`                | the vocabulary hint, empty when none; **`prompt` before #952** (same value)                            |
+| `runs_per_clip`       | runs per clip; run 0 is a warm-up                                                                      |
+| `app_memory_limit_mb` | the process memory limit                                                                               |
+| `before_load`         | memory snapshot: `peak_ws_mb`, `working_set_mb`, `gpu_current_mb`, `gpu_budget_mb`; absent if not read |
+| `after_load`          | same snapshot after the model load; absent if the load did not finish                                  |
+| `load_ms`             | model load time; `-1.0` when the load did not finish                                                   |
+| `clips`               | per clip: `file`, `bytes`, `source_seconds`, `active_seconds`, `has_speech`, `runs`, `text`            |
+| `clips[].runs`        | per run: `run_index`, `convert_ms`, `process_ms`, `generate_ms`, `tokens` (forced prompt excluded)     |
+| `final`               | memory snapshot at the end; absent if not read                                                         |
+| `status`              | `ok` or `error:<message>`                                                                              |
+
+Keys appear in this order; a failure at any step still writes valid JSON with
+the keys reached so far and the error in `status`. The marker holds the
+`status` value and a line feed (`ok\n`). Results recorded before #952 carry
+`prompt` and are not rewritten.
+
 ## Logit-parity harness
 
 `logit_dump.h` / `test_logit_parity.cpp` — a portable harness for verifying that
@@ -873,6 +956,28 @@ python3 scripts/run-cpu-smoke.py --build-dir build/linux-test --model build/cpu-
 ```
 
 `tests/cpu_smoke.cpp` runs prefill and four incremental decode rows through the shared decode loop on one resident context, then three turns through the public Session API (first turn, continuation, full-prompt reset). `scripts/run-cpu-smoke.py` compares every row with the reviewed float64 reference `tests/golden/cpu-smoke.json` (produced by `scripts/reference-cpu-smoke.py`), using the tolerances and counts defined in that script. Changes to reference rows, tokens or tolerances require review. This covers the Linux dense CPU path: GPU qualification uses ADR 0010, streaming MoE its own parity gate, and console performance device receipts.
+
+### Device training cycle in CI
+
+The same job generates a second first-party GGUF, `scripts/train-fixture.py`
+(two-block f32 Llama, byte-fallback SPM vocabulary plus the ChatML control
+tokens, pinned SHA-256), and runs the opt-in `run_device_train_job` cases of
+`tests/test_device_train.cpp` on it with `XLLAMA_TEST_TRAIN_MODEL` and
+`XLLAMA_TEST_TRAIN_LAST_BLOCK=1`. They train, export, reload the export in a
+Session and generate; check that every tensor outside `param_filter` keeps its
+bytes and every selected one changed and stayed finite; check the retention
+gate's readings and refusal; and check that a stop during the last epoch
+exports nothing. An LFM2 twin (`--arch lfm2`, `XLLAMA_TEST_TRAIN_HYBRID_MODEL`)
+checks that the engine refuses a hybrid model instead of aborting. The fixtures
+are not language models: these cases check mechanics, not quality.
+
+```bash
+python3 scripts/train-fixture.py build/train-fixture/model.gguf
+python3 scripts/train-fixture.py --arch lfm2 build/train-fixture/lfm2.gguf
+XLLAMA_TEST_TRAIN_MODEL="$PWD/build/train-fixture/model.gguf" XLLAMA_TEST_TRAIN_LAST_BLOCK=1 \
+  XLLAMA_TEST_TRAIN_HYBRID_MODEL="$PWD/build/train-fixture/lfm2.gguf" \
+  ./build/linux-test/tests/xllama-tests --test-case='run_device_train_job*'
+```
 
 ### Intermediate tensor capture (#420)
 
@@ -1008,8 +1113,8 @@ response may carry `tool_calls`. The process does not run the tool
 ([ADR 0004](adr/0004-tool-proposals.md)). The route list and the contract
 live in [api-endpoint.md](api-endpoint.md) (the owner of LAN routes);
 validation is `scripts/validate-api.sh
-spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all`
-(`all` skips `disconnect` and `compat`). Capability
+spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`
+(`all` skips `disconnect`, `delete` and `compat`). Capability
 `privateNetworkClientServer` covers LAN inbound; no public inbound.
 
 ## Build variants and versioning
@@ -1165,6 +1270,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |
 | `test_api_chat_wire.cpp`           | `api_chat_wire.h` (OpenAI completion and chunk bodies, native Ollama objects, usage, error object)                                                    |
 | `test_api_request_fields.cpp`      | `api_request_fields.h` (LAN generation fields: model, reply limit, `num_ctx`, sampling, `stop`, type errors)                                          |
+| `test_reasoning_budget.cpp`        | `reasoning_budget.h` (#680 meter: counting, injection point, split close tag, budget 0; value and room rules; request decision; GUI helper)           |
 | `test_reasoning_control.cpp`       | `reasoning_control.h` (#648 policy table, `reasoning_effort` / `enable_thinking` parsing, plain-chat and tool renders of the effective decision)      |
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                            |
 | `test_transient_job.cpp`           | `transient_job.h` fit-or-release (SD-Turbo and Whisper headroom, unmeasured job, host limit)                                                          |
@@ -1176,6 +1282,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_failure.cpp`             | `api_failure.h` — HRESULT and std exception classification, status per kind                                                                           |
 | `test_debug_dashboard.cpp`         | `debug_dashboard.h`                                                                                                                                   |
 | `test_api_config.cpp`              | LAN API port: default, bind range, autopilot `set_api` default (`api_port.h`)                                                                         |
+| `test_lan_address_display.cpp`     | `lan_address_display.h` — masked vs revealed LAN URL, Hide toggle, Tick always hides, autopilot state line                                            |
 | `test_api_policy.cpp`              | `api_policy.h` numeric admission (F01)                                                                                                                |
 | `test_api_pull.cpp`                | `api_pull_policy.h`, `withdrawn_models.h`                                                                                                             |
 | `test_app_settings.cpp`            | `app_settings.h` — settings.json parse/format, per-field fallback, legacy file, round trip                                                            |
@@ -1194,7 +1301,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_decode_faults.cpp`           | GGUF decode outcomes, speculative KV alignment, and model-backed Session recovery under injected backend faults                                       |
 | `test_d3d12_weight_transfer.cpp`   | `src/bridge/ggml_d3d12_transfer.h` (the backend's transfer, fence and graph-binding code) on a queue double, real GGML scheduler                      |
 | `test_inference_progress.cpp`      | `inference_progress.h` cadence, stall policy, watchdog                                                                                                |
-| `test_asr.cpp`                     | `asr.h` languages, request check, prompt and hint, token cut; real run with `XLLAMA_TEST_ASR_MODEL` (hint window)                                     |
+| `test_asr.cpp`                     | `asr.h` languages, request check, prompt, hint, token cut, fallback rules; real run with `XLLAMA_TEST_ASR_MODEL` (hint window, runaway fallback)      |
 | `test_audio_pcm.cpp`               | `audio_pcm.h` WAV formats and malformed input, resample pass/stop band, energy check, trim, WAV round trip, 30 s cap                                  |
 | `test_mic_select.cpp`              | `mic_select.h` default, pinned, missing pinned and empty device list                                                                                  |
 | `test_dictation.cpp`               | `dictation.h`: setup state, model choice and label, caret insertion and spacing, outcomes, consent and open-failure lines, clip names                 |
@@ -1215,9 +1322,13 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                           |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                           |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                      |
+| `test_api_origin.cpp`              | `api_origin.h` browser origins the LAN API serves (#968): default schemes, api-origins.txt entries, `*`, no Origin                                    |
 | `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                               |
 | `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                               |
+| `test_api_rerank.cpp`              | `api_rerank.h`: request fields, each refusal and its param, reply order, `top_n`, `return_documents`                                                  |
+| `test_rerank.cpp`                  | `rerank.h` pair layout, truncation, order; opt-in parity on the #558 fixture (`XLLAMA_TEST_RERANK_MODEL`)                                             |
 | `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |
+| `test_api_delete.cpp`              | `api_delete.h`: the `DELETE /api/delete` body, catalogue and override refusals, the status of every removal outcome                                   |
 | `test_json_utils.cpp`              | `json_utils.h`                                                                                                                                        |
 | `test_kv_store.cpp`                | `kv_store.h`                                                                                                                                          |
 | `test_atomic_file.cpp`             | `atomic_file.h`: replace, failure stages, `durable_rename`, parent-directory flush through a test hook                                                |
@@ -1235,12 +1346,13 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
 | `test_personalize.cpp`             | `personalize.h`                                                                                                                                       |
-| `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model directory, catalogue entries, publication journal            |
+| `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model dir, catalogue entries, publication, removal                 |
 | `test_preference_capture.cpp`      | `preference_capture.h`                                                                                                                                |
 | `test_prefix_snapshot.cpp`         | `prefix_snapshot.h` — extension keeps; slack restore; regenerate restores; attention prefix required; longest shared checkpoint; grid and byte budget |
 | `test_context_shift.cpp`           | `context_shift.h` — #169 / #723 shift admission, mode selection (`InPlace` / `Rebuild`), checkpoint selection, turn-aligned discard                   |
 | `test_granite_hybrid_snapshot.cpp` | #512 restore on Granite-4.0-H-Tiny (opt-in `XLLAMA_GRANITE_H_TINY`; skips in CI)                                                                      |
 | `test_prompt_budget.cpp`           | `prompt_budget.h`                                                                                                                                     |
+| `test_probe_host.cpp`              | Probe rows' `host` from the operator's declaration (#1022): `membw` body with `-t1`, the other five rows, verdict parsers                             |
 | `test_ramceil.cpp`                 | `ramceil.h`                                                                                                                                           |
 | `test_routing_policy.cpp`          | `routing_policy.h`                                                                                                                                    |
 | `test_model_sampling.cpp`          | `model_sampling.h` (layer order, catalogue `sampling` parse, bundled manifest)                                                                        |
@@ -1344,6 +1456,14 @@ flags are supported:
   `LocalState\debug-dashboard.txt`, whether or not the panel is shown, so a host
   check reads the strings the tests pin: the panel is taller than the screen and
   scrolls away after a turn, so a frame cannot show every row (#1040).
+- **LAN API panel**: while the endpoint is on, the header keeps the on/off
+  indicator visible and hides the console address until the bottom-bar
+  **Address** button (eye glyph, between Image and Run; Narrator **Show
+  address**) is pressed (`lan_address_display.h`). The URL is its own wrapping
+  line under the indicator. The button is enabled while listening; while the
+  address is shown it reads **Hide** (Narrator **Hide address**). Settings has
+  a text button with the full names and the same rules. The address hides on
+  Hide, when focus leaves the button, or when the reveal timer ticks.
 
 `ChatHistory` (`uwp/chat-history.h`) persists conversations as JSON files under
 `LocalState\chats\<id>.json` (`id`, `title`, `messages[]` with `role`, `content`,
@@ -1367,9 +1487,9 @@ Deletion records a `.deleting` marker before removing a conversation. Recovery k
 | `lora_scale`  | `double`      | `1.0`         | LoRA scale factor                                                                                                                                                                                                                                                                                                                                          |
 | `n_ctx`       | `int`         | `0`           | `0` → `kDefaultNCtx` (2048); else ≥ 512; GGUF ≤ trained context, ORT ≤ 8192                                                                                                                                                                                                                                                                                |
 | `n_predict`   | `int`         | `0`           | `0` → keep Settings value; applied on model select                                                                                                                                                                                                                                                                                                         |
-| `role`        | `wstring`     | `""`          | `""` (chat), `"coding"` (4096 ctx, coding system prompt), `"embedding"` or `"transcription"` (not chat)                                                                                                                                                                                                                                                    |
+| `role`        | `wstring`     | `""`          | `""` (chat), `"coding"` (4096 ctx, coding system prompt), `"embedding"`, `"transcription"` or `"rerank"` (not chat)                                                                                                                                                                                                                                        |
 | `gpu_layers`  | `int`         | `0`           | GGUF layers on the d3d12 backend by default (0 = CPU)                                                                                                                                                                                                                                                                                                      |
-| `headroom_mb` | `int`         | `0`           | Measured working-set increase of a per-use job (image, transcription) for `transient_job.h`; `0` = unmeasured, always releases the chat model; required on `diffusion` and `transcription` entries                                                                                                                                                         |
+| `headroom_mb` | `int`         | `0`           | Measured working-set increase of a per-use job (image, transcription, rerank) for `transient_job.h`; `0` = unmeasured, always releases the chat model; required on `diffusion`, `transcription` and `rerank` entries                                                                                                                                       |
 | `sampling`    | object        | `{}`          | Per-model sampling defaults (see below); an invalid one refuses the entry                                                                                                                                                                                                                                                                                  |
 | `store`       | `bool`        | `false`       | Store SKU allowlist (`filter_store_catalogue`). Developer Mode ignores it. `true` only for App-budget CPU chat; image / GPU-offload entries are dropped even if set. Models that need an in-app licence acceptance the app does not have (Gemma Prohibited Use, Llama 3.2 AUP) stay `false`. Threshold: `kStoreAppPeakBudgetMiB` (512), see `catalogue.h`. |
 | `measured`    | object        | absent        | Series S figures `{decode_tps, prefill_tps, peak_mib, source}` copied from the entry's generated row in `bench/benchmark-summary.json`; `check-coherence.py` fails when a copy drifts from the row or the row is not a Series S host. The model choice and `/api/catalog` show them before a download                                                      |

@@ -54,6 +54,10 @@ bool MainPageController::ApParseScript(const std::string& json_utf8, std::vector
         // label in silence and left the host waiting for a mark that never
         // matched.
         a.label = std::wstring(obj.GetNamedString(L"label", L"").c_str());
+        // focus / press target and wait seconds have their own slots too.
+        a.target =
+            ::xllama::wstring_to_utf8(std::wstring(obj.GetNamedString(L"target", L"").c_str()));
+        a.wait_seconds = (int)obj.GetNamedNumber(L"seconds", -1);
         // Single payload slot: text (send) / id (load_chat) / name (set_model,
         // show_pane) / prompt (generate_image).
         for (auto key : {L"text", L"id", L"name", L"prompt"}) {
@@ -162,6 +166,71 @@ bool MainPageController::ApWaitAtomic(std::atomic<bool>& flag, bool want,
     }
     return flag.load() == want;
 }
+
+winrt::Windows::UI::Xaml::Controls::Button
+MainPageController::ApBarButton(const std::string& target) const {
+    if (target == "settings")
+        return m_settingsButton;
+    if (target == "new")
+        return m_newChatButton;
+    if (target == "history")
+        return m_historyButton;
+    #ifndef XLLAMA_STORE_SKU
+    if (target == "image")
+        return m_imageButton;
+    if (target == "address")
+        return m_addressButton;
+    #endif
+    #ifdef XLLAMA_GUI_DICTATION
+    if (target == "dictate")
+        return m_dictateButton;
+    #endif
+    if (target == "run")
+        return m_runButton;
+    if (target == "cancel")
+        return m_cancelButton;
+    return nullptr;
+}
+
+    #ifndef XLLAMA_STORE_SKU
+std::string MainPageController::ApAddressStateLine() const {
+    using winrt::Windows::UI::Xaml::Automation::AutomationProperties;
+    ::xllama::LanAddressUiState st;
+    st.revealed = m_lan_address_revealed;
+    st.enabled = m_addressButton.IsEnabled();
+    if (auto content = m_addressButton.Content().try_as<StackPanel>();
+        content && content.Children().Size() == 2)
+        if (auto text = content.Children().GetAt(1).try_as<TextBlock>())
+            st.label = ::xllama::wstring_to_utf8(std::wstring(text.Text().c_str()));
+    st.accessible_name = ::xllama::wstring_to_utf8(
+        std::wstring(AutomationProperties::GetName(m_addressButton).c_str()));
+    st.url_present =
+        m_apiAddressText.Visibility() == Visibility::Visible && !m_apiAddressText.Text().empty();
+
+    static constexpr const char* kTargets[] = {"settings", "new",     "history", "image",
+                                               "address",  "dictate", "run",     "cancel"};
+    auto name_of = [this](winrt::Windows::Foundation::IInspectable const& el) -> std::string {
+        for (const char* t : kTargets)
+            if (auto b = ApBarButton(t); b && el && b == el.try_as<Button>())
+                return t;
+        return {};
+    };
+    st.focused = name_of(winrt::Windows::UI::Xaml::Input::FocusManager::GetFocusedElement());
+    if (auto bar = m_addressButton.Parent().try_as<Panel>()) {
+        for (auto const& child : bar.Children()) {
+            const std::string n = name_of(child);
+            if (!st.bar_order.empty())
+                st.bar_order += ',';
+            st.bar_order += n.empty() ? "?" : n;
+        }
+    }
+    const auto right = m_cancelButton.TransformToVisual(nullptr).TransformPoint(
+        winrt::Windows::Foundation::Point{static_cast<float>(m_cancelButton.ActualWidth()), 0});
+    st.cancel_right = right.X;
+    st.window_width = Window::Current().Bounds().Width;
+    return ::xllama::format_lan_address_ui_state(st);
+}
+    #endif
 
 void MainPageController::StartAutopilotIfRequested() {
     std::wstring flag = local_wpath(L"autopilot.flag");
@@ -331,6 +400,15 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                                  std::to_string(limit.count()) + " s");
     };
     #endif
+    // The address UI state after each bar op and at every mark, so the host
+    // reads what a screenshot should show without looking at pixels (#1019).
+    auto log_address_state = [&]() {
+    #ifndef XLLAMA_STORE_SKU
+        std::string line;
+        ApDispatchSync([this, &line]() { line = ApAddressStateLine(); });
+        log_output("[autopilot] " + line + "\n");
+    #endif
+    };
 
     for (size_t i = 0; i < actions.size(); ++i) {
         const ApAction& a = actions[i];
@@ -381,6 +459,8 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             ApDispatchSync([this, id]() { LoadConversation(id); });
         } else if (a.op == "set_model") {
             std::wstring name = a.arg;
+            // Pre-loads finished before this selection (#1123, below).
+            const std::uint64_t preloads_before = m_preload_outcomes.epoch();
             // Same as ShowSettings' Save path, plus clear the sticky routed model
             // so the next send re-decides the EP for the new model. Catalogue
             // n_predict (thinking 1024) applies here so gates need not restate it.
@@ -403,6 +483,18 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                                                  ::xllama::wstring_to_utf8(status.substr(2)));
                     if (std::chrono::steady_clock::now() >= deadline)
                         throw std::runtime_error("set_model: model readiness timeout");
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+                // #1123: the ready path starts the session pre-load on its own
+                // thread, holding the compute permit for the whole load, so the
+                // next action that takes the permit without waiting
+                // (generate_image, gpu_selftest, dump_logits) found it busy.
+                // Return once this selection's pre-load has settled: loaded,
+                // failed, or deferred to a permit someone else holds.
+                const std::string selected = ::xllama::wstring_to_utf8(name);
+                while (!m_preload_outcomes.settled_since(preloads_before, selected)) {
+                    if (std::chrono::steady_clock::now() >= deadline)
+                        throw std::runtime_error("set_model: session preload timeout");
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 }
             }
@@ -601,7 +693,8 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             // Phase 11 (#116): in-process personalize; non-blocking start, then wait.
             if (!not_running() || m_train_running.load())
                 throw std::runtime_error("action " + std::to_string(i) + " start_train: busy");
-            ApDispatchSync([this]() { StartPersonalizeTrain(); });
+            // Optional "name": the trained model's name, as typed in Settings.
+            ApDispatchSync([this, &a]() { StartPersonalizeTrain(a.arg); });
             if (!m_train_running.load()) {
                 // StartPersonalizeTrain failed preflight synchronously on UI thread.
                 const std::string done = ::xllama::read_local_text("training\\result.done");
@@ -872,7 +965,44 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
         } else if (a.op == "mark") {
             if (!not_running())
                 throw std::runtime_error("action " + std::to_string(i) + " mark: busy");
+            log_address_state();
             rendezvous(::xllama::wstring_to_utf8(a.label), a.timeout);
+        } else if (a.op == "focus" || a.op == "press") {
+            // The real button, not its handler: focus shows the same focus
+            // visual as the D-pad, and press goes through the automation peer
+            // (what Narrator and UI tests use), which raises the button's own
+            // Click — the handler a pad A press runs.
+            std::string err;
+            ApDispatchSync([this, &a, &err]() {
+                auto btn = ApBarButton(a.target);
+                if (!btn) {
+                    err = "no such button";
+                    return;
+                }
+                if (!btn.IsEnabled()) {
+                    err = "'" + a.target + "' is disabled";
+                    return;
+                }
+                if (a.op == "focus") {
+                    if (!btn.Focus(FocusState::Keyboard))
+                        err = "'" + a.target + "' did not take focus";
+                    return;
+                }
+                winrt::Windows::UI::Xaml::Automation::Peers::ButtonAutomationPeer peer{btn};
+                peer.Invoke();
+            });
+            if (!err.empty())
+                throw std::runtime_error("action " + std::to_string(i) + " " + a.op + ": " + err);
+            // Let a Click queued by the peer run before reading the state back.
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            ApDispatchSync([]() {});
+            log_output("[autopilot] " + a.op + " '" + a.target + "' done\n");
+            log_address_state();
+        } else if (a.op == "wait") {
+            // A plain sleep, capped by the validator (kAutopilotMaxWaitSeconds):
+            // lets a UI timer (the 30 s address reveal) fire with no input.
+            std::this_thread::sleep_for(std::chrono::seconds(a.wait_seconds));
+            log_address_state();
         } else if (a.op == "show_pane") {
             // Screenshot a pane that is not the chat view. Settings, History and
             // the image viewer are all ContentDialogs, so `mark` alone cannot

@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251445.9752781,
+ "t_end": 1796251476.9150355,
+ "t_first": 1796251446.7350714,
+ "t_last": 1796251476.863924,
+ "time_to_answer_s": 30.889,
+ "ttft_s": 0.76,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 103,
+  "completion_tokens": 668,
+  "total_tokens": 771,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "To determine how many guns each person would have if they share their guns equally, we first need to calculate the total number of guns. \n\nDJ has 8 guns, Nick has 10 guns, Richard has 5 guns, and Jason (assuming RJ is a typo for Jason) has 1 gun. Adding these together:  \n8 (DJ) + 10 (Nick) + 5 (Richard) + 1 (Jason) = **24 guns**.\n\nIf they share the guns equally among the 4 people, each would have:  \n24 ÷ 4 = **6 guns**.\n\nAnswer: 6",
+ "reasoning_chars": 1936,
+ "decode_tok_s": 22.14,
+ "pass": true,
+ "extracted": "6",
+ "reference": "6",
+ "key": 334
+}

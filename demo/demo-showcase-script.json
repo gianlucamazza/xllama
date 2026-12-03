@@ -4,7 +4,12 @@
     "coding, and in-app diffusion. This is intentionally separate from the",
     "short technical demo and requires a real training base model on the console.",
     "The capture may be edited only at the named markers; prompts and results",
-    "must remain visible in the published walkthrough."
+    "must remain visible in the published walkthrough.",
+    "",
+    "A fresh conversation is { op: load_chat, id: @temp-chat }, never new_chat:",
+    "capture-demo-video.sh journals one empty conversation per @temp-chat,",
+    "puts its id there, and removes it when the capture ends, so a capture",
+    "leaves the console's chat history as it was (#1101)."
   ],
   "total_timeout_s": 7200,
   "actions": [
@@ -15,7 +20,7 @@
       "top_p": 0.9,
       "n_predict": 220
     },
-    { "op": "new_chat" },
+    { "op": "load_chat", "id": "@temp-chat" },
     {
       "op": "send",
       "text": "In two sentences, explain why someone would run a language model locally.",
@@ -40,7 +45,7 @@
       "timeout_s": 120
     },
     { "op": "set_model", "name": "personalized" },
-    { "op": "new_chat" },
+    { "op": "load_chat", "id": "@temp-chat" },
     {
       "op": "send",
       "text": "Give one concise practical tip for keeping private data off cloud services.",
@@ -48,7 +53,7 @@
     },
     { "op": "mark", "label": "personalized-response", "timeout_s": 120 },
     { "op": "set_model", "name": "qwen25-coder-1.5b" },
-    { "op": "new_chat" },
+    { "op": "load_chat", "id": "@temp-chat" },
     {
       "op": "send",
       "text": "Write a C function that reverses a singly linked list in place. Just the function, no main and no explanation.",

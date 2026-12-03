@@ -97,8 +97,7 @@ void MainPageController::SetDictationState(DictationState state) {
     m_dictation_state = state;
     m_dictation_busy.store(state != DictationState::Idle);
     const bool recording = state == DictationState::Recording;
-    m_dictateButton.Content(icon_label(recording ? kDictateStopGlyph : kDictateGlyph,
-                                       recording ? L"Stop" : L"Dictate"));
+    apply_dictate_bar_button(m_dictateButton, recording);
     // While a worker transcribes there is nothing to press.
     m_dictateButton.IsEnabled(state != DictationState::Transcribing);
 }

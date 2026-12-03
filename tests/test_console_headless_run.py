@@ -239,6 +239,7 @@ launch() {
         [[ -e "$flag" ]] || continue
         name=$(basename "$flag" .flag)
         [[ "$name" != api ]] || continue # the app does not consume api.flag
+        cp "$flag" "$REMOTE/../seen-$name.flag" # what the app read from it
         rm -f "$flag"
         result="$name-result.csv"
         if [[ "$name" == bench && -e "$REMOTE/bench_turns.txt" ]]; then result=bench-kv-result.csv; fi
@@ -398,13 +399,20 @@ class DriverSmokeTests(unittest.TestCase):
                          PATH=f"{scripts}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
                          XBOX_IP="192.0.2.1", XBOX_USER="u", XBOX_PASS="p", TMPDIR=tmp,
                          CALLS=str(calls), REMOTE=str(remote), RESULTS=str(results),
-                         XLLAMA_CLI=str(scripts / "xllama-cli"), XLLAMA_BENCH_HARDWARE="",
-                         **{k: str(v) for k, v in env.items()}))
+                         XLLAMA_CLI=str(scripts / "xllama-cli"),
+                         **{"XLLAMA_BENCH_HARDWARE": "", **{k: str(v) for k, v in env.items()}}))
             run = DriverRun(result, calls.read_text().splitlines(),
                             out_file.read_text() if out_file.exists() else None,
                             {p.name for p in remote.iterdir()})
             run.remote_text = {p.name: p.read_text() for p in remote.iterdir() if p.is_file()}
+            run.flags = {p.name[len("seen-"):-len(".flag")]: p.read_text()
+                         for p in Path(tmp).glob("seen-*.flag")}
             return run
+
+    HW = ("--hardware", "xbox-series-s")
+    PROBE_DRIVERS = ("bench-gpubw.sh", "bench-gpugemv.sh", "bench-gpustep.sh", "bench-diskbw.sh",
+                     "bench-ramceil.sh")
+    HARDWARE_REFUSAL = "use --hardware xbox-series-s|xbox-series-x or XLLAMA_BENCH_HARDWARE"
 
     FLAG_DRIVERS = (
         # driver, the flags it launches in order, the artifact it writes
@@ -418,44 +426,77 @@ class DriverSmokeTests(unittest.TestCase):
         for name, flags, artifact in self.FLAG_DRIVERS:
             stale = [f"{flag}-result.csv{suffix}" for flag in flags for suffix in ("", ".done")]
             with self.subTest(driver=name, case="run over the previous run's files"):
-                run = self.run_driver(name, "--out", "@/out.csv", stale=stale)
+                run = self.run_driver(name, *self.HW, "--out", "@/out.csv", stale=stale)
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(run.out, artifact)
                 self.assertEqual(run.count("launch"), len(flags))
             with self.subTest(driver=name, case="stale marker that stays"):
                 stuck = f"{flags[-1]}-result.csv.done"
-                run = self.run_driver(name, "--out", "@/out.csv", stale=stale, STUCK=stuck)
+                run = self.run_driver(name, *self.HW, "--out", "@/out.csv", stale=stale,
+                                      STUCK=stuck)
                 self.assertEqual(run.returncode, 1)
                 self.assertIn(f"stale {flags[-1]} result or completion marker: {stuck}", run.stderr)
                 self.assertEqual(run.count("launch"), len(flags) - 1)
                 self.assertIsNone(run.out)
             with self.subTest(driver=name, case="marker that never arrives"):
-                run = self.run_driver(name, "--out", "@/out.csv", timeout_s=1, HANG=flags[-1])
+                run = self.run_driver(name, *self.HW, "--out", "@/out.csv", timeout_s=1,
+                                      HANG=flags[-1])
                 self.assertEqual(run.returncode, 1)
                 self.assertIn(f"timeout waiting for {flags[-1]}-result.csv.done", run.stderr)
                 self.assertIn("last log line", run.stdout)
                 self.assertEqual(run.calls[-2:], ["deploy get-log package", "deploy stop-app package"])
                 self.assertIsNone(run.out)
 
+    def test_probe_drivers_refuse_to_run_without_a_declaration(self):
+        """#1022: a probe row names the SKU the operator declared, never a literal."""
+        for name in self.PROBE_DRIVERS:
+            for args, env in (((), {}), (("--hardware", "series-x"), {}),
+                              ((), {"XLLAMA_BENCH_HARDWARE": "xbox-series-x,forged"})):
+                with self.subTest(driver=name, args=args, env=env):
+                    run = self.run_driver(name, *args, "--out", "@/out.csv", **env)
+                    self.assertEqual(run.returncode, 2, run.stderr)
+                    self.assertIn(self.HARDWARE_REFUSAL, run.stderr)
+                    self.assertEqual(run.count("launch"), 0)
+                    self.assertEqual(run.flags, {})
+                    self.assertIsNone(run.out)
+
+    def test_probe_drivers_write_the_declaration_into_the_flag(self):
+        flags = {"bench-gpubw.sh": ("gpubw",), "bench-gpugemv.sh": ("gpugemv",),
+                 "bench-gpustep.sh": ("gpustep", "gpustep-inproc"),
+                 "bench-diskbw.sh": ("diskbw",), "bench-ramceil.sh": ("ramceil",)}
+        self.assertEqual(set(flags), set(self.PROBE_DRIVERS))
+        for name, launched in flags.items():
+            with self.subTest(driver=name, source="environment"):
+                run = self.run_driver(name, "--out", "@/out.csv",
+                                      XLLAMA_BENCH_HARDWARE="xbox-series-x")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(run.flags, {flag: "xbox-series-x" for flag in launched})
+            with self.subTest(driver=name, source="argument over environment"):
+                run = self.run_driver(name, *self.HW, "--out", "@/out.csv",
+                                      XLLAMA_BENCH_HARDWARE="xbox-series-x")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(run.flags, {flag: "xbox-series-s" for flag in launched})
+
     def test_gpustep_keeps_a_recorded_artifact_without_force(self):
-        run = self.run_driver("bench-gpustep.sh", "--out", "@/out.csv", out="recorded\n")
+        run = self.run_driver("bench-gpustep.sh", *self.HW, "--out", "@/out.csv", out="recorded\n")
         self.assertEqual(run.returncode, 2)
         self.assertIn("refusing to overwrite", run.stderr)
         self.assertEqual(run.count("launch"), 0)
         self.assertEqual(run.out, "recorded\n")
-        run = self.run_driver("bench-gpustep.sh", "--out", "@/out.csv", "--force", out="recorded\n")
+        run = self.run_driver("bench-gpustep.sh", *self.HW, "--out", "@/out.csv", "--force",
+                              out="recorded\n")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(run.out, GPUSTEP_ARTIFACT)
 
     def test_ramceil(self):
         stale = ("ramceil-result.csv", "ramceil-result.csv.done")
-        run = self.run_driver("bench-ramceil.sh", "--out", "@/out.csv", stale=stale)
+        run = self.run_driver("bench-ramceil.sh", *self.HW, "--out", "@/out.csv", stale=stale)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(run.out, RESULTS["ramceil-result.csv"])
         self.assertIn("stop reason: done", run.stdout)
         self.assertIn("max committed:  256 MB", run.stdout)
         self.assertNotIn("deploy stop-app package", run.calls)
-        run = self.run_driver("bench-ramceil.sh", "--out", "@/out.csv", stale=stale,
+        run = self.run_driver("bench-ramceil.sh", *self.HW, "--out", "@/out.csv", stale=stale,
                               STUCK="ramceil-result.csv.done")
         self.assertEqual(run.returncode, 1)
         self.assertIn("stale ramceil result or completion marker", run.stderr)
@@ -465,14 +506,16 @@ class DriverSmokeTests(unittest.TestCase):
     def test_ramceil_without_a_marker(self):
         # A probe the OS killed leaves rows and no marker: the rows are the
         # result, and the stop is harmless.
-        run = self.run_driver("bench-ramceil.sh", "--out", "@/out.csv", timeout_s=1, KILLED="ramceil")
+        run = self.run_driver("bench-ramceil.sh", *self.HW, "--out", "@/out.csv", timeout_s=1,
+                              KILLED="ramceil")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("timeout waiting for ramceil-result.csv.done", run.stderr)
         self.assertIn("WARNING: no .done marker after 1s", run.stdout)
         self.assertEqual(run.out, RESULTS["ramceil-result.csv"])
         self.assertIn("deploy stop-app package", run.calls)
         # A probe that hung wrote nothing: it is stopped and the driver fails.
-        run = self.run_driver("bench-ramceil.sh", "--out", "@/out.csv", timeout_s=1, HANG="ramceil")
+        run = self.run_driver("bench-ramceil.sh", *self.HW, "--out", "@/out.csv", timeout_s=1,
+                              HANG="ramceil")
         self.assertEqual(run.returncode, 1)
         self.assertIn("no ramceil CSV came back", run.stderr)
         self.assertIn("deploy stop-app package", run.calls)

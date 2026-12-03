@@ -74,8 +74,9 @@ void MainPageController::BuildUI() {
     header.Children().Append(headerLeft);
 
     // LAN API panel: hidden while the endpoint is stopped (and in the Store SKU,
-    // which has no endpoint). Lines: endpoint URL, current request, counters,
-    // last error.
+    // which has no endpoint). Lines: on/off indicator, the address on its own
+    // wrapping line when revealed (the bottom bar's Address button), current
+    // request, counters, last error.
     m_apiPanel = StackPanel();
     Grid::SetColumn(m_apiPanel, 1);
     m_apiPanel.Margin(ThicknessHelper::FromLengths(32, 0, 0, 0));
@@ -95,6 +96,11 @@ void MainPageController::BuildUI() {
     };
     m_apiEndpointText = api_line(20, 1.0);
     m_apiEndpointText.FontWeight(FontWeights::SemiBold());
+
+    m_apiAddressText = make_lan_address_line(20);
+    m_apiAddressText.HorizontalAlignment(HorizontalAlignment::Right);
+    m_apiAddressText.TextAlignment(TextAlignment::Right);
+
     m_apiNowText = api_line(18, 1.0);
     m_apiCountsText = api_line(16, 0.85);
     m_apiErrorText = api_line(16, 1.0);
@@ -103,6 +109,7 @@ void MainPageController::BuildUI() {
     m_apiErrorText.Foreground(winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 240, 80, 70}));
     m_apiErrorText.Visibility(Visibility::Collapsed);
     m_apiPanel.Children().Append(m_apiEndpointText);
+    m_apiPanel.Children().Append(m_apiAddressText);
     m_apiPanel.Children().Append(m_apiNowText);
     m_apiPanel.Children().Append(m_apiCountsText);
     m_apiPanel.Children().Append(m_apiErrorText);
@@ -223,54 +230,69 @@ void MainPageController::BuildUI() {
     btnPanel.HorizontalAlignment(HorizontalAlignment::Right);
     Grid::SetRow(btnPanel, 1);
 
+    // Segoe MDL2 Assets glyphs (system font on Xbox) instead of ASCII stand-ins,
+    // via make_icon_label. Bar width at 2x scale (960 epx, 48 epx side
+    // margins): five 100-epx buttons, the icon-only Dictate at 56, Run and
+    // Cancel at 104, and 12-epx gaps take 848 of 864 epx, so the bar fits with
+    // Cancel and no tightening. Without dictation (the Store SKU has neither
+    // Image, Address nor Dictate) it is narrower.
     m_settingsButton = Button();
-    m_settingsButton.Content(icon_label(0xE713, L"Settings"));
+    m_settingsButton.Content(make_icon_label(0xE713, L"Settings"));
     m_settingsButton.MinWidth(100);
     m_settingsButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
 
     m_newChatButton = Button();
-    m_newChatButton.Content(icon_label(0xE710, L"New"));
+    m_newChatButton.Content(make_icon_label(0xE710, L"New"));
     m_newChatButton.MinWidth(100);
     m_newChatButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
 
     m_historyButton = Button();
-    m_historyButton.Content(icon_label(0xE81C, L"History"));
+    m_historyButton.Content(make_icon_label(0xE81C, L"History"));
     m_historyButton.MinWidth(100);
     m_historyButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
 
     #ifndef XLLAMA_STORE_SKU
     m_imageButton = Button();
-    m_imageButton.Content(icon_label(0xEB9F, L"Image"));
+    m_imageButton.Content(make_icon_label(0xEB9F, L"Image"));
     m_imageButton.MinWidth(100);
     m_imageButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
+
+    // LAN address reveal: enabled only while the API listens (RefreshApiPanel).
+    m_addressButton = Button();
+    apply_address_bar_button(m_addressButton, false);
+    m_addressButton.MinWidth(100);
+    m_addressButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
+    m_addressButton.IsEnabled(false);
     #endif
 
     #ifdef XLLAMA_GUI_DICTATION
     // Hold X anywhere does the same; this is the A-press way (A starts, A
     // again stops, B discards).
+    // Icon only, so the bar still fits next to Address (width note above).
     m_dictateButton = Button();
-    m_dictateButton.Content(icon_label(kDictateGlyph, L"Dictate"));
-    m_dictateButton.MinWidth(110);
+    apply_dictate_bar_button(m_dictateButton, /*recording=*/false);
+    m_dictateButton.MinWidth(56);
     m_dictateButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
     #endif
 
     m_runButton = Button();
-    m_runButton.Content(icon_label(0xE768, L"Run"));
-    m_runButton.MinWidth(120);
+    m_runButton.Content(make_icon_label(0xE768, L"Run"));
+    m_runButton.MinWidth(104);
     m_runButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
     m_runButton.IsEnabled(false); // disabled until EnsureModelAsync confirms model is ready
 
     m_cancelButton = Button();
     // E711 (Cancel, an X): the Stop square E71A read as an empty checkbox on TV.
-    m_cancelButton.Content(icon_label(0xE711, L"Cancel"));
+    m_cancelButton.Content(make_icon_label(0xE711, L"Cancel"));
     m_cancelButton.IsEnabled(false);
-    m_cancelButton.MinWidth(120);
+    m_cancelButton.MinWidth(104);
 
     btnPanel.Children().Append(m_settingsButton);
     btnPanel.Children().Append(m_newChatButton);
     btnPanel.Children().Append(m_historyButton);
     #ifndef XLLAMA_STORE_SKU
     btnPanel.Children().Append(m_imageButton);
+    btnPanel.Children().Append(m_addressButton); // pad order: Image -> Address -> Run
     #endif
     #ifdef XLLAMA_GUI_DICTATION
     btnPanel.Children().Append(m_dictateButton);
@@ -474,6 +496,14 @@ void MainPageController::Init() {
     else
         ShowDisclaimerIfNeeded();
     #ifndef XLLAMA_STORE_SKU
+    m_addressButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
+        if (auto s = self.lock())
+            s->ToggleLanAddress();
+    });
+    m_addressButton.LostFocus([self](IInspectable const&, RoutedEventArgs const&) {
+        if (auto s = self.lock())
+            s->HideLanAddress();
+    });
     StartApiPanel();
     #endif
 }

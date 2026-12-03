@@ -239,6 +239,17 @@ fire_and_forget MainPageController::EnsureModelNamedAsync(std::wstring model_nam
         // accepting any gguf. Empty expected → loose fallback (USB/WDP/no entry).
         auto manifest = ::xllama::LoadModelManifest();
         const ::xllama::ManifestEntry* entry = ::xllama::FindManifestEntry(manifest, model_name);
+        // A trained adapter loads its base's catalogue file: provisioning it is
+        // provisioning the base (downloaded like any catalogue model). Its own
+        // directory is complete, or the catalogue would not list it.
+        if (entry) {
+            if (const std::wstring base = ::xllama::trained_adapter_base(*entry); !base.empty()) {
+                log_output("[xllama] EnsureModel: '" + ::xllama::wstring_to_utf8(model_name) +
+                           "' is an adapter on '" + ::xllama::wstring_to_utf8(base) + "'\n");
+                model_name = base;
+                entry = ::xllama::FindManifestEntry(manifest, model_name);
+            }
+        }
         std::vector<std::wstring> expected_files;
         if (entry)
             for (const auto& f : entry->files)
@@ -687,13 +698,15 @@ void MainPageController::PreloadSessionAsync() {
     std::thread([self, model, retry = std::move(retry)]() {
         winrt::init_apartment(); // MTA: |retry| may run here and calls the dispatcher
         auto& hub = ::xllama::session_hub();
-        ::xllama::run_session_preload(
+        const ::xllama::SessionPreload result = ::xllama::run_session_preload(
             ::xllama::process_compute_job_admission(), hub.preloading, hub.preload_follow_up, model,
             [&](std::string* err) {
                 std::lock_guard<std::mutex> hub_lk(hub.mtx);
                 return self->EnsureSession(model, err);
             },
             retry, [](const std::string& line) { ::xllama::log_output(line); });
+        // After the permit is released: what the autopilot's set_model waits for.
+        self->m_preload_outcomes.record(model, result);
     }).detach();
 }
 

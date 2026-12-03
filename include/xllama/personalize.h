@@ -10,15 +10,23 @@
 #include "xllama/training_params.h"
 
 #include <cstdint>
+#include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace xllama {
 
-// Catalogue / published model id for the personalized GGUF.
+// The one id every in-app run published as before runs had their own
+// (migrate_legacy_personalized keeps a model of that layout under this id).
 inline const char* kPersonalizedModelId = "personalized";
 inline const char* kPersonalizedDisplay = "Personalized (from your feedback)";
+// Prefix of the id a run publishes as when the user names it nothing.
+inline const char* kPersonalizedIdPrefix = "personalized-";
+// Longest display name a user can give a run (characters as typed).
+inline constexpr std::size_t kPersonalizeNameMax = 64;
 inline const char* kPersonalizeDefaultDataset = "training/samples.jsonl";
 inline const char* kPersonalizeDefaultOutDir = "training/out/personalized";
 inline const char* kPersonalizeDefaultBase = "training/base-f16.gguf";
@@ -33,7 +41,7 @@ struct PersonalizeSpec {
     std::string base_model; // required: GGUF file or directory
     std::string dataset_path = kPersonalizeDefaultDataset;
     std::string out_dir = kPersonalizeDefaultOutDir;
-    std::string name = "personalized";
+    std::string name = kPersonalizedModelId; // job name: the trained id the run publishes
     // Last transformer block index (n_layer - 1). -1 = guess from base_model id.
     int last_block = -1;
     int epochs = 8;
@@ -67,11 +75,12 @@ std::string format_personalize_job_json(const TrainingJob& job);
 // id, optional>"}, written by training/host/run_job.sh next to base-f16.gguf.
 inline const char* kPersonalizeBaseSidecar = "training/base-f16.json";
 
-// Startup recovery for the personalized model, before the catalogue is read:
+// Startup recovery of the trained models, before the catalogue is read:
 // migrate a model the pre-provenance layout published (models\personalized
-// plus an operator-override entry) to trained\personalized, then finish or
-// roll back an interrupted publication (trained_model.h).
-bool recover_personalized_publication(const std::filesystem::path& local, std::string* err);
+// plus an operator-override entry) to trained\personalized, then finish every
+// interrupted removal and roll back every interrupted publication
+// (recover_trained_models, trained_model.h).
+bool recover_trained_storage(const std::filesystem::path& local, std::string* err);
 // The migration step alone. Idempotent; nothing to do is success.
 bool migrate_legacy_personalized(const std::filesystem::path& local, std::string* err);
 
@@ -82,10 +91,36 @@ TrainedBase personalize_base_provenance(const std::string& base_path,
                                         const ManifestEntry* catalogue_base,
                                         const std::string& sidecar_json);
 
+// The trained model a run publishes as. Every run is its own model, so a new
+// run never replaces the one the user trained before.
+struct PersonalizeTarget {
+    std::string id;
+    std::string display;
+};
+
+// The trained id of a name the user typed: ASCII letters and digits lowercased,
+// '.', '_' and '-' kept, any other run of characters one '-', ends trimmed.
+// Empty when nothing of the name is left.
+std::string trained_id_from_name(std::string_view name);
+
+// The target of a run started at |now|. An empty (or blank) |name| gives
+// "personalized-YYYYMMDD-HHMMSS" shown as "Personalized YYYY-MM-DD HH:MM UTC";
+// a name gives trained_id_from_name(name) shown as the name. A name is refused,
+// with the reason in *err, when nothing of it makes an id, when it is longer
+// than kPersonalizeNameMax, or when its id is one of |reserved_ids|: the
+// catalogue and override ids (a trained model never shadows them) and the
+// trained LoRA adapters (merged weights never replace an adapter). A name a
+// merged trained model already has is that model's next generation: the run
+// replaces it.
+std::optional<PersonalizeTarget> personalize_target(std::string_view name, std::time_t now,
+                                                    const std::vector<std::string>& reserved_ids,
+                                                    std::string* err = nullptr);
+
 struct TrainOutcome;
 // The provenance of a published in-app run.
-TrainedModel make_personalized_model(const TrainedBase& base, const std::string& created,
-                                     int samples, const TrainOutcome& outcome);
+TrainedModel make_personalized_model(const PersonalizeTarget& target, const TrainedBase& base,
+                                     const std::string& created, int samples,
+                                     const TrainOutcome& outcome);
 
 // Publish a run's merged GGUF as trained model meta.id (publish_trained_model),
 // then delete |merged|, which the published copy duplicates.
@@ -140,6 +175,7 @@ struct TrainOutcome {
     double retention_trained = 0.0;
     double retention_limit = 0.0;
     std::string reason; // Failed: the engine error; PublishFailed: the publish error
+    std::string model;  // Published: the trained id the run published as
 };
 
 // Stable id of an outcome: published | retention_rejected | cancelled |
@@ -155,7 +191,7 @@ TrainOutcome make_train_outcome(const TrainingResult& result, bool published,
 std::string format_train_outcome(const TrainOutcome& outcome);
 
 // The outcome as one JSON object (for training/outcome.json): outcome (the
-// stable id) and message (the sentence).
+// stable id), message (the sentence) and, when published, model (the id).
 std::string format_train_outcome_json(const TrainOutcome& outcome);
 
 // Parse training/result.done content ("ok" / "fail" with optional trailing junk).

@@ -25,9 +25,9 @@ struct AutopilotAction {
     std::string op;   // send|new_chat|load_chat|set_model|set_api|set_routing|set_sampling|
                       // set_kv_reuse|set_taesd|set_system_prompt|wait_idle|generate_image|
                       // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|
-                      // dump_dashboard|set_dictation|dictate_wav|dictate_hold|
-                      // dictate_discard|quit
-    std::wstring arg; // text / id / model or pane name / image prompt / rate label /
+                      // dump_dashboard|focus|press|wait|set_dictation|dictate_wav|
+                      // dictate_hold|dictate_discard|quit
+    std::wstring arg; // text / id / model, pane or start_train name / image prompt / rate label /
                       // dictation model / LocalState WAV name
     // The name the host waits for at a rendez-vous, kept in its own slot rather
     // than sharing `arg`. show_pane carries BOTH a pane name and a label, and
@@ -35,6 +35,10 @@ struct AutopilotAction {
     // "name" ahead of "label" — so sharing would have dropped the label in
     // silence and left the host waiting for a mark that never matched.
     std::wstring label; // mark / show_pane
+    // focus / press: a bottom-bar button by name (autopilot_bar_target_known).
+    // Its own slot: the payload loop would otherwise take "text" or "name".
+    std::string target;
+    int wait_seconds{-1}; // wait: plain sleep; -1 = key missing
     // gpu_selftest: the operator's hardware declaration, the one d3d12be.flag
     // carries for the headless selftest (benchmark_identity.h). Absent, the
     // rows are labelled xbox-unknown.
@@ -66,6 +70,15 @@ struct AutopilotAction {
     std::chrono::seconds timeout{0}; // 0 = per-op default
 };
 
+// `wait` sleeps at most this long per action. A screenshot run needs about
+// the 30 s reveal window plus margin; anything longer is a stuck script.
+inline constexpr int kAutopilotMaxWaitSeconds = 120;
+
+// Bottom-bar buttons focus/press can name: settings|new|history|image|address|
+// dictate|run|cancel, in bar order. image, address and dictate do not exist in
+// the Store SKU (dictate also needs an ORT build; the driver reports a missing
+// button at run time).
+bool autopilot_bar_target_known(const std::string& target, bool store_sku);
 // The bounds of hold_ms. Below 200 ms a press is a tap, not speech; above
 // 25 s the recording would run into the 30 s cap (audio::kAsrMaxSeconds),
 // which ends it without the release the op exists to test.

@@ -67,14 +67,21 @@ The toolbar:
   History persists in `LocalState`.
 - **Settings** — see below.
 - **Image** — image generation, see below.
+- **Address** (eye icon, between **Image** and **Run**; Narrator name **Show
+  address**) — reveals the LAN API base URL in the header panel (below).
+  Enabled only while the LAN API is listening; not in the Store build.
 
 Generation shows live tok/s; **Cancel** stops a running reply.
 
 The header shows the **chat model** (the one the pad uses) on the left. When
 the LAN API is on, a panel on the right shows what the endpoint is doing:
 
-- `● LAN API  http://<console IP>:<port>/v1` — the base URL to give a client
-  (green listening, amber starting, red bind error);
+- `● LAN API` — on or off (green listening, amber starting, red bind error).
+  The address is not shown until you press **Address** in the toolbar: the
+  base URL `http://<console IP>:<port>/v1` then appears on the next line and
+  the button reads **Hide** (Narrator name **Hide address**). The address
+  hides again after a short while, when you press **Hide**, or when focus
+  leaves the button;
 - the request being served (`▶ chat · granite42-3b · 12.4s`) or `idle`;
 - requests served, `busy` rejections, and the last request's time and tokens;
 - the last failed request in red, until a later request succeeds or for at
@@ -108,7 +115,7 @@ headset or a USB microphone on the console.
 **Hold X**, speak, and release X: what you said is written into the prompt box
 at the cursor. It is **never sent** on its own; read it, edit it if needed, and
 press **Run**. The **Dictate** button in the footer does the same with **A**:
-press it to start, press it again (it now reads **Stop**) to finish. **B**
+press it to start (the microphone on it turns red), press it again to finish. **B**
 discards a recording. While you speak, the status line shows the seconds and a
 level meter; a recording stops by itself at 30 seconds.
 
@@ -153,12 +160,19 @@ in ways you will notice, and the picker does not explain them:
   set: there is no separate mode to switch on, the model's catalogue entry
   carries it. Qwen2.5-Coder-3B is no longer in the model list because its
   licence is non-commercial.
-- **Thinking** (`lfm25-8b-a1b`, a 3.57 GB experimental download) — reasons
+- **Thinking** (`lfm3-1.7b`, the reasoning tier, about 1 GB; and
+  `lfm25-8b-a1b`, a 3.57 GB experimental download) — reasons
   before answering, on every turn. You **see the reasoning stream on screen
   while it generates**, and the message that is kept when it finishes holds
   only the final answer. The chain of thought is not saved to the
-  conversation. The smaller LFM2.5 1.2B Thinking left the catalogue on
-  2026-12-02 (#981); a copy you already downloaded still works.
+  conversation. LFM3 1.7B answered as well as Qwen3 1.7B with reasoning on
+  and about 30 % sooner on Series S (#522); selecting it sets **Max new
+  tokens** to its catalogue value, 1792. Most answers arrive in about 20 s,
+  but about one hard question in five takes 50–70 s, and some still end at
+  that limit. Its session opens a **4096-token** context, so the long reply
+  still leaves room for the conversation. The smaller LFM2.5 1.2B Thinking left
+  the catalogue on 2026-12-02 (#981); a copy you already downloaded still
+  works.
 
 Two consequences of the thinking tier worth knowing before you blame the app:
 
@@ -172,6 +186,9 @@ Two consequences of the thinking tier worth knowing before you blame the app:
   14:05…” prompt spent 768 tokens still inside `<think>`, looping the same
   arithmetic). Prefer chat or coding tiers unless you want to
   watch a model reason. Console gate `thinkdone` pins a short happy path.
+  **Reasoning budget** in Settings (off by default) caps the reasoning instead:
+  at the limit the app closes the reasoning for the model and it answers with
+  what is left of Max new tokens (below).
 - **KV-cache reuse is skipped for thinking models.** The saved conversation holds
   the stripped answer while the cache holds the full reasoning, so the two can
   never match on the way back; reusing it would be wrong rather than fast.
@@ -205,11 +222,13 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   (`uwp/models/manifest.json`; overridable, see
   [model-selection.md](./model-selection.md)). Selecting an entry with a
   download URL fetches it on the spot; entries without one expect USB or
-  Device Portal provisioning. After a successful on-device personalize train
-  (below), a **Personalized (from your feedback)** entry (`personalized`)
-  appears — a GGUF merged from your preference samples.
+  Device Portal provisioning. Each successful on-device personalize train
+  (below) adds an entry of its own, marked _trained from <base>_ — a GGUF
+  merged from your preference samples. A LoRA adapter uploaded as a trained
+  model is marked _LoRA adapter on <base>_; selecting it downloads its base
+  if the console does not have it yet.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
-  scale, or `none`; adapter configuration remains part of the catalogue manifest.
+  scale, or `none`.
 - **Personalize** — Developer Mode only: the Store SKU Settings dialog omits
   this block, the LAN-samples toggle, and **Train on my feedback**. The status
   line shows how many preference samples a training run would use, how many it
@@ -219,9 +238,16 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   API, and samples saved before the app recorded where a sample came from, are
   kept but not used until you turn on **Also train on samples sent over the LAN
   API**. Anything on your network can send those, so leave it off unless you
-  know what sent them. The
+  know what sent them.
+  **Name of the next trained model** is optional: the run is published under
+  that name (its id is the name in lower case, with other characters made
+  `-`), or, when the box is empty, as _Personalized <date and time> UTC_
+  (`personalized-<YYYYMMDD-HHMMSS>`). Every run is a model of its own, so a new
+  run never replaces an earlier one, unless you give it the name of a model
+  you trained before. A name that is a catalogue model's id is refused under
+  the box. The
   secondary dialog button **Train on my feedback** runs an in-process last-block
-  partial fine-tune (Lane B), then switches the model picker to `personalized`
+  partial fine-tune (Lane B), then switches the model picker to the new model
   when done. Requires a base GGUF:
   `LocalState\training\base-f16.gguf` (operator upload, same as the device-train
   harness) or a provisioned SmolLM2 GGUF in the catalogue. Details:
@@ -232,8 +258,11 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   (with epoch, batch, loss, time elapsed and, after the first epoch, time left),
   _Checking what the model remembers_, _Saving the personalized model_. The
   prompt box and the Like / Dislike / Correct buttons are off until it ends.
-  **Cancel** shows _Stopping after this epoch_: the run stops when the current
-  epoch ends, then says _Training cancelled. Nothing was changed._
+  **Cancel** shows _Stopping training_: the run stops inside the current
+  optimizer step (or, while it prepares or measures the base model, when that
+  step ends), then says _Training cancelled. Nothing was changed._ A Cancel at
+  any point before the model is saved publishes nothing, including one during
+  the last epoch.
 
   The run ends in one of these:
   - _Personalized model ready_, with how far the model moved from the base
@@ -242,6 +271,17 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
     changed the model more than the limit allows, so it was discarded and the
     model you were using is unchanged. This is not an error.
   - _Train OK but publish failed_ or _Training failed_, with the reason.
+
+- **Models trained on this console** — Developer Mode only. Lists the trained
+  models in `LocalState\trained\`: each run of **Train on my feedback**, and any
+  model a training gate uploaded. To delete one, pick it, press **Delete trained model...**, and
+  confirm with **Delete** in the dialog that follows (the dialog's default
+  button, A on the pad, is **Keep it**). Settings closes when you press the
+  button, without saving the other fields. The model you have selected, and the
+  model that is loaded, cannot be deleted: select another model in Settings
+  first. A model is several hundred MB, and deleting it is how that space comes
+  back. The LAN API does the same with `DELETE /api/delete`
+  ([api-endpoint.md](./api-endpoint.md#model-removal-delete-apidelete)).
 
 - **Sampling** — Temperature, Top-p, Top-k, Repetition penalty, Max new tokens.
   Each of the first four shows the value a reply uses and where it comes from:
@@ -253,6 +293,21 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   ([api-endpoint.md](./api-endpoint.md#discovery-health-and-v1models)).
   Settings saved before 1.11 keep a value you had changed; a value still at the
   old default now follows the model.
+- **Reasoning budget** (default off) — the most tokens a thinking model may
+  spend reasoning in one reply. Turn it on and pick a value (0–2032, in steps
+  of 16). When the reasoning reaches it, the app ends the reasoning with one
+  line (_"Considering the limited time by the user, I have to give the solution
+  based on the thinking directly now."_) and the model writes its answer. The
+  budget counts inside **Max new tokens**, so keep it well below that: 512
+  reasoning tokens with Max new tokens at 1024 leaves about 500 for the
+  answer. A budget at or above Max new tokens never takes effect. It applies
+  only to a turn that reasons on a GGUF model (`lfm3-1.7b` and `lfm25-8b-a1b`
+  in the chat list); other models ignore it. Leave it off for `lfm3-1.7b`:
+  after the forced close that model keeps reasoning inside its answer, and on
+  Series S a 768 budget did not rescue the hard questions it cut. Saved as `sampling.reasoning_budget` in
+  `settings.json` (`-1` = off). The LAN API's `reasoning_budget_tokens` is the
+  same rule per request
+  ([api-endpoint.md](./api-endpoint.md#reasoning-budget-reasoning_budget_tokens)).
 - **KV-cache reuse** (default on) — reuses the conversation's KV cache across
   turns (large turn-2 prefill win on CPU paths; measured figures in
   [benchmarks.md](./benchmarks.md)). Leave it on unless debugging.
@@ -302,8 +357,10 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   another value **Save** keeps the dialog open, puts the focus on the port and
   says why in red under it. The message goes away as soon as the port is
   valid or the LAN API is turned off. The
-  status line reports the active listener, with the full base URL, or the bind
-  error; the main screen's LAN API panel (above) shows live activity. Besides chat, the
+  status line reports the active listener, or the bind error. The base URL is
+  behind a **Show address** / **Hide address** button, on its own wrapping
+  line (same reveal rules as the toolbar **Address** button); the main screen's LAN
+  API panel (above) shows live activity. Besides chat, the
   endpoint can pull trusted catalogue models, return embedding vectors, record
   preferences, report training status, and generate images
   (same guardrails as the pad UI). The endpoint **shares the one loaded model

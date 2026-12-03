@@ -31,6 +31,7 @@ tests/test_check_msix_runtime_dlls.py        research
 tests/test_check_sanitizer_build.py          sanitizer-audit
 tests/test_ci_change_scope.py                ci-scope
 tests/test_cmake_presets.py                  dependencies
+tests/test_coherence_checks.py               research
 tests/test_compare_logits.py                 numeric
 tests/test_compare_tensors.py                numeric
 tests/test_compile_shaders.py                shaders
@@ -55,6 +56,7 @@ tests/test_device_train_restore.py           console-drivers
 tests/test_diffusion_export.py               research
 tests/test_distributed_inference_model.py    distributed
 tests/test_dml_mha_rewrite.py                onnx-tools
+tests/test_eval_embedding_retrieval.py       research
 tests/test_eval_standard.py                  research
 tests/test_eval_standard_generative.py       research
 tests/test_generate_readme_charts.py         readme-charts
@@ -77,6 +79,7 @@ tests/test_phase16_coding.py                 research
 tests/test_prepare_genai_source.py           genai-source
 tests/test_prepare_ort_source.py             ort-source
 tests/test_probe_asr_driver.py               console-drivers
+tests/test_provision_models.py               console-drivers
 tests/test_readme_coherence.py               readme-sdk
 tests/test_redact_recorded_path.py           research
 tests/test_release_bundle.py                 research release
@@ -86,6 +89,7 @@ tests/test_research_package.py               research release
 tests/test_run_python_tests.py               dependencies
 tests/test_score_asr_probe.py                research
 tests/test_sdk_reference.py                  readme-sdk
+tests/test_split_onnx_external_data.py       onnx-tools
 tests/test_store_identity.py                 research
 tests/test_trained_provenance.py             research
 tests/test_uwp_assets.py                     research

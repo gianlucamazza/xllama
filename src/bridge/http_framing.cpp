@@ -120,6 +120,12 @@ HttpHead parse_http_head(std::string_view data, size_t max_body) {
         } else if (key == "content-type") {
             head.content_type = std::string(value);
         }
+        if (key == "origin") {
+            if (head.has_origin && value != head.origin)
+                return fail(400, "conflicting Origin");
+            head.has_origin = true;
+            head.origin = std::string(value);
+        }
     }
     if (head.content_length > max_body)
         return fail(413, "request body too large");
@@ -170,7 +176,7 @@ std::string ndjson_response_head() {
 std::string cors_preflight_response() {
     return "HTTP/1.1 204 No Content\r\n"
            "Access-Control-Allow-Origin: *\r\n"
-           "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+           "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
            "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
            "Access-Control-Allow-Private-Network: true\r\n"
            "Access-Control-Max-Age: 86400\r\n"

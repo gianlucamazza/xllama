@@ -106,7 +106,17 @@ TEST_CASE("count_preference_samples: by origin, skipping dislike, empty and unla
             << "\n";
         out << R"({"origin":"gui","label":"dislike","messages":[{"role":"user","content":"b"}]})"
             << "\n";
-        out << R"({"origin":"lan","label":"correction","messages":[{"role":"user","content":"c"}]})"
+        out << R"({"origin":"lan","label":"correction","messages":[{"role":"user","content":"c"}],)"
+            << R"("preferred_assistant":"fixed"})"
+            << "\n";
+        // A correction with no text is not a sample the engine trains on.
+        out << R"({"origin":"gui","label":"correction","messages":[{"role":"user","content":"e"}]})"
+            << "\n";
+        // Message text that looks like a dislike label is the sender's text, not a label.
+        out << R"({"origin":"gui","label":"like","messages":[{"role":"user","content":"\"label\":\"dislike\""}]})"
+            << "\n";
+        // A label inside a message is not a top-level label.
+        out << R"({"origin":"gui","messages":[{"role":"user","content":"\"label\":\"like\""}]})"
             << "\n";
         // Written before origins were recorded: the less trusted origin.
         out << R"({"label":"like","messages":[{"role":"user","content":"d"}]})"
@@ -115,10 +125,10 @@ TEST_CASE("count_preference_samples: by origin, skipping dislike, empty and unla
         out << "not-json\n";
     }
     const PreferenceSampleCounts counts = count_preference_samples(path);
-    CHECK(counts.gui == 1);
+    CHECK(counts.gui == 2);
     CHECK(counts.lan == 2);
-    CHECK(counts.usable(false) == 1);
-    CHECK(counts.usable(true) == 3);
+    CHECK(counts.usable(false) == 2);
+    CHECK(counts.usable(true) == 4);
     const PreferenceSampleCounts none = count_preference_samples("no-such-file.jsonl");
     CHECK(none.gui == 0);
     CHECK(none.lan == 0);
@@ -346,7 +356,7 @@ TEST_CASE("personalized: a pre-provenance model moves to trained/ and leaves the
     std::ofstream(root / "manifest.json")
         << R"({"models":[{"name":"custom","display":"Mine"},{"name":"personalized","kind":"gguf"}]})";
     std::string error;
-    REQUIRE(recover_personalized_publication(root, &error));
+    REQUIRE(recover_trained_storage(root, &error));
     CHECK_FALSE(fs::exists(legacy));
     const auto trained = list_trained_models(root);
     REQUIRE(trained.size() == 1);
@@ -359,7 +369,7 @@ TEST_CASE("personalized: a pre-provenance model moves to trained/ and leaves the
     CHECK(manifest.find("custom") != manifest.npos);
     CHECK(manifest.find("personalized") == manifest.npos);
     // Idempotent: nothing left to move.
-    REQUIRE(recover_personalized_publication(root, &error));
+    REQUIRE(recover_trained_storage(root, &error));
     CHECK(list_trained_models(root).size() == 1);
 }
 
@@ -376,7 +386,7 @@ TEST_CASE("personalized: an interrupted old-layout publication rolls back before
     std::ofstream(legacy / "model.gguf") << "half-written";
     std::ofstream(root / "manifest.json") << "interrupted manifest";
     std::string error;
-    REQUIRE(recover_personalized_publication(root, &error));
+    REQUIRE(recover_trained_storage(root, &error));
     const auto trained = list_trained_models(root);
     REQUIRE(trained.size() == 1);
     std::ifstream w(root / "trained" / "personalized" / "model.gguf");
@@ -389,7 +399,7 @@ TEST_CASE("personalized: nothing to migrate is success and leaves other files al
     const TestTmpDir tmp;
     std::ofstream(tmp.path / "manifest.json") << R"({"models":[{"name":"custom"}]})";
     std::string error;
-    REQUIRE(recover_personalized_publication(tmp.path, &error));
+    REQUIRE(recover_trained_storage(tmp.path, &error));
     CHECK(list_trained_models(tmp.path).empty());
     std::ifstream m(tmp.path / "manifest.json");
     CHECK(std::string(std::istreambuf_iterator<char>(m), {}) ==
@@ -432,12 +442,17 @@ TEST_CASE("publish_personalized_model: publishes with provenance and drops the m
     TrainedBase base;
     base.file = "training/base-f16.gguf";
     base.source = "hf:x";
-    const TrainedModel meta = make_personalized_model(base, "2026-12-01T21:00:00Z", 12, outcome);
+    const PersonalizeTarget target{"personalized-20261201-210000",
+                                   "Personalized 2026-12-01 21:00 UTC"};
+    const TrainedModel meta =
+        make_personalized_model(target, base, "2026-12-01T21:00:00Z", 12, outcome);
     std::string error;
     REQUIRE(publish_personalized_model(tmp.path, meta, merged, &error));
     CHECK_FALSE(fs::exists(merged));
     const auto trained = list_trained_models(tmp.path);
     REQUIRE(trained.size() == 1);
+    CHECK(trained[0].id == "personalized-20261201-210000");
+    CHECK(trained[0].display == "Personalized 2026-12-01 21:00 UTC");
     CHECK(trained[0].samples == 12);
     CHECK(trained[0].created == "2026-12-01T21:00:00Z");
     CHECK(trained[0].retention_trained == doctest::Approx(1.8));
@@ -461,4 +476,65 @@ TEST_CASE("format_train_progress_json: exact bytes") {
     CHECK(j == "{\"stage\":\"train\",\"epoch\":2,\"epochs\":8,\"ibatch\":10,\"ibatch_max\":10,"
                "\"loss\":1.500000,\"fraction\":0.3250,\"elapsed_s\":61.3}");
     CHECK(xllama::crlf_line_ends(j) == j);
+}
+
+// #1076: every run is a trained model of its own.
+TEST_CASE("trained_id_from_name: a typed name becomes a trained id") {
+    CHECK(trained_id_from_name("My Coach") == "my-coach");
+    CHECK(trained_id_from_name("  Coach v2.1  ") == "coach-v2.1");
+    CHECK(trained_id_from_name("--Ciao, Mondo!--") == "ciao-mondo");
+    CHECK(trained_id_from_name("caff\xc3\xa8 latte") == "caff-latte");
+    CHECK(trained_id_from_name("_x_") == "x");
+    CHECK(trained_id_from_name("a! - b") == "a-b");
+    CHECK(trained_id_from_name("!!!") == "");
+    CHECK(trained_id_from_name("\xe6\x97\xa5\xe6\x9c\xac") == "");
+    const std::string long_name(80, 'a');
+    CHECK(trained_id_from_name(long_name) == std::string(64, 'a'));
+    CHECK(trained_id_from_name(std::string(63, 'a') + " b") == std::string(63, 'a'));
+    for (const char* n : {"My Coach", "  Coach v2.1  ", "_x_"})
+        CHECK(trained_model_id_valid(trained_id_from_name(n)));
+}
+
+TEST_CASE("personalize_target: dated id when unnamed, the name otherwise") {
+    const std::time_t t = 1796245200; // 2026-12-02T21:00:00Z
+    const std::vector<std::string> catalogue = {"lfm25-350m", "qwen3-1.7b"};
+    const auto unnamed = personalize_target("", t, catalogue);
+    REQUIRE(unnamed);
+    CHECK(unnamed->id == "personalized-20261202-210000");
+    CHECK(unnamed->display == "Personalized 2026-12-02 21:00 UTC");
+    CHECK(trained_model_id_valid(unnamed->id));
+    CHECK(personalize_target("   ", t, catalogue)->id == unnamed->id);
+    // A later run is another model.
+    CHECK(personalize_target("", t + 1, catalogue)->id == "personalized-20261202-210001");
+
+    const auto named = personalize_target("  My Coach ", t, catalogue);
+    REQUIRE(named);
+    CHECK(named->id == "my-coach");
+    CHECK(named->display == "My Coach");
+
+    std::string err;
+    CHECK_FALSE(personalize_target("LFM25-350M", t, catalogue, &err));
+    CHECK(err == "\"lfm25-350m\" is a catalogue model or a LoRA adapter, which a run cannot "
+                 "replace. Choose another name.");
+    CHECK_FALSE(personalize_target("???", t, catalogue, &err));
+    CHECK(err == "Use letters or digits in the name.");
+    CHECK_FALSE(personalize_target(std::string(65, 'a'), t, catalogue, &err));
+    CHECK(err.find("64") != std::string::npos);
+    // 64 characters as typed, more bytes than that.
+    std::string accented;
+    for (int i = 0; i < 64; ++i)
+        accented += "\xc3\xa8";
+    CHECK_FALSE(personalize_target(accented, t, catalogue)); // nothing ASCII: no id
+    CHECK(personalize_target("a" + accented.substr(2), t, catalogue));
+}
+
+TEST_CASE("format_train_outcome_json: a published run names its model") {
+    TrainOutcome o;
+    o.kind = TrainOutcomeKind::Published;
+    o.model = "my-coach";
+    CHECK(format_train_outcome_json(o) ==
+          "{\"outcome\":\"published\",\"message\":\"Personalized model ready\","
+          "\"model\":\"my-coach\"}");
+    o.kind = TrainOutcomeKind::Cancelled;
+    CHECK(format_train_outcome_json(o).find("\"model\"") == std::string::npos);
 }

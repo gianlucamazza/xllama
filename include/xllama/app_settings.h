@@ -22,9 +22,11 @@
 #include "xllama/chat_prompt.h"      // kDefaultSystemPrompt
 #include "xllama/inference_params.h" // kDefaultNPredict
 #include "xllama/model_sampling.h"
-#include "xllama/sampling.h" // sampling_defaults
+#include "xllama/reasoning_budget.h" // kReasoningBudgetOff
+#include "xllama/sampling.h"         // sampling_defaults
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,6 +46,9 @@ inline constexpr int kTopKMin = 1;
 inline constexpr int kTopKMax = 200;
 inline constexpr int kNPredictMin = 16;
 inline constexpr int kNPredictMax = 2048;
+// Reasoning budget (#680, reasoning_budget.h): kReasoningBudgetOff (-1) or
+// 0..kReasoningBudgetMax tokens, below the largest reply limit.
+inline constexpr int kReasoningBudgetMax = kNPredictMax - kNPredictMin;
 inline constexpr int kRoutingMin = 0; // RoutingMode::CpuOnly
 inline constexpr int kRoutingMax = 2; // RoutingMode::Auto
 } // namespace settings_limits
@@ -67,6 +72,12 @@ struct AppSettings {
     bool train_on_lan_samples = false;
     SamplingOverrides sampling; // the user's own values; unset = the model's
     int n_predict = kDefaultNPredict;
+    // sampling.reasoning_budget in settings.json (#680): the most tokens a
+    // thinking model spends in <think> per chat turn before the app closes the
+    // block; -1 = no budget (the default). It counts inside n_predict and
+    // applies only to a turn that reasons on the llama.cpp backend
+    // (chat_reasoning_budget).
+    int reasoning_budget = kReasoningBudgetOff;
     // GUI dictation (ADR 0016 §7). No default language or model: both stay
     // empty until the first dictation's setup dialog, or Settings, picks them.
     // The language is a Whisper code (asr::whisper_languages); any other value
@@ -90,6 +101,13 @@ struct AppSettingsLoad {
 };
 
 AppSettingsLoad parse_app_settings(std::string_view json);
+
+// The chat model the app has selected: settings.json "model", else the
+// LocalState model.txt knob; empty when neither names one. |settings_json| is
+// nullopt when settings.json is absent. LoadSettings starts the app from it, and
+// DELETE /api/delete reads it to refuse that model (trained_model.h).
+std::string selected_model_id(const std::optional<std::string>& settings_json,
+                              const std::string& model_txt);
 
 // Pretty-printed JSON object with a trailing newline. Floats are written with
 // the shortest text that reads back as the same float.

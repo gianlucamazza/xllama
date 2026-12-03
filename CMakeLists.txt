@@ -105,6 +105,7 @@ add_library(xllama STATIC
     src/bridge/session_ort.cpp
     src/bridge/asr.cpp
     src/bridge/embedding.cpp
+    src/bridge/rerank.cpp
     src/bridge/kv_store.cpp
     src/bridge/bench.cpp
     src/bridge/platform.cpp
@@ -120,13 +121,17 @@ add_library(xllama STATIC
     src/bridge/api_ollama.cpp
     src/bridge/api_chat_wire.cpp
     src/bridge/api_request_fields.cpp
+    src/bridge/reasoning_budget.cpp
     src/bridge/reasoning_control.cpp
     src/bridge/thinking_split.cpp
     src/bridge/tool_budget.cpp
     src/bridge/moe_streaming.cpp
     src/bridge/http_framing.cpp
+    src/bridge/api_origin.cpp
     src/bridge/multipart.cpp
     src/bridge/api_transcription.cpp
+    src/bridge/api_rerank.cpp
+    src/bridge/api_delete.cpp
     src/bridge/audio_pcm.cpp
     src/bridge/mic_select.cpp
     src/bridge/dictation.cpp
@@ -211,7 +216,8 @@ target_include_directories(xllama PRIVATE
 # llama-common renders and parses GGUF chat templates for client-side tool
 # proposals. The HTTP server stays off: this is not llama.cpp/tools/server.
 # llama-common is listed first so its references to libllama resolve.
-target_link_libraries(xllama PRIVATE llama-common PUBLIC llama)
+# vendor::hash (llama.cpp/vendor/hash): SHA-256 of a training dataset.
+target_link_libraries(xllama PRIVATE llama-common vendor::hash PUBLIC llama)
 
 target_compile_definitions(xllama PUBLIC
     XLLAMA_LINUX=1

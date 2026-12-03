@@ -50,7 +50,8 @@ not a reliable gate.
 
 1. **Runtime.** Whisper runs through the vendored ORT GenAI as a CPU
    `OgaModel` plus `OgaMultiModalProcessor`, with no new backend or
-   dependency. Greedy decoding, `max_length` 448, no auto-detect. The
+   dependency. Greedy decoding with the reference fallback (§2),
+   `max_length` 448, no auto-detect. The
    language is always explicit: a LAN request must send `language`, and
    console dictation takes it from the `dictation_language` setting, which
    has no default (§7). Codes are the 99 of the multilingual Whisper tokenizer
@@ -84,6 +85,25 @@ not a reliable gate.
      timeout as an error.
    - It decodes only the generated tokens, so a hint is never copied into
      the text, and it trims the text's outer whitespace.
+   - A failed greedy decode falls back as in the reference decoder
+     (openai/whisper `transcribe.py`): an attempt fails when it ends without
+     end-of-text, when its text compresses better than 2.4, or when its
+     average token log-probability is below −1.0, and the next temperature
+     of 0.2 … 1.0 is tried (`asr::kFallbackTemperatures`), sampling the whole
+     distribution with a fixed seed. The first attempt that passes is
+     returned, else the best failed one (`asr::best_attempt`). GUI dictation
+     on Series S had decoded 17.8 s of speech into 444 repeated tokens
+     (#1093). There is no zlib in the tree, so the compression ratio is an
+     LZ77 estimate (`asr::compression_ratio`) that agrees with zlib at 2.4 on
+     every host transcript measured. Three deviations from the reference:
+     one sample per temperature, not `best_of` 5; no no-speech probability,
+     because GenAI exposes no logits at `<|startoftranscript|>` and the energy
+     check (§4) covers silence; and an attempt whose text is already a loop
+     at 200 bytes (`asr::is_runaway`) is ended there, so the fallback fits
+     the budget: the 444-token greedy run alone took 45 s of the 60. The
+     budget covers every attempt. When it ends a fallback attempt, the best
+     finished attempt is returned, and only a run with no finished attempt
+     comes back as `timed_out`.
 
    The console dictation, the LAN route and the `asr.flag` probe all call
    these; none has its own copy.

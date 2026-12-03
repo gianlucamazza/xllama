@@ -120,12 +120,31 @@ TEST_CASE("http reply: the CORS preflight is a complete bodyless 204") {
     CHECK(reply.rfind("HTTP/1.1 204 No Content\r\n", 0) == 0);
     CHECK(xllama::http_head_end(reply) == reply.size());
     for (const char* field : {"\r\nAccess-Control-Allow-Origin: *\r\n",
-                              "\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\n",
+                              "\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n",
                               "\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n",
                               "\r\nAccess-Control-Allow-Private-Network: true\r\n",
                               "\r\nAccess-Control-Max-Age: 86400\r\n", "\r\nContent-Length: 0\r\n",
                               "\r\nConnection: close\r\n"})
         CHECK_MESSAGE(reply.find(field) != std::string::npos, field);
+}
+
+TEST_CASE("parse_http_head: Origin is kept for the origin check (#968)") {
+    const std::string none = "POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+    xllama::HttpHead h = parse_http_head(none);
+    REQUIRE(h.status == 0);
+    CHECK_FALSE(h.has_origin);
+    h = parse_http_head("POST /api/pull HTTP/1.1\r\norigin:  https://evil.example \r\n"
+                        "Content-Type: text/plain\r\nContent-Length: 0\r\n\r\n");
+    REQUIRE(h.status == 0);
+    CHECK(h.has_origin);
+    CHECK(h.origin == "https://evil.example");
+    // A repeat must agree, like Content-Length: two origins are not one request.
+    h = parse_http_head("POST / HTTP/1.1\r\nOrigin: app://a\r\nOrigin: app://a\r\n\r\n");
+    CHECK(h.status == 0);
+    h = parse_http_head(
+        "POST / HTTP/1.1\r\nOrigin: vscode-webview://a\r\nOrigin: https://evil.example\r\n\r\n");
+    CHECK(h.status == 400);
+    CHECK(h.error == "conflicting Origin");
 }
 
 TEST_CASE("http head: Content-Type is kept as sent, for multipart routes") {

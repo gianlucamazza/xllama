@@ -6,7 +6,9 @@
 #include "xllama/local_knob.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <tuple>
 
 #ifdef XLLAMA_USE_ORT
     #include "xllama/ort_raii.h"
@@ -148,6 +150,68 @@ void suppress_logits(float* logits, std::size_t vocab, const std::vector<std::in
             logits[id] = -std::numeric_limits<float>::infinity();
 }
 
+double compression_ratio(std::string_view text) {
+    constexpr std::size_t kWindow = 32768, kMinMatch = 3, kMaxMatch = 258;
+    constexpr std::size_t kLiteral = 1, kMatch = 3, kFraming = 8;
+    const std::size_t n = text.size();
+    std::size_t cost = kFraming;
+    for (std::size_t i = 0; i < n;) {
+        std::size_t best = 0;
+        for (std::size_t j = i > kWindow ? i - kWindow : 0; j < i && best < kMaxMatch; ++j) {
+            std::size_t k = 0;
+            while (i + k < n && k < kMaxMatch && text[j + k] == text[i + k])
+                ++k;
+            best = std::max(best, k);
+        }
+        if (best >= kMinMatch) {
+            cost += kMatch;
+            i += best;
+        } else {
+            cost += kLiteral;
+            ++i;
+        }
+    }
+    return static_cast<double>(n) / static_cast<double>(cost);
+}
+
+double token_logprob(const float* logits, std::size_t vocab, std::int32_t id) {
+    if (!logits || id < 0 || static_cast<std::size_t>(id) >= vocab)
+        return -std::numeric_limits<double>::infinity();
+    float max = -std::numeric_limits<float>::infinity();
+    for (std::size_t i = 0; i < vocab; ++i)
+        max = std::max(max, logits[i]);
+    if (!std::isfinite(max))
+        return -std::numeric_limits<double>::infinity();
+    double sum = 0.0;
+    for (std::size_t i = 0; i < vocab; ++i)
+        sum += std::exp(static_cast<double>(logits[i]) - max);
+    return static_cast<double>(logits[id]) - max - std::log(sum);
+}
+
+bool needs_fallback(const DecodeAttempt& attempt) {
+    return !attempt.ended || attempt.compression_ratio > kCompressionRatioThreshold ||
+           attempt.avg_logprob < kLogprobThreshold;
+}
+
+bool is_runaway(std::string_view text) {
+    return text.size() >= kRunawayMinBytes && compression_ratio(text) > kCompressionRatioThreshold;
+}
+
+std::size_t best_attempt(const std::vector<DecodeAttempt>& attempts) {
+    for (std::size_t i = 0; i < attempts.size(); ++i)
+        if (!needs_fallback(attempts[i]))
+            return i;
+    const auto key = [](const DecodeAttempt& a) {
+        return std::make_tuple(a.compression_ratio <= kCompressionRatioThreshold, a.ended,
+                               a.avg_logprob);
+    };
+    std::size_t best = 0;
+    for (std::size_t i = 1; i < attempts.size(); ++i)
+        if (key(attempts[i]) > key(attempts[best]))
+            best = i;
+    return best;
+}
+
 #ifdef XLLAMA_USE_ORT
 
 namespace {
@@ -258,6 +322,127 @@ struct Transcriber::Impl {
         }
         return {};
     }
+
+    // One decoding of |inputs| at |temperature| (greedy at 0), ended by
+    // |budget|: nullopt when the budget ended it. |hint_tokens|, when given,
+    // receives the hint tokens the decoder was given.
+    std::optional<DecodeAttempt> decode_attempt(OgaNamedTensors* inputs, float temperature,
+                                                std::chrono::milliseconds budget,
+                                                std::size_t* hint_tokens) const {
+        OgaGeneratorParams* raw_params = nullptr;
+        oga_check(OgaCreateGeneratorParams(model.get(), &raw_params), "OgaCreateGeneratorParams");
+        OgaGeneratorParamsPtr params(raw_params);
+        oga_check(OgaGeneratorParamsSetSearchNumber(params.get(), "max_length", kWhisperMaxLength),
+                  "max_length");
+        const bool sample = temperature > 0.0f;
+        oga_check(OgaGeneratorParamsSetSearchBool(params.get(), "do_sample", sample), "do_sample");
+        if (sample) {
+            // The reference samples the whole distribution: no top-k or top-p
+            // cut (the export's top_k 1 would make sampling greedy).
+            oga_check(OgaGeneratorParamsSetSearchNumber(params.get(), "temperature", temperature),
+                      "temperature");
+            oga_check(OgaGeneratorParamsSetSearchNumber(params.get(), "top_k", 0), "top_k");
+            oga_check(OgaGeneratorParamsSetSearchNumber(params.get(), "top_p", 1.0), "top_p");
+            oga_check(OgaGeneratorParamsSetSearchNumber(params.get(), "random_seed", kFallbackSeed),
+                      "random_seed");
+        }
+        OgaGenerator* raw_gen = nullptr;
+        oga_check(OgaCreateGenerator(model.get(), params.get(), &raw_gen), "OgaCreateGenerator");
+        OgaGeneratorPtr gen(raw_gen);
+        RunWatchdog watchdog(gen.get(), budget);
+        DecodeAttempt a;
+        a.temperature = temperature;
+        double sum_logprob = 0.0;
+        std::vector<float> row;
+        try {
+            oga_check(OgaGenerator_SetInputs(gen.get(), inputs), "OgaGenerator_SetInputs");
+            bool first_step = true;
+            std::size_t steps = 0;
+            while (!OgaGenerator_IsDone(gen.get())) {
+                // GetLogits computes this step's logits; SetLogits makes the
+                // next GenerateNextToken pick from the suppressed copy.
+                OgaTensor* raw_logits = nullptr;
+                oga_check(OgaGenerator_GetLogits(gen.get(), &raw_logits), "OgaGenerator_GetLogits");
+                OgaTensorPtr logits(raw_logits);
+                OgaElementType type{};
+                oga_check(OgaTensorGetType(logits.get(), &type), "OgaTensorGetType");
+                if (type != OgaElementType_float32)
+                    throw std::runtime_error("Whisper logits are not float32");
+                std::size_t rank = 0;
+                oga_check(OgaTensorGetShapeRank(logits.get(), &rank), "OgaTensorGetShapeRank");
+                std::vector<std::int64_t> shape(rank);
+                oga_check(OgaTensorGetShape(logits.get(), shape.data(), rank), "OgaTensorGetShape");
+                if (shape.empty() || shape.back() <= 0)
+                    throw std::runtime_error("Whisper logits have no vocabulary dimension");
+                void* data = nullptr;
+                oga_check(OgaTensorGetData(logits.get(), &data), "OgaTensorGetData");
+                float* values = static_cast<float*>(data);
+                const std::size_t vocab = static_cast<std::size_t>(shape.back());
+                suppress_logits(values, vocab, suppress);
+                if (first_step)
+                    suppress_logits(values, vocab, suppress_first);
+                first_step = false;
+                // The log-probabilities come from the suppressed logits before
+                // temperature, as in the reference; sampling may rewrite the
+                // tensor, so keep a copy.
+                row.assign(values, values + vocab);
+                oga_check(OgaGenerator_SetLogits(gen.get(), logits.get()),
+                          "OgaGenerator_SetLogits");
+                oga_check(OgaGenerator_GenerateNextToken(gen.get()),
+                          "OgaGenerator_GenerateNextToken");
+                const std::int32_t* next = nullptr;
+                std::size_t next_count = 0;
+                oga_check(OgaGenerator_GetNextTokens(gen.get(), &next, &next_count),
+                          "OgaGenerator_GetNextTokens");
+                if (next_count == 0)
+                    break;
+                sum_logprob += token_logprob(row.data(), row.size(), next[0]);
+                if (next[0] == eot) {
+                    a.ended = true;
+                    break;
+                }
+                // A loop is ended once its text proves it (is_runaway).
+                if (++steps % 8 == 0 && is_runaway(generated_text(gen.get())))
+                    break;
+            }
+        } catch (const std::exception&) {
+            if (!watchdog.fired())
+                throw;
+            return std::nullopt; // ended by the budget
+        }
+
+        const std::size_t count = OgaGenerator_GetSequenceCount(gen.get(), 0);
+        const std::int32_t* seq = OgaGenerator_GetSequenceData(gen.get(), 0);
+        const std::size_t first = first_generated_index(seq, count, prompt_end);
+        if (hint_tokens) {
+            const std::int32_t* prev = std::find(seq, seq + first, start_of_prev);
+            if (prev != seq + first)
+                *hint_tokens = static_cast<std::size_t>(
+                    std::find(prev, seq + first, start_of_transcript) - prev - 1);
+        }
+        a.tokens = count - first;
+        const bool eot_kept = a.tokens > 0 && seq[count - 1] == eot;
+        const std::size_t text_tokens = a.tokens - (eot_kept ? 1 : 0);
+        a.avg_logprob = sum_logprob / static_cast<double>(text_tokens + 1);
+        a.text = generated_text(gen.get());
+        a.compression_ratio = compression_ratio(a.text);
+        return a;
+    }
+
+    // The generated tokens as text, without outer whitespace: Whisper's
+    // tokens carry a leading space (" Mr. Quilter"), and the text a caller
+    // gets has none, as OpenAI's route returns it.
+    std::string generated_text(const OgaGenerator* gen) const {
+        const std::size_t count = OgaGenerator_GetSequenceCount(gen, 0);
+        const std::int32_t* seq = OgaGenerator_GetSequenceData(gen, 0);
+        const std::size_t first = first_generated_index(seq, count, prompt_end);
+        const char* text = nullptr;
+        oga_check(OgaProcessorDecode(processor.get(), seq + first, count - first, &text),
+                  "OgaProcessorDecode");
+        std::string out(trim(text ? std::string_view(text) : std::string_view()));
+        OgaDestroyString(text);
+        return out;
+    }
 };
 
 Transcriber::Transcriber(const std::string& model_dir) : impl_(std::make_unique<Impl>()) {
@@ -327,81 +512,43 @@ Transcript Transcriber::transcribe(const audio::AsrInput& input, std::string_vie
     OgaAudios* raw_audios = nullptr;
     oga_check(OgaLoadAudiosFromBuffers(data, sizes, 1, &raw_audios), "OgaLoadAudiosFromBuffers");
     OgaAudiosPtr audios(raw_audios);
-    OgaNamedTensors* raw_inputs = nullptr;
-    oga_check(OgaProcessorProcessAudios(impl_->processor.get(), prompt->c_str(), audios.get(),
-                                        &raw_inputs),
-              "OgaProcessorProcessAudios");
-    OgaNamedTensorsPtr inputs(raw_inputs);
     out.timings.process_ms = ms_since(t0);
 
-    t0 = std::chrono::steady_clock::now();
-    OgaGeneratorParams* raw_params = nullptr;
-    oga_check(OgaCreateGeneratorParams(impl_->model.get(), &raw_params),
-              "OgaCreateGeneratorParams");
-    OgaGeneratorParamsPtr params(raw_params);
-    oga_check(OgaGeneratorParamsSetSearchNumber(params.get(), "max_length", kWhisperMaxLength),
-              "max_length");
-    oga_check(OgaGeneratorParamsSetSearchBool(params.get(), "do_sample", false), "do_sample");
-    OgaGenerator* raw_gen = nullptr;
-    oga_check(OgaCreateGenerator(impl_->model.get(), params.get(), &raw_gen), "OgaCreateGenerator");
-    OgaGeneratorPtr gen(raw_gen);
-    RunWatchdog watchdog(gen.get(), budget);
-    try {
-        oga_check(OgaGenerator_SetInputs(gen.get(), inputs.get()), "OgaGenerator_SetInputs");
-        bool first_step = true;
-        while (!OgaGenerator_IsDone(gen.get())) {
-            // GetLogits computes this step's logits; SetLogits makes the next
-            // GenerateNextToken sample from the suppressed copy.
-            OgaTensor* raw_logits = nullptr;
-            oga_check(OgaGenerator_GetLogits(gen.get(), &raw_logits), "OgaGenerator_GetLogits");
-            OgaTensorPtr logits(raw_logits);
-            OgaElementType type{};
-            oga_check(OgaTensorGetType(logits.get(), &type), "OgaTensorGetType");
-            if (type != OgaElementType_float32)
-                throw std::runtime_error("Whisper logits are not float32");
-            std::size_t rank = 0;
-            oga_check(OgaTensorGetShapeRank(logits.get(), &rank), "OgaTensorGetShapeRank");
-            std::vector<std::int64_t> shape(rank);
-            oga_check(OgaTensorGetShape(logits.get(), shape.data(), rank), "OgaTensorGetShape");
-            if (shape.empty() || shape.back() <= 0)
-                throw std::runtime_error("Whisper logits have no vocabulary dimension");
-            void* data = nullptr;
-            oga_check(OgaTensorGetData(logits.get(), &data), "OgaTensorGetData");
-            float* row = static_cast<float*>(data);
-            const std::size_t vocab = static_cast<std::size_t>(shape.back());
-            suppress_logits(row, vocab, impl_->suppress);
-            if (first_step)
-                suppress_logits(row, vocab, impl_->suppress_first);
-            first_step = false;
-            oga_check(OgaGenerator_SetLogits(gen.get(), logits.get()), "OgaGenerator_SetLogits");
-            oga_check(OgaGenerator_GenerateNextToken(gen.get()), "OgaGenerator_GenerateNextToken");
-        }
-    } catch (const std::exception&) {
-        if (!watchdog.fired())
-            throw;
-        // Ended by the budget: the caller gets a timeout, not a GenAI error.
+    // The budget starts here, as before the fallback: encoder and decoding.
+    const auto deadline = std::chrono::steady_clock::now() + budget;
+    std::vector<DecodeAttempt> attempts;
+    for (float temperature : kFallbackTemperatures) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        if (left.count() <= 0)
+            break;
+        // SetInputs takes the tensors over, so every attempt processes anew.
+        t0 = std::chrono::steady_clock::now();
+        OgaNamedTensors* raw_inputs = nullptr;
+        oga_check(OgaProcessorProcessAudios(impl_->processor.get(), prompt->c_str(), audios.get(),
+                                            &raw_inputs),
+                  "OgaProcessorProcessAudios");
+        OgaNamedTensorsPtr inputs(raw_inputs);
+        out.timings.process_ms += ms_since(t0);
+        t0 = std::chrono::steady_clock::now();
+        std::optional<DecodeAttempt> a = impl_->decode_attempt(
+            inputs.get(), temperature, left, attempts.empty() ? &out.hint_tokens : nullptr);
+        out.timings.generate_ms += ms_since(t0);
+        if (!a) // ended by the budget
+            break;
+        attempts.push_back(std::move(*a));
+        if (!needs_fallback(attempts.back()))
+            break;
+    }
+    out.attempts = attempts.size();
+    if (attempts.empty()) {
         out.timed_out = true;
-        out.timings.generate_ms = ms_since(t0);
         return out;
     }
-    out.timings.generate_ms = ms_since(t0);
-
-    const size_t count = OgaGenerator_GetSequenceCount(gen.get(), 0);
-    const std::int32_t* seq = OgaGenerator_GetSequenceData(gen.get(), 0);
-    const size_t first = first_generated_index(seq, count, impl_->prompt_end);
-    // The hint tokens the decoder was actually given.
-    const std::int32_t* prev = std::find(seq, seq + first, impl_->start_of_prev);
-    if (prev != seq + first)
-        out.hint_tokens = static_cast<std::size_t>(
-            std::find(prev, seq + first, impl_->start_of_transcript) - prev - 1);
-    out.timings.tokens = count - first;
-    const char* text = nullptr;
-    oga_check(OgaProcessorDecode(impl_->processor.get(), seq + first, count - first, &text),
-              "OgaProcessorDecode");
-    // Whisper's tokens carry a leading space (" Mr. Quilter"); the text a
-    // caller gets has no outer whitespace, as OpenAI's route returns it.
-    out.text = std::string(trim(text ? std::string_view(text) : std::string_view()));
-    OgaDestroyString(text);
+    DecodeAttempt& chosen = attempts[best_attempt(attempts)];
+    out.text = std::move(chosen.text);
+    out.timings.tokens = chosen.tokens;
+    out.temperature = chosen.temperature;
     return out;
 }
 

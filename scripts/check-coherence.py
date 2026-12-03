@@ -154,7 +154,7 @@ def check_catalogue_measurements(cat: dict, rows: list[dict], err, good) -> None
         return
     rec = cat[recommended[0]]
     problems = []
-    if rec.get("role", "") in ("embedding", "transcription") or rec.get("kind") == "diffusion":
+    if rec.get("role", "") in ("embedding", "transcription", "rerank") or rec.get("kind") == "diffusion":
         problems.append("not a chat model")
     if "measured" not in rec:
         problems.append("no measured figures")
@@ -1078,23 +1078,10 @@ def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
         good(f"README links the v{ver} release notes")
 
 
-def main() -> int:
-    errors: list[str] = []
-    warnings: list[str] = []
-    ok: list[str] = []
-
-    def err(msg: str) -> None:
-        errors.append(msg)
-
-    def warn(msg: str) -> None:
-        warnings.append(msg)
-
-    def good(msg: str) -> None:
-        ok.append(msg)
-
-    # --- catalogue ---
+def check_catalogue(err, good, root: Path = ROOT):
+    """Catalogue."""
     manifest = json.loads(
-        (ROOT / "uwp/models/manifest.json").read_text(encoding="utf-8")
+        (root / "uwp/models/manifest.json").read_text(encoding="utf-8")
     )
     cat = {e["name"]: e for e in manifest["models"]}
     good(f"manifest models: {len(cat)}")
@@ -1102,7 +1089,7 @@ def main() -> int:
     # Withdrawn from the downloadable catalogue. Receipts stay in benches /
     # model-matrix; /api/pull and in-app download must not offer them.
     # SSOT is include/xllama/withdrawn_models.h (kWithdrawnModelIds).
-    withdrawn_h = (ROOT / "include/xllama/withdrawn_models.h").read_text(
+    withdrawn_h = (root / "include/xllama/withdrawn_models.h").read_text(
         encoding="utf-8"
     )
     withdrawn_block = re.search(
@@ -1127,8 +1114,8 @@ def main() -> int:
         )
     check_withdrawn_ids_not_live(bench_only_models, err, good)
     check_manifest_comments_carry_no_figures(cat, err, good)
-    check_catalogue_measurements(cat, benchmark_rows_with_hosts(), err, good)
-    check_no_models_in_package(err, good)
+    check_catalogue_measurements(cat, benchmark_rows_with_hosts(root), err, good)
+    check_no_models_in_package(err, good, root)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
@@ -1137,7 +1124,7 @@ def main() -> int:
 
     # Re-hosted models-v1 builds must ship a pinned licence file (LFM pattern).
     # sha256 must equal the exact bytes committed under LICENSES/.
-    license_dir = ROOT / "LICENSES"
+    license_dir = root / "LICENSES"
     license_by_sha = {}
     if license_dir.is_dir():
         for p in license_dir.iterdir():
@@ -1153,6 +1140,7 @@ def main() -> int:
         "sd-turbo-fp16",
         "whisper-base-cpu-fp32",
         "whisper-small-dml-fp16",
+        "rerank-bge-v2-m3",
     }
     if set(hosted) != expect_hosted:
         err(f"models-v1 catalogue set {sorted(hosted)} != {sorted(expect_hosted)}")
@@ -1219,8 +1207,11 @@ def main() -> int:
                     f"manifest {name} files[] {fn} is a weight file; "
                     f"role {role!r} is not allowed"
                 )
+    return cat, sizes, license_dir, bench_only_models
 
-    # --- code defaults ---
+
+def check_code_defaults(cat, license_dir, err, good, root: Path = ROOT):
+    """Code defaults."""
     mp = mainpage_sources()
     taesd_license = license_dir / "madebyollin-taesd-LICENSE"
     if taesd_license.is_file():
@@ -1239,9 +1230,9 @@ def main() -> int:
     # up on its own. The recommendation is catalogue data, checked above.
     for name in ("DefaultChatModelId", "kStoreDefaultChatModelId"):
         hits = [
-            str(path.relative_to(ROOT))
-            for path in [*(ROOT / "uwp").glob("*.cpp"), *(ROOT / "uwp").glob("*.h"),
-                         *(ROOT / "include/xllama").glob("*.h")]
+            str(path.relative_to(root))
+            for path in [*(root / "uwp").glob("*.cpp"), *(root / "uwp").glob("*.h"),
+                         *(root / "include/xllama").glob("*.h")]
             if name in path.read_text(encoding="utf-8", errors="replace")
         ]
         if hits:
@@ -1250,8 +1241,8 @@ def main() -> int:
     else:
         good("no default chat model in uwp/ or include/xllama/")
 
-    mh = (ROOT / "uwp/MainPage.h").read_text(encoding="utf-8")
-    ash = (ROOT / "include/xllama/app_settings.h").read_text(encoding="utf-8")
+    mh = (root / "uwp/MainPage.h").read_text(encoding="utf-8")
+    ash = (root / "include/xllama/app_settings.h").read_text(encoding="utf-8")
     mg = re.search(r'kDefaultGpuModel\[\]\s*=\s*"([^"]+)"', ash)
     if not mg:
         err("kDefaultGpuModel not found in app_settings.h")
@@ -1260,7 +1251,7 @@ def main() -> int:
     else:
         good(f"routing gpu_model={mg.group(1)}")
 
-    rp = (ROOT / "include/xllama/routing_policy.h").read_text(encoding="utf-8")
+    rp = (root / "include/xllama/routing_policy.h").read_text(encoding="utf-8")
     if 'gpu_model == "smollm2-360m-dml-fp16-v2"' not in rp:
         err("dml_text_model_ok must allow only -v2")
     else:
@@ -1270,12 +1261,15 @@ def main() -> int:
         err(f"token_threshold expected 1550, got {mth.group(1) if mth else None}")
     else:
         good("token_threshold=1550")
+    return mh
 
-    # --- pins ---
+
+def check_nuget_pins(err, good, root: Path = ROOT):
+    """Pins."""
     pins = dict(
         re.findall(
             r'id="([^"]+)" version="([^"]+)"',
-            (ROOT / "uwp/packages.config").read_text(encoding="utf-8"),
+            (root / "uwp/packages.config").read_text(encoding="utf-8"),
         )
     )
     expect_pins = {
@@ -1289,27 +1283,27 @@ def main() -> int:
         else:
             good(f"pin {k}={v}")
 
-    rec = (ROOT / "docs/recommended-config.md").read_text(encoding="utf-8")
-    vl = (ROOT / "docs/vendor-lifecycle-plan.md").read_text(encoding="utf-8")
+    rec = (root / "docs/recommended-config.md").read_text(encoding="utf-8")
+    vl = (root / "docs/vendor-lifecycle-plan.md").read_text(encoding="utf-8")
     for v in ("0.14.1", "1.24.4", "1.15.4"):
         if v not in rec:
             err(f"recommended-config missing pin {v}")
-        if v not in vl and v != "1.15.4":
-            # DirectML may be only in packages/recommended
-            pass
+    # vendor-lifecycle-plan.md must carry the GenAI and ORT pins; DirectML may
+    # appear only in packages.config and recommended-config.md.
     if "0.14.1" not in vl or "1.24.4" not in vl:
         err("vendor-lifecycle missing GenAI/ORT pins")
     else:
         good("docs pin tables agree with packages.config")
 
-    # --- package identity: Store placeholders, shared semantic version ---
-    #
+
+def check_package_identity(err, good, root: Path = ROOT):
+    """Package identity: Store placeholders, shared semantic version."""
     # The Store SKU injects Identity Name / Publisher / PublisherDisplayName
     # at build time (scripts/inject-store-identity.py). The committed Store
     # file must stay placeholders. Major.Minor.Build still has to match the
     # Dev manifest so one release is not two versions; Store revision stays 0.
     def appx_version_parts(rel: str) -> tuple[str, str, str, str] | None:
-        text = (ROOT / rel).read_text(encoding="utf-8")
+        text = (root / rel).read_text(encoding="utf-8")
         block = re.search(r"<Identity\b([^>]*)/?>", text)
         if not block:
             return None
@@ -1321,10 +1315,10 @@ def main() -> int:
     store_check = subprocess.run(
         [
             sys.executable,
-            str(ROOT / "scripts/inject-store-identity.py"),
+            str(root / "scripts/inject-store-identity.py"),
             "--check",
         ],
-        cwd=ROOT,
+        cwd=root,
         capture_output=True,
         text=True,
         check=False,
@@ -1360,10 +1354,12 @@ def main() -> int:
                 f"{'.'.join(dev_ver[:3])} (Store revision stays 0)"
             )
 
-    # --- version ---
+
+def check_version(err, warn, good, root: Path = ROOT):
+    """Version."""
     ver = re.search(
         r'Version="(\d+\.\d+\.\d+)\.(\d+)"',
-        (ROOT / "uwp/AppxManifest.xml").read_text(encoding="utf-8"),
+        (root / "uwp/AppxManifest.xml").read_text(encoding="utf-8"),
     )
     if not ver:
         err("AppxManifest Version missing")
@@ -1371,12 +1367,12 @@ def main() -> int:
         # Derive the expected version from the manifest instead of hardcoding
         # it: a pinned literal here goes stale at the next release and the
         # warning it emits is about itself, not about the docs.
-        roadmap_head = (ROOT / "ROADMAP.md").read_text(encoding="utf-8")[:2000]
+        roadmap_head = (root / "ROADMAP.md").read_text(encoding="utf-8")[:2000]
         if f"**{ver.group(1)}.0**" not in roadmap_head:
             warn(f"Appx semantic {ver.group(1)} not in the ROADMAP head (bump it)")
         else:
             good(f"ROADMAP states the shipping version {ver.group(1)}.0")
-        check_readme_release_notes(ver.group(1), err, good)
+        check_readme_release_notes(ver.group(1), err, good, root)
 
         # --- the published demo is what the capture actually produced ---
         #
@@ -1392,8 +1388,8 @@ def main() -> int:
         #
         # demo-manifest.json is written by scripts/capture-demo-video.sh, so the
         # ERR case cannot be satisfied by editing prose — only by capturing.
-        demo_manifest = ROOT / "docs/screenshots/demo-manifest.json"
-        readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+        demo_manifest = root / "docs/screenshots/demo-manifest.json"
+        readme_text = (root / "README.md").read_text(encoding="utf-8")
         # The cited version is read off the ARTEFACT the README references, not
         # off a prose label: `xllama-demo-v1.5.2.gif` / `.mp4`. The earlier form
         # parsed "**Demo:** ... (v1.5.2)", which broke the moment the link became
@@ -1458,7 +1454,7 @@ def main() -> int:
 
                 dm_gif = str(dm.get("gif", ""))
                 if dm_gif:
-                    gif_path = ROOT / "docs/screenshots" / dm_gif
+                    gif_path = root / "docs/screenshots" / dm_gif
                     if not gif_path.exists():
                         err(
                             f"demo-manifest.json records {dm_gif} but "
@@ -1477,10 +1473,12 @@ def main() -> int:
                     )
         good(f"Appx Version={ver.group(0)}")
 
-    # --- build wiring ---
-    cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    vcx = (ROOT / "uwp/xllama.vcxproj").read_text(encoding="utf-8")
-    tcm = (ROOT / "tests/CMakeLists.txt").read_text(encoding="utf-8")
+
+def check_build_wiring(err, good, root: Path = ROOT):
+    """Build wiring."""
+    cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+    vcx = (root / "uwp/xllama.vcxproj").read_text(encoding="utf-8")
+    tcm = (root / "tests/CMakeLists.txt").read_text(encoding="utf-8")
     for label, blob, needle in [
         ("CMakeLists", cmake, "personalize.cpp"),
         ("vcxproj", vcx, "personalize.cpp"),
@@ -1493,22 +1491,24 @@ def main() -> int:
         else:
             good(f"{label} has {needle}")
 
-    # --- API routes ---
+
+def check_api_routes(err, good, root: Path = ROOT):
+    """API routes."""
     # The route table is api_route.h; api-server.cpp switches on its result.
     # The table and the routes table of api-endpoint.md hold the same method
     # and path pairs, in both directions, and every ApiRoute value that names a
     # handler has an entry (a value without one would be unreachable).
-    route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
-    api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
+    route_h = (root / "include/xllama/api_route.h").read_text(encoding="utf-8")
+    api_doc = (root / "docs/api-endpoint.md").read_text(encoding="utf-8")
     route_rows = re.findall(
-        r'\{"(GET|POST)", "([^"]+)", ApiRoute::(\w+)\}', route_h
+        r'\{"(GET|POST|DELETE)", "([^"]+)", ApiRoute::(\w+)\}', route_h
     )
     if not route_rows:
         err("api_route.h: no kApiRoutes entry found")
     table_pairs = {(method, path) for method, path, _ in route_rows}
     doc_pairs: set[tuple[str, str]] = set()
     for method, cell in re.findall(
-        r"^\| `(GET|POST)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
+        r"^\| `(GET|POST|DELETE)`\s*\| ([^|]+)\|", api_doc, flags=re.MULTILINE
     ):
         for path in re.findall(r"`(/[^`]*)`", cell):
             doc_pairs.add((method, path))
@@ -1530,32 +1530,34 @@ def main() -> int:
             err(f"ApiRoute::{value} has no kApiRoutes entry: its handler is unreachable")
     # A tripwire, not a proof: it sees the spelling the dispatcher used before
     # the table (req.path ==), not every way to compare a path.
-    api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    api_server = (root / "uwp/api-server.cpp").read_text(encoding="utf-8")
     if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
         err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
     good("API routes code↔docs")
 
-    vas = (ROOT / "scripts/validate-api.sh").read_text(encoding="utf-8")
+    vas = (root / "scripts/validate-api.sh").read_text(encoding="utf-8")
     for mode in ("spike", "chat", "stream", "admission", "prefs", "train", "all"):
         if mode not in vas:
             err(f"validate-api.sh missing mode {mode}")
     good("validate-api modes")
+    return api_doc
 
-    # --- LAN API defaults: the headers own them, harnesses and docs follow ---
-    #
+
+def check_lan_api_defaults(api_doc, err, good, root: Path = ROOT):
+    """LAN API defaults: the headers own them, harnesses and docs follow."""
     # kDefaultApiPort (api_port.h) and kClientGoneRecoveryLimit (sse.h) reach
     # the scripts through scripts/lan_api_defaults.py. A harness that builds the
     # console URL with the literal port ignores API_PORT, and a doc that states
     # another port or recovery limit describes a build that does not exist.
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(root / "scripts"))
     import lan_api_defaults  # noqa: E402
 
     port = lan_api_defaults.DEFAULT_API_PORT
     limit_s = lan_api_defaults.RECOVERY_LIMIT_S
     literal_url = re.compile(r"XBOX_IP\W{0,4}:" + str(port) + r"\b")
     hardcoded = sorted(
-        str(p.relative_to(ROOT))
-        for p in (ROOT / "scripts").iterdir()
+        str(p.relative_to(root))
+        for p in (root / "scripts").iterdir()
         if p.suffix in (".sh", ".py") and literal_url.search(p.read_text(encoding="utf-8"))
     )
     if hardcoded:
@@ -1580,8 +1582,10 @@ def main() -> int:
     ):
         good(f"api-endpoint.md states port {port} and recovery limit {limit_s} s")
 
-    # --- personalize ---
-    ph = (ROOT / "include/xllama/personalize.h").read_text(encoding="utf-8")
+
+def check_personalize(err, good, root: Path = ROOT):
+    """Personalize."""
+    ph = (root / "include/xllama/personalize.h").read_text(encoding="utf-8")
     for val in (
         "training/samples.jsonl",
         "training/out/personalized",
@@ -1590,20 +1594,22 @@ def main() -> int:
     ):
         if val not in ph:
             err(f"personalize.h missing {val}")
-    ib = (ROOT / "uwp/inference-bridge.h").read_text(encoding="utf-8")
+    ib = (root / "uwp/inference-bridge.h").read_text(encoding="utf-8")
     if "run_train_job_localized" not in ib:
         err("run_train_job_localized not in inference-bridge.h")
-    if "StartPersonalizeTrain" not in (ROOT / "uwp/MainPage.h").read_text(
+    if "StartPersonalizeTrain" not in (root / "uwp/MainPage.h").read_text(
         encoding="utf-8"
     ):
         err("StartPersonalizeTrain missing from MainPage.h")
     good("personalize surface OK")
 
-    # --- sampling shared ---
+
+def check_sampling_shared(mh, err, good, root: Path = ROOT):
+    """Sampling shared."""
     # The GUI holds only the user's values and resolves a turn through the same
     # layers as the LAN API (model_sampling.h), never its own default numbers.
-    model_cpp = (ROOT / "uwp/mainpage-model.cpp").read_text(encoding="utf-8")
-    api_cpp = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    model_cpp = (root / "uwp/mainpage-model.cpp").read_text(encoding="utf-8")
+    api_cpp = (root / "uwp/api-server.cpp").read_text(encoding="utf-8")
     if "SamplingOverrides m_sampling" not in mh:
         err("MainPage must hold the user's sampling as SamplingOverrides")
     elif "resolve_sampling(" not in model_cpp or "resolve_sampling(" not in api_cpp:
@@ -1611,20 +1617,24 @@ def main() -> int:
     else:
         good("GUI and API resolve sampling through model_sampling.h")
 
-    # --- pillars separate ---
-    inf = (ROOT / "src/bridge/inference.cpp").read_text(encoding="utf-8")
+
+def check_pillars_separate(err, good, root: Path = ROOT):
+    """Pillars separate."""
+    inf = (root / "src/bridge/inference.cpp").read_text(encoding="utf-8")
     if "run_device_train" in inf:
         err("device train must not be called from inference.cpp")
     else:
         good("inference/train pillars separate")
 
-    # --- scripts referenced by docs ---
+
+def check_doc_script_references(err, good, root: Path = ROOT):
+    """Scripts referenced by docs."""
     script_refs: set[str] = set()
-    for path in list((ROOT / "docs").glob("*.md")) + [
-        ROOT / "README.md",
-        ROOT / "AGENTS.md",
-        ROOT / "training/README.md",
-        ROOT / "bench/README.md",
+    for path in list((root / "docs").glob("*.md")) + [
+        root / "README.md",
+        root / "AGENTS.md",
+        root / "training/README.md",
+        root / "bench/README.md",
     ]:
         if not path.exists():
             continue
@@ -1632,34 +1642,35 @@ def main() -> int:
             r"scripts/([A-Za-z0-9_./-]+\.(?:sh|py|ps1))", path.read_text()
         ):
             script_refs.add(m.group(1))
-    missing = [s for s in sorted(script_refs) if not (ROOT / "scripts" / s).exists()]
+    missing = [s for s in sorted(script_refs) if not (root / "scripts" / s).exists()]
     if missing:
         for s in missing:
             err(f"doc references missing scripts/{s}")
     else:
         good(f"{len(script_refs)} script refs resolve")
 
-    # --- training jobs (optional CLI) ---
+
+def check_training_jobs(err, warn, good, root: Path = ROOT):
+    """Training jobs (optional CLI)."""
     cli = next(
         (
             p
             for p in (
-                ROOT / "build/linux-test/bin/xllama-cli",
-                ROOT / "build/linux-release/bin/xllama-cli",
+                root / "build/linux-test/bin/xllama-cli",
+                root / "build/linux-release/bin/xllama-cli",
             )
             if p.exists()
         ),
         None,
     )
     if cli:
-        # training/jobs/ holds only TrainingJob JSON (manifest overrides live
-        # under training/manifest-overrides/ — not validated as jobs).
-        for job in sorted((ROOT / "training/jobs").glob("*.json")):
+        # training/jobs/ holds only TrainingJob JSON.
+        for job in sorted((root / "training/jobs").glob("*.json")):
             r = subprocess.run(
                 [str(cli), "--validate-train-job", str(job)],
                 capture_output=True,
                 text=True,
-                cwd=ROOT,
+                cwd=root,
             )
             if r.returncode != 0:
                 err(f"invalid job {job.name}: {(r.stderr or r.stdout)[:160]}")
@@ -1668,8 +1679,9 @@ def main() -> int:
     else:
         warn("xllama-cli not built — skip job validation")
 
-    # --- the two build systems list the same bridge sources ---
-    #
+
+def check_bridge_sources(err, good, root: Path = ROOT):
+    """The two build systems list the same bridge sources."""
     # CMakeLists.txt builds the host library and the tests; uwp/xllama.vcxproj
     # builds the console app. They share src/bridge/ but keep separate lists, so
     # adding a source to one and not the other compiles and then fails at LINK —
@@ -1683,13 +1695,13 @@ def main() -> int:
     }
     cmake_srcs = set(
         re.findall(
-            r"src/bridge/([a-z_0-9]+\.cpp)", (ROOT / "CMakeLists.txt").read_text()
+            r"src/bridge/([a-z_0-9]+\.cpp)", (root / "CMakeLists.txt").read_text()
         )
     )
     vcx_srcs = set(
         re.findall(
             r"src\\bridge\\([a-z_0-9]+\.cpp)",
-            (ROOT / "uwp/xllama.vcxproj").read_text(),
+            (root / "uwp/xllama.vcxproj").read_text(),
         )
     )
     missing_uwp = sorted(cmake_srcs - vcx_srcs - host_only)
@@ -1710,8 +1722,9 @@ def main() -> int:
             f"bridge sources agree across both build systems ({len(cmake_srcs & vcx_srcs)} shared)"
         )
 
-    # --- autopilot ops: the validator's table and the driver's branches ---
-    #
+
+def check_autopilot_ops(err, good, root: Path = ROOT):
+    """Autopilot ops: the validator's table and the driver's branches."""
     # An op has to exist in two places that cannot see each other: kOps in
     # autopilot.cpp, which decides what a script may say, and the dispatch chain
     # in ApRun, which decides what happens. One without the other is a real
@@ -1721,7 +1734,7 @@ def main() -> int:
     # The list is READ from the validator rather than repeated here. Hardcoding
     # it made this check a third copy, and a third copy drifts like the other
     # two: `mark` had to be added to it by hand.
-    apcpp = (ROOT / "src/bridge/autopilot.cpp").read_text(encoding="utf-8")
+    apcpp = (root / "src/bridge/autopilot.cpp").read_text(encoding="utf-8")
     table = re.search(r"kOps\s*=\s*\{(.*?)\};", apcpp, re.S)
     if not table:
         err("autopilot.cpp: kOps table not found")
@@ -1747,8 +1760,9 @@ def main() -> int:
                 f"autopilot ops ({len(ops)}) — validator table and ApRun branches agree"
             )
 
-    # --- console gates: what runs vs what the runbook describes ---
-    #
+
+def check_console_gates(err, good, root: Path = ROOT):
+    """Console gates: what runs vs what the runbook describes."""
     # Same shape as the autopilot-ops check above, one axis over. The gates are
     # the release contract (cite N/N PASS with N = len(gates) in the script) —
     # but the runbook is the only place that says what each one ASSERTS, and it
@@ -1756,9 +1770,9 @@ def main() -> int:
     # contract sends the operator to read shell.
     #
     # Read from the script, not repeated here, for the same reason as kOps.
-    vc = (ROOT / "scripts/validate-console.sh").read_text(encoding="utf-8")
+    vc = (root / "scripts/validate-console.sh").read_text(encoding="utf-8")
     gates = set(re.findall(r"^(\w+)\) run_gate ", vc, re.M))
-    runbook = (ROOT / "docs/console-validation-runbook.md").read_text(encoding="utf-8")
+    runbook = (root / "docs/console-validation-runbook.md").read_text(encoding="utf-8")
     # Scope the parse to the gate list itself — from the sentence that introduces
     # it to the next heading. The file has other bolded bullet lists (the
     # failure-class breakdown below it, whose leads are "autopilot" / "marker" /
@@ -1799,8 +1813,9 @@ def main() -> int:
                 f"console gates ({len(gates)}) — runbook describes every gate that runs"
             )
 
-    # --- every tracked top-level directory appears in the AGENTS.md map ---
-    #
+
+def check_agents_map(err, good, root: Path = ROOT):
+    """Every tracked top-level directory appears in the AGENTS.md map."""
     # AGENTS.md calls itself the file-level map for agents and contributors, so a
     # directory missing from it is invisible to exactly the readers it is for.
     # `demo/` arrived with the capture pipeline and was absent from both trees.
@@ -1814,9 +1829,9 @@ def main() -> int:
         "vendor",  # patched-DLL overlay, owned by vendor-lifecycle-plan.md
         ".github",  # CI, described in the workflows section instead of the tree
     }
-    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    agents = (root / "AGENTS.md").read_text(encoding="utf-8")
     r = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=False
+        ["git", "ls-files"], cwd=root, capture_output=True, text=True, check=False
     )
     top_dirs = {
         p.split("/", 1)[0] for p in r.stdout.splitlines() if "/" in p
@@ -1834,12 +1849,14 @@ def main() -> int:
     if not missing_dirs and not stale_tree_exempt:
         good(f"AGENTS.md maps every tracked top-level directory ({len(top_dirs)})")
 
-    # --- uwp-constraints §14: memory limits equal their raw CSVs ---
+
+def check_memory_limits(err, good, root: Path = ROOT):
+    """Uwp-constraints §14: memory limits equal their raw CSVs."""
     # Platform limits have one home (uwp-constraints.md); the numbers there must
     # still be the ones the probes recorded.
-    uc = (ROOT / "docs/uwp-constraints.md").read_text(encoding="utf-8")
+    uc = (root / "docs/uwp-constraints.md").read_text(encoding="utf-8")
     rc_lines = (
-        (ROOT / "bench/results/phase15-ramceil.csv")
+        (root / "bench/results/phase15-ramceil.csv")
         .read_text(encoding="utf-8")
         .strip()
         .splitlines()
@@ -1848,7 +1865,7 @@ def main() -> int:
     rc_rows = [dict(zip(rc_head, r.split(","))) for r in rc_lines[1:]]
     ceil = max(int(r["committed_mb"]) for r in rc_rows)
     ag_lines = (
-        (ROOT / "bench/results/store-app-vs-game-2026-08-21.csv")
+        (root / "bench/results/store-app-vs-game-2026-08-21.csv")
         .read_text(encoding="utf-8")
         .strip()
         .splitlines()
@@ -1873,31 +1890,31 @@ def main() -> int:
     if not miss14:
         good("uwp-constraints §14 memory limits match their CSVs")
 
-    # --- benchmark summary ---
+
+def check_benchmark_summary(cat, err, good, root: Path = ROOT):
+    """Benchmark summary."""
     r = subprocess.run(
         [
             sys.executable,
-            str(ROOT / "scripts/generate-benchmark-summary.py"),
+            str(root / "scripts/generate-benchmark-summary.py"),
             "--check",
         ],
         capture_output=True,
         text=True,
-        cwd=ROOT,
+        cwd=root,
     )
     if r.returncode != 0:
         err(f"generate-benchmark-summary.py --check failed: {r.stderr or r.stdout}")
     else:
         good("benchmark summary --check")
 
-    md = (ROOT / "docs/benchmarks.md").read_text(encoding="utf-8")
+    md = (root / "docs/benchmarks.md").read_text(encoding="utf-8")
     block_m = re.search(
         r"BEGIN GENERATED MODEL SUMMARY -->(.*?)END GENERATED", md, re.S
     )
     if not block_m:
         err("missing GENERATED MODEL SUMMARY in benchmarks.md")
     else:
-        block = block_m.group(1)
-
         # Perf figures outside the generated block. benchmarks.md owns the
         # numbers; a few docs keep a headline copy next to a catalogue id. Any
         # "N tok/s" (and the "N MiB" peak beside it) on a line that names a
@@ -1912,12 +1929,12 @@ def main() -> int:
 
         gen_spec = importlib.util.spec_from_file_location(
             "generate_benchmark_summary",
-            ROOT / "scripts/generate-benchmark-summary.py",
+            root / "scripts/generate-benchmark-summary.py",
         )
         gen_mod = importlib.util.module_from_spec(gen_spec)
         gen_spec.loader.exec_module(gen_mod)
         policy = json.loads(
-            (ROOT / "bench/benchmark-summary.json").read_text(encoding="utf-8")
+            (root / "bench/benchmark-summary.json").read_text(encoding="utf-8")
         )
         figs: dict[str, tuple[set[float], set[int]]] = {}
         labels: dict[str, set[str]] = defaultdict(set)
@@ -1949,7 +1966,7 @@ def main() -> int:
         )
         perf_docs = tuple(
             rel
-            for rel in tracked_files(ROOT, "*.md", "*.markdown")
+            for rel in tracked_files(root, "*.md", "*.markdown")
             if not rel.startswith(perf_records)
         )
         stale = 0
@@ -1982,7 +1999,7 @@ def main() -> int:
             return units
 
         for rel in perf_docs:
-            for no, line in text_units((ROOT / rel).read_text(encoding="utf-8")):
+            for no, line in text_units((root / rel).read_text(encoding="utf-8")):
                 # LAN end-to-end figures are a different measure; the Series X
                 # check below ties them to their CSV.
                 if "end to end" in line or "end-to-end" in line:
@@ -2033,7 +2050,7 @@ def main() -> int:
         # The Series X LAN end-to-end figures (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor) are not in the
         # generated summary; README and positioning quote them, so derive them
         # from the raw CSV they come from and require each doc to say exactly that.
-        sx_path = ROOT / "bench/results/series-x-end-to-end-2026-11-13.csv"
+        sx_path = root / "bench/results/series-x-end-to-end-2026-11-13.csv"
         sx: dict[tuple[str, str], list[float]] = defaultdict(list)
         sx_lines = sx_path.read_text(encoding="utf-8").strip().splitlines()
         sx_head = sx_lines[0].split(",")
@@ -2060,7 +2077,7 @@ def main() -> int:
         }
         sx_bad = 0
         for rel, wants in sx_want.items():
-            text = (ROOT / rel).read_text(encoding="utf-8")
+            text = (root / rel).read_text(encoding="utf-8")
             for want in wants:
                 if want not in text:
                     sx_bad += 1
@@ -2093,7 +2110,7 @@ def main() -> int:
         # (resolve_rows), and its --check step in CI fails on any drift. Here,
         # only require that the section carries the generated block and no
         # hand-written figure table beside it.
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        readme = (root / "README.md").read_text(encoding="utf-8")
         sec = re.search(r"## Models and performance.*?(?=\n## )", readme, re.S)
         if not sec:
             err("README Models and performance section not found")
@@ -2113,12 +2130,14 @@ def main() -> int:
             else:
                 good("README model matrix is the generated block")
 
-    # --- model-matrix keeps status, not a second perf table ---
+
+def check_model_matrix(err, good, root: Path = ROOT):
+    """Model-matrix keeps status, not a second perf table."""
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
     # SSOT. The inventory tables used to restate prefill/decode/peak and drifted
     # from the generated rows; they now carry no perf columns, and a column that
     # comes back fails here.
-    mm_path = ROOT / "docs/model-matrix.md"
+    mm_path = root / "docs/model-matrix.md"
     perf_cols = {"Prefill", "Decode", "Decode spread", "Peak MiB"}
     perf_headers = []
     for line in mm_path.read_text(encoding="utf-8").splitlines():
@@ -2129,8 +2148,11 @@ def main() -> int:
         err(f"model-matrix inventory table has perf column(s) {cols}; link benchmarks.md")
     if not perf_headers:
         good("model-matrix inventory tables carry no perf columns")
+    return mm_path
 
-    # --- every catalogue model is documented, and no doc invents one ---
+
+def check_models_documented(cat, bench_only_models, mm_path, err, good, root: Path = ROOT):
+    """Every catalogue model is documented, and no doc invents one."""
     # model-matrix.md is the status SSOT, and it grew one table per campaign (A1
     # with Role/n_ctx/Template, A2 with Status). A reader has to union them, and a
     # new catalogue entry can simply be missing — which is how the phase14 models
@@ -2180,8 +2202,8 @@ def main() -> int:
                 continue
             if "_" in tok:  # code identifiers (strip_thinking_content, ...)
                 continue
-            if (ROOT / f"bench/results/{tok}.csv").exists() or (
-                ROOT / f"bench/prompts/{tok}.txt"
+            if (root / f"bench/results/{tok}.csv").exists() or (
+                root / f"bench/prompts/{tok}.txt"
             ).exists():
                 evidence_ok += 1
                 continue
@@ -2208,7 +2230,9 @@ def main() -> int:
                     f"model-matrix {n}: catalogue n_ctx {want_ctx} missing from the row"
                 )
 
-    # --- stale size patterns (live docs only) ---
+
+def check_stale_sizes(sizes, err, good, root: Path = ROOT):
+    """Stale size patterns (live docs only)."""
     skip = {
         "docs/technical-report.md",
         "docs/benchmarks.md",
@@ -2219,8 +2243,8 @@ def main() -> int:
         (r"697 MB", "LFM1.2 size understated"),
         (r"1\.46 GB", "LFM2.6 size understated"),
     ]
-    for path in list(ROOT.glob("*.md")) + list((ROOT / "docs").glob("*.md")):
-        rel = path.relative_to(ROOT).as_posix()
+    for path in list(root.glob("*.md")) + list((root / "docs").glob("*.md")):
+        rel = path.relative_to(root).as_posix()
         if rel in skip:
             continue
         text = path.read_text(encoding="utf-8")
@@ -2237,7 +2261,7 @@ def main() -> int:
         ("docs/using-the-app.md", ["~219 MB"]),
         ("README.md", ["~219 MB"]),
     ]:
-        text = (ROOT / path).read_text(encoding="utf-8")
+        text = (root / path).read_text(encoding="utf-8")
         for n in needles:
             if n not in text:
                 err(f"{path} missing {n}")
@@ -2254,9 +2278,11 @@ def main() -> int:
         if abs(actual - claimed_mb) > 1.0:
             err(f"manifest {name}={actual:.1f} MB vs claimed ~{claimed_mb}")
 
-    # --- evidence files ---
+
+def check_evidence_files(err, good, root: Path = ROOT):
+    """Evidence files."""
     p10 = json.loads(
-        (ROOT / "bench/results/phase10-console-devtrain-result.json").read_text(
+        (root / "bench/results/phase10-console-devtrain-result.json").read_text(
             encoding="utf-8"
         )
     )
@@ -2268,7 +2294,7 @@ def main() -> int:
     h9: dict[str, list[bool]] = defaultdict(list)
     # 2026-09-30 (#243): the canonical H9 source is the full re-run with the
     # corrected grounded_qa scorer; phase7-h9.jsonl stays as raw history.
-    with (ROOT / "bench/results/2026-09-30-h9-rescore.jsonl").open(encoding="utf-8") as fh:
+    with (root / "bench/results/2026-09-30-h9-rescore.jsonl").open(encoding="utf-8") as fh:
         for line in fh:
             if not line.strip():
                 continue
@@ -2299,8 +2325,8 @@ def main() -> int:
     # #597: standard benchmarks are informational. H9 stays the quality source
     # and the published section says so; generate-benchmark-summary.py --check
     # keeps its numbers equal to the committed results.
-    summary_policy = json.loads((ROOT / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
-    bench_md = (ROOT / "docs/benchmarks.md").read_text(encoding="utf-8")
+    summary_policy = json.loads((root / "bench/benchmark-summary.json").read_text(encoding="utf-8"))
+    bench_md = (root / "docs/benchmarks.md").read_text(encoding="utf-8")
     if summary_policy["quality"]["source"] != "2026-09-30-h9-rescore.jsonl":
         err("benchmark-summary.json quality.source must stay the H9 rescore (#597)")
     elif "standard" not in summary_policy:
@@ -2310,7 +2336,9 @@ def main() -> int:
     else:
         good("standard benchmarks informational, H9 stays the gate")
 
-    # --- leftover merge conflict markers ---
+
+def check_conflict_markers(err, good, root: Path = ROOT):
+    """Leftover merge conflict markers."""
     # 2026-11-16: three zdiff3 base markers ("||||||| parent of ...") reached
     # main inside CHANGELOG.md; prettier had indented them into a list item,
     # so a column-0 check would not have caught them. Indentation is allowed.
@@ -2319,14 +2347,14 @@ def main() -> int:
     marker = _re.compile(r"^\s*(<{7}|\|{7}|>{7})( |$)")
     # Every tracked file (NUL-separated, so names with spaces survive); binary
     # files are skipped by the decode, the submodule and vendored trees by path.
-    tracked = _sp.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True,
+    tracked = _sp.run(["git", "ls-files", "-z"], cwd=root, capture_output=True,
                       check=False).stdout.decode("utf-8", "replace").split("\0")
     hits = []
     for rel in filter(None, tracked):
         if rel.startswith(("llama.cpp/", "vendor/")):
             continue
         try:
-            raw = (ROOT / rel).read_bytes()
+            raw = (root / rel).read_bytes()
             if b"\0" in raw:
                 continue
             text = raw.decode("utf-8")
@@ -2338,7 +2366,9 @@ def main() -> int:
     else:
         good("no merge conflict markers in tracked files")
 
-    # --- links ---
+
+def check_links(err, good, root: Path = ROOT):
+    """Links."""
     def check_links(md: Path, base: Path) -> list[str]:
         broken: list[str] = []
         # Fenced blocks and inline code spans hold C++ snippets whose lambdas
@@ -2354,7 +2384,7 @@ def main() -> int:
             if not target:
                 continue
             p = base / target
-            if not p.exists() and not (ROOT / target).exists():
+            if not p.exists() and not (root / target).exists():
                 broken.append(link)
         return broken
 
@@ -2370,13 +2400,13 @@ def main() -> int:
     md_exempt = ("vendor/",)  # vendored READMEs, owned by vendor-lifecycle-plan.md
     r = subprocess.run(
         ["git", "ls-files", "*.md", "*.markdown"],
-        cwd=ROOT,
+        cwd=root,
         capture_output=True,
         text=True,
         check=False,
     )
     md_files = sorted(
-        ROOT / rel
+        root / rel
         for rel in r.stdout.splitlines()
         if rel and not rel.startswith(md_exempt)
     )
@@ -2386,19 +2416,22 @@ def main() -> int:
     for path in md_files:
         broken = check_links(path, path.parent)
         if broken:
-            err(f"{path.relative_to(ROOT)} broken links: {broken[:8]}")
+            err(f"{path.relative_to(root)} broken links: {broken[:8]}")
             link_errors += 1
     if not link_errors:
         good(f"relative links OK across {len(md_files)} Markdown files")
+    return md_files
 
-    # --- every doc is reachable from docs/README.md ---
+
+def check_docs_reachable(md_files, err, good, root: Path = ROOT):
+    """Every doc is reachable from docs/README.md."""
     # docs/README.md is the index. A doc no link chain reaches from it is a fact
     # nobody finds (two plans and two evidence bundles were orphaned this way).
     # A link to a directory reaches its README.md, or, without one, every
     # Markdown file in it and each subdirectory's README.md.
     reach_exempt: tuple[str, ...] = ()  # generated/vendored trees only; none today
     docs_md = {
-        p for p in md_files if p.is_relative_to(ROOT / "docs")
+        p for p in md_files if p.is_relative_to(root / "docs")
     }
 
     def doc_targets(md: Path) -> list[Path]:
@@ -2421,7 +2454,7 @@ def main() -> int:
         return out
 
     reached: set[Path] = set()
-    todo = [ROOT / "docs/README.md"]
+    todo = [root / "docs/README.md"]
     while todo:
         cur = todo.pop()
         if cur in reached or not cur.exists():
@@ -2429,17 +2462,19 @@ def main() -> int:
         reached.add(cur)
         todo += doc_targets(cur)
     orphans = sorted(
-        str(p.relative_to(ROOT))
+        str(p.relative_to(root))
         for p in docs_md - reached
-        if not str(p.relative_to(ROOT)).startswith(reach_exempt)
+        if not str(p.relative_to(root)).startswith(reach_exempt)
     )
     for o in orphans:
         err(f"{o} is not reachable from docs/README.md; add it to the index")
     if not orphans:
         good(f"every docs/ Markdown file is reachable from docs/README.md ({len(docs_md)})")
 
-    # --- docs/README.md is an index: no perf figures, no release versions ---
-    idx = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+
+def check_docs_index(err, good, root: Path = ROOT):
+    """Docs/README.md is an index: no perf figures, no release versions."""
+    idx = (root / "docs/README.md").read_text(encoding="utf-8")
     idx_text = re.sub(r"\]\([^)]*\)", "]", idx)  # link targets name release files
     idx_text = re.sub(r"releases/v[\d.]+\.md", "", idx_text)
     idx_bad = re.findall(r"\d+(?:\.\d+)?\s*tok/s", idx_text)
@@ -2451,11 +2486,13 @@ def main() -> int:
     if not idx_bad:
         good("docs/README.md holds no tok/s figure or release version")
 
-    # --- api-endpoint /health example lists exactly the applied llama patches ---
+
+def check_health_patches(err, good, root: Path = ROOT):
+    """Api-endpoint /health example lists exactly the applied llama patches."""
     # tests/test_llama_patches.cpp ties kLlamaPatches to patches/0*.patch; the
     # documented example follows the same truth.
-    want_patches = sorted(p.stem for p in (ROOT / "patches").glob("0*.patch"))
-    api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
+    want_patches = sorted(p.stem for p in (root / "patches").glob("0*.patch"))
+    api_doc = (root / "docs/api-endpoint.md").read_text(encoding="utf-8")
     health = re.search(r'"patches":\s*\[(.*?)\]', api_doc, re.S)
     doc_patches = re.findall(r'"([^"]+)"', health.group(1)) if health else []
     if doc_patches != want_patches:
@@ -2466,8 +2503,10 @@ def main() -> int:
     else:
         good(f"api-endpoint /health example lists the {len(want_patches)} llama patches")
 
-    # --- CI gates ---
-    wf = (ROOT / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
+
+def check_ci_gates(err, warn, good, root: Path = ROOT):
+    """CI gates."""
+    wf = (root / ".github/workflows/build-linux.yml").read_text(encoding="utf-8")
     if "clang-format" not in wf:
         warn("build-linux.yml missing clang-format")
     if "generate-benchmark-summary.py --check" not in wf:
@@ -2490,6 +2529,51 @@ def main() -> int:
     check_doc_anchors(err, good)
     check_evidence_layout(err, good)
     check_weight_pins(err, warn, good)
+
+
+def main() -> int:
+    errors: list[str] = []
+    warnings: list[str] = []
+    ok: list[str] = []
+
+    def err(msg: str) -> None:
+        errors.append(msg)
+
+    def warn(msg: str) -> None:
+        warnings.append(msg)
+
+    def good(msg: str) -> None:
+        ok.append(msg)
+
+    cat, sizes, license_dir, bench_only_models = check_catalogue(err, good)
+    mh = check_code_defaults(cat, license_dir, err, good)
+    check_nuget_pins(err, good)
+    check_package_identity(err, good)
+    check_version(err, warn, good)
+    check_build_wiring(err, good)
+    api_doc = check_api_routes(err, good)
+    check_lan_api_defaults(api_doc, err, good)
+    check_personalize(err, good)
+    check_sampling_shared(mh, err, good)
+    check_pillars_separate(err, good)
+    check_doc_script_references(err, good)
+    check_training_jobs(err, warn, good)
+    check_bridge_sources(err, good)
+    check_autopilot_ops(err, good)
+    check_console_gates(err, good)
+    check_agents_map(err, good)
+    check_memory_limits(err, good)
+    check_benchmark_summary(cat, err, good)
+    mm_path = check_model_matrix(err, good)
+    check_models_documented(cat, bench_only_models, mm_path, err, good)
+    check_stale_sizes(sizes, err, good)
+    check_evidence_files(err, good)
+    check_conflict_markers(err, good)
+    md_files = check_links(err, good)
+    check_docs_reachable(md_files, err, good)
+    check_docs_index(err, good)
+    check_health_patches(err, good)
+    check_ci_gates(err, warn, good)
 
     # --- report ---
     print("=" * 60)

@@ -27,6 +27,7 @@
     #include "xllama/debug_dashboard.h"
     #include "xllama/diffusion/request.h"
     #include "xllama/kv_store.h"
+    #include "xllama/lan_address_display.h"
     #include "xllama/local_knob.h"
     #include "xllama/model_file_plan.h"
     #include "xllama/model_provision.h"
@@ -58,9 +59,11 @@
     #include <filesystem>
     #include <functional>
     #include <limits>
+    #include <memory>
     #include <mutex>
     #include <optional>
     #include <string>
+    #include <string_view>
     #include <thread>
     #include <vector>
 
@@ -117,24 +120,10 @@ inline void refuse_field(TextBox const& box, TextBlock const& line, std::wstring
     box.Focus(FocusState::Programmatic);
 }
 
-// On every edit, re-run `valid` on the text; the message goes away as soon as
-// the value is valid and stays while it is not. Nothing is shown while typing
-// before a refused submit. The handler reads the sender, so the box holds no
-// reference to itself.
-inline void revalidate_on_edit(TextBox const& box, TextBlock const& line,
-                               std::function<bool(std::string const&)> valid) {
-    box.TextChanged(
-        [line, valid = std::move(valid)](IInspectable const& sender, TextChangedEventArgs const&) {
-            if (line.Visibility() == Visibility::Collapsed)
-                return;
-            if (valid(::xllama::wstring_to_utf8(std::wstring(sender.as<TextBox>().Text().c_str()))))
-                clear_field_error(line);
-        });
-}
-
-// A footer button's content: a Segoe MDL2 Assets glyph (system font on Xbox)
-// and its label.
-inline StackPanel icon_label(wchar_t glyph, wchar_t const* label) {
+// Bottom-bar button content: a Segoe MDL2 Assets glyph (system font on Xbox)
+// then the label. Every bar button but the icon-only Dictate (Settings, New, History, Image,
+// Address, Run, Cancel) uses it, so they share one layout.
+inline StackPanel make_icon_label(wchar_t glyph, std::wstring const& label) {
     StackPanel content;
     content.Orientation(Orientation::Horizontal);
     FontIcon icon;
@@ -150,9 +139,114 @@ inline StackPanel icon_label(wchar_t glyph, wchar_t const* label) {
     return content;
 }
 
-// Dictate (Microphone) and Stop: the footer button while idle and while recording.
-inline constexpr wchar_t kDictateGlyph = 0xE720;
-inline constexpr wchar_t kDictateStopGlyph = 0xE71A;
+// Segoe MDL2 Assets "View" (an eye) on the bottom-bar address button.
+inline constexpr wchar_t kAddressGlyph = 0xE890;
+
+inline std::wstring address_accessible_name(bool revealed) {
+    return ::xllama::utf8_to_wstring(
+        std::string(::xllama::lan_address_button_accessible_name(revealed)));
+}
+
+// Bottom-bar Address button: eye glyph plus the short label (Address / Hide);
+// Narrator hears the full Show address / Hide address. Built once; refreshes
+// only touch the label text, so the every-second panel refresh does not
+// rebuild the button content.
+inline void apply_address_bar_button(Button const& btn, bool revealed) {
+    const std::wstring label =
+        ::xllama::utf8_to_wstring(std::string(::xllama::lan_address_button_label(revealed)));
+    auto content = btn.Content().try_as<StackPanel>();
+    auto text = content && content.Children().Size() == 2
+                    ? content.Children().GetAt(1).try_as<TextBlock>()
+                    : TextBlock{nullptr};
+    if (text) {
+        if (std::wstring_view(text.Text()) != label)
+            text.Text(label);
+    } else {
+        btn.Content(make_icon_label(kAddressGlyph, label));
+    }
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
+        btn, address_accessible_name(revealed));
+}
+
+// Settings dialog: a plain text button like the dialog's others ("Use the
+// model's sampling values"), labelled with the full Show/Hide address name.
+inline void apply_address_dialog_button(Button const& btn, bool revealed) {
+    const std::wstring name = address_accessible_name(revealed);
+    btn.Content(winrt::box_value(name));
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(btn, name);
+}
+
+// Own line under the LAN API status. Wrap, never ellipsize. Narrator hears
+// the URL when it appears (LiveSetting Polite + LiveRegionChanged).
+inline TextBlock make_lan_address_line(double size) {
+    TextBlock line;
+    line.FontSize(size);
+    line.TextWrapping(TextWrapping::Wrap);
+    line.TextTrimming(TextTrimming::None);
+    line.Visibility(Visibility::Collapsed);
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetLiveSetting(
+        line, winrt::Windows::UI::Xaml::Automation::Peers::AutomationLiveSetting::Polite);
+    return line;
+}
+
+inline void set_lan_address_line(TextBlock const& line, bool revealed, std::string_view host,
+                                 int port) {
+    using winrt::Windows::UI::Xaml::Automation::Peers::AutomationEvents;
+    using winrt::Windows::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeer;
+    if (!revealed) {
+        line.Text(L"");
+        line.Visibility(Visibility::Collapsed);
+        return;
+    }
+    const auto url = ::xllama::utf8_to_wstring(::xllama::format_lan_address_url(host, port));
+    const bool appeared =
+        line.Visibility() != Visibility::Visible || std::wstring(line.Text().c_str()) != url;
+    line.Text(url);
+    line.Visibility(Visibility::Visible);
+    if (!appeared)
+        return;
+    auto peer = FrameworkElementAutomationPeer::FromElement(line);
+    if (!peer)
+        peer = FrameworkElementAutomationPeer::CreatePeerForElement(line);
+    if (peer)
+        peer.RaiseAutomationEvent(AutomationEvents::LiveRegionChanged);
+}
+
+// On every edit, re-run `valid` on the text; the message goes away as soon as
+// the value is valid and stays while it is not. Nothing is shown while typing
+// before a refused submit. The handler reads the sender, so the box holds no
+// reference to itself.
+inline void revalidate_on_edit(TextBox const& box, TextBlock const& line,
+                               std::function<bool(std::string const&)> valid) {
+    box.TextChanged(
+        [line, valid = std::move(valid)](IInspectable const& sender, TextChangedEventArgs const&) {
+            if (line.Visibility() == Visibility::Collapsed)
+                return;
+            if (valid(::xllama::wstring_to_utf8(std::wstring(sender.as<TextBox>().Text().c_str()))))
+                clear_field_error(line);
+        });
+}
+
+// Bottom-bar Dictate button (GUI dictation): the microphone glyph alone, red
+// while recording, so the bar keeps its width next to Address. Narrator hears
+// "Dictate" / "Stop dictation"; the tooltip names hold X too. The status line
+// says what A and B do while it records.
+inline constexpr wchar_t kDictateGlyph = 0xE720; // Microphone
+
+inline void apply_dictate_bar_button(Button const& btn, bool recording) {
+    FontIcon icon;
+    icon.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Segoe MDL2 Assets"));
+    icon.Glyph(std::wstring(1, kDictateGlyph));
+    icon.FontSize(18);
+    if (recording)
+        icon.Foreground(winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 240, 80, 70}));
+    btn.Content(icon);
+    const wchar_t* name = recording ? L"Stop dictation" : L"Dictate";
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(btn, name);
+    ToolTipService::SetToolTip(btn,
+                               winrt::box_value(recording ? L"Stop dictation (A), discard (B)"
+                                                          : L"Dictate (A), or hold X anywhere"));
+}
 
 inline std::wstring format_diffuse_stage(const std::string& stage) {
     if (stage == "start")

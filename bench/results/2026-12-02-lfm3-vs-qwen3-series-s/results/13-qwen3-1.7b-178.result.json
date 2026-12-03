@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250797.113532,
+ "t_end": 1796250826.503564,
+ "t_first": 1796250797.744909,
+ "t_last": 1796250826.455271,
+ "time_to_answer_s": 29.342,
+ "ttft_s": 0.631,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 89,
+  "completion_tokens": 642,
+  "total_tokens": 731,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "Rani has 10 more crabs than Monic, Monic has 4 fewer crabs than Bo, and Bo has 40 crabs.  \n- Monic's crabs: $ 40 - 4 = 36 $  \n- Rani's crabs: $ 36 + 10 = 46 $  \n- Total crabs: $ 46 + 36 + 40 = 122 $  \n\nAnswer: 122",
+ "reasoning_chars": 1437,
+ "decode_tok_s": 22.33,
+ "pass": true,
+ "extracted": "122",
+ "reference": "122",
+ "key": 178
+}

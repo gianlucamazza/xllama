@@ -232,11 +232,11 @@ and `from-console-samples` job live in
 
 ## 7. Lane C — serve trained weights
 
-| Path                                    | Status                                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------- |
-| Load **merged GGUF** as a trained model | **Works today**: `LocalState\trained\<id>\` with its provenance           |
-| Runtime LoRA on llama.cpp without merge | **Available** — `SessionParams.lora_path` + CLI `--lora` / `--lora-scale` |
-| Runtime adapter on ORT GenAI            | Designed — blocked for DML; CPU-only investigation later                  |
+| Path                                    | Status                                                                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Load **merged GGUF** as a trained model | **Works today**: `LocalState\trained\<id>\` with its provenance                                                              |
+| Runtime LoRA on llama.cpp without merge | **Available** — a trained adapter (`trained\<id>\adapter.gguf`) on its catalogue base (#1076); CLI `--lora` / `--lora-scale` |
+| Runtime adapter on ORT GenAI            | Designed — blocked for DML; CPU-only investigation later                                                                     |
 
 ## 8. Decision log
 
@@ -249,6 +249,7 @@ and `from-console-samples` job live in
 | ODT as research not default                        | Package + format + console risk                                                                               |
 | Lane B via ggml-opt, not ORT ODT                   | Engine already linked in the MSIX; single GGUF format; no new NuGet pin                                       |
 | Lane B = last-block partial FT                     | Pin limitation: KV-cache `set_rows` has no backward (§10); honest fail-fast in prepare                        |
+| Lane B on hybrid / recurrent models (LFM2, LFM2.5) | Refused in prepare: llama.cpp aborts (no `SSM_CONV` backward, no hybrid training input) (§10)                 |
 | `experimental` → `available` (resolved 2026-07-20) | Host and console evidence had to pass before the flip; both gates PASS (console peak_ws 1195 MiB, wall 446 s) |
 
 ## 9. Open spikes (kill criteria)
@@ -269,13 +270,26 @@ frozen at its original type.
 
 ### Stages (all on device)
 
-| Stage          | What happens                                                                                                                                                                                                                                                                                                                                                          |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| prepare        | Selective **f32 upcast**: rewrite the base GGUF with filtered tensors stored as f32 (llama_opt trains f32 params only; frozen tensors keep f16/quant). Fail-fast filter validation. Dataset: preference-samples JSONL (chat-template rendered, `dislike` skipped, `correction` uses `preferred_assistant`) or plain text; tiny corpora are tiled to the window floor. |
-| train          | `llama_opt_epoch` over `n_ctx_train`-token windows (stride ½), AdamW, constant LR, KV cache forced f32 (no f16 `OUT_PROD`). Progress callback per batch; cooperative abort between epochs; optional `checkpoint_every` GGUF snapshots.                                                                                                                                |
-| export / merge | `llama_model_save_to_file` → `merged.gguf` (trained f32 subset + frozen originals; loadable by `Session`/catalogue as-is).                                                                                                                                                                                                                                            |
-| evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                  |
-| publish        | Operator action (upload to `trained\<id>\` with `provenance.json`), same doctrine as Lane A.                                                                                                                                                                                                                                                                          |
+| Stage          | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| prepare        | Selective **f32 upcast**: rewrite the base GGUF with filtered tensors stored as f32 (llama_opt trains f32 params only; frozen tensors keep f16/quant). Fail-fast filter validation. Dataset: preference-samples JSONL (each line read by `parse_preference_sample`, a JSON parser; one chat-template rendered document per sample, `dislike` skipped, `correction` uses `preferred_assistant`; a line it refuses fails the job with its line number) or plain text (one document per line); tiny corpora are tiled to the window floor. |
+| train          | Each document is tokenized whole, as inference tokenizes a prompt (BOS, template newlines kept), then concatenated. `llama_opt_epoch` over `n_ctx_train`-token windows (stride ½), AdamW, constant LR, KV cache forced f32 (no f16 `OUT_PROD`). Progress callback per batch; abort polled between graph nodes and at every stage boundary; optional `checkpoint_every` GGUF snapshots.                                                                                                                                                  |
+| export / merge | `llama_model_save_to_file` → `merged.gguf` (trained f32 subset + frozen originals; loadable by `Session`/catalogue as-is).                                                                                                                                                                                                                                                                                                                                                                                                              |
+| evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| publish        | Operator action (upload to `trained\<id>\` with `provenance.json`), same doctrine as Lane A.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+### Dataset read, hash and refusals
+
+The engine reads the dataset file once, at most `kMaxTrainDatasetBytes`
+(32 MiB, a memory guard), hashes those bytes (SHA-256, llama.cpp's
+`vendor/hash`) and builds every document from that copy: a sample appended
+while the run is going neither changes the hash nor trains. Exact duplicate
+documents are dropped. After the model loads, a sample whose message text
+tokenizes (specials parsed, as the rendered document is) to a token the
+vocabulary marks as control is refused: otherwise a typed or LAN-sent
+`<|im_end|>` would write the turn structure the model learns. `result.json`
+records the hash, the size and every count under `dataset` (`TrainDatasetStats`
+in `training_params.h`).
 
 ### Retention gate
 
@@ -335,6 +349,49 @@ for throughput: its `train_tok_s` of 0.91 does not agree with its 54 s epoch ove
 five 256-token windows. The 2026-11-30 row leaves `epoch_s` and `train_tok_s`
 empty, because that run recorded wall time only.
 
+### Held-out learning reading, early stopping and the learning gate
+
+The retention gate measures drift from the base. It cannot tell whether the run
+learned anything from the user's samples. `holdout_fraction` (0 = off, at most
+0.5) holds a share of the samples out of training: a rendered sample is held out
+when the first 64 bits of its SHA-256, read as a number in [0, 1), fall below the
+fraction (`device_train_is_heldout`). The choice depends on the sample alone, so
+a sample is held out in every run whatever the file order, and a held-out sample
+never trains. The split is by document, not by window: the engine's windows
+overlap by half and a small corpus is tiled, so a window split
+(`llama_opt_epoch`'s `idata_split`) would train on the text it then evaluates.
+
+The engine reads the mean next-token loss on the held-out documents before the
+first epoch and after each one (`result.json` `heldout`: `loss_base`,
+`loss_by_epoch`, `loss_trained`, `best_epoch`, `epochs_run`;
+`dataset.samples_heldout`). Two options act on it, both off by default and both
+refused without a held-out share:
+
+- `early_stop_patience` (epochs): the run stops after that many epochs without a
+  lower held-out loss and exports the weights of the epoch with the lowest one,
+  or the base's when no epoch beat it. The engine keeps a copy of the trained
+  tensors at each new low (for the in-app SmolLM2-360M filter, about 37 MB of
+  f32). `loss_trained` is then the best epoch's reading.
+- `min_heldout_loss_decrease` (nats per token): the job fails with a `learning:`
+  error, and writes no `merged.gguf`, when the exported weights do not lower the
+  held-out loss by at least that much. The check runs before the retention
+  check.
+
+A gate or early stopping with no sample held out fails the job with the reason
+(`learning: no sample is held out ...`), instead of passing without a reading.
+
+What it measures: whether the run generalized to the user's own samples that it
+did not see. It is not a benchmark, and with a handful of pad samples one or two
+are held out, so a reading is noisy. Linux CI checks the mechanism on the
+training fixture: the held-out loss falls when held-out and trained samples share
+their answer; with diverging answers the run stops early and exports exactly the
+bytes of the best epoch's checkpoint (removing the restore fails that check);
+the gate refuses a decrease the run cannot reach.
+
+The in-app flow does not set these options yet. Its fraction, patience and
+limit need runs on Series S with the corrected token stream (#1105), with the
+rule fixed before the runs (#1110).
+
 ### Pin limitation — why the filter is last-block-only
 
 The KV-cache write is a `ggml_set_rows` node with **no backward
@@ -364,10 +421,54 @@ tensors with **no downstream K/V write**:
   block's own cache write), plus `token_embd` / `rope_freqs` (not optimizer
   parameters in the pinned llama.cpp path).
 
-`device_train_unsupported_reason()` enforces this in prepare. Widening the
-filter would now run instead of aborting, but on a truncated gradient: it is a
-quality decision that needs its own measurement, not only a validation-table
-change. An exact gradient still needs set_rows backward upstream.
+`device_train_unsupported_reason()` enforces this in prepare.
+
+**The engine's own configuration is not truncated on v0.8.0 (dense
+attention).** The measurement above used upstream `llama-finetune`, whose
+`n_ubatch` is smaller than `n_ctx`. The engine sets `n_ubatch == n_ctx`
+(`device_train_context_params`, `src/bridge/device_train_context.h`), and on
+v0.8.0 that is the condition under which `llama_opt_init` sets
+`cparams.training`: attention then reads the current ubatch's K and V, not the
+cache, and the gradient reaches `attn_k`, `attn_v` and earlier blocks. A
+finite-difference check on the CI training fixture (dense f32 llama, two
+blocks) runs in `build (linux)` ("device training gradient matches finite
+differences in every block"): one SGD step's update matches the central
+difference within 5 % plus the f32 rounding floor for `blk.0.attn_k`,
+`blk.0.attn_v`, `blk.0.attn_q`, `blk.0.ffn_up`, `blk.1.attn_v`,
+`blk.1.ffn_down` and `output_norm`. With `n_ubatch = n_ctx / 2` the same case
+fails (18 of 56 assertions; the K/V updates are exactly 0), which is the
+truncation measured above.
+
+The rule above stays until it is measured whether a wider filter improves the
+trained model enough to pay its memory (an f32 copy of every selected tensor
+plus AdamW state).
+
+### Hybrid and recurrent models are refused
+
+The pinned llama.cpp cannot train LFM2 / LFM2.5 (short-convolution blocks
+between attention blocks), and the failure is a process abort, not an error.
+Measured 2026-12-02 on LFM2.5-350M (BF16 upcast to F32, CPU, one training step
+per filter, each filter one tensor):
+
+| Context                          | Tensor                                                                                                                  | Result                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `n_ubatch == n_ctx` (engine)     | any (`blk.15.ffn_down`, `token_embd_norm`, ...)                                                                         | abort: `GGML_ASSERT(buffer)` in `llama_kv_cache::set_input_k_idxs` (hybrid memory input) |
+| `n_ubatch == n_ctx` or `< n_ctx` | upstream of a short convolution (`shortconv.in_proj`, `shortconv.conv`, `attn_norm` of a conv block, any earlier block) | abort: `ggml_compute_backward: unsupported ggml op for backward pass: SSM_CONV`          |
+| `n_ubatch < n_ctx`               | after the last short convolution (`blk.15.ffn_*`, `shortconv.out_proj`, `token_embd_norm`)                              | trains                                                                                   |
+
+The last row is the truncated attention gradient of the section above, so
+neither context gives a correct gradient through a hybrid model. The engine
+therefore loads the base model's header (vocab only) before any other work and
+refuses a model llama.cpp reports as hybrid or recurrent
+(`llama_model_is_hybrid`, `llama_model_is_recurrent`) with a `prepare:` error;
+the job writes `result.json` and nothing else. In the app this matters for an
+uploaded `training\base-f16.gguf`: the catalogue base the app picks is
+SmolLM2. Linux CI runs it on an LFM2 twin of the training fixture
+(`scripts/train-fixture.py --arch lfm2`, one short-convolution and one attention
+block); without the check that test case aborts with `SIGABRT`.
+
+Training LFM2 needs upstream work: a backward for `SSM_CONV` and a training-mode
+input for the hybrid memory.
 
 ### Memory budget (SmolLM2-360M, last-block filter, n_ctx 256)
 
@@ -446,12 +547,13 @@ harness path.
    `format_train_status` (`personalize.h`): the stage, and in the train stage
    epoch, batch, loss, time elapsed and time left. A one-second timer keeps the
    clock moving between optimizer batches. The prompt box and the feedback
-   buttons are off during a run. Cancel requests a cooperative abort between
-   epochs (`DeviceTrainCallbacks::abort_flag`) and says so.
+   buttons are off during a run. Cancel sets `DeviceTrainCallbacks::abort_flag`:
+   the engine stops inside the current optimizer step and publishes nothing,
+   whatever the epoch.
 4. The run ends through `format_train_outcome`: published, retention rejected,
    cancelled, publish failed or failed. A run whose retention loss rose above
-   the limit (§10 Retention gate) publishes nothing and the previous
-   `personalized` model, if any, stays; like a cancelled run, it is shown as
+   the limit (§10 Retention gate) publishes nothing and every trained model
+   stays as it was; like a cancelled run, it is shown as
    information, not as an error. The same outcome goes to
    `training\outcome.json` and to `GET /v1/training/status`. After a published
    run the app loads the new model at once; that load ends on the outcome
@@ -459,29 +561,51 @@ harness path.
 
 Console screenshots of the phases, a cancelled run and the LAN status
 (2026-11-30, MSIX 1.12.0.3100 and 1.12.0.3111):
-[evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, the run is published as trained model **`personalized`**,
-apart from the downloads (`trained_model.h`): `LocalState\trained\personalized\`
-holds `model.gguf`, `provenance.json` and `.complete`, and Settings selects it.
-`merged.gguf` is deleted once the copy is published.
+[evidence/2026-11-30-inapp-train-progress-gui](research/evidence/2026-11-30-inapp-train-progress-gui/README.md). 5. On success, the run is published as a trained model of its own (#1076),
+apart from the downloads (`trained_model.h`). Its id comes from
+`personalize_target`: the name typed in Settings (**Name of the next trained
+model**), made an id by `trained_id_from_name` and shown as typed, or
+`personalized-<YYYYMMDD-HHMMSS>` (UTC) shown as "Personalized <date time> UTC"
+when the box is empty. A name whose id is a catalogue or override id is
+refused before the run starts; a name a trained model already has publishes
+that model's next generation. `LocalState\trained\<id>\` holds `model.gguf`,
+`provenance.json` and `.complete`, and Settings selects it. `merged.gguf` is
+deleted once the copy is published, and `training\outcome.json` names the id
+(`model`).
 
 ### Trained models are kept apart from the downloads
 
 - **Where.** `LocalState\models\` holds only catalogue downloads and operator
   uploads. A model trained on the console lives in `LocalState\trained\<id>\`,
   and the operator's LocalState `manifest.json` override never names it.
-- **What it was made from.** `provenance.json` (schema 1) records `id`,
+- **What it was made from.** `provenance.json` records `id`,
   `display`, `base` (`id`: the catalogue id when the base was a catalogue
   model, else empty; `file`: the path the job read; `sha256`: the catalogue
   pin when known; `source`: where an uploaded base came from, as
   `training\base-f16.json` states it, or that nothing states it), `method`,
-  `created` (UTC), `samples`, the retention readings and `model_bytes`.
+  `created` (UTC), `samples`, the retention readings and `model_bytes`. A
+  merged model is schema 1. Schema 2 adds `adapter`
+  (`{"file": "adapter.gguf", "scale": …}`), below.
+- **A LoRA adapter as a trained model.** `trained\<id>\` holds `adapter.gguf`
+  instead of `model.gguf`, and its provenance names the catalogue GGUF the
+  adapter was trained on (`base.id`, required). It has no weights of its own:
+  `session_spec.h` loads the base's file from `models\<base>\`
+  (`CatalogueLoad::base`) and applies the adapter from the trained directory
+  at the provenance's scale. It inherits n_ctx, GPU layers and headroom from
+  the base entry, because the base file is what loads. It is listed only when
+  its base is a catalogue GGUF entry, served over the LAN only once the base
+  is downloaded, and selecting it in the app downloads the base like any
+  catalogue model. Adapters come from the host lane
+  (`training/host/trained_provenance.py model --adapter --base-id <id>`, then
+  an upload); `publish_trained_model` publishes merged weights only.
 - **How it is listed.** `LoadModelManifest` appends one entry per complete
-  trained model (origin `trained`, with its base). It inherits role and
-  sampling from a catalogue base, never n_ctx, GPU layers or LoRA, which were
-  measured for the base file. A trained id never shadows a catalogue or
-  override id. `GET /v1/models` reports `origin` for every model and a
-  `trained` object for a trained one. `GET /v1/training/status` adds `model`.
-  Settings marks it "trained from <base>".
+  trained model (origin `trained`, with its base). A merged model inherits
+  role and sampling from a catalogue base, never n_ctx, GPU layers or LoRA,
+  which were measured for the base file. A trained id never shadows a
+  catalogue or override id. `GET /v1/models` reports `origin` for every model
+  and a `trained` object for a trained one (with `adapter`).
+  `GET /v1/training/status` adds `model`: the one the last run published.
+  Settings marks it "trained from <base>" and lists every trained model.
 - **What a base can be.** `ResolvePersonalizeBase` takes the uploaded
   `training\base-f16.gguf`, or a downloaded catalogue GGUF of a known shape.
   It never takes a trained model or an operator entry, whose own origin would
@@ -491,6 +615,8 @@ holds `model.gguf`, `provenance.json` and `.complete`, and Settings selects it.
   directory. Startup finishes or rolls back an interrupted publication before
   constructing the GUI or LAN controller. A failed publication leaves training
   and publication as distinct outcomes in the UI.
+- **Cleanup.** A directory left empty (files deleted over the Device Portal,
+  which does not remove directories) is dropped at the next startup.
 - **Older builds.** They published `LocalState\models\personalized` plus a
   `personalized` entry in the operator's `manifest.json`. At startup such a
   model moves to `trained\personalized` with a provenance that says its base
@@ -527,11 +653,11 @@ Last-block `param_filter` matches the pin rules (no `attn_k`/`attn_v`); see
 
 ### LAN surface (#118)
 
-| Method | Path                     | Role                                                                     |
-| ------ | ------------------------ | ------------------------------------------------------------------------ |
-| `POST` | `/v1/preferences`        | Same validation as UI rate → `samples.jsonl`                             |
-| `GET`  | `/v1/training/status`    | `result.done`, `progress.json`, personalized `result.json`, sample count |
-| `POST` | `/v1/images/generations` | SD-Turbo parity with Image dialog (not training, same API pass)          |
+| Method | Path                     | Role                                                                        |
+| ------ | ------------------------ | --------------------------------------------------------------------------- |
+| `POST` | `/v1/preferences`        | Same validation as UI rate → `samples.jsonl`                                |
+| `GET`  | `/v1/training/status`    | `result.done`, `progress.json`, last run's `result.json` and model, samples |
+| `POST` | `/v1/images/generations` | SD-Turbo parity with Image dialog (not training, same API pass)             |
 
 Protocol SSOT: [api-endpoint.md](api-endpoint.md).
 

@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251500.865635,
+ "t_end": 1796251522.4381547,
+ "t_first": 1796251501.4178972,
+ "t_last": 1796251522.3874643,
+ "time_to_answer_s": 21.522,
+ "ttft_s": 0.552,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 83,
+  "completion_tokens": 480,
+  "total_tokens": 563,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 401
+  }
+ },
+ "content": "Carol's total work time is 4 hours (writing) + 2 hours (recording) + 1.5 hours (editing) = 7.5 hours. The editing time is 1.5 hours. To find the percentage: (1.5 / 7.5) * 100 = 20%. \n\nAnswer: 20%",
+ "reasoning_chars": 1189,
+ "decode_tok_s": 22.84,
+ "pass": true,
+ "extracted": "20",
+ "reference": "20",
+ "key": 393
+}

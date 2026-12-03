@@ -56,10 +56,14 @@ A failed native Ollama stream ends with an error line and no `done:true`
 
 The normal path is **Settings → LAN API**: choose a port and toggle the endpoint
 on or off. The listener starts, stops, or rebinds immediately without an app
-restart, and the dialog shows its current state and base URL.
+restart, and the dialog shows its current state. The base URL is behind a
+**Show address** / **Hide address** button, on its own wrapping line.
 
 While the endpoint is on, the main screen shows a **LAN API panel** (header,
-right): base URL `http://<console IP>:<port>/v1`, the in-flight request
+right): the on/off indicator, the base URL `http://<console IP>:<port>/v1` on
+the next line only after **Address** in the bottom toolbar is pressed (enabled
+while listening; it hides again on **Hide**, focus leaving the button, or when a
+short reveal window ends), the in-flight request
 (endpoint, model, elapsed), counters (requests, `busy` rejections), the last
 request's time and tokens, and the last failed request until a later request
 succeeds (at most 10 minutes). The
@@ -87,10 +91,13 @@ live XAML chat UI.
   request — the GUI pre-loads it when a model becomes Ready — and it is
   swapped when a request names a different model. A swap invalidates the
   GUI's KV-reuse state (`hub.generation`): its next turn silently falls back
-  to a full prefill. A model id that is neither resident nor a loadable
-  `LocalState\models\<id>` directory gets **`404`** "model '<id>' is not on this
-  console; see GET /v1/models" (chat and embeddings), before any load is
-  attempted. A GGUF model (or `options.num_ctx`) whose weights, context and
+  to a full prefill. A model id that is neither resident nor servable (as
+  [Discovery](#discovery-health-and-v1models) defines it: a loadable
+  `LocalState\models\<id>` directory or a model trained on this console) gets
+  **`404`** "model '<id>' is not on this console; see GET /v1/models" (chat,
+  embeddings, rerank and transcriptions), before any load is attempted. The
+  role is checked after that: a model that is here but not of the route's role
+  gets the route's `400`. A GGUF model (or `options.num_ctx`) whose weights, context and
   compute buffers do not fit the app's memory limit gets **`400`**
   "session create failed: insufficient memory: …" with the breakdown, before
   any weight is read ([architecture](architecture.md#session-memory-admission)).
@@ -116,6 +123,23 @@ this is Developer Mode research, not a hosted service.
 > only _same-host_ sockets, so no `CheckNetIsolation` loopback exemption is needed for
 > requests coming **from another LAN device** (only for a localhost client on the console).
 
+### Browser origins (`api-origins.txt`)
+
+A web page open on any machine on the LAN can make its browser send a _simple_ cross-origin request to the console. A simple request is a POST with `Content-Type: text/plain` and no custom header, which needs no CORS preflight ([Fetch standard](https://fetch.spec.whatwg.org/#cors-safelisted-request-header)). Withholding the response does not stop the request, so inference, `/api/pull` and `/v1/preferences` would run on the page's behalf. llama-server refuses these requests for the same reason ([`server-http.cpp`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-http.cpp)).
+
+Browsers always send `Origin` on such a request, and a page cannot set it. So the server answers **`403`** to any request whose `Origin` is not allowed, before any route runs, the preflight included ([#968](https://github.com/gianlucamazza/xllama/issues/968)). A request with no `Origin` is served as before. That covers curl, the OpenAI and Ollama SDKs, daemons, and Open WebUI's backend, which calls the console from its server.
+
+| `LocalState\api-origins.txt` | Browser origins served                                                                                                                                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| absent (default)             | Editor webviews and app shells only: `vscode-webview://*`, `vscode-file://*`, `app://*`, `tauri://*` (Continue.dev runs in a VS Code webview). No `http`/`https` page, and not `null`, which a sandboxed iframe can send. |
+| one entry per line           | Exactly those. `http://192.168.1.20:8080` is one origin (scheme, host and port, case-insensitive). `scheme://*` allows a whole scheme. `#` starts a comment. The file replaces the default; it does not add to it.        |
+| empty                        | No browser origin                                                                                                                                                                                                         |
+| `*`                          | Every origin, the behaviour before #968                                                                                                                                                                                   |
+
+The file is read when the listener starts. Turn the endpoint off and on in **Settings → LAN API** to apply a change. The log records the policy in force (`api: browser origins …`) and every refusal (`api: refused origin …`).
+
+This blocks web pages. It does not protect the traffic itself. The endpoint is plain HTTP, and a UWP app cannot serve TLS ([`UpgradeToSslAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.upgradetosslasync) is client-only), so anyone who can watch the LAN can read prompts and replies. An access token for the routes that change the console is [#968](https://github.com/gianlucamazza/xllama/issues/968)'s next step.
+
 ### Open WebUI
 
 Use an **OpenAI API** connection. xllama serves `/api/chat` and
@@ -124,8 +148,11 @@ but Open WebUI's Ollama connection also probes `/api/version` and other
 model-management routes xllama does not have.
 
 1. On the console (Developer Mode), open xllama, enable **Settings → LAN API**,
-   and keep the app in the foreground. The LAN API panel shows the base URL
-   `http://<console IP>:<port>/v1` (port **11434** by default).
+   and keep the app in the foreground. Press **Address** in the bottom toolbar
+   (or **Show address** in Settings) to reveal `http://<console IP>:<port>/v1`
+   in the LAN API panel (port **11434** by default). The address hides again
+   after a short window, when you press **Hide**, or when focus leaves the
+   button.
 2. In Open WebUI, go to **Admin Settings → Connections → OpenAI API** and add a
    connection. URL `http://<console IP>:<port>/v1`, API key empty: the endpoint
    has no authentication, so use a trusted LAN only. If Open WebUI runs in
@@ -203,7 +230,8 @@ failed` line with the cause. `malformed request body` (400) means only that a
 | `POST`    | `/api/generate`            | Native Ollama prompt completion through the model's chat template; NDJSON or JSON as `/api/chat`.                                                                                                      |
 | `GET`     | `/api/ps`                  | Ollama resident-model discovery: zero or one model, its loaded context, who holds it, and the lease expiry ([Model residency](#model-residency-keep_alive-apips)).                                     |
 | `GET`     | `/api/catalog`             | The downloadable catalogue: every trusted entry `/api/pull` may fetch, installed or not, with `size_bytes`, `installed` and `pullable` ([Catalogue](#catalogue-apicatalog)).                           |
-| `POST`    | `/api/pull`                | Download a trusted chat, embedding or transcription model from the built-in model list (Ollama-style NDJSON progress), then load it (a transcription model loads per request).                         |
+| `POST`    | `/api/pull`                | Download a trusted chat, embedding, transcription or rerank model from the built-in model list (Ollama-style NDJSON progress), then load it (a transcription or rerank model loads per request).       |
+| `DELETE`  | `/api/delete`              | Remove a model trained on this console, `{"model":"<id>"}`; catalogue and override ids are refused ([Model removal](#model-removal-delete-apidelete)).                                                 |
 | `POST`    | `/v1/chat/completions`     | OpenAI-compatible chat completion; one JSON body, or **SSE** chunk events when `stream: true`.                                                                                                         |
 | `POST`    | `/api/embed`               | Ollama-style embeddings for one string or a batch, catalogue embedding GGUF/llama.cpp only.                                                                                                            |
 | `POST`    | `/api/embeddings`          | Deprecated Ollama single-prompt embeddings adapter.                                                                                                                                                    |
@@ -212,6 +240,7 @@ failed` line with the cause. `malformed request body` (400) means only that a
 | `GET`     | `/v1/training/status`      | `result.done` / `progress.json` / last personalized `result.json` + usable sample count (#118).                                                                                                        |
 | `POST`    | `/v1/images/generations`   | SD-Turbo image gen (`prompt`, `steps` 1–4, `seed`); returns OpenAI-ish `{data:[{b64_json,path}]}` (#118). Shares process-wide compute admission with chat, embeddings and training.                    |
 | `POST`    | `/v1/audio/transcriptions` | Speech-to-text, OpenAI subset: a `multipart/form-data` WAV upload, `{"text":…}` or `text/plain` ([Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions)). Shares the compute permit. |
+| `POST`    | `/v1/rerank`               | Score a query against documents with a cross-encoder reranker, llama-server / Jina / Cohere shape ([Rerank](#rerank-post-v1rerank)). Shares the compute permit.                                        |
 | `OPTIONS` | _any_                      | CORS preflight (`204` + `Allow-Methods/Headers`) for browser clients.                                                                                                                                  |
 
 ### Discovery (`/health` and `/v1/models`)
@@ -243,7 +272,11 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "ollama_keep_alive": true,
     "chat_context": true,
     "reasoning_control": true,
-    "catalog": true
+    "reasoning_budget": true,
+    "catalog": true,
+    "transcriptions": true,
+    "delete": true,
+    "rerank": true
   },
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
   "response_formats": ["text"],
@@ -275,12 +308,16 @@ llama.cpp); which models they accept is the per-model capability below.
 [Model residency](#model-residency-keep_alive-apips); `chat_context` means a chat
 request may reduce the context with `options.num_ctx`; `reasoning_control` means
 a chat request may switch reasoning where the model allows it
-([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)). `catalog` means the build
+([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)); `reasoning_budget` means
+a chat request may cap the reasoning with `reasoning_budget_tokens` where the model allows it
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)). `catalog` means the build
 serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
 `transcriptions` means the build serves
 [Audio transcriptions](#audio-transcriptions-post-v1audiotranscriptions)
 ([ADR 0016](adr/0016-speech-to-text.md)); it needs ORT GenAI, so the
-llama.cpp-only bench lane reports `false`. `runtime`
+llama.cpp-only bench lane reports `false`. `delete` means the build serves
+[Model removal](#model-removal-delete-apidelete). `rerank` means the build
+serves [Rerank](#rerank-post-v1rerank); it needs llama.cpp. `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -291,19 +328,19 @@ absent from a build without llama.cpp.
 Each `/v1/models` entry keeps OpenAI's `id`, `object`, `created` and `owned_by`
 and adds non-standard fields that clients may ignore:
 
-| Field          | Meaning                                                                                                                                                                                                                                                         |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                                                                                               |
-| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                                                                                               |
-| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                                                                                                                    |
-| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                                                                                                               |
-| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                                                                                              |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                                                                                                                    |
-| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                                                                                         |
-| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `ollama_chat` (see below)                                                                      |
-| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                                                                                           |
-| `origin`       | Where the model comes from: `catalogue` (downloaded from the signed catalogue), `override` (the operator's LocalState `manifest.json`), `trained` (trained on this console, kept in `LocalState\trained\`), or `custom` (files the catalogue does not describe) |
-| `trained`      | Trained models only: `base` (the catalogue id it was trained from, or `null` for an uploaded base file), `base_source`, `method`, `created` (UTC) and `samples`, from its `provenance.json`                                                                     |
+| Field          | Meaning                                                                                                                                                                                                                                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `active`       | `true` on the model the resident session holds (absent otherwise)                                                                                                                                                                                                                                                     |
+| `display`      | Catalogue display name (absent for a model outside the catalogue)                                                                                                                                                                                                                                                     |
+| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                                                                                                                                                                          |
+| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                                                                                                                                                                     |
+| `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                                                                                                                                                    |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (a cross-encoder reranker, not a chat model; #558)                                                                                                                                             |
+| `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                                                                                                                                               |
+| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `rerank` (`/v1/rerank` serves it), `ollama_chat` (see below)                                                                                         |
+| `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                                                                                                                                                 |
+| `origin`       | Where the model comes from: `catalogue` (downloaded from the signed catalogue), `override` (the operator's LocalState `manifest.json`), `trained` (trained on this console, kept in `LocalState\trained\`), or `custom` (files the catalogue does not describe)                                                       |
+| `trained`      | Trained models only: `base` (the catalogue id it was trained from, or `null` for an uploaded base file), `base_source`, `method`, `created` (UTC), `samples` and `adapter` (`true` for a LoRA adapter applied at load to its `base`, which must be downloaded for the model to be listed), from its `provenance.json` |
 
 `tools` is read from the GGUF header's chat template without loading weights,
 and cached per file, size and write time. `ollama_chat` is what the native
@@ -313,6 +350,9 @@ models report `false` and stay on `/v1/chat/completions`. `reasoning` is whether
 the model reasons when a request does not say (`model_is_thinking`,
 `include/xllama/chat_prompt.h`); `reasoning_control` is whether a request may
 change that ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)).
+`reasoning_budget` is whether a request may cap that reasoning: a GGUF chat model
+that reasons in `<think>` tags, by default or on request
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
 
 `sampling` comes from one rule (`include/xllama/model_sampling.h`): the global
 defaults, then the model's catalogue values, then the request. A model entry in
@@ -390,7 +430,11 @@ no suggestions and say the server is too old for them.
         "prefill_tps": 256.2,
         "peak_mib": 861
       },
-      "capabilities": { "reasoning": false, "embedding": false }
+      "capabilities": {
+        "reasoning": false,
+        "embedding": false,
+        "rerank": false
+      }
     }
   ]
 }
@@ -403,11 +447,11 @@ no suggestions and say the server is too old for them.
 | `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                          |
 | `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                     |
 | `kind`         | `gguf` or `ort-genai`                                                                                                                                                 |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, or `transcription` (speech-to-text, not a chat model; ADR 0016)                                                          |
+| `role`         | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (#558)                                         |
 | `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                                           |
 | `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                                             |
 | `installed`    | `true` when `/v1/models` lists the id                                                                                                                                 |
-| `pullable`     | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat, embedding or transcription, Store signature, no override          |
+| `pullable`     | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat, embedding, transcription or rerank, Store signature, no override  |
 | `recommended`  | `true` on the one chat model the catalogue recommends (`recommended` in the manifest); the app preselects it in the model choice, and nothing downloads it on its own |
 | `measured`     | Series S figures copied from the entry's row in `docs/benchmarks.md` (`decode_tps`, `prefill_tps`, `peak_mib`); absent when the catalogue has none                    |
 | `sampling`     | Chat models only (absent for `embedding`): the `/v1/models` `sampling` object, from the bundled entry                                                                 |
@@ -443,7 +487,10 @@ same ones; only the reply is written as native Ollama objects.
   ranges of the OpenAI fields above. `num_predict` is the reply limit; `-1`
   (Ollama's "no limit") keeps xllama's bounded default. `num_ctx` follows
   [Reduced context](#reduced-context-optionsnum_ctx). Any other option is 400
-  `unsupported options.<name>`, never silently ignored.
+  `unsupported options.<name>`, never silently ignored. Ollama has no
+  reasoning budget option, so `reasoning_budget_tokens`,
+  `thinking_budget_tokens` and `max_reasoning_tokens` are 400 here
+  ([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
 - `stream` defaults to `true`: `Content-Type: application/x-ndjson` over
   chunked transfer, one object per text piece
   (`{"model","created_at","message":{"role":"assistant","content":…},"done":false}`,
@@ -525,6 +572,56 @@ carries it as `reasoning_content` (`thinking` on the native routes) and counts
 it in `reasoning_tokens`, as for a model that reasons by default.
 
 The catalogue Gemma 4 E2B IT checkpoint signals enabled reasoning with `<|think|>` in the system turn. Its generated `<|channel>thought` block is returned in the reasoning field in buffered and streamed replies. A model can answer a short question directly in either mode. The qualified GGUF is `gemma-4-E2B-it-Q3_K_S.gguf`; other Gemma checkpoints keep their existing capability response. [Pinned GGUF](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/blob/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q3_K_S.gguf).
+
+### Reasoning budget (`reasoning_budget_tokens`)
+
+A chat request may cap the tokens a model spends reasoning before it answers
+(#680), when `/health` lists `reasoning_budget`. The field is llama-server's:
+`reasoning_budget_tokens`, or its alias `thinking_budget_tokens` (both at once
+must agree). It applies to plain chat and to a tool proposal, streamed or not.
+
+- **Value.** An integer from 0 to 32768; `-1`, `null` or an absent field means no
+  budget. Another value or type is 400 `invalid_value` naming the field.
+- **Inside `max_tokens`.** The budget counts inside the reply limit
+  (`max_completion_tokens` or `max_tokens`, default 512): the reasoning, the
+  injected close and the answer all come out of it. A budget equal to or above
+  the limit is 400 `invalid_value`, because nothing would be left for the
+  answer. Size the limit as the budget plus room for the answer or the call:
+  with a 512 budget, `max_tokens` 1024 leaves the answer at least 480 tokens.
+- **When it runs out.** The decode loop counts the tokens generated inside
+  `<think>`. When the count reaches the budget while the block is still open, it
+  stops sampling and writes one line and the close tag itself:
+  `\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n</think>`
+  (Qwen3's own wording). The model then generates the answer, or the tool call,
+  from what is left of the limit. A budget of 0 closes the block at once. If the
+  budget runs out while the model is writing its own `</think>` or a multi-byte
+  character, the loop lets it finish (at most 8 tokens) rather than cut it.
+- **Accounting.** The forced line and tag are reasoning tokens: they appear in
+  `reasoning_content` and count in `usage.completion_tokens_details.reasoning_tokens`
+  and in `completion_tokens`. `finish_reason` is `length` only when the whole
+  limit is used, as without a budget.
+- **Which models.** `capabilities.reasoning_budget` in `/v1/models`: a GGUF chat
+  model that reasons in `<think>` tags, by default (`lfm25-8b-a1b`) or on
+  request (`qwen3-1.7b` with `reasoning_effort` `"high"` or `enable_thinking`
+  `true`). A budget on a model that does not reason, on the Gemma thought
+  channel, on an ONNX model, or on a request that turns reasoning off is 400
+  with `code: "reasoning_budget_unsupported"` and `param` naming the field.
+  The value and the model are checked before compute admission; the room
+  inside the reply limit and the backend are checked before the model loads,
+  and the room again against the context a loaded model holds.
+- **Ollama.** `/api/chat` and `/api/generate` have no budget option (Ollama
+  defines none), so every spelling is 400 there; use `/v1/chat/completions`.
+
+The rule lives in `include/xllama/reasoning_budget.h`; the request decision in
+`decide_reasoning` (`include/xllama/reasoning_control.h`). The GUI applies the
+same budget from Settings
+([Using the app](using-the-app.md)).
+
+```bash
+curl -s http://<xbox-ip>:11434/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"qwen3-1.7b","reasoning_effort":"high","reasoning_budget_tokens":512,
+       "max_tokens":1024,"messages":[{"role":"user","content":"What is 17*23?"}]}'
+```
 
 ### Model residency (`keep_alive`, `/api/ps`)
 
@@ -629,12 +726,50 @@ curl -s http://<ip-xbox>:11434/api/pull \
   -d '{"model":"bge-m3","stream":false}'
 ```
 
+### Model removal (`DELETE /api/delete`)
+
+Ollama's delete, for models trained on this console only: a model in
+`LocalState\trained\<id>\` (`origin: "trained"` in `/v1/models`). The request is
+`{"model":"<id>"}`, the field `POST /api/pull` reads; a body without `model` is 400. Neither the resident model nor the app's selected model can go, the same rule
+Settings applies (`trained_model_in_use`). Every catalogue download and every model of the operator's LocalState
+`manifest.json` override is refused: they were not trained here. The decision
+is `include/xllama/api_delete.h`, and the removal is `remove_trained_model` in
+`include/xllama/trained_model.h`, the helper Settings uses as well.
+
+| Status | Body                                           | When                                                                                                                                                                            |
+| ------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | `{"status":"success"}`                         | The model is gone: `/v1/models` and `/api/tags` no longer list it                                                                                                               |
+| 400    | `{"error":"missing 'model'"}` and similar      | Malformed JSON, no `model`, a `model` that is not a string, or an id no trained model can have                                                                                  |
+| 403    | `model '<id>' was not trained on this console` | The id is a catalogue or override model                                                                                                                                         |
+| 404    | `model '<id>' not found`                       | No trained model of that id                                                                                                                                                     |
+| 409    | `model '<id>' is loaded; …`                    | It is the resident model ([Model residency](#model-residency-keep_alive-apips)): switch away first                                                                              |
+| 409    | `model '<id>' is the app's selected model; …`  | It is the model the app loads next: `settings.json` `model`, else `model.txt` (`selected_model_id`, `include/xllama/app_settings.h`). Select another model on the console first |
+| 409    | `another model write is in progress`           | A download, USB import or a training run's publication holds the model writer permit, as for a pull                                                                             |
+| 503    | `{"error":"busy"}`                             | A turn, a pre-load or another request holds the resident session                                                                                                                |
+| 500    | `could not remove model '<id>': …`             | A file could not be removed. Once `.removing` is written the model is not listed, and the next removal or start finishes it                                                     |
+
+The removal holds the session lock, so no request or GUI turn loads the model
+while its files go. It writes `.removing` in the model's directory first, then
+deletes `.complete`, `provenance.json` and the rest: from the first step on the
+listing ignores the directory, and an interrupted removal is finished at the
+next start or by the next removal of that id.
+
+```bash
+curl -s -X DELETE http://<ip-xbox>:11434/api/delete \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"personalized"}'
+```
+
 Discovery semantics: a model is **servable** when its `LocalState\models\<id>`
 directory holds a base GGUF (any `*.gguf` except a bare runtime-LoRA
 `adapter.gguf`; for a split model `<prefix>-NNNNN-of-MMMMM.gguf` the loader
 opens shard 1, #883) or an ORT GenAI layout. A directory whose GGUF files are more than one model, or a split set with a shard missing, is not servable: discovery and the loader apply one rule (`pick_gguf`, `include/xllama/path_utils.h`), and a load names the files instead of picking one by name (#722) (`genai_config.json` / `model.onnx`) —
 predicate `model_dir_files_ready` in `include/xllama/model_provision.h`
-(host-tested). Any listed `id` is valid as the request `model`: the hub swaps
+(host-tested). A model trained on this console is servable when its
+`LocalState\trained\<id>\` is complete, and a trained LoRA adapter only while
+its base's `models\<base>\` directory is. `local_model_servable`
+(`include/xllama/trained_model.h`) is the one rule for the listing and for
+every request that names a model. Any listed `id` is valid as the request `model`: the hub swaps
 the process-wide resident Session when the requested model differs from the
 loaded one (first request on a new model pays the load, and the GUI's KV-reuse
 state is invalidated — see Model above).
@@ -662,6 +797,8 @@ validates these fields before compute admission, and a bad value is `400`:
 `stream_options` (only with `stream: true`; `include_usage` a boolean),
 `reasoning_effort` and `chat_template_kwargs`
 ([Reasoning control](#reasoning-control-reasoning_effort-enable_thinking-think)),
+`reasoning_budget_tokens` and `thinking_budget_tokens`
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)),
 `options.num_ctx` ([Reduced context](#reduced-context-optionsnum_ctx)), and
 `tools`, `functions` and `tool_choice` (below). The native Ollama routes refuse
 any field or option they cannot apply
@@ -670,12 +807,10 @@ any field or option they cannot apply
 Clients may omit these fields or send `null`. Other values and wrong JSON types
 return HTTP 400 before admission or streaming, with `unsupported_openai_generation_field`
 in `error.code` and the field name in `error.param`.
-The proposed `reasoning_budget_tokens` and `max_reasoning_tokens` aliases from
-[#680](https://github.com/gianlucamazza/xllama/issues/680) also return HTTP 400 for any
-non-null value on OpenAI chat and both Ollama text routes. Model discovery reports
-`capabilities.reasoning_budget: false`. `max_completion_tokens` still bounds
-the whole reply, including reasoning. Per-model `reasoning_control` describes
-the independently supported on/off switch.
+The proposed OpenAI-style `max_reasoning_tokens` is refused the same way for any
+non-null value; the reasoning budget is `reasoning_budget_tokens`
+([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
+`max_completion_tokens` bounds the whole reply, reasoning included.
 
 Plain chat (no tool schema, `tools: []`, or `tool_choice` `"none"`) keeps
 `ChatFormat::render_prompt` (`include/xllama/chat_prompt.h`). Roles are system,
@@ -984,11 +1119,15 @@ curl -s http://<ip-xbox>:11434/v1/embeddings \
 
 - **embed-bge-m3**: BAAI/bge-m3 (Q8_0, 1024 dim, 8192 ctx). Dense retrieval, no required prefix. Not Matryoshka — `dimensions` must be 0 or 1024.
 - **embed-nomic-v2-moe**: nomic-ai/nomic-embed-text-v2-moe (Q8_0, 768 dim, 512 ctx). Client must prepend `search_query:` or `search_document:` to inputs.
+- **embed-gemma2**: google/embeddinggemma-2, text only (ggml-org Q8_0 GGUF, 768 dim, 512 ctx). Client should use the card's task prompts: `task: search result | query: …` for queries and `title: … | text: …` for documents (`title: none` without a title).
 
-Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). The listed models pass host Release smoke and the Series S contract check.
+Qwen3-Embedding-4B Q4_K_M is not in the catalogue: its Release embedding smoke peaked at 4411 MiB, above the host gate (the product peak gate, [uwp-constraints.md](uwp-constraints.md) §14b). `embed-bge-m3` and `embed-nomic-v2-moe` pass host Release smoke and the Series S contract check.
 BGE-M3 (`embed-bge-m3`) and Nomic Embed Text v2 MoE (`embed-nomic-v2-moe`)
-passed the Series S contract check only; throughput and retrieval quality are
-not yet measured.
+passed the Series S contract check. Their host retrieval quality was measured
+on 2026-12-02; Series S throughput is not yet measured.
+EmbeddingGemma 2 (`embed-gemma2`) passed a Series S console bench on 2026-12-02
+(peak, host parity, a retrieval spot check, restarts), not yet the
+`validate-api.sh embed` contract run.
 [Catalogue status](model-matrix.md#g-embedding-api-catalogue-host-and-series-s-validated) owns
 the current validation evidence.
 
@@ -1052,10 +1191,10 @@ is what the next in-app run would take: `gui`, plus `lan` only when
 
 Optional fields: `result_done`, `progress` (object from
 `training/progress.json`), `result` (parsed
-`training/out/personalized/result.json` when present), and `model`: the
-published in-app model (`trained\personalized\provenance.json`) as `id`,
-`display`, `base` (catalogue id or `null`), `base_source`, `created` and
-`samples`. Does **not** start a job — use Settings / autopilot `start_train`
+`training/out/personalized/result.json` when present), and `model`: the trained model the
+last run published (each run publishes its own id, #1076; `training/outcome.json`
+names it), while it is still on the console, as `id`, `display`, `base`
+(catalogue id or `null`), `base_source`, `created` and `samples`. Does **not** start a job — use Settings / autopilot `start_train`
 for that.
 
 `progress` has `stage` (`prepare`, `retention_base`, `train`, `retention_check`,
@@ -1076,6 +1215,17 @@ published. Mechanism: [training-architecture.md §10](training-architecture.md).
 `result.stages` then lists `retention_base` before `train` and
 `retention_check` after it. `result.aborted` is `true` when the user cancelled
 the run; `state` is `"fail"` then too, and nothing was published.
+
+`result.dataset` says what the run read and trained on: `sha256` and `bytes`
+of the samples file as the run read it (once, before training), then
+`samples_read`, `skipped_dislike`, `skipped_origin` (not rated on the pad, when
+LAN samples are off), `duplicates_dropped`, `refused_control_tokens` (a message
+that tokenizes to a control token of the model, such as a typed `<|im_end|>`),
+`samples_used`, `samples_heldout` and `tokens`. `result.heldout` has the
+held-out learning reading (`loss_base`, `loss_by_epoch`, `loss_trained`,
+`best_epoch`, `epochs_run`), all zero and empty when the job held no sample out
+(the in-app flow does not yet); a run its learning gate refused has a
+`result.error` that starts with `learning:`.
 
 ### Images (`POST /v1/images/generations`)
 
@@ -1166,6 +1316,88 @@ curl -s http://<ip-xbox>:11434/v1/audio/transcriptions \
 # → {"text":"…"}
 ```
 
+### Rerank (`POST /v1/rerank`)
+
+#558. A build serves it when `/health` reports `capabilities.rerank: true`
+(builds with llama.cpp); a build without it answers 404 like any unknown path.
+The model is a `/v1/models` id with `role: "rerank"` and
+`capabilities.rerank: true`: a cross-encoder GGUF that llama.cpp scores with
+rank pooling. The catalogue reranker is `rerank-bge-v2-m3` (BGE Reranker v2
+m3, Q8_0, multilingual, pair limit 2048 tokens), measured on Series S
+([model matrix](model-matrix.md#g4-rerank-catalogue-558)). Provision it with
+`POST /api/pull`; the pull ends at the download.
+
+The request and the reply follow the shape llama-server, Jina and Cohere
+share, so their clients need no adapter:
+
+| Field              | Rule                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `model`            | Required. A `/v1/models` id with `role: "rerank"`.                                                             |
+| `query`            | Required. A non-empty string.                                                                                  |
+| `documents`        | Required. A non-empty array of non-empty strings, at most 128 (`kRerankMaxDocuments`). Objects are refused.    |
+| `top_n`            | Optional positive integer: how many results to return. Absent or `null` returns every document.                |
+| `return_documents` | Optional boolean, default `false`: each result echoes its document as `"document":{"text":…}`.                 |
+| `truncate`         | Optional boolean, default `true`: a pair over the limit loses the end of its document. `false` makes it a 400. |
+
+```json
+{
+  "object": "list",
+  "model": "rerank-bge-v2-m3",
+  "results": [
+    { "index": 1, "relevance_score": 7.84 },
+    { "index": 0, "relevance_score": -3.12 }
+  ],
+  "usage": { "prompt_tokens": 61, "total_tokens": 61 }
+}
+```
+
+- **Order.** `results` is ordered by `relevance_score`, highest first; equal
+  scores keep request order. `index` is the document's position in the request.
+- **Score.** `relevance_score` is the model's **raw logit**, not a
+  probability, exactly as llama-server returns it. Compare scores within one
+  model; apply a sigmoid on the client for a 0–1 value
+  (`FlagReranker(normalize=True)` does that). The raw value is what the host
+  parity check compares, and a sigmoid hides differences among the irrelevant
+  documents.
+- **Pair layout.** Each document is scored with the query in one forward pass,
+  laid out as llama-server lays it out from the GGUF's vocabulary flags:
+  `[BOS] query [EOS] [SEP] document [EOS]`. For bge-reranker-v2-m3 that is
+  `<s> query </s></s> document </s>`, the reference tokenizer's pair encoding
+  (`include/xllama/rerank.h`).
+- **Pair limit.** A pair must fit in one physical micro-batch, because the
+  model is non-causal: at most the smaller of the model's `n_ctx` and the
+  logical batch (2048 tokens), special tokens included. With `truncate: true`
+  the end of the document is dropped and the closing special kept; the query
+  is never cut. A query that leaves no room for one document token is a 400
+  either way.
+- **Usage.** `prompt_tokens` counts every token scored, special tokens
+  included.
+
+Errors use the OpenAI envelope, as transcription does:
+
+| Status | Body                                      | When                                                                                                                   |
+| ------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 400    | `code: invalid_value`, `param`: the field | Not a JSON object; a missing or empty `model` or `query`; a bad `documents`, `top_n`, `return_documents` or `truncate` |
+| 400    | `code: invalid_value`, `param: documents` | A pair over the limit with `truncate: false`, or a query too long for one document token                               |
+| 400    | message naming the route, `param: model`  | The model is downloaded but its catalogue role is not `rerank`                                                         |
+| 400    | memory refusal, as for chat               | The reranker does not fit in memory even with the chat model released                                                  |
+| 404    | message only, as for chat                 | The model is not downloaded                                                                                            |
+| 503    | message `busy`, as for chat               | The compute permit is held ([Concurrency](#concurrency))                                                               |
+
+**A rerank is a transient job.** Each request loads the reranker, scores the
+pairs and frees it; nothing stays resident. It loads beside the resident chat
+model when the catalogue `headroom_mb` of the reranker fits under the App
+memory limit, and otherwise releases the chat model first, as a transcription
+does (`include/xllama/transient_job.h`). An entry without `headroom_mb`
+always releases it. `/api/pull` of a reranker ends at the download. Like
+embeddings, documents cross the LAN as plain HTTP.
+
+```bash
+curl -s http://<ip-xbox>:11434/v1/rerank \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"rerank-bge-v2-m3","query":"what is a giant panda?","documents":["The giant panda is a bear endemic to China.","Pandas is a Python library."],"top_n":1}'
+```
+
 ## Concurrency
 
 `Session::generate()` is single-slot / non-concurrent. `ConnectionReceived`
@@ -1208,17 +1440,17 @@ curl -sS -o /tmp/xllama-gui-busy.json -w '%{http_code}\n' \
 - No `internetClientServer` / public inbound — `privateNetworkClientServer` (already in the
   manifest) covers LAN only.
 - No `llama.cpp/tools/server` or cpp-httplib imported into the MSIX.
-- The endpoint is **unauthenticated** — only expose it on a trusted LAN.
+- The endpoint is **unauthenticated** — only expose it on a trusted LAN. Browser pages on foreign origins are refused ([Browser origins](#browser-origins-api-originstxt)); other clients are not.
 - ~~Memory note: the server's `Session` is independent of the UI's…~~ **Done
   (PR #161/#164)**: server and UI share the one `session_hub()` Session behind
   the same mutex — two loaded copies can no longer happen.
 
 ## Validation
 
-See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|prefs|train|compat|all`; `all` runs every mode except `disconnect` and `compat`). Run it **from another host on the LAN**,
+See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`; `all` runs every mode except `disconnect`, `delete` and `compat`). Run it **from another host on the LAN**,
 not from a client on the console itself — cross-device inbound needs no loopback exemption,
 but a same-host localhost client would (`CheckNetIsolation`). Spike gate first (`GET /` → 200
-proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `tools` checks the tool-proposal contract:
+proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `delete` checks [Model removal](#model-removal-delete-apidelete): it uploads a placeholder trained model (`DELETE_TRAINED_ID`, default `xllama-delete-gate`), or uses a real one already on the console with `DELETE_TRAINED_EXISTING=1`, sees it in `/v1/models` with `origin: "trained"`, gets 403 for the catalogue id `MODEL`, 400 for a path and for a body without `model`, 409 while `model.txt` selects it (the gate writes `model.txt` for its run anyway; it skips this check when `settings.json` names a model, because it does not change the owner's choice), deletes the model (200), and then finds it gone from `/v1/models` and `/api/tags` and gets 404 for a second delete. With `DELETE_TRAINED_EXISTING=1` it first loads the model with a one-token chat and expects 409 while it is resident; a placeholder is never loaded. `tools` checks the tool-proposal contract:
 a named `tool_choice` returns a `get_weather` call with JSON arguments, a `tool`
 result is answered, `tools` + `functions` is `400`, `tool_choice: "none"`
 stays plain chat, and an oversized `tools` array is `400` with the

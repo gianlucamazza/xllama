@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796252176.643499,
+ "t_end": 1796252202.0257454,
+ "t_first": 1796252177.9416645,
+ "t_last": 1796252201.9870703,
+ "time_to_answer_s": 25.344,
+ "ttft_s": 1.298,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 94,
+  "completion_tokens": 645,
+  "total_tokens": 739,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 498
+  }
+ },
+ "content": "Becky's cost before discount:  \n\\(20 \\times 0.45 = 9.00\\) dollars.  \nAfter $1 discount: \\(9.00 - 1.00 = 8.00\\) dollars.\n\nKelly's cost before discount:  \n\\(20 \\times 0.50 = 10.00\\) dollars.  \nAfter 10% discount: \\(10.00 \\times (1 - 0.10) = 10.00 \\times 0.90 = 9.00\\) dollars.\n\nDifference: \\(9.00 - 8.00 = 1.00\\) dollars.\n\nThus, Kelly paid $1.00 more than Becky.\n\nAnswer: 1",
+ "reasoning_chars": 1517,
+ "decode_tok_s": 26.78,
+ "pass": true,
+ "extracted": "1",
+ "reference": "1",
+ "key": 466
+}

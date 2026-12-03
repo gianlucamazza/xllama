@@ -325,9 +325,22 @@ declaration. The package consumes it before running the probe. An empty or
 invalid declaration yields `xbox-unknown`. The autopilot `gpu_selftest` action,
 which runs the same selftest inside the UI process, takes the declaration as an
 optional `hardware` field; there an invalid value fails the script instead.
-Other probes keep their existing
-identity conventions. The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
+The [console runbook](../docs/console-validation-runbook.md#release-acceptance)
 describes the selftest receipt and separate physical SKU evidence.
+
+The six headless probes `membw`, `diskbw`, `gpubw`, `gpugemv`, `gpustep` and
+`ramceil` take the same declaration (#1022). Their drivers
+(`scripts/bench-{diskbw,gpubw,gpugemv,gpustep,ramceil}.sh`) require
+`--hardware xbox-series-s|xbox-series-x` or `XLLAMA_BENCH_HARDWARE` and refuse
+to run without a valid one; `membw` has no driver, so its flag is written by
+hand ([console runbook](../docs/console-validation-runbook.md#probes-and-the-cells-they-fill)).
+The flag holds the declaration, and each row's `host` is
+`<sku>-declared`, or `xbox-unknown` for an empty or invalid flag; `membw`'s
+single-thread row adds `-t1`. Rows recorded before this change carry the
+literal `xbox-series-s` (`xbox-series-s-t1`). They were Series S runs, stay
+valid as recorded and are not rewritten. The host verdicts
+(`xllama-cli --gpubw-verdict` and the others) do not read the `host` column.
+The Linux CLI probes (`--membw` and the others) label their rows `host`.
 
 Direct text-harness callers must now pass the hardware declaration. The
 Series S prompt sweep, speculative-decoding campaign and fp16 external-data
@@ -534,6 +547,34 @@ informational section of `docs/benchmarks.md` from them. The generator fails on
 a missing or duplicate task, a GGUF hash that differs from the policy, and a
 `--limit` (partial) or short generative run. `quality.source` stays the H9
 file; `check-coherence.py` pins that.
+
+### Linux host — embedding retrieval (informational, #522)
+
+`scripts/eval-embedding-retrieval.py` scores GGUF embedding models on the
+retrieval tasks pinned in `eval/embedding-retrieval.json`: BEIR SciFact (300
+test queries over a seeded 600-document corpus) and Belebele Italian (900
+questions over 488 passages). It reports nDCG@10 and recall@10. It starts the
+llama-server binary you name, with the spec's arguments (no mmap, one slot, a
+512-token batch), and sends one input per request. Inputs are cut to 512 tokens
+the way the app cuts them. Queries and documents get the prefixes each model card
+documents. The GGUF must match the spec's SHA256.
+
+```bash
+./scripts/eval-embedding-retrieval.py --fetch     # into ~/.cache/xllama/eval-datasets
+python3 -m venv /tmp/ev && /tmp/ev/bin/pip install numpy   # scoring needs numpy
+/tmp/ev/bin/python scripts/eval-embedding-retrieval.py --model embed-nomic-v2-moe \
+  --gguf <file.gguf> --llama-server <llama-server at the repo pin> \
+  --hardware <host-label> --out-dir bench/results/<date>-embedding-retrieval
+./scripts/eval-embedding-retrieval.py --compare bench/results/<date>-embedding-retrieval \
+  --baseline embed-nomic-v2-moe   # paired per-query nDCG@10 bootstrap
+```
+
+Each task writes one summary row (metrics, truncations, throughput, load
+average) to `<model>.jsonl` and every query's top 10 to `<model>.runs.jsonl`, so
+the scores can be recomputed without a model. Throughput and peak RSS are host
+figures only. They do not compare across runs unless the load average is
+similar. The first campaign is
+[`2026-12-02-embedding-retrieval`](results/2026-12-02-embedding-retrieval/README.md).
 
 ### Xbox Series S — paired A/B campaigns
 

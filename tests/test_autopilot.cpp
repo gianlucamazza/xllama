@@ -46,11 +46,12 @@ AutopilotAction send(const wchar_t* text) {
 
 TEST_CASE("autopilot: the op table matches what the driver implements") {
     for (const char* name :
-         {"send",          "new_chat",       "load_chat",    "set_model",       "set_api",
-          "set_routing",   "set_sampling",   "set_kv_reuse", "set_taesd",       "set_system_prompt",
-          "wait_idle",     "generate_image", "mark",         "show_pane",       "rate",
-          "start_train",   "train_status",   "gpu_selftest", "dump_logits",     "dump_dashboard",
-          "set_dictation", "dictate_wav",    "dictate_hold", "dictate_discard", "quit"})
+         {"send",         "new_chat",        "load_chat",    "set_model",     "set_api",
+          "set_routing",  "set_sampling",    "set_kv_reuse", "set_taesd",     "set_system_prompt",
+          "wait_idle",    "generate_image",  "mark",         "show_pane",     "rate",
+          "start_train",  "train_status",    "gpu_selftest", "dump_logits",   "dump_dashboard",
+          "focus",        "press",           "wait",         "set_dictation", "dictate_wav",
+          "dictate_hold", "dictate_discard", "quit"})
         CHECK(autopilot_op_known(name));
 
     CHECK_FALSE(autopilot_op_known("sned"));  // typo
@@ -427,4 +428,88 @@ TEST_CASE("autopilot: a live-microphone gate script validates") {
     discard.has_hold_ms = true;
     discard.hold_ms = 1500;
     CHECK(ok({op("new_chat"), set, op("wait_idle"), hold, discard, op("quit")}));
+}
+
+namespace {
+AutopilotAction bar(const char* name, const char* target) {
+    AutopilotAction a = op(name);
+    a.target = target;
+    return a;
+}
+AutopilotAction wait_s(int seconds) {
+    AutopilotAction a = op("wait");
+    a.wait_seconds = seconds;
+    return a;
+}
+} // namespace
+
+TEST_CASE("autopilot: focus and press name a bottom-bar button") {
+    for (const char* t :
+         {"settings", "new", "history", "image", "address", "dictate", "run", "cancel"}) {
+        CHECK(ok({bar("focus", t)}));
+        CHECK(ok({bar("press", t)}));
+    }
+    CHECK(why({op("wait_idle"), bar("press", "adress")}) ==
+          "action 1 press: unknown target 'adress'");
+    CHECK(why({bar("focus", "")}) == "action 0 focus: unknown target ''");
+    CHECK_FALSE(ok({bar("press", "Address")})); // case matters
+}
+
+TEST_CASE("autopilot: image and address are not bar targets in the Store SKU") {
+    CHECK_FALSE(ok({bar("press", "address")}, true));
+    CHECK_FALSE(ok({bar("press", "dictate")}, true)); // no microphone in the Store package
+    CHECK_FALSE(ok({bar("focus", "image")}, true));
+    CHECK(ok({bar("focus", "run")}, true));
+}
+
+TEST_CASE("autopilot: only focus and press read 'target'") {
+    AutopilotAction m = op("mark");
+    m.label = L"x";
+    m.target = "address";
+    CHECK(why({m}) == "action 0 mark: 'target' is only read by focus and press");
+}
+
+TEST_CASE("autopilot: wait needs seconds within the cap") {
+    CHECK(ok({wait_s(1)}));
+    CHECK(ok({wait_s(xllama::kAutopilotMaxWaitSeconds)}));
+    CHECK_FALSE(ok({op("wait")})); // key missing
+    CHECK_FALSE(ok({wait_s(0)}));
+    CHECK(why({wait_s(xllama::kAutopilotMaxWaitSeconds + 1)}) ==
+          "action 0 wait: 'seconds' must be 1.." +
+              std::to_string(xllama::kAutopilotMaxWaitSeconds));
+}
+
+TEST_CASE("autopilot: the #1019 address check script validates") {
+    AutopilotAction m = op("mark");
+    m.label = L"a-header";
+    CHECK(ok({op("wait_idle"), op("dump_dashboard"), m, bar("focus", "address"), m,
+              bar("press", "address"), m, wait_s(35), m, bar("press", "address"),
+              bar("press", "address"), m}));
+}
+
+TEST_CASE("autopilot: main's bar ops and the dictation ops validate side by side") {
+    // Both branches added ops and per-op fields (#1019 focus/press/wait with
+    // target and seconds; #1089 dictation with language and hold_ms). Each
+    // field stays with its own ops, and a script may use both sets.
+    AutopilotAction set = op("set_dictation");
+    set.arg = L"whisper-base-cpu-fp32";
+    set.language = "en";
+    set.has_language = true;
+    AutopilotAction hold = op("dictate_hold");
+    hold.has_hold_ms = true;
+    hold.hold_ms = 2000;
+    CHECK(ok({set, bar("focus", "dictate"), wait_s(1), hold, bar("press", "run")}));
+
+    AutopilotAction hold_with_target = hold;
+    hold_with_target.target = "dictate";
+    CHECK(why({hold_with_target}).find("'target' is only read by focus and press") !=
+          std::string::npos);
+    AutopilotAction press_with_hold = bar("press", "dictate");
+    press_with_hold.has_hold_ms = true;
+    press_with_hold.hold_ms = 2000;
+    CHECK(why({press_with_hold}).find("only read by dictate_hold") != std::string::npos);
+    AutopilotAction press_with_language = bar("press", "dictate");
+    press_with_language.language = "en";
+    press_with_language.has_language = true;
+    CHECK(why({press_with_language}).find("only read by set_dictation") != std::string::npos);
 }

@@ -63,10 +63,6 @@ Other ways in:
 
 The current app on the console, Developer Mode. The LAN API address is redacted.
 
-<img src="https://raw.githubusercontent.com/gianlucamazza/xllama/main/docs/media/xllama-chat-multiturn.gif" alt="A multi-turn chat in xllama on the console: a question about the capital of France, two follow-up turns about a landmark and its Italian name, then the Settings dialog with the model picker. The LAN API address and the footer figures are redacted." width="720">
-
-A short multi-turn chat and the Settings dialog, Developer Mode; not a speed claim. Video: [`xllama-chat-multiturn.mp4`](docs/media/xllama-chat-multiturn.mp4).
-
 Older recordings and their capture notes: [docs/screenshots](docs/screenshots/README.md).
 
 ## What you can do
@@ -97,7 +93,7 @@ Each chart states its source files, run dates and builds; not a speed claim beyo
 | LFM2.5 230M `lfm25-230m` | chat (floor) | QAD GGUF Q4_0 | 149 MB | 2048 (app default) | 127.0 (llama.cpp CPU) | 234 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv) |
 | LFM2.5 350M `lfm25-350m` | chat | QAD GGUF Q4_0 | 219 MB | 2048 (app default) | 98.3 (llama.cpp CPU) | 311 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv) |
 | Gemma 3 270M `gemma3-270m` | chat | GGUF Q4_K_M | 253 MB | 2048 (app default) | 79.9 (llama.cpp CPU) | 366 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/gemma3-270m-q4km-cpu-t6.csv) |
-| SmolLM2 360M `smollm2-360m-cpu-int4` | chat | ONNX int4 | 421 MB | set by the ONNX export | 74.8 (ONNX CPU) | 708 | not measured | [2026-07-25](bench/results/t6-shipped-confirm.csv) |
+| SmolLM2 360M `smollm2-360m-cpu-int4` | chat | ONNX int4 | 421 MB | set by the ONNX export | 71.9 (ONNX CPU) | 524 | not measured | [2026-12-02](bench/results/2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv) |
 | Qwen3.5 0.8B `qwen35-0.8b` | chat | GGUF Q4_K_M | 533 MB | 2048 (app default) | 34.3 (llama.cpp CPU) | 715 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6.csv) |
 | LFM2.5 1.2B Instruct `lfm25-1.2b-instruct` | chat (balanced) | QAD GGUF Q4_0 | 696 MB | 2048 (app default) | 74.4 (llama.cpp d3d12 GPU)<br>39.8 (llama.cpp CPU) | 861 (llama.cpp d3d12 GPU)<br>786 (llama.cpp CPU) | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv)<br>[2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv) |
 | SmolLM2 360M `smollm2-360m-dml-fp16-v2` | chat | ONNX fp16 | 729 MB | set by the ONNX export | 41.2 (ONNX DirectML GPU) | 1206 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2.csv) |
@@ -111,6 +107,7 @@ Each chart states its source files, run dates and builds; not a speed claim beyo
 | LFM2.5 8B-A1B `lfm25-8b-a1b` | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 3553 | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](bench/results/phase15-moe-console.csv) |
 | Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 533 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
 | Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 1176 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
+| LFM3 1.7B ¹ `lfm3-1.7b` | thinking | QAD GGUF Q4_0 | 1050 MB | 4096 | not measured | not measured | not measured | not measured |
 
 Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](docs/model-matrix.md).
 
@@ -208,7 +205,7 @@ The DOI badge and version DOI are synchronized from `release.toml`.
 ## Acknowledgements, licence and trademarks
 
 - [`llama.cpp`](https://github.com/ggml-org/llama.cpp) — Georgi Gerganov
-- [ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai) — Microsoft
+- ONNX Runtime GenAI — Microsoft
 - The Xbox Developer Mode community
 - Andrei David's `llama2.c` port to Xbox 360
 

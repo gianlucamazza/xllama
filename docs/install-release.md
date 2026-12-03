@@ -278,7 +278,7 @@ Notes:
 
 Launch xllama from Dev Home (or `./scripts/deploy.sh start-app`). On a first
 launch the app shows a **Before you start** dialog (generated-text limits and
-"not affiliated with Microsoft"). After you accept it, the app opens
+"not affiliated with or endorsed by Microsoft"). After you accept it, the app opens
 **Choose a model**: the catalogue's chat models with download size and measured
 Series S speed, with **LFM2.5-350M** (~219 MB) preselected as recommended. No
 model ships in the package and none downloads until you pick one; the download

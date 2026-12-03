@@ -114,6 +114,7 @@ TEST_CASE("app settings: round trip keeps every field, floats included") {
     s.dictation_language = "it";
     s.dictation_model = "whisper-small-dml-fp16";
     s.dictation_device = "\\\\?\\SWD#MMDEVAPI#{0.0.1.00000000}.{guid}";
+    s.reasoning_budget = 512;
     const std::string text = format_app_settings(s);
     CHECK(text.back() == '\n');
     const auto r = parse_app_settings(text);
@@ -264,4 +265,64 @@ TEST_CASE("app settings: the settings-modern preset holds only real overrides") 
     // The two overrides the preset exists for (docs/recommended-config.md).
     CHECK(whole.settings.routing == 2);
     CHECK(whole.settings.diffuse_taesd_vae);
+}
+
+TEST_CASE("app settings: reasoning budget (#680) is off unless set, and range-checked") {
+    CHECK(AppSettings{}.reasoning_budget == xllama::kReasoningBudgetOff);
+    // A file from before the setting existed: no budget.
+    CHECK(parse_app_settings(R"({"sampling": {"n_predict": 1024}})").settings.reasoning_budget ==
+          xllama::kReasoningBudgetOff);
+    // Written explicitly, off included, so the file says what the app does.
+    CHECK(format_app_settings(AppSettings{}).find("\"reasoning_budget\": -1") != std::string::npos);
+    for (int ok : {0, 512, xllama::settings_limits::kReasoningBudgetMax, -1}) {
+        const auto r =
+            parse_app_settings(R"({"sampling": {"reasoning_budget": )" + std::to_string(ok) + "}}");
+        CHECK(r.rejected.empty());
+        CHECK(r.settings.reasoning_budget == ok);
+    }
+    for (const char* bad : {"-2", "2048", "12.5", "\"512\"", "true"}) {
+        const auto r =
+            parse_app_settings(std::string(R"({"sampling": {"reasoning_budget": )") + bad + "}}");
+        CHECK_MESSAGE(rejected(r, "sampling.reasoning_budget"), bad);
+        CHECK(r.settings.reasoning_budget == xllama::kReasoningBudgetOff);
+    }
+}
+
+TEST_CASE("app settings: the selected model is settings.json's, else model.txt's") {
+    using xllama::selected_model_id;
+    CHECK(selected_model_id(std::string(R"({"model":"personalized"})"), "lfm25-350m") ==
+          "personalized");
+    CHECK(selected_model_id(std::string(R"({"model":""})"), "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::string(R"({"kv_reuse":true})"), "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::string("not json"), "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::nullopt, "lfm25-350m") == "lfm25-350m");
+    CHECK(selected_model_id(std::nullopt, "").empty());
+}
+
+TEST_CASE("app settings: the dictation fields and the reasoning budget are independent") {
+    // Both branches added a field to the same file (#1089 dictation, #1099
+    // reasoning budget): each must read, write and reject on its own.
+    const auto both = parse_app_settings(
+        R"({"dictation_language": "it", "dictation_model": "whisper-small-dml-fp16",
+            "dictation_device": "mic-1", "sampling": {"reasoning_budget": 256}})");
+    CHECK(both.rejected.empty());
+    CHECK(both.settings.reasoning_budget == 256);
+    CHECK(both.settings.dictation_language == "it");
+    CHECK(both.settings.dictation_model == "whisper-small-dml-fp16");
+    CHECK(both.settings.dictation_device == "mic-1");
+    const std::string text = format_app_settings(both.settings);
+    CHECK(text.find("\"reasoning_budget\": 256") != std::string::npos);
+    CHECK(text.find("\"dictation_language\": \"it\"") != std::string::npos);
+
+    // A bad dictation language leaves the budget alone, and the other way round.
+    const auto bad_lang = parse_app_settings(
+        R"({"dictation_language": "italian", "sampling": {"reasoning_budget": 256}})");
+    CHECK(rejected(bad_lang, "dictation_language"));
+    CHECK_FALSE(rejected(bad_lang, "sampling.reasoning_budget"));
+    CHECK(bad_lang.settings.reasoning_budget == 256);
+    const auto bad_budget = parse_app_settings(
+        R"({"dictation_language": "en", "sampling": {"reasoning_budget": "lots"}})");
+    CHECK(rejected(bad_budget, "sampling.reasoning_budget"));
+    CHECK_FALSE(rejected(bad_budget, "dictation_language"));
+    CHECK(bad_budget.settings.dictation_language == "en");
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "xllama/personalize.h"
+#include "xllama/api_chat_wire.h"
 #include "xllama/atomic_file.h"
 #include "xllama/json_utils.h"
 #include "xllama/preference_capture.h"
@@ -105,7 +106,7 @@ bool build_personalize_job(const PersonalizeSpec& spec, TrainingJob& out, std::s
 
     TrainingJob job;
     job.schema_version = 1;
-    job.name = spec.name.empty() ? "personalized" : spec.name;
+    job.name = spec.name.empty() ? kPersonalizedModelId : spec.name;
     job.method = TrainMethod::PartialFt;
     job.device = TrainDevice::Device;
     job.base_model = spec.base_model;
@@ -260,9 +261,8 @@ bool migrate_legacy_personalized(const fs::path& local, std::string* err) {
     }
 }
 
-bool recover_personalized_publication(const fs::path& local, std::string* err) {
-    return migrate_legacy_personalized(local, err) &&
-           recover_trained_publication(local, kPersonalizedModelId, err);
+bool recover_trained_storage(const fs::path& local, std::string* err) {
+    return migrate_legacy_personalized(local, err) && recover_trained_models(local, err);
 }
 
 TrainedBase personalize_base_provenance(const std::string& base_path,
@@ -293,11 +293,86 @@ TrainedBase personalize_base_provenance(const std::string& base_path,
     return base;
 }
 
-TrainedModel make_personalized_model(const TrainedBase& base, const std::string& created,
-                                     int samples, const TrainOutcome& outcome) {
+namespace {
+// Characters as typed: UTF-8 bytes that start a code point.
+std::size_t utf8_codepoint_count(std::string_view s) {
+    return static_cast<std::size_t>(std::count_if(
+        s.begin(), s.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+}
+} // namespace
+
+std::string trained_id_from_name(std::string_view name) {
+    std::string id;
+    bool gap = false;
+    for (const char raw : name) {
+        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(raw)));
+        const bool keep =
+            (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        if (!keep) {
+            gap = true;
+            continue;
+        }
+        if (gap && !id.empty() && id.back() != '-' && c != '-')
+            id.push_back('-');
+        gap = false;
+        if (id.empty() && !std::isalnum(static_cast<unsigned char>(c)))
+            continue; // an id starts with a letter or digit
+        id.push_back(c);
+    }
+    while (!id.empty() && !std::isalnum(static_cast<unsigned char>(id.back())))
+        id.pop_back();
+    if (id.size() > 64)
+        id.resize(64);
+    while (!id.empty() && !std::isalnum(static_cast<unsigned char>(id.back())))
+        id.pop_back();
+    return id;
+}
+
+std::optional<PersonalizeTarget> personalize_target(std::string_view name, std::time_t now,
+                                                    const std::vector<std::string>& reserved_ids,
+                                                    std::string* err) {
+    const auto blank = [](unsigned char c) { return std::isspace(c) != 0; };
+    while (!name.empty() && blank(static_cast<unsigned char>(name.front())))
+        name.remove_prefix(1);
+    while (!name.empty() && blank(static_cast<unsigned char>(name.back())))
+        name.remove_suffix(1);
+    PersonalizeTarget t;
+    if (name.empty()) {
+        const std::string ts = utc_timestamp(now); // 2026-12-01T21:00:00Z
+        std::string digits;
+        for (const char c : ts.substr(0, 19))
+            if (c != ':' && c != '-')
+                digits.push_back(c == 'T' ? '-' : c);
+        t.id = kPersonalizedIdPrefix + digits;
+        t.display = "Personalized " + ts.substr(0, 10) + " " + ts.substr(11, 5) + " UTC";
+        return t;
+    }
+    if (utf8_codepoint_count(name) > kPersonalizeNameMax) {
+        set_err(err,
+                "The name is longer than " + std::to_string(kPersonalizeNameMax) + " characters.");
+        return std::nullopt;
+    }
+    t.id = trained_id_from_name(name);
+    if (!trained_model_id_valid(t.id)) {
+        set_err(err, "Use letters or digits in the name.");
+        return std::nullopt;
+    }
+    if (std::find(reserved_ids.begin(), reserved_ids.end(), t.id) != reserved_ids.end()) {
+        set_err(err, "\"" + t.id +
+                         "\" is a catalogue model or a LoRA adapter, which a run cannot "
+                         "replace. Choose another name.");
+        return std::nullopt;
+    }
+    t.display = std::string(name);
+    return t;
+}
+
+TrainedModel make_personalized_model(const PersonalizeTarget& target, const TrainedBase& base,
+                                     const std::string& created, int samples,
+                                     const TrainOutcome& outcome) {
     TrainedModel m;
-    m.id = kPersonalizedModelId;
-    m.display = kPersonalizedDisplay;
+    m.id = target.id;
+    m.display = target.display;
     m.base = base;
     m.method = "partial_ft";
     m.created = created;
@@ -310,8 +385,7 @@ TrainedModel make_personalized_model(const TrainedBase& base, const std::string&
 
 bool publish_personalized_model(const fs::path& local, const TrainedModel& meta,
                                 const fs::path& merged, std::string* err) {
-    if (!recover_personalized_publication(local, err) ||
-        !publish_trained_model(local, meta, merged, err))
+    if (!recover_trained_storage(local, err) || !publish_trained_model(local, meta, merged, err))
         return false;
     // The published copy is the model now; the run's merged.gguf is a
     // duplicate of several hundred MB.
@@ -327,20 +401,13 @@ PreferenceSampleCounts count_preference_samples(const std::string& samples_path)
         return counts;
     std::string line;
     while (std::getline(in, line)) {
-        // Skip empty / whitespace.
-        size_t i = 0;
-        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])))
-            ++i;
-        if (i >= line.size())
+        // The engine's own reading (parse_preference_sample): an unlabelled,
+        // dislike or malformed line is not a sample it would train on.
+        PreferenceSample sample;
+        if (!parse_preference_sample(line, sample) || sample.label.empty() ||
+            sample.label == "dislike")
             continue;
-        // Engine skips dislike; do not count them for preflight.
-        if (line.find("\"label\":\"dislike\"") != std::string::npos ||
-            line.find("\"label\": \"dislike\"") != std::string::npos)
-            continue;
-        // Require a label field so garbage lines are ignored.
-        if (line.find("\"label\"") == std::string::npos)
-            continue;
-        if (preference_sample_origin(line) == SampleOrigin::Gui)
+        if (sample.origin == SampleOrigin::Gui)
             ++counts.gui;
         else
             ++counts.lan;
@@ -565,8 +632,11 @@ std::string format_train_progress_json(const DeviceTrainProgress& p) {
 }
 
 std::string format_train_outcome_json(const TrainOutcome& outcome) {
-    return std::string("{\"outcome\":\"") + train_outcome_name(outcome.kind) + "\",\"message\":\"" +
-           json_escape(format_train_outcome(outcome)) + "\"}";
+    std::string out = std::string("{\"outcome\":\"") + train_outcome_name(outcome.kind) +
+                      "\",\"message\":\"" + json_escape(format_train_outcome(outcome)) + "\"";
+    if (outcome.kind == TrainOutcomeKind::Published && !outcome.model.empty())
+        out += ",\"model\":\"" + json_escape(outcome.model) + "\"";
+    return out + "}";
 }
 
 std::string parse_train_result_done(const std::string& content) {

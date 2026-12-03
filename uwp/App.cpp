@@ -40,8 +40,12 @@
 // Defined in the headless section below; also used by the in-process
 // diffusion experiment in App::OnLaunched.
 static std::wstring flag_path_if_present(const wchar_t* name);
-static void run_gpustep_headless() {
-    ::xllama::bridge::run_gpustep(/*inproc=*/false);
+// The operator-declared hardware a probe flag holds (#1022), read before the
+// flag is consumed. An unreadable or invalid flag gives "": the rows then say
+// xbox-unknown (declared_benchmark_host).
+static std::string read_flag_hardware(const std::wstring& path) {
+    std::ifstream flag(std::filesystem::path(path), std::ios::binary);
+    return ::xllama::read_benchmark_hardware_flag(flag);
 }
     #endif
 
@@ -324,9 +328,9 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
             const auto root =
                 winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
             std::string recovery_error;
-            if (!::xllama::recover_personalized_publication(std::filesystem::path(root.c_str()),
-                                                            &recovery_error))
-                ::xllama::log_output("[xllama] personalized model recovery: " + recovery_error);
+            if (!::xllama::recover_trained_storage(std::filesystem::path(root.c_str()),
+                                                   &recovery_error))
+                ::xllama::log_output("[xllama] trained model recovery: " + recovery_error);
             log_write("[xllama] building MainPageController\n");
             m_controller = std::make_shared<::xllama::MainPageController>();
             log_write("[xllama] MainPageController built\n");
@@ -393,6 +397,7 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
         // D3D12 device alive — chat and the LAN API live in this process.
         std::wstring gpustep_inproc = flag_path_if_present(L"gpustep-inproc.flag");
         if (!gpustep_inproc.empty()) {
+            const std::string hardware = read_flag_hardware(gpustep_inproc);
             _wremove(gpustep_inproc.c_str());
             auto compute_permit = ::xllama::try_acquire_compute_job();
             if (!compute_permit) {
@@ -400,10 +405,10 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
             } else {
                 log_write(
                     "[xllama] gpustep-inproc.flag detected -> D1 probe in the XAML process\n");
-                std::thread([permit = std::move(compute_permit)] {
+                std::thread([permit = std::move(compute_permit), hardware] {
                     (void)permit;
                     winrt::init_apartment(); // MTA: resolve_local_path uses ApplicationData
-                    ::xllama::bridge::run_gpustep(/*inproc=*/true);
+                    ::xllama::bridge::run_gpustep(/*inproc=*/true, hardware);
                 }).detach();
             }
         }
@@ -559,42 +564,44 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         std::wstring membw_flag = flag_path_if_present(L"membw.flag");
         if (!membw_flag.empty()) {
+            const std::string hardware = read_flag_hardware(membw_flag);
             _wremove(membw_flag.c_str());
             ::xllama::log_output("[xllama] membw.flag detected -> headless membw mode\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&::xllama::bridge::run_membw, "membw"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware] { ::xllama::bridge::run_membw(hardware); }, "membw"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring diskbw_flag = flag_path_if_present(L"diskbw.flag");
         if (!diskbw_flag.empty()) {
+            const std::string hardware = read_flag_hardware(diskbw_flag);
             _wremove(diskbw_flag.c_str());
             ::xllama::log_output("[xllama] diskbw.flag detected -> headless diskbw mode\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&::xllama::bridge::run_diskbw, "diskbw"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware] { ::xllama::bridge::run_diskbw(hardware); }, "diskbw"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring gpubw_flag = flag_path_if_present(L"gpubw.flag");
         if (!gpubw_flag.empty()) {
+            const std::string hardware = read_flag_hardware(gpubw_flag);
             _wremove(gpubw_flag.c_str());
             ::xllama::log_output("[xllama] gpubw.flag detected -> headless gpubw mode (#211)\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&::xllama::bridge::run_gpubw, "gpubw"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware] { ::xllama::bridge::run_gpubw(hardware); }, "gpubw"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring gpugemv_flag = flag_path_if_present(L"gpugemv.flag");
         if (!gpugemv_flag.empty()) {
+            const std::string hardware = read_flag_hardware(gpugemv_flag);
             _wremove(gpugemv_flag.c_str());
             ::xllama::log_output(
                 "[xllama] gpugemv.flag detected -> headless Q4_K GEMV mode (#228)\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&::xllama::bridge::run_gpugemv, "gpugemv"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware] { ::xllama::bridge::run_gpugemv(hardware); }, "gpugemv"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring d3d12be_flag = flag_path_if_present(L"d3d12be.flag");
         if (!d3d12be_flag.empty()) {
-            std::ifstream flag(std::filesystem::path(d3d12be_flag), std::ios::binary);
-            const std::string hardware = ::xllama::read_benchmark_hardware_flag(flag);
-            flag.close();
+            const std::string hardware = read_flag_hardware(d3d12be_flag);
             if (_wremove(d3d12be_flag.c_str()) != 0) {
                 ::xllama::log_output("[xllama] d3d12be: could not consume d3d12be.flag\n");
                 return 1;
@@ -655,19 +662,22 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         std::wstring gpustep_flag = flag_path_if_present(L"gpustep.flag");
         if (!gpustep_flag.empty()) {
+            const std::string hardware = read_flag_hardware(gpustep_flag);
             _wremove(gpustep_flag.c_str());
             ::xllama::log_output(
                 "[xllama] gpustep.flag detected -> headless GGUF GPU decode probe D1\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&run_gpustep_headless, "gpustep"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware] { ::xllama::bridge::run_gpustep(/*inproc=*/false, hardware); },
+                "gpustep"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring ramceil_flag = flag_path_if_present(L"ramceil.flag");
         if (!ramceil_flag.empty()) {
+            const std::string hardware = read_flag_hardware(ramceil_flag);
             _wremove(ramceil_flag.c_str());
             ::xllama::log_output("[xllama] ramceil.flag detected -> headless heap-ceiling probe\n");
-            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-                winrt::make<HeadlessView>(&::xllama::bridge::run_ramceil, "ramceil"));
+            winrt::Windows::ApplicationModel::Core::CoreApplication::Run(winrt::make<HeadlessView>(
+                [hardware] { ::xllama::bridge::run_ramceil(hardware); }, "ramceil"));
             return 0; // not reached: CoreApplication::Exit terminates the process
         }
         std::wstring mic_flag = flag_path_if_present(L"mic.flag");

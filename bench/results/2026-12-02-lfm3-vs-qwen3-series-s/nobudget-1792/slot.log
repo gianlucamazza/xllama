@@ -1,0 +1,80 @@
+[02:56:11] === slot start 2026-12-03T01:56:11Z ===
+[02:56:12] installed GianlucaMazza.xllama_1.12.0.3615_x64__pj67f1fcj4n14 (rev 3615)
+[02:56:12] local GGUF sha256 ...
+/home/gianluca/.cache/xllama-host-models/522/LFM3-1.7B-QAD-Q4_0.gguf: OK
+[02:56:24] owner files: 43
+[02:56:28] uploading the GGUF (1.05 GB) ...
+{"status": 200, "time_to_answer_s": 5.37, "decode_tok_s": 27.67, "finish_reason": "stop"}
+[02:57:27] probe lfm3-1.7b: thinking on, {"time_to_answer_s":5.37,"decode_tok_s":27.67,"finish_reason":"stop"}
+[02:58:00] block 0 lfm3-1.7b item 0 key 13: {"status": 200, "time_to_answer_s": 29.548, "decode_tok_s": 26.57, "finish_reason": "stop"} pass
+[02:58:51] block 0 lfm3-1.7b item 1 key 51: {"status": 200, "time_to_answer_s": 50.991, "decode_tok_s": 26.07, "finish_reason": "stop"} pass
+[02:59:56] block 0 lfm3-1.7b item 2 key 54: {"status": 200, "time_to_answer_s": 65.372, "decode_tok_s": 25.73, "finish_reason": "stop"} pass
+[03:00:14] block 0 lfm3-1.7b item 3 key 61: {"status": 200, "time_to_answer_s": 17.817, "decode_tok_s": 26.94, "finish_reason": "stop"} pass
+[03:00:35] block 0 lfm3-1.7b item 4 key 65: {"status": 200, "time_to_answer_s": 20.359, "decode_tok_s": 26.89, "finish_reason": "stop"} pass
+[03:00:45] block 0 lfm3-1.7b item 5 key 88: {"status": 200, "time_to_answer_s": 9.863, "decode_tok_s": 27.26, "finish_reason": "stop"} pass
+[03:01:57] block 0 lfm3-1.7b item 6 key 93: {"status": 200, "time_to_answer_s": 71.509, "decode_tok_s": 25.68, "finish_reason": "length"} fail
+[03:02:22] block 0 lfm3-1.7b item 7 key 114: {"status": 200, "time_to_answer_s": 25.788, "decode_tok_s": 26.71, "finish_reason": "stop"} pass
+[03:02:39] block 0 lfm3-1.7b item 8 key 135: {"status": 200, "time_to_answer_s": 16.866, "decode_tok_s": 27.04, "finish_reason": "stop"} pass
+[03:02:59] block 0 lfm3-1.7b item 9 key 142: {"status": 200, "time_to_answer_s": 19.831, "decode_tok_s": 26.95, "finish_reason": "stop"} pass
+[03:03:42] block 1 lfm3-1.7b item 10 key 146: {"status": 200, "time_to_answer_s": 39.329, "decode_tok_s": 26.36, "finish_reason": "stop"} pass
+[03:04:02] block 1 lfm3-1.7b item 11 key 161: {"status": 200, "time_to_answer_s": 19.524, "decode_tok_s": 26.89, "finish_reason": "stop"} pass
+[03:04:21] block 1 lfm3-1.7b item 12 key 163: {"status": 200, "time_to_answer_s": 19.266, "decode_tok_s": 26.92, "finish_reason": "stop"} fail
+[03:04:31] block 1 lfm3-1.7b item 13 key 178: {"status": 200, "time_to_answer_s": 9.212, "decode_tok_s": 27.29, "finish_reason": "stop"} pass
+[03:05:08] block 1 lfm3-1.7b item 14 key 189: {"status": 200, "time_to_answer_s": 37.44, "decode_tok_s": 26.45, "finish_reason": "stop"} pass
+[03:05:18] block 1 lfm3-1.7b item 15 key 191: {"status": 200, "time_to_answer_s": 9.327, "decode_tok_s": 27.27, "finish_reason": "stop"} pass
+[03:05:46] block 1 lfm3-1.7b item 16 key 198: {"status": 200, "time_to_answer_s": 28.666, "decode_tok_s": 26.66, "finish_reason": "stop"} pass
+[03:06:31] block 1 lfm3-1.7b item 17 key 206: {"status": 200, "time_to_answer_s": 44.69, "decode_tok_s": 26.25, "finish_reason": "stop"} pass
+[03:07:03] block 1 lfm3-1.7b item 18 key 209: {"status": 200, "time_to_answer_s": 31.716, "decode_tok_s": 26.63, "finish_reason": "stop"} pass
+[03:07:20] block 1 lfm3-1.7b item 19 key 228: {"status": 200, "time_to_answer_s": 16.44, "decode_tok_s": 27.05, "finish_reason": "stop"} pass
+[03:08:34] block 2 lfm3-1.7b item 20 key 255: {"status": 200, "time_to_answer_s": 70.964, "decode_tok_s": 25.74, "finish_reason": "length"} fail
+[03:08:42] block 2 lfm3-1.7b item 21 key 285: {"status": 200, "time_to_answer_s": 8.038, "decode_tok_s": 27.4, "finish_reason": "stop"} pass
+[03:09:24] block 2 lfm3-1.7b item 22 key 292: {"status": 200, "time_to_answer_s": 41.912, "decode_tok_s": 26.34, "finish_reason": "stop"} pass
+[03:09:39] block 2 lfm3-1.7b item 23 key 318: {"status": 200, "time_to_answer_s": 14.107, "decode_tok_s": 27.1, "finish_reason": "stop"} pass
+[03:10:03] block 2 lfm3-1.7b item 24 key 326: {"status": 200, "time_to_answer_s": 24.028, "decode_tok_s": 26.78, "finish_reason": "stop"} pass
+[03:10:24] block 2 lfm3-1.7b item 25 key 333: {"status": 200, "time_to_answer_s": 20.874, "decode_tok_s": 26.84, "finish_reason": "stop"} pass
+[03:10:38] block 2 lfm3-1.7b item 26 key 334: {"status": 200, "time_to_answer_s": 13.651, "decode_tok_s": 27.09, "finish_reason": "stop"} pass
+[03:11:04] block 2 lfm3-1.7b item 27 key 350: {"status": 200, "time_to_answer_s": 25.961, "decode_tok_s": 26.71, "finish_reason": "stop"} pass
+[03:11:22] block 2 lfm3-1.7b item 28 key 393: {"status": 200, "time_to_answer_s": 18.613, "decode_tok_s": 27.01, "finish_reason": "stop"} pass
+[03:12:34] block 2 lfm3-1.7b item 29 key 407: {"status": 200, "time_to_answer_s": 71.622, "decode_tok_s": 25.67, "finish_reason": "length"} fail
+[03:12:49] block 3 lfm3-1.7b item 30 key 429: {"status": 200, "time_to_answer_s": 11.494, "decode_tok_s": 27.18, "finish_reason": "stop"} pass
+[03:13:05] block 3 lfm3-1.7b item 31 key 432: {"status": 200, "time_to_answer_s": 16.085, "decode_tok_s": 26.95, "finish_reason": "stop"} pass
+[03:13:15] block 3 lfm3-1.7b item 32 key 435: {"status": 200, "time_to_answer_s": 9.874, "decode_tok_s": 27.21, "finish_reason": "stop"} pass
+[03:13:31] block 3 lfm3-1.7b item 33 key 440: {"status": 200, "time_to_answer_s": 15.121, "decode_tok_s": 27.1, "finish_reason": "stop"} pass
+[03:13:46] block 3 lfm3-1.7b item 34 key 447: {"status": 200, "time_to_answer_s": 15.019, "decode_tok_s": 27.08, "finish_reason": "stop"} pass
+[03:13:54] block 3 lfm3-1.7b item 35 key 449: {"status": 200, "time_to_answer_s": 7.482, "decode_tok_s": 27.35, "finish_reason": "stop"} pass
+[03:14:06] block 3 lfm3-1.7b item 36 key 451: {"status": 200, "time_to_answer_s": 12.678, "decode_tok_s": 27.11, "finish_reason": "stop"} pass
+[03:14:33] block 3 lfm3-1.7b item 37 key 457: {"status": 200, "time_to_answer_s": 26.521, "decode_tok_s": 26.69, "finish_reason": "stop"} pass
+[03:14:59] block 3 lfm3-1.7b item 38 key 466: {"status": 200, "time_to_answer_s": 25.338, "decode_tok_s": 26.79, "finish_reason": "stop"} pass
+[03:15:14] block 3 lfm3-1.7b item 39 key 469: {"status": 200, "time_to_answer_s": 15.39, "decode_tok_s": 27.03, "finish_reason": "stop"} pass
+[03:15:27] block 4 lfm3-1.7b item 40 key 476: {"status": 200, "time_to_answer_s": 9.572, "decode_tok_s": 27.26, "finish_reason": "stop"} pass
+[03:15:45] block 4 lfm3-1.7b item 41 key 501: {"status": 200, "time_to_answer_s": 18.078, "decode_tok_s": 26.96, "finish_reason": "stop"} pass
+[03:16:54] block 4 lfm3-1.7b item 42 key 505: {"status": 200, "time_to_answer_s": 68.624, "decode_tok_s": 25.71, "finish_reason": "stop"} pass
+[03:18:01] block 4 lfm3-1.7b item 43 key 538: {"status": 200, "time_to_answer_s": 66.814, "decode_tok_s": 25.8, "finish_reason": "stop"} pass
+[03:18:36] block 4 lfm3-1.7b item 44 key 541: {"status": 200, "time_to_answer_s": 34.246, "decode_tok_s": 26.54, "finish_reason": "stop"} pass
+[03:18:50] block 4 lfm3-1.7b item 45 key 542: {"status": 200, "time_to_answer_s": 14.144, "decode_tok_s": 27.1, "finish_reason": "stop"} pass
+[03:20:01] block 4 lfm3-1.7b item 46 key 546: {"status": 200, "time_to_answer_s": 70.985, "decode_tok_s": 25.74, "finish_reason": "length"} fail
+[03:20:08] block 4 lfm3-1.7b item 47 key 548: {"status": 200, "time_to_answer_s": 6.909, "decode_tok_s": 27.45, "finish_reason": "stop"} pass
+[03:21:19] block 4 lfm3-1.7b item 48 key 552: {"status": 200, "time_to_answer_s": 71.127, "decode_tok_s": 25.72, "finish_reason": "length"} fail
+[03:22:30] block 4 lfm3-1.7b item 49 key 563: {"status": 200, "time_to_answer_s": 70.904, "decode_tok_s": 25.74, "finish_reason": "length"} fail
+[03:22:34] models\lfm3-1.7b after delete: 0 item(s)
+[03:22:35] localstate restored: PASS; LFM3 files removed: PASS
+running: GianlucaMazza.xllama_1.12.0.3615_x64__pj67f1fcj4n14
+final /health 200
+
+================ #522 LFM3 vs qwen3-1.7b, Series S — 2026-12-03T02:22:53Z — GianlucaMazza.xllama_1.12.0.3615_x64__pj67f1fcj4n14
+model          passed   length   errors   median_s     p90_s     tok_s  peak_mib
+lfm3-1.7b       43/50        6        0      20.09      70.9     26.89      1212
+rule                                                 verdict
+100 timed requests complete, all 200, no stream error FAIL
+LFM3 median time-to-answer >= 15 % lower (ratio null) FAIL
+LFM3 correct >= qwen3 correct - 3                    PASS
+LFM3 peak WorkingSet <= 3584 MiB                     PASS
+console: LocalState restored                         PASS
+console: LFM3 (and any pulled model) removed         PASS
+console: owner sha256 identical                      PASS
+console: LocalState walk identical                   PASS
+console: no new crash dump                           PASS
+DECISION (preregistered rule): INVALID
+ocalState walk identical                   PASS
+console: no new crash dump                           PASS
+DECISION (preregistered rule): INVALID
