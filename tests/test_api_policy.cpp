@@ -75,13 +75,18 @@ TEST_CASE("OpenAI generation fields preserve typed defaults and name unsupported
             });
         return std::string(error ? error : "");
     };
-    for (const char* key : {"reasoning_budget_tokens", "max_reasoning_tokens"}) {
+    // #680: the budget fields are reasoning_control.h's to validate; only the
+    // unsettled max_reasoning_tokens is refused here.
+    for (const char* key : {"reasoning_budget_tokens", "thinking_budget_tokens"}) {
         CHECK(check(key, nullptr).empty());
-        CHECK(check(key, 0.0) == key);
-        CHECK(check(key, 32.0) == key);
-        CHECK(check(key, false) == key);
-        CHECK(check(key, std::monostate{}) == key);
+        CHECK(check(key, 32.0).empty());
     }
+    const std::string key = "max_reasoning_tokens";
+    CHECK(check(key.c_str(), nullptr).empty());
+    CHECK(check(key.c_str(), 0.0) == key);
+    CHECK(check(key.c_str(), 32.0) == key);
+    CHECK(check(key.c_str(), false) == key);
+    CHECK(check(key.c_str(), std::monostate{}) == key);
     CHECK(check("n", 1.0).empty());
     CHECK(check("n", 2.0) == "n");
     CHECK(check("n", true) == "n");

@@ -1,0 +1,6 @@
+{"model": "embed-bge-m3", "baseline": "embed-nomic-v2-moe", "task": "belebele-ita", "delta": -0.0007, "ci_low": -0.0093, "ci_high": 0.0072, "n": 900}
+{"model": "embed-bge-m3", "baseline": "embed-nomic-v2-moe", "task": "scifact", "delta": -0.0528, "ci_low": -0.0744, "ci_high": -0.0313, "n": 300}
+{"model": "embed-bge-m3", "baseline": "embed-nomic-v2-moe", "task": "all", "delta": -0.0137, "ci_low": -0.0224, "ci_high": -0.0055, "n": 1200}
+{"model": "embeddinggemma-2", "baseline": "embed-nomic-v2-moe", "task": "belebele-ita", "delta": 0.003, "ci_low": -0.0059, "ci_high": 0.0123, "n": 900}
+{"model": "embeddinggemma-2", "baseline": "embed-nomic-v2-moe", "task": "scifact", "delta": 0.082, "ci_low": 0.0532, "ci_high": 0.1119, "n": 300}
+{"model": "embeddinggemma-2", "baseline": "embed-nomic-v2-moe", "task": "all", "delta": 0.0227, "ci_low": 0.0126, "ci_high": 0.0322, "n": 1200}

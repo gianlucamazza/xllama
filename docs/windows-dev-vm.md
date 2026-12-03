@@ -77,7 +77,7 @@ The build script:
    `llamacpp` is the bench-only lane and the script default is an ORT-only local build).
 3. Signs the package with the test certificate.
 
-No model is packaged: distribution artifacts are prepared separately and must be self-contained (`scripts/merge_onnx_external_data.py`, `docs/uwp-constraints.md §8`).
+No model is packaged: distribution artifacts are prepared separately, with the weight layout their catalogue entry pins (`docs/uwp-constraints.md §8`).
 
 The package output is under:
 

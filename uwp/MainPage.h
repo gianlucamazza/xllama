@@ -178,8 +178,12 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     void ToggleLanAddress();
     #endif
     // Phase 11 (#116): in-app personalization — train on samples.jsonl, publish
-    // merged.gguf as catalogue entry "personalized".
-    void StartPersonalizeTrain();
+    // merged.gguf as a trained model of its own (#1076): |name| is what the user
+    // typed in Settings, empty for a dated personalized-<UTC stamp> id.
+    void StartPersonalizeTrain(std::wstring const& name = {});
+    // The ids a run may not publish as (personalize_target): every catalogue
+    // and override entry, and every trained LoRA adapter.
+    std::vector<std::string> ReservedTrainIds() const;
     // UI thread. A progress snapshot from the engine, the 1 s clock between
     // snapshots, and the one place a run ends.
     void ShowTrainProgress(const ::xllama::DeviceTrainProgress& p);
@@ -357,6 +361,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // ModelSampling() resolves them the way the LAN API does (model_sampling.h).
     ::xllama::SamplingOverrides m_sampling;
     int m_n_predict{::xllama::kDefaultNPredict};
+    // Settings reasoning_budget (#680): -1 = none. Applied per turn by
+    // chat_reasoning_budget (reasoning_control.h).
+    int m_reasoning_budget{::xllama::kReasoningBudgetOff};
 
     // Optional debug dashboard (Settings + LocalState\debug-dashboard.flag).
     // Off by default; the chat layout is unchanged while the panel is collapsed.

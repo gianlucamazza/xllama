@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -56,9 +57,12 @@ static_assert(kGgufNThreadsMax == GGML_MAX_N_THREADS,
 // The one place a GGUF context's parameters are decided: the session's own
 // context (ensure_ctx) and the memory dry run (estimate_session_memory) both
 // build them here, so the admission measures the context that will be made.
+// |rank| (#558) is an embedding context with rank pooling: a reranker's GGUF
+// may not declare it, and llama.cpp would open it with none.
 llama_context_params make_context_params(int n_ctx, int n_threads, int n_batch, int n_ubatch,
                                          int gpu_layers, bool kv_q8, bool prompt_lookup,
-                                         bool for_embedding) {
+                                         bool for_embedding, bool rank = false) {
+    for_embedding = for_embedding || rank;
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = static_cast<uint32_t>(n_ctx);
     cparams.n_threads = n_threads;
@@ -78,6 +82,8 @@ llama_context_params make_context_params(int n_ctx, int n_threads, int n_batch, 
         cparams.n_ubatch = cparams.n_batch;
         cparams.embeddings = true;
     }
+    if (rank)
+        cparams.pooling_type = LLAMA_POOLING_TYPE_RANK;
     if (kv_q8) {
         // #171: quantized V requires flash attention (the pin throws at context
         // creation with FA disabled, and AUTO may resolve to disabled) — force
@@ -160,16 +166,18 @@ class LlamaSession final : public Session {
     ContextShiftMode m_shift_mode = ContextShiftMode::None;
     bool m_can_shift = false;
 
+    bool m_rerank = false; // #558: a rank-pooling context, served by rerank() only
+
     explicit LlamaSession(LlamaModelPtr model, LlamaAdapterLoraPtr adapter, float lora_scale,
                           int n_ctx, int n_threads, int n_batch, int n_ubatch, bool kv_q8,
                           bool prompt_lookup, bool prefix_snapshots, int gpu_layers,
-                          std::string model_path, const llama_model_params& mparams)
+                          std::string model_path, const llama_model_params& mparams, bool rerank)
         : m_model(std::move(model)), m_adapter(std::move(adapter)), m_lora_scale(lora_scale),
           m_n_ctx(n_ctx), m_n_threads(n_threads), m_n_batch(n_batch), m_n_ubatch(n_ubatch),
           m_model_path(std::move(model_path)), m_mparams(mparams), m_kv_q8(kv_q8),
           m_prompt_lookup(prompt_lookup), m_prefix_snapshots(prefix_snapshots),
           m_gpu_layers(gpu_layers),
-          m_placed_layers(gguf_placed_gpu_layers(gpu_layers, m_model.get())) {}
+          m_placed_layers(gguf_placed_gpu_layers(gpu_layers, m_model.get())), m_rerank(rerank) {}
 
     // Embedding and default-KV fallback can allocate a different context than
     // the one admitted on load. Current process and GPU usage include weights.
@@ -227,7 +235,7 @@ class LlamaSession final : public Session {
         {
             llama_context_params cparams =
                 make_context_params(m_n_ctx, m_n_threads, m_n_batch, m_n_ubatch, m_gpu_layers,
-                                    m_kv_q8, m_prompt_lookup, for_embedding);
+                                    m_kv_q8, m_prompt_lookup, for_embedding, m_rerank);
             if (for_embedding && !admit_new_context(cparams, err))
                 return false;
             m_ctx.reset(llama_init_from_model(m_model.get(), cparams));
@@ -236,7 +244,7 @@ class LlamaSession final : public Session {
                            "to default cache types (#171)\n");
                 cparams =
                     make_context_params(m_n_ctx, m_n_threads, m_n_batch, m_n_ubatch, m_gpu_layers,
-                                        /*kv_q8=*/false, m_prompt_lookup, for_embedding);
+                                        /*kv_q8=*/false, m_prompt_lookup, for_embedding, m_rerank);
                 if (!admit_new_context(cparams, err))
                     return false;
                 m_ctx.reset(llama_init_from_model(m_model.get(), cparams));
@@ -298,6 +306,10 @@ class LlamaSession final : public Session {
     InferenceResult generate(const GenerateParams& gp) override try {
         InferenceResult res;
         res.gpu_layers = m_placed_layers;
+        if (m_rerank) {
+            res.error_msg = "a reranker session does not generate text; use rerank()";
+            return res;
+        }
 
         if (!ensure_ctx(&res.error_msg))
             return res;
@@ -786,6 +798,17 @@ class LlamaSession final : public Session {
         dlp.prompt_lookup = m_prompt_lookup;
         dlp.token_history = &m_kv_tokens;
         dlp.watchdog = &wd;
+        // #680: the reasoning budget, armed inside the block when the prompt
+        // already opened it (a template's thinking prefill).
+        ReasoningBudgetMeter budget(
+            gp.reasoning_budget,
+            !thinking_prefill_at_end(gp.prompt, ThinkingMarkup::ThinkTags).empty());
+        const std::vector<llama_token> reasoning_close =
+            gp.reasoning_budget >= 0 ? tokenize_reasoning_close(vocab) : std::vector<llama_token>{};
+        if (gp.reasoning_budget >= 0) {
+            dlp.reasoning_budget = &budget;
+            dlp.reasoning_close = &reasoning_close;
+        }
         wd.enter_decode(n_predict_eff);
         DecodeLoopResult dlr = decode_loop(dlp, res.output_text);
         res.d3d12_decode = d3d12_meter.take("decode");
@@ -969,6 +992,130 @@ class LlamaSession final : public Session {
         result.embedding.assign(values, values + n_embd);
         if (!normalize_embedding(result.embedding, params.dimensions, &result.error_msg))
             return result;
+        result.success = true;
+        return result;
+    }
+
+    // The text's tokens without special tokens: the pair's specials come from
+    // build_rerank_pair, as llama-server tokenizes each side (rerank.h).
+    std::vector<llama_token> tokenize_plain(const std::string& text) const {
+        const llama_vocab* vocab = llama_model_get_vocab(m_model.get());
+        const int32_t n = llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()),
+                                         nullptr, 0, /*add_special=*/false,
+                                         /*parse_special=*/false);
+        if (n == INT32_MIN || n >= 0)
+            return {};
+        std::vector<llama_token> out(static_cast<size_t>(-n));
+        if (llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()), out.data(), -n,
+                           /*add_special=*/false, /*parse_special=*/false) < 0)
+            return {};
+        return out;
+    }
+
+    // One pair through the rank-pooling context: its relevance logit, or
+    // nullopt with *err.
+    std::optional<float> score_pair(const std::vector<llama_token>& pair, std::string* err) {
+        llama_context* ctx = m_ctx.get();
+        llama_memory_clear(llama_get_memory(ctx), true);
+        llama_batch batch = llama_batch_init(static_cast<int32_t>(pair.size()), 0, 1);
+        struct BatchFree {
+            llama_batch& batch;
+            ~BatchFree() {
+                llama_batch_free(batch);
+            }
+        } batch_free{batch};
+        if (!batch.token || !batch.pos || !batch.n_seq_id || !batch.seq_id || !batch.logits) {
+            *err = "failed to allocate the rerank batch";
+            return std::nullopt;
+        }
+        batch.n_tokens = static_cast<int32_t>(pair.size());
+        for (int32_t i = 0; i < batch.n_tokens; ++i) {
+            batch.token[i] = pair[static_cast<size_t>(i)];
+            batch.pos[i] = i;
+            batch.n_seq_id[i] = 1;
+            batch.seq_id[i][0] = 0;
+            batch.logits[i] = (i == batch.n_tokens - 1) ? 1 : 0;
+        }
+        const int32_t rc = llama_model_has_encoder(m_model.get()) ? gguf_encode_checked(ctx, batch)
+                                                                  : gguf_decode_checked(ctx, batch);
+        if (rc != 0) {
+            *err = "llama.cpp failed to score a pair (code " + std::to_string(rc) + ")";
+            return std::nullopt;
+        }
+        // Rank pooling: float[n_cls_out] per sequence; the first is the score.
+        const float* score = llama_get_embeddings_seq(ctx, 0);
+        if (!score || !std::isfinite(score[0])) {
+            *err = "model did not produce a finite relevance score";
+            return std::nullopt;
+        }
+        return score[0];
+    }
+
+    RerankResult rerank(const RerankParams& params) override {
+        RerankResult result;
+        if (!m_rerank) {
+            result.error_msg = "this session was not opened as a reranker";
+            return result;
+        }
+        if (params.query.empty() || params.documents.empty()) {
+            result.error_msg =
+                params.query.empty() ? "query must not be empty" : "documents must not be empty";
+            return result;
+        }
+        std::string ctx_error;
+        if (!ensure_ctx(&ctx_error, true)) {
+            result.error_msg = "failed to create rerank context: " + ctx_error;
+            return result;
+        }
+        llama_context* ctx = m_ctx.get();
+        if (llama_pooling_type(ctx) != LLAMA_POOLING_TYPE_RANK ||
+            llama_model_n_cls_out(m_model.get()) < 1) {
+            result.error_msg = "model has no classifier head for rank pooling";
+            return result;
+        }
+
+        const llama_vocab* vocab = llama_model_get_vocab(m_model.get());
+        RerankPairSpecials specials;
+        specials.bos = llama_vocab_bos(vocab);
+        specials.eos = llama_vocab_eos(vocab);
+        specials.sep = llama_vocab_sep(vocab);
+        specials.add_bos = llama_vocab_get_add_bos(vocab);
+        specials.add_eos = llama_vocab_get_add_eos(vocab);
+        specials.add_sep = llama_vocab_get_add_sep(vocab);
+        // Non-causal: a pair must fit one physical micro-batch (make_context_params).
+        const int max_pair = std::min(m_n_ctx, static_cast<int>(llama_n_ubatch(ctx)));
+        result.max_pair_tokens = max_pair;
+
+        const std::vector<llama_token> query = tokenize_plain(params.query);
+        if (query.empty()) {
+            result.input_error = true;
+            result.error_msg = "query tokenization failed";
+            return result;
+        }
+
+        m_kv_tokens.clear();
+        drop_prefix_snapshot();
+        touch_kv();
+        std::vector<float> scores;
+        scores.reserve(params.documents.size());
+        for (const std::string& document : params.documents) {
+            bool truncated = false;
+            const auto pair = build_rerank_pair(query, tokenize_plain(document), specials, max_pair,
+                                                params.truncate, &truncated, &result.error_msg);
+            if (!pair) {
+                result.input_error = true;
+                return result;
+            }
+            const std::optional<float> score = score_pair(*pair, &result.error_msg);
+            if (!score)
+                return result;
+            scores.push_back(*score);
+            result.n_tokens += static_cast<int>(pair->size());
+            if (truncated)
+                ++result.truncated_pairs;
+        }
+        llama_memory_clear(llama_get_memory(ctx), true);
+        result.scores = std::move(scores);
         result.success = true;
         return result;
     }
@@ -1443,9 +1590,11 @@ std::optional<LlamaLoadPlan> plan_llama_load(const SessionParams& sp, std::strin
     if (plan.n_ctx < session_n_ctx(sp.n_ctx))
         log_output("[xllama] Session: n_ctx " + std::to_string(session_n_ctx(sp.n_ctx)) +
                    " capped at the model's trained context " + std::to_string(plan.n_ctx) + "\n");
+    // A reranker opens only its rank-pooling context, so that is what the load
+    // admits (#558).
     plan.chat_cparams =
         make_context_params(plan.n_ctx, plan.n_threads, sp.n_batch, sp.n_ubatch, plan.gpu_layers,
-                            sp.kv_q8, sp.prompt_lookup, /*for_embedding=*/false);
+                            sp.kv_q8, sp.prompt_lookup, /*for_embedding=*/false, sp.rerank);
     return plan;
 }
 
@@ -1528,7 +1677,7 @@ std::unique_ptr<Session> create_llama(const SessionParams& sp, std::string* err)
     return std::make_unique<LlamaSession>(LlamaModelPtr(raw_model), std::move(adapter),
                                           sp.lora_scale, n_ctx, n_threads, sp.n_batch, sp.n_ubatch,
                                           sp.kv_q8, sp.prompt_lookup, sp.prefix_snapshots,
-                                          gpu_layers, abs_path, mparams);
+                                          gpu_layers, abs_path, mparams, sp.rerank);
 }
 } // namespace detail
 

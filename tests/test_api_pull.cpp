@@ -62,9 +62,20 @@ TEST_CASE("Ollama pull admits a transcription model only on ORT GenAI (#912)") {
         {"w", "ort-genai", "transcription", "https://models.example/w", false, valid_pins}));
 }
 
-TEST_CASE("a pulled transcription model is not loaded as the resident session") {
+TEST_CASE("Ollama pull admits a reranker only as a GGUF (#558)") {
+    const std::vector<std::string> valid_pins{std::string(64, 'a')};
+    CHECK(xllama::api_pull_model_allowed(
+        {"rerank-bge-v2-m3", "gguf", "rerank", "https://models.example/r", true, valid_pins}));
+    CHECK_FALSE(xllama::api_pull_model_allowed(
+        {"r", "ort-genai", "rerank", "https://models.example/r", true, valid_pins}));
+    CHECK_FALSE(xllama::api_pull_model_allowed(
+        {"r", "gguf", "rerank", "https://models.example/r", false, valid_pins}));
+}
+
+TEST_CASE("a pulled transient-job model is not loaded as the resident session") {
     CHECK(xllama::api_pull_loads_session(""));
     CHECK(xllama::api_pull_loads_session("coding"));
     CHECK(xllama::api_pull_loads_session("embedding"));
     CHECK_FALSE(xllama::api_pull_loads_session("transcription"));
+    CHECK_FALSE(xllama::api_pull_loads_session("rerank"));
 }
