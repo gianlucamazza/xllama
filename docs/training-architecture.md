@@ -277,6 +277,19 @@ frozen at its original type.
 | evaluate       | In-process `Session` on the merged GGUF, greedy marker A/B (`eval.prompt` / `eval.expect_contains`).                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | publish        | Operator action (upload to `trained\<id>\` with `provenance.json`), same doctrine as Lane A.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
+### Dataset read, hash and refusals
+
+The engine reads the dataset file once, at most `kMaxTrainDatasetBytes`
+(32 MiB, a memory guard), hashes those bytes (SHA-256, llama.cpp's
+`vendor/hash`) and builds every document from that copy: a sample appended
+while the run is going neither changes the hash nor trains. Exact duplicate
+documents are dropped. After the model loads, a sample whose message text
+tokenizes (specials parsed, as the rendered document is) to a token the
+vocabulary marks as control is refused: otherwise a typed or LAN-sent
+`<|im_end|>` would write the turn structure the model learns. `result.json`
+records the hash, the size and every count under `dataset` (`TrainDatasetStats`
+in `training_params.h`).
+
 ### Retention gate
 
 `max_retention_loss_increase` (nats per token, 0 = off) makes a `partial_ft` job

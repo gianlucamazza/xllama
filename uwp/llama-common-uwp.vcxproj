@@ -106,6 +106,12 @@
        closure did not reference them: arg, console, debug, download,
        hf-cache, imatrix-loader, llguidance, preset, subproc. -->
   <ItemGroup>
+    <!-- vendor::hash: SHA-256 of a training dataset (device_train.cpp). -->
+    <ClCompile Include="..\llama.cpp\vendor\hash\hash.cpp" />
+    <ClCompile Include="..\llama.cpp\vendor\hash\sha256\sha256.c">
+      <AdditionalIncludeDirectories>$(ProjectDir)..\llama.cpp\vendor\hash;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
     <ClCompile Include="..\llama.cpp\common\chat.cpp" />
     <ClCompile Include="..\llama.cpp\common\chat-auto-parser-generator.cpp" />
     <ClCompile Include="..\llama.cpp\common\chat-auto-parser-helpers.cpp" />
