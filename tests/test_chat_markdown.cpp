@@ -147,6 +147,97 @@ TEST_CASE("chat markdown: a streamed reply never shows markup mid-token") {
     }
 }
 
+namespace {
+
+// lfm25-350m's reply on the Series S (#1130): the whole answer fenced as
+// markdown, with a python fence nested inside.
+const std::string kWrapped = "```markdown\n"
+                             "## Plan\n"
+                             "\n"
+                             "1. **Define** the problem\n"
+                             "2. *Research* solutions\n"
+                             "\n"
+                             "Python code:\n"
+                             "```python\n"
+                             "print(\"Hello\")\n"
+                             "```\n"
+                             "```";
+
+bool has_empty_code(const std::vector<MdBlock>& blocks) {
+    for (const MdBlock& b : blocks)
+        if (b.kind == MdBlockKind::Code && b.code.empty())
+            return true;
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("chat markdown: a reply fenced as markdown is shown as Markdown, nested code kept") {
+    const auto blocks = chat_markdown_blocks(kWrapped);
+    REQUIRE(blocks.size() == 5);
+    CHECK(blocks[0].kind == MdBlockKind::Heading);
+    CHECK(blocks[0].runs[0].text == "Plan");
+    CHECK(blocks[1].marker == "1.");
+    CHECK(blocks[1].runs[0] == MdRun{"Define", kMdBold});
+    CHECK(blocks[2].runs[0] == MdRun{"Research", kMdItalic});
+    CHECK(blocks[3].runs[0].text == "Python code:");
+    CHECK(blocks[4].kind == MdBlockKind::Code);
+    CHECK(blocks[4].lang == "python");
+    CHECK(blocks[4].code == "print(\"Hello\")");
+    CHECK_FALSE(has_empty_code(blocks)); // CommonMark alone leaves one at the end
+
+    // md, any case, text after the wrapper, a longer wrapper fence, tildes.
+    CHECK(visible("```MD\n**x**\n```\nafter") == "x\nafter");
+    CHECK(visible("```Markdown\n# T\n```") == "T");
+    CHECK(visible("````markdown\n*a*\n```js\nf()\n```\n````\nend") == "a\nf()\nend");
+    CHECK(visible("~~~md\n**b**\n~~~") == "b");
+    // An unnamed inner block before the wrapper's closer.
+    const auto plain = chat_markdown_blocks("```markdown\ntext\n```\nraw\n```\n```\nout");
+    REQUIRE(plain.size() == 3);
+    CHECK(plain[1].kind == MdBlockKind::Code);
+    CHECK(plain[1].code == "raw");
+    CHECK(plain[2].runs[0].text == "out");
+    // Never closed: the rest of the reply is the content.
+    CHECK(visible("```markdown\n**open**") == "open");
+}
+
+TEST_CASE("chat markdown: other fences, and a markdown fence inside one, stay code") {
+    const auto py = chat_markdown_blocks("```python\n**x**\n```");
+    REQUIRE(py.size() == 1);
+    CHECK(py[0].kind == MdBlockKind::Code);
+    CHECK(py[0].code == "**x**");
+    const auto nested = chat_markdown_blocks("````text\n```markdown\n**x**\n```\n````");
+    REQUIRE(nested.size() == 1);
+    CHECK(nested[0].code == "```markdown\n**x**\n```");
+    // An info word that only starts with md is not markdown.
+    CHECK(chat_markdown_blocks("```mdx\n*a*\n```")[0].kind == MdBlockKind::Code);
+}
+
+TEST_CASE("chat markdown: a markdown-fenced reply streams without a code pane flashing") {
+    for (const std::string& reply :
+         {kWrapped, std::string("Sure:\n\n```md\n- **one**\n- two\n```\nDone."),
+          std::string("````markdown\n*a*\n```js\nf()\n```\n````")}) {
+        CAPTURE(reply);
+        for (const std::string& part : prefixes(reply)) {
+            CAPTURE(part);
+            const auto blocks = chat_markdown_blocks(chat_markdown_streaming_view(part));
+            for (const MdBlock& b : blocks) {
+                if (b.kind == MdBlockKind::Code) {
+                    // Only the real inner block, never the wrapper ("mark…").
+                    CHECK((b.lang == "python" || b.lang == "js"));
+                    // A closing fence being typed is not code.
+                    CHECK(b.code.find('`') == std::string::npos);
+                } else {
+                    CHECK_FALSE(shows_markup(chat_markdown_visible_text({b})));
+                }
+            }
+        }
+        CHECK(chat_markdown_blocks(chat_markdown_streaming_view(reply)) ==
+              chat_markdown_blocks(reply));
+        CHECK_FALSE(has_empty_code(chat_markdown_blocks(reply)));
+    }
+}
+
 TEST_CASE("chat markdown: the streaming view closes an open fence and keeps it verbatim") {
     const std::string view = chat_markdown_streaming_view("Text\n\n```js\nlet a = '*';");
     const auto blocks = chat_markdown_blocks(view);

@@ -63,7 +63,8 @@ History:
 - headings a little larger than the text, horizontal rules as a line, bullet,
   numbered and task lists (☐ / ☑), and indented block quotes;
 - fenced code and tables in a monospace pane that scrolls sideways, with the
-  code exactly as the model wrote it;
+  code exactly as the model wrote it. A reply the model fenced whole as
+  `markdown` or `md` is shown formatted, with its own code blocks in panes;
 - a link as its text followed by its address in parentheses, and an image as
   its description and address. Nothing in a reply is a link you can follow,
   and HTML in a reply is shown as text.

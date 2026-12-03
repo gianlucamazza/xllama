@@ -5,6 +5,7 @@
 
 #include "md4c.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -315,9 +316,126 @@ bool is_word(char c) {
            (static_cast<unsigned char>(c) & 0x80) != 0;
 }
 
+// A code fence line (CommonMark: up to 3 spaces, then 3 or more ` or ~; a
+// backtick fence's info string holds no backtick). |line| has no "\n".
+struct Fence {
+    char ch = 0;
+    std::size_t len = 0;
+    std::string_view info; // trimmed
+    bool bare() const {
+        return info.empty();
+    }
+};
+
+bool parse_fence(std::string_view line, Fence& f) {
+    std::size_t i = 0;
+    while (i < line.size() && i < 3 && line[i] == ' ')
+        ++i;
+    if (i >= line.size() || (line[i] != '`' && line[i] != '~'))
+        return false;
+    const char c = line[i];
+    std::size_t n = 0;
+    while (i + n < line.size() && line[i + n] == c)
+        ++n;
+    if (n < 3)
+        return false;
+    std::string_view info = line.substr(i + n);
+    if (c == '`' && info.find('`') != std::string_view::npos)
+        return false;
+    const std::size_t b = info.find_first_not_of(" \t\r");
+    info = b == std::string_view::npos ? std::string_view{} : info.substr(b);
+    const std::size_t e = info.find_last_not_of(" \t\r");
+    info = e == std::string_view::npos ? std::string_view{} : info.substr(0, e + 1);
+    f = Fence{c, n, info};
+    return true;
+}
+
+bool closes(const Fence& open, const Fence& f) {
+    return f.bare() && f.ch == open.ch && f.len >= open.len;
+}
+
+// "```markdown" / "```md", any case: the model fenced its whole answer.
+bool is_markdown_info(std::string_view info) {
+    const std::string_view word = info.substr(0, info.find_first_of(" \t"));
+    auto same = [&](std::string_view w) {
+        return word.size() == w.size() &&
+               std::equal(word.begin(), word.end(), w.begin(), [](char a, char b) {
+                   return std::tolower(static_cast<unsigned char>(a)) == b;
+               });
+    };
+    return same("markdown") || same("md");
+}
+
+// Small models often fence a whole answer as ```markdown and nest a ```python
+// fence inside it, so CommonMark closes the wrapper at the inner block's
+// closer and opens an empty block at the wrapper's own. The reader wants the
+// answer, not its source: a markdown/md fence outside any other fence is
+// dropped and its content is parsed as Markdown. Its closer is found the way
+// the model meant it: the inner fences pair up (an opener, then a bare fence
+// that closes it), and a bare fence left open after the last pair is the
+// wrapper's own closer. Without one, the wrapper runs to the end of the reply
+// (still streaming, or never closed).
+std::string unwrap_markdown_fences(std::string_view text) {
+    std::vector<std::string_view> lines; // each with its "\n", if any
+    for (std::size_t pos = 0; pos < text.size();) {
+        const std::size_t nl = text.find('\n', pos);
+        const std::size_t end = nl == std::string_view::npos ? text.size() : nl + 1;
+        lines.push_back(text.substr(pos, end - pos));
+        pos = end;
+    }
+    auto fence_at = [&](std::size_t k, Fence& f) {
+        std::string_view l = lines[k];
+        if (!l.empty() && l.back() == '\n')
+            l.remove_suffix(1);
+        return parse_fence(l, f);
+    };
+
+    std::string out;
+    out.reserve(text.size());
+    std::vector<bool> drop(lines.size(), false);
+    bool in_fence = false;
+    Fence outer;
+    for (std::size_t k = 0; k < lines.size(); ++k) {
+        if (drop[k])
+            continue;
+        Fence f;
+        const bool is_fence = fence_at(k, f);
+        if (in_fence) {
+            if (is_fence && closes(outer, f))
+                in_fence = false;
+        } else if (is_fence && is_markdown_info(f.info)) {
+            bool inner_open = false;
+            Fence inner;
+            std::size_t inner_at = 0;
+            for (std::size_t j = k + 1; j < lines.size(); ++j) {
+                Fence g;
+                if (drop[j] || !fence_at(j, g))
+                    continue;
+                if (!inner_open) {
+                    inner_open = true;
+                    inner = g;
+                    inner_at = j;
+                } else if (closes(inner, g)) {
+                    inner_open = false;
+                }
+            }
+            if (inner_open && closes(f, inner))
+                drop[inner_at] = true;
+            continue; // the opener goes; its content is scanned as Markdown
+        } else if (is_fence) {
+            in_fence = true;
+            outer = f;
+        }
+        out.append(lines[k]);
+    }
+    return out;
+}
+
 } // namespace
 
-std::vector<MdBlock> chat_markdown_blocks(std::string_view text) {
+std::vector<MdBlock> chat_markdown_blocks(std::string_view raw) {
+    const std::string unwrapped = unwrap_markdown_fences(raw);
+    const std::string_view text = unwrapped;
     Builder builder;
     MD_PARSER parser{};
     parser.abi_version = 0;
@@ -329,15 +447,25 @@ std::vector<MdBlock> chat_markdown_blocks(std::string_view text) {
     parser.text = on_text;
     if (md_parse(text.data(), static_cast<MD_SIZE>(text.size()), &parser, &builder) != 0) {
         // md4c fails only on allocation; show the reply as it came.
-        MdBlock raw;
-        raw.runs.push_back(MdRun{std::string(text), 0});
-        return {raw};
+        MdBlock plain;
+        plain.runs.push_back(MdRun{std::string(raw), 0});
+        return {plain};
     }
     return builder.blocks;
 }
 
 std::string chat_markdown_streaming_view(std::string_view partial) {
-    std::string s(partial);
+    std::string s = unwrap_markdown_fences(partial);
+
+    // A fence line still being typed: its info string ("mark…" → "markdown")
+    // decides what it is, so it waits for its newline.
+    {
+        const std::size_t nl = s.rfind('\n');
+        const std::size_t last = nl == std::string::npos ? 0 : nl + 1;
+        Fence f;
+        if (last < s.size() && parse_fence(std::string_view(s).substr(last), f))
+            s.erase(last);
+    }
 
     // An open code fence: everything after it is verbatim, so close it and stop.
     {
@@ -373,6 +501,13 @@ std::string chat_markdown_streaming_view(std::string_view partial) {
             pos = end + 1;
         }
         if (in_fence) {
+            // A closing fence still being typed ("`", "``") is not code.
+            const std::size_t nl = s.rfind('\n');
+            const std::size_t last = nl == std::string::npos ? 0 : nl + 1;
+            const std::size_t mark = s.find_first_not_of(' ', last);
+            if (mark != std::string::npos &&
+                s.find_first_not_of(fence_char, mark) == std::string::npos)
+                s.erase(last);
             if (!s.empty() && s.back() != '\n')
                 s += '\n';
             s.append(fence_len, fence_char);

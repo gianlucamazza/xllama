@@ -12,7 +12,11 @@
 // block quotes, fenced and indented code (verbatim, never reformatted) and
 // tables. Nothing becomes an active element: a link shows its text and then its
 // URL in parentheses, an image its alt text and URL, and raw HTML its source
-// text. A line break in the reply stays a line break.
+// text. A line break in the reply stays a line break. A fence whose info word
+// is markdown or md (any case), outside any other fence, is not code: small
+// models fence a whole answer that way and nest a ```python block inside, so
+// its content is parsed as Markdown and its closer is the bare fence left open
+// once the inner fences pair up (not CommonMark's first bare fence).
 //
 // The LAN API never goes through this: it returns the model's text unchanged.
 // WinRT-free; host-tested in tests/test_chat_markdown.cpp.
