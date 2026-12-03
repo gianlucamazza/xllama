@@ -505,6 +505,11 @@ struct D3d12PhaseStats {
     double gpu_ms = 0.0;           // GPU timestamps; see gpu_time_valid()
     D3d12DispatchProfile dispatch; // per-dispatch timing, empty unless enabled
     D3d12LayerProfile layer;       // phase × layer × op; empty unless enabled
+    // Why each graph submission was made (#753); together they equal
+    // `submissions`, and one per graph_compute call that ran ops ends it.
+    std::uint64_t flush_end = 0;     // the end of a graph_compute call
+    std::uint64_t flush_input = 0;   // a matmul input written earlier in the same batch
+    std::uint64_t flush_scratch = 0; // the staging scratch could not hold the next op
     bool gpu_time_valid() const {
         return submissions > 0 && ts_missing == 0;
     }

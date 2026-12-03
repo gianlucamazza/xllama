@@ -20,6 +20,13 @@ CONTROL = runpy.run_path(str(ROOT / "scripts/control-parity.py"))
 ARMS = ("windows-cpu", "linux-cpu", "windows-warp")
 
 
+def dispatches_per_call(decl):
+    """v3 (the Q4_0 fixture) names its count by kernel; v4 fixtures name it plainly."""
+    if decl["schema"] == "xllama.control-declaration/v3":
+        return decl["q4_0_dispatches_per_call"]
+    return decl["dispatches_per_call"]
+
+
 def validate_phases(root, arm, decl):
     with (root / arm / "phases.csv").open(newline="") as stream:
         records = list(csv.DictReader(stream))
@@ -30,10 +37,14 @@ def validate_phases(root, arm, decl):
     observed = [(r["prompt"], r["phase"], int(r["position"]), int(r["tokens"])) for r in records]
     if observed != expected:
         raise ValueError(f"{arm}: missing or reordered model evaluations")
+    want = dispatches_per_call(decl)
     for r in records:
         calls, subs, dispatches = (int(r[k]) for k in ("calls", "submissions", "dispatches"))
-        ok = ((dispatches == decl["q4_0_dispatches_per_call"] and calls > 0 and subs > 0)
-              if arm == "windows-warp" else (calls, subs, dispatches) == (0, 0, 0))
+        flushes = [int(r[k]) for k in ("flush_end", "flush_input", "flush_scratch")]
+        # Every submission has one reason, and every call ends with one (#753).
+        accounted = sum(flushes) == subs and flushes[0] == calls
+        ok = ((dispatches == want and calls > 0 and subs > 0 and accounted)
+              if arm == "windows-warp" else (calls, subs, dispatches, *flushes) == (0,) * 6)
         if not ok:
             raise ValueError(f"{arm}: dispatch evidence disagrees with the frozen declaration: {r}")
 
@@ -44,11 +55,13 @@ def main():
     parser.add_argument("declaration", type=Path)
     args = parser.parse_args()
     root = args.captures
-    decl = json.loads(args.declaration.read_bytes())
+    raw = args.declaration.read_bytes()
+    decl = json.loads(raw)
     for arm in ARMS:
         validate_phases(root, arm, decl)
     n = decl["prefill_tokens"] + decl["decode_tokens"]
     required_positions = list(range(n))
+    warp_rows = []
     with (root / "row-metrics.csv").open("w", newline="") as out:
         writer = csv.writer(out)
         writer.writerow(["prompt", "position", "phase", "arm", "row_sha256", "max_abs", "nmse",
@@ -77,6 +90,30 @@ def main():
                 print(f"{pid} {arm} rows={n} sha256={hashlib.sha256(rows.tobytes()).hexdigest()} "
                       f"max_abs={max(m.max_abs_diff for m in errors):.8g} "
                       f"max_nmse={max(m.nmse for m in errors):.8g} mean_kl={np.mean(kl):.8g}")
+                if arm == "windows-warp":
+                    warp_rows += [(pid, i, m) for i, m in enumerate(errors)]
+    if "baseline_report" in decl:
+        baseline_report(root, decl, hashlib.sha256(raw).hexdigest(), warp_rows)
+
+
+def baseline_report(root, decl, decl_sha256, warp_rows):
+    """v5: the knob-off WARP arm against windows-cpu, reported and never judged (#753)."""
+    threshold = decl["baseline_report"]["flip_abs_threshold"]
+    flips = [{"prompt": pid, "position": i, "max_abs": m.max_abs_diff}
+             for pid, i, m in warp_rows if m.max_abs_diff > threshold]
+    report = {
+        "declaration_sha256": decl_sha256,
+        "arm": "windows-warp", "against": "windows-cpu", "judged": False,
+        "positions": len(warp_rows),
+        "top1_agreement": sum(m.top1_match for _, _, m in warp_rows) / len(warp_rows),
+        "max_abs": max(m.max_abs_diff for _, _, m in warp_rows),
+        "flip_abs_threshold": threshold,
+        "flipped_positions": flips,
+    }
+    (root / "baseline-report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"baseline (reported, not judged): top1_agreement={report['top1_agreement']:.4f} "
+          f"max_abs={report['max_abs']:.8g} flipped={len(flips)} "
+          + " ".join(f"{f['prompt']}@{f['position']}" for f in flips))
 
 
 if __name__ == "__main__":

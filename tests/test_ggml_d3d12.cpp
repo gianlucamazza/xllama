@@ -845,7 +845,11 @@ TEST_CASE("d3d12: phase counters never report missing GPU time as zero") {
     const std::string line = format_d3d12_phase("decode", s);
     CHECK(line.rfind("[xllama] d3d12-phase phase=decode calls=2 submissions=3 dispatches=252 ",
                      0) == 0);
-    CHECK(line.find("gpu_ms=12.346 ts_valid=3 ts_missing=0\n") != std::string::npos);
+    CHECK(line.find("gpu_ms=12.346 ts_valid=3 ts_missing=0 ") != std::string::npos);
+    s.flush_end = 2; // two calls, one of them split once by an input written in its batch
+    s.flush_input = 1;
+    CHECK(format_d3d12_phase("decode", s).find(" flush_end=2 flush_input=1 flush_scratch=0\n") !=
+          std::string::npos);
     s.ts_missing = 1; // one submission without a valid pair invalidates the sum
     CHECK_FALSE(s.gpu_time_valid());
     CHECK(format_d3d12_phase("decode", s).find("gpu_ms=unavailable") != std::string::npos);

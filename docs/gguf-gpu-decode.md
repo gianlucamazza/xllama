@@ -411,6 +411,32 @@ which adds the float32 KL floor of the
 (2⁻⁴³ nats, two ulps below a logit magnitude of 4) for a zero spread. The
 v2 declaration stays unchanged and still reproduces the 2026-11-28 FAIL.
 
+The same jobs also run a second fixture for the #753 layer segment
+(`scripts/cpu-smoke-fixture.py --warp-segment`): two Qwen2-architecture layers
+with grouped-query attention, q/k/v biases and neox RoPE, Q4_K projections and
+FFN, and Q6_K `ffn_down` and output, the weight types of Qwen2.5-Coder-3B
+Q4_K_M. gguf-py cannot quantize K types, so its blocks are drawn at random with
+a fixed small scale, which the fixture's pinned SHA-256 freezes. `phases.csv`
+records the flush reasons above per evaluation, and `report.py` requires them
+to account for every submission.
+
+Its first declaration
+([v4](../tests/windows/d3d12-model/declaration-segment.json), v3's criterion)
+failed with every knob off: the two CPU arms agree on K-quant weights to a
+mean KL of 9.4e-17 but not bit for bit, so the ratio bound (1.9e-16) falls
+below float32 resolution and rejects any GPU summation order. The WARP arm
+agreed on all 136 top tokens; 7 positions in 3 prompts differ by up to 3.5e-3,
+the q8 rounding flips of ADR 0010
+([#753](https://github.com/gianlucamazza/xllama/issues/753#issuecomment-7374013510)).
+That verdict stands. The
+[v5 declaration](../tests/windows/d3d12-model/declaration-segment-gate.json),
+posted before any knob-on arm, reports the knob-off arm against the CPU
+(`baseline-report.json`: top-1 agreement, largest difference, flipped
+positions) without judging it, and judges a knob-on arm against the knob-off
+arm as the floor: mean-KL ratio at most 2.0, a top-1 deficit of at most 0.01
+and no lower top-1 agreement than the floor, plus the exact-reference product
+check (NMSE 1e-7) on every weight product.
+
 ### Console fault probe (`d3d12fault.flag`)
 
 The [WARP graph-ownership fixture](../tests/windows/d3d12-graph-ownership/README.md)
@@ -1851,6 +1877,12 @@ between the two points only (`ggml_d3d12_take_stats` in
 - `record_ms`: command-list recording.
 - `exec_wait_ms`: execution through fence completion.
 - `gpu_ms`: summed GPU timestamp pairs, one per submission.
+- `flush_end`, `flush_input`, `flush_scratch` (#753): why each submission was
+  made. A graph compute that ran ops ends with one `flush_end`; `flush_input`
+  counts a split because a matmul input was written earlier in the same batch
+  (the CPU must quantize it after the GPU wrote it), and `flush_scratch` one
+  because the staging scratch could not hold the next op. The three add up to
+  `submissions`, and `flush_end` equals `calls`.
 
 `gpu_ms` is printed as `unavailable` unless every submission had an increasing
 timestamp pair (`ts_valid`/`ts_missing`). These are CPU-side intervals around

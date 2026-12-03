@@ -41,8 +41,9 @@ static void capture(const std::string& model_path, const json& declaration, cons
         const auto device = xllama_test::create_warp_device(&error);
         if (!device || !xllama::ggml_d3d12_set_device({device, nullptr}))
             throw std::runtime_error("WARP device: " + error);
-        const int layers = xllama::apply_gguf_gpu_layers(2, mp, model_path);
-        if (layers != 2)
+        const int want_layers = declaration.value("gpu_layers", 2); // v3: one block + output
+        const int layers = xllama::apply_gguf_gpu_layers(want_layers, mp, model_path);
+        if (layers != want_layers)
             throw std::runtime_error("D3D12 registration or model placement failed");
         xllama::apply_gguf_gpu_context(layers, cp, cp.n_ubatch);
     }
@@ -56,14 +57,17 @@ static void capture(const std::string& model_path, const json& declaration, cons
     const auto* vocab = llama_model_get_vocab(model.get());
     const int width = llama_vocab_n_tokens(vocab);
     const int prefill = declaration.at("prefill_tokens"), decode = declaration.at("decode_tokens");
-    const int expected_dispatches = declaration.at("q4_0_dispatches_per_call");
+    const bool v3 = declaration.at("schema") == "xllama.control-declaration/v3";
+    const int expected_dispatches =
+        declaration.at(v3 ? "q4_0_dispatches_per_call" : "dispatches_per_call");
     if (width != declaration.at("vocab_size").get<int>() || prefill <= 1 || decode <= 1)
         throw std::runtime_error("invalid fixture width or phase lengths");
 
     fs::create_directories(output);
     std::ofstream phases(output / "phases.csv");
     phases.exceptions(std::ios::failbit | std::ios::badbit);
-    phases << "prompt,phase,position,tokens,calls,submissions,dispatches\n";
+    phases << "prompt,phase,position,tokens,calls,submissions,dispatches,flush_end,flush_input,"
+              "flush_scratch\n";
     for (const auto& entry : declaration.at("prompts")) {
         const std::string id = entry.at("id"), text = entry.at("text");
         std::vector<llama_token> tokens(prefill + decode);
@@ -90,6 +94,7 @@ static void capture(const std::string& model_path, const json& declaration, cons
             if (llama_memory_seq_pos_max(llama_get_memory(ctx.get()), 0) != start + n - 1)
                 throw std::runtime_error("teacher-forced KV position mismatch");
             std::uint64_t calls = 0, submissions = 0, dispatches = 0;
+            std::uint64_t flush_end = 0, flush_input = 0, flush_scratch = 0;
 #ifdef _WIN32
             xllama::D3d12PhaseStats stats;
             const bool available = xllama::ggml_d3d12_take_stats(&stats);
@@ -98,10 +103,14 @@ static void capture(const std::string& model_path, const json& declaration, cons
             calls = stats.calls;
             submissions = stats.submissions;
             dispatches = stats.dispatches;
+            flush_end = stats.flush_end;
+            flush_input = stats.flush_input;
+            flush_scratch = stats.flush_scratch;
 #endif
             const char* phase = start == 0 ? "prefill" : "decode";
             phases << id << ',' << phase << ',' << start << ',' << n << ',' << calls << ','
-                   << submissions << ',' << dispatches << std::endl;
+                   << submissions << ',' << dispatches << ',' << flush_end << ',' << flush_input
+                   << ',' << flush_scratch << std::endl;
             if (warp ? (dispatches != static_cast<unsigned>(expected_dispatches) || !calls ||
                         !submissions)
                      : (calls || submissions || dispatches))
