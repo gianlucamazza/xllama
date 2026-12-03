@@ -414,6 +414,9 @@ void MainPageController::Init() {
                 s->m_outputBody.Blocks().Clear();
                 s->m_currentParagraph = winrt::Windows::UI::Xaml::Documents::Paragraph();
                 s->m_outputBody.Blocks().Append(s->m_currentParagraph);
+                // A reply still streaming goes on in the cleared view, from here.
+                s->m_reply_text.clear();
+                s->m_reply.start(s->m_currentParagraph);
                 s->m_metricsText.Text(L"");
                 s->m_last_inference.reset();
                 s->m_live_decode_tok_s.reset();
@@ -512,29 +515,22 @@ void MainPageController::Init() {
 // UI helpers (must be called on UI thread)
 // ---------------------------------------------------------------------------
 
+double MainPageController::ReplyWidth() const {
+    const double width = m_outputBody ? m_outputBody.ActualWidth() : 0.0;
+    return width > 0 ? width - 24 : 1500.0;
+}
+
 void MainPageController::AppendOutput(std::wstring const& text) {
-    using namespace winrt::Windows::UI::Xaml::Documents;
-    // Split on '\n': each segment becomes a Run; newlines become LineBreak inlines so
-    // multi-line model output is rendered correctly in RichTextBlock.
-    std::wstring seg;
-    for (wchar_t c : text) {
-        if (c == L'\n') {
-            if (!seg.empty()) {
-                Run r;
-                r.Text(seg);
-                m_currentParagraph.Inlines().Append(r);
-                seg.clear();
-            }
-            m_currentParagraph.Inlines().Append(LineBreak());
-        } else {
-            seg += c;
-        }
-    }
-    if (!seg.empty()) {
-        Run r;
-        r.Text(seg);
-        m_currentParagraph.Inlines().Append(r);
-    }
+    // The reply is re-rendered from Markdown as it grows (#851): the streaming
+    // view closes what the next token decides, so no markup shows mid-token,
+    // and ReplyView replaces only the paragraphs whose block changed.
+    m_reply_text += ::xllama::wstring_to_utf8(text);
+    if (!m_reply.active())
+        m_reply.start(m_currentParagraph);
+    m_reply.show(
+        m_outputBody,
+        ::xllama::chat_markdown_blocks(::xllama::chat_markdown_streaming_view(m_reply_text)),
+        ReplyWidth());
     if (m_at_bottom)
         m_outputScroll.ChangeView(nullptr, m_outputScroll.ScrollableHeight(), nullptr);
 }
@@ -636,13 +632,16 @@ void MainPageController::AddUserParagraph(std::wstring const& text) {
     // Empty separator paragraph
     m_outputBody.Blocks().Append(Paragraph());
 
-    // "Assistant:" label paragraph (streaming will fill inline content)
+    // "Assistant:" label paragraph; the streamed reply's blocks follow it
+    // (#851), a plain first paragraph on the label's line.
     m_currentParagraph = Paragraph();
     Run alabel;
     alabel.Text(L"Assistant: ");
     alabel.FontWeight(winrt::Windows::UI::Text::FontWeights::Bold());
     m_currentParagraph.Inlines().Append(alabel);
     m_outputBody.Blocks().Append(m_currentParagraph);
+    m_reply_text.clear();
+    m_reply.start(m_currentParagraph);
 }
 
 winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {

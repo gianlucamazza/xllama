@@ -270,6 +270,19 @@ bench lane). Not a `models-v1` asset. The MSIX copy is
 - **Upstream file:** `LICENSE` at the `llama.cpp` submodule pin
 - **Licence:** MIT, Copyright (c) 2023-2026 The ggml authors
 
+## md4c — MIT
+
+Statically linked into the shipping UWP binary: the Markdown parser of the
+console chat view (#851). Not a `models-v1` asset. The MSIX copy is
+`licenses/md4c-LICENSE`.
+
+- **Local file:** `LICENSES/md4c-LICENSE`
+- **Upstream file:** https://github.com/mity/md4c/blob/v0.6.0/LICENSE.md
+- **Tag / commit:** `v0.6.0` / `7fc1815a5eeba2af7d6120a76202bf59f3b6e6e4` (2026-09-17)
+- **sha256:** `e547c9a66c120b19f9838a1f7c2f51137f5c71ba27b70c3611b673f2cdb4e02e`
+- **Licence:** MIT, Copyright © 2016-2026 Martin Mitáš
+- **Sources:** `vendor/md4c/md4c.c` and `md4c.h`, pinned in `vendor/md4c/SHA256SUMS`
+
 ## Microsoft DirectML — Microsoft Software License Terms
 
 `DirectML.dll` is app-local DeploymentContent from NuGet
