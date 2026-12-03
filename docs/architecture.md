@@ -1334,6 +1334,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                       |
 | `test_path.cpp`                    | `path_utils.h`                                                                                                                                        |
 | `test_personalize.cpp`             | `personalize.h`                                                                                                                                       |
+| `test_chat_markdown.cpp`           | `chat_markdown.h` (console chat view: md4c blocks, streaming view never shows markup mid-token, #851)                                                 |
 | `test_trained_model.cpp`           | `trained_model.h`: trained models apart from downloads — provenance.json, listing, model dir, catalogue entries, publication, removal                 |
 | `test_preference_capture.cpp`      | `preference_capture.h`                                                                                                                                |
 | `test_prefix_snapshot.cpp`         | `prefix_snapshot.h` — extension keeps; slack restore; regenerate restores; attention prefix required; longest shared checkpoint; grid and byte budget |

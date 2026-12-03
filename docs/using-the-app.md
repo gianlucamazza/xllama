@@ -56,6 +56,23 @@ at the end of its text, so what you type is appended.
 
 Video: [`xllama-chat-multiturn.mp4`](media/xllama-chat-multiturn.mp4).
 
+Replies are shown formatted, not as raw Markdown (#851), as they stream and in
+History:
+
+- **bold**, _italic_, ~~strikethrough~~ and `inline code` (in amber);
+- headings a little larger than the text, horizontal rules as a line, bullet,
+  numbered and task lists (☐ / ☑), and indented block quotes;
+- fenced code and tables in a monospace pane that scrolls sideways, with the
+  code exactly as the model wrote it;
+- a link as its text followed by its address in parentheses, and an image as
+  its description and address. Nothing in a reply is a link you can follow,
+  and HTML in a reply is shown as text.
+
+While a reply streams, markup the next words decide (an opening `**`, a
+half-typed link) is held back, so no `*` or `[` appears and then vanishes.
+This rendering is a default and can change. The LAN API returns the model's
+text as written; only the console view formats it.
+
 The toolbar:
 
 - **History** — saved conversations, newest first; focus starts on the first

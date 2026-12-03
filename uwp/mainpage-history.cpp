@@ -206,6 +206,8 @@ void MainPageController::NewChat() {
     m_outputBody.Blocks().Clear();
     m_currentParagraph = winrt::Windows::UI::Xaml::Documents::Paragraph();
     m_outputBody.Blocks().Append(m_currentParagraph);
+    m_reply_text.clear();
+    m_reply.reset();
     m_promptInput.Text(L"");
     m_metricsText.Text(L"");
     SetStatus(L"New conversation");
@@ -223,20 +225,31 @@ void MainPageController::RenderConversation() {
         if (msg.role == xllama::ui::MessageRole::System)
             continue;
         Paragraph p;
-        const wchar_t* role_label =
-            (msg.role == xllama::ui::MessageRole::User) ? L"You: " : L"Assistant: ";
+        const bool assistant = msg.role == xllama::ui::MessageRole::Assistant;
         Run label;
-        label.Text(role_label);
+        label.Text(assistant ? L"Assistant: " : L"You: ");
         label.FontWeight(winrt::Windows::UI::Text::FontWeights::Bold());
         p.Inlines().Append(label);
-        Run content;
-        content.Text(::xllama::utf8_to_wstring(fmt.postprocess_output(msg.content)));
-        if (msg.partial)
-            content.Text(content.Text() + L" [incomplete]");
-        p.Inlines().Append(content);
-        if (msg.role == xllama::ui::MessageRole::Assistant)
-            AppendFeedbackControls(p, message_index);
         m_outputBody.Blocks().Append(p);
+        const std::string text = fmt.postprocess_output(msg.content);
+        if (!assistant) {
+            Run content;
+            content.Text(::xllama::utf8_to_wstring(text));
+            p.Inlines().Append(content);
+        } else {
+            // The reply as Markdown (#851), then its feedback controls.
+            ::xllama::chat_view::ReplyView reply;
+            reply.start(p);
+            reply.show(m_outputBody, ::xllama::chat_markdown_blocks(text), ReplyWidth());
+            if (msg.partial) {
+                Run incomplete;
+                incomplete.Text(L" [incomplete]");
+                reply.last().Inlines().Append(incomplete);
+            }
+            Paragraph controls;
+            AppendFeedbackControls(controls, message_index);
+            m_outputBody.Blocks().Append(controls);
+        }
         m_outputBody.Blocks().Append(Paragraph()); // spacing
     }
     // Prepare fresh paragraph for next assistant turn
@@ -257,16 +270,17 @@ void MainPageController::FinalizeStreamedTurn(const std::string& output_text) {
         RenderConversation();
         return;
     }
-    m_currentParagraph.Inlines().Clear();
-    Run label;
-    label.Text(L"Assistant: ");
-    label.FontWeight(winrt::Windows::UI::Text::FontWeights::Bold());
-    m_currentParagraph.Inlines().Append(label);
-    Run content;
-    content.Text(::xllama::utf8_to_wstring(output_text));
-    m_currentParagraph.Inlines().Append(content);
+    // The finished reply as Markdown (#851): the same view the stream used,
+    // now from the whole text, so only the blocks that differ are rebuilt.
+    if (!m_reply.active())
+        m_reply.start(m_currentParagraph);
+    m_reply.show(m_outputBody, ::xllama::chat_markdown_blocks(output_text), ReplyWidth());
+    m_reply.reset();
+    m_reply_text.clear();
     // The assistant message was just pushed onto m_current.messages.
-    AppendFeedbackControls(m_currentParagraph, m_current.messages.size() - 1);
+    Paragraph controls;
+    AppendFeedbackControls(controls, m_current.messages.size() - 1);
+    m_outputBody.Blocks().Append(controls);
     m_outputBody.Blocks().Append(Paragraph()); // spacing
     m_currentParagraph = Paragraph();
     m_outputBody.Blocks().Append(m_currentParagraph);

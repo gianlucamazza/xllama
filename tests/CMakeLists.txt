@@ -121,6 +121,7 @@ add_executable(xllama-tests
     test_memory_admission.cpp
     test_granite_hybrid_snapshot.cpp
     test_personalize.cpp
+    test_chat_markdown.cpp
     test_trained_model.cpp
     test_api_config.cpp
     test_lan_address_display.cpp

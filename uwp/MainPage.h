@@ -6,6 +6,7 @@
 #ifdef XLLAMA_UWP
 
     #include "chat-history.h"
+    #include "chat-markdown-view.h"
     #include "inference-bridge.h"
     #include "model-downloader.h"
     #include "pch.h"
@@ -239,6 +240,12 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::Windows::UI::Xaml::Controls::TextBox m_promptInput{nullptr};
     winrt::Windows::UI::Xaml::Controls::RichTextBlock m_outputBody{nullptr};
     winrt::Windows::UI::Xaml::Documents::Paragraph m_currentParagraph{nullptr};
+    // The reply being streamed (#851): its text so far and its paragraphs,
+    // rendered from Markdown after the "Assistant: " label in m_currentParagraph.
+    std::string m_reply_text;
+    ::xllama::chat_view::ReplyView m_reply;
+    // Width a code or table pane in the chat view may take.
+    double ReplyWidth() const;
     winrt::Windows::UI::Xaml::Controls::TextBlock m_metricsText{nullptr};
     winrt::Windows::UI::Xaml::Controls::Border m_debugDashboardPanel{nullptr};
     winrt::Windows::UI::Xaml::Controls::TextBlock m_debugDashboardText{nullptr};
