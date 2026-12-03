@@ -1,21 +1,30 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
-// Lane B engine unit tests (no model needed). The full pipeline is exercised
-// by scripts/validate-console-training.sh device-train against a real GGUF.
+// Lane B engine unit tests. Most need no model; the run_device_train_job cases
+// that do take the CI training fixture (see XLLAMA_TEST_TRAIN_MODEL below).
+// The console pipeline is exercised by scripts/validate-console-training.sh
+// device-train against a real GGUF.
 
 #include "xllama/device_train.h"
 
 #include "test_tmpdir.h"
+
+#include "ggml.h"
+#include "gguf.h"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -57,7 +66,14 @@ static std::string write_temp(const TestTmpDir& tmp, const char* name, const std
     return path;
 }
 
-TEST_CASE("device_train_build_corpus renders chat JSONL with the template") {
+static std::string joined(const std::vector<std::string>& docs) {
+    std::string all;
+    for (const auto& d : docs)
+        all += d + "\x1f";
+    return all;
+}
+
+TEST_CASE("device_train_build_documents renders chat JSONL with the template") {
     const TestTmpDir tmp;
     const std::string path = write_temp(
         tmp, "corpus.jsonl",
@@ -66,18 +82,48 @@ TEST_CASE("device_train_build_corpus renders chat JSONL with the template") {
         R"({"ts":"2026-07-17T04:01:08Z","label":"like","messages":[{"role":"user","content":"Say hi."},{"role":"assistant","content":"Hello"}]})"
         "\n");
     std::string err;
-    const std::string corpus =
-        device_train_build_corpus(path, "smollm2-360m-instruct", false, &err);
-    REQUIRE_FALSE(corpus.empty());
+    const auto docs = device_train_build_documents(path, "smollm2-360m-instruct", false, &err);
+    REQUIRE(docs.size() == 2);
     CHECK(err.empty());
-    // SmolLM2 is ChatML: rendered docs carry the role headers and both targets.
-    CHECK(corpus.find("<|im_start|>user") != std::string::npos);
-    CHECK(corpus.find("xllama secret") != std::string::npos);
-    CHECK(corpus.find("XLLAMA-LORA-OK") != std::string::npos);
-    CHECK(corpus.find("Hello") != std::string::npos);
+    // SmolLM2 is ChatML: each document carries the role headers and its target.
+    CHECK(docs[0].find("<|im_start|>user") != std::string::npos);
+    CHECK(docs[0].find("xllama secret") != std::string::npos);
+    CHECK(docs[0].find("XLLAMA-LORA-OK") != std::string::npos);
+    CHECK(docs[1].find("Hello") != std::string::npos);
 }
 
-TEST_CASE("device_train_build_corpus skips dislike samples") {
+// The engine tokenizes each document whole. It once split the corpus on '\n',
+// which dropped the template's newlines and put a BOS before every line.
+TEST_CASE("device_train_build_documents: one document per sample, newlines kept") {
+    const TestTmpDir tmp;
+    const std::string path = write_temp(
+        tmp, "multiline.jsonl",
+        R"({"label":"like","messages":[{"role":"user","content":"line one\nline two"},{"role":"assistant","content":"first\nsecond"}]})"
+        "\n");
+    std::string err;
+    const auto docs = device_train_build_documents(path, "smollm2", false, &err);
+    REQUIRE(docs.size() == 1);
+    CHECK(docs[0].find("<|im_start|>user\nline one\nline two<|im_end|>\n") != std::string::npos);
+    CHECK(docs[0].find("<|im_start|>assistant\nfirst\nsecond<|im_end|>") != std::string::npos);
+}
+
+// Escapes are JSON's, not a subset: \uXXXX (including surrogate pairs) decodes
+// to UTF-8, and key order inside a message does not matter.
+TEST_CASE("device_train_build_documents decodes JSON escapes and any key order") {
+    const TestTmpDir tmp;
+    const std::string path = write_temp(
+        tmp, "escapes.jsonl",
+        R"({"messages":[{"content":"café 😀 \"q\" \\ \/","role":"user"},{"content":"tab\there","role":"assistant"}],"label":"like"})"
+        "\n");
+    std::string err;
+    const auto docs = device_train_build_documents(path, "smollm2", false, &err);
+    REQUIRE(docs.size() == 1);
+    CHECK(docs[0].find("caf\xc3\xa9 \xf0\x9f\x98\x80 \"q\" \\ /") != std::string::npos);
+    CHECK(docs[0].find("tab\there") != std::string::npos);
+    CHECK(docs[0].find("\\u") == std::string::npos);
+}
+
+TEST_CASE("device_train_build_documents skips dislike samples") {
     const TestTmpDir tmp;
     const std::string path = write_temp(
         tmp, "corpus-dislike.jsonl",
@@ -86,26 +132,24 @@ TEST_CASE("device_train_build_corpus skips dislike samples") {
         R"({"label":"like","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"GOOD-ANSWER"}]})"
         "\n");
     std::string err;
-    const std::string corpus = device_train_build_corpus(path, "smollm2", false, &err);
-    REQUIRE_FALSE(corpus.empty());
-    CHECK(corpus.find("GOOD-ANSWER") != std::string::npos);
-    CHECK(corpus.find("BAD-ANSWER") == std::string::npos);
+    const std::string all = joined(device_train_build_documents(path, "smollm2", false, &err));
+    CHECK(all.find("GOOD-ANSWER") != std::string::npos);
+    CHECK(all.find("BAD-ANSWER") == std::string::npos);
 }
 
-TEST_CASE("device_train_build_corpus uses corrected assistant target") {
+TEST_CASE("device_train_build_documents uses corrected assistant target") {
     const TestTmpDir tmp;
     const std::string path = write_temp(
         tmp, "corpus-correction.jsonl",
         R"({"label":"correction","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"REJECTED-ANSWER"}],"preferred_assistant":"CORRECTED-ANSWER"})"
         "\n");
     std::string err;
-    const std::string corpus = device_train_build_corpus(path, "smollm2", false, &err);
-    REQUIRE_FALSE(corpus.empty());
-    CHECK(corpus.find("CORRECTED-ANSWER") != std::string::npos);
-    CHECK(corpus.find("REJECTED-ANSWER") == std::string::npos);
+    const std::string all = joined(device_train_build_documents(path, "smollm2", false, &err));
+    CHECK(all.find("CORRECTED-ANSWER") != std::string::npos);
+    CHECK(all.find("REJECTED-ANSWER") == std::string::npos);
 }
 
-TEST_CASE("device_train_build_corpus: gui_samples_only keeps pad samples and nothing else") {
+TEST_CASE("device_train_build_documents: gui_samples_only keeps pad samples and nothing else") {
     const TestTmpDir tmp;
     const std::string path = write_temp(
         tmp, "samples.jsonl",
@@ -116,12 +160,12 @@ TEST_CASE("device_train_build_corpus: gui_samples_only keeps pad samples and not
         R"({"label":"like","messages":[{"role":"user","content":"old question"},{"role":"assistant","content":"old answer"}]})"
         "\n");
     std::string err;
-    const std::string all = device_train_build_corpus(path, "smollm2", false, &err);
+    const std::string all = joined(device_train_build_documents(path, "smollm2", false, &err));
     CHECK(all.find("pad answer") != std::string::npos);
     CHECK(all.find("lan target") != std::string::npos);
     CHECK(all.find("old answer") != std::string::npos);
 
-    const std::string pad = device_train_build_corpus(path, "smollm2", true, &err);
+    const std::string pad = joined(device_train_build_documents(path, "smollm2", true, &err));
     CHECK(pad.find("pad answer") != std::string::npos);
     CHECK(pad.find("lan target") == std::string::npos);
     CHECK(pad.find("lan question") == std::string::npos);
@@ -132,33 +176,46 @@ TEST_CASE("device_train_build_corpus: gui_samples_only keeps pad samples and not
         tmp, "lan.jsonl",
         R"({"origin":"lan","label":"like","messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}]})"
         "\n");
-    CHECK(device_train_build_corpus(lan_only, "smollm2", true, &err).empty());
+    CHECK(device_train_build_documents(lan_only, "smollm2", true, &err).empty());
     CHECK(err.find("rated on the pad") != std::string::npos);
 
     // A plain-text dataset has no origin either.
     const std::string plain = write_temp(tmp, "plain.txt", "some text\n");
-    CHECK(device_train_build_corpus(plain, "smollm2", true, &err).empty());
-    CHECK_FALSE(device_train_build_corpus(plain, "smollm2", false, &err).empty());
+    CHECK(device_train_build_documents(plain, "smollm2", true, &err).empty());
+    CHECK_FALSE(device_train_build_documents(plain, "smollm2", false, &err).empty());
 }
 
-TEST_CASE("device_train_build_corpus passes plain text through") {
+TEST_CASE("device_train_build_documents: plain text is one document per line") {
     const TestTmpDir tmp;
     const std::string path =
-        write_temp(tmp, "corpus.txt", "some plain training text\nsecond line\n");
+        write_temp(tmp, "corpus.txt", "some plain training text\r\n\nsecond line\n");
     std::string err;
-    const std::string corpus = device_train_build_corpus(path, "smollm2", false, &err);
-    CHECK(corpus == "some plain training text\nsecond line\n");
+    const auto docs = device_train_build_documents(path, "smollm2", false, &err);
+    CHECK(docs == std::vector<std::string>{"some plain training text", "second line"});
 }
 
-TEST_CASE("device_train_build_corpus rejects malformed or mixed JSONL") {
+TEST_CASE("device_train_build_documents rejects malformed or mixed JSONL, with the line") {
     const TestTmpDir tmp;
-    const std::string path = write_temp(
-        tmp, "corpus-malformed.jsonl",
-        R"({"label":"like","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A"}]})"
-        "\nnot-json\n");
     std::string err;
-    CHECK(device_train_build_corpus(path, "smollm2", false, &err).empty());
-    CHECK(err.find("malformed") != std::string::npos);
+    const auto refused = [&](const char* name, const std::string& second_line) {
+        const std::string path = write_temp(
+            tmp, name,
+            R"({"label":"like","messages":[{"role":"user","content":"Q"},{"role":"assistant","content":"A"}]})"
+            "\n" +
+                second_line + "\n");
+        err.clear();
+        return device_train_build_documents(path, "smollm2", false, &err).empty() &&
+               err.find("malformed") != std::string::npos &&
+               err.find(std::string(name) + ":2:") != std::string::npos;
+    };
+    CHECK(refused("plain.jsonl", "not-json"));
+    CHECK(refused("torn.jsonl", R"({"label":"like","messages":[{"role":"user","con)"));
+    CHECK(refused("parts.jsonl",
+                  R"({"messages":[{"role":"user","content":[{"type":"text","text":"Q"}]}]})"));
+    CHECK(refused("label.jsonl", R"({"label":"love","messages":[{"role":"user","content":"Q"}]})"));
+    CHECK(refused("correction.jsonl",
+                  R"({"label":"correction","messages":[{"role":"user","content":"Q"}]})"));
+    CHECK(refused("utf8.jsonl", "{\"messages\":[{\"role\":\"user\",\"content\":\"\xff\"}]}"));
 }
 
 TEST_CASE("run_device_train_job fails cleanly on a missing base model") {
@@ -215,7 +272,8 @@ TEST_CASE("device_train_retention_failure: limit, boundary and non-finite readin
 }
 
 // Opt-in: XLLAMA_TEST_TRAIN_MODEL is a small all-f32 llama GGUF and
-// XLLAMA_TEST_TRAIN_LAST_BLOCK its last block index (stories260K: 4).
+// XLLAMA_TEST_TRAIN_LAST_BLOCK its last block index. Linux CI sets them to
+// scripts/train-fixture.py's GGUF and 1 (docs/architecture.md).
 TEST_CASE("run_device_train_job: retention gate reads both losses and blocks the export") {
     const char* model = std::getenv("XLLAMA_TEST_TRAIN_MODEL");
     const char* last_block = std::getenv("XLLAMA_TEST_TRAIN_LAST_BLOCK");
@@ -321,4 +379,122 @@ TEST_CASE("run_device_train_job: retention gate reads both losses and blocks the
     const std::string json((std::istreambuf_iterator<char>(written)),
                            std::istreambuf_iterator<char>());
     CHECK(json.find("\"aborted\": true") != std::string::npos);
+}
+
+namespace {
+
+// GGUF tensors by name: (type, bytes). The export writes them in its own order.
+using GgufTensors = std::map<std::string, std::pair<int, std::vector<uint8_t>>>;
+
+GgufTensors read_gguf_tensors(const std::string& path) {
+    GgufTensors out;
+    ggml_context* ctx = nullptr;
+    gguf_init_params params{/*no_alloc=*/false, /*ctx=*/&ctx};
+    gguf_context* g = gguf_init_from_file(path.c_str(), params);
+    REQUIRE_MESSAGE(g, path);
+    for (int64_t i = 0; i < gguf_get_n_tensors(g); ++i) {
+        const char* name = gguf_get_tensor_name(g, i);
+        const ggml_tensor* t = ggml_get_tensor(ctx, name);
+        REQUIRE(t);
+        const auto* bytes = static_cast<const uint8_t*>(t->data);
+        out[name] = {static_cast<int>(t->type),
+                     std::vector<uint8_t>(bytes, bytes + ggml_nbytes(t))};
+    }
+    ggml_free(ctx);
+    gguf_free(g);
+    return out;
+}
+
+} // namespace
+
+// Opt-in like the case above (CI sets it to scripts/train-fixture.py's GGUF,
+// whose tensors are all f32). The whole cycle: train, save, reload in a fresh
+// Session and generate; every tensor the filter did not select keeps its
+// bytes, every selected one changed and stayed finite, and the loss fell.
+TEST_CASE("run_device_train_job: train, save, reload; frozen tensors keep their bytes") {
+    const char* model = std::getenv("XLLAMA_TEST_TRAIN_MODEL");
+    const char* last_block = std::getenv("XLLAMA_TEST_TRAIN_LAST_BLOCK");
+    if (!model || !last_block) {
+        MESSAGE("XLLAMA_TEST_TRAIN_MODEL / XLLAMA_TEST_TRAIN_LAST_BLOCK not set — skipping");
+        return;
+    }
+    const TestTmpDir tmp;
+    std::string samples;
+    for (int i = 0; i < 4; ++i)
+        samples +=
+            R"({"origin":"gui","label":"like","messages":[{"role":"user","content":"ping\nping"},{"role":"assistant","content":"pong\npong"}]})"
+            "\n";
+    TrainingJob j;
+    j.name = "unit-cycle";
+    j.method = TrainMethod::PartialFt;
+    j.device = TrainDevice::Host;
+    j.base_model = model;
+    j.dataset_path = write_temp(tmp, "samples.jsonl", samples);
+    j.gui_samples_only = true;
+    const std::string blk = std::string("blk.") + last_block + ".";
+    j.param_filter = {blk + "ffn_up.weight", blk + "attn_q.weight", "output_norm.weight"};
+    j.n_ctx_train = 256;
+    j.epochs = 4;
+    j.learning_rate = 1e-3f;
+    j.eval_prompt = "ping"; // reload the export in a Session and generate
+    j.out_dir = (tmp.path / "out").string();
+
+    std::vector<double> epoch_loss; // last batch reading of each epoch
+    DeviceTrainCallbacks watch;
+    watch.on_progress = [&](const DeviceTrainProgress& p) {
+        if (p.stage != TrainStage::Train || p.ibatch == 0 || p.ibatch != p.ibatch_max)
+            return;
+        epoch_loss.push_back(p.loss);
+    };
+    const TrainingResult r = run_device_train_job(j, watch);
+    REQUIRE_MESSAGE(r.success, r.error_msg);
+    CHECK(r.stages_completed.back() == TrainStage::Evaluate);
+    REQUIRE(epoch_loss.size() == 4);
+    for (double l : epoch_loss)
+        CHECK(std::isfinite(l));
+    CHECK(epoch_loss.back() < epoch_loss.front());
+
+    const GgufTensors base = read_gguf_tensors(model);
+    const GgufTensors merged = read_gguf_tensors(r.merged_gguf_path);
+    std::vector<std::string> base_names, merged_names;
+    for (const auto& kv : base)
+        base_names.push_back(kv.first);
+    for (const auto& kv : merged)
+        merged_names.push_back(kv.first);
+    REQUIRE(merged_names == base_names);
+    int trained = 0;
+    for (const auto& [name, typed] : base) {
+        CAPTURE(name);
+        const auto& [type, bytes] = typed;
+        const auto& [merged_type, merged_bytes] = merged.at(name);
+        if (!device_train_tensor_matches(name, j.param_filter)) {
+            CHECK(merged_type == type);
+            CHECK(merged_bytes == bytes);
+            continue;
+        }
+        ++trained;
+        REQUIRE(merged_type == static_cast<int>(GGML_TYPE_F32));
+        CHECK(merged_bytes != bytes);
+        std::vector<float> w(merged_bytes.size() / sizeof(float));
+        std::memcpy(w.data(), merged_bytes.data(), merged_bytes.size());
+        CHECK(std::all_of(w.begin(), w.end(), [](float x) { return std::isfinite(x); }));
+    }
+    CHECK(trained == 3);
+
+    // A stop during the only epoch is a cancellation: nothing is exported.
+    std::atomic<bool> stop{false};
+    DeviceTrainCallbacks cancel;
+    cancel.abort_flag = &stop;
+    cancel.on_progress = [&](const DeviceTrainProgress& p) {
+        if (p.stage == TrainStage::Train && p.ibatch >= 1)
+            stop.store(true);
+    };
+    j.epochs = 1;
+    j.eval_prompt.clear();
+    j.out_dir = (tmp.path / "cancelled").string();
+    const TrainingResult c = run_device_train_job(j, cancel);
+    CHECK_FALSE(c.success);
+    CHECK(c.aborted);
+    CHECK(c.merged_gguf_path.empty());
+    CHECK(out_dir_files(tmp.path / "cancelled") == std::vector<std::string>{"result.json"});
 }

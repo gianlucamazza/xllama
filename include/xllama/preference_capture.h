@@ -37,6 +37,25 @@ format_preference_sample_jsonl(SampleOrigin origin, const std::string& label,
                                const std::string& preferred_assistant = {},
                                const std::string& ts_iso = {});
 
+// One samples.jsonl line, decoded by a JSON parser (escapes, \uXXXX and key
+// order as JSON defines them). label is empty when the line has none (toy
+// datasets); origin follows preference_sample_origin.
+struct PreferenceSample {
+    std::string label;
+    SampleOrigin origin = SampleOrigin::Lan;
+    std::vector<std::pair<std::string, std::string>> messages; // role, content
+    std::string preferred_assistant;
+};
+
+// Strict reading of one line, shared by the training engine and the sample
+// counter. False, with the reason in err, when the line is not a JSON object;
+// when messages is missing, empty, or holds an item whose role or content is
+// not a string; when label, origin or preferred_assistant is present and not a
+// string; when the label is not one preference_label_valid accepts; or when a
+// correction has no non-blank preferred_assistant.
+bool parse_preference_sample(const std::string& jsonl_line, PreferenceSample& out,
+                             std::string* err = nullptr);
+
 // Append one line + newline to path (create parent dirs not handled here).
 // Returns false on I/O error.
 bool append_preference_sample_file(const std::string& path, const std::string& jsonl_line);
