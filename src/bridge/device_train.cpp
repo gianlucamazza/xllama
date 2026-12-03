@@ -17,6 +17,7 @@
 
 #include "hash/hash.h"
 
+#include "ggml-backend.h"
 #include "ggml-opt.h"
 #include "ggml.h"
 #include "gguf.h"
@@ -27,6 +28,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -87,10 +89,38 @@ using OptDatasetPtr = std::unique_ptr<ggml_opt_dataset, OptDatasetFree>;
 
 // --- param filter trampoline (llama_opt_param_filter has userdata) ---
 
+// The filter's patterns, and the tensors it accepted (llama_set_param may still
+// skip one: the trained set is those with GGML_TENSOR_FLAG_PARAM after init).
+struct ParamFilter {
+    std::vector<std::string> patterns;
+    std::vector<ggml_tensor*> accepted;
+};
+
 bool param_filter_cb(const struct ggml_tensor* tensor, void* userdata) {
-    const auto* patterns = static_cast<const std::vector<std::string>*>(userdata);
-    return device_train_tensor_matches(ggml_get_name(tensor), *patterns);
+    auto* filter = static_cast<ParamFilter*>(userdata);
+    if (!device_train_tensor_matches(ggml_get_name(tensor), filter->patterns))
+        return false;
+    filter->accepted.push_back(const_cast<ggml_tensor*>(tensor));
+    return true;
 }
+
+// A copy of the trained tensors' values, to export an earlier epoch's weights.
+struct WeightSnapshot {
+    std::vector<ggml_tensor*> tensors;
+    std::vector<std::vector<std::uint8_t>> data;
+
+    void take() {
+        data.resize(tensors.size());
+        for (size_t i = 0; i < tensors.size(); ++i) {
+            data[i].resize(ggml_nbytes(tensors[i]));
+            ggml_backend_tensor_get(tensors[i], data[i].data(), 0, data[i].size());
+        }
+    }
+    void restore() const {
+        for (size_t i = 0; i < tensors.size(); ++i)
+            ggml_backend_tensor_set(tensors[i], data[i].data(), 0, data[i].size());
+    }
+};
 
 // --- constant-LR optimizer params ---
 
@@ -304,6 +334,11 @@ void write_result_json(const std::string& out_dir, const TrainingResult& r) {
     out << "  \"peak_ws_mb\": " << r.peak_ws_mb << ",\n";
     out << "  \"retention_loss_base\": " << r.retention_loss_base << ",\n";
     out << "  \"retention_loss_trained\": " << r.retention_loss_trained << ",\n";
+    out << "  \"heldout\": {\"loss_base\": " << r.heldout_loss_base
+        << ", \"loss_trained\": " << r.heldout_loss_trained << ", \"loss_by_epoch\": [";
+    for (size_t i = 0; i < r.heldout_loss_by_epoch.size(); ++i)
+        out << (i ? ", " : "") << r.heldout_loss_by_epoch[i];
+    out << "], \"best_epoch\": " << r.best_epoch << ", \"epochs_run\": " << r.epochs_run << "},\n";
     const TrainDatasetStats& d = r.dataset;
     out << "  \"dataset\": {\"sha256\": \"" << d.sha256 << "\", \"bytes\": " << d.bytes
         << ", \"samples_read\": " << d.samples_read
@@ -311,7 +346,8 @@ void write_result_json(const std::string& out_dir, const TrainingResult& r) {
         << ", \"skipped_origin\": " << d.skipped_origin
         << ", \"duplicates_dropped\": " << d.duplicates_dropped
         << ", \"refused_control_tokens\": " << d.refused_control_tokens
-        << ", \"samples_used\": " << d.samples_used << ", \"tokens\": " << d.tokens << "},\n";
+        << ", \"samples_used\": " << d.samples_used
+        << ", \"samples_heldout\": " << d.samples_heldout << ", \"tokens\": " << d.tokens << "},\n";
     out << "  \"error\": \"" << json_escape(r.error_msg) << "\"\n}\n";
 }
 
@@ -449,6 +485,28 @@ std::string device_train_retention_failure(double loss_base, double loss_trained
     os << "retention: loss on the base model's own text rose by " << increase << " nats/token ("
        << loss_base << " -> " << loss_trained << "), above the limit " << max_increase;
     return os.str();
+}
+
+std::string device_train_learning_failure(double loss_base, double loss_trained,
+                                          double min_decrease) {
+    if (!std::isfinite(loss_base) || !std::isfinite(loss_trained))
+        return "learning: non-finite held-out loss reading";
+    const double decrease = loss_base - loss_trained;
+    if (decrease >= min_decrease)
+        return {};
+    std::ostringstream os;
+    os << "learning: held-out loss fell by " << decrease << " nats/token (" << loss_base << " -> "
+       << loss_trained << "), below the required " << min_decrease;
+    return os.str();
+}
+
+bool device_train_is_heldout(const std::string& document_text, double fraction) {
+    if (!(fraction > 0.0))
+        return false;
+    const std::string hex = hash_sha256_hex(document_text.data(), document_text.size());
+    const std::uint64_t h = std::stoull(hex.substr(0, 16), nullptr, 16);
+    // The top 53 bits as a double in [0, 1), exactly.
+    return static_cast<double>(h >> 11) * 0x1.0p-53 < fraction;
 }
 
 bool device_train_tensor_matches(const std::string& tensor_name,
@@ -771,7 +829,9 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     // concatenate.
     const llama_vocab* vocab = llama_model_get_vocab(model.get());
     int used = 0;
+    int heldout = 0;
     std::vector<llama_token> tokens;
+    std::vector<llama_token> heldout_tokens;
     for (const auto& doc : dataset_in.documents) {
         // The template's own markers are control tokens; a message that
         // produces one would let its sender write the turn structure the
@@ -780,11 +840,13 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
             ++result.dataset.refused_control_tokens;
             continue;
         }
-        if (!append_doc_tokens(vocab, doc.text, tokens))
+        const bool held = device_train_is_heldout(doc.text, job.holdout_fraction);
+        if (!append_doc_tokens(vocab, doc.text, held ? heldout_tokens : tokens))
             return finish(false, "train: failed to tokenize a dataset document");
-        ++used;
+        ++(held ? heldout : used);
     }
     result.dataset.samples_used = used;
+    result.dataset.samples_heldout = heldout;
     result.dataset.tokens = static_cast<std::int64_t>(tokens.size());
     if (result.dataset.refused_control_tokens > 0)
         status(cb, "train: " + std::to_string(result.dataset.refused_control_tokens) +
@@ -792,13 +854,27 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     if (tokens.empty())
         return finish(false, "train: no sample left to train on (" +
                                  std::to_string(result.dataset.refused_control_tokens) +
-                                 " refused for control tokens)");
+                                 " refused for control tokens, " + std::to_string(heldout) +
+                                 " held out)");
+    // The learning gate and early stopping read the held-out loss: without a
+    // held-out sample there is nothing to read, and the job says so.
+    const bool needs_heldout = job.min_heldout_loss_decrease > 0.0 || job.early_stop_patience > 0;
+    if (needs_heldout && heldout_tokens.empty())
+        return finish(false, "learning: no sample is held out at holdout_fraction " +
+                                 std::to_string(job.holdout_fraction) + " (" +
+                                 std::to_string(used) + " samples); add samples or raise it");
     // Tiny corpora (toy/preference datasets) are tiled to the one-window floor.
     const size_t n_tokens = std::max(tokens.size(), static_cast<size_t>(n_ctx) * 2 + 2);
     const OptDatasetPtr dataset{make_window_dataset(std::move(tokens), n_ctx)};
     if (!dataset)
         return finish(false, "train: cannot allocate optimizer dataset");
     const int64_t ndata = ggml_opt_dataset_ndata(dataset.get());
+    OptDatasetPtr heldout_dataset;
+    if (!heldout_tokens.empty()) {
+        heldout_dataset.reset(make_window_dataset(std::move(heldout_tokens), n_ctx));
+        if (!heldout_dataset)
+            return finish(false, "learning: cannot allocate the held-out dataset");
+    }
 
     OptDatasetPtr retention_dataset;
     if (retention_gate) {
@@ -819,11 +895,11 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     }
 
     OptPars opt_pars{job.learning_rate};
-    std::vector<std::string> patterns = job.param_filter;
+    ParamFilter filter{job.param_filter, {}};
     llama_opt_params lopt{};
     lopt.n_ctx_train = n_ctx;
     lopt.param_filter = param_filter_cb;
-    lopt.param_filter_ud = &patterns;
+    lopt.param_filter_ud = &filter;
     lopt.get_opt_pars = opt_pars_cb;
     lopt.get_opt_pars_ud = &opt_pars;
     lopt.optimizer_type = GGML_OPT_OPTIMIZER_TYPE_ADAMW;
@@ -838,6 +914,31 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         status(cb, os.str());
         result.stages_completed.push_back(TrainStage::RetentionBase);
     }
+
+    // Early stopping exports the best epoch's weights: keep a copy of the
+    // trained tensors (the base's to start with) whenever the held-out loss
+    // reaches a new low.
+    WeightSnapshot best_weights;
+    if (job.early_stop_patience > 0) {
+        for (ggml_tensor* t : filter.accepted) {
+            if (t->flags & GGML_TENSOR_FLAG_PARAM)
+                best_weights.tensors.push_back(t);
+        }
+        best_weights.take();
+    }
+    if (heldout_dataset) {
+        result.heldout_loss_base = dataset_loss(lctx.get(), heldout_dataset.get());
+        if (abort_requested())
+            return aborted_result();
+        if (!std::isfinite(result.heldout_loss_base))
+            return finish(false, "learning: non-finite held-out loss reading");
+        std::ostringstream os;
+        os << "learning: " << heldout
+           << " held-out sample(s), base loss=" << result.heldout_loss_base;
+        status(cb, os.str());
+    }
+    double best_heldout = result.heldout_loss_base;
+    int epochs_since_best = 0;
 
     train_started_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
@@ -870,10 +971,38 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
             train_error = "train: optimizer produced a non-finite loss";
             break;
         }
+        result.epochs_run = epoch;
         {
             std::ostringstream os;
             os << "train: epoch " << epoch << "/" << job.epochs << " loss=" << loss;
             status(cb, os.str());
+        }
+        bool stop_early = false;
+        if (heldout_dataset) {
+            const double h = dataset_loss(lctx.get(), heldout_dataset.get());
+            if (abort_requested()) {
+                aborted = true;
+                break;
+            }
+            if (!std::isfinite(h)) {
+                train_error = "learning: non-finite held-out loss reading";
+                break;
+            }
+            result.heldout_loss_by_epoch.push_back(h);
+            if (h < best_heldout) {
+                best_heldout = h;
+                result.best_epoch = epoch;
+                epochs_since_best = 0;
+                if (job.early_stop_patience > 0)
+                    best_weights.take();
+            } else {
+                ++epochs_since_best;
+            }
+            std::ostringstream os;
+            os << "learning: epoch " << epoch << " held-out loss=" << h;
+            status(cb, os.str());
+            stop_early =
+                job.early_stop_patience > 0 && epochs_since_best >= job.early_stop_patience;
         }
         if (job.checkpoint_every > 0 && epoch % job.checkpoint_every == 0 && epoch != job.epochs) {
             const std::string ckpt =
@@ -889,6 +1018,13 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
             }
             status(cb, "train: checkpoint " + ckpt);
         }
+        if (stop_early) {
+            std::ostringstream os;
+            os << "learning: early stop after epoch " << epoch << ", no lower held-out loss in "
+               << job.early_stop_patience << " epoch(s); keeping epoch " << result.best_epoch;
+            status(cb, os.str());
+            break;
+        }
     }
     ggml_opt_result_free(result_train);
     g_progress = ProgressState{};
@@ -897,6 +1033,24 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     if (!train_error.empty())
         return finish(false, train_error);
     result.stages_completed.push_back(TrainStage::Train);
+
+    if (heldout_dataset) {
+        if (job.early_stop_patience > 0) {
+            // The exported weights are the best epoch's (the base's for 0).
+            if (result.best_epoch != result.epochs_run)
+                best_weights.restore();
+            result.heldout_loss_trained = best_heldout;
+        } else {
+            result.heldout_loss_trained = result.heldout_loss_by_epoch.back();
+        }
+        if (job.min_heldout_loss_decrease > 0.0) {
+            const std::string failure =
+                device_train_learning_failure(result.heldout_loss_base, result.heldout_loss_trained,
+                                              job.min_heldout_loss_decrease);
+            if (!failure.empty())
+                return finish(false, failure);
+        }
+    }
 
     const std::string merged = job.out_dir + "/merged.gguf";
     std::error_code save_ec;

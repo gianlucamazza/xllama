@@ -54,6 +54,9 @@ struct DeviceTrainCallbacks {
 //   large as the model) is there only until the model is loaded.
 // - job.max_retention_loss_increase > 0: the job fails, and writes no
 //   merged.gguf, when training raised the retention loss by more than that.
+// - job.holdout_fraction > 0: the held-out documents (device_train_is_heldout)
+//   are not trained on; their loss is read before training and after each
+//   epoch. job.early_stop_patience and job.min_heldout_loss_decrease act on it.
 // Not concurrency-safe: one run per process at a time (static progress
 // trampoline — ggml_opt_epoch_callback has no userdata).
 TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCallbacks& cb = {});
@@ -77,6 +80,18 @@ inline constexpr unsigned kRetentionSeed = 1234;
 // reason the job fails. A non-finite reading fails. Exposed for unit tests.
 std::string device_train_retention_failure(double loss_base, double loss_trained,
                                            double max_increase);
+
+// Learning gate. Empty when the held-out loss of the exported weights is at
+// least min_decrease below the base's, else the reason the job fails. A
+// non-finite reading fails. Exposed for unit tests.
+std::string device_train_learning_failure(double loss_base, double loss_trained,
+                                          double min_decrease);
+
+// True when a rendered training document is held out at this fraction: the
+// first 64 bits of its SHA-256, as a number in [0, 1), fall below fraction.
+// The choice depends on the document alone, so it is the same in every run.
+// Exposed for unit tests.
+bool device_train_is_heldout(const std::string& document_text, double fraction);
 
 // Substring match of a tensor name against job.param_filter patterns.
 // Exposed for unit tests.

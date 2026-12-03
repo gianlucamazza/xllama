@@ -217,10 +217,16 @@ bool apply_number_field(TrainingJob& job, const std::string& key, double val) {
         return to_int_field(val, job.epochs);
     if (key == "checkpoint_every")
         return to_int_field(val, job.checkpoint_every);
+    if (key == "early_stop_patience")
+        return to_int_field(val, job.early_stop_patience);
     if (key == "learning_rate" || key == "lr")
         job.learning_rate = static_cast<float>(val);
     else if (key == "max_retention_loss_increase")
         job.max_retention_loss_increase = val;
+    else if (key == "holdout_fraction")
+        job.holdout_fraction = val;
+    else if (key == "min_heldout_loss_decrease")
+        job.min_heldout_loss_decrease = val;
     return true;
 }
 
@@ -505,6 +511,28 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
     }
     if (job.max_retention_loss_increase > 0.0 && job.method != TrainMethod::PartialFt) {
         set_err(err, "max_retention_loss_increase applies to method partial_ft only");
+        return false;
+    }
+    if (!std::isfinite(job.holdout_fraction) || job.holdout_fraction < 0.0 ||
+        job.holdout_fraction > kMaxHoldoutFraction) {
+        set_err(err, "holdout_fraction must be in [0, 0.5]");
+        return false;
+    }
+    if (!std::isfinite(job.min_heldout_loss_decrease) || job.min_heldout_loss_decrease < 0.0) {
+        set_err(err, "min_heldout_loss_decrease must be finite and >= 0");
+        return false;
+    }
+    if (job.early_stop_patience < 0 || job.early_stop_patience > kMaxTrainEpochs) {
+        set_err(err, "early_stop_patience must be in [0, " + std::to_string(kMaxTrainEpochs) + "]");
+        return false;
+    }
+    if (job.holdout_fraction > 0.0 && job.method != TrainMethod::PartialFt) {
+        set_err(err, "holdout_fraction applies to method partial_ft only");
+        return false;
+    }
+    if ((job.min_heldout_loss_decrease > 0.0 || job.early_stop_patience > 0) &&
+        job.holdout_fraction <= 0.0) {
+        set_err(err, "min_heldout_loss_decrease and early_stop_patience need holdout_fraction > 0");
         return false;
     }
     if (job.lora_rank < 1 || job.lora_rank > 256) {
