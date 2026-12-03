@@ -1,0 +1,4 @@
+Owner files compared by sha256 before and after: 43; identical: yes.
+LocalState walk identical: yes.
+Crash dumps before/after: 0/0 lines.
+Removed after the run: models\lfm3-1.7b (pulled) and the n_ctx 4096 override; LocalState restored (manifest.json, model.txt, api.flag, api-port.txt).

@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251265.2026548,
+ "t_end": 1796251295.5695412,
+ "t_first": 1796251266.1527119,
+ "t_last": 1796251295.5198412,
+ "time_to_answer_s": 30.317,
+ "ttft_s": 0.95,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 97,
+  "completion_tokens": 653,
+  "total_tokens": 750,
+  "prompt_tokens_details": {
+   "cached_tokens": 15
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "The initial total number of cows is 10 stalls × 20 cows = 200 cows. Mr. Sylas adds 40 cows, making the total 240 cows. He divides these 40 cows equally into 20 stalls, so each stall receives 40 ÷ 20 = 2 cows. Each stall then has 20 + 2 = 22 cows. Therefore, 8 stalls have 8 × 22 = 176 cows. \n\nAnswer: 176",
+ "reasoning_chars": 1655,
+ "decode_tok_s": 22.2,
+ "pass": false,
+ "extracted": "176",
+ "reference": "192",
+ "key": 255
+}

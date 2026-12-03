@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796262130.5271404,
+ "t_end": 1796262144.215453,
+ "t_first": 1796262131.965633,
+ "t_last": 1796262144.1757855,
+ "time_to_answer_s": 13.649,
+ "ttft_s": 1.438,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 103,
+  "completion_tokens": 332,
+  "total_tokens": 435,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 235
+  }
+ },
+ "content": "The total number of guns is the sum of the guns each person has:  \nDJ: 8, Nick: 10, Jason: 1, Richard: 5.  \nTotal = 8 + 10 + 1 + 5 = 24.  \n\nTo share equally among the four people, divide the total by 4:  \n24 ÷ 4 = 6.  \n\nThus, each person would have 6 guns after sharing equally.\n\nAnswer: 6",
+ "reasoning_chars": 713,
+ "decode_tok_s": 27.11,
+ "pass": true,
+ "extracted": "6",
+ "reference": "6",
+ "key": 334
+}

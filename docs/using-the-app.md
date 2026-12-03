@@ -119,12 +119,19 @@ in ways you will notice, and the picker does not explain them:
   set: there is no separate mode to switch on, the model's catalogue entry
   carries it. Qwen2.5-Coder-3B is no longer in the model list because its
   licence is non-commercial.
-- **Thinking** (`lfm25-8b-a1b`, a 3.57 GB experimental download) — reasons
+- **Thinking** (`lfm3-1.7b`, the reasoning tier, about 1 GB; and
+  `lfm25-8b-a1b`, a 3.57 GB experimental download) — reasons
   before answering, on every turn. You **see the reasoning stream on screen
   while it generates**, and the message that is kept when it finishes holds
   only the final answer. The chain of thought is not saved to the
-  conversation. The smaller LFM2.5 1.2B Thinking left the catalogue on
-  2026-12-02 (#981); a copy you already downloaded still works.
+  conversation. LFM3 1.7B answered as well as Qwen3 1.7B with reasoning on
+  and about 30 % sooner on Series S (#522); selecting it sets **Max new
+  tokens** to its catalogue value, 1792. Most answers arrive in about 20 s,
+  but about one hard question in five takes 50–70 s, and some still end at
+  that limit. Its session opens a **4096-token** context, so the long reply
+  still leaves room for the conversation. The smaller LFM2.5 1.2B Thinking left
+  the catalogue on 2026-12-02 (#981); a copy you already downloaded still
+  works.
 
 Two consequences of the thinking tier worth knowing before you blame the app:
 
@@ -253,8 +260,10 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   budget counts inside **Max new tokens**, so keep it well below that: 512
   reasoning tokens with Max new tokens at 1024 leaves about 500 for the
   answer. A budget at or above Max new tokens never takes effect. It applies
-  only to a turn that reasons on a GGUF model (`lfm25-8b-a1b` in the chat
-  list); other models ignore it. Saved as `sampling.reasoning_budget` in
+  only to a turn that reasons on a GGUF model (`lfm3-1.7b` and `lfm25-8b-a1b`
+  in the chat list); other models ignore it. Leave it off for `lfm3-1.7b`:
+  after the forced close that model keeps reasoning inside its answer, and on
+  Series S a 768 budget did not rescue the hard questions it cut. Saved as `sampling.reasoning_budget` in
   `settings.json` (`-1` = off). The LAN API's `reasoning_budget_tokens` is the
   same rule per request
   ([api-endpoint.md](./api-endpoint.md#reasoning-budget-reasoning_budget_tokens)).

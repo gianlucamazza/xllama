@@ -219,6 +219,22 @@ the upstream Hugging Face GGUF repos. Neither repo ships a NOTICE file
   sha256 `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`)
 - No upstream `NOTICE` file.
 
+## LFM3 — LFM Open License v1.0
+
+Catalogue model `lfm3-1.7b` (#522). LICENSE is fetched from the upstream
+Hugging Face GGUF repo at the pinned revision. The repo ships no NOTICE file
+(listed siblings at that revision: the GGUF files, `LICENSE`, `README.md`,
+`leap/*.json`). Its text differs from the LFM2.5 copies above by whitespace
+only, so it is kept as its own file with its own sha256.
+
+- **Local file:** `LICENSES/LiquidAI-LFM3-1.7B-LICENSE`
+- **Upstream file:** https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LICENSE
+- **Repo revision:** `cd0c74c575b5c416f3011b5b4c298077f26ca8c2` (Hugging Face
+  `LiquidAI/LFM3-1.7B-GGUF`, last updated 2026-11-03)
+- **Blob oid:** `25e731c697c4fe4c52ee654cedf7106a827748d2` (10,574 bytes,
+  sha256 `4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c`)
+- No upstream `NOTICE` file.
+
 ## ONNX Runtime — MIT
 
 Patched `onnxruntime.dll` pin (`vendor/onnxruntime-patched/`), not a

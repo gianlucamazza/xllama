@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263383.1321392,
+ "t_end": 1796263422.5030746,
+ "t_first": 1796263384.8617492,
+ "t_last": 1796263422.4615746,
+ "time_to_answer_s": 39.329,
+ "ttft_s": 1.73,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 128,
+  "completion_tokens": 992,
+  "total_tokens": 1120,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 866
+  }
+ },
+ "content": "Johnny picks up three sets of Legos:\n\n- First set: 500 pieces.\n- Second set: 3 times more than 500 pieces. Interpreting \"3 times more\" as 3 times as many, this is \\(3 \\times 500 = 1500\\) pieces.\n- Third set: \\(\\frac{1}{4}\\) of 500 pieces, which is \\(\\frac{500}{4} = 125\\) pieces.\n\nTotal pieces picked up:\n\\[\n500 + 1500 + 125 = 2125.\n\\]\n\nThus, Johnny picks up 2125 blocks.\n\nAnswer: 2125",
+ "reasoning_chars": 2811,
+ "decode_tok_s": 26.36,
+ "pass": true,
+ "extracted": "2125",
+ "reference": "2125",
+ "key": 146
+}

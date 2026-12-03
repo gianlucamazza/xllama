@@ -1,0 +1,135 @@
+[23:20:27] === slot start 2026-12-02T22:20:27Z ===
+[23:20:28] installed GianlucaMazza.xllama_1.12.0.3592_x64__pj67f1fcj4n14 (rev 3592)
+[23:20:28] local GGUF sha256 ...
+/home/gianluca/.cache/xllama-host-models/522/LFM3-1.7B-QAD-Q4_0.gguf: OK
+[23:20:39] owner files: 43
+[23:20:43] uploading the GGUF (1.05 GB) ...
+[23:21:35] qwen3-1.7b not installed: pulling it (removed again at the end)
+{"status": 200, "time_to_answer_s": 8.494, "decode_tok_s": 24.34, "finish_reason": "stop"}
+[23:22:21] probe qwen3-1.7b: thinking on, {"time_to_answer_s":8.494,"decode_tok_s":24.34,"finish_reason":"stop"}
+{"status": 200, "time_to_answer_s": 5.352, "decode_tok_s": 27.76, "finish_reason": "stop"}
+[23:22:26] probe lfm3-1.7b: thinking on, {"time_to_answer_s":5.352,"decode_tok_s":27.76,"finish_reason":"stop"}
+[23:23:03] block 0 qwen3-1.7b item 0 key 13: {"status": 200, "time_to_answer_s": 25.647, "decode_tok_s": 22.43, "finish_reason": "stop"} pass
+[23:23:24] block 0 qwen3-1.7b item 1 key 51: {"status": 200, "time_to_answer_s": 20.853, "decode_tok_s": 22.81, "finish_reason": "stop"} pass
+[23:23:55] block 0 qwen3-1.7b item 2 key 54: {"status": 200, "time_to_answer_s": 30.424, "decode_tok_s": 22.04, "finish_reason": "stop"} fail
+[23:24:23] block 0 qwen3-1.7b item 3 key 61: {"status": 200, "time_to_answer_s": 27.495, "decode_tok_s": 22.29, "finish_reason": "stop"} pass
+[23:24:48] block 0 qwen3-1.7b item 4 key 65: {"status": 200, "time_to_answer_s": 25.317, "decode_tok_s": 22.51, "finish_reason": "stop"} pass
+[23:25:03] block 0 qwen3-1.7b item 5 key 88: {"status": 200, "time_to_answer_s": 15.009, "decode_tok_s": 23.29, "finish_reason": "stop"} pass
+[23:25:43] block 0 qwen3-1.7b item 6 key 93: {"status": 200, "time_to_answer_s": 39.197, "decode_tok_s": 21.53, "finish_reason": "stop"} fail
+[23:26:20] block 0 qwen3-1.7b item 7 key 114: {"status": 200, "time_to_answer_s": 37.23, "decode_tok_s": 21.64, "finish_reason": "stop"} pass
+[23:26:48] block 0 qwen3-1.7b item 8 key 135: {"status": 200, "time_to_answer_s": 28.203, "decode_tok_s": 22.36, "finish_reason": "stop"} pass
+[23:27:06] block 0 qwen3-1.7b item 9 key 142: {"status": 200, "time_to_answer_s": 17.832, "decode_tok_s": 23.11, "finish_reason": "stop"} pass
+[23:27:42] block 0 lfm3-1.7b item 0 key 13: {"status": 200, "time_to_answer_s": 29.509, "decode_tok_s": 26.61, "finish_reason": "stop"} pass
+[23:28:19] block 0 lfm3-1.7b item 1 key 51: {"status": 200, "time_to_answer_s": 37.644, "decode_tok_s": 26.44, "finish_reason": "stop"} pass
+[23:28:56] block 0 lfm3-1.7b item 2 key 54: {"status": 200, "time_to_answer_s": 35.993, "decode_tok_s": 26.41, "finish_reason": "stop"} pass
+[23:29:14] block 0 lfm3-1.7b item 3 key 61: {"status": 200, "time_to_answer_s": 17.801, "decode_tok_s": 26.96, "finish_reason": "stop"} pass
+[23:29:34] block 0 lfm3-1.7b item 4 key 65: {"status": 200, "time_to_answer_s": 20.346, "decode_tok_s": 26.9, "finish_reason": "stop"} pass
+[23:29:44] block 0 lfm3-1.7b item 5 key 88: {"status": 200, "time_to_answer_s": 9.864, "decode_tok_s": 27.26, "finish_reason": "stop"} pass
+[23:30:25] block 0 lfm3-1.7b item 6 key 93: {"status": 200, "time_to_answer_s": 40.692, "decode_tok_s": 26.31, "finish_reason": "length"} fail
+[23:30:51] block 0 lfm3-1.7b item 7 key 114: {"status": 200, "time_to_answer_s": 25.816, "decode_tok_s": 26.68, "finish_reason": "stop"} pass
+[23:31:08] block 0 lfm3-1.7b item 8 key 135: {"status": 200, "time_to_answer_s": 16.864, "decode_tok_s": 27.05, "finish_reason": "stop"} pass
+[23:31:28] block 0 lfm3-1.7b item 9 key 142: {"status": 200, "time_to_answer_s": 19.85, "decode_tok_s": 26.94, "finish_reason": "stop"} pass
+[23:31:56] block 1 qwen3-1.7b item 10 key 146: {"status": 200, "time_to_answer_s": 16.589, "decode_tok_s": 22.98, "finish_reason": "stop"} pass
+[23:32:27] block 1 qwen3-1.7b item 11 key 161: {"status": 200, "time_to_answer_s": 31.071, "decode_tok_s": 22.07, "finish_reason": "stop"} pass
+[23:33:17] block 1 qwen3-1.7b item 12 key 163: {"status": 200, "time_to_answer_s": 49.218, "decode_tok_s": 21.11, "finish_reason": "length"} fail
+[23:33:46] block 1 qwen3-1.7b item 13 key 178: {"status": 200, "time_to_answer_s": 29.342, "decode_tok_s": 22.33, "finish_reason": "stop"} pass
+[23:34:19] block 1 qwen3-1.7b item 14 key 189: {"status": 200, "time_to_answer_s": 33.051, "decode_tok_s": 21.96, "finish_reason": "stop"} pass
+[23:34:34] block 1 qwen3-1.7b item 15 key 191: {"status": 200, "time_to_answer_s": 14.319, "decode_tok_s": 23.35, "finish_reason": "stop"} pass
+[23:35:07] block 1 qwen3-1.7b item 16 key 198: {"status": 200, "time_to_answer_s": 32.654, "decode_tok_s": 21.95, "finish_reason": "stop"} pass
+[23:35:41] block 1 qwen3-1.7b item 17 key 206: {"status": 200, "time_to_answer_s": 34.674, "decode_tok_s": 21.81, "finish_reason": "stop"} pass
+[23:36:18] block 1 qwen3-1.7b item 18 key 209: {"status": 200, "time_to_answer_s": 36.26, "decode_tok_s": 21.91, "finish_reason": "stop"} pass
+[23:36:40] block 1 qwen3-1.7b item 19 key 228: {"status": 200, "time_to_answer_s": 22.164, "decode_tok_s": 22.69, "finish_reason": "stop"} pass
+[23:37:23] block 1 lfm3-1.7b item 10 key 146: {"status": 200, "time_to_answer_s": 37.391, "decode_tok_s": 26.39, "finish_reason": "stop"} pass
+[23:37:43] block 1 lfm3-1.7b item 11 key 161: {"status": 200, "time_to_answer_s": 19.548, "decode_tok_s": 26.86, "finish_reason": "stop"} pass
+[23:38:02] block 1 lfm3-1.7b item 12 key 163: {"status": 200, "time_to_answer_s": 19.278, "decode_tok_s": 26.91, "finish_reason": "stop"} fail
+[23:38:12] block 1 lfm3-1.7b item 13 key 178: {"status": 200, "time_to_answer_s": 9.217, "decode_tok_s": 27.28, "finish_reason": "stop"} pass
+[23:38:48] block 1 lfm3-1.7b item 14 key 189: {"status": 200, "time_to_answer_s": 36.12, "decode_tok_s": 26.45, "finish_reason": "stop"} pass
+[23:38:58] block 1 lfm3-1.7b item 15 key 191: {"status": 200, "time_to_answer_s": 9.331, "decode_tok_s": 27.27, "finish_reason": "stop"} pass
+[23:39:27] block 1 lfm3-1.7b item 16 key 198: {"status": 200, "time_to_answer_s": 28.718, "decode_tok_s": 26.61, "finish_reason": "stop"} pass
+[23:40:05] block 1 lfm3-1.7b item 17 key 206: {"status": 200, "time_to_answer_s": 38.44, "decode_tok_s": 26.36, "finish_reason": "stop"} pass
+[23:40:37] block 1 lfm3-1.7b item 18 key 209: {"status": 200, "time_to_answer_s": 31.755, "decode_tok_s": 26.6, "finish_reason": "stop"} pass
+[23:40:54] block 1 lfm3-1.7b item 19 key 228: {"status": 200, "time_to_answer_s": 16.449, "decode_tok_s": 27.04, "finish_reason": "stop"} pass
+[23:41:35] block 2 qwen3-1.7b item 20 key 255: {"status": 200, "time_to_answer_s": 30.317, "decode_tok_s": 22.2, "finish_reason": "stop"} fail
+[23:41:47] block 2 qwen3-1.7b item 21 key 285: {"status": 200, "time_to_answer_s": 12.008, "decode_tok_s": 23.55, "finish_reason": "stop"} pass
+[23:42:37] block 2 qwen3-1.7b item 22 key 292: {"status": 200, "time_to_answer_s": 49.145, "decode_tok_s": 21.02, "finish_reason": "stop"} fail
+[23:43:04] block 2 qwen3-1.7b item 23 key 318: {"status": 200, "time_to_answer_s": 27.501, "decode_tok_s": 22.36, "finish_reason": "stop"} pass
+[23:43:34] block 2 qwen3-1.7b item 24 key 326: {"status": 200, "time_to_answer_s": 29.835, "decode_tok_s": 22.13, "finish_reason": "stop"} pass
+[23:44:05] block 2 qwen3-1.7b item 25 key 333: {"status": 200, "time_to_answer_s": 30.97, "decode_tok_s": 21.99, "finish_reason": "stop"} pass
+[23:44:36] block 2 qwen3-1.7b item 26 key 334: {"status": 200, "time_to_answer_s": 30.889, "decode_tok_s": 22.14, "finish_reason": "stop"} pass
+[23:45:00] block 2 qwen3-1.7b item 27 key 350: {"status": 200, "time_to_answer_s": 23.675, "decode_tok_s": 22.42, "finish_reason": "stop"} pass
+[23:45:22] block 2 qwen3-1.7b item 28 key 393: {"status": 200, "time_to_answer_s": 21.522, "decode_tok_s": 22.84, "finish_reason": "stop"} pass
+[23:45:57] block 2 qwen3-1.7b item 29 key 407: {"status": 200, "time_to_answer_s": 35.146, "decode_tok_s": 21.63, "finish_reason": "stop"} fail
+[23:46:43] block 2 lfm3-1.7b item 20 key 255: {"status": 200, "time_to_answer_s": 40.226, "decode_tok_s": 26.35, "finish_reason": "length"} pass
+[23:46:52] block 2 lfm3-1.7b item 21 key 285: {"status": 200, "time_to_answer_s": 8.116, "decode_tok_s": 27.38, "finish_reason": "stop"} pass
+[23:47:27] block 2 lfm3-1.7b item 22 key 292: {"status": 200, "time_to_answer_s": 35.287, "decode_tok_s": 26.5, "finish_reason": "stop"} pass
+[23:47:41] block 2 lfm3-1.7b item 23 key 318: {"status": 200, "time_to_answer_s": 14.124, "decode_tok_s": 27.07, "finish_reason": "stop"} pass
+[23:48:05] block 2 lfm3-1.7b item 24 key 326: {"status": 200, "time_to_answer_s": 24.065, "decode_tok_s": 26.74, "finish_reason": "stop"} pass
+[23:48:27] block 2 lfm3-1.7b item 25 key 333: {"status": 200, "time_to_answer_s": 20.896, "decode_tok_s": 26.82, "finish_reason": "stop"} pass
+[23:48:40] block 2 lfm3-1.7b item 26 key 334: {"status": 200, "time_to_answer_s": 13.668, "decode_tok_s": 27.06, "finish_reason": "stop"} pass
+[23:49:06] block 2 lfm3-1.7b item 27 key 350: {"status": 200, "time_to_answer_s": 25.965, "decode_tok_s": 26.7, "finish_reason": "stop"} pass
+[23:49:25] block 2 lfm3-1.7b item 28 key 393: {"status": 200, "time_to_answer_s": 18.632, "decode_tok_s": 26.98, "finish_reason": "stop"} pass
+[23:50:06] block 2 lfm3-1.7b item 29 key 407: {"status": 200, "time_to_answer_s": 40.774, "decode_tok_s": 26.29, "finish_reason": "length"} fail
+[23:50:38] block 3 qwen3-1.7b item 30 key 429: {"status": 200, "time_to_answer_s": 20.324, "decode_tok_s": 22.94, "finish_reason": "stop"} pass
+[23:51:04] block 3 qwen3-1.7b item 31 key 432: {"status": 200, "time_to_answer_s": 25.689, "decode_tok_s": 22.25, "finish_reason": "stop"} pass
+[23:51:16] block 3 qwen3-1.7b item 32 key 435: {"status": 200, "time_to_answer_s": 12.252, "decode_tok_s": 23.45, "finish_reason": "stop"} pass
+[23:51:46] block 3 qwen3-1.7b item 33 key 440: {"status": 200, "time_to_answer_s": 29.861, "decode_tok_s": 22.29, "finish_reason": "stop"} pass
+[23:52:07] block 3 qwen3-1.7b item 34 key 447: {"status": 200, "time_to_answer_s": 20.745, "decode_tok_s": 22.83, "finish_reason": "stop"} pass
+[23:52:26] block 3 qwen3-1.7b item 35 key 449: {"status": 200, "time_to_answer_s": 18.601, "decode_tok_s": 23.06, "finish_reason": "stop"} pass
+[23:52:54] block 3 qwen3-1.7b item 36 key 451: {"status": 200, "time_to_answer_s": 28.437, "decode_tok_s": 22.26, "finish_reason": "stop"} pass
+[23:53:31] block 3 qwen3-1.7b item 37 key 457: {"status": 200, "time_to_answer_s": 36.318, "decode_tok_s": 21.69, "finish_reason": "stop"} pass
+[23:54:02] block 3 qwen3-1.7b item 38 key 466: {"status": 200, "time_to_answer_s": 30.662, "decode_tok_s": 22.19, "finish_reason": "stop"} pass
+[23:54:15] block 3 qwen3-1.7b item 39 key 469: {"status": 200, "time_to_answer_s": 13.343, "decode_tok_s": 23.24, "finish_reason": "stop"} pass
+[23:54:32] block 3 lfm3-1.7b item 30 key 429: {"status": 200, "time_to_answer_s": 11.49, "decode_tok_s": 27.17, "finish_reason": "stop"} pass
+[23:54:49] block 3 lfm3-1.7b item 31 key 432: {"status": 200, "time_to_answer_s": 16.097, "decode_tok_s": 26.92, "finish_reason": "stop"} pass
+[23:54:59] block 3 lfm3-1.7b item 32 key 435: {"status": 200, "time_to_answer_s": 9.86, "decode_tok_s": 27.25, "finish_reason": "stop"} pass
+[23:55:14] block 3 lfm3-1.7b item 33 key 440: {"status": 200, "time_to_answer_s": 15.128, "decode_tok_s": 27.08, "finish_reason": "stop"} pass
+[23:55:29] block 3 lfm3-1.7b item 34 key 447: {"status": 200, "time_to_answer_s": 15.017, "decode_tok_s": 27.08, "finish_reason": "stop"} pass
+[23:55:37] block 3 lfm3-1.7b item 35 key 449: {"status": 200, "time_to_answer_s": 7.481, "decode_tok_s": 27.42, "finish_reason": "stop"} pass
+[23:55:49] block 3 lfm3-1.7b item 36 key 451: {"status": 200, "time_to_answer_s": 12.679, "decode_tok_s": 27.1, "finish_reason": "stop"} pass
+[23:56:16] block 3 lfm3-1.7b item 37 key 457: {"status": 200, "time_to_answer_s": 26.543, "decode_tok_s": 26.66, "finish_reason": "stop"} pass
+[23:56:42] block 3 lfm3-1.7b item 38 key 466: {"status": 200, "time_to_answer_s": 25.344, "decode_tok_s": 26.78, "finish_reason": "stop"} pass
+[23:56:57] block 3 lfm3-1.7b item 39 key 469: {"status": 200, "time_to_answer_s": 15.375, "decode_tok_s": 27.05, "finish_reason": "stop"} pass
+[23:57:24] block 4 qwen3-1.7b item 40 key 476: {"status": 200, "time_to_answer_s": 15.879, "decode_tok_s": 23.2, "finish_reason": "stop"} pass
+[23:57:48] block 4 qwen3-1.7b item 41 key 501: {"status": 200, "time_to_answer_s": 23.462, "decode_tok_s": 22.55, "finish_reason": "stop"} pass
+[23:58:27] block 4 qwen3-1.7b item 42 key 505: {"status": 200, "time_to_answer_s": 38.955, "decode_tok_s": 21.42, "finish_reason": "stop"} pass
+[23:58:47] block 4 qwen3-1.7b item 43 key 538: {"status": 200, "time_to_answer_s": 19.879, "decode_tok_s": 22.78, "finish_reason": "stop"} pass
+[23:59:21] block 4 qwen3-1.7b item 44 key 541: {"status": 200, "time_to_answer_s": 34.024, "decode_tok_s": 21.9, "finish_reason": "stop"} pass
+[23:59:54] block 4 qwen3-1.7b item 45 key 542: {"status": 200, "time_to_answer_s": 32.688, "decode_tok_s": 22.02, "finish_reason": "stop"} pass
+[00:00:43] block 4 qwen3-1.7b item 46 key 546: {"status": 200, "time_to_answer_s": 49.276, "decode_tok_s": 21.07, "finish_reason": "length"} fail
+[00:00:57] block 4 qwen3-1.7b item 47 key 548: {"status": 200, "time_to_answer_s": 13.825, "decode_tok_s": 23.36, "finish_reason": "stop"} pass
+[00:01:30] block 4 qwen3-1.7b item 48 key 552: {"status": 200, "time_to_answer_s": 31.87, "decode_tok_s": 22.0, "finish_reason": "stop"} pass
+[00:01:57] block 4 qwen3-1.7b item 49 key 563: {"status": 200, "time_to_answer_s": 27.727, "decode_tok_s": 22.34, "finish_reason": "stop"} fail
+[00:02:13] block 4 lfm3-1.7b item 40 key 476: {"status": 200, "time_to_answer_s": 9.586, "decode_tok_s": 27.22, "finish_reason": "stop"} pass
+[00:02:31] block 4 lfm3-1.7b item 41 key 501: {"status": 200, "time_to_answer_s": 18.093, "decode_tok_s": 26.93, "finish_reason": "stop"} pass
+[00:03:12] block 4 lfm3-1.7b item 42 key 505: {"status": 200, "time_to_answer_s": 41.032, "decode_tok_s": 26.24, "finish_reason": "length"} fail
+[00:03:50] block 4 lfm3-1.7b item 43 key 538: {"status": 200, "time_to_answer_s": 37.864, "decode_tok_s": 26.38, "finish_reason": "stop"} pass
+[00:04:25] block 4 lfm3-1.7b item 44 key 541: {"status": 200, "time_to_answer_s": 34.3, "decode_tok_s": 26.5, "finish_reason": "stop"} pass
+[00:04:39] block 4 lfm3-1.7b item 45 key 542: {"status": 200, "time_to_answer_s": 14.174, "decode_tok_s": 27.04, "finish_reason": "stop"} pass
+[00:05:15] block 4 lfm3-1.7b item 46 key 546: {"status": 200, "time_to_answer_s": 36.04, "decode_tok_s": 26.47, "finish_reason": "stop"} pass
+[00:05:22] block 4 lfm3-1.7b item 47 key 548: {"status": 200, "time_to_answer_s": 6.918, "decode_tok_s": 27.41, "finish_reason": "stop"} pass
+[00:06:03] block 4 lfm3-1.7b item 48 key 552: {"status": 200, "time_to_answer_s": 40.342, "decode_tok_s": 26.33, "finish_reason": "length"} fail
+[00:06:43] block 4 lfm3-1.7b item 49 key 563: {"status": 200, "time_to_answer_s": 40.127, "decode_tok_s": 26.36, "finish_reason": "length"} fail
+[00:06:47] models\lfm3-1.7b after delete: 0 item(s)
+[00:06:48] models\qwen3-1.7b after delete: 0 item(s)
+[00:06:48] localstate restored: PASS; LFM3 files removed: PASS
+running: GianlucaMazza.xllama_1.12.0.3592_x64__pj67f1fcj4n14
+final /health 200
+
+================ #522 LFM3 vs qwen3-1.7b, Series S — 2026-12-02T23:07:07Z — GianlucaMazza.xllama_1.12.0.3592_x64__pj67f1fcj4n14
+model          passed   length   errors   median_s     p90_s     tok_s  peak_mib
+qwen3-1.7b      42/50        2        0      28.32     37.23     22.29      1439
+lfm3-1.7b       44/50        6        0       20.1     40.13     26.88      1221
+rule                                                 verdict
+100 timed requests complete, all 200, no stream error PASS
+LFM3 median time-to-answer >= 15 % lower (ratio 0.71) PASS
+LFM3 correct >= qwen3 correct - 3                    PASS
+LFM3 peak WorkingSet <= 3584 MiB                     PASS
+console: LocalState restored                         PASS
+console: LFM3 (and any pulled model) removed         PASS
+console: owner sha256 identical                      PASS
+console: LocalState walk identical                   PASS
+console: no new crash dump                           PASS
+DECISION (preregistered rule): ENTER
+: LocalState walk identical                   PASS
+console: no new crash dump                           PASS
+DECISION (preregistered rule): ENTER

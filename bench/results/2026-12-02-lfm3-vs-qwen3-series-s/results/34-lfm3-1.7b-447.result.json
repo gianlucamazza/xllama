@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796252114.3413653,
+ "t_end": 1796252129.397812,
+ "t_first": 1796252115.6218061,
+ "t_last": 1796252129.3579128,
+ "time_to_answer_s": 15.017,
+ "ttft_s": 1.28,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 93,
+  "completion_tokens": 373,
+  "total_tokens": 466,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 275
+  }
+ },
+ "content": "Joey starts with 214 points and scores 26 points, so his total becomes \\(214 + 26 = 240\\) points.  \nMarcy starts with 225 points and scores 10 points, so her total becomes \\(225 + 10 = 235\\) points.  \nThe difference between Joey's and Marcy's points is \\(240 - 235 = 5\\) points.  \nThus, Joey is now winning by 5 points.\n\nAnswer: 5",
+ "reasoning_chars": 907,
+ "decode_tok_s": 27.08,
+ "pass": true,
+ "extracted": "5",
+ "reference": "5",
+ "key": 447
+}

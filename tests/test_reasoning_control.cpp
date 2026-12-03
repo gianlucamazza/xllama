@@ -7,6 +7,7 @@
 // proposal render for the effective decision, against the real templates.
 #include "xllama/chat_prompt.h"
 #include "xllama/reasoning_control.h"
+#include "xllama/routing_policy.h" // role_is_chat
 #include "xllama/session.h"
 #include "xllama/thinking_split.h"
 #include "xllama/tool_request.h"
@@ -14,9 +15,14 @@
 
 #include <doctest/doctest.h>
 
+#include <nlohmann/json.hpp>
+
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -508,8 +514,87 @@ TEST_CASE("granite 4.2 supports per-request reasoning control") {
     CHECK_FALSE(xllama::model_supports_reasoning_control("granite40-h-tiny"));
 }
 
-TEST_CASE("lfm3 supports per-request reasoning control") {
-    CHECK(xllama::model_supports_reasoning_control("lfm3-1.7b"));
-    CHECK_FALSE(xllama::model_supports_reasoning_control("lfm3-1.7b-thinking"));
+TEST_CASE("lfm3 reasons by default and a request may switch it either way (#522)") {
+    // The template defaults enable_thinking to true; the catalogue entry is the
+    // reasoning tier measured with thinking on.
+    for (const char* id : {"lfm3-1.7b", "LFM3-1.7B-QAD-Q4_0.gguf", "lfm3-1.7b-thinking"}) {
+        CAPTURE(id);
+        CHECK(xllama::model_is_thinking(id));
+        CHECK(xllama::model_supports_reasoning_control(id));
+        CHECK(xllama::model_supports_reasoning_budget(id));
+    }
     CHECK_FALSE(xllama::model_supports_reasoning_control("lfm25-1.2b-instruct"));
+    CHECK_FALSE(xllama::model_is_thinking("lfm25-350m"));
+
+    xllama::ReasoningFields none;
+    CHECK(xllama::decide_reasoning("lfm3-1.7b", none).thinking);
+    xllama::ReasoningFields off;
+    off.effort = xllama::ReasoningSwitch::Off;
+    const xllama::ReasoningDecision d = xllama::decide_reasoning("lfm3-1.7b", off);
+    CHECK(d.error.empty());
+    CHECK_FALSE(d.thinking);
+    // The default render is the thinking path: the prompt opens <think>.
+    const std::string prompt = plain_prompt("lfm3-1.7b", true);
+    CHECK(ends_with(prompt, "<think>"));
+    CHECK(xllama::chat_format_for("lfm3-1.7b").gen_suffix ==
+          xllama::chat_format_for("lfm3-1.7b", true).gen_suffix);
+}
+
+// Every chat model in the bundled catalogue, read from the manifest so a new
+// entry cannot skip it: whether it reasons by default (model_is_thinking),
+// whether a request may switch that (model_supports_reasoning_control), and
+// whether it takes a reasoning budget. `before` is model_is_thinking as it was
+// before LFM3 entered the catalogue (#522): only lfm3-1.7b changed.
+TEST_CASE("reasoning control: the classification of every catalogue chat model") {
+    struct Expect {
+        bool thinking;
+        bool control;
+        bool budget;
+        bool before; // model_is_thinking before #522's catalogue entry
+    };
+    const std::map<std::string, Expect> table = {
+        {"smollm2-360m-cpu-int4", {false, false, false, false}},
+        {"smollm2-360m-dml-fp16-v2", {false, false, false, false}},
+        {"smollm2-1.7b-cpu-int4", {false, false, false, false}},
+        {"qwen35-0.8b", {false, true, true, false}},
+        {"gemma3-270m", {false, false, false, false}},
+        {"gemma4-e2b", {false, true, false, false}}, // thought channel, not <think>
+        {"lfm25-230m", {false, false, false, false}},
+        {"lfm25-350m", {false, false, false, false}},
+        {"lfm25-1.2b-instruct", {false, false, false, false}},
+        {"lfm2-2.6b", {false, false, false, false}},
+        {"llama32-3b", {false, false, false, false}},
+        {"qwen25-coder-0.5b", {false, false, false, false}},
+        {"qwen25-coder-1.5b", {false, false, false, false}},
+        {"granite42-3b", {false, true, true, false}},
+        {"qwen3-1.7b", {false, true, true, false}},
+        {"lfm3-1.7b", {true, true, true, false}}, // #522: reasons by default now
+        {"granite40-h-tiny", {false, false, false, false}},
+        {"lfm25-8b-a1b", {true, false, true, true}},
+    };
+    std::ifstream in(MANIFEST_JSON_PATH);
+    REQUIRE(in);
+    std::stringstream text;
+    text << in.rdbuf();
+    const nlohmann::json root = nlohmann::json::parse(text.str());
+    std::set<std::string> seen;
+    std::set<std::string> changed;
+    for (const nlohmann::json& entry : root.at("models")) {
+        const std::string id = entry.value("name", std::string());
+        if (entry.value("kind", std::string()) == "diffusion" ||
+            !role_is_chat(entry.value("role", std::string())))
+            continue;
+        CAPTURE(id);
+        const auto it = table.find(id);
+        REQUIRE_MESSAGE(it != table.end(), "new catalogue chat model: classify it here");
+        seen.insert(id);
+        CHECK(model_is_thinking(id) == it->second.thinking);
+        CHECK(model_supports_reasoning_control(id) == it->second.control);
+        CHECK(model_supports_reasoning_budget(id) == it->second.budget);
+        if (it->second.thinking != it->second.before)
+            changed.insert(id);
+    }
+    // Every row is a catalogue chat model: a removed entry leaves the table.
+    CHECK(seen.size() == table.size());
+    CHECK(changed == std::set<std::string>{"lfm3-1.7b"});
 }

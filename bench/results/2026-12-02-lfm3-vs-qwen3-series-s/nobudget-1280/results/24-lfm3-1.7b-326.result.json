@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796262085.3040545,
+ "t_end": 1796262109.3488593,
+ "t_first": 1796262086.8890007,
+ "t_last": 1796262109.3099346,
+ "time_to_answer_s": 24.006,
+ "ttft_s": 1.585,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 116,
+  "completion_tokens": 602,
+  "total_tokens": 718,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 461
+  }
+ },
+ "content": "Let the number of people who got on the bus at the terminal be \\(x\\).\n\n- At the first bus stop, 5 more people got in: total becomes \\(x + 5\\).\n- At the second bus stop, 7 people got down and 8 more got in: total becomes \\((x + 5) - 7 + 8 = x + 6\\).\n\nAfter the second stop, there are 20 people heading to the third stop, so:\n\\[\nx + 6 = 20\n\\]\nSolving for \\(x\\):\n\\[\nx = 20 - 6 = 14\n\\]\n\nThus, 14 people got on the bus at the terminal.\n\nAnswer: 14",
+ "reasoning_chars": 1653,
+ "decode_tok_s": 26.81,
+ "pass": true,
+ "extracted": "14",
+ "reference": "14",
+ "key": 326
+}

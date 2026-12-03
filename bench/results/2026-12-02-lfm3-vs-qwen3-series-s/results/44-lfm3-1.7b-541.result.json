@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796252630.635333,
+ "t_end": 1796252664.9741461,
+ "t_first": 1796252632.0997233,
+ "t_last": 1796252664.9352229,
+ "time_to_answer_s": 34.3,
+ "ttft_s": 1.464,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 107,
+  "completion_tokens": 871,
+  "total_tokens": 978,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 708
+  }
+ },
+ "content": "Let \\(d\\) be the daily savings in the first half of April.  \nApril has 30 days, so the first half has 15 days and the second half also has 15 days.  \n\nTotal savings target = $1125.  \n\nSavings in the first half = \\(15 \\times d\\).  \nSavings in the second half = \\(15 \\times (2d) = 30d\\).  \n\nTotal savings = \\(15d + 30d = 45d\\).  \n\nSet equal to the target:  \n\\[45d = 1125\\]  \n\\[d = \\frac{1125}{45} = 25\\]  \n\nThus, daily savings in the second half = \\(2d = 2 \\times 25 = 50\\).  \n\nAnswer: 50",
+ "reasoning_chars": 2399,
+ "decode_tok_s": 26.5,
+ "pass": true,
+ "extracted": "50",
+ "reference": "50",
+ "key": 541
+}

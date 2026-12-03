@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796252533.1843631,
+ "t_end": 1796252551.315815,
+ "t_first": 1796252534.7153282,
+ "t_last": 1796252551.277315,
+ "time_to_answer_s": 18.093,
+ "ttft_s": 1.531,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 111,
+  "completion_tokens": 447,
+  "total_tokens": 558,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 235
+  }
+ },
+ "content": "Mariah used \\( \\frac{1}{4} \\) of a skein, and her grandma used \\( \\frac{1}{2} \\) of a skein.  \nTotal skeins used:  \n\\[\n\\frac{1}{4} + \\frac{1}{2} = \\frac{1}{4} + \\frac{2}{4} = \\frac{3}{4} \\text{ skein}.\n\\]\n\nEach skein has 364 yards, so total yards:  \n\\[\n\\frac{3}{4} \\times 364 = \\frac{3 \\times 364}{4} = \\frac{1092}{4} = 273.\n\\]\n\nAlternatively, compute individually:  \n\\( \\frac{1}{4} \\times 364 = 91 \\) yards,  \n\\( \\frac{1}{2} \\times 364 = 182 \\) yards,  \nSum: \\( 91 + 182 = 273 \\) yards.\n\nThus, they used 273 yards of yarn altogether.\n\nAnswer: 273",
+ "reasoning_chars": 612,
+ "decode_tok_s": 26.93,
+ "pass": true,
+ "extracted": "273",
+ "reference": "273",
+ "key": 501
+}

@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796252307.5224445,
+ "t_end": 1796252327.4497316,
+ "t_first": 1796252308.4371295,
+ "t_last": 1796252327.401222,
+ "time_to_answer_s": 19.879,
+ "ttft_s": 0.915,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 116,
+  "completion_tokens": 433,
+  "total_tokens": 549,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 376
+  }
+ },
+ "content": "Emma has already completed 18 + 21 + 15 = 54 vlogs. To reach the monthly target of 72, she needs to make 72 - 54 = 18 vlogs. \n\nAnswer: 18",
+ "reasoning_chars": 1215,
+ "decode_tok_s": 22.78,
+ "pass": true,
+ "extracted": "18",
+ "reference": "18",
+ "key": 538
+}

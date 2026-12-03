@@ -1,0 +1,28 @@
+{
+  "models": [
+    {
+      "_comment": "LFM3-1.7B QAD Q4_0, the reasoning tier (#522, owner decision on #981). Official LiquidAI GGUF pinned at revision cd0c74c5; LFM Open License v1.0 travels as LICENSE (LICENSES/LiquidAI-LFM3-1.7B-LICENSE). Arch lfm3 (tri-hybrid) needs llama.cpp v0.8.0. Template: ChatML with a thinking switch whose default is on (ChatFormatKind::Lfm3, model_is_lfm3); model_is_thinking is true, so the GUI strips the reasoning and skips KV snapshots, and a request may turn it off (reasoning_control). Series S: the #522 A/B (max_tokens 1024, budget 768) said ENTER; the shipped configuration was then measured separately, no reasoning budget (the GUI default) on the same 50 GSM8K items: n_predict 1280 failed its preregistered bars, 1792 passed (bench/results/2026-12-02-lfm3-vs-qwen3-series-s/). n_predict 1792 is that measured value, not the A/B's 1024; it leaves 255 tokens of the 2048 context for the prompt (prompt_reply_reserve), so later GUI turns drop their history until a larger n_ctx is measured. A forced reasoning budget is not recommended for this model: after the forced close it keeps reasoning inside the answer. No measured block until a bench.flag row exists.",
+      "name": "lfm3-1.7b",
+      "display": "LFM3 1.7B (GGUF · CPU · QAD · reasoning)",
+      "model_name": "LFM3 1.7B",
+      "maker": "Liquid AI",
+      "kind": "gguf",
+      "n_predict": 1792,
+      "hf_base_url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+      "files": [
+        {
+          "filename": "LFM3-1.7B-QAD-Q4_0.gguf",
+          "approx_bytes": 1049615680,
+          "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
+        },
+        {
+          "filename": "LICENSE",
+          "role": "licence",
+          "approx_bytes": 10574,
+          "sha256": "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c"
+        }
+      ],
+      "n_ctx": 4096
+    }
+  ]
+}

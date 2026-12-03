@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796252490.0424592,
+ "t_end": 1796252517.8076985,
+ "t_first": 1796252490.7341871,
+ "t_last": 1796252517.7698395,
+ "time_to_answer_s": 27.727,
+ "ttft_s": 0.692,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 96,
+  "completion_tokens": 605,
+  "total_tokens": 701,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "The ages of the sons are 12 and 8 years old. Assuming James buys one candle per son, he needs 2 candles. A pack of 5 candles costs $3, so 2 packs would cost $3 * (2/5) = $1.20. \n\nAnswer: $1.20",
+ "reasoning_chars": 2249,
+ "decode_tok_s": 22.34,
+ "pass": false,
+ "extracted": "1.2",
+ "reference": "12",
+ "key": 563
+}

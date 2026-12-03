@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250343.1157315,
+ "t_end": 1796250380.3967943,
+ "t_first": 1796250344.1180565,
+ "t_last": 1796250380.345585,
+ "time_to_answer_s": 37.23,
+ "ttft_s": 1.002,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 128,
+  "completion_tokens": 785,
+  "total_tokens": 913,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "Let's break down the problem step by step:\n\n1. **Jamal's phone capacity**: Jamal's phone can hold 1800 photographs.\n2. **Jamal's phone vs. Brittany's phone**: Jamal's phone holds 6 times more photographs than Brittany's. This means:\n   $$\n   \\text{Jamal's photos} = 6 \\times \\text{Brittany's photos}\n   $$\n   Let $ B $ be Brittany's photos. Then:\n   $$\n   1800 = 6B \\implies B = \\frac{1800}{6} = 300\n   $$\n3. **Brittany's photos relate to birds**: Brittany's phone can hold 50 times more photographs than the number of birds in Jamal's photo. This implies:\n   $$\n   B = 50 \\times D\n   $$\n   Substituting $ B = 300 $:\n   $$\n   300 = 50D \\implies D = \\frac{300}{50} = 6\n   $$\n\n**Answer:** 6  \nAnswer: 6",
+ "reasoning_chars": 2083,
+ "decode_tok_s": 21.64,
+ "pass": true,
+ "extracted": "6",
+ "reference": "6",
+ "key": 114
+}
