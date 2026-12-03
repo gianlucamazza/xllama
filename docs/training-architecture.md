@@ -377,10 +377,29 @@ tensors with **no downstream K/V write**:
   block's own cache write), plus `token_embd` / `rope_freqs` (not optimizer
   parameters in the pinned llama.cpp path).
 
-`device_train_unsupported_reason()` enforces this in prepare. Widening the
-filter would now run instead of aborting, but on a truncated gradient: it is a
-quality decision that needs its own measurement, not only a validation-table
-change. An exact gradient still needs set_rows backward upstream.
+`device_train_unsupported_reason()` enforces this in prepare.
+
+**The engine's own configuration is not truncated on v0.8.0 (dense
+attention).** The measurement above used upstream `llama-finetune`, whose
+`n_ubatch` is smaller than `n_ctx`. The engine sets `n_ubatch == n_ctx`
+(`device_train_context_params`, `src/bridge/device_train_context.h`), and on
+v0.8.0 that is the condition under which `llama_opt_init` sets
+`cparams.training`: attention then reads the current ubatch's K and V, not the
+cache, and the gradient reaches `attn_k`, `attn_v` and earlier blocks. A
+finite-difference check on the CI training fixture (dense f32 llama, two
+blocks) runs in `build (linux)` ("device training gradient matches finite
+differences in every block"): one SGD step's update matches the central
+difference within 5 % plus the f32 rounding floor for `blk.0.attn_k`,
+`blk.0.attn_v`, `blk.0.attn_q`, `blk.0.ffn_up`, `blk.1.attn_v`,
+`blk.1.ffn_down` and `output_norm`. With `n_ubatch = n_ctx / 2` the same case
+fails (18 of 56 assertions; the K/V updates are exactly 0), which is the
+truncation measured above.
+
+The rule above stays until two things are measured: the same check on the
+hybrid architectures the app trains (LFM2 / LFM2.5 short convolution layers
+keep a recurrent state, which this fixture does not have), and whether a wider
+filter improves the trained model enough to pay its memory (an f32 copy of
+every selected tensor plus AdamW state).
 
 ### Memory budget (SmolLM2-360M, last-block filter, n_ctx 256)
 

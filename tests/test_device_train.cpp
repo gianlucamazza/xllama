@@ -9,8 +9,13 @@
 
 #include "test_tmpdir.h"
 
+#include "../src/bridge/device_train_context.h"
+#include "xllama/llama_raii.h"
+
+#include "ggml-opt.h"
 #include "ggml.h"
 #include "gguf.h"
+#include "llama.h"
 
 #include <doctest/doctest.h>
 
@@ -560,4 +565,134 @@ TEST_CASE("run_device_train_job: train, save, reload; frozen tensors keep their 
     CHECK(c.aborted);
     CHECK(c.merged_gguf_path.empty());
     CHECK(out_dir_files(tmp.path / "cancelled") == std::vector<std::string>{"result.json"});
+}
+
+namespace {
+
+std::map<std::string, ggml_tensor*> g_grad_params; // filled by the param filter
+
+bool grad_filter(const ggml_tensor* t, void*) {
+    const std::string name = ggml_get_name(t);
+    const bool trainable =
+        name.rfind("blk.", 0) == 0 || name == "output.weight" || name == "output_norm.weight";
+    if (trainable)
+        g_grad_params[name] = const_cast<ggml_tensor*>(t);
+    return trainable;
+}
+
+constexpr float kGradLr = 1e-3f;
+
+ggml_opt_optimizer_params grad_sgd(void*) {
+    ggml_opt_optimizer_params p = ggml_opt_get_default_optimizer_params(nullptr);
+    p.sgd.alpha = kGradLr;
+    p.sgd.wd = 0.0f;
+    return p;
+}
+
+double grad_eval_loss(llama_context* ctx, ggml_opt_dataset_t ds) {
+    ggml_opt_result_t r = ggml_opt_result_init();
+    llama_opt_epoch(ctx, ds, nullptr, r, /*idata_split=*/0, nullptr, nullptr);
+    double loss = 0.0, unc = 0.0;
+    ggml_opt_result_loss(r, &loss, &unc);
+    ggml_opt_result_free(r);
+    return loss;
+}
+
+} // namespace
+
+// Numerical check of the gradient the engine trains with: on the engine's own
+// context configuration (device_train_context_params), one SGD step's update
+// -dW/lr must match a central finite difference of the loss, element by
+// element, in every block, attn_k / attn_v included. A gradient cut at the KV
+// cache (n_ubatch < n_ctx) gives exact zeros there and fails this case.
+// Opt-in on the same fixture as above (dense f32 llama); hybrid architectures
+// are not covered.
+TEST_CASE("device training gradient matches finite differences in every block") {
+    const char* model_path = std::getenv("XLLAMA_TEST_TRAIN_MODEL");
+    if (!model_path) {
+        MESSAGE("XLLAMA_TEST_TRAIN_MODEL not set — skipping");
+        return;
+    }
+    constexpr uint32_t n_ctx = 256;
+    llama_backend_init();
+    llama_model_params mp = llama_model_default_params();
+    mp.load_mode = LLAMA_LOAD_MODE_NONE;
+    mp.n_gpu_layers = 0;
+    LlamaModelPtr model{llama_model_load_from_file(model_path, mp)};
+    REQUIRE(model);
+    LlamaContextPtr ctx{llama_init_from_model(model.get(), device_train_context_params(n_ctx))};
+    REQUIRE(ctx);
+
+    // One window of seeded byte tokens.
+    const int n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(model.get()));
+    std::vector<int32_t> stream(n_ctx + 1);
+    uint32_t x = 7;
+    for (auto& t : stream) {
+        x = x * 1664525u + 1013904223u;
+        t = 5 + static_cast<int32_t>(x % static_cast<uint32_t>(n_vocab - 5));
+    }
+    ggml_opt_dataset_t ds = ggml_opt_dataset_init(GGML_TYPE_I32, GGML_TYPE_I32, n_ctx, n_ctx, 1, 1);
+    REQUIRE(ds);
+    std::memcpy(ggml_opt_dataset_data(ds)->data, stream.data(), n_ctx * sizeof(int32_t));
+    std::memcpy(ggml_opt_dataset_labels(ds)->data, stream.data() + 1, n_ctx * sizeof(int32_t));
+
+    g_grad_params.clear();
+    llama_opt_params lo{};
+    lo.n_ctx_train = n_ctx;
+    lo.param_filter = grad_filter;
+    lo.get_opt_pars = grad_sgd;
+    lo.optimizer_type = GGML_OPT_OPTIMIZER_TYPE_SGD;
+    llama_opt_init(ctx.get(), model.get(), lo);
+
+    struct Probe {
+        std::string label;
+        float* w;
+        float before;
+        double fd;
+    };
+    std::vector<Probe> probes;
+    const float eps = 1e-2f;
+    for (const char* name : {"blk.0.attn_k.weight", "blk.0.attn_v.weight", "blk.0.attn_q.weight",
+                             "blk.0.ffn_up.weight", "blk.1.attn_v.weight", "blk.1.ffn_down.weight",
+                             "output_norm.weight"}) {
+        CAPTURE(name);
+        REQUIRE(g_grad_params.count(name) == 1);
+        ggml_tensor* t = g_grad_params[name];
+        REQUIRE(t->type == GGML_TYPE_F32);
+        auto* w = static_cast<float*>(t->data);
+        for (int i : {3, 517, 2049}) {
+            const int k = i % static_cast<int>(ggml_nelements(t));
+            const float w0 = w[k];
+            w[k] = w0 + eps;
+            const double lp = grad_eval_loss(ctx.get(), ds);
+            w[k] = w0 - eps;
+            const double lm = grad_eval_loss(ctx.get(), ds);
+            w[k] = w0;
+            probes.push_back({std::string(name) + "[" + std::to_string(k) + "]", w + k, w0,
+                              (lp - lm) / (2.0 * eps)});
+        }
+    }
+    ggml_opt_result_t rt = ggml_opt_result_init();
+    llama_opt_epoch(ctx.get(), ds, rt, nullptr, /*idata_split=*/1, nullptr, nullptr);
+    ggml_opt_result_free(rt);
+    ggml_opt_dataset_free(ds);
+
+    int checked = 0;
+    for (const auto& p : probes) {
+        const double analytic = -(static_cast<double>(*p.w) - p.before) / kGradLr;
+        CAPTURE(p.label);
+        CAPTURE(p.fd);
+        CAPTURE(analytic);
+        // The loss is f32 near 5.7 nats: one ulp is ~4.8e-7, so the central
+        // difference over 2*eps carries up to ~4.8e-5 of rounding. Tolerance:
+        // 5 % relative plus that floor; probes below twice the floor say
+        // nothing either way.
+        constexpr double kFdFloor = 6e-5;
+        if (std::fabs(p.fd) < 2 * kFdFloor)
+            continue;
+        ++checked;
+        CHECK(analytic != 0.0);
+        CHECK(std::fabs(analytic - p.fd) <= 0.05 * std::fabs(p.fd) + kFdFloor);
+    }
+    CHECK(checked >= 15);
 }

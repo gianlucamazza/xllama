@@ -81,8 +81,11 @@ a gamepad UI and an opt-in LAN integration surface. The
    [#646](https://github.com/gianlucamazza/xllama/issues/646). Keep
    [DirectML routing](docs/uwp-constraints.md#5-directml-works-on-gpu-headless-but-loses-to-cpu-on-small-models)
    policy changes tied to the measured workload and the product decision.
-   Widening the on-device training filter also remains blocked on runtime
-   support. See the [training architecture](docs/training-architecture.md).
+   Widening the on-device training filter is no longer blocked by the runtime
+   for dense attention (the engine's gradient reaches every block on v0.8.0,
+   checked in CI); it waits on the same check for the hybrid models the app
+   trains and on a quality measurement. See the
+   [training architecture](docs/training-architecture.md).
 
 ## Hardware-aware performance engineering
 
