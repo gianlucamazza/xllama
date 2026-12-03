@@ -440,14 +440,26 @@ TEST_CASE("ggml_d3d12: capability JSON preserves absent queries, false and zero"
     const auto empty = json::parse(format_d3d12_capabilities_json(caps));
     CHECK(empty.at("schema_version") == 4);
     CHECK(empty.at("backend_ready") == false);
-    for (const char* field :
-         {"device_created", "adapter_luid", "software_adapter", "feature_level_through_12_1",
-          "shader_model_through_6_4", "shader_model_highest", "uma", "cache_coherent_uma",
-          "wave_ops",
-          "wave_lane_count_min", "wave_lane_count_max", "native_16bit_shader_ops",
-          "local_budget_bytes", "local_usage_bytes", "resource_binding_tier", "resource_heap_tier",
-          "root_signature_query_hresult", "root_signature_through_1_1",
-          "copy_queue_timestamp_queries_supported", "backend_timestamp_resources_ready"})
+    for (const char* field : {"device_created",
+                              "adapter_luid",
+                              "software_adapter",
+                              "feature_level_through_12_1",
+                              "shader_model_through_6_4",
+                              "shader_model_highest",
+                              "uma",
+                              "cache_coherent_uma",
+                              "wave_ops",
+                              "wave_lane_count_min",
+                              "wave_lane_count_max",
+                              "native_16bit_shader_ops",
+                              "local_budget_bytes",
+                              "local_usage_bytes",
+                              "resource_binding_tier",
+                              "resource_heap_tier",
+                              "root_signature_query_hresult",
+                              "root_signature_through_1_1",
+                              "copy_queue_timestamp_queries_supported",
+                              "backend_timestamp_resources_ready"})
         CHECK(empty.at(field).is_null());
     for (const char* queue : {"direct_queue"})
         for (const char* field : {"created", "create_hresult", "timestamp_frequency_hresult",
