@@ -89,8 +89,9 @@ bool device_train_tensor_matches(const std::string& tensor_name,
 // gradient crossed a KV-cache write (an abort on b10025; a truncated gradient
 // on v0.6.0 with n_ubatch < n_ctx). With the engine's n_ubatch == n_ctx on
 // v0.8.0 the gradient of dense attention reaches every block (a CI
-// finite-difference check); the rule stays until hybrid architectures and the
-// quality of a wider filter are measured (docs/training-architecture.md).
+// finite-difference check); the rule stays until the quality of a wider
+// filter is measured (docs/training-architecture.md). Hybrid and recurrent
+// models (LFM2/LFM2.5) are refused before prepare: llama.cpp aborts on them.
 // Returns an empty string when the tensor is trainable-safe, else
 // a human-readable reason. last_block = n_layer - 1. Exposed for unit tests.
 std::string device_train_unsupported_reason(const std::string& tensor_name, int last_block);

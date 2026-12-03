@@ -567,6 +567,33 @@ TEST_CASE("run_device_train_job: train, save, reload; frozen tensors keep their 
     CHECK(out_dir_files(tmp.path / "cancelled") == std::vector<std::string>{"result.json"});
 }
 
+// Opt-in: XLLAMA_TEST_TRAIN_HYBRID_MODEL is scripts/train-fixture.py --arch
+// lfm2 (a short-convolution block and an attention block). llama_opt aborts
+// the process on that layout at the pin; the engine must refuse it first.
+TEST_CASE("run_device_train_job refuses a hybrid model instead of aborting") {
+    const char* model = std::getenv("XLLAMA_TEST_TRAIN_HYBRID_MODEL");
+    if (!model) {
+        MESSAGE("XLLAMA_TEST_TRAIN_HYBRID_MODEL not set — skipping");
+        return;
+    }
+    const TestTmpDir tmp;
+    TrainingJob j;
+    j.name = "unit-hybrid";
+    j.method = TrainMethod::PartialFt;
+    j.device = TrainDevice::Host;
+    j.base_model = model;
+    j.dataset_path = write_temp(tmp, "samples.txt", "the answer is always forty-two\n");
+    j.param_filter = {"blk.1.ffn_down.weight"}; // after the convolution: still aborts
+    j.n_ctx_train = 256;
+    j.out_dir = (tmp.path / "out").string();
+    const TrainingResult r = run_device_train_job(j);
+    CHECK_FALSE(r.success);
+    CHECK_FALSE(r.aborted);
+    CHECK(r.error_msg.find("lfm2 is a hybrid model") != std::string::npos);
+    CHECK(r.stages_completed.empty());
+    CHECK(out_dir_files(tmp.path / "out") == std::vector<std::string>{"result.json"});
+}
+
 namespace {
 
 std::map<std::string, ggml_tensor*> g_grad_params; // filled by the param filter

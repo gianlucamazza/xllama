@@ -249,6 +249,7 @@ and `from-console-samples` job live in
 | ODT as research not default                        | Package + format + console risk                                                                               |
 | Lane B via ggml-opt, not ORT ODT                   | Engine already linked in the MSIX; single GGUF format; no new NuGet pin                                       |
 | Lane B = last-block partial FT                     | Pin limitation: KV-cache `set_rows` has no backward (§10); honest fail-fast in prepare                        |
+| Lane B on hybrid / recurrent models (LFM2, LFM2.5) | Refused in prepare: llama.cpp aborts (no `SSM_CONV` backward, no hybrid training input) (§10)                 |
 | `experimental` → `available` (resolved 2026-07-20) | Host and console evidence had to pass before the flip; both gates PASS (console peak_ws 1195 MiB, wall 446 s) |
 
 ## 9. Open spikes (kill criteria)
@@ -395,11 +396,36 @@ difference within 5 % plus the f32 rounding floor for `blk.0.attn_k`,
 fails (18 of 56 assertions; the K/V updates are exactly 0), which is the
 truncation measured above.
 
-The rule above stays until two things are measured: the same check on the
-hybrid architectures the app trains (LFM2 / LFM2.5 short convolution layers
-keep a recurrent state, which this fixture does not have), and whether a wider
-filter improves the trained model enough to pay its memory (an f32 copy of
-every selected tensor plus AdamW state).
+The rule above stays until it is measured whether a wider filter improves the
+trained model enough to pay its memory (an f32 copy of every selected tensor
+plus AdamW state).
+
+### Hybrid and recurrent models are refused
+
+The pinned llama.cpp cannot train LFM2 / LFM2.5 (short-convolution blocks
+between attention blocks), and the failure is a process abort, not an error.
+Measured 2026-12-02 on LFM2.5-350M (BF16 upcast to F32, CPU, one training step
+per filter, each filter one tensor):
+
+| Context                          | Tensor                                                                                                                  | Result                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `n_ubatch == n_ctx` (engine)     | any (`blk.15.ffn_down`, `token_embd_norm`, ...)                                                                         | abort: `GGML_ASSERT(buffer)` in `llama_kv_cache::set_input_k_idxs` (hybrid memory input) |
+| `n_ubatch == n_ctx` or `< n_ctx` | upstream of a short convolution (`shortconv.in_proj`, `shortconv.conv`, `attn_norm` of a conv block, any earlier block) | abort: `ggml_compute_backward: unsupported ggml op for backward pass: SSM_CONV`          |
+| `n_ubatch < n_ctx`               | after the last short convolution (`blk.15.ffn_*`, `shortconv.out_proj`, `token_embd_norm`)                              | trains                                                                                   |
+
+The last row is the truncated attention gradient of the section above, so
+neither context gives a correct gradient through a hybrid model. The engine
+therefore loads the base model's header (vocab only) before any other work and
+refuses a model llama.cpp reports as hybrid or recurrent
+(`llama_model_is_hybrid`, `llama_model_is_recurrent`) with a `prepare:` error;
+the job writes `result.json` and nothing else. In the app this matters for an
+uploaded `training\base-f16.gguf`: the catalogue base the app picks is
+SmolLM2. Linux CI runs it on an LFM2 twin of the training fixture
+(`scripts/train-fixture.py --arch lfm2`, one short-convolution and one attention
+block); without the check that test case aborts with `SIGABRT`.
+
+Training LFM2 needs upstream work: a backward for `SSM_CONV` and a training-mode
+input for the hybrid memory.
 
 ### Memory budget (SmolLM2-360M, last-block filter, n_ctx 256)
 
