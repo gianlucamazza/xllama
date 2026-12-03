@@ -321,6 +321,38 @@ TEST_CASE("device_train_retention_failure: limit, boundary and non-finite readin
     CHECK_FALSE(device_train_retention_failure(nan, 1.0, 0.25).empty());
 }
 
+TEST_CASE("device_train_learning_failure: required decrease, boundary and non-finite readings") {
+    CHECK(device_train_learning_failure(2.0, 1.5, 0.25).empty());
+    CHECK(device_train_learning_failure(2.0, 1.75, 0.25).empty());
+    const std::string short_of = device_train_learning_failure(2.0, 1.9, 0.25);
+    CHECK(short_of.rfind("learning:", 0) == 0);
+    CHECK(short_of.find("0.25") != std::string::npos);
+    CHECK_FALSE(device_train_learning_failure(2.0, 2.5, 0.0).empty()); // a rise fails even at 0
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK_FALSE(device_train_learning_failure(nan, 1.0, 0.25).empty());
+    CHECK_FALSE(device_train_learning_failure(1.0, nan, 0.25).empty());
+}
+
+TEST_CASE("device_train_is_heldout: a stable choice that grows with the fraction") {
+    int at_quarter = 0, at_half = 0;
+    for (int i = 0; i < 2000; ++i) {
+        const std::string doc = "sample " + std::to_string(i);
+        CHECK_FALSE(device_train_is_heldout(doc, 0.0));
+        const bool quarter = device_train_is_heldout(doc, 0.25);
+        const bool half = device_train_is_heldout(doc, 0.5);
+        CHECK(quarter == device_train_is_heldout(doc, 0.25)); // same document, same answer
+        if (quarter)
+            CHECK(half); // held out at 0.25 means held out at any larger fraction
+        at_quarter += quarter;
+        at_half += half;
+    }
+    // Binomial(2000, p): both counts are well within 5 standard deviations.
+    CHECK(at_quarter > 500 - 97);
+    CHECK(at_quarter < 500 + 97);
+    CHECK(at_half > 1000 - 112);
+    CHECK(at_half < 1000 + 112);
+}
+
 // Opt-in: XLLAMA_TEST_TRAIN_MODEL is a small all-f32 llama GGUF and
 // XLLAMA_TEST_TRAIN_LAST_BLOCK its last block index. Linux CI sets them to
 // scripts/train-fixture.py's GGUF and 1 (docs/architecture.md).
@@ -592,6 +624,142 @@ TEST_CASE("run_device_train_job refuses a hybrid model instead of aborting") {
     CHECK(r.error_msg.find("lfm2 is a hybrid model") != std::string::npos);
     CHECK(r.stages_completed.empty());
     CHECK(out_dir_files(tmp.path / "out") == std::vector<std::string>{"result.json"});
+}
+
+// Held-out samples share the answer of the trained ones, so learning it lowers
+// their loss without training on them. Early stopping exports the best epoch:
+// with checkpoints on, the exported trained tensors are that epoch's bytes.
+TEST_CASE("run_device_train_job: held-out learning reading, early stopping and the gate") {
+    const char* model = std::getenv("XLLAMA_TEST_TRAIN_MODEL");
+    const char* last_block = std::getenv("XLLAMA_TEST_TRAIN_LAST_BLOCK");
+    if (!model || !last_block) {
+        MESSAGE("XLLAMA_TEST_TRAIN_MODEL / XLLAMA_TEST_TRAIN_LAST_BLOCK not set — skipping");
+        return;
+    }
+    const TestTmpDir tmp;
+    std::string samples;
+    for (int i = 0; i < 16; ++i)
+        samples +=
+            R"({"origin":"gui","label":"like","messages":[{"role":"user","content":"question )" +
+            std::to_string(i) +
+            R"("},{"role":"assistant","content":"the answer is always forty-two"}]})"
+            "\n";
+    TrainingJob j;
+    j.name = "unit-heldout";
+    j.method = TrainMethod::PartialFt;
+    j.device = TrainDevice::Host;
+    j.base_model = model;
+    j.dataset_path = write_temp(tmp, "samples.jsonl", samples);
+    const std::string blk = std::string("blk.") + last_block + ".";
+    j.param_filter = {blk + "ffn_up.weight", blk + "ffn_down.weight", "output_norm.weight"};
+    j.n_ctx_train = 256;
+    j.learning_rate = 1e-3f;
+    j.holdout_fraction = 0.5;
+
+    // Learning: the held-out loss falls, and the gate passes.
+    j.epochs = 3;
+    j.min_heldout_loss_decrease = 0.01;
+    j.out_dir = (tmp.path / "learn").string();
+    const TrainingResult r = run_device_train_job(j);
+    REQUIRE_MESSAGE(r.success, r.error_msg);
+    CHECK(r.dataset.samples_used + r.dataset.samples_heldout == 16);
+    CHECK(r.dataset.samples_used > 0);
+    CHECK(r.dataset.samples_heldout > 0);
+    REQUIRE(r.heldout_loss_by_epoch.size() == 3);
+    CHECK(r.epochs_run == 3);
+    CHECK(std::isfinite(r.heldout_loss_base));
+    CHECK(r.heldout_loss_trained == r.heldout_loss_by_epoch.back());
+    CHECK(r.heldout_loss_trained < r.heldout_loss_base - 0.01);
+    {
+        std::ifstream written(tmp.path / "learn" / "result.json");
+        const std::string json((std::istreambuf_iterator<char>(written)),
+                               std::istreambuf_iterator<char>());
+        CHECK(json.find("\"heldout\": {\"loss_base\": ") != std::string::npos);
+        CHECK(json.find("\"samples_heldout\": " + std::to_string(r.dataset.samples_heldout)) !=
+              std::string::npos);
+    }
+
+    // The gate: a decrease the run cannot reach fails it, and nothing is exported.
+    j.min_heldout_loss_decrease = 1e9;
+    j.out_dir = (tmp.path / "gated").string();
+    const TrainingResult g = run_device_train_job(j);
+    CHECK_FALSE(g.success);
+    CHECK(g.error_msg.rfind("learning:", 0) == 0);
+    CHECK(g.merged_gguf_path.empty());
+    CHECK(out_dir_files(tmp.path / "gated") == std::vector<std::string>{"result.json"});
+
+    // Early stopping: the held-out samples now answer differently from the
+    // trained ones, so once training has learned its answer the held-out loss
+    // rises, and the run stops before its last epoch and exports the best
+    // weights: the base's (best epoch 0), or that epoch's checkpoint.
+    const auto sample = [](int i, const char* answer) {
+        return R"({"origin":"gui","label":"like","messages":[{"role":"user","content":"question )" +
+               std::to_string(i) + R"("},{"role":"assistant","content":")" + answer +
+               R"("}]})"
+               "\n";
+    };
+    const auto pick = [&](const char* answer, bool want_heldout) {
+        std::string candidates;
+        for (int i = 0; i < 64; ++i)
+            candidates += sample(i, answer);
+        const std::vector<std::string> docs = device_train_build_documents(
+            write_temp(tmp, "candidates.jsonl", candidates), model, false);
+        REQUIRE(docs.size() == 64);
+        std::string chosen;
+        int n = 0;
+        for (int i = 0; i < 64 && n < 8; ++i) {
+            if (device_train_is_heldout(docs[static_cast<size_t>(i)], 0.5) == want_heldout) {
+                chosen += sample(i, answer);
+                ++n;
+            }
+        }
+        REQUIRE(n == 8);
+        return chosen;
+    };
+    j.dataset_path = write_temp(tmp, "diverging.jsonl",
+                                pick(std::string(96, 'a').c_str(), false) +
+                                    pick(std::string(96, 'z').c_str(), true));
+    j.min_heldout_loss_decrease = 0.0;
+    j.learning_rate = 1e-2f;
+    j.epochs = 12;
+    j.early_stop_patience = 2;
+    j.checkpoint_every = 1;
+    j.out_dir = (tmp.path / "early").string();
+    const TrainingResult e = run_device_train_job(j);
+    REQUIRE_MESSAGE(e.success, e.error_msg);
+    std::string curve;
+    for (double h : e.heldout_loss_by_epoch)
+        curve += " " + std::to_string(h);
+    INFO("held-out base " << e.heldout_loss_base << ", by epoch" << curve << ", best epoch "
+                          << e.best_epoch);
+    CHECK(e.dataset.samples_used == 8);
+    CHECK(e.dataset.samples_heldout == 8);
+    REQUIRE(e.epochs_run < 12);
+    CHECK(e.epochs_run == e.best_epoch + 2);
+    CHECK(e.heldout_loss_by_epoch.size() == static_cast<size_t>(e.epochs_run));
+    const GgufTensors merged = read_gguf_tensors(e.merged_gguf_path);
+    const GgufTensors best =
+        e.best_epoch == 0
+            ? read_gguf_tensors(model)
+            : read_gguf_tensors((tmp.path / "early" /
+                                 ("checkpoint-epoch" + std::to_string(e.best_epoch) + ".gguf"))
+                                    .string());
+    int compared = 0;
+    for (const auto& [name, typed] : merged) {
+        if (!device_train_tensor_matches(name, j.param_filter))
+            continue;
+        CAPTURE(name);
+        CHECK(typed.second == best.at(name).second);
+        ++compared;
+    }
+    CHECK(compared == 3);
+
+    // Early stopping or the gate with no held-out sample: the job says so.
+    j.holdout_fraction = 1e-9;
+    j.out_dir = (tmp.path / "none").string();
+    const TrainingResult n = run_device_train_job(j);
+    CHECK_FALSE(n.success);
+    CHECK(n.error_msg.find("no sample is held out") != std::string::npos);
 }
 
 namespace {
