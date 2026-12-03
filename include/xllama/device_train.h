@@ -37,8 +37,11 @@ struct DeviceTrainProgress {
 struct DeviceTrainCallbacks {
     std::function<void(const DeviceTrainProgress&)> on_progress; // optional
     std::function<void(const std::string&)> on_status;           // optional log line sink
-    // Best-effort cooperative abort, checked between epochs (llama_opt_epoch
-    // is not interruptible mid-epoch). Aborting still writes result.json.
+    // Cooperative stop. Checked at every stage boundary, after each epoch and
+    // before the export, and polled by the CPU backend between the graph nodes
+    // of an epoch (llama_set_abort_callback), so a stop does not wait for the
+    // epoch to end. A stop seen before the export writes no merged.gguf and
+    // no checkpoint; the result has aborted set, and result.json is written.
     std::atomic<bool>* abort_flag = nullptr;
 };
 
@@ -51,6 +54,9 @@ struct DeviceTrainCallbacks {
 //   large as the model) is there only until the model is loaded.
 // - job.max_retention_loss_increase > 0: the job fails, and writes no
 //   merged.gguf, when training raised the retention loss by more than that.
+// - job.holdout_fraction > 0: the held-out documents (device_train_is_heldout)
+//   are not trained on; their loss is read before training and after each
+//   epoch. job.early_stop_patience and job.min_heldout_loss_decrease act on it.
 // Not concurrency-safe: one run per process at a time (static progress
 // trampoline — ggml_opt_epoch_callback has no userdata).
 TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCallbacks& cb = {});
@@ -75,28 +81,70 @@ inline constexpr unsigned kRetentionSeed = 1234;
 std::string device_train_retention_failure(double loss_base, double loss_trained,
                                            double max_increase);
 
+// Learning gate. Empty when the held-out loss of the exported weights is at
+// least min_decrease below the base's, else the reason the job fails. A
+// non-finite reading fails. Exposed for unit tests.
+std::string device_train_learning_failure(double loss_base, double loss_trained,
+                                          double min_decrease);
+
+// True when a rendered training document is held out at this fraction: the
+// first 64 bits of its SHA-256, as a number in [0, 1), fall below fraction.
+// The choice depends on the document alone, so it is the same in every run.
+// Exposed for unit tests.
+bool device_train_is_heldout(const std::string& document_text, double fraction);
+
 // Substring match of a tensor name against job.param_filter patterns.
 // Exposed for unit tests.
 bool device_train_tensor_matches(const std::string& tensor_name,
                                  const std::vector<std::string>& patterns);
 
-// Pin limitation: the KV-cache write is a ggml_set_rows node without backward
-// support, and attention reads K/V back from the cache, so no gradient crosses
-// a cache write (an abort on b10025; a silently truncated gradient on v0.6.0
-// and later). A tensor is trainable only if nothing downstream of it writes
-// K/V: tensors of the LAST transformer block (except attn_k/attn_v, which feed
-// that block's own cache write) plus post-block tensors (output_norm,
-// output). Embeddings and rope frequencies are not optimizer parameters.
+// Filter rule: tensors of the LAST transformer block (except attn_k/attn_v)
+// plus post-block tensors (output_norm, output). Embeddings and rope
+// frequencies are not optimizer parameters. The rule dates from pins where no
+// gradient crossed a KV-cache write (an abort on b10025; a truncated gradient
+// on v0.6.0 with n_ubatch < n_ctx). With the engine's n_ubatch == n_ctx on
+// v0.8.0 the gradient of dense attention reaches every block (a CI
+// finite-difference check); the rule stays until the quality of a wider
+// filter is measured (docs/training-architecture.md). Hybrid and recurrent
+// models (LFM2/LFM2.5) are refused before prepare: llama.cpp aborts on them.
 // Returns an empty string when the tensor is trainable-safe, else
 // a human-readable reason. last_block = n_layer - 1. Exposed for unit tests.
 std::string device_train_unsupported_reason(const std::string& tensor_name, int last_block);
 
-// Build the training corpus text from a dataset file (JSONL chat samples
-// rendered with the base model's chat template, or plain text passthrough).
-// model_id selects the chat template family. Exposed for unit tests.
-// gui_samples_only skips every JSONL line whose origin is not the pad
-// (preference_sample_origin); a plain-text dataset has no such line.
-std::string device_train_build_corpus(const std::string& dataset_path, const std::string& model_id,
-                                      bool gui_samples_only, std::string* err = nullptr);
+// One training document: the rendered text, and the message texts it was
+// rendered from (the engine refuses a document whose messages tokenize to a
+// control token of the vocabulary).
+struct TrainDocument {
+    std::string text;
+    std::vector<std::string> contents;
+};
+
+struct TrainDataset {
+    std::vector<TrainDocument> documents;
+    TrainDatasetStats stats; // sha256, bytes and counts; tokens and refusals come later
+};
+
+// Read a dataset file once (at most kMaxTrainDatasetBytes), hash those bytes
+// (SHA-256) and build its documents from that copy, so the run trains on
+// exactly what it hashed even if the file grows meanwhile. Documents are those
+// of device_train_build_documents, with exact duplicates dropped and counted.
+// False, with the reason in err, when the file cannot be read, is too large,
+// holds a line parse_preference_sample refuses, or leaves no document.
+bool device_train_read_dataset(const std::string& dataset_path, const std::string& model_id,
+                               bool gui_samples_only, TrainDataset& out,
+                               std::string* err = nullptr);
+
+// Build the training documents from a dataset file: one per JSONL chat sample
+// (parse_preference_sample, rendered with the base model's chat template), or
+// one per non-blank line of a plain-text dataset. Each document is tokenized
+// whole, so a template's newlines stay in it. model_id selects the chat
+// template family. A line that parse_preference_sample refuses fails the whole
+// dataset, with its line number in err. gui_samples_only skips every JSONL
+// sample whose origin is not the pad; a plain-text dataset has no such sample.
+// Exposed for unit tests.
+std::vector<std::string> device_train_build_documents(const std::string& dataset_path,
+                                                      const std::string& model_id,
+                                                      bool gui_samples_only,
+                                                      std::string* err = nullptr);
 
 } // namespace xllama

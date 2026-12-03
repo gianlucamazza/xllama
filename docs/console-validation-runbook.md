@@ -57,6 +57,21 @@ says so; it does not delete a file it could not see. `bench_turns.txt` is the
 exception: it diverts a launch into the KV bench, so the bench drivers remove
 it whatever was there before.
 
+The helper also takes a path under LocalState (`training\samples.jsonl`), and
+the autopilot drivers use it for the files their runs write (#1112):
+`validate-console.sh` puts back `prompt.txt`, `diffuse-progress.txt`, and the
+owner's last image, `diffuse-out.png` and `diffuse-out.png.done`. The `taesd`
+gate's `generate_image` writes all four, and every run deletes the progress
+file. `validate-console-training.sh rate` and `rate-stale` put back the owner's
+`training\samples.jsonl`. `capture-store-screenshots.sh` puts back
+`settings.json` and the four image files, and `capture-demo-video.sh` puts back
+those five and `training\samples.jsonl`. `diffuse-result.csv` is left as the
+run writes it: it is the measurement log the `taesd` gate reads.
+`tests/test_console_localstate_restore.py` derives the files from each driver's
+autopilot ops (`set_*`, `generate_image`, `rate`) and fails when a driver does
+not register them. `validate-console.sh` and `validate-console-training.sh`
+restore `settings.json` themselves.
+
 The drivers that wait for a completion marker share
 `scripts/console-headless-run.sh` (#930). Before a launch the helper deletes the
 previous run's result and marker, lists LocalState, and refuses to launch while
@@ -131,6 +146,10 @@ remove their journaled chats in the exit handler, and on a cleanup they cannot
 verify exit nonzero, keep the journal and print the `validate-console.sh cleanup`
 retry below. `tests/test_console_temp_chats.py` fails on a `new_chat` in any of
 the three scripts and on a `load_chat` of an id the script did not journal.
+`capture-demo-video.sh` follows the same lifecycle (#1101). A demo script in
+`demo/` opens a fresh conversation as `{"op": "load_chat", "id": "@temp-chat"}`.
+The capture journals one empty conversation per slot and writes its id into the
+uploaded copy, and it refuses a demo script that uses `new_chat`.
 
 **Exclusive console access is required throughout validation and cleanup.** Do
 not run another harness or manually launch/edit chats at the same time. A second

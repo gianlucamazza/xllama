@@ -581,7 +581,13 @@ Ops (`kOps` in `src/bridge/autopilot.cpp` is the list): `send`, `new_chat`,
 `set_kv_reuse`, `set_taesd`, `set_system_prompt`, `wait_idle`,
 `generate_image`, `mark`, `show_pane`, `rate`, `start_train`, `train_status`,
 `gpu_selftest`, `dump_logits`, `dump_dashboard`, `focus`, `press`, `wait`,
-`quit`. The bottom-bar and timing ops:
+`quit`. `set_model` returns once the selected model is ready **and** the
+session pre-load that its selection started has settled (loaded, failed, or
+deferred to a compute permit someone else holds; `PreloadOutcomes` in
+`session_preload.h`). The pre-load holds the compute permit for the whole
+load, so an action that takes the permit without waiting (`generate_image`,
+`gpu_selftest`, `dump_logits`) right after a model switch used to fail busy
+(#1123). The bottom-bar and timing ops:
 
 | Op      | Syntax                              | What it does                                                                                                                                                                           |
 | ------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -939,6 +945,28 @@ python3 scripts/run-cpu-smoke.py --build-dir build/linux-test --model build/cpu-
 ```
 
 `tests/cpu_smoke.cpp` runs prefill and four incremental decode rows through the shared decode loop on one resident context, then three turns through the public Session API (first turn, continuation, full-prompt reset). `scripts/run-cpu-smoke.py` compares every row with the reviewed float64 reference `tests/golden/cpu-smoke.json` (produced by `scripts/reference-cpu-smoke.py`), using the tolerances and counts defined in that script. Changes to reference rows, tokens or tolerances require review. This covers the Linux dense CPU path: GPU qualification uses ADR 0010, streaming MoE its own parity gate, and console performance device receipts.
+
+### Device training cycle in CI
+
+The same job generates a second first-party GGUF, `scripts/train-fixture.py`
+(two-block f32 Llama, byte-fallback SPM vocabulary plus the ChatML control
+tokens, pinned SHA-256), and runs the opt-in `run_device_train_job` cases of
+`tests/test_device_train.cpp` on it with `XLLAMA_TEST_TRAIN_MODEL` and
+`XLLAMA_TEST_TRAIN_LAST_BLOCK=1`. They train, export, reload the export in a
+Session and generate; check that every tensor outside `param_filter` keeps its
+bytes and every selected one changed and stayed finite; check the retention
+gate's readings and refusal; and check that a stop during the last epoch
+exports nothing. An LFM2 twin (`--arch lfm2`, `XLLAMA_TEST_TRAIN_HYBRID_MODEL`)
+checks that the engine refuses a hybrid model instead of aborting. The fixtures
+are not language models: these cases check mechanics, not quality.
+
+```bash
+python3 scripts/train-fixture.py build/train-fixture/model.gguf
+python3 scripts/train-fixture.py --arch lfm2 build/train-fixture/lfm2.gguf
+XLLAMA_TEST_TRAIN_MODEL="$PWD/build/train-fixture/model.gguf" XLLAMA_TEST_TRAIN_LAST_BLOCK=1 \
+  XLLAMA_TEST_TRAIN_HYBRID_MODEL="$PWD/build/train-fixture/lfm2.gguf" \
+  ./build/linux-test/tests/xllama-tests --test-case='run_device_train_job*'
+```
 
 ### Intermediate tensor capture (#420)
 

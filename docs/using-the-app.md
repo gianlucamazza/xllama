@@ -214,8 +214,11 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   (with epoch, batch, loss, time elapsed and, after the first epoch, time left),
   _Checking what the model remembers_, _Saving the personalized model_. The
   prompt box and the Like / Dislike / Correct buttons are off until it ends.
-  **Cancel** shows _Stopping after this epoch_: the run stops when the current
-  epoch ends, then says _Training cancelled. Nothing was changed._
+  **Cancel** shows _Stopping training_: the run stops inside the current
+  optimizer step (or, while it prepares or measures the base model, when that
+  step ends), then says _Training cancelled. Nothing was changed._ A Cancel at
+  any point before the model is saved publishes nothing, including one during
+  the last epoch.
 
   The run ends in one of these:
   - _Personalized model ready_, with how far the model moved from the base

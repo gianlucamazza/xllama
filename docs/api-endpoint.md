@@ -1216,6 +1216,17 @@ published. Mechanism: [training-architecture.md §10](training-architecture.md).
 `retention_check` after it. `result.aborted` is `true` when the user cancelled
 the run; `state` is `"fail"` then too, and nothing was published.
 
+`result.dataset` says what the run read and trained on: `sha256` and `bytes`
+of the samples file as the run read it (once, before training), then
+`samples_read`, `skipped_dislike`, `skipped_origin` (not rated on the pad, when
+LAN samples are off), `duplicates_dropped`, `refused_control_tokens` (a message
+that tokenizes to a control token of the model, such as a typed `<|im_end|>`),
+`samples_used`, `samples_heldout` and `tokens`. `result.heldout` has the
+held-out learning reading (`loss_base`, `loss_by_epoch`, `loss_trained`,
+`best_epoch`, `epochs_run`), all zero and empty when the job held no sample out
+(the in-app flow does not yet); a run its learning gate refused has a
+`result.error` that starts with `learning:`.
+
 ### Images (`POST /v1/images/generations`)
 
 In-process SD-Turbo with the same contract as the Image dialog

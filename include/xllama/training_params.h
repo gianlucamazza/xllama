@@ -75,6 +75,14 @@ struct AdapterArtifact {
 };
 
 // Declarative train job (job JSON maps 1:1 on the host runner).
+// Upper bound on TrainingJob::epochs. A guard against a typo holding the one
+// compute slot for days (the in-app recipe uses 8, the bundled jobs at most
+// 12), not a measured quality limit.
+inline constexpr int kMaxTrainEpochs = 100;
+// Upper bound on TrainingJob::holdout_fraction: at least half of the samples
+// train.
+inline constexpr double kMaxHoldoutFraction = 0.5;
+
 struct TrainingJob {
     int schema_version = 1;
     std::string name;
@@ -114,8 +122,42 @@ struct TrainingJob {
 
     std::vector<std::string> param_filter;
     int n_ctx_train = 256;    // train context (= n_batch), a multiple of 256
-    int epochs = 1;           // full passes over the dataset
+    int epochs = 1;           // full passes over the dataset, in [1, kMaxTrainEpochs]
     int checkpoint_every = 0; // save a checkpoint GGUF every N epochs (0 = off)
+
+    // Held-out learning reading (method == PartialFt). A share of the samples,
+    // chosen by the SHA-256 of each rendered sample (so a sample is held out in
+    // every run, whatever the file order), is never trained on; the loss on it
+    // is read before training and after each epoch. 0 = off, at most
+    // kMaxHoldoutFraction.
+    double holdout_fraction = 0.0;
+    // Learning gate: the job fails, and writes no merged.gguf, when the
+    // held-out loss of the exported weights is not at least this many nats per
+    // token below the base's. 0 = no gate. Needs holdout_fraction > 0.
+    double min_heldout_loss_decrease = 0.0;
+    // Early stopping: stop after this many epochs without a lower held-out
+    // loss, and export the weights of the epoch with the lowest one (the base's
+    // when no epoch beat it). 0 = off. Needs holdout_fraction > 0.
+    int early_stop_patience = 0;
+};
+
+// Upper bound on the dataset file a device run reads (it is read into memory
+// once, hashed and parsed from that copy). A guard on memory, not a measured
+// limit: 32 MiB is tens of thousands of chat samples.
+inline constexpr std::uint64_t kMaxTrainDatasetBytes = 32ull << 20;
+
+// What a device run read and trained on (the Lane B engine fills it).
+struct TrainDatasetStats {
+    std::string sha256;             // of the exact bytes the run read
+    std::uint64_t bytes = 0;        // size of those bytes
+    int samples_read = 0;           // JSONL samples, or plain-text lines
+    int skipped_dislike = 0;        // label dislike: not a language-model target
+    int skipped_origin = 0;         // gui_samples_only and not rated on the pad
+    int duplicates_dropped = 0;     // a document identical to an earlier one
+    int refused_control_tokens = 0; // a message tokenizes to a control token
+    int samples_used = 0;           // documents the run trained on
+    int samples_heldout = 0;        // documents held out for the learning reading
+    std::int64_t tokens = 0;        // their tokens, before tiling to the window floor
 };
 
 struct TrainingResult {
@@ -133,6 +175,13 @@ struct TrainingResult {
     // Retention gate readings (nats per token); both 0 when the gate is off.
     double retention_loss_base = 0.0;
     double retention_loss_trained = 0.0;
+    TrainDatasetStats dataset; // empty sha256 when the run never read its dataset
+    // Held-out readings (nats per token); empty and 0 when no sample was held out.
+    double heldout_loss_base = 0.0;    // before the first epoch
+    double heldout_loss_trained = 0.0; // of the exported weights
+    std::vector<double> heldout_loss_by_epoch;
+    int best_epoch = 0; // epoch of the lowest held-out loss; 0 = the base
+    int epochs_run = 0; // epochs completed (fewer than job.epochs after an early stop)
 };
 
 } // namespace xllama

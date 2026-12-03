@@ -698,13 +698,15 @@ void MainPageController::PreloadSessionAsync() {
     std::thread([self, model, retry = std::move(retry)]() {
         winrt::init_apartment(); // MTA: |retry| may run here and calls the dispatcher
         auto& hub = ::xllama::session_hub();
-        ::xllama::run_session_preload(
+        const ::xllama::SessionPreload result = ::xllama::run_session_preload(
             ::xllama::process_compute_job_admission(), hub.preloading, hub.preload_follow_up, model,
             [&](std::string* err) {
                 std::lock_guard<std::mutex> hub_lk(hub.mtx);
                 return self->EnsureSession(model, err);
             },
             retry, [](const std::string& line) { ::xllama::log_output(line); });
+        // After the permit is released: what the autopilot's set_model waits for.
+        self->m_preload_outcomes.record(model, result);
     }).detach();
 }
 

@@ -33,6 +33,9 @@
 # is the same before and after (#1097). Removing it stops the app, so the app is
 # started again afterwards. When the removal cannot be verified the script fails
 # and prints the retry (validate-console.sh cleanup with the retained journal).
+# settings.json (set_model), prompt.txt, diffuse-progress.txt and the owner's last
+# image, diffuse-out.png and its .done (generate_image), are saved before the run
+# and put back, or removed again, on exit (#1112).
 
 set -euo pipefail
 
@@ -93,6 +96,10 @@ TMPDIR_LOCAL="$WORK" # the chat journal and the cleanup's scratch files
 APP_LAUNCHED=0
 # shellcheck source=scripts/console-temp-chats.sh
 source "${SCRIPT_DIR}/console-temp-chats.sh"
+# shellcheck source=scripts/console-localstate-restore.sh
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+# shellcheck source=scripts/console-app-state.sh
+source "${SCRIPT_DIR}/console-app-state.sh"
 
 # shellcheck disable=SC2329 # invoked from the EXIT trap
 screenshots_exit() {
@@ -102,9 +109,22 @@ screenshots_exit() {
 		rc=1
 		keep=1
 	fi
-	# The cleanup stopped the app this script started; leave it running.
+	# Put the owner's files back with the app stopped, so it cannot rewrite them;
+	# the copies are in WORK, so a failed restore keeps it.
+	if ((APP_LAUNCHED)); then
+		stop_app || rc=1
+	fi
+	if ! localstate_restore; then
+		rc=1
+		keep=1
+	fi
+	# Leave running the app this script started; otherwise leave it as it was
+	# found (a run that failed after journaling a chat must not leave a
+	# running app stopped).
 	if ((APP_LAUNCHED)); then
 		"${DEPLOY}" start-app "$PFN" >/dev/null || rc=1
+	else
+		console_app_state_restore || rc=1
 	fi
 	((keep)) || rm -rf "$WORK"
 	wdp_curl_auth_cleanup
@@ -211,6 +231,8 @@ STATES=(
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
+# Whether the app was running, before the first change to the console.
+console_app_state_capture "$DEPLOY" "$PFN"
 # The conversation the frames show, journaled before it exists on the console.
 CHAT_ID=$(new_temp_chat "ap-store-shots")
 
@@ -263,6 +285,9 @@ mkdir -p "$OUT_DIR"
 
 # A marker or a done-file left by an earlier run would release the first mark
 # instantly, and we would screenshot the splash screen.
+# Before anything below or the run changes them.
+localstate_remember "$DEPLOY" "$PFN" "$WORK" settings.json prompt.txt diffuse-progress.txt \
+	diffuse-out.png diffuse-out.png.done
 delete_file "autopilot-mark.txt"
 delete_file "autopilot-done.txt"
 delete_file "diffuse-progress.txt"
