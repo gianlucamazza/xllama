@@ -13,6 +13,11 @@
 #include "xllama/session.h"
 #include "xllama/training.h"
 
+#include "device_train_context.h"
+
+#include "hash/hash.h"
+
+#include "ggml-backend.h"
 #include "ggml-opt.h"
 #include "ggml.h"
 #include "gguf.h"
@@ -20,14 +25,17 @@
 #include "llama_gpu.h" // install_llama_log
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <unordered_set>
 #include <vector>
 
 namespace xllama {
@@ -40,89 +48,10 @@ void status(const DeviceTrainCallbacks& cb, const std::string& line) {
 }
 #endif
 
-// json_escape is in json_utils.h — included above.
-
-// --- minimal JSONL chat-sample extraction ({"label","messages":[{role,content}]}) ---
-
-bool jsonl_extract_string(const std::string& line, const std::string& key, size_t from,
-                          std::string& out, size_t* end_pos = nullptr) {
-    const std::string needle = "\"" + key + "\"";
-    size_t k = line.find(needle, from);
-    if (k == std::string::npos)
-        return false;
-    size_t colon = line.find(':', k + needle.size());
-    if (colon == std::string::npos)
-        return false;
-    size_t q = line.find('"', colon + 1);
-    if (q == std::string::npos)
-        return false;
-    out.clear();
-    size_t i = q + 1;
-    while (i < line.size()) {
-        char c = line[i++];
-        if (c == '"')
-            break;
-        if (c == '\\' && i < line.size()) {
-            char e = line[i++];
-            switch (e) {
-            case 'n':
-                out.push_back('\n');
-                break;
-            case 't':
-                out.push_back('\t');
-                break;
-            case 'r':
-                out.push_back('\r');
-                break;
-            case 'u':
-                // Keep it simple: preserve the escape verbatim (rare in our data).
-                out += "\\u";
-                break;
-            default:
-                out.push_back(e);
-                break;
-            }
-        } else {
-            out.push_back(c);
-        }
-    }
-    if (end_pos)
-        *end_pos = i;
-    return true;
-}
-
-struct ChatSample {
-    std::string label;               // empty when the line has no label (toy datasets)
-    std::string preferred_assistant; // corrected target for label=correction
-    std::vector<std::pair<std::string, std::string>> messages; // role, content
-};
-
-bool parse_chat_sample_line(const std::string& line, ChatSample& out) {
-    out = ChatSample{};
-    jsonl_extract_string(line, "label", 0, out.label);
-    jsonl_extract_string(line, "preferred_assistant", 0, out.preferred_assistant);
-    size_t pos = line.find("\"messages\"");
-    if (pos == std::string::npos)
-        return false;
-    for (;;) {
-        std::string role;
-        size_t after_role = 0;
-        if (!jsonl_extract_string(line, "role", pos, role, &after_role))
-            break;
-        std::string content;
-        size_t after_content = 0;
-        if (!jsonl_extract_string(line, "content", after_role, content, &after_content))
-            break;
-        out.messages.emplace_back(role, content);
-        pos = after_content;
-    }
-    return !out.messages.empty();
-}
-
 // Render one chat sample into a training document with the model's template:
 // completed history turns + final user turn + assistant generation header +
 // the target assistant text + the closing delimiter.
-std::string render_sample(const ChatFormat& fmt, const ChatSample& sample) {
+std::string render_sample(const ChatFormat& fmt, const PreferenceSample& sample) {
     std::vector<ChatTurn> history;
     std::string pending_user;
     std::string final_user;
@@ -139,7 +68,7 @@ std::string render_sample(const ChatFormat& fmt, const ChatSample& sample) {
         return {};
     final_user = history.back().user;
     final_assistant = history.back().assistant;
-    if (sample.label == "correction" && !sample.preferred_assistant.empty())
+    if (sample.label == "correction") // parse_preference_sample: never blank here
         final_assistant = sample.preferred_assistant;
     history.pop_back();
     // Same default system prompt as the chat UI / API endpoint.
@@ -160,10 +89,38 @@ using OptDatasetPtr = std::unique_ptr<ggml_opt_dataset, OptDatasetFree>;
 
 // --- param filter trampoline (llama_opt_param_filter has userdata) ---
 
+// The filter's patterns, and the tensors it accepted (llama_set_param may still
+// skip one: the trained set is those with GGML_TENSOR_FLAG_PARAM after init).
+struct ParamFilter {
+    std::vector<std::string> patterns;
+    std::vector<ggml_tensor*> accepted;
+};
+
 bool param_filter_cb(const struct ggml_tensor* tensor, void* userdata) {
-    const auto* patterns = static_cast<const std::vector<std::string>*>(userdata);
-    return device_train_tensor_matches(ggml_get_name(tensor), *patterns);
+    auto* filter = static_cast<ParamFilter*>(userdata);
+    if (!device_train_tensor_matches(ggml_get_name(tensor), filter->patterns))
+        return false;
+    filter->accepted.push_back(const_cast<ggml_tensor*>(tensor));
+    return true;
 }
+
+// A copy of the trained tensors' values, to export an earlier epoch's weights.
+struct WeightSnapshot {
+    std::vector<ggml_tensor*> tensors;
+    std::vector<std::vector<std::uint8_t>> data;
+
+    void take() {
+        data.resize(tensors.size());
+        for (size_t i = 0; i < tensors.size(); ++i) {
+            data[i].resize(ggml_nbytes(tensors[i]));
+            ggml_backend_tensor_get(tensors[i], data[i].data(), 0, data[i].size());
+        }
+    }
+    void restore() const {
+        for (size_t i = 0; i < tensors.size(); ++i)
+            ggml_backend_tensor_set(tensors[i], data[i].data(), 0, data[i].size());
+    }
+};
 
 // --- constant-LR optimizer params ---
 
@@ -177,6 +134,12 @@ ggml_opt_optimizer_params opt_pars_cb(void* userdata) {
     p.adamw.alpha = op->lr;
     p.sgd.alpha = op->lr;
     return p;
+}
+
+// --- abort trampoline: the CPU backend polls it between graph nodes ---
+
+bool abort_requested_cb(void* userdata) {
+    return static_cast<const std::atomic<bool>*>(userdata)->load();
 }
 
 // --- epoch progress trampoline ---
@@ -371,6 +334,20 @@ void write_result_json(const std::string& out_dir, const TrainingResult& r) {
     out << "  \"peak_ws_mb\": " << r.peak_ws_mb << ",\n";
     out << "  \"retention_loss_base\": " << r.retention_loss_base << ",\n";
     out << "  \"retention_loss_trained\": " << r.retention_loss_trained << ",\n";
+    out << "  \"heldout\": {\"loss_base\": " << r.heldout_loss_base
+        << ", \"loss_trained\": " << r.heldout_loss_trained << ", \"loss_by_epoch\": [";
+    for (size_t i = 0; i < r.heldout_loss_by_epoch.size(); ++i)
+        out << (i ? ", " : "") << r.heldout_loss_by_epoch[i];
+    out << "], \"best_epoch\": " << r.best_epoch << ", \"epochs_run\": " << r.epochs_run << "},\n";
+    const TrainDatasetStats& d = r.dataset;
+    out << "  \"dataset\": {\"sha256\": \"" << d.sha256 << "\", \"bytes\": " << d.bytes
+        << ", \"samples_read\": " << d.samples_read
+        << ", \"skipped_dislike\": " << d.skipped_dislike
+        << ", \"skipped_origin\": " << d.skipped_origin
+        << ", \"duplicates_dropped\": " << d.duplicates_dropped
+        << ", \"refused_control_tokens\": " << d.refused_control_tokens
+        << ", \"samples_used\": " << d.samples_used
+        << ", \"samples_heldout\": " << d.samples_heldout << ", \"tokens\": " << d.tokens << "},\n";
     out << "  \"error\": \"" << json_escape(r.error_msg) << "\"\n}\n";
 }
 
@@ -393,6 +370,29 @@ bool append_doc_tokens(const llama_vocab* vocab, const std::string& doc,
     return true;
 }
 
+// True when any text tokenizes (specials parsed, as the rendered document is)
+// to a token the vocabulary marks as control.
+bool device_train_has_control_token(const llama_vocab* vocab,
+                                    const std::vector<std::string>& texts) {
+    std::vector<llama_token> ids;
+    for (const auto& text : texts) {
+        ids.assign(text.size() + 8, 0);
+        int n = llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), ids.data(),
+                               static_cast<int32_t>(ids.size()), /*add_special=*/false,
+                               /*parse_special=*/true);
+        if (n < 0) {
+            ids.resize(static_cast<size_t>(-n));
+            n = llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), ids.data(),
+                               static_cast<int32_t>(ids.size()), false, true);
+        }
+        for (int i = 0; i < n; ++i) {
+            if (llama_vocab_get_attr(vocab, ids[static_cast<size_t>(i)]) & LLAMA_TOKEN_ATTR_CONTROL)
+                return true;
+        }
+    }
+    return false;
+}
+
 // Next-token dataset of n_ctx-token windows at stride n_ctx/2, the layout of
 // common_opt_dataset_init (no common dep). llama_opt_epoch needs one window at
 // least, so a short token stream is tiled up to 2*n_ctx + 2 tokens.
@@ -408,7 +408,9 @@ ggml_opt_dataset_t make_window_dataset(std::vector<llama_token> tokens, uint32_t
     }
     const int64_t ne_datapoint = static_cast<int64_t>(n_ctx);
     const int64_t stride = ne_datapoint / 2;
-    const int64_t ndata = (static_cast<int64_t>(tokens.size()) - ne_datapoint - 1) / stride;
+    // Window i reads tokens [i*stride, i*stride + n_ctx]: the last start is the
+    // largest multiple of stride that still leaves n_ctx + 1 tokens.
+    const int64_t ndata = (static_cast<int64_t>(tokens.size()) - ne_datapoint - 1) / stride + 1;
     ggml_opt_dataset_t dataset = ggml_opt_dataset_init(GGML_TYPE_I32, GGML_TYPE_I32, ne_datapoint,
                                                        ne_datapoint, ndata, /*ndata_shard=*/1);
     if (!dataset)
@@ -485,6 +487,28 @@ std::string device_train_retention_failure(double loss_base, double loss_trained
     return os.str();
 }
 
+std::string device_train_learning_failure(double loss_base, double loss_trained,
+                                          double min_decrease) {
+    if (!std::isfinite(loss_base) || !std::isfinite(loss_trained))
+        return "learning: non-finite held-out loss reading";
+    const double decrease = loss_base - loss_trained;
+    if (decrease >= min_decrease)
+        return {};
+    std::ostringstream os;
+    os << "learning: held-out loss fell by " << decrease << " nats/token (" << loss_base << " -> "
+       << loss_trained << "), below the required " << min_decrease;
+    return os.str();
+}
+
+bool device_train_is_heldout(const std::string& document_text, double fraction) {
+    if (!(fraction > 0.0))
+        return false;
+    const std::string hex = hash_sha256_hex(document_text.data(), document_text.size());
+    const std::uint64_t h = std::stoull(hex.substr(0, 16), nullptr, 16);
+    // The top 53 bits as a double in [0, 1), exactly.
+    return static_cast<double>(h >> 11) * 0x1.0p-53 < fraction;
+}
+
 bool device_train_tensor_matches(const std::string& tensor_name,
                                  const std::vector<std::string>& patterns) {
     for (const auto& p : patterns) {
@@ -526,55 +550,113 @@ std::string device_train_unsupported_reason(const std::string& tensor_name, int 
     return {};
 }
 
-std::string device_train_build_corpus(const std::string& dataset_path, const std::string& model_id,
-                                      bool gui_samples_only, std::string* err) {
-    std::ifstream in(dataset_path);
-    if (!in) {
+bool device_train_read_dataset(const std::string& dataset_path, const std::string& model_id,
+                               bool gui_samples_only, TrainDataset& out, std::string* err) {
+    out = TrainDataset{};
+    const auto fail = [err](const std::string& why) {
         if (err)
-            *err = "cannot open dataset: " + dataset_path;
-        return {};
-    }
+            *err = why;
+        return false;
+    };
+    // One read, then everything works from this copy: a writer appending to
+    // the file meanwhile changes neither the hash nor what trains.
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(dataset_path, ec);
+    if (ec)
+        return fail("cannot open dataset: " + dataset_path);
+    if (size > kMaxTrainDatasetBytes)
+        return fail("dataset is " + std::to_string(size) + " bytes, above the limit of " +
+                    std::to_string(kMaxTrainDatasetBytes) + ": " + dataset_path);
+    std::ifstream in(dataset_path, std::ios::binary);
+    if (!in)
+        return fail("cannot open dataset: " + dataset_path);
+    std::string bytes(static_cast<size_t>(size), '\0');
+    in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<size_t>(in.gcount()));
+    out.stats.bytes = bytes.size();
+    out.stats.sha256 = hash_sha256_hex(bytes.data(), bytes.size());
+
     const ChatFormat fmt = chat_format_for(model_id);
-    std::string corpus;
+    std::unordered_set<std::string> seen;
+    std::istringstream lines(bytes);
     std::string line;
     bool mode_set = false;
     bool jsonl_mode = false;
-    while (std::getline(in, line)) {
-        const size_t first = line.find_first_not_of(" \t\r");
+    size_t line_no = 0;
+    const auto add = [&](TrainDocument doc) {
+        if (doc.text.empty())
+            return;
+        if (!seen.insert(doc.text).second) {
+            ++out.stats.duplicates_dropped;
+            return;
+        }
+        out.documents.push_back(std::move(doc));
+    };
+    while (std::getline(lines, line)) {
+        ++line_no;
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const size_t first = line.find_first_not_of(" \t");
         if (first == std::string::npos)
             continue;
         if (!mode_set) {
             jsonl_mode = line[first] == '{';
             mode_set = true;
         }
-        ChatSample sample;
         if (jsonl_mode) {
-            if (line[first] != '{' || !parse_chat_sample_line(line, sample)) {
-                if (err)
-                    *err = "malformed or mixed-format JSONL dataset: " + dataset_path;
-                return {};
+            PreferenceSample sample;
+            std::string why;
+            if (line[first] != '{' || !parse_preference_sample(line, sample, &why)) {
+                out = TrainDataset{};
+                return fail("malformed or mixed-format JSONL dataset: " + dataset_path + ":" +
+                            std::to_string(line_no) + ": " +
+                            (why.empty() ? std::string("not a JSON object") : why));
             }
-            if (sample.label == "dislike")
-                continue; // negative preference: excluded from the LM objective
-            if (gui_samples_only && preference_sample_origin(line) != SampleOrigin::Gui)
-                continue; // sent over the LAN, or of no recorded origin
-            std::string doc = render_sample(fmt, sample);
-            if (!doc.empty()) {
-                corpus += doc;
-                corpus.push_back('\n');
+            ++out.stats.samples_read;
+            if (sample.label == "dislike") {
+                ++out.stats.skipped_dislike; // negative preference: not an LM target
+                continue;
             }
-        } else if (!gui_samples_only) {
-            // Plain-text dataset: passthrough. It has no origin, so a job that
-            // asks for pad samples only takes nothing from it.
-            corpus += line;
-            corpus.push_back('\n');
+            if (gui_samples_only && sample.origin != SampleOrigin::Gui) {
+                ++out.stats.skipped_origin; // sent over the LAN, or of no recorded origin
+                continue;
+            }
+            TrainDocument doc;
+            doc.text = render_sample(fmt, sample);
+            for (const auto& [role, content] : sample.messages)
+                doc.contents.push_back(content);
+            if (sample.label == "correction")
+                doc.contents.push_back(sample.preferred_assistant);
+            add(std::move(doc));
+        } else {
+            ++out.stats.samples_read;
+            // Plain-text dataset: one document per line. It has no origin, so
+            // a job that asks for pad samples only takes nothing from it.
+            if (gui_samples_only) {
+                ++out.stats.skipped_origin;
+                continue;
+            }
+            add(TrainDocument{line, {line}});
         }
     }
-    if (corpus.empty() && err)
-        *err = (gui_samples_only ? "dataset has no usable sample rated on the pad: "
-                                 : "dataset produced an empty training corpus: ") +
-               dataset_path;
-    return corpus;
+    out.stats.samples_used = static_cast<int>(out.documents.size());
+    if (out.documents.empty())
+        return fail((gui_samples_only ? "dataset has no usable sample rated on the pad: "
+                                      : "dataset produced an empty training corpus: ") +
+                    dataset_path);
+    return true;
+}
+
+std::vector<std::string> device_train_build_documents(const std::string& dataset_path,
+                                                      const std::string& model_id,
+                                                      bool gui_samples_only, std::string* err) {
+    TrainDataset dataset;
+    if (!device_train_read_dataset(dataset_path, model_id, gui_samples_only, dataset, err))
+        return {};
+    std::vector<std::string> texts;
+    for (auto& doc : dataset.documents)
+        texts.push_back(std::move(doc.text));
+    return texts;
 }
 
 #ifndef XLLAMA_DEVICE_TRAIN
@@ -589,6 +671,31 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
 
 #else
 
+// Empty when llama_opt can train this architecture at the pin, else why not.
+// A hybrid model (LFM2/LFM2.5: short-convolution and attention blocks) or a
+// recurrent one aborts the process inside llama.cpp: its memory has no
+// training-mode input (GGML_ASSERT(buffer) in set_input_k_idxs with
+// n_ubatch == n_ctx), and SSM_CONV has no backward pass. The vocab-only load
+// reads the header, not the weights.
+static std::string architecture_refusal(const std::string& base_gguf) {
+    llama_backend_init();
+    install_llama_log();
+    llama_model_params mparams = llama_model_default_params();
+    mparams.vocab_only = true;
+    mparams.n_gpu_layers = 0;
+    LlamaModelPtr header{llama_model_load_from_file(base_gguf.c_str(), mparams)};
+    if (!header)
+        return "prepare: cannot read the base model: " + base_gguf;
+    const bool hybrid = llama_model_is_hybrid(header.get());
+    if (!hybrid && !llama_model_is_recurrent(header.get()))
+        return {};
+    char arch[64] = {};
+    llama_model_meta_val_str(header.get(), "general.architecture", arch, sizeof(arch));
+    return std::string("prepare: ") + arch + " is a " + (hybrid ? "hybrid" : "recurrent") +
+           " model; the pinned llama.cpp cannot train it (its recurrent memory has no "
+           "training-mode input and SSM_CONV has no backward pass)";
+}
+
 TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCallbacks& cb) {
     TrainingResult result;
     const auto t_start = std::chrono::steady_clock::now();
@@ -600,6 +707,14 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         result.peak_ws_mb = peak_working_set_mb();
         write_result_json(job.out_dir, result);
         return result;
+    };
+
+    // A stop is honoured at every stage boundary and, through the llama abort
+    // callback below, between the graph nodes of an epoch.
+    const auto abort_requested = [&cb] { return cb.abort_flag && cb.abort_flag->load(); };
+    const auto aborted_result = [&] {
+        result.aborted = true;
+        return finish(false, "train: aborted by caller");
     };
 
     // One snapshot when a stage starts; the train stage adds one per batch.
@@ -642,6 +757,8 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     const std::string base_gguf = resolve_base_gguf(job.base_model, &err);
     if (base_gguf.empty())
         return finish(false, err);
+    if (const std::string refusal = architecture_refusal(base_gguf); !refusal.empty())
+        return finish(false, refusal);
     const std::string mixed_gguf = job.out_dir + "/train-base-f32.gguf";
     // The working copy is as large as the model and only feeds the load below.
     // It goes on every way out, including a prepare that failed half-written.
@@ -658,11 +775,15 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     if (!prepare_mixed_gguf(base_gguf, job.param_filter, mixed_gguf, cb, &err))
         return finish(false, err);
 
-    const std::string corpus =
-        device_train_build_corpus(job.dataset_path, job.base_model, job.gui_samples_only, &err);
-    if (corpus.empty())
+    TrainDataset dataset_in;
+    const bool dataset_ok = device_train_read_dataset(job.dataset_path, job.base_model,
+                                                      job.gui_samples_only, dataset_in, &err);
+    result.dataset = dataset_in.stats;
+    if (!dataset_ok)
         return finish(false, err);
     result.stages_completed.push_back(TrainStage::Prepare);
+    if (abort_requested())
+        return aborted_result();
 
     // The reference comes from the untouched base, in a session that is gone
     // before the training model loads: the two never share the heap.
@@ -674,6 +795,8 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         retention_docs = generate_retention_reference(base_gguf, job.base_model, &err);
         if (retention_docs.empty())
             return finish(false, err);
+        if (abort_requested())
+            return aborted_result();
     }
 
     // ---- train ----
@@ -691,41 +814,67 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     working_copy.remove(); // the weights are in memory: give the disk back before the export
 
     const uint32_t n_ctx = static_cast<uint32_t>(job.n_ctx_train);
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = n_ctx;
-    cparams.n_batch = n_ctx;        // llama_opt requires n_ctx_train % n_batch == 0
-    cparams.n_ubatch = n_ctx;       // opt_period 1 (no gradient accumulation)
-    cparams.type_k = GGML_TYPE_F32; // OUT_PROD has no f16 support (see llama-finetune)
-    cparams.type_v = GGML_TYPE_F32;
-    // FLASH_ATTN_EXT has no backward implementation in the pinned ggml.
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
-    cparams.n_threads = detect_threads_llama();
-    cparams.n_threads_batch = cparams.n_threads;
+    const llama_context_params cparams = device_train_context_params(n_ctx);
     LlamaContextPtr lctx{llama_init_from_model(model.get(), cparams)};
     if (!lctx)
         return finish(false, "train: cannot create llama context");
+    // A stop request ends the graph being computed (between nodes), so a
+    // cancel does not wait for the epoch: every later batch aborts at once and
+    // the in-memory weights, possibly half-updated, are never saved.
+    if (cb.abort_flag)
+        llama_set_abort_callback(lctx.get(), abort_requested_cb, cb.abort_flag);
 
-    // Tokenize per line-document so each starts with BOS, then concatenate.
+    // Tokenize each document whole, as inference tokenizes a prompt (the
+    // template's newlines are part of it), so each starts with BOS; then
+    // concatenate.
     const llama_vocab* vocab = llama_model_get_vocab(model.get());
+    int used = 0;
+    int heldout = 0;
     std::vector<llama_token> tokens;
-    {
-        std::istringstream docs(corpus);
-        std::string doc;
-        while (std::getline(docs, doc)) {
-            if (doc.empty())
-                continue;
-            if (!append_doc_tokens(vocab, doc, tokens))
-                return finish(false, "train: failed to tokenize a dataset document");
+    std::vector<llama_token> heldout_tokens;
+    for (const auto& doc : dataset_in.documents) {
+        // The template's own markers are control tokens; a message that
+        // produces one would let its sender write the turn structure the
+        // model learns (an "<|im_end|>" in a LAN correction, say).
+        if (device_train_has_control_token(vocab, doc.contents)) {
+            ++result.dataset.refused_control_tokens;
+            continue;
         }
+        const bool held = device_train_is_heldout(doc.text, job.holdout_fraction);
+        if (!append_doc_tokens(vocab, doc.text, held ? heldout_tokens : tokens))
+            return finish(false, "train: failed to tokenize a dataset document");
+        ++(held ? heldout : used);
     }
+    result.dataset.samples_used = used;
+    result.dataset.samples_heldout = heldout;
+    result.dataset.tokens = static_cast<std::int64_t>(tokens.size());
+    if (result.dataset.refused_control_tokens > 0)
+        status(cb, "train: " + std::to_string(result.dataset.refused_control_tokens) +
+                       " sample(s) refused: a message holds a control token");
     if (tokens.empty())
-        return finish(false, "train: dataset tokenized to zero tokens");
+        return finish(false, "train: no sample left to train on (" +
+                                 std::to_string(result.dataset.refused_control_tokens) +
+                                 " refused for control tokens, " + std::to_string(heldout) +
+                                 " held out)");
+    // The learning gate and early stopping read the held-out loss: without a
+    // held-out sample there is nothing to read, and the job says so.
+    const bool needs_heldout = job.min_heldout_loss_decrease > 0.0 || job.early_stop_patience > 0;
+    if (needs_heldout && heldout_tokens.empty())
+        return finish(false, "learning: no sample is held out at holdout_fraction " +
+                                 std::to_string(job.holdout_fraction) + " (" +
+                                 std::to_string(used) + " samples); add samples or raise it");
     // Tiny corpora (toy/preference datasets) are tiled to the one-window floor.
     const size_t n_tokens = std::max(tokens.size(), static_cast<size_t>(n_ctx) * 2 + 2);
     const OptDatasetPtr dataset{make_window_dataset(std::move(tokens), n_ctx)};
     if (!dataset)
         return finish(false, "train: cannot allocate optimizer dataset");
     const int64_t ndata = ggml_opt_dataset_ndata(dataset.get());
+    OptDatasetPtr heldout_dataset;
+    if (!heldout_tokens.empty()) {
+        heldout_dataset.reset(make_window_dataset(std::move(heldout_tokens), n_ctx));
+        if (!heldout_dataset)
+            return finish(false, "learning: cannot allocate the held-out dataset");
+    }
 
     OptDatasetPtr retention_dataset;
     if (retention_gate) {
@@ -746,11 +895,11 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     }
 
     OptPars opt_pars{job.learning_rate};
-    std::vector<std::string> patterns = job.param_filter;
+    ParamFilter filter{job.param_filter, {}};
     llama_opt_params lopt{};
     lopt.n_ctx_train = n_ctx;
     lopt.param_filter = param_filter_cb;
-    lopt.param_filter_ud = &patterns;
+    lopt.param_filter_ud = &filter;
     lopt.get_opt_pars = opt_pars_cb;
     lopt.get_opt_pars_ud = &opt_pars;
     lopt.optimizer_type = GGML_OPT_OPTIMIZER_TYPE_ADAMW;
@@ -758,11 +907,38 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
 
     if (retention_gate) {
         result.retention_loss_base = dataset_loss(lctx.get(), retention_dataset.get());
+        if (abort_requested())
+            return aborted_result();
         std::ostringstream os;
         os << "retention: base loss=" << result.retention_loss_base;
         status(cb, os.str());
         result.stages_completed.push_back(TrainStage::RetentionBase);
     }
+
+    // Early stopping exports the best epoch's weights: keep a copy of the
+    // trained tensors (the base's to start with) whenever the held-out loss
+    // reaches a new low.
+    WeightSnapshot best_weights;
+    if (job.early_stop_patience > 0) {
+        for (ggml_tensor* t : filter.accepted) {
+            if (t->flags & GGML_TENSOR_FLAG_PARAM)
+                best_weights.tensors.push_back(t);
+        }
+        best_weights.take();
+    }
+    if (heldout_dataset) {
+        result.heldout_loss_base = dataset_loss(lctx.get(), heldout_dataset.get());
+        if (abort_requested())
+            return aborted_result();
+        if (!std::isfinite(result.heldout_loss_base))
+            return finish(false, "learning: non-finite held-out loss reading");
+        std::ostringstream os;
+        os << "learning: " << heldout
+           << " held-out sample(s), base loss=" << result.heldout_loss_base;
+        status(cb, os.str());
+    }
+    double best_heldout = result.heldout_loss_base;
+    int epochs_since_best = 0;
 
     train_started_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
@@ -773,7 +949,7 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     bool aborted = false;
     std::string train_error;
     for (int epoch = 1; epoch <= job.epochs; ++epoch) {
-        if (cb.abort_flag && cb.abort_flag->load()) {
+        if (abort_requested()) {
             aborted = true;
             break;
         }
@@ -781,6 +957,12 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
         // idata_split = ndata: all data trains; evaluation A/B happens below.
         llama_opt_epoch(lctx.get(), dataset.get(), result_train, /*result_eval=*/nullptr,
                         /*idata_split=*/ndata, epoch_progress_cb, /*callback_eval=*/nullptr);
+        // Checked after the epoch too: a stop during the last epoch must not
+        // reach the export, and an aborted epoch's loss is not a reading.
+        if (abort_requested()) {
+            aborted = true;
+            break;
+        }
         double loss = 0.0, unc = 0.0;
         ggml_opt_result_loss(result_train, &loss, &unc);
         result.last_loss = loss;
@@ -789,10 +971,38 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
             train_error = "train: optimizer produced a non-finite loss";
             break;
         }
+        result.epochs_run = epoch;
         {
             std::ostringstream os;
             os << "train: epoch " << epoch << "/" << job.epochs << " loss=" << loss;
             status(cb, os.str());
+        }
+        bool stop_early = false;
+        if (heldout_dataset) {
+            const double h = dataset_loss(lctx.get(), heldout_dataset.get());
+            if (abort_requested()) {
+                aborted = true;
+                break;
+            }
+            if (!std::isfinite(h)) {
+                train_error = "learning: non-finite held-out loss reading";
+                break;
+            }
+            result.heldout_loss_by_epoch.push_back(h);
+            if (h < best_heldout) {
+                best_heldout = h;
+                result.best_epoch = epoch;
+                epochs_since_best = 0;
+                if (job.early_stop_patience > 0)
+                    best_weights.take();
+            } else {
+                ++epochs_since_best;
+            }
+            std::ostringstream os;
+            os << "learning: epoch " << epoch << " held-out loss=" << h;
+            status(cb, os.str());
+            stop_early =
+                job.early_stop_patience > 0 && epochs_since_best >= job.early_stop_patience;
         }
         if (job.checkpoint_every > 0 && epoch % job.checkpoint_every == 0 && epoch != job.epochs) {
             const std::string ckpt =
@@ -808,16 +1018,39 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
             }
             status(cb, "train: checkpoint " + ckpt);
         }
+        if (stop_early) {
+            std::ostringstream os;
+            os << "learning: early stop after epoch " << epoch << ", no lower held-out loss in "
+               << job.early_stop_patience << " epoch(s); keeping epoch " << result.best_epoch;
+            status(cb, os.str());
+            break;
+        }
     }
     ggml_opt_result_free(result_train);
     g_progress = ProgressState{};
-    if (aborted) {
-        result.aborted = true;
-        return finish(false, "train: aborted by caller");
-    }
+    if (aborted)
+        return aborted_result();
     if (!train_error.empty())
         return finish(false, train_error);
     result.stages_completed.push_back(TrainStage::Train);
+
+    if (heldout_dataset) {
+        if (job.early_stop_patience > 0) {
+            // The exported weights are the best epoch's (the base's for 0).
+            if (result.best_epoch != result.epochs_run)
+                best_weights.restore();
+            result.heldout_loss_trained = best_heldout;
+        } else {
+            result.heldout_loss_trained = result.heldout_loss_by_epoch.back();
+        }
+        if (job.min_heldout_loss_decrease > 0.0) {
+            const std::string failure =
+                device_train_learning_failure(result.heldout_loss_base, result.heldout_loss_trained,
+                                              job.min_heldout_loss_decrease);
+            if (!failure.empty())
+                return finish(false, failure);
+        }
+    }
 
     const std::string merged = job.out_dir + "/merged.gguf";
     std::error_code save_ec;
@@ -826,6 +1059,8 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     if (retention_gate) {
         enter(TrainStage::RetentionCheck);
         result.retention_loss_trained = dataset_loss(lctx.get(), retention_dataset.get());
+        if (abort_requested())
+            return aborted_result();
         std::ostringstream os;
         os << "retention: trained loss=" << result.retention_loss_trained;
         status(cb, os.str());
@@ -838,6 +1073,9 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     }
 
     // ---- export (merged GGUF: trained f32 subset + frozen original tensors) ----
+    // The last point a stop is honoured: after it the model is written whole.
+    if (abort_requested())
+        return aborted_result();
     enter(TrainStage::ExportAdapter);
     llama_model_save_to_file(model.get(), merged.c_str());
     if (!std::filesystem::is_regular_file(merged, save_ec) ||
