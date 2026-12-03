@@ -1078,23 +1078,10 @@ def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
         good(f"README links the v{ver} release notes")
 
 
-def main() -> int:
-    errors: list[str] = []
-    warnings: list[str] = []
-    ok: list[str] = []
-
-    def err(msg: str) -> None:
-        errors.append(msg)
-
-    def warn(msg: str) -> None:
-        warnings.append(msg)
-
-    def good(msg: str) -> None:
-        ok.append(msg)
-
-    # --- catalogue ---
+def check_catalogue(err, good, root: Path = ROOT):
+    """Catalogue."""
     manifest = json.loads(
-        (ROOT / "uwp/models/manifest.json").read_text(encoding="utf-8")
+        (root / "uwp/models/manifest.json").read_text(encoding="utf-8")
     )
     cat = {e["name"]: e for e in manifest["models"]}
     good(f"manifest models: {len(cat)}")
@@ -1102,7 +1089,7 @@ def main() -> int:
     # Withdrawn from the downloadable catalogue. Receipts stay in benches /
     # model-matrix; /api/pull and in-app download must not offer them.
     # SSOT is include/xllama/withdrawn_models.h (kWithdrawnModelIds).
-    withdrawn_h = (ROOT / "include/xllama/withdrawn_models.h").read_text(
+    withdrawn_h = (root / "include/xllama/withdrawn_models.h").read_text(
         encoding="utf-8"
     )
     withdrawn_block = re.search(
@@ -1127,8 +1114,8 @@ def main() -> int:
         )
     check_withdrawn_ids_not_live(bench_only_models, err, good)
     check_manifest_comments_carry_no_figures(cat, err, good)
-    check_catalogue_measurements(cat, benchmark_rows_with_hosts(), err, good)
-    check_no_models_in_package(err, good)
+    check_catalogue_measurements(cat, benchmark_rows_with_hosts(root), err, good)
+    check_no_models_in_package(err, good, root)
 
     sizes = {
         n: sum(f.get("approx_bytes") or 0 for f in e.get("files", []))
@@ -1137,7 +1124,7 @@ def main() -> int:
 
     # Re-hosted models-v1 builds must ship a pinned licence file (LFM pattern).
     # sha256 must equal the exact bytes committed under LICENSES/.
-    license_dir = ROOT / "LICENSES"
+    license_dir = root / "LICENSES"
     license_by_sha = {}
     if license_dir.is_dir():
         for p in license_dir.iterdir():
@@ -1220,8 +1207,11 @@ def main() -> int:
                     f"manifest {name} files[] {fn} is a weight file; "
                     f"role {role!r} is not allowed"
                 )
+    return cat, sizes, license_dir, bench_only_models
 
-    # --- code defaults ---
+
+def check_code_defaults(cat, license_dir, err, good, root: Path = ROOT):
+    """Code defaults."""
     mp = mainpage_sources()
     taesd_license = license_dir / "madebyollin-taesd-LICENSE"
     if taesd_license.is_file():
@@ -1240,9 +1230,9 @@ def main() -> int:
     # up on its own. The recommendation is catalogue data, checked above.
     for name in ("DefaultChatModelId", "kStoreDefaultChatModelId"):
         hits = [
-            str(path.relative_to(ROOT))
-            for path in [*(ROOT / "uwp").glob("*.cpp"), *(ROOT / "uwp").glob("*.h"),
-                         *(ROOT / "include/xllama").glob("*.h")]
+            str(path.relative_to(root))
+            for path in [*(root / "uwp").glob("*.cpp"), *(root / "uwp").glob("*.h"),
+                         *(root / "include/xllama").glob("*.h")]
             if name in path.read_text(encoding="utf-8", errors="replace")
         ]
         if hits:
@@ -1251,8 +1241,8 @@ def main() -> int:
     else:
         good("no default chat model in uwp/ or include/xllama/")
 
-    mh = (ROOT / "uwp/MainPage.h").read_text(encoding="utf-8")
-    ash = (ROOT / "include/xllama/app_settings.h").read_text(encoding="utf-8")
+    mh = (root / "uwp/MainPage.h").read_text(encoding="utf-8")
+    ash = (root / "include/xllama/app_settings.h").read_text(encoding="utf-8")
     mg = re.search(r'kDefaultGpuModel\[\]\s*=\s*"([^"]+)"', ash)
     if not mg:
         err("kDefaultGpuModel not found in app_settings.h")
@@ -1261,7 +1251,7 @@ def main() -> int:
     else:
         good(f"routing gpu_model={mg.group(1)}")
 
-    rp = (ROOT / "include/xllama/routing_policy.h").read_text(encoding="utf-8")
+    rp = (root / "include/xllama/routing_policy.h").read_text(encoding="utf-8")
     if 'gpu_model == "smollm2-360m-dml-fp16-v2"' not in rp:
         err("dml_text_model_ok must allow only -v2")
     else:
@@ -1271,12 +1261,15 @@ def main() -> int:
         err(f"token_threshold expected 1550, got {mth.group(1) if mth else None}")
     else:
         good("token_threshold=1550")
+    return mh
 
-    # --- pins ---
+
+def check_nuget_pins(err, good, root: Path = ROOT):
+    """Pins."""
     pins = dict(
         re.findall(
             r'id="([^"]+)" version="([^"]+)"',
-            (ROOT / "uwp/packages.config").read_text(encoding="utf-8"),
+            (root / "uwp/packages.config").read_text(encoding="utf-8"),
         )
     )
     expect_pins = {
@@ -1290,8 +1283,8 @@ def main() -> int:
         else:
             good(f"pin {k}={v}")
 
-    rec = (ROOT / "docs/recommended-config.md").read_text(encoding="utf-8")
-    vl = (ROOT / "docs/vendor-lifecycle-plan.md").read_text(encoding="utf-8")
+    rec = (root / "docs/recommended-config.md").read_text(encoding="utf-8")
+    vl = (root / "docs/vendor-lifecycle-plan.md").read_text(encoding="utf-8")
     for v in ("0.14.1", "1.24.4", "1.15.4"):
         if v not in rec:
             err(f"recommended-config missing pin {v}")
@@ -1303,14 +1296,15 @@ def main() -> int:
     else:
         good("docs pin tables agree with packages.config")
 
-    # --- package identity: Store placeholders, shared semantic version ---
-    #
+
+def check_package_identity(err, good, root: Path = ROOT):
+    """Package identity: Store placeholders, shared semantic version."""
     # The Store SKU injects Identity Name / Publisher / PublisherDisplayName
     # at build time (scripts/inject-store-identity.py). The committed Store
     # file must stay placeholders. Major.Minor.Build still has to match the
     # Dev manifest so one release is not two versions; Store revision stays 0.
     def appx_version_parts(rel: str) -> tuple[str, str, str, str] | None:
-        text = (ROOT / rel).read_text(encoding="utf-8")
+        text = (root / rel).read_text(encoding="utf-8")
         block = re.search(r"<Identity\b([^>]*)/?>", text)
         if not block:
             return None
@@ -1322,10 +1316,10 @@ def main() -> int:
     store_check = subprocess.run(
         [
             sys.executable,
-            str(ROOT / "scripts/inject-store-identity.py"),
+            str(root / "scripts/inject-store-identity.py"),
             "--check",
         ],
-        cwd=ROOT,
+        cwd=root,
         capture_output=True,
         text=True,
         check=False,
@@ -1361,10 +1355,12 @@ def main() -> int:
                 f"{'.'.join(dev_ver[:3])} (Store revision stays 0)"
             )
 
-    # --- version ---
+
+def check_version(err, warn, good, root: Path = ROOT):
+    """Version."""
     ver = re.search(
         r'Version="(\d+\.\d+\.\d+)\.(\d+)"',
-        (ROOT / "uwp/AppxManifest.xml").read_text(encoding="utf-8"),
+        (root / "uwp/AppxManifest.xml").read_text(encoding="utf-8"),
     )
     if not ver:
         err("AppxManifest Version missing")
@@ -1372,12 +1368,12 @@ def main() -> int:
         # Derive the expected version from the manifest instead of hardcoding
         # it: a pinned literal here goes stale at the next release and the
         # warning it emits is about itself, not about the docs.
-        roadmap_head = (ROOT / "ROADMAP.md").read_text(encoding="utf-8")[:2000]
+        roadmap_head = (root / "ROADMAP.md").read_text(encoding="utf-8")[:2000]
         if f"**{ver.group(1)}.0**" not in roadmap_head:
             warn(f"Appx semantic {ver.group(1)} not in the ROADMAP head (bump it)")
         else:
             good(f"ROADMAP states the shipping version {ver.group(1)}.0")
-        check_readme_release_notes(ver.group(1), err, good)
+        check_readme_release_notes(ver.group(1), err, good, root)
 
         # --- the published demo is what the capture actually produced ---
         #
@@ -1393,8 +1389,8 @@ def main() -> int:
         #
         # demo-manifest.json is written by scripts/capture-demo-video.sh, so the
         # ERR case cannot be satisfied by editing prose — only by capturing.
-        demo_manifest = ROOT / "docs/screenshots/demo-manifest.json"
-        readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+        demo_manifest = root / "docs/screenshots/demo-manifest.json"
+        readme_text = (root / "README.md").read_text(encoding="utf-8")
         # The cited version is read off the ARTEFACT the README references, not
         # off a prose label: `xllama-demo-v1.5.2.gif` / `.mp4`. The earlier form
         # parsed "**Demo:** ... (v1.5.2)", which broke the moment the link became
@@ -1459,7 +1455,7 @@ def main() -> int:
 
                 dm_gif = str(dm.get("gif", ""))
                 if dm_gif:
-                    gif_path = ROOT / "docs/screenshots" / dm_gif
+                    gif_path = root / "docs/screenshots" / dm_gif
                     if not gif_path.exists():
                         err(
                             f"demo-manifest.json records {dm_gif} but "
@@ -1478,10 +1474,12 @@ def main() -> int:
                     )
         good(f"Appx Version={ver.group(0)}")
 
-    # --- build wiring ---
-    cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    vcx = (ROOT / "uwp/xllama.vcxproj").read_text(encoding="utf-8")
-    tcm = (ROOT / "tests/CMakeLists.txt").read_text(encoding="utf-8")
+
+def check_build_wiring(err, good, root: Path = ROOT):
+    """Build wiring."""
+    cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+    vcx = (root / "uwp/xllama.vcxproj").read_text(encoding="utf-8")
+    tcm = (root / "tests/CMakeLists.txt").read_text(encoding="utf-8")
     for label, blob, needle in [
         ("CMakeLists", cmake, "personalize.cpp"),
         ("vcxproj", vcx, "personalize.cpp"),
@@ -1494,13 +1492,15 @@ def main() -> int:
         else:
             good(f"{label} has {needle}")
 
-    # --- API routes ---
+
+def check_api_routes(err, good, root: Path = ROOT):
+    """API routes."""
     # The route table is api_route.h; api-server.cpp switches on its result.
     # The table and the routes table of api-endpoint.md hold the same method
     # and path pairs, in both directions, and every ApiRoute value that names a
     # handler has an entry (a value without one would be unreachable).
-    route_h = (ROOT / "include/xllama/api_route.h").read_text(encoding="utf-8")
-    api_doc = (ROOT / "docs/api-endpoint.md").read_text(encoding="utf-8")
+    route_h = (root / "include/xllama/api_route.h").read_text(encoding="utf-8")
+    api_doc = (root / "docs/api-endpoint.md").read_text(encoding="utf-8")
     route_rows = re.findall(
         r'\{"(GET|POST|DELETE)", "([^"]+)", ApiRoute::(\w+)\}', route_h
     )
@@ -1531,32 +1531,34 @@ def main() -> int:
             err(f"ApiRoute::{value} has no kApiRoutes entry: its handler is unreachable")
     # A tripwire, not a proof: it sees the spelling the dispatcher used before
     # the table (req.path ==), not every way to compare a path.
-    api_server = (ROOT / "uwp/api-server.cpp").read_text(encoding="utf-8")
+    api_server = (root / "uwp/api-server.cpp").read_text(encoding="utf-8")
     if "resolve_api_route(" not in api_server or "req.path ==" in api_server:
         err("api-server.cpp must dispatch through resolve_api_route (api_route.h)")
     good("API routes code↔docs")
 
-    vas = (ROOT / "scripts/validate-api.sh").read_text(encoding="utf-8")
+    vas = (root / "scripts/validate-api.sh").read_text(encoding="utf-8")
     for mode in ("spike", "chat", "stream", "admission", "prefs", "train", "all"):
         if mode not in vas:
             err(f"validate-api.sh missing mode {mode}")
     good("validate-api modes")
+    return api_doc
 
-    # --- LAN API defaults: the headers own them, harnesses and docs follow ---
-    #
+
+def check_lan_api_defaults(api_doc, err, good, root: Path = ROOT):
+    """LAN API defaults: the headers own them, harnesses and docs follow."""
     # kDefaultApiPort (api_port.h) and kClientGoneRecoveryLimit (sse.h) reach
     # the scripts through scripts/lan_api_defaults.py. A harness that builds the
     # console URL with the literal port ignores API_PORT, and a doc that states
     # another port or recovery limit describes a build that does not exist.
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(root / "scripts"))
     import lan_api_defaults  # noqa: E402
 
     port = lan_api_defaults.DEFAULT_API_PORT
     limit_s = lan_api_defaults.RECOVERY_LIMIT_S
     literal_url = re.compile(r"XBOX_IP\W{0,4}:" + str(port) + r"\b")
     hardcoded = sorted(
-        str(p.relative_to(ROOT))
-        for p in (ROOT / "scripts").iterdir()
+        str(p.relative_to(root))
+        for p in (root / "scripts").iterdir()
         if p.suffix in (".sh", ".py") and literal_url.search(p.read_text(encoding="utf-8"))
     )
     if hardcoded:
@@ -1580,6 +1582,45 @@ def main() -> int:
         n == limit_s for n in stated_limits
     ):
         good(f"api-endpoint.md states port {port} and recovery limit {limit_s} s")
+
+
+def main() -> int:
+    errors: list[str] = []
+    warnings: list[str] = []
+    ok: list[str] = []
+
+    def err(msg: str) -> None:
+        errors.append(msg)
+
+    def warn(msg: str) -> None:
+        warnings.append(msg)
+
+    def good(msg: str) -> None:
+        ok.append(msg)
+
+    # --- catalogue ---
+    cat, sizes, license_dir, bench_only_models = check_catalogue(err, good)
+
+    # --- code defaults ---
+    mh = check_code_defaults(cat, license_dir, err, good)
+
+    # --- pins ---
+    check_nuget_pins(err, good)
+
+    # --- package identity: Store placeholders, shared semantic version ---
+    check_package_identity(err, good)
+
+    # --- version ---
+    check_version(err, warn, good)
+
+    # --- build wiring ---
+    check_build_wiring(err, good)
+
+    # --- API routes ---
+    api_doc = check_api_routes(err, good)
+
+    # --- LAN API defaults: the headers own them, harnesses and docs follow ---
+    check_lan_api_defaults(api_doc, err, good)
 
     # --- personalize ---
     ph = (ROOT / "include/xllama/personalize.h").read_text(encoding="utf-8")
