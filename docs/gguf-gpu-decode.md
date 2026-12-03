@@ -437,6 +437,19 @@ arm as the floor: mean-KL ratio at most 2.0, a top-1 deficit of at most 0.01
 and no lower top-1 agreement than the floor, plus the exact-reference product
 check (NMSE 1e-7) on every weight product.
 
+The knob is `d3d12-segment.txt` = `1` (LocalState, read once per process, log
+line `d3d12: segment=`). It gathers the segment's kernels as they land, one PR
+each, and changes nothing until the first one does. The Windows model job runs
+two more arms of `capture.cpp` on this fixture: `windows-warp-segment` (the knob
+on) and `windows-warp-segment-products` (the knob on, every weight `MUL_MAT`
+and its operand captured on the first prompt through `tensor_capture_eval.h`,
+the callback the CLI uses). Both WARP arms set their options explicitly, so no
+knob file in the working directory can change them. The compare job judges
+the first with `control-parity.py distribution` (schema v5: `--cpu-host` is the
+knob-off arm) and the second with `check-matmul-reference.py`, at the
+declaration's limit. A capture adds synchronisation points, so the capture
+arm's logits and counters are not compared with anything.
+
 ### Console fault probe (`d3d12fault.flag`)
 
 The [WARP graph-ownership fixture](../tests/windows/d3d12-graph-ownership/README.md)
@@ -446,7 +459,8 @@ installed package ([#714](https://github.com/gianlucamazza/xllama/issues/714)).
 It is a headless diagnostic: it replaces the UI process, is absent from the
 Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
 opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
-`d3d12-prefill-columns.txt`, `d3d12-gpu-quant.txt`, `d3d12-dispatch-timing.txt`) still apply if they
+`d3d12-prefill-columns.txt`, `d3d12-gpu-quant.txt`, `d3d12-dispatch-timing.txt`,
+`d3d12-segment.txt`) still apply if they
 are present, as for any process that registers the backend, so a receipt is
 comparable with another only when none of them, or the same ones, were set.
 The fixture stalls the opt-in bias ADD, and the probe stalls the operator that

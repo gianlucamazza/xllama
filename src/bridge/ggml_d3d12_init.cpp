@@ -294,6 +294,9 @@ bool init_gpu(Gpu& g) {
     }
     log_output(std::string("[xllama] d3d12: gpu_quant=") + (g.options.gpu_quant ? "1" : "0") +
                "\n");
+    // #753: no segment kernel exists yet, so the knob changes nothing but this line.
+    g.options.segment = options.segment;
+    log_output(std::string("[xllama] d3d12: segment=") + (g.options.segment ? "1" : "0") + "\n");
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;
     if (SUCCEEDED(g.queue->GetTimestampFrequency(&g.timing.ts_freq)) && g.timing.ts_freq > 0) {
