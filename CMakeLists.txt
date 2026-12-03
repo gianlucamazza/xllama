@@ -95,6 +95,13 @@ endif()
 
 add_subdirectory(llama.cpp)
 
+# md4c (vendor/md4c, pinned in vendor/md4c/SHA256SUMS): the Markdown parser of
+# the console chat view (#851). Third-party C, built with its own flags like
+# llama.cpp; xllama includes it as a system header.
+add_library(md4c STATIC vendor/md4c/md4c.c)
+target_include_directories(md4c SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/vendor/md4c)
+set_target_properties(md4c PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+
 # ------------------------------------------------------------------
 # xllama library (shared between CLI and UWP)
 # ------------------------------------------------------------------
@@ -145,6 +152,7 @@ add_library(xllama STATIC
     src/bridge/device_train.cpp
     src/bridge/preference_capture.cpp
     src/bridge/personalize.cpp
+    src/bridge/chat_markdown.cpp
     src/bridge/trained_model.cpp
     src/bridge/autopilot.cpp
     src/bridge/capture_probe.cpp
@@ -204,6 +212,7 @@ foreach(upstream llama llama-common ggml)
 endforeach()
 
 target_include_directories(xllama PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(xllama PRIVATE md4c)
 # The d3d12 ggml backend implements ggml-backend-impl.h, which ggml keeps internal.
 if(WIN32)
     target_include_directories(xllama PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/ggml/src)

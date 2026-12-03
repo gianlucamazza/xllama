@@ -125,6 +125,7 @@
         $(ProjectDir)..\llama.cpp\common;
         $(ProjectDir)..\llama.cpp\ggml\include;
         $(ProjectDir)..\llama.cpp\vendor;
+        $(ProjectDir)..\vendor\md4c;
         $(ProjectDir)packages\Microsoft.ML.OnnxRuntimeGenAI.DirectML.0.14.1\build\native\include;
         $(ProjectDir)packages\Microsoft.ML.OnnxRuntime.DirectML.1.24.4\build\native\include;
         %(AdditionalIncludeDirectories)
@@ -337,6 +338,10 @@
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>licenses\llama.cpp-LICENSE</TargetPath>
     </None>
+    <None Include="..\LICENSES\md4c-LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\md4c-LICENSE</TargetPath>
+    </None>
     <None Include="..\LICENSES\DirectML-LICENSE.txt">
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>licenses\DirectML-LICENSE.txt</TargetPath>
@@ -455,6 +460,12 @@
     <ClCompile Include="..\src\bridge\catalogue.cpp" />
     <ClCompile Include="..\src\bridge\model_recommendation.cpp" />
     <ClCompile Include="..\src\bridge\personalize.cpp" />
+    <ClCompile Include="..\src\bridge\chat_markdown.cpp" />
+    <!-- md4c (vendor/md4c, #851): third-party C with its own warnings, as
+         llama-common's vendored sha256.c. -->
+    <ClCompile Include="..\vendor\md4c\md4c.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
     <ClCompile Include="..\src\bridge\trained_model.cpp" />
     <ClCompile Include="..\src\bridge\autopilot.cpp" />
     <!-- cli.cpp uses POSIX getopt — Linux only, excluded from UWP target -->
@@ -472,6 +483,7 @@
     <!-- LAN API is Dev Mode only; omit from Store SKU link (docs/release-readiness.md). -->
     <ClCompile Include="api-server.cpp" Condition="'$(XllamaStoreSku)' != 'true'" />
     <ClCompile Include="chat-history.cpp" />
+    <ClCompile Include="chat-markdown-view.cpp" />
     <ClCompile Include="MainPage.cpp" />
     <ClCompile Include="mainpage-api.cpp" />
     <ClCompile Include="mainpage-autopilot.cpp" />

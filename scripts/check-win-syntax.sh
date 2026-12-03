@@ -56,7 +56,7 @@ for f in "${files[@]}"; do
 		/I "$ROOT/include" /I "$ROOT/src/bridge" /I "$ROOT/shaders/generated" \
 		/I "$ROOT/tests/windows/common" \
 		/I "$LLAMA/include" /I "$LLAMA/ggml/include" /I "$LLAMA/ggml/src" \
-		/I "$LLAMA/common" /I "$LLAMA/vendor" \
+		/I "$LLAMA/common" /I "$LLAMA/vendor" /I "$ROOT/vendor/md4c" \
 		"$ROOT/$f"; then
 		echo "OK   $f"
 	else

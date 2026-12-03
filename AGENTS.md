@@ -280,7 +280,7 @@ patches/            llama.cpp and vendor patches applied at UWP build time
 diffusion/          SD-Turbo → ONNX host toolchain (not inside the MSIX)
 paper/              Citable research package
 llama.cpp/          Submodule. Do not edit in place.
-vendor/             Patched ORT / GenAI DLL hashes (vendor/*/SHA256SUMS)
+vendor/             Patched ORT / GenAI DLL hashes; md4c source (vendor/*/SHA256SUMS)
 LICENSES/           Upstream licence texts (models-v1 + MSIX runtime notices; SOURCES.md)
 cmake/              CMake helpers
 ```

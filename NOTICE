@@ -19,6 +19,14 @@ Licence text: LICENSES/llama.cpp-LICENSE (submodule pin).
 Source: https://github.com/ggml-org/llama.cpp
 (shipped as a git submodule; static link into the UWP binary).
 
+## md4c (Markdown parser of the console chat view)
+
+Copyright (c) 2016-2026 Martin Mitáš
+Licensed under the MIT License.
+Licence text: LICENSES/md4c-LICENSE (tag v0.6.0).
+Source: https://github.com/mity/md4c
+(vendored as vendor/md4c, pinned in vendor/md4c/SHA256SUMS; static link into the UWP binary).
+
 ## Microsoft ONNX Runtime (DirectML)
 
 Copyright (c) Microsoft Corporation
