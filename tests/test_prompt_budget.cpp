@@ -8,7 +8,11 @@
 #include "xllama/prompt_budget.h"
 #include "xllama/routing_policy.h" // kReservedGenerationTokens
 
+#include <nlohmann/json.hpp>
+
 #include <climits>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -234,4 +238,56 @@ TEST_CASE("GUI and API reply defaults agree: one value behind gui_max_tokens") {
         CHECK(gui_max_tokens(kDefaultNPredict, n_ctx) == kDefaultNPredict);
     }
     CHECK(default_max_tokens(kDefaultNCtx) == kDefaultNPredict);
+}
+
+// #1124: what LFM3's catalogue reply limit leaves for the prompt. The reserve is
+// n_predict + 1, so at n_ctx 2048 an n_predict of 1792 leaves 255 tokens for the
+// system prompt, the history and the new message. Realistic GUI turns: a user
+// message of ~150 tokens and an answer of ~500 with the reasoning already
+// stripped from history (the GUI keeps only the answer of a thinking model).
+TEST_CASE("fit_prompt: LFM3's catalogue n_predict 1792 against n_ctx 2048 and 4096") {
+    int n_predict = 0;
+    {
+        std::ifstream in(MANIFEST_JSON_PATH);
+        REQUIRE(in);
+        std::stringstream text;
+        text << in.rdbuf();
+        const nlohmann::json root = nlohmann::json::parse(text.str());
+        for (const auto& e : root.at("models"))
+            if (e.value("name", std::string()) == "lfm3-1.7b")
+                n_predict = e.value("n_predict", 0);
+    }
+    REQUIRE(n_predict == 1792);
+    CHECK(prompt_reply_reserve(n_predict, 2048) == 1793);
+
+    const auto fmt = chat_format_for("lfm3-1.7b");
+    const std::string user(600, 'u');    // ~150 tokens by fake_count
+    const std::string answer(2000, 'a'); // ~500 tokens
+    const std::vector<ChatTurn> two = {{user, answer}, {user, answer}};
+    const std::vector<ChatTurn> one = {{user, answer}};
+    const auto fit = [&](const std::vector<ChatTurn>& turns, int n_ctx) {
+        return fit_prompt(fmt, kDefaultSystemPrompt, turns, user, n_ctx, n_predict, fake_count);
+    };
+
+    // n_ctx 2048 (the catalogue default): the first turn fits, and every later
+    // turn drops all of its history. The model sees no earlier exchange.
+    const PromptFit t1 = fit({}, 2048);
+    CHECK(t1.fits);
+    CHECK(t1.n_tokens + 1793 <= 2048);
+    const PromptFit t2 = fit(one, 2048);
+    CHECK(t2.fits);
+    CHECK(t2.dropped == 1);
+    const PromptFit t3 = fit(two, 2048);
+    CHECK(t3.fits);
+    CHECK(t3.dropped == 2);
+    // A single message of ~300 tokens does not fit at all: "prompt too long".
+    CHECK_FALSE(fit_prompt(fmt, kDefaultSystemPrompt, {}, std::string(1200, 'u'), 2048, n_predict,
+                           fake_count)
+                    .fits);
+
+    // n_ctx 4096: the third turn keeps both earlier exchanges.
+    const PromptFit wide = fit(two, 4096);
+    CHECK(wide.fits);
+    CHECK(wide.dropped == 0);
+    CHECK(wide.n_tokens + 1793 <= 4096);
 }

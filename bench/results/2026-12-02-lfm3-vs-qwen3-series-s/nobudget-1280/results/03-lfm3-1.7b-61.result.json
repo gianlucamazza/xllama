@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796261544.8187132,
+ "t_end": 1796261562.6635404,
+ "t_first": 1796261546.265755,
+ "t_last": 1796261562.62505,
+ "time_to_answer_s": 17.806,
+ "ttft_s": 1.447,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 106,
+  "completion_tokens": 442,
+  "total_tokens": 548,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 367
+  }
+ },
+ "content": "Janet pays $500 for material and $800 for construction, so the total before insurance is $500 + $800 = $1300.  \nShe then pays 10% of that amount for insurance: 0.10 × $1300 = $130.  \nTotal amount paid = $1300 + $130 = $1430.\n\nAnswer: 1430",
+ "reasoning_chars": 1232,
+ "decode_tok_s": 26.96,
+ "pass": true,
+ "extracted": "1430",
+ "reference": "1430",
+ "key": 61
+}

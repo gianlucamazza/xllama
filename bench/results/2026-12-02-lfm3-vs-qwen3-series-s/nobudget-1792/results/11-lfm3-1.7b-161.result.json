@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263422.6098304,
+ "t_end": 1796263442.173796,
+ "t_first": 1796263424.2837017,
+ "t_last": 1796263442.133491,
+ "time_to_answer_s": 19.524,
+ "ttft_s": 1.674,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 123,
+  "completion_tokens": 481,
+  "total_tokens": 604,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 342
+  }
+ },
+ "content": "Anakin caught 10 starfish, 6 sea horses, and 3 clownfish.  \nTotal for Anakin = 10 + 6 + 3 = 19.\n\nLocsin caught:\n- Starfish: 5 fewer than Anakin → 10 − 5 = 5.\n- Sea horses: 3 fewer than Anakin → 6 − 3 = 3.\n- Clownfish: 2 more than Anakin → 3 + 2 = 5.\n\nTotal for Locsin = 5 + 3 + 5 = 13.\n\nCombined total = 19 + 13 = 32.\n\nAnswer: 32",
+ "reasoning_chars": 915,
+ "decode_tok_s": 26.89,
+ "pass": true,
+ "extracted": "32",
+ "reference": "32",
+ "key": 161
+}

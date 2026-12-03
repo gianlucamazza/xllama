@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796264401.5609667,
+ "t_end": 1796264408.5076628,
+ "t_first": 1796264402.7141633,
+ "t_last": 1796264408.4701447,
+ "time_to_answer_s": 6.909,
+ "ttft_s": 1.153,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 82,
+  "completion_tokens": 159,
+  "total_tokens": 241,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 98
+  }
+ },
+ "content": "Mark lost a total of \\(10 \\text{ pounds/month} \\times 3 \\text{ months} = 30 \\text{ pounds}\\).  \nHis final weight was 70 pounds, so his initial weight was \\(70 + 30 = 100 \\text{ pounds}\\).\n\nAnswer: 100",
+ "reasoning_chars": 358,
+ "decode_tok_s": 27.45,
+ "pass": true,
+ "extracted": "100",
+ "reference": "100",
+ "key": 548
+}

@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263471.054267,
+ "t_end": 1796263508.5355685,
+ "t_first": 1796263472.6141584,
+ "t_last": 1796263508.494211,
+ "time_to_answer_s": 37.44,
+ "ttft_s": 1.56,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 112,
+  "completion_tokens": 950,
+  "total_tokens": 1062,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 782
+  }
+ },
+ "content": "First, find the cost of the tickets:  \nTotal spent on tickets = $20.25.\n\nNext, the food cost is $4.50 less than the ticket cost:  \nFood cost = $20.25 − $4.50 = $15.75.\n\nThen, the cost for the two rides: each ride costs $33, so for two rides:  \nRides cost = 2 × $33 = $66.\n\nNow, add all expenses:  \nTotal cost = tickets + food + rides = $20.25 + $15.75 + $66 = $102.00.\n\nFinally, split the total evenly among the three friends:  \nEach person pays = $102.00 ÷ 3 = $34.00.\n\nThus, each friend pays $34.00.\n\nAnswer: 34.00",
+ "reasoning_chars": 2482,
+ "decode_tok_s": 26.45,
+ "pass": true,
+ "extracted": "34",
+ "reference": "34",
+ "key": 189
+}

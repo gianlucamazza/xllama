@@ -126,7 +126,11 @@ in ways you will notice, and the picker does not explain them:
   only the final answer. The chain of thought is not saved to the
   conversation. LFM3 1.7B answered as well as Qwen3 1.7B with reasoning on
   and about 30 % sooner on Series S (#522); selecting it sets **Max new
-  tokens** to its catalogue value, 1280. The smaller LFM2.5 1.2B Thinking left
+  tokens** to its catalogue value, 1792. Most answers arrive in about 20 s,
+  but about one hard question in five takes 50–70 s, and some still end at
+  that limit. Because the reply takes 1792 of its 2048-token context, only a
+  short earlier exchange still fits on a later turn (a long answer does not),
+  and a message over roughly 230 tokens is refused as too long. The smaller LFM2.5 1.2B Thinking left
   the catalogue on 2026-12-02 (#981); a copy you already downloaded still
   works.
 
@@ -258,9 +262,9 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   reasoning tokens with Max new tokens at 1024 leaves about 500 for the
   answer. A budget at or above Max new tokens never takes effect. It applies
   only to a turn that reasons on a GGUF model (`lfm3-1.7b` and `lfm25-8b-a1b`
-  in the chat list); other models ignore it. `lfm3-1.7b` was measured with a
-  768 budget; without one, a hard question can reason past its 1280 tokens and
-  end with the reasoning-only line. Saved as `sampling.reasoning_budget` in
+  in the chat list); other models ignore it. Leave it off for `lfm3-1.7b`:
+  after the forced close that model keeps reasoning inside its answer, and on
+  Series S a 768 budget did not rescue the hard questions it cut. Saved as `sampling.reasoning_budget` in
   `settings.json` (`-1` = off). The LAN API's `reasoning_budget_tokens` is the
   same rule per request
   ([api-endpoint.md](./api-endpoint.md#reasoning-budget-reasoning_budget_tokens)).

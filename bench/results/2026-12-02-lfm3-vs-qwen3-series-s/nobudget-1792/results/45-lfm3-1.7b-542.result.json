@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796264316.1164944,
+ "t_end": 1796264330.2977605,
+ "t_first": 1796264317.4922373,
+ "t_last": 1796264330.2604582,
+ "time_to_answer_s": 14.144,
+ "ttft_s": 1.376,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 100,
+  "completion_tokens": 347,
+  "total_tokens": 447,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 241
+  }
+ },
+ "content": "Verna bought:\n- Apples: \\(3 \\times 1.50 = 4.50\\)\n- Oranges: \\(5 \\times 0.80 = 4.00\\)\n- Peaches: \\(6 \\times 0.75 = 4.50\\)\n\nTotal cost: \\(4.50 + 4.00 + 4.50 = 13.00\\)\n\nShe gave $20, so change is \\(20 - 13.00 = 7.00\\).\n\nAnswer: 7",
+ "reasoning_chars": 538,
+ "decode_tok_s": 27.1,
+ "pass": true,
+ "extracted": "7",
+ "reference": "7",
+ "key": 542
+}

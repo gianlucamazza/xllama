@@ -41,7 +41,22 @@ The console bench that decides whether LFM3-1.7B enters the catalogue as the rea
 - **How often the budget fired.** It closed the reasoning on 14 LFM3 items, and 9 of those passed.
 - **Replies that were not cut.** They used at most 970 completion tokens. In the replies that finished, the answer after the reasoning used at most 342 tokens.
 
-These figures size the catalogue `n_predict` (see [model-matrix.md](../../../docs/model-matrix.md)). They are measurements at `max_tokens` 1024; any other reply limit lies outside them.
+These figures are measurements at `max_tokens` 1024 with a 768 budget. The configuration that ships is different and was measured separately (below).
+
+## The shipped configuration: no budget, `n_predict` 1792 (#1124)
+
+The GUI default is no reasoning budget, so after the A/B the configuration LFM3 ships with was measured on its own: the same 50 items, order and blocks, thinking on, **no `reasoning_budget_tokens`**, one reply limit per run. Bars were [preregistered on #1124](https://github.com/gianlucamazza/xllama/pull/1124#issuecomment-7364388431) before each run: all 50 requests 200 with no stream error, correct ≥ 41/50 (the A/B's 44 minus 3), cuts ≤ 6/50. One further reply limit was allowed if the first failed.
+
+| Run (package)                                  | Reply limit | Correct | Cut at the limit | Median / p90 time-to-answer | Peak WorkingSet | Decode tok/s | Verdict                                                                                         |
+| ---------------------------------------------- | ----------: | ------: | ---------------: | --------------------------: | --------------: | -----------: | ----------------------------------------------------------------------------------------------- |
+| `nobudget-1280/` (1.12.0.3610)                 |        1280 |   40/50 |               10 |               20.1 / 50.4 s |        1212 MiB |         26.9 | **FAIL** ([receipt](https://github.com/gianlucamazza/xllama/pull/1124#issuecomment-7364844749)) |
+| `nobudget-1792/` (1.12.0.3615): **what ships** |        1792 |   43/50 |                6 |               20.1 / 70.9 s |        1212 MiB |         26.9 | **PASS** ([receipt](https://github.com/gianlucamazza/xllama/pull/1124#issuecomment-7365406147)) |
+
+- **Cuts.** At 1280 the cut items were 51, 54, 93, 255, 407, 505, 538, 546, 552 and 563, which include all six of the A/B's. At 1792 the cut items were 93, 255, 407, 546, 552 and 563.
+- **Long tail.** At 1792, 10 of the 50 items took 51–72 s; 6 of those ended at the cap without an answer. The median is unchanged at 20.1 s. Completion tokens: p50 about 507, max 1792.
+- **A forced budget does not help.** The [`/api/pull` check](https://github.com/gianlucamazza/xllama/pull/1124#issuecomment-7363175287) re-ran the six items the A/B cut, at `max_tokens` 1280 with the 768 budget. 5 of 6 still ran to the cap: after the forced `</think>`, LFM3 kept reasoning inside the answer. That is why the catalogue sets no budget.
+- **Console state, both runs.** The owner files were identical by sha256, the walk was identical, there was no crash dump, and the override and the model were removed (`console-summary.txt` in each folder).
+- **`decision.json` in these folders** is the A/B script's table run on one model. Its two-model rule does not apply there; the bars above are the preregistered ones.
 
 ## Files
 
@@ -52,5 +67,6 @@ These figures size the catalogue `n_predict` (see [model-matrix.md](../../../doc
 - `samples.tsv`, `windows.txt`: WorkingSet samples and the timed windows.
 - `health-start.json`, `health-final.json`, `model-dir.json`, `override-manifest.json`.
 - `localstate-summary.txt`, `dumps-summary.txt`: summaries only; the owner listings and file copies stay on the operator host.
+- `nobudget-1280/`, `nobudget-1792/`: the two no-budget runs, with the same kinds of files (scripts as run, `slot.log`, per-item `results/`, WorkingSet samples and windows, `/health` before and after, `console-summary.txt`).
 
 These are Series S figures from the LAN API path. They are not a bench-harness row, so `docs/benchmarks.md` does not carry them, and the catalogue entry has no `measured` block until a `bench.flag` run produces one.

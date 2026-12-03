@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796262255.1494944,
+ "t_end": 1796262271.273854,
+ "t_first": 1796262257.1722302,
+ "t_last": 1796262271.2251573,
+ "time_to_answer_s": 16.076,
+ "ttft_s": 2.023,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 149,
+  "completion_tokens": 380,
+  "total_tokens": 529,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 263
+  }
+ },
+ "content": "We start with the number of dragons slew by Prince Thaddeus: 100.\n\nPrince Arthur slew three quarters as many as Thaddeus:\n\\[\n\\frac{3}{4} \\times 100 = 75.\n\\]\n\nPrince Walter slew twice as many as Arthur:\n\\[\n2 \\times 75 = 150.\n\\]\n\nPrince Bruce slew one-fifth as many as Walter:\n\\[\n\\frac{1}{5} \\times 150 = 30.\n\\]\n\nThus, Prince Bruce slew 30 dragons.\n\nAnswer: 30",
+ "reasoning_chars": 893,
+ "decode_tok_s": 26.97,
+ "pass": true,
+ "extracted": "30",
+ "reference": "30",
+ "key": 432
+}
