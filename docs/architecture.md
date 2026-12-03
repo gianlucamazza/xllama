@@ -1038,6 +1038,9 @@ bit for bit (spread 0), and against the declared multiple of the spread
 otherwise. v2 declarations are judged as before. Schema v4 is a v3 WARP
 fixture declaration that also names its fixture, GPU layer count and
 dispatches per call (`tests/windows/d3d12-model/declaration-segment.json`).
+Schema v5 (`declaration-segment-gate.json`) adds a reported knob-off baseline
+and the knob-on gate against the knob-off arm; see
+[gguf-gpu-decode.md](gguf-gpu-decode.md#windows-warp-full-model-logit-control).
 
 `kernel` and `spread` remain so the first control's verdict can be reproduced.
 

@@ -313,7 +313,7 @@ jobs:
             build/model/capture/model-logits build/fixture.gguf tests/windows/d3d12-model/declaration-v3.json \
               "$arm" "build/receipts/q4_0/$arm"
             build/model/capture/model-logits build/fixture-segment.gguf \
-              tests/windows/d3d12-model/declaration-segment.json "$arm" "build/receipts/segment/$arm"
+              tests/windows/d3d12-model/declaration-segment-gate.json "$arm" "build/receipts/segment/$arm"
           done
       - name: Check the bench CSV D3D12 columns (#833)
         run: build/model/capture/bench-row build/fixture.gguf build/bench-row
@@ -340,15 +340,16 @@ jobs:
           pattern: model-*
           path: captures
           merge-multiple: true
-      - name: Apply the frozen ADR 0010 distribution criterion to each fixture
+      - run: python tests/windows/d3d12-model/report.py captures/q4_0 tests/windows/d3d12-model/declaration-v3.json
+      - name: Apply the frozen ADR 0010 distribution criterion
         run: |
-          for pair in q4_0:declaration-v3.json segment:declaration-segment.json; do
-            fixture=${pair%%:*} declaration=tests/windows/d3d12-model/${pair#*:}
-            python tests/windows/d3d12-model/report.py "captures/$fixture" "$declaration"
-            python scripts/control-parity.py distribution --declaration "$declaration" \
-              --cpu-console "captures/$fixture/windows-cpu" --cpu-host "captures/$fixture/linux-cpu" \
-              --gpu "captures/$fixture/windows-warp" --json-out "captures/$fixture/verdict.json"
-          done
+          python scripts/control-parity.py distribution --declaration tests/windows/d3d12-model/declaration-v3.json \
+            --cpu-console captures/q4_0/windows-cpu --cpu-host captures/q4_0/linux-cpu \
+            --gpu captures/q4_0/windows-warp --json-out captures/q4_0/verdict.json
+      # The #753 segment fixture (declaration v5): its knob-off arm against the
+      # CPU is reported, not judged. The knob-on gate arrives with the first knob.
+      - name: Validate the segment fixture and report its knob-off baseline
+        run: python tests/windows/d3d12-model/report.py captures/segment tests/windows/d3d12-model/declaration-segment-gate.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:

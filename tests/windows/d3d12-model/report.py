@@ -55,11 +55,13 @@ def main():
     parser.add_argument("declaration", type=Path)
     args = parser.parse_args()
     root = args.captures
-    decl = json.loads(args.declaration.read_bytes())
+    raw = args.declaration.read_bytes()
+    decl = json.loads(raw)
     for arm in ARMS:
         validate_phases(root, arm, decl)
     n = decl["prefill_tokens"] + decl["decode_tokens"]
     required_positions = list(range(n))
+    warp_rows = []
     with (root / "row-metrics.csv").open("w", newline="") as out:
         writer = csv.writer(out)
         writer.writerow(["prompt", "position", "phase", "arm", "row_sha256", "max_abs", "nmse",
@@ -88,6 +90,30 @@ def main():
                 print(f"{pid} {arm} rows={n} sha256={hashlib.sha256(rows.tobytes()).hexdigest()} "
                       f"max_abs={max(m.max_abs_diff for m in errors):.8g} "
                       f"max_nmse={max(m.nmse for m in errors):.8g} mean_kl={np.mean(kl):.8g}")
+                if arm == "windows-warp":
+                    warp_rows += [(pid, i, m) for i, m in enumerate(errors)]
+    if "baseline_report" in decl:
+        baseline_report(root, decl, hashlib.sha256(raw).hexdigest(), warp_rows)
+
+
+def baseline_report(root, decl, decl_sha256, warp_rows):
+    """v5: the knob-off WARP arm against windows-cpu, reported and never judged (#753)."""
+    threshold = decl["baseline_report"]["flip_abs_threshold"]
+    flips = [{"prompt": pid, "position": i, "max_abs": m.max_abs_diff}
+             for pid, i, m in warp_rows if m.max_abs_diff > threshold]
+    report = {
+        "declaration_sha256": decl_sha256,
+        "arm": "windows-warp", "against": "windows-cpu", "judged": False,
+        "positions": len(warp_rows),
+        "top1_agreement": sum(m.top1_match for _, _, m in warp_rows) / len(warp_rows),
+        "max_abs": max(m.max_abs_diff for _, _, m in warp_rows),
+        "flip_abs_threshold": threshold,
+        "flipped_positions": flips,
+    }
+    (root / "baseline-report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"baseline (reported, not judged): top1_agreement={report['top1_agreement']:.4f} "
+          f"max_abs={report['max_abs']:.8g} flipped={len(flips)} "
+          + " ".join(f"{f['prompt']}@{f['position']}" for f in flips))
 
 
 if __name__ == "__main__":
