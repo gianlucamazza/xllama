@@ -1,0 +1,5 @@
+[
+ "The capital of France is Paris.",
+ "In the vast expanse of blue, where waves caress the shore,\nA symphony of sound, where salty spray is evermore.\nThe sea, a canvas vast, with hues of turquoise and grey,\nA reflection of the sky",
+ "Here's a Python function that generates the Fibonacci sequence up to the nth number:\n\n```python\ndef fibonacci(n):\n    fib_sequence = [0, 1]\n    while len(fib_sequence)"
+]

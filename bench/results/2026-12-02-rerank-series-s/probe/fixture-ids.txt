@@ -1,0 +1,6 @@
+en-panda
+en-xbox
+en-rerank
+it-pasta
+it-console
+zh-weather

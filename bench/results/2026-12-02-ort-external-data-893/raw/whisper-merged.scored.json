@@ -1,0 +1,77 @@
+{
+ "model": "whisper-merged",
+ "status": "ok",
+ "load_ms": 1241.4,
+ "peak_ws_mb": 677,
+ "gpu_current_mb": 0,
+ "median_rtf": 0.1033,
+ "max_rtf": 0.1673,
+ "clips": [
+  {
+   "file": "asr-clip0.wav",
+   "audio_s": 5.855,
+   "measured_runs": 3,
+   "median_wall_s": 0.888,
+   "rtf": 0.1516,
+   "text": "Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+   "median_convert_ms": 10.8,
+   "source_seconds": 5.855,
+   "active_seconds": 4.62,
+   "has_speech": true,
+   "wer": 0.0
+  },
+  {
+   "file": "asr-clip1.wav",
+   "audio_s": 4.815,
+   "measured_runs": 3,
+   "median_wall_s": 0.806,
+   "rtf": 0.1673,
+   "text": "Nor is Mr. Quilter's manner less interesting than his matter.",
+   "median_convert_ms": 8.8,
+   "source_seconds": 4.815,
+   "active_seconds": 3.94,
+   "has_speech": true,
+   "wer": 0.0
+  },
+  {
+   "file": "asr-clip2.wav",
+   "audio_s": 12.485,
+   "measured_runs": 3,
+   "median_wall_s": 1.108,
+   "rtf": 0.0887,
+   "text": "He tells us that at this festive season of the year, with Christmas and roast beef looming before us, similarly is drawn from eating and its results occur most readily to the mind.",
+   "median_convert_ms": 22.8,
+   "source_seconds": 12.485,
+   "active_seconds": 10.22,
+   "has_speech": true,
+   "wer": 0.0625
+  },
+  {
+   "file": "asr-clip3.wav",
+   "audio_s": 9.9,
+   "measured_runs": 3,
+   "median_wall_s": 1.022,
+   "rtf": 0.1033,
+   "text": "He has graved doubts whether Sir Frederick Layton's work is really Greek after all and can discover in it but little of Rocky Ithaca.",
+   "median_convert_ms": 14.3,
+   "source_seconds": 9.9,
+   "active_seconds": 8.1,
+   "has_speech": true,
+   "wer": 0.0833
+  },
+  {
+   "file": "asr-clip4.wav",
+   "audio_s": 29.4,
+   "measured_runs": 3,
+   "median_wall_s": 1.761,
+   "rtf": 0.0599,
+   "text": "Linnell's pictures are a sort of upgards and atom paintings, and Mason's exquisite ittles are as national as a jingo poem. Mr. Birkett Foster's landscapes smile at one much in the same way that Mr. Carker used to flash his teeth. And Mr. John Collier gives his sitter a cheerful slap on the back before he says like a shampooer in a Turkish bath. Next man",
+   "median_convert_ms": 54.3,
+   "source_seconds": 29.4,
+   "active_seconds": 23.88,
+   "has_speech": true,
+   "wer": 0.0882
+  }
+ ],
+ "corpus_wer": 0.0662
+}

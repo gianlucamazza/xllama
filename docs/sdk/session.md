@@ -11,6 +11,7 @@ struct Session {
     virtual InferenceResult generate(const GenerateParams& params) = 0;
     virtual int count_tokens(const std::string& prompt) = 0;
     virtual EmbeddingResult embed(const EmbeddingParams& params);
+    virtual RerankResult rerank(const RerankParams& params);
     virtual int context_length() const;
     virtual bool can_context_shift() const;
     virtual bool save_state(const std::string& path, std::string* err = nullptr,
@@ -33,6 +34,16 @@ run it, for example a d3d12 backend that disabled itself after a failed GPU
 submission. The session then refuses every request; its owner loads again
 instead of reusing it. `SessionHub` does this through `reusable_load`
 (`session_spec.h`, [ADR 0007](../adr/0007-session-spec.md)).
+
+`rerank()` scores a query against each document with a cross-encoder
+reranker: one forward pass per pair, laid out as llama-server lays it out
+(`build_rerank_pair`, `include/xllama/rerank.h`), and the model's raw
+relevance logit per document in request order. It needs a llama.cpp session
+created with `SessionParams::rerank`, which opens the context with rank
+pooling whether or not the GGUF declares it; that session refuses `generate()`
+and `embed()`. Other backends report an unsupported error. A pair over the
+smaller of `n_ctx` and the logical batch loses the end of its document when
+`RerankParams::truncate` is set, and fails with `input_error` otherwise.
 
 `gpu_layers()` is the number of GGUF layers the session placed on the d3d12
 backend when it loaded. `SessionParams::n_gpu_layers` is the request.
@@ -160,6 +171,7 @@ Configuration for creating a persistent session.
 | `dml_warmup`       | true    | Warm-up DML models at load time                                  |
 | `prompt_lookup`    | false   | Draft-free prompt-lookup speculative decoding                    |
 | `prefix_snapshots` | true    | Hybrid prefix snapshots; `false` or LocalState file `0` opts out |
+| `rerank`           | false   | Open the GGUF context with rank pooling, for `rerank()` (#558)   |
 
 For GGUF catalogue entries, `resolve_session_params` joins the relative LoRA
 adapter name to the model directory using the host filesystem separator. An

@@ -114,6 +114,8 @@ PFN=test-package
 PRESERVE_TMPDIR=0
 SETTINGS_SAVED="$TMPDIR_LOCAL/settings-saved.json"
 curl() { echo "unexpected portal call: $*" >&2; return 1; }
+cleanup_temp_chats_or_retain() { :; }
+localstate_restore() { :; }
 reset_run_log() { :; }
 snapshot_run_log() { :; }
 delete_file() { :; }

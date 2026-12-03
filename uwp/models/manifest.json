@@ -7,10 +7,10 @@
       "model_name": "SmolLM2 360M",
       "maker": "Hugging Face",
       "measured": {
-        "decode_tps": 74.8,
-        "prefill_tps": 262.4,
-        "peak_mib": 708,
-        "source": "bench/results/t6-shipped-confirm.csv"
+        "decode_tps": 71.9,
+        "prefill_tps": 258.0,
+        "peak_mib": 524,
+        "source": "bench/results/2026-12-02-ort-external-data-893/smollm2-360m-cpu-int4.csv"
       },
       "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
       "files": [
@@ -45,8 +45,17 @@
         },
         {
           "filename": "model.onnx",
-          "approx_bytes": 417404408,
-          "sha256": "22496ba7ca4a796be916055e1fe995d6c506d77db05e05d16857722e711a0eda"
+          "role": "weight",
+          "remote": "smollm2-360m-cpu-int4_xd_model.onnx",
+          "approx_bytes": 239184,
+          "sha256": "3cc2f214f2979ab11956b5016c2c205687aefc83dc49988197e4f3a1698e1c7f"
+        },
+        {
+          "filename": "model.onnx.data",
+          "role": "weight",
+          "remote": "smollm2-360m-cpu-int4_xd_model.onnx.data",
+          "approx_bytes": 417468416,
+          "sha256": "a4f3645ea5e0d5c75123cbed149da3e5d657d22967b60778568657b50d2644b0"
         }
       ]
     },
@@ -505,6 +514,24 @@
       ]
     },
     {
+      "_comment": "EmbeddingGemma 2 Q8_0 GGUF, text only (gemma-embedding2, mean pooling, 768 dimensions), from ggml-org/embeddinggemma-2-GGUF pinned at revision 6ea3e3a3 (Apache-2.0; origin google/embeddinggemma-2 and the GGUF repo are ungated). The third embedding model, next to embed-nomic-v2-moe and embed-bge-m3; it replaces neither (#522). Ladder: host smoke in bench/results/2026-12-01-v080-ladder-522, host retrieval eval in bench/results/2026-12-02-embedding-retrieval, Series S console bench in bench/results/2026-12-02-embeddinggemma2-series-s; verdicts and figures in docs/model-matrix.md section G. n_ctx 512 is the context the Series S bench measured. No measured block: that field holds chat decode figures. Inputs take the card's task prompts: task: search result | query: ... for queries, title: ... | text: ... for documents.",
+      "name": "embed-gemma2",
+      "display": "EmbeddingGemma 2 (GGUF · embedding)",
+      "model_name": "EmbeddingGemma 2",
+      "maker": "Google DeepMind",
+      "kind": "gguf",
+      "role": "embedding",
+      "n_ctx": 512,
+      "hf_base_url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/6ea3e3a309d12a4779cfda98b8c19800d2d5da71",
+      "files": [
+        {
+          "filename": "embeddinggemma-2-Q8_0.gguf",
+          "approx_bytes": 309855456,
+          "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+        }
+      ]
+    },
+    {
       "_comment": "SD-Turbo fp16 ONNX. Stability AI Community License — LICENSE + NOTICE downloaded alongside from models-v1 (§IV.a). TAESD overlay is not a catalogue entry: Image dialog downloads sd-turbo-fp16_taesd_vae_decoder_model.onnx and sd-turbo-fp16_taesd_LICENSE (MIT) into this tree. headroom_mb 3250: the largest working-set increase over a resident session, 3210 MB with lfm25-350m resident (bench/results/2026-11-25-diffusion-coexistence), rounded up.",
       "name": "sd-turbo-fp16",
       "display": "SD-Turbo (image, GPU fp16)",
@@ -727,6 +754,40 @@
           "remote": "whisper-small-dml-fp16_decoder.onnx",
           "approx_bytes": 358689301,
           "sha256": "df97e130a0b1bb6e8eaa2c14f52f7178e9a77061dfaa58881766db05269a28c7"
+        }
+      ]
+    },
+    {
+      "_comment": "BAAI/bge-reranker-v2-m3 (Apache-2.0, revision 953dc6f6) converted to GGUF Q8_0 by llama.cpp convert_hf_to_gguf.py at 8642541b2 (v0.8.0), which writes add_sep_token so a pair is <s> q </s></s> d </s> as in the reference tokenizer; the 2024 gpustack GGUF is one separator short (#558). Rerank only: role rerank keeps it out of the chat picker and the chat and embedding routes, and POST /v1/rerank loads it per request as a transient job. Series S probe on 1.12.0.3583: peak 1201 MiB with lfm25-350m resident, top-1 6/6 against the host reference, max logit error 0.174. headroom_mb 900: the largest working-set increase, +888 MiB next to granite42-3b (+887 next to lfm25-350m), rounded up (bench/results/2026-12-02-rerank-series-s).",
+      "name": "rerank-bge-v2-m3",
+      "display": "BGE Reranker v2 m3 (GGUF · rerank)",
+      "model_name": "BGE Reranker v2 m3",
+      "maker": "BAAI",
+      "kind": "gguf",
+      "role": "rerank",
+      "n_ctx": 2048,
+      "headroom_mb": 900,
+      "hf_base_url": "https://github.com/gianlucamazza/xllama/releases/download/models-v1",
+      "files": [
+        {
+          "filename": "LICENSE",
+          "role": "licence",
+          "remote": "rerank-bge-v2-m3_LICENSE",
+          "approx_bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "filename": "NOTICE",
+          "role": "notice",
+          "remote": "rerank-bge-v2-m3_NOTICE",
+          "approx_bytes": 241,
+          "sha256": "79b050ab5ee4a73908fbaa202cde1e718e2a68e147bd0fdea52f3ed5391a4e12"
+        },
+        {
+          "filename": "bge-reranker-v2-m3-Q8_0.gguf",
+          "remote": "rerank-bge-v2-m3_bge-reranker-v2-m3-Q8_0.gguf",
+          "approx_bytes": 635673600,
+          "sha256": "6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e"
         }
       ]
     }
