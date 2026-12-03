@@ -581,7 +581,13 @@ Ops (`kOps` in `src/bridge/autopilot.cpp` is the list): `send`, `new_chat`,
 `set_kv_reuse`, `set_taesd`, `set_system_prompt`, `wait_idle`,
 `generate_image`, `mark`, `show_pane`, `rate`, `start_train`, `train_status`,
 `gpu_selftest`, `dump_logits`, `dump_dashboard`, `focus`, `press`, `wait`,
-`quit`. The bottom-bar and timing ops:
+`quit`. `set_model` returns once the selected model is ready **and** the
+session pre-load that its selection started has settled (loaded, failed, or
+deferred to a compute permit someone else holds; `PreloadOutcomes` in
+`session_preload.h`). The pre-load holds the compute permit for the whole
+load, so an action that takes the permit without waiting (`generate_image`,
+`gpu_selftest`, `dump_logits`) right after a model switch used to fail busy
+(#1123). The bottom-bar and timing ops:
 
 | Op      | Syntax                              | What it does                                                                                                                                                                           |
 | ------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
