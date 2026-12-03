@@ -609,6 +609,9 @@ fallback with zero GPU work cannot establish submission equivalence or a
 reduction.
 Select the gates for each cell from the
 [frozen manifest](../docs/research/evidence/2026-11-16-c4-performance/manifest.json).
+A `--gates` cell holds bench protocol 1 rows or protocol 2 rows (`-proto2`),
+not both; the [E3 manifest](../docs/research/evidence/2026-12-03-e3-c4-q4_0-campaign/README.md)
+repeats the six cells for the rebuilt Q4_0 kernel under protocol 2.
 The CI test replays all six cells against the recorded intervals and verdicts.
 
 ```bash
