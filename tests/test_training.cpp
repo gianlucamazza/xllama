@@ -213,6 +213,48 @@ TEST_CASE("parse_training_job_json rejects unknown method") {
     CHECK(!err.empty());
 }
 
+// A cast of 1e10 or NaN to int is undefined behaviour, and 2.5 epochs is not
+// a number of epochs: integer fields take integers in the int range only.
+TEST_CASE("parse_training_job_json rejects a non-integer or out-of-range integer field") {
+    const auto parses = [](const std::string& field) {
+        const std::string json =
+            R"({"name":"x","method":"partial_ft","device":"device","base_model":"m",)"
+            R"("dataset":"d","out_dir":"o","param_filter":["output_norm"],)" +
+            field + "}";
+        TrainingJob job;
+        std::string err;
+        const bool ok = parse_training_job_json(json, job, &err);
+        CHECK((ok || err.find("integer") != std::string::npos));
+        return ok;
+    };
+    CHECK(parses(R"("epochs": 3)"));
+    CHECK(parses(R"("epochs": 3.0)"));
+    CHECK_FALSE(parses(R"("epochs": 2.5)"));
+    CHECK_FALSE(parses(R"("epochs": 1e10)"));
+    CHECK_FALSE(parses(R"("n_ctx_train": -3e12)"));
+    CHECK_FALSE(parses(R"("lora": {"rank": 1e300})"));
+    CHECK(parses(R"("learning_rate": 0.0002)"));
+}
+
+TEST_CASE("validate_training_job: epochs are bounded") {
+    TrainingJob job;
+    job.name = "e";
+    job.method = TrainMethod::PartialFt;
+    job.device = TrainDevice::Host;
+    job.base_model = "m";
+    job.dataset_path = "d";
+    job.out_dir = "o";
+    job.param_filter = {"output_norm"};
+    std::string err;
+    job.epochs = kMaxTrainEpochs;
+    CHECK(validate_training_job(job, &err));
+    job.epochs = kMaxTrainEpochs + 1;
+    CHECK_FALSE(validate_training_job(job, &err));
+    CHECK(err.find("epochs") != std::string::npos);
+    job.epochs = 0;
+    CHECK_FALSE(validate_training_job(job, &err));
+}
+
 TEST_CASE("format_training_job_summary includes name and method") {
     auto j = make_valid_job();
     const std::string s = format_training_job_summary(j);
