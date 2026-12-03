@@ -31,6 +31,7 @@ tests/test_check_msix_runtime_dlls.py        research
 tests/test_check_sanitizer_build.py          sanitizer-audit
 tests/test_ci_change_scope.py                ci-scope
 tests/test_cmake_presets.py                  dependencies
+tests/test_coherence_checks.py               research
 tests/test_compare_logits.py                 numeric
 tests/test_compare_tensors.py                numeric
 tests/test_compile_shaders.py                shaders
