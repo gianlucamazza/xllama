@@ -13,6 +13,8 @@
 #include "xllama/session.h"
 #include "xllama/training.h"
 
+#include "hash/hash.h"
+
 #include "ggml-opt.h"
 #include "ggml.h"
 #include "gguf.h"
@@ -29,6 +31,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <unordered_set>
 #include <vector>
 
 namespace xllama {
@@ -299,6 +302,14 @@ void write_result_json(const std::string& out_dir, const TrainingResult& r) {
     out << "  \"peak_ws_mb\": " << r.peak_ws_mb << ",\n";
     out << "  \"retention_loss_base\": " << r.retention_loss_base << ",\n";
     out << "  \"retention_loss_trained\": " << r.retention_loss_trained << ",\n";
+    const TrainDatasetStats& d = r.dataset;
+    out << "  \"dataset\": {\"sha256\": \"" << d.sha256 << "\", \"bytes\": " << d.bytes
+        << ", \"samples_read\": " << d.samples_read
+        << ", \"skipped_dislike\": " << d.skipped_dislike
+        << ", \"skipped_origin\": " << d.skipped_origin
+        << ", \"duplicates_dropped\": " << d.duplicates_dropped
+        << ", \"refused_control_tokens\": " << d.refused_control_tokens
+        << ", \"samples_used\": " << d.samples_used << ", \"tokens\": " << d.tokens << "},\n";
     out << "  \"error\": \"" << json_escape(r.error_msg) << "\"\n}\n";
 }
 
@@ -319,6 +330,29 @@ bool append_doc_tokens(const llama_vocab* vocab, const std::string& doc,
         return false;
     tokens.insert(tokens.end(), doc_tokens.begin(), doc_tokens.begin() + n);
     return true;
+}
+
+// True when any text tokenizes (specials parsed, as the rendered document is)
+// to a token the vocabulary marks as control.
+bool device_train_has_control_token(const llama_vocab* vocab,
+                                    const std::vector<std::string>& texts) {
+    std::vector<llama_token> ids;
+    for (const auto& text : texts) {
+        ids.assign(text.size() + 8, 0);
+        int n = llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), ids.data(),
+                               static_cast<int32_t>(ids.size()), /*add_special=*/false,
+                               /*parse_special=*/true);
+        if (n < 0) {
+            ids.resize(static_cast<size_t>(-n));
+            n = llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), ids.data(),
+                               static_cast<int32_t>(ids.size()), false, true);
+        }
+        for (int i = 0; i < n; ++i) {
+            if (llama_vocab_get_attr(vocab, ids[static_cast<size_t>(i)]) & LLAMA_TOKEN_ATTR_CONTROL)
+                return true;
+        }
+    }
+    return false;
 }
 
 // Next-token dataset of n_ctx-token windows at stride n_ctx/2, the layout of
@@ -456,22 +490,49 @@ std::string device_train_unsupported_reason(const std::string& tensor_name, int 
     return {};
 }
 
-std::vector<std::string> device_train_build_documents(const std::string& dataset_path,
-                                                      const std::string& model_id,
-                                                      bool gui_samples_only, std::string* err) {
-    std::ifstream in(dataset_path, std::ios::binary);
-    if (!in) {
+bool device_train_read_dataset(const std::string& dataset_path, const std::string& model_id,
+                               bool gui_samples_only, TrainDataset& out, std::string* err) {
+    out = TrainDataset{};
+    const auto fail = [err](const std::string& why) {
         if (err)
-            *err = "cannot open dataset: " + dataset_path;
-        return {};
-    }
+            *err = why;
+        return false;
+    };
+    // One read, then everything works from this copy: a writer appending to
+    // the file meanwhile changes neither the hash nor what trains.
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(dataset_path, ec);
+    if (ec)
+        return fail("cannot open dataset: " + dataset_path);
+    if (size > kMaxTrainDatasetBytes)
+        return fail("dataset is " + std::to_string(size) + " bytes, above the limit of " +
+                    std::to_string(kMaxTrainDatasetBytes) + ": " + dataset_path);
+    std::ifstream in(dataset_path, std::ios::binary);
+    if (!in)
+        return fail("cannot open dataset: " + dataset_path);
+    std::string bytes(static_cast<size_t>(size), '\0');
+    in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<size_t>(in.gcount()));
+    out.stats.bytes = bytes.size();
+    out.stats.sha256 = hash_sha256_hex(bytes.data(), bytes.size());
+
     const ChatFormat fmt = chat_format_for(model_id);
-    std::vector<std::string> docs;
+    std::unordered_set<std::string> seen;
+    std::istringstream lines(bytes);
     std::string line;
     bool mode_set = false;
     bool jsonl_mode = false;
     size_t line_no = 0;
-    while (std::getline(in, line)) {
+    const auto add = [&](TrainDocument doc) {
+        if (doc.text.empty())
+            return;
+        if (!seen.insert(doc.text).second) {
+            ++out.stats.duplicates_dropped;
+            return;
+        }
+        out.documents.push_back(std::move(doc));
+    };
+    while (std::getline(lines, line)) {
         ++line_no;
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
@@ -486,30 +547,56 @@ std::vector<std::string> device_train_build_documents(const std::string& dataset
             PreferenceSample sample;
             std::string why;
             if (line[first] != '{' || !parse_preference_sample(line, sample, &why)) {
-                if (err)
-                    *err = "malformed or mixed-format JSONL dataset: " + dataset_path + ":" +
-                           std::to_string(line_no) + ": " +
-                           (why.empty() ? std::string("not a JSON object") : why);
-                return {};
+                out = TrainDataset{};
+                return fail("malformed or mixed-format JSONL dataset: " + dataset_path + ":" +
+                            std::to_string(line_no) + ": " +
+                            (why.empty() ? std::string("not a JSON object") : why));
             }
-            if (sample.label == "dislike")
-                continue; // negative preference: excluded from the LM objective
-            if (gui_samples_only && sample.origin != SampleOrigin::Gui)
-                continue; // sent over the LAN, or of no recorded origin
-            std::string doc = render_sample(fmt, sample);
-            if (!doc.empty())
-                docs.push_back(std::move(doc));
-        } else if (!gui_samples_only) {
+            ++out.stats.samples_read;
+            if (sample.label == "dislike") {
+                ++out.stats.skipped_dislike; // negative preference: not an LM target
+                continue;
+            }
+            if (gui_samples_only && sample.origin != SampleOrigin::Gui) {
+                ++out.stats.skipped_origin; // sent over the LAN, or of no recorded origin
+                continue;
+            }
+            TrainDocument doc;
+            doc.text = render_sample(fmt, sample);
+            for (const auto& [role, content] : sample.messages)
+                doc.contents.push_back(content);
+            if (sample.label == "correction")
+                doc.contents.push_back(sample.preferred_assistant);
+            add(std::move(doc));
+        } else {
+            ++out.stats.samples_read;
             // Plain-text dataset: one document per line. It has no origin, so
             // a job that asks for pad samples only takes nothing from it.
-            docs.push_back(line);
+            if (gui_samples_only) {
+                ++out.stats.skipped_origin;
+                continue;
+            }
+            add(TrainDocument{line, {line}});
         }
     }
-    if (docs.empty() && err)
-        *err = (gui_samples_only ? "dataset has no usable sample rated on the pad: "
-                                 : "dataset produced an empty training corpus: ") +
-               dataset_path;
-    return docs;
+    out.stats.samples_used = static_cast<int>(out.documents.size());
+    if (out.documents.empty())
+        return fail((gui_samples_only ? "dataset has no usable sample rated on the pad: "
+                                      : "dataset produced an empty training corpus: ") +
+                    dataset_path);
+    return true;
+}
+
+std::vector<std::string> device_train_build_documents(const std::string& dataset_path,
+                                                      const std::string& model_id,
+                                                      bool gui_samples_only, std::string* err) {
+    TrainDataset dataset;
+    if (!device_train_read_dataset(dataset_path, model_id, gui_samples_only, dataset, err))
+        return {};
+    std::vector<std::string> texts;
+    for (auto& doc : dataset.documents)
+        texts.push_back(std::move(doc.text));
+    return texts;
 }
 
 #ifndef XLLAMA_DEVICE_TRAIN
@@ -601,9 +688,11 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     if (!prepare_mixed_gguf(base_gguf, job.param_filter, mixed_gguf, cb, &err))
         return finish(false, err);
 
-    const std::vector<std::string> documents =
-        device_train_build_documents(job.dataset_path, job.base_model, job.gui_samples_only, &err);
-    if (documents.empty())
+    TrainDataset dataset_in;
+    const bool dataset_ok = device_train_read_dataset(job.dataset_path, job.base_model,
+                                                      job.gui_samples_only, dataset_in, &err);
+    result.dataset = dataset_in.stats;
+    if (!dataset_ok)
         return finish(false, err);
     result.stages_completed.push_back(TrainStage::Prepare);
     if (abort_requested())
@@ -661,13 +750,29 @@ TrainingResult run_device_train_job(const TrainingJob& job, const DeviceTrainCal
     // template's newlines are part of it), so each starts with BOS; then
     // concatenate.
     const llama_vocab* vocab = llama_model_get_vocab(model.get());
+    int used = 0;
     std::vector<llama_token> tokens;
-    for (const auto& doc : documents) {
-        if (!append_doc_tokens(vocab, doc, tokens))
+    for (const auto& doc : dataset_in.documents) {
+        // The template's own markers are control tokens; a message that
+        // produces one would let its sender write the turn structure the
+        // model learns (an "<|im_end|>" in a LAN correction, say).
+        if (device_train_has_control_token(vocab, doc.contents)) {
+            ++result.dataset.refused_control_tokens;
+            continue;
+        }
+        if (!append_doc_tokens(vocab, doc.text, tokens))
             return finish(false, "train: failed to tokenize a dataset document");
+        ++used;
     }
+    result.dataset.samples_used = used;
+    result.dataset.tokens = static_cast<std::int64_t>(tokens.size());
+    if (result.dataset.refused_control_tokens > 0)
+        status(cb, "train: " + std::to_string(result.dataset.refused_control_tokens) +
+                       " sample(s) refused: a message holds a control token");
     if (tokens.empty())
-        return finish(false, "train: dataset tokenized to zero tokens");
+        return finish(false, "train: no sample left to train on (" +
+                                 std::to_string(result.dataset.refused_control_tokens) +
+                                 " refused for control tokens)");
     // Tiny corpora (toy/preference datasets) are tiled to the one-window floor.
     const size_t n_tokens = std::max(tokens.size(), static_cast<size_t>(n_ctx) * 2 + 2);
     const OptDatasetPtr dataset{make_window_dataset(std::move(tokens), n_ctx)};

@@ -58,11 +58,15 @@ struct TrainingResult {
     std::size_t peak_ws_mb = 0;
     double retention_loss_base = 0.0;
     double retention_loss_trained = 0.0;
+    TrainDatasetStats dataset;
 };
 ```
 
 `aborted` is true when the caller's abort flag stopped the run; `success` is
 false then, and the run is a cancellation, not a failure of the job.
+`dataset` (`TrainDatasetStats`) is what a device run read and trained on: the
+SHA-256 and size of the dataset bytes, and how many samples were read, skipped
+(dislike, origin), dropped as duplicates, refused for control tokens and used.
 
 ## `xllama::DeviceTrainProgress`
 

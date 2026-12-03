@@ -94,6 +94,29 @@ bool device_train_tensor_matches(const std::string& tensor_name,
 // a human-readable reason. last_block = n_layer - 1. Exposed for unit tests.
 std::string device_train_unsupported_reason(const std::string& tensor_name, int last_block);
 
+// One training document: the rendered text, and the message texts it was
+// rendered from (the engine refuses a document whose messages tokenize to a
+// control token of the vocabulary).
+struct TrainDocument {
+    std::string text;
+    std::vector<std::string> contents;
+};
+
+struct TrainDataset {
+    std::vector<TrainDocument> documents;
+    TrainDatasetStats stats; // sha256, bytes and counts; tokens and refusals come later
+};
+
+// Read a dataset file once (at most kMaxTrainDatasetBytes), hash those bytes
+// (SHA-256) and build its documents from that copy, so the run trains on
+// exactly what it hashed even if the file grows meanwhile. Documents are those
+// of device_train_build_documents, with exact duplicates dropped and counted.
+// False, with the reason in err, when the file cannot be read, is too large,
+// holds a line parse_preference_sample refuses, or leaves no document.
+bool device_train_read_dataset(const std::string& dataset_path, const std::string& model_id,
+                               bool gui_samples_only, TrainDataset& out,
+                               std::string* err = nullptr);
+
 // Build the training documents from a dataset file: one per JSONL chat sample
 // (parse_preference_sample, rendered with the base model's chat template), or
 // one per non-blank line of a plain-text dataset. Each document is tokenized
