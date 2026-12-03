@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250716.4101665,
+ "t_end": 1796250747.5318518,
+ "t_first": 1796250717.351026,
+ "t_last": 1796250747.4809587,
+ "time_to_answer_s": 31.071,
+ "ttft_s": 0.941,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 119,
+  "completion_tokens": 666,
+  "total_tokens": 785,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "Anakin caught 10 starfish, 6 sea horses, and 3 clownfish. Locsin caught 5 fewer starfish (10 - 5 = 5), 3 fewer sea horses (6 - 3 = 3), and 2 more clownfish (3 + 2 = 5). \n\nTotal fish caught by Anakin: 10 + 6 + 3 = 19  \nTotal fish caught by Locsin: 5 + 3 + 5 = 13  \n\nCombined total: 19 + 13 = 32  \n\nAnswer: 32",
+ "reasoning_chars": 1737,
+ "decode_tok_s": 22.07,
+ "pass": true,
+ "extracted": "32",
+ "reference": "32",
+ "key": 161
+}

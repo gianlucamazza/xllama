@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263838.0993621,
+ "t_end": 1796263864.0989313,
+ "t_first": 1796263839.8359728,
+ "t_last": 1796263864.0599005,
+ "time_to_answer_s": 25.961,
+ "ttft_s": 1.737,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 128,
+  "completion_tokens": 648,
+  "total_tokens": 776,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 483
+  }
+ },
+ "content": "We need to find the total time for Peyton's after-work activities from Monday to Friday.\n\n- Monday: yoga class = 1 hour.\n- Tuesday: cooking class = three times as long as Monday’s yoga = \\(3 \\times 1 = 3\\) hours.\n- Wednesday: cheese-tasting event = half-hour = 0.5 hours.\n- Thursday: museum tour = half as long as the cooking class = \\(\\frac{1}{2} \\times 3 = 1.5\\) hours.\n- Friday: errands = 2 hours.\n\nNow sum the hours:\n\\[\n1 + 3 + 0.5 + 1.5 + 2 = 8 \\text{ hours}.\n\\]\n\nThus, all activities take a total of 8 hours.\n\nAnswer: 8",
+ "reasoning_chars": 1722,
+ "decode_tok_s": 26.71,
+ "pass": true,
+ "extracted": "8",
+ "reference": "8",
+ "key": 350
+}

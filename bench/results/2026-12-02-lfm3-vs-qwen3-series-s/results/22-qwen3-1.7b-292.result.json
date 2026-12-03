@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251307.84483,
+ "t_end": 1796251357.0458064,
+ "t_first": 1796251308.5581563,
+ "t_last": 1796251356.9895236,
+ "time_to_answer_s": 49.145,
+ "ttft_s": 0.713,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 99,
+  "completion_tokens": 1019,
+  "total_tokens": 1118,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "To determine how much Susan earns, we first calculate the total time she works. She works from 8 a.m. to 11 a.m., which is 3 hours. However, she pauses for half an hour in between. \n\nSince she pauses for 30 minutes between each work session, we need to determine how many pauses occur within the 3-hour window. \n\nThe total time is 3 hours (180 minutes). If she pauses for 30 minutes between each work session, the number of pauses is calculated by dividing the total time by the work interval plus the pause interval. However, since the pauses occur in between work sessions, we need to adjust for the pauses.\n\nAlternatively, if she works for 10 minutes and pauses for 30 minutes, the cycle is 40 minutes (10 + 30). In 3 hours (180 minutes), the number of such cycles is 180 / 40 = 4.5 cycles. Since she can't have half a cycle, we consider the full cycles. \n\nBut the problem states she works between 8 a.m. and 11 a.m., and pauses in between. If she works for 10 minutes, then pauses for 30 minutes, and repeats this until 11 a.m., we need to calculate how many 10-minute work intervals fit into 3 hours. \n\nTotal time: 3 hours = 180 minutes. Each work interval is 10 minutes, and each pause is 30 minutes. So, the total time per cycle (work + pause) is 40 minutes. \n\nNumber of cycles: 180 / 40 = 4.5. Since she can't have half a cycle, we take 4 full cycles. Each cycle earns $5, so 4 * $5 = $20. \n\nHowever, the remaining 180 - (4 * 40) = 180 - 160 = 20 minutes. Since she works for 20 minutes, she earns an additional $5 (since 20 minutes is 2 work intervals of 10 minutes). \n\nTotal earnings: 4 * $5 + $5 = $25. \n\nAnswer: $25",
+ "reasoning_chars": 1857,
+ "decode_tok_s": 21.02,
+ "pass": false,
+ "extracted": "25",
+ "reference": "75",
+ "key": 292
+}

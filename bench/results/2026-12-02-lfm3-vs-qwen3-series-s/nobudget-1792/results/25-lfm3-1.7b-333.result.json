@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263803.262162,
+ "t_end": 1796263824.174611,
+ "t_first": 1796263804.9122872,
+ "t_last": 1796263824.1359394,
+ "time_to_answer_s": 20.874,
+ "ttft_s": 1.65,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 122,
+  "completion_tokens": 517,
+  "total_tokens": 639,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 327
+  }
+ },
+ "content": "To find the total cost for each offer, we calculate the sum of the advance payment and the total of the monthly installments.\n\n**Furniture United's offer:**\n- Advance payment: $1,350\n- Monthly installments: 6 × $350 = $2,100\n- Total cost = $1,350 + $2,100 = $3,450\n\n**Cozy Homes' offer:**\n- Advance payment: $1,100\n- Monthly installments: 9 × $250 = $2,250\n- Total cost = $1,100 + $2,250 = $3,350\n\n**Cost difference:**\n- Furniture United total: $3,450\n- Cozy Homes total: $3,350\n- Difference = $3,450 - $3,350 = $100\n\nThus, the cost difference between the two offers is $100.\n\nAnswer: 100",
+ "reasoning_chars": 1048,
+ "decode_tok_s": 26.84,
+ "pass": true,
+ "extracted": "100",
+ "reference": "100",
+ "key": 333
+}

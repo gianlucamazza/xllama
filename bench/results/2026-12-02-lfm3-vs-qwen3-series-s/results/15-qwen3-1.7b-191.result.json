@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250859.8798335,
+ "t_end": 1796250874.2441547,
+ "t_first": 1796250860.4527106,
+ "t_last": 1796250874.1992602,
+ "time_to_answer_s": 14.319,
+ "ttft_s": 0.573,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 84,
+  "completion_tokens": 322,
+  "total_tokens": 406,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 317
+  }
+ },
+ "content": "Answer: 5",
+ "reasoning_chars": 1102,
+ "decode_tok_s": 23.35,
+ "pass": true,
+ "extracted": "5",
+ "reference": "5",
+ "key": 191
+}

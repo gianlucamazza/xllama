@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796251083.039639,
+ "t_end": 1796251092.2945292,
+ "t_first": 1796251084.2294202,
+ "t_last": 1796251092.2570262,
+ "time_to_answer_s": 9.217,
+ "ttft_s": 1.19,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 85,
+  "completion_tokens": 220,
+  "total_tokens": 305,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 154
+  }
+ },
+ "content": "Bo has 40 crabs.  \nMonic has 4 fewer crabs than Bo: \\(40 - 4 = 36\\).  \nRani has ten more crabs than Monic: \\(36 + 10 = 46\\).  \nTotal crabs: \\(40 + 36 + 46 = 122\\).\n\nAnswer: 122",
+ "reasoning_chars": 417,
+ "decode_tok_s": 27.28,
+ "pass": true,
+ "extracted": "122",
+ "reference": "122",
+ "key": 178
+}

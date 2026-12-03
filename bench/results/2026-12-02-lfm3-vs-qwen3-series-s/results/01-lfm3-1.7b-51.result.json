@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796250462.1927395,
+ "t_end": 1796250499.8756971,
+ "t_first": 1796250463.5265849,
+ "t_last": 1796250499.8363516,
+ "time_to_answer_s": 37.644,
+ "ttft_s": 1.334,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 96,
+  "completion_tokens": 961,
+  "total_tokens": 1057,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 791
+  }
+ },
+ "content": "Tom sails from 1:00 PM to 4:00 PM, which is a duration of 3 hours. At a speed of 10 miles per hour, the distance traveled is:\n\n\\[\n\\text{Distance} = \\text{Speed} \\times \\text{Time} = 10 \\, \\text{mph} \\times 3 \\, \\text{h} = 30 \\, \\text{miles}.\n\\]\n\nOn the return trip, he travels at 6 mph. The time required to cover the same distance is:\n\n\\[\n\\text{Time back} = \\frac{\\text{Distance}}{\\text{Speed}} = \\frac{30 \\, \\text{miles}}{6 \\, \\text{mph}} = 5 \\, \\text{hours}.\n\\]\n\nThus, it takes him 5 hours to get back.\n\nAnswer: 5",
+ "reasoning_chars": 2605,
+ "decode_tok_s": 26.44,
+ "pass": true,
+ "extracted": "5",
+ "reference": "5",
+ "key": 51
+}

@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796252679.4106205,
+ "t_end": 1796252715.489607,
+ "t_first": 1796252680.8046055,
+ "t_last": 1796252715.4508207,
+ "time_to_answer_s": 36.04,
+ "ttft_s": 1.394,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 101,
+  "completion_tokens": 918,
+  "total_tokens": 1019,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 791
+  }
+ },
+ "content": "Elise writes the alphabet (26 letters) twice:  \n\\(2 \\times 26 = 52\\) letters.\n\nShe then writes half of the alphabet once:  \n\\(\\frac{26}{2} = 13\\) letters.\n\nSo far she has written \\(52 + 13 = 65\\) letters.\n\nNext, she re-writes everything she has already written. That means she writes the entire previous total again:  \n\\(65\\) letters.\n\nAdding this final re-write:  \n\\(65 + 65 = 130\\) letters.\n\nThus, the total number of letters Elise writes is 130.\n\nAnswer: 130",
+ "reasoning_chars": 3248,
+ "decode_tok_s": 26.47,
+ "pass": true,
+ "extracted": "130",
+ "reference": "130",
+ "key": 546
+}

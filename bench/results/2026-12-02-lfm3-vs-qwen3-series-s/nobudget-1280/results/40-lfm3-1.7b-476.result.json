@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796262403.6519523,
+ "t_end": 1796262413.2604508,
+ "t_first": 1796262404.9341178,
+ "t_last": 1796262413.2231941,
+ "time_to_answer_s": 9.571,
+ "ttft_s": 1.282,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 93,
+  "completion_tokens": 227,
+  "total_tokens": 320,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 116
+  }
+ },
+ "content": "Sarah spent a total of $300 on books, and each book costs $15. To find the total number of books, divide the total cost by the cost per book:\n\n\\[\n\\frac{300}{15} = 20 \\text{ books}\n\\]\n\nShe gave these 20 books equally to her 4 kids. To find how many books each child received, divide the total number of books by the number of kids:\n\n\\[\n\\frac{20}{4} = 5\n\\]\n\nTherefore, each child got 5 books.\n\nAnswer: 5",
+ "reasoning_chars": 414,
+ "decode_tok_s": 27.26,
+ "pass": true,
+ "extracted": "5",
+ "reference": "5",
+ "key": 476
+}

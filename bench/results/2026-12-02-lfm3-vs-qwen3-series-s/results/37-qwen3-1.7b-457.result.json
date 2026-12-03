@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251974.8147233,
+ "t_end": 1796252011.1852398,
+ "t_first": 1796251975.7753236,
+ "t_last": 1796252011.1331594,
+ "time_to_answer_s": 36.318,
+ "ttft_s": 0.961,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 124,
+  "completion_tokens": 768,
+  "total_tokens": 892,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "Let's break down the problem step by step:\n\n1. **Initial Observation**: Katelyn sees 50 fairies.  \n2. **Friend's Observation**: After 20 minutes, the friend sees half as many fairies as Katelyn saw. Katelyn saw 50 fairies, so half of that is **25**. This 25 includes fairies that came from the east and joined the existing fairies.  \n3. **Fairies Joining**: The friend sees 25 fairies joining the existing ones. This adds 25 fairies to the original 50, making the total **75 fairies**.  \n4. **Fairies Flying Away**: Ten minutes later, 30 fairies fly away.  \n5. **Final Calculation**:  \n   - Initial fairies: 50  \n   - Added fairies: 25  \n   - Total before flight: 50 + 25 = 75  \n   - Subtract 30: 75 - 30 = **45**  \n\nAnswer: 45",
+ "reasoning_chars": 2097,
+ "decode_tok_s": 21.69,
+ "pass": true,
+ "extracted": "45",
+ "reference": "45",
+ "key": 457
+}

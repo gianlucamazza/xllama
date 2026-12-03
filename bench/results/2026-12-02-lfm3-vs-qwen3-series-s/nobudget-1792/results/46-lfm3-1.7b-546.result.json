@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796264330.4222543,
+ "t_end": 1796264401.4476473,
+ "t_first": 1796264331.817282,
+ "t_last": 1796264401.4075892,
+ "time_to_answer_s": 70.985,
+ "ttft_s": 1.395,
+ "finish_reason": "length",
+ "usage": {
+  "prompt_tokens": 101,
+  "completion_tokens": 1792,
+  "total_tokens": 1893,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 1734
+  }
+ },
+ "content": "Elise writes the alphabet (26 letters) twice: \\(2 \\times 26 = 52\\) letters.  \nShe then writes half of the alphabet once: \\(\\frac{26}{2} = 13\\) letters.  \nSo far she has written \\(52 + 13 =",
+ "reasoning_chars": 6848,
+ "decode_tok_s": 25.74,
+ "pass": false,
+ "extracted": "13",
+ "reference": "130",
+ "key": 546
+}

@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250826.6318314,
+ "t_end": 1796250859.7338104,
+ "t_first": 1796250827.531646,
+ "t_last": 1796250859.6831744,
+ "time_to_answer_s": 33.051,
+ "ttft_s": 0.9,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 115,
+  "completion_tokens": 707,
+  "total_tokens": 822,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "The total cost includes tickets, food, and rides. Let's break it down:\n\n1. **Tickets**: $20.25 for 3 tickets → Each ticket costs $6.75.\n2. **Food**: $4.50 less than tickets → $20.25 - $4.50 = $15.75.\n3. **Rides**: 2 rides at $33 each → $33 × 2 = $66.\n\n**Total Cost** = Tickets + Food + Rides = $20.25 + $15.75 + $66 = $102.\n\n**Splitting Costs Evenly**: Divide the total by 3 friends → $102 ÷ 3 = $34.\n\nAnswer: 34",
+ "reasoning_chars": 1487,
+ "decode_tok_s": 21.96,
+ "pass": true,
+ "extracted": "34",
+ "reference": "34",
+ "key": 189
+}

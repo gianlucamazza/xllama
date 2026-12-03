@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796251092.4173267,
+ "t_end": 1796251128.5775638,
+ "t_first": 1796251093.9461598,
+ "t_last": 1796251128.5374722,
+ "time_to_answer_s": 36.12,
+ "ttft_s": 1.529,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 112,
+  "completion_tokens": 916,
+  "total_tokens": 1028,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 791
+  }
+ },
+ "content": "The total cost for tickets is $20.25.  \nThe cost for food is $4.50 less than the ticket cost:  \n$20.25 - $4.50 = $15.75.  \nThe cost for the two rides is $33 per ride, so:  \n2 × $33 = $66.  \n\nTotal cost = tickets + food + rides = $20.25 + $15.75 + $66 = $102.00.  \n\nDividing by 3 friends:  \n$102.00 ÷ 3 = $34.00 per person.  \n\nAnswer: 34.00",
+ "reasoning_chars": 2519,
+ "decode_tok_s": 26.45,
+ "pass": true,
+ "extracted": "34",
+ "reference": "34",
+ "key": 189
+}

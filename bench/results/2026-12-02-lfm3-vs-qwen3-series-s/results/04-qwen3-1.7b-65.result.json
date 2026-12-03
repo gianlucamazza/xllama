@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250263.0926807,
+ "t_end": 1796250288.462341,
+ "t_first": 1796250263.7486632,
+ "t_last": 1796250288.4098227,
+ "time_to_answer_s": 25.317,
+ "ttft_s": 0.656,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 94,
+  "completion_tokens": 556,
+  "total_tokens": 650,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 490
+  }
+ },
+ "content": "Jim spends 2 hours watching TV and 1 hour reading each time he does this, totaling 3 hours per session. Over 3 sessions per week, he spends 3×3=9 hours weekly. In 4 weeks, this becomes 9×4=36 hours. \n\nAnswer: 36",
+ "reasoning_chars": 1565,
+ "decode_tok_s": 22.51,
+ "pass": true,
+ "extracted": "36",
+ "reference": "36",
+ "key": 65
+}

@@ -88,7 +88,8 @@ bool model_is_deepseek_r1(const std::string& model_id);
 
 // True for models that emit chain-of-thought inside <think>…</think> before the
 // user-visible answer (basename contains "thinking", e.g. lfm25-1.2b-thinking,
-// LFM2.5-8B-A1B, and the DeepSeek-R1 family, which reasons on every turn).
+// LFM2.5-8B-A1B, the DeepSeek-R1 family, which reasons on every turn, and
+// LFM3, whose template reasons unless told not to).
 // These keep plain ChatML with no Qwen3 no-think prefill; postprocess strips
 // think blocks for display/persist.
 //

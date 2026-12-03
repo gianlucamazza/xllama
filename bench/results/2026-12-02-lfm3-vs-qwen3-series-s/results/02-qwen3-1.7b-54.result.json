@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250204.8339603,
+ "t_end": 1796250235.309588,
+ "t_first": 1796250205.8574479,
+ "t_last": 1796250235.257792,
+ "time_to_answer_s": 30.424,
+ "ttft_s": 1.023,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 129,
+  "completion_tokens": 649,
+  "total_tokens": 778,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "The Doubtfire family initially has 7 kittens. Patchy (3 times Trixie's kittens) and Trixie (12 kittens) have had their own kittens. Let's calculate the total:\n\n- Trixie's kittens: 12  \n- Patchy's kittens: 3 × 12 = 36  \n- Total new kittens: 12 + 36 = 48  \n\nAdding to the original 7 kittens: 7 + 48 = 55  \n\nAnswer: 55",
+ "reasoning_chars": 2035,
+ "decode_tok_s": 22.04,
+ "pass": false,
+ "extracted": "55",
+ "reference": "40",
+ "key": 54
+}

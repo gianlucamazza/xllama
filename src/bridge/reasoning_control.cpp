@@ -40,10 +40,14 @@ ReasoningDecision refused(std::string message, const char* code, const char* par
 } // namespace
 
 bool model_supports_reasoning_control(const std::string& model_id) {
+    // LFM3 reasons by default (model_is_thinking) and its template has the
+    // no-think path too, so a request may switch it both ways (#522).
+    if (model_is_lfm3(model_id))
+        return true;
     if (model_is_thinking(model_id))
         return false; // thinking-only: no template here has an off switch
     if (model_is_minicpm5(model_id) || model_is_smollm3(model_id) || model_is_granite42(model_id) ||
-        model_is_lfm3(model_id) || model_is_gemma4_e2b_it(model_id))
+        model_is_gemma4_e2b_it(model_id))
         return true;
     if (!model_is_qwen3(model_id))
         return false;

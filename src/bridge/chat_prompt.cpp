@@ -128,6 +128,11 @@ bool model_is_deepseek_r1(const std::string& model_id) {
 bool model_is_thinking(const std::string& model_id) {
     if (model_is_deepseek_r1(model_id))
         return true;
+    // LFM3 (#522): its template defaults enable_thinking to true, and the
+    // catalogue entry is the reasoning tier measured with thinking on. A
+    // request can still turn it off (model_supports_reasoning_control).
+    if (model_is_lfm3(model_id))
+        return true;
     const std::string id = to_lower(model_basename(model_id));
     // Ids like lfm25-1.2b-thinking, LFM2.5-1.2B-Thinking-….
     if (id.find("thinking") != std::string::npos)

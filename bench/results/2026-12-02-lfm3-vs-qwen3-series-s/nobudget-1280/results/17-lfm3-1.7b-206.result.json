@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796261873.9985054,
+ "t_end": 1796261918.6661046,
+ "t_first": 1796261875.7569587,
+ "t_last": 1796261918.6246789,
+ "time_to_answer_s": 44.626,
+ "ttft_s": 1.758,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 124,
+  "completion_tokens": 1130,
+  "total_tokens": 1254,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 995
+  }
+ },
+ "content": "Micheal rode the bike at least 5 times per week for 4 weeks, making 25 km each ride.  \n- Per week: \\(5 \\times 25 = 125\\) km.  \n- Over 4 weeks: \\(125 \\times 4 = 500\\) km.\n\nThen he rode 2 times per week for 3 weeks, making 60 km each ride.  \n- Per week: \\(2 \\times 60 = 120\\) km.  \n- Over 3 weeks: \\(120 \\times 3 = 360\\) km.\n\nTotal distance: \\(500 + 360 = 860\\) km.\n\nAnswer: 860",
+ "reasoning_chars": 3436,
+ "decode_tok_s": 26.34,
+ "pass": true,
+ "extracted": "860",
+ "reference": "860",
+ "key": 206
+}

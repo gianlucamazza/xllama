@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796252444.0274453,
+ "t_end": 1796252457.9007778,
+ "t_first": 1796252444.5837452,
+ "t_last": 1796252457.8526921,
+ "time_to_answer_s": 13.825,
+ "ttft_s": 0.556,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 83,
+  "completion_tokens": 311,
+  "total_tokens": 394,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 240
+  }
+ },
+ "content": "Mark lost 10 pounds each month for 3 months, totaling 10 × 3 = 30 pounds. His final weight is 70 pounds. To find his initial weight, add the total loss to his final weight: 70 + 30 = 100. \n\nAnswer: 100",
+ "reasoning_chars": 753,
+ "decode_tok_s": 23.36,
+ "pass": true,
+ "extracted": "100",
+ "reference": "100",
+ "key": 548
+}

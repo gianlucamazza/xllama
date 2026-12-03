@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796251522.5488718,
+ "t_end": 1796251557.74645,
+ "t_first": 1796251523.713334,
+ "t_last": 1796251557.6947799,
+ "time_to_answer_s": 35.146,
+ "ttft_s": 1.164,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 141,
+  "completion_tokens": 736,
+  "total_tokens": 877,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "Elliott needs a total of 10,000 steps. He completed half of his steps on his walks to and from school. This implies he did 5,000 steps (half of 10,000). He also took an additional 1,000 steps walking with his friend. After his jog, he had 2,000 steps left. \n\nTo find the steps taken during the jog, we calculate the total steps he had done before the jog and subtract the remaining steps:\n\nTotal steps before jog = Steps on walks + Steps with friend = 5,000 + 1,000 = 6,000  \nSteps remaining after jog = 2,000  \n\nSteps taken during jog = Total steps before jog - Steps remaining = 6,000 - 2,000 = 4,000  \n\nAnswer: 4,000",
+ "reasoning_chars": 2102,
+ "decode_tok_s": 21.63,
+ "pass": false,
+ "extracted": "4000",
+ "reference": "2000",
+ "key": 407
+}

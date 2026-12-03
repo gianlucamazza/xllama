@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796261562.7897563,
+ "t_end": 1796261583.1958804,
+ "t_first": 1796261564.1100411,
+ "t_last": 1796261583.1656387,
+ "time_to_answer_s": 20.376,
+ "ttft_s": 1.32,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 95,
+  "completion_tokens": 513,
+  "total_tokens": 608,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 401
+  }
+ },
+ "content": "Jim spends 2 hours watching TV each time. He reads for half as long, which is \\( \\frac{1}{2} \\times 2 = 1 \\) hour. So per occurrence, he spends \\( 2 + 1 = 3 \\) hours on TV and reading.\n\nHe does this 3 times a week, so per week he spends \\( 3 \\times 3 = 9 \\) hours.\n\nOver 4 weeks, the total time is \\( 9 \\times 4 = 36 \\) hours.\n\nAnswer: 36",
+ "reasoning_chars": 1314,
+ "decode_tok_s": 26.87,
+ "pass": true,
+ "extracted": "36",
+ "reference": "36",
+ "key": 65
+}

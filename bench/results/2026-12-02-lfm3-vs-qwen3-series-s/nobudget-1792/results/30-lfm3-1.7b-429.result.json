@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263957.9134545,
+ "t_end": 1796263969.4453812,
+ "t_first": 1796263959.1784873,
+ "t_last": 1796263969.4074817,
+ "time_to_answer_s": 11.494,
+ "ttft_s": 1.265,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 91,
+  "completion_tokens": 279,
+  "total_tokens": 370,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 218
+  }
+ },
+ "content": "Indras has 6 letters. Half of 6 is 3. Her sister's name has 4 more letters than that half, so 3 + 4 = 7 letters. The total number of letters in both names is 6 + 7 = 13.\n\nAnswer: 13",
+ "reasoning_chars": 651,
+ "decode_tok_s": 27.18,
+ "pass": true,
+ "extracted": "13",
+ "reference": "13",
+ "key": 429
+}

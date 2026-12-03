@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796262271.467396,
+ "t_end": 1796262281.43424,
+ "t_first": 1796262272.7028992,
+ "t_last": 1796262281.373782,
+ "time_to_answer_s": 9.906,
+ "ttft_s": 1.236,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 88,
+  "completion_tokens": 237,
+  "total_tokens": 325,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 144
+  }
+ },
+ "content": "Ray started with 25 lollipops. He kept 5 for himself, so the remaining lollipops are \\(25 - 5 = 20\\). He shared these 20 lollipops equally among his four friends. To find how many each friend gets, divide 20 by 4:  \n\\[ 20 \\div 4 = 5 \\]  \nThus, each friend receives 5 lollipops.\n\nAnswer: 5",
+ "reasoning_chars": 457,
+ "decode_tok_s": 27.22,
+ "pass": true,
+ "extracted": "5",
+ "reference": "5",
+ "key": 435
+}

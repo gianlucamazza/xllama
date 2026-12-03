@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796250574.6079357,
+ "t_end": 1796250584.5099208,
+ "t_first": 1796250575.7420638,
+ "t_last": 1796250584.4723911,
+ "time_to_answer_s": 9.864,
+ "ttft_s": 1.134,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 81,
+  "completion_tokens": 239,
+  "total_tokens": 320,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 143
+  }
+ },
+ "content": "Let \\( H \\) be the number of copies Harald sold. Marilyn sold 10 times as many, so she sold \\( 10H \\) copies. Together they sold 88,000 copies:\n\n\\[\nH + 10H = 11H = 88,000\n\\]\n\nSolve for \\( H \\):\n\n\\[\nH = \\frac{88,000}{11} = 8,000\n\\]\n\nThus, Harald sold 8,000 copies.\n\nAnswer: 8000",
+ "reasoning_chars": 426,
+ "decode_tok_s": 27.26,
+ "pass": true,
+ "extracted": "8000",
+ "reference": "8000",
+ "key": 88
+}

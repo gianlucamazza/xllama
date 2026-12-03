@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796264099.199499,
+ "t_end": 1796264114.6270096,
+ "t_first": 1796264100.7527335,
+ "t_last": 1796264114.5895243,
+ "time_to_answer_s": 15.39,
+ "ttft_s": 1.553,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 113,
+  "completion_tokens": 375,
+  "total_tokens": 488,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 298
+  }
+ },
+ "content": "Mary has 6 jars of sprinkles, and each jar can decorate 8 cupcakes.  \nTotal cupcakes that can be decorated = \\(6 \\times 8 = 48\\) cupcakes.  \n\nEach pan holds 12 cupcakes.  \nNumber of pans needed = \\(\\frac{48}{12} = 4\\) pans.\n\nAnswer: 4",
+ "reasoning_chars": 1034,
+ "decode_tok_s": 27.03,
+ "pass": true,
+ "extracted": "4",
+ "reference": "4",
+ "key": 469
+}

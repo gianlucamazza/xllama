@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263342.9803326,
+ "t_end": 1796263359.884259,
+ "t_first": 1796263344.279319,
+ "t_last": 1796263359.8460267,
+ "time_to_answer_s": 16.866,
+ "ttft_s": 1.299,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 94,
+  "completion_tokens": 422,
+  "total_tokens": 516,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 331
+  }
+ },
+ "content": "Brian initially has 20 video games, but he lost 5 before the comparison. So his current number of video games is \\(20 - 5 = 15\\).\n\nBobby has 5 fewer than 3 times as many video games as Brian does. Therefore, Bobby's number is \\(3 \\times 15 - 5 = 45 - 5 = 40\\).\n\nThus, Bobby has 40 video games.\n\nAnswer: 40",
+ "reasoning_chars": 1219,
+ "decode_tok_s": 27.04,
+ "pass": true,
+ "extracted": "40",
+ "reference": "40",
+ "key": 135
+}

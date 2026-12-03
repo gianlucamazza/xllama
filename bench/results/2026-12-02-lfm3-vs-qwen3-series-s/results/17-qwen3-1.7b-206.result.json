@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250907.185115,
+ "t_end": 1796250941.9093013,
+ "t_first": 1796250908.1561925,
+ "t_last": 1796250941.8587253,
+ "time_to_answer_s": 34.674,
+ "ttft_s": 0.971,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 125,
+  "completion_tokens": 736,
+  "total_tokens": 861,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "To calculate the total kilometers Michael rode his bike, we break the problem into two periods:\n\n1. **First Period (4 weeks):**  \n   - Rides per week: 5 times  \n   - Distance per ride: 25 km  \n   - Total kilometers: $4 \\text{ weeks} \\times 5 \\text{ rides/week} \\times 25 \\text{ km} = 500 \\text{ km}$  \n\n2. **Second Period (3 weeks):**  \n   - Rides per week: 2 times  \n   - Distance per ride: 60 km  \n   - Total kilometers: $3 \\text{ weeks} \\times 2 \\text{ rides/week} \\times 60 \\text{ km} = 360 \\text{ km}$  \n\n**Total kilometers:** $500 + 360 = 860$ km  \n\nAnswer: 860",
+ "reasoning_chars": 1715,
+ "decode_tok_s": 21.81,
+ "pass": true,
+ "extracted": "860",
+ "reference": "860",
+ "key": 206
+}

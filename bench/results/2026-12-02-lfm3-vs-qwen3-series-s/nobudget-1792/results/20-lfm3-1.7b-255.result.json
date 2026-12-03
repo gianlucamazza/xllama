@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796263643.4391468,
+ "t_end": 1796263714.4437296,
+ "t_first": 1796263644.817777,
+ "t_last": 1796263714.402791,
+ "time_to_answer_s": 70.964,
+ "ttft_s": 1.379,
+ "finish_reason": "length",
+ "usage": {
+  "prompt_tokens": 99,
+  "completion_tokens": 1792,
+  "total_tokens": 1891,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 1792
+  }
+ },
+ "content": "",
+ "reasoning_chars": 6636,
+ "decode_tok_s": 25.74,
+ "pass": false,
+ "extracted": null,
+ "reference": "192",
+ "key": 255
+}

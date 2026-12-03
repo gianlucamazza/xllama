@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796252327.554557,
+ "t_end": 1796252361.631216,
+ "t_first": 1796252328.3803902,
+ "t_last": 1796252361.5790179,
+ "time_to_answer_s": 34.024,
+ "ttft_s": 0.826,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 108,
+  "completion_tokens": 728,
+  "total_tokens": 836,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 536
+  }
+ },
+ "content": "To determine how much Elvis needs to save each day in the second half of the month, we start by assuming the month has 30 days. The first half (15 days) and the second half (15 days) are each equally divided. Let $ x $ be the daily savings in the first half. The second half requires twice as much, so $ 2x $ per day.\n\nThe total savings equation is:\n$$\n15x + 15(2x) = 1125\n$$\nSimplifying:\n$$\n15x + 30x = 45x = 1125\n$$\nSolving for $ x $:\n$$\nx = \\frac{1125}{45} = 25\n$$\nThus, the second half requires $ 2x = 50 $ dollars per day.\n\nAnswer: 50",
+ "reasoning_chars": 1979,
+ "decode_tok_s": 21.9,
+ "pass": true,
+ "extracted": "50",
+ "reference": "50",
+ "key": 541
+}

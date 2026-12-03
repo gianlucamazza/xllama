@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796252722.6613028,
+ "t_end": 1796252763.0427947,
+ "t_first": 1796252724.1463716,
+ "t_last": 1796252763.0030305,
+ "time_to_answer_s": 40.342,
+ "ttft_s": 1.485,
+ "finish_reason": "length",
+ "usage": {
+  "prompt_tokens": 109,
+  "completion_tokens": 1024,
+  "total_tokens": 1133,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 791
+  }
+ },
+ "content": "We need to calculate Antonella's commission for selling goods worth $2500. The commission structure is:\n- For sales of $1000 or less, you earn 30% commission.\n- For sales over $1000, you earn an additional 10% commission on the amount over $1000.\n\nInterpretation: \n- The first $1000 is subject to 30% commission.\n- Any amount above $1000 gets an extra 10% commission on that portion.\n\nThus, total commission = (30% of the first $1000) + (30% of the entire amount? Or 30% on all? Let's read carefully: \"If you sell goods worth $1000, you earn a 30% commission.\" This suggests that for exactly $1000, you get 30%. For amounts over $1000, you get 30% on the first $1000 and an additional 10% on the amount over $1000. So:\n- Commission on first $1000: 30% of $1000 = 0.30 × 1000 = $300.\n- Additional commission on",
+ "reasoning_chars": 2566,
+ "decode_tok_s": 26.33,
+ "pass": false,
+ "extracted": "300",
+ "reference": "450",
+ "key": 552
+}

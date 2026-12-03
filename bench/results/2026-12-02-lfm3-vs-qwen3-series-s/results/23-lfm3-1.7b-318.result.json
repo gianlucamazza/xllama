@@ -1,0 +1,29 @@
+{
+ "model": "lfm3-1.7b",
+ "status": 200,
+ "t0": 1796251647.518564,
+ "t_end": 1796251661.6815188,
+ "t_first": 1796251648.8599858,
+ "t_last": 1796251661.6422422,
+ "time_to_answer_s": 14.124,
+ "ttft_s": 1.341,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 97,
+  "completion_tokens": 347,
+  "total_tokens": 444,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 248
+  }
+ },
+ "content": "The number of boys is 30.  \nThe number of girls is 3 times the number of boys: \\(3 \\times 30 = 90\\).  \nThe number of nongendered children is \\(\\frac{1}{10}\\) of the number of boys: \\(\\frac{1}{10} \\times 30 = 3\\).  \n\nTotal children = boys + girls + nongendered = \\(30 + 90 + 3 = 123\\).\n\nAnswer: 123",
+ "reasoning_chars": 761,
+ "decode_tok_s": 27.07,
+ "pass": true,
+ "extracted": "123",
+ "reference": "123",
+ "key": 318
+}

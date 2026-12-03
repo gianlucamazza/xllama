@@ -1,0 +1,29 @@
+{
+ "model": "qwen3-1.7b",
+ "status": 200,
+ "t0": 1796250235.4296045,
+ "t_end": 1796250262.9744556,
+ "t_first": 1796250236.27046,
+ "t_last": 1796250262.9242663,
+ "time_to_answer_s": 27.495,
+ "ttft_s": 0.841,
+ "finish_reason": "stop",
+ "usage": {
+  "prompt_tokens": 109,
+  "completion_tokens": 595,
+  "total_tokens": 704,
+  "prompt_tokens_details": {
+   "cached_tokens": 42
+  },
+  "completion_tokens_details": {
+   "reasoning_tokens": 479
+  }
+ },
+ "content": "Janet's total payment includes the cost of materials ($500), the jeweler's construction ($800), and 10% insurance on the total cost. \n\n1. **Materials + Construction**: $500 + $800 = $1,300  \n2. **Insurance**: 10% of $1,300 = $130  \n3. **Total Payment**: $1,300 + $130 = $1,430  \n\nAnswer: 1430",
+ "reasoning_chars": 1421,
+ "decode_tok_s": 22.29,
+ "pass": true,
+ "extracted": "1430",
+ "reference": "1430",
+ "key": 61
+}

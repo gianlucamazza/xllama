@@ -28,7 +28,8 @@ namespace xllama {
 // that does not reason by default (model_is_thinking false) whose template
 // has a thinking path and a no-think path that chat_format_for renders —
 // Qwen3 and Qwen3.5 hybrids (not Qwen3 Coder or Instruct ids, which have no
-// thinking path), MiniCPM5, SmolLM3 and the catalogue Gemma 4 E2B IT checkpoint.
+// thinking path), MiniCPM5, SmolLM3, Granite 4.2 and the catalogue Gemma 4 E2B
+// IT checkpoint; and LFM3, which reasons by default and can be turned off.
 // False for a thinking-only model
 // (LFM2.5 Thinking, lfm25-8b-a1b: no off switch), for a model without
 // reasoning, and for unqualified Gemma checkpoints.

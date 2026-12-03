@@ -1,0 +1,34 @@
+{
+ "per_model": {
+  "qwen3-1.7b": {
+   "n": 50,
+   "passed": 42,
+   "length": 2,
+   "errors": 0,
+   "median_tta_s": 28.32,
+   "p90_tta_s": 37.23,
+   "median_decode_tok_s": 22.29,
+   "median_completion_tokens": 616.0,
+   "peak_ws_mib": 1439
+  },
+  "lfm3-1.7b": {
+   "n": 50,
+   "passed": 44,
+   "length": 6,
+   "errors": 0,
+   "median_tta_s": 20.1,
+   "p90_tta_s": 40.13,
+   "median_decode_tok_s": 26.88,
+   "median_completion_tokens": 506.5,
+   "peak_ws_mib": 1221
+  }
+ },
+ "rules": {
+  "complete_no_errors": true,
+  "speed_lfm3_median_tta_at_least_15pct_lower": true,
+  "accuracy_lfm3_ge_qwen3_minus_3": true,
+  "lfm3_peak_ws_le_3584": true
+ },
+ "speed_ratio": 0.71,
+ "decision": "ENTER"
+}
