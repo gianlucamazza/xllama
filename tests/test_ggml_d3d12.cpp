@@ -1464,11 +1464,12 @@ TEST_CASE("d3d12 backend options: read from the five knob files, off unless aske
     CHECK_FALSE(none.gpu_quant);
     CHECK_FALSE(none.dispatch_timing);
     CHECK(none.prefill_columns == 1);
+    CHECK_FALSE(none.segment);
     // The backend reads exactly these files, each once.
     std::sort(asked.begin(), asked.end());
     CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
                                             "d3d12-gpu-quant.txt", "d3d12-prefill-columns.txt",
-                                            "d3d12-rope.txt"});
+                                            "d3d12-rope.txt", "d3d12-segment.txt"});
 
     const auto all = xllama::d3d12_backend_options_from([](const char* name) {
         return std::string(name) == "d3d12-prefill-columns.txt" ? std::string(" 4\n")
@@ -1479,6 +1480,7 @@ TEST_CASE("d3d12 backend options: read from the five knob files, off unless aske
     CHECK(all.gpu_quant);
     CHECK(all.dispatch_timing);
     CHECK(all.prefill_columns == 4);
+    CHECK(all.segment);
 
     // One knob does not switch another on, and a value that is not the knob's
     // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).
@@ -1497,4 +1499,5 @@ TEST_CASE("d3d12 backend options: read from the five knob files, off unless aske
     CHECK_FALSE(one.gpu_quant);
     CHECK_FALSE(one.dispatch_timing);
     CHECK(one.prefill_columns == 1);
+    CHECK_FALSE(one.segment);
 }

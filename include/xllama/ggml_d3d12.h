@@ -145,6 +145,9 @@ struct D3d12BackendOptions {
     bool gpu_quant = false;       // d3d12-gpu-quant.txt = 1 (ADR 0017)
     bool dispatch_timing = false; // d3d12-dispatch-timing.txt = 1 (#421)
     int prefill_columns = 1;      // d3d12-prefill-columns.txt = 4 (#778)
+    // d3d12-segment.txt = 1 (#753): the GPU-resident layer segment. Its
+    // kernels arrive one PR at a time; each one takes effect only with this on.
+    bool segment = false;
 };
 
 // The options a set of knob files asks for: `read(name)` returns the text of

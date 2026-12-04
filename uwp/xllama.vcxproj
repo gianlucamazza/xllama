@@ -380,6 +380,7 @@
   <!-- xllama shared bridge -->
   <ItemGroup>
     <ClCompile Include="..\src\bridge\inference.cpp" />
+    <ClCompile Include="..\src\bridge\tensor_capture_eval.cpp" />
     <ClCompile Include="..\src\bridge\session.cpp" />
     <ClCompile Include="..\src\bridge\session_llama.cpp" />
     <ClCompile Include="..\src\bridge\session_ort.cpp" />
