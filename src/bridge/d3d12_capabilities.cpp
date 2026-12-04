@@ -19,13 +19,14 @@ std::string format_d3d12_capabilities_json(const D3d12DeviceCapabilities& caps) 
                               {"device_removed_reason_hresult", q.device_removed_reason_hresult}};
     };
     return nlohmann::json{
-        {"schema_version", 3},
+        {"schema_version", 4},
         {"device_created", caps.device_created},
         {"backend_ready", caps.backend_ready},
         {"adapter_luid", caps.adapter_luid},
         {"software_adapter", caps.software_adapter},
         {"feature_level_through_12_1", caps.feature_level_through_12_1},
         {"shader_model_through_6_4", caps.shader_model_through_6_4},
+        {"shader_model_highest", caps.shader_model_highest},
         {"resource_binding_tier", caps.resource_binding_tier},
         {"resource_heap_tier", caps.resource_heap_tier},
         {"root_signature_query_hresult", caps.root_signature_query_hresult},
@@ -87,11 +88,14 @@ D3d12DeviceCapabilities collect_device_capabilities(ID3D12Device* device,
         caps.feature_level_through_12_1 =
             std::to_string(level >> 12) + "." + std::to_string((level >> 8) & 15);
     }
-    // init_gpu ran the one shader-model query (#796). The receipt field reports
-    // through 6.4, the highest packaged compute target.
-    if (backend.shader_model && backend.shader_model->known)
+    // init_gpu ran the one shader-model query (#796). One field reports through
+    // 6.4, the highest packaged compute target; the other is what the runtime
+    // returned, so a device above 6.4 is visible in the receipt.
+    if (backend.shader_model && backend.shader_model->known) {
         caps.shader_model_through_6_4 =
             d3d12_shader_model_text(std::min(backend.shader_model->highest, kD3d12ShaderModel6_4));
+        caps.shader_model_highest = d3d12_shader_model_text(backend.shader_model->highest);
+    }
 
     D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
     if (SUCCEEDED(
