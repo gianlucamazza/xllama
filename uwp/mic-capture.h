@@ -20,6 +20,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,14 +40,19 @@ std::vector<CaptureDevice> list_capture_devices(std::string* status = nullptr);
 // Microphone consent from the app window. A headless probe has no window, so
 // the system cannot ask the user, and an app with no recorded consent gets
 // AccessDenied (Series S, 1.12.0.3462; App privacy cannot be changed in
-// Developer Mode). When LocalState\mic-consent.flag is present (consumed), this
-// opens a MediaCapture audio session from the UI thread, which raises the
-// system prompt the user answers with the pad, and writes the outcome to
-// mic-consent-result.txt: Allowed, Denied, NoDevice or "error 0x..." on the
-// first line, then the recorded access (mic_capability_access) before and after
-// the request on the second. Dictation
-// will ask the same way on first use. Call on the UI thread; it returns at
-// once and finishes asynchronously.
+// Developer Mode). This opens a MediaCapture audio session from the UI thread,
+// which raises the system prompt the user answers with the pad, and hands
+// |done| the outcome on the UI thread: "Allowed", "Denied", "NoDevice" or
+// "error 0x...". GUI dictation asks this way on first use. Call on the UI
+// thread; it returns at once and finishes asynchronously.
+using MicConsentDone = std::function<void(const std::string& outcome)>;
+void request_mic_consent(MicConsentDone done);
+
+// The same request for a console check: when LocalState\mic-consent.flag is
+// present (consumed), request_mic_consent runs and the outcome goes to
+// mic-consent-result.txt, the outcome on the first line, then the recorded
+// access (mic_capability_access) before and after the request on the second.
+// Call on the UI thread.
 void start_mic_consent_if_requested();
 
 // AppCapability("microphone").CheckAccess() by name: the consent the system has

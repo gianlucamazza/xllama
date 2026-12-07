@@ -907,3 +907,24 @@ Themes of the new commits, with the issue each could inform:
 | Xbox One S build                                       | `556824a`, `6102e29`, `bc4e6ee`, `07d7d5a`, `5e39191`, `ca0aadc`, `935daba`; `scripts/compile-gpugemv-fxc.{sh,ps1}`                       | out of scope                      | Every shader is DXBC `cs_5_1` via fxc, `/Od` by default with `/O2 /Gfp` under `FXC_O2_SAFE`. The commits record fxc optimizer crashes or miscompiles on unrolled strided reductions. `/arch:AVX2` is still removed for every target in `uwp/ggml-uwp.vcxproj` and `uwp/llama-common-uwp.vcxproj`, which changes the Series S/X CPU reference (see #590 note). `Identity` `Version` is `1.11.2.0`. |
 
 Evidence present: one new doctest case (GET_ROWS Q8_0) and `tests/test_startup_progress.cpp`. Python harnesses `tests/pithos_{parity,state,bench}.py` that CI does not run. Selftest rows for UPSCALE and the vision Q8_0/F16 matmuls (`run_upscale_case`, `9041a16`, `57efd3c`, `02bf10d`). Console log excerpts are pasted into `docs/all-gpu-inference.md` (build `1.11.2.116`, SmolVLM-256M: `graph splits = 1`, encoder 1,271 ms, prefill 3,684 ms; Pithos 44.8 tok/s). That page does not name the device, though the commits target the Xbox One S GCN2. There is still **no `bench/results/` row, no raw log and no device receipt**. No parity numbers against ggml-cpu are given for FA, softmax or the F32X paths, only the answer text (" Red square.").
+
+## Inventory addendum, 2026-12-07
+
+Compared against upstream [e07c1c2](https://github.com/gianlucamazza/xllama/commit/e07c1c249ff024c58b8a566b740e9a2fe4837f28). Only Git objects were read; nothing from a fork was built or run (`NOT_RUN`). The dispositions below are proposals; the detail, the labels and the proposed sequence are in the [2026-12-07 assessment](research/community-integration-2026-12-07.md).
+
+| Fork / branch                                       | SHA                                        | Ahead / behind |
+| --------------------------------------------------- | ------------------------------------------ | -------------- |
+| `Sco-a/xllama` / `feat/ones-gpu-vision-cols2`       | `097a19ef2188355ad2b935f18b537a98644d92c9` | 239 / 297      |
+| `Sco-a/xllama` / `debug/norm-weight-path`           | `b76022405cc2496b8ba1490657e191c8e092d276` | 249 / 297      |
+| `vetax-by/xllama` / `build/operand-default-e2e-…`   | `1bd75f35451554e9f151528a7e5fa125401a3ad4` | 60 / 521       |
+| `raze-raptor/xllama` / `claude/serene-galileo-…`    | `9a06d6580aa3f98518ddb62962a5b34b27f46e6e` | 3 / 0          |
+| `raze-raptor/xllama` / `claude/admiring-edison-…`   | `60bab50d805f1581854e9235300aaf025442d0e8` | 8 / 0          |
+| `raze-raptor/xllama` / `claude/practical-babbage-…` | `66dd24885c81a643a464728bbfa8004ad607dc9d` | 3 / 0          |
+| `raze-raptor/xllama` / `claude/sleepy-hypatia-…`    | `79899b013e05acc231c2a90ff126f06fd0cd384f` | 1 / 0          |
+| `ChristopheCONIGLIO/xAIstudio` / `main`             | `a3ba18df` (2026-12-07)                    | 125 / 108      |
+
+- **Chorss, christopherbearman, bjoern2088.** Chorss `main` equals upstream and its `feat/d3d12-*` branches are no longer advertised. The other two are at the tips already reviewed. The verdicts stand.
+- **Sco-a — RESEARCH-INPUT for #753 and #754; fork-native paths NOT-TAKEN.** The fork fused ADD, RMSNorm and MUL and then fixed a wrong-output bug in [`52d62269`](https://github.com/Sco-a/xllama/commit/52d622694f934138cf1a4a1d895106c2efe3436d): the matcher paired nodes that another backend's split runs. `main` has no fusion and no test for that case. The rule to carry into #753 is to pair only nodes the split dispatches.
+- **vetax-by — RESEARCH-INPUT; the #668 credit is unchanged.** The new commits are diagnostics for a CPU-versus-hybrid drift whose cause is not located. Streamed-versus-resident parity is still N/D, and the published I/O figures are logical bytes.
+- **raze-raptor — RESEARCH-INPUT for #690 and #968.** A new fork. Its RPC work stays inside llama.cpp's RPC backend, with host receipts marked simulated and no console result. Eleven other branches hold upstream-authored commits.
+- **ChristopheCONIGLIO/xAIstudio — no action.** A product and UI fork that keeps the upstream credit; its `src/bridge` changes port upstream's reasoning budget and speech fallback.

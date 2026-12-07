@@ -121,8 +121,8 @@ inline void refuse_field(TextBox const& box, TextBlock const& line, std::wstring
 }
 
 // Bottom-bar button content: a Segoe MDL2 Assets glyph (system font on Xbox)
-// then the label. Every bar button (Settings, New, History, Image, Address,
-// Run, Cancel) uses it, so they share one layout.
+// then the label. Every bar button but the icon-only Dictate (Settings, New, History, Image,
+// Address, Run, Cancel) uses it, so they share one layout.
 inline StackPanel make_icon_label(wchar_t glyph, std::wstring const& label) {
     StackPanel content;
     content.Orientation(Orientation::Horizontal);
@@ -225,6 +225,27 @@ inline void revalidate_on_edit(TextBox const& box, TextBlock const& line,
             if (valid(::xllama::wstring_to_utf8(std::wstring(sender.as<TextBox>().Text().c_str()))))
                 clear_field_error(line);
         });
+}
+
+// Bottom-bar Dictate button (GUI dictation): the microphone glyph alone, red
+// while recording, so the bar keeps its width next to Address. Narrator hears
+// "Dictate" / "Stop dictation"; the tooltip names hold X too. The status line
+// says what A and B do while it records.
+inline constexpr wchar_t kDictateGlyph = 0xE720; // Microphone
+
+inline void apply_dictate_bar_button(Button const& btn, bool recording) {
+    FontIcon icon;
+    icon.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Segoe MDL2 Assets"));
+    icon.Glyph(std::wstring(1, kDictateGlyph));
+    icon.FontSize(18);
+    if (recording)
+        icon.Foreground(winrt::Windows::UI::Xaml::Media::SolidColorBrush({255, 240, 80, 70}));
+    btn.Content(icon);
+    const wchar_t* name = recording ? L"Stop dictation" : L"Dictate";
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(btn, name);
+    ToolTipService::SetToolTip(btn,
+                               winrt::box_value(recording ? L"Stop dictation (A), discard (B)"
+                                                          : L"Dictate (A), or hold X anywhere"));
 }
 
 inline std::wstring format_diffuse_stage(const std::string& stage) {

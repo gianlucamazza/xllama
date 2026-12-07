@@ -1,0 +1,7 @@
+# md4c, the Markdown parser of the console chat view (#851).
+# Source: https://github.com/mity/md4c, tag v0.6.0 (commit 7fc1815a5eeba2af7d6120a76202bf59f3b6e6e4,
+# 2026-09-17), files src/md4c.c and src/md4c.h, unmodified.
+# Licence: MIT, LICENSES/md4c-LICENSE (upstream LICENSE.md, same tag).
+# check-coherence.py fails when a file here differs from its line below.
+b9102e0ddfdfd494fdda903f79c554ffaab7e87b4eeb85b4c113057dee3e0728  md4c.c
+d0c14762f1eac3cd9d1c08c3a287b61d93ee2382e5a22ee48f5a6f3ad2c2349d  md4c.h

@@ -100,6 +100,9 @@ import numpy as np
 SCHEMA = "xllama.control-declaration/v1"
 SCHEMA_V2 = "xllama.control-declaration/v2"
 SCHEMA_V3 = "xllama.control-declaration/v3"
+# v4: a v3 WARP fixture declaration that names its fixture, GPU layer count and
+# dispatches per call (tests/windows/d3d12-model/declaration-segment.json).
+SCHEMA_V4 = "xllama.control-declaration/v4"
 QK_K = 256
 # Weight types whose CPU kernels quantize the activation operand with q8_K.
 Q8_K_WEIGHTS = {"q2_K", "q3_K", "q4_K", "q5_K", "q6_K"}
@@ -124,7 +127,8 @@ def load_declaration(path: Path, need: str):
         decl = json.loads(raw)
     except (OSError, ValueError) as e:
         raise Invalid(f"cannot read declaration {path}: {e}") from None
-    want = {"reference": (SCHEMA_V2, SCHEMA_V3), "distribution": (SCHEMA_V2, SCHEMA_V3)}.get(
+    want = {"reference": (SCHEMA_V2, SCHEMA_V3, SCHEMA_V4),
+            "distribution": (SCHEMA_V2, SCHEMA_V3, SCHEMA_V4)}.get(
         need, (SCHEMA,))
     if not isinstance(decl, dict) or decl.get("schema") not in want:
         raise Invalid(f"declaration schema must be {' or '.join(want)} for the {need} mode")
@@ -169,7 +173,7 @@ def load_declaration(path: Path, need: str):
                 or any(i not in declared for i in ids)):
             raise Invalid("declaration distribution.prompts must list distinct declared prompt ids")
         out["prompts"] = {i: declared[i] for i in ids}
-        out["kld_floor"] = _kld_floor(d) if decl["schema"] == SCHEMA_V3 else None
+        out["kld_floor"] = _kld_floor(d) if decl["schema"] in (SCHEMA_V3, SCHEMA_V4) else None
     else:
         s = decl.get("spread")
         out["margin"] = _number(s, "margin", "spread", 1.0, 1e6)
