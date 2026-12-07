@@ -25,8 +25,10 @@ struct AutopilotAction {
     std::string op;   // send|new_chat|load_chat|set_model|set_api|set_routing|set_sampling|
                       // set_kv_reuse|set_taesd|set_system_prompt|wait_idle|generate_image|
                       // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|
-                      // dump_dashboard|focus|press|wait|quit
-    std::wstring arg; // text / id / model, pane or start_train name / image prompt / rate label
+                      // dump_dashboard|focus|press|wait|set_dictation|dictate_wav|
+                      // dictate_hold|dictate_discard|quit
+    std::wstring arg; // text / id / model, pane or start_train name / image prompt / rate label /
+                      // dictation model / LocalState WAV name
     // The name the host waits for at a rendez-vous, kept in its own slot rather
     // than sharing `arg`. show_pane carries BOTH a pane name and a label, and
     // the parser's single payload slot fills from the first key it finds with
@@ -43,7 +45,15 @@ struct AutopilotAction {
     std::string hardware;
     bool has_hardware{false}; // 'hardware' was present: a value that is not a
                               // SKU name is refused, not read as "undeclared"
-    int steps{1};             // generate_image (diffusion/request.h contract)
+    // set_dictation: the Whisper language GUI dictation transcribes in. Only
+    // set_dictation reads it, so it is refused on any other op.
+    std::string language;
+    bool has_language{false};
+    // dictate_hold / dictate_discard: how long the microphone records before
+    // X is released (or B pressed), in [kDictateHoldMinMs, kDictateHoldMaxMs].
+    int hold_ms{0};
+    bool has_hold_ms{false};
+    int steps{1}; // generate_image (diffusion/request.h contract)
     std::uint32_t seed{42};
     bool enabled{false};            // set_api / set_kv_reuse / set_taesd
     bool has_enabled{false};        // 'enabled' was present (set_kv_reuse and set_taesd
@@ -65,8 +75,15 @@ struct AutopilotAction {
 inline constexpr int kAutopilotMaxWaitSeconds = 120;
 
 // Bottom-bar buttons focus/press can name: settings|new|history|image|address|
-// run|cancel, in bar order. image and address do not exist in the Store SKU.
+// dictate|run|cancel, in bar order. image, address and dictate do not exist in
+// the Store SKU (dictate also needs an ORT build; the driver reports a missing
+// button at run time).
 bool autopilot_bar_target_known(const std::string& target, bool store_sku);
+// The bounds of hold_ms. Below 200 ms a press is a tap, not speech; above
+// 25 s the recording would run into the 30 s cap (audio::kAsrMaxSeconds),
+// which ends it without the release the op exists to test.
+inline constexpr int kDictateHoldMinMs = 200;
+inline constexpr int kDictateHoldMaxMs = 25000;
 
 // Every op the driver implements. Also the list check-coherence.py holds the
 // documentation side of.
@@ -82,7 +99,8 @@ bool autopilot_op_known(const std::string& op);
 // a failure that reads exactly like a product failure. Nothing here touches the
 // device, so there is no reason to find out late.
 //
-// |store_sku| exists because set_api is rejected in the Store SKU, and taking
+// |store_sku| exists because set_api and the dictation ops (the Store package
+// declares no microphone) are rejected in the Store SKU, and taking
 // it as a parameter rather than reading a macro is what makes both branches
 // testable on the host.
 //

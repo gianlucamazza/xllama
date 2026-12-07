@@ -78,6 +78,15 @@ struct AppSettings {
     // applies only to a turn that reasons on the llama.cpp backend
     // (chat_reasoning_budget).
     int reasoning_budget = kReasoningBudgetOff;
+    // GUI dictation (ADR 0016 §7). No default language or model: both stay
+    // empty until the first dictation's setup dialog, or Settings, picks them.
+    // The language is a Whisper code (asr::whisper_languages); any other value
+    // is rejected and reads back empty. The model is a catalogue id.
+    std::string dictation_language;
+    std::string dictation_model;
+    // DeviceInformation id of a pinned microphone; empty = the system default
+    // (mic_select.h).
+    std::string dictation_device;
 
     bool operator==(const AppSettings& o) const;
 };

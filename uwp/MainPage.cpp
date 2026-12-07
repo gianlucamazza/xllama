@@ -232,8 +232,10 @@ void MainPageController::BuildUI() {
 
     // Segoe MDL2 Assets glyphs (system font on Xbox) instead of ASCII stand-ins,
     // via make_icon_label. Bar width at 2x scale (960 epx, 48 epx side
-    // margins): five 100-epx buttons, Run and Cancel at 120, and 12-epx gaps
-    // take 812 of 864 epx, so the bar fits with Cancel and no tightening.
+    // margins): five 100-epx buttons, the icon-only Dictate at 56, Run and
+    // Cancel at 104, and 12-epx gaps take 848 of 864 epx, so the bar fits with
+    // Cancel and no tightening. Without dictation (the Store SKU has neither
+    // Image, Address nor Dictate) it is narrower.
     m_settingsButton = Button();
     m_settingsButton.Content(make_icon_label(0xE713, L"Settings"));
     m_settingsButton.MinWidth(100);
@@ -263,9 +265,19 @@ void MainPageController::BuildUI() {
     m_addressButton.IsEnabled(false);
     #endif
 
+    #ifdef XLLAMA_GUI_DICTATION
+    // Hold X anywhere does the same; this is the A-press way (A starts, A
+    // again stops, B discards).
+    // Icon only, so the bar still fits next to Address (width note above).
+    m_dictateButton = Button();
+    apply_dictate_bar_button(m_dictateButton, /*recording=*/false);
+    m_dictateButton.MinWidth(56);
+    m_dictateButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
+    #endif
+
     m_runButton = Button();
     m_runButton.Content(make_icon_label(0xE768, L"Run"));
-    m_runButton.MinWidth(120);
+    m_runButton.MinWidth(104);
     m_runButton.Margin(ThicknessHelper::FromLengths(0, 0, 12, 0));
     m_runButton.IsEnabled(false); // disabled until EnsureModelAsync confirms model is ready
 
@@ -273,7 +285,7 @@ void MainPageController::BuildUI() {
     // E711 (Cancel, an X): the Stop square E71A read as an empty checkbox on TV.
     m_cancelButton.Content(make_icon_label(0xE711, L"Cancel"));
     m_cancelButton.IsEnabled(false);
-    m_cancelButton.MinWidth(120);
+    m_cancelButton.MinWidth(104);
 
     btnPanel.Children().Append(m_settingsButton);
     btnPanel.Children().Append(m_newChatButton);
@@ -281,6 +293,9 @@ void MainPageController::BuildUI() {
     #ifndef XLLAMA_STORE_SKU
     btnPanel.Children().Append(m_imageButton);
     btnPanel.Children().Append(m_addressButton); // pad order: Image -> Address -> Run
+    #endif
+    #ifdef XLLAMA_GUI_DICTATION
+    btnPanel.Children().Append(m_dictateButton);
     #endif
     btnPanel.Children().Append(m_runButton);
     btnPanel.Children().Append(m_cancelButton);
@@ -359,6 +374,12 @@ void MainPageController::Init() {
             s->ShowImageDialog();
     });
     #endif
+    #ifdef XLLAMA_GUI_DICTATION
+    m_dictateButton.Click([self](IInspectable const&, RoutedEventArgs const&) {
+        if (auto s = self.lock())
+            s->OnDictateClick();
+    });
+    #endif
 
     // B button (gamepad Back). On Xbox an unhandled BackRequested is the shell's
     // cue to suspend the app and return to Home, so a B press anywhere outside a
@@ -393,6 +414,9 @@ void MainPageController::Init() {
                 s->m_outputBody.Blocks().Clear();
                 s->m_currentParagraph = winrt::Windows::UI::Xaml::Documents::Paragraph();
                 s->m_outputBody.Blocks().Append(s->m_currentParagraph);
+                // A reply still streaming goes on in the cleared view, from here.
+                s->m_reply_text.clear();
+                s->m_reply.start(s->m_currentParagraph);
                 s->m_metricsText.Text(L"");
                 s->m_last_inference.reset();
                 s->m_live_decode_tok_s.reset();
@@ -410,6 +434,36 @@ void MainPageController::Init() {
                 break;
             }
         });
+
+    #ifdef XLLAMA_GUI_DICTATION
+    // Hold X to dictate: record while X is down, transcribe on release.
+    // handledEventsToo, as the History list does, so a focused control that
+    // marks the key handled (a ListView, a button) cannot swallow the press or,
+    // worse, the release that ends the recording. A held key repeats its
+    // KeyDown; only the first one starts.
+    m_root.AddHandler(UIElement::KeyDownEvent(),
+                      winrt::box_value(winrt::Windows::UI::Xaml::Input::KeyEventHandler(
+                          [self](IInspectable const&,
+                                 winrt::Windows::UI::Xaml::Input::KeyRoutedEventArgs const& e) {
+                              if (e.Key() != winrt::Windows::System::VirtualKey::GamepadX)
+                                  return;
+                              e.Handled(true);
+                              if (auto s = self.lock())
+                                  s->OnDictationKeyDown(e.KeyStatus().WasKeyDown);
+                          })),
+                      true);
+    m_root.AddHandler(UIElement::KeyUpEvent(),
+                      winrt::box_value(winrt::Windows::UI::Xaml::Input::KeyEventHandler(
+                          [self](IInspectable const&,
+                                 winrt::Windows::UI::Xaml::Input::KeyRoutedEventArgs const& e) {
+                              if (e.Key() != winrt::Windows::System::VirtualKey::GamepadX)
+                                  return;
+                              e.Handled(true);
+                              if (auto s = self.lock())
+                                  s->OnDictationKeyUp();
+                          })),
+                      true);
+    #endif
 
     // Smart autoscroll: track whether the user is at the bottom of the scroll view.
     // Auto-scroll is suppressed while the user has manually scrolled up during streaming.
@@ -461,29 +515,22 @@ void MainPageController::Init() {
 // UI helpers (must be called on UI thread)
 // ---------------------------------------------------------------------------
 
+double MainPageController::ReplyWidth() const {
+    const double width = m_outputBody ? m_outputBody.ActualWidth() : 0.0;
+    return width > 0 ? width - 24 : 1500.0;
+}
+
 void MainPageController::AppendOutput(std::wstring const& text) {
-    using namespace winrt::Windows::UI::Xaml::Documents;
-    // Split on '\n': each segment becomes a Run; newlines become LineBreak inlines so
-    // multi-line model output is rendered correctly in RichTextBlock.
-    std::wstring seg;
-    for (wchar_t c : text) {
-        if (c == L'\n') {
-            if (!seg.empty()) {
-                Run r;
-                r.Text(seg);
-                m_currentParagraph.Inlines().Append(r);
-                seg.clear();
-            }
-            m_currentParagraph.Inlines().Append(LineBreak());
-        } else {
-            seg += c;
-        }
-    }
-    if (!seg.empty()) {
-        Run r;
-        r.Text(seg);
-        m_currentParagraph.Inlines().Append(r);
-    }
+    // The reply is re-rendered from Markdown as it grows (#851): the streaming
+    // view closes what the next token decides, so no markup shows mid-token,
+    // and ReplyView replaces only the paragraphs whose block changed.
+    m_reply_text += ::xllama::wstring_to_utf8(text);
+    if (!m_reply.active())
+        m_reply.start(m_currentParagraph);
+    m_reply.show(
+        m_outputBody,
+        ::xllama::chat_markdown_blocks(::xllama::chat_markdown_streaming_view(m_reply_text)),
+        ReplyWidth());
     if (m_at_bottom)
         m_outputScroll.ChangeView(nullptr, m_outputScroll.ScrollableHeight(), nullptr);
 }
@@ -585,13 +632,16 @@ void MainPageController::AddUserParagraph(std::wstring const& text) {
     // Empty separator paragraph
     m_outputBody.Blocks().Append(Paragraph());
 
-    // "Assistant:" label paragraph (streaming will fill inline content)
+    // "Assistant:" label paragraph; the streamed reply's blocks follow it
+    // (#851), a plain first paragraph on the label's line.
     m_currentParagraph = Paragraph();
     Run alabel;
     alabel.Text(L"Assistant: ");
     alabel.FontWeight(winrt::Windows::UI::Text::FontWeights::Bold());
     m_currentParagraph.Inlines().Append(alabel);
     m_outputBody.Blocks().Append(m_currentParagraph);
+    m_reply_text.clear();
+    m_reply.start(m_currentParagraph);
 }
 
 winrt::fire_and_forget MainPageController::ShowDisclaimerIfNeeded() {

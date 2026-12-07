@@ -38,7 +38,6 @@
     #include "xllama/path_utils.h"
     #include "xllama/platform.h"
     #include "xllama/receipt_format.h"
-    #include "xllama/utf8_utils.h"
 
     #include <chrono>
     #include <cstdio>
@@ -55,24 +54,6 @@ constexpr int kMaxClips = 16;
 
 double ms_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-}
-
-// Raw bytes of LocalState\|name|. Not read_local_file: that one normalises
-// text (drops CR before LF, trims trailing whitespace) and would corrupt PCM.
-std::optional<std::string> read_local_binary(const std::string& name) {
-    FILE* fp = _wfopen(utf8_to_wstring(resolve_local_path(name)).c_str(), L"rb");
-    if (!fp)
-        return std::nullopt;
-    std::string bytes;
-    char buf[1 << 16];
-    size_t n = 0;
-    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
-        bytes.append(buf, n);
-    const bool ok = !ferror(fp);
-    fclose(fp);
-    if (!ok)
-        return std::nullopt;
-    return bytes;
 }
 
 std::string memory_fields() {
@@ -115,7 +96,7 @@ void run_probe(ProbeResult& r) {
 
     for (int i = 0; i < kMaxClips; ++i) {
         const std::string name = "asr-clip" + std::to_string(i) + ".wav";
-        const auto wav = read_local_binary(name);
+        const auto wav = read_local_bytes(name);
         if (!wav)
             break;
         r.clips.push_back({});

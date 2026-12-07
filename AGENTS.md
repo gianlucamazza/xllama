@@ -221,8 +221,8 @@ part of the Linux CI job. Procedure:
 
 ```bash
 source ~/.config/xllama/xbox-env
-# gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|store|cleanup|all
-# (all excludes store, a separate SKU, and the longchat-repeat campaign; cleanup removes the gates' temporary chats)
+# gates: routing|settings|gguf|longchat|longchat-repeat <out>|kvsnap|coderpaste|thinkcut|thinkdone|genroom|taesd|dictation|micdictation|store|cleanup|all
+# (all excludes store, a separate SKU, the longchat-repeat campaign, dictation, which needs a recorded clip, and micdictation, which needs a microphone; cleanup removes the gates' temporary chats)
 ./scripts/validate-console.sh <gate|all>
 # modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|inapp-train-cancel|all
 ./scripts/validate-console-training.sh <mode>
@@ -280,7 +280,7 @@ patches/            llama.cpp and vendor patches applied at UWP build time
 diffusion/          SD-Turbo → ONNX host toolchain (not inside the MSIX)
 paper/              Citable research package
 llama.cpp/          Submodule. Do not edit in place.
-vendor/             Patched ORT / GenAI DLL hashes (vendor/*/SHA256SUMS)
+vendor/             Patched ORT / GenAI DLL hashes; md4c source (vendor/*/SHA256SUMS)
 LICENSES/           Upstream licence texts (models-v1 + MSIX runtime notices; SOURCES.md)
 cmake/              CMake helpers
 ```

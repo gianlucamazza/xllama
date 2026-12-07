@@ -1873,8 +1873,9 @@ amended ADR 0010 control passed by identity on package 1.12.0.3230 (built from
 to the single-column GPU arm of the 2026-11-30 rerun, with 186 four-column
 dispatches in every run
 ([evidence](research/evidence/2026-12-01-adr0010-control-c4-q4_0/README.md)).
-The unchanged #313 campaign is NOT_RUN. The kernel stays off by default until
-it passes.
+The unchanged #313 campaign is NOT_RUN; its
+[manifest](research/evidence/2026-12-03-e3-c4-q4_0-campaign/README.md) is
+frozen. The kernel stays off by default until it passes.
 
 ### Attributable request counters (#421)
 
