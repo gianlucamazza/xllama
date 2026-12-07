@@ -124,5 +124,43 @@ class CodeDefaultTests(Tree):
         self.assertIn("token_threshold expected 1550, got 2000", self.errors)
 
 
+
+class VendoredSourceTests(Tree):
+    """#851: vendored C sources match vendor/*/SHA256SUMS."""
+
+    def files(self, source="int md(void);\n"):
+        import hashlib
+        pin = hashlib.sha256(b"int md(void);\n").hexdigest()
+        self.write({
+            "vendor/md4c/md4c.c": source,
+            "vendor/md4c/SHA256SUMS": f"# md4c\n{pin}  md4c.c\n",
+            # A download pin: the DLL is not in the tree.
+            "vendor/ort/SHA256SUMS": f"{'0' * 64}  win-x64/onnxruntime.dll\n",
+        })
+
+    def run_check(self):
+        COHERENCE.check_vendored_sources(self.errors.append, self.oks.append, self.root)
+
+    def test_pinned_sources_pass_and_download_pins_are_skipped(self):
+        self.files()
+        self.run_check()
+        self.assertEqual(self.errors, [])
+        self.assertIn("vendored sources match their SHA256SUMS pins (1 files)", self.oks)
+
+    def test_an_edited_source_fails(self):
+        self.files(source="int md(void); /* edited */\n")
+        self.run_check()
+        self.assertEqual(len(self.errors), 1)
+        self.assertIn("vendor/md4c/md4c.c: sha256", self.errors[0])
+
+    def test_an_unpinned_source_fails(self):
+        self.files()
+        self.write({"vendor/md4c/extra.h": "#pragma once\n", "vendor/loose/x.c": "int x;\n"})
+        self.run_check()
+        self.assertIn("vendor/md4c/extra.h: vendored source not pinned in vendor/md4c/SHA256SUMS",
+                      self.errors)
+        self.assertIn("vendor/loose/x.c: vendored source with no SHA256SUMS beside it", self.errors)
+
+
 if __name__ == "__main__":
     unittest.main()

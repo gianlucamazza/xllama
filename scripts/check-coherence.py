@@ -1062,6 +1062,44 @@ def check_upstream_table(err, good, root: Path = ROOT) -> None:
         good(f"upstream table lives only in docs/upstream.md ({len(owner_rows)} PRs), README links it")
 
 
+def check_vendored_sources(err, good, root: Path = ROOT) -> None:
+    """Vendored third-party sources match their pins (vendor/*/SHA256SUMS).
+
+    A SHA256SUMS line names a file in its directory. When the file is in the
+    tree (md4c's sources) its sha256 must match; when it is not (the patched
+    ORT / GenAI DLLs, downloaded at build time) the line is a download pin and
+    is checked where the download happens. Every C or C++ source under vendor/
+    must have a line, so nothing third-party is compiled unpinned."""
+    vendor = root / "vendor"
+    if not vendor.is_dir():
+        return
+    checked = 0
+    for sums in sorted(vendor.glob("*/SHA256SUMS")):
+        pins = {}
+        for line in sums.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"([0-9a-f]{64})\s+\*?(\S.*)$", line.strip())
+            if m:
+                pins[m.group(2)] = m.group(1)
+        for name, want in sorted(pins.items()):
+            path = sums.parent / name
+            if not path.is_file():
+                continue
+            got = hashlib.sha256(path.read_bytes()).hexdigest()
+            rel = path.relative_to(root)
+            if got != want:
+                err(f"{rel}: sha256 {got} is not its pin {want} in {sums.relative_to(root)}")
+            checked += 1
+        for src in sorted(sums.parent.rglob("*")):
+            if src.suffix in (".c", ".h", ".cpp", ".hpp") and \
+                    str(src.relative_to(sums.parent)) not in pins:
+                err(f"{src.relative_to(root)}: vendored source not pinned in "
+                    f"{sums.relative_to(root)}")
+    for src in sorted(vendor.rglob("*")):
+        if src.suffix in (".c", ".h", ".cpp", ".hpp") and not (src.parent / "SHA256SUMS").is_file():
+            err(f"{src.relative_to(root)}: vendored source with no SHA256SUMS beside it")
+    good(f"vendored sources match their SHA256SUMS pins ({checked} files)")
+
+
 def check_readme_release_notes(ver: str, err, good, root: Path = ROOT) -> None:
     """README links the release notes of the version the manifest ships."""
     readme = (root / "README.md").read_text(encoding="utf-8")
@@ -2574,6 +2612,7 @@ def main() -> int:
     check_docs_index(err, good)
     check_health_patches(err, good)
     check_ci_gates(err, warn, good)
+    check_vendored_sources(err, good)
 
     # --- report ---
     print("=" * 60)

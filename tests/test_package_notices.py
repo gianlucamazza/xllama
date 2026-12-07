@@ -27,6 +27,7 @@ PACKAGE_NOTICES = [
         r"licenses\onnxruntime-genai-ThirdPartyNotices.txt",
     ),
     ("llama.cpp-LICENSE", r"licenses\llama.cpp-LICENSE"),
+    ("md4c-LICENSE", r"licenses\md4c-LICENSE"),
     ("DirectML-LICENSE.txt", r"licenses\DirectML-LICENSE.txt"),
     ("DirectML-ThirdPartyNotices.txt", r"licenses\DirectML-ThirdPartyNotices.txt"),
     ("LiquidAI-LFM2.5-230M-LICENSE", r"licenses\LiquidAI-LFM2.5-230M-LICENSE"),
@@ -92,6 +93,7 @@ class PackageNoticeTests(unittest.TestCase):
             "onnxruntime-LICENSE",
             "onnxruntime-genai-LICENSE",
             "llama.cpp-LICENSE",
+            "md4c-LICENSE",
         ):
             with self.subTest(file=filename):
                 text = (LICENSES / filename).read_text(encoding="utf-8")

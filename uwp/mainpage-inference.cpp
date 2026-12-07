@@ -791,6 +791,13 @@ void MainPageController::OnRunClick(IInspectable const&, RoutedEventArgs const&)
 }
 
 void MainPageController::OnCancelClick(IInspectable const&, RoutedEventArgs const&) {
+    #ifdef XLLAMA_GUI_DICTATION
+    // B first drops a dictation being recorded: it is not a compute job (no
+    // permit until it stops), so cancel_target does not know it, and the job
+    // the user is looking at while speaking is the recording.
+    if (DiscardDictation())
+        return;
+    #endif
     // Which job this targets is policy, and it lives in cancel_policy.h where
     // the host tests can reach it — the combination that shipped broken (image
     // running, generic flag also set) is not reproducible from this file.
