@@ -358,6 +358,14 @@
       <DeploymentContent>true</DeploymentContent>
       <TargetPath>licenses\LiquidAI-LFM2.5-350M-LICENSE</TargetPath>
     </None>
+    <None Include="..\NOTICE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\NOTICE</TargetPath>
+    </None>
+    <None Include="..\LICENSE">
+      <DeploymentContent>true</DeploymentContent>
+      <TargetPath>licenses\xllama-LICENSE</TargetPath>
+    </None>
   </ItemGroup>
 
   <!-- llama.cpp CPU backend (llamacpp variant only). ggml-uwp.vcxproj is not a
