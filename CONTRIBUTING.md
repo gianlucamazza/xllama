@@ -1,7 +1,7 @@
 # Contributing to xllama
 
 Thanks for helping. This is a research project targeting **Xbox Series S
-consoles (Developer Mode)**. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. Most constraints come from the UWP/AppContainer sandbox, so read
+consoles (Developer Mode)**. Supported on Series S and Series X. The project measures on Series S. Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia). Most constraints come from the UWP/AppContainer sandbox, so read
 [`AGENTS.md`](AGENTS.md) (conventions + repo map) and
 [`docs/uwp-constraints.md`](docs/uwp-constraints.md) first.
 

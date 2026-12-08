@@ -1,6 +1,6 @@
 # Using xllama on Xbox Series S and Series X consoles
 
-Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. Published speed figures are Developer Mode (Game designation) measurements on Series S; Store (App-mode) speeds are not measured — see [editions.md](./editions.md). The product is the local
+Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S. Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia). Published speed figures are Developer Mode (Game designation) measurements on Series S; Store (App-mode) speeds are not measured — see [editions.md](./editions.md). The product is the local
 inference stack (games and assistants), not this chat surface — see
 [positioning.md](./positioning.md). For sideload steps see
 [install-release.md](./install-release.md); for recommended models and settings see
@@ -121,7 +121,8 @@ To read a long reply, scroll the output with the **left stick** or the
 line. The D-pad moves focus between controls and does not scroll the text.
 
 Developer Mode only: the Store build has no **Like**, **Dislike**, or **Correct**
-buttons. Every completed assistant response has those actions. A correction requires the preferred answer. Each response can be rated
+buttons (from the Store update after 1.13; Store versions 1.12 and 1.13 still
+show them). Every completed assistant response has those actions. A correction requires the preferred answer. Each response can be rated
 once; the choice is stored with the conversation and appended to
 `LocalState\training\samples.jsonl`. A cancelled or failed turn keeps any visible answer in history as `[incomplete]`. A turn that fails before any answer (the model cannot load, another job holds it, the message is too long) is not kept: the status line says what to do and your message goes back into the prompt box. Feedback is available only for completed replies.
 
@@ -364,7 +365,7 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   drop `debug-dashboard.flag` into `LocalState` (same persistence idea as
   `api.flag`). Original idea by
   [@maxmorrison74](https://github.com/maxmorrison74).
-- **EP routing (per conversation)** — Developer Mode only: the Store SKU Settings dialog omits this box. Routing requires a
+- **EP routing (per conversation)** — Developer Mode only: the Store SKU Settings dialog omits this box (from the Store update after 1.13; Store versions 1.12 and 1.13 still show it). Routing requires a
   parity-validated DML text asset as `gpu_model` (`dml_text_model_ok`,
   #91 postmortem: the broken DML RMSNorm kernel is worked around by the
   `smollm2-360m-dml-fp16-v2` decomposed graph). With any other `gpu_model`
