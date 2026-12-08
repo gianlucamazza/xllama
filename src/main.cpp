@@ -17,6 +17,7 @@
     #include "xllama/membw.h"
     #include "xllama/ramceil.h"
 #endif
+#include "xllama/train_render.h"
 #include "xllama/training.h"
 #ifdef XLLAMA_DEVICE_TRAIN
     #include "xllama/device_train.h"
@@ -26,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -129,6 +131,21 @@ int main(int argc, char** argv) {
         } else {
             return 1;
         }
+    }
+
+    // --render-train-samples: tool training samples through the model's own
+    // chat template and tokenizer (train_render.h), JSONL on stdout.
+    if (!params.train_samples_path.empty()) {
+        const xllama::TrainRenderSummary r = xllama::render_train_samples(
+            params.model_path, params.train_samples_path, params.chat_thinking, std::cout);
+        if (!r.ok) {
+            std::fprintf(stderr, "render-train-samples FAIL: %s\n", r.error.c_str());
+            return 1;
+        }
+        std::fprintf(stderr,
+                     "render-train-samples PASS: samples=%zu tokens=%zu target_tokens=%zu\n",
+                     r.samples, r.tokens, r.target_tokens);
+        return 0;
     }
 
     // --validate-train-job: training pillar — parse + validate job JSON only.

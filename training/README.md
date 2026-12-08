@@ -96,6 +96,17 @@ and degrade the whole machine:
 bg ./build/linux-test/bin/xllama-cli --train-job training/jobs/smollm2-360m-marker-partialft.json
 ```
 
+## Tool-calling samples
+
+`xllama-cli -m <model.gguf> --render-train-samples <samples.jsonl>` writes, for
+each sample (OpenAI `messages` with `tool_calls` and tool results, `tools`,
+ending on the assistant turn to learn), the request prompt exactly as a tool
+proposal renders it, the target turn, the token ids and `n_prompt`, the
+number of those ids that are the prompt's (`include/xllama/train_render.h`).
+The template and tokenizer are the GGUF's own, so a trainer that masks the
+first `n_prompt` ids learns on what the console serves, not on a Python
+re-render of it (#1173).
+
 ## Stages
 
 | Stage          | Host status                                                                                 |

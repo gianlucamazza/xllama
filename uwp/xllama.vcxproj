@@ -454,6 +454,7 @@
     <ClCompile Include="..\src\bridge\tool_request.cpp" />
     <ClCompile Include="..\src\bridge\tool_template.cpp" />
     <ClCompile Include="..\src\bridge\tool_transcript.cpp" />
+    <ClCompile Include="..\src\bridge\train_render.cpp" />
     <ClCompile Include="..\src\bridge\training.cpp" />
     <ClCompile Include="..\src\bridge\device_train.cpp" />
     <ClCompile Include="..\src\bridge\preference_capture.cpp" />
