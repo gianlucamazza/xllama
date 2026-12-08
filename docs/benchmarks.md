@@ -10,7 +10,7 @@ figures are **measured on Xbox Series S in Developer Mode** (the target device) 
 come from the CSVs in `bench/results/`. Host-dev figures (Intel i7-1165G7,
 Linux) are called out separately and are **not** comparable to console numbers —
 they exist only to sanity-check a model loads and generates.
-Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
+Supported on Series S and Series X. The project measures on Series S; Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 
 **On the SmolLM2-360M CPU int4 decode number** (it appears elsewhere as 66.3,
 68.0, 70.9, 71.9 or 74.8 — same model, different runs/configs): **71.9** is

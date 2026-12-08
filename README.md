@@ -1,6 +1,6 @@
 # xllama
 
-xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S. The published edition is a Developer Mode app you sideload from this repository. A reduced Microsoft Store edition is in preparation and not published ([editions.md](docs/editions.md) has the split). The Developer Mode edition includes chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. No model ships in the app: there is no default model, LFM2.5-350M is recommended, and the first model you choose needs an internet connection to download.
+xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S. The published edition is a Developer Mode app you sideload from this repository. A reduced Microsoft Store edition is in preparation and not published ([editions.md](docs/editions.md) has the split). The Developer Mode edition includes chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. No model ships in the app: LFM2.5-350M is recommended, and the first model you choose needs an internet connection to download.
 
 [![build-uwp](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml)
 [![build-linux](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml)
@@ -12,10 +12,10 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22118437.svg)](https://doi.org/10.5281/zenodo.22118437)
 <!-- XLLAMA_DOI_END -->
 
-Supported on Series S and Series X. The project's own figures are measured on a Series S; the Series X figures below were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, and are labelled as such ([details](docs/positioning.md#series-x)).
+Supported on Series S and Series X. The project's own figures are measured on a Series S; Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor, and are labelled as such ([details](docs/positioning.md#series-x)).
 On a Series S, the recommended model LFM2.5-350M generates text at **98.9 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
 
-On a Series X, measured by Joshua Henne (Eidon Labs Inc.), xllama contributor (xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434); raw runs in [`series-x-end-to-end-2026-11-13.csv`](bench/results/series-x-end-to-end-2026-11-13.csv)), not by the project:
+Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor (xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434); raw runs in [`series-x-end-to-end-2026-11-13.csv`](bench/results/series-x-end-to-end-2026-11-13.csv)), not by the project:
 
 - LFM2.5-350M, about **95.7 tok/s** over the local-network API end to end, averaged over ten 1024-token generations, after the app was set as a Game. Before that change, batches averaged about 35.4 to 38.8 tok/s.
 - LFM2.5-1.2B-Instruct (QAD Q4_0, CPU forced), about **37.1 tok/s** over the local-network API end to end, the average of three runs.
@@ -67,7 +67,7 @@ Older recordings and their capture notes: [docs/screenshots](docs/screenshots/RE
 
 ## What you can do
 
-- **Chat** — multi-turn pad UI. There is no default model; LFM2.5-350M is recommended. Other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)). The Store edition in preparation has fewer features; see [editions.md](docs/editions.md).
+- **Chat** — multi-turn pad UI. LFM2.5-350M is recommended. Other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)). The Store edition in preparation has fewer features; see [editions.md](docs/editions.md).
 - **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). Tool calling on `/v1/chat/completions` (streamed `tool_calls` too) and `/api/chat`, on GGUF models whose chat template supports tools (`/v1/models` lists `capabilities.tools`); your client runs the tools, xllama does not. One request at a time, and a 2048-token context on most models. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
 - **Benchmarks** — headless tok/s and platform probes on the console, with every figure traceable to a committed run. See [the charts below](#models-and-performance-series-s), [docs/benchmarks.md](docs/benchmarks.md) and [bench/README.md](bench/README.md).

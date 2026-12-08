@@ -5,7 +5,7 @@
 > `weakly_canonical`, thread cap, and the DirectML low-bit GEMM analysis. Other
 > docs link to a `§n` here rather than restating these.
 
-Platform limitations relevant to running LLM inference on Xbox Series S consoles in Developer Mode, and how xllama addresses each one. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
+Platform limitations relevant to running LLM inference on Xbox Series S consoles in Developer Mode, and how xllama addresses each one. Supported on Series S and Series X. The project measures on Series S; Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 
 ## 1. No POSIX `mmap`
 
@@ -442,7 +442,7 @@ issue, consistent with the fused-int4 analysis above. Operational note:
 re-check the designation after any package install or upgrade (it can reset
 to App).
 
-**App designation on a Series X (#457, measured by Joshua Henne (Eidon Labs Inc.), xllama contributor,
+**App designation on a Series X (#457, Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor,
 2026-11-16).** The app runs at full speed for about ten seconds after launch,
 then at about 40 % of the Game speed (`lfm25-350m`, about 38 against about
 100 tok/s). Fewer threads are slower at every step from six down, so it is a

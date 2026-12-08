@@ -10,7 +10,7 @@ Release status in [release-readiness.md](release-readiness.md); LAN protocol in
 
 xllama is a local inference stack that runs on Xbox Series X|S consoles in
 Developer Mode. Supported on Series S and Series X. The project measures on
-Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. It has four
+Series S; Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. It has four
 parts, described in [architecture.md](architecture.md): the C++ core library,
 the LAN server, the Developer Mode app, and the research report.
 
@@ -57,7 +57,7 @@ raw runs in `bench/results/series-x-2026-11-13.csv` and
 
 What that covers and what it does not:
 
-- **Covered (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor, package 1.7.0.1495):** sideload, model
+- **Covered (Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor, package 1.7.0.1495):** sideload, model
   download, CPU text generation and the LAN API, for those two models. 143
   timed runs and a one-hour run with no failed generation.
 - **Later report from the same tester (package 1.7.0.1626, discussion
@@ -68,15 +68,15 @@ What that covers and what it does not:
 - **Not project measurements.** The device is operator-declared (rows are
   labelled `xbox-series-x-declared`) and there is no device receipt from the
   project. The project owns no Series X. The project's own published figures
-  are Series S figures. The Series X figures in the README were measured by
-  Joshua Henne (Eidon Labs Inc.), xllama contributor (discussion #434)
+  are Series S figures. Series X testing by Joshua Henne (Eidon Labs Inc.),
+  xllama contributor (discussion #434)
   and are labelled as theirs.
 - **Game designation (their observation).** The tester reported that, after
   the app was set as a Game, LFM2.5-350M averaged about 95.7 tok/s over the
   LAN API end to end (ten 1024-token generations). Before that change, their
   batches averaged about 35.4 to 38.8 tok/s. Those are different measures from
   the project's Series S benches; they are not compared here.
-- **App designation (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor).** They reported that with
+- **App designation (Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor).** They reported that with
   the App designation the app runs at full speed for about ten seconds after
   launch and then at about 40 % of the Game speed (their figure): the system
   caps an App's CPU. The remedy on the Developer Mode sideload is the Game
