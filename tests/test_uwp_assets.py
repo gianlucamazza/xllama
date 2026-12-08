@@ -24,6 +24,7 @@ DEV_MANIFEST = ROOT / "uwp/AppxManifest.xml"
 STORE_MANIFEST = ROOT / "uwp/AppxManifest.store.xml"
 VCXPROJ = ROOT / "uwp/xllama.vcxproj"
 MAINPAGE = ROOT / "uwp/MainPage.cpp"
+HISTORY = ROOT / "uwp/mainpage-history.cpp"
 SETTINGS = ROOT / "uwp/mainpage-settings.cpp"
 USING_THE_APP = ROOT / "docs/using-the-app.md"
 LICENSES = ROOT / "LICENSES"
@@ -74,6 +75,62 @@ LFM_PACKAGE_LICENSES = (
 def _wide_concat(block: str) -> str:
     parts = re.findall(r'L"((?:\\.|[^"\\])*)"', block)
     return "".join(p.encode("utf-8").decode("unicode_escape") for p in parts)
+
+
+_STORE_IFNDEF = "#ifndef XLLAMA_STORE_SKU"
+_STORE_IFDEF = "#ifdef XLLAMA_STORE_SKU"
+
+
+def _store_sku_hits(src: str, needle: str) -> tuple[int, int]:
+    """Count needle occurrences compiled into the Store SKU vs excluded from it.
+
+    Tracks `#ifdef` / `#ifndef XLLAMA_STORE_SKU`, `#else`, and `#endif`. Other
+    `#if` groups inherit the parent Store inclusion so their `#endif` does not
+    desynchronise the Store stack.
+    """
+    stack: list[tuple[bool, str]] = [(True, "root")]
+    visible = 0
+    hidden = 0
+    nlen = len(needle)
+    i = 0
+    while i < len(src):
+        if src.startswith(_STORE_IFNDEF, i):
+            stack.append((False, "store_ifndef"))
+            i += len(_STORE_IFNDEF)
+            continue
+        if src.startswith(_STORE_IFDEF, i):
+            parent = stack[-1][0]
+            stack.append((parent, "store_ifdef"))
+            i += len(_STORE_IFDEF)
+            continue
+        if src.startswith("#if", i):
+            stack.append((stack[-1][0], "other"))
+            i += 3
+            continue
+        if src.startswith("#else", i):
+            if len(stack) > 1:
+                parent_store = stack[-2][0]
+                _cur, kind = stack[-1]
+                if kind == "store_ifndef":
+                    stack[-1] = (parent_store, kind)
+                elif kind == "store_ifdef":
+                    stack[-1] = (False, kind)
+            i += 5
+            continue
+        if src.startswith("#endif", i):
+            if len(stack) > 1:
+                stack.pop()
+            i += 6
+            continue
+        if src.startswith(needle, i):
+            if stack[-1][0]:
+                visible += 1
+            else:
+                hidden += 1
+            i += nlen
+            continue
+        i += 1
+    return visible, hidden
 
 
 def _disclaimer_blocks(src: str) -> tuple[str, str]:
@@ -239,24 +296,31 @@ class UwpAssetTests(unittest.TestCase):
     def test_store_settings_hide_lora_status(self) -> None:
         src = SETTINGS.read_text(encoding="utf-8")
         self.assertIn("loraStatus", src)
-        depth = 0
-        store_hidden = 0
-        i = 0
-        while i < len(src):
-            if src.startswith("#ifndef XLLAMA_STORE_SKU", i):
-                depth += 1
-                i += len("#ifndef XLLAMA_STORE_SKU")
-                continue
-            if src.startswith("#endif", i) and depth:
-                depth -= 1
-                i += len("#endif")
-                continue
-            if src.startswith("loraStatus", i):
-                if depth == 0:
-                    raise AssertionError("loraStatus is visible in the Store SKU")
-                store_hidden += 1
-            i += 1
-        self.assertGreater(store_hidden, 0)
+        visible, hidden = _store_sku_hits(src, "loraStatus")
+        self.assertEqual(visible, 0, "loraStatus is visible in the Store SKU")
+        self.assertGreater(hidden, 0)
+
+    def test_store_hides_feedback_buttons_and_routing_box(self) -> None:
+        history = HISTORY.read_text(encoding="utf-8")
+        settings = SETTINGS.read_text(encoding="utf-8")
+        for needle in (
+            'add_button(L"Like"',
+            'add_button(L"Dislike"',
+            'correct.Content(winrt::box_value(L"Correct"))',
+        ):
+            with self.subTest(file="mainpage-history.cpp", needle=needle):
+                self.assertIn(needle, history)
+                visible, hidden = _store_sku_hits(history, needle)
+                self.assertEqual(
+                    visible,
+                    0,
+                    f"{needle} is visible in the Store SKU",
+                )
+                self.assertGreater(hidden, 0)
+        self.assertIn("routingBox", settings)
+        visible, hidden = _store_sku_hits(settings, "routingBox")
+        self.assertEqual(visible, 0, "routingBox is visible in the Store SKU")
+        self.assertGreater(hidden, 0)
 
     def test_generator_twice_is_byte_identical(self) -> None:
         try:
@@ -379,6 +443,54 @@ class UwpAssetTests(unittest.TestCase):
                     matches[0]["target"].replace("/", "\\").lower(),
                     rf"licenses\{filename}".lower(),
                 )
+
+
+class StoreSkuExclusionHelperTests(unittest.TestCase):
+    def test_unguarded_feedback_and_routing_are_store_visible(self) -> None:
+        # Negative case: the guard must fail when creation is not excluded.
+        src = (
+            "auto add_button = [&](const wchar_t* text, const std::string& label) {};\n"
+            'add_button(L"Like", "like");\n'
+            'add_button(L"Dislike", "dislike");\n'
+            "Button correct;\n"
+            'correct.Content(winrt::box_value(L"Correct"));\n'
+            "ComboBox routingBox;\n"
+            "panel.Children().Append(routingBox);\n"
+        )
+        for needle in (
+            'add_button(L"Like"',
+            'add_button(L"Dislike"',
+            'correct.Content(winrt::box_value(L"Correct"))',
+            "routingBox",
+        ):
+            with self.subTest(needle=needle):
+                visible, hidden = _store_sku_hits(src, needle)
+                self.assertGreater(visible, 0, needle)
+                self.assertEqual(hidden, 0, needle)
+
+    def test_ifndef_excludes_feedback_and_routing(self) -> None:
+        src = (
+            "#ifndef XLLAMA_STORE_SKU\n"
+            'add_button(L"Like", "like");\n'
+            "ComboBox routingBox;\n"
+            "#endif\n"
+        )
+        for needle in ('add_button(L"Like"', "routingBox"):
+            with self.subTest(needle=needle):
+                visible, hidden = _store_sku_hits(src, needle)
+                self.assertEqual(visible, 0, needle)
+                self.assertGreater(hidden, 0, needle)
+
+    def test_else_of_ifndef_is_store_visible(self) -> None:
+        src = (
+            "#ifndef XLLAMA_STORE_SKU\n"
+            "#else\n"
+            "ComboBox routingBox;\n"
+            'add_button(L"Like", "like");\n'
+            "#endif\n"
+        )
+        self.assertGreater(_store_sku_hits(src, "routingBox")[0], 0)
+        self.assertGreater(_store_sku_hits(src, 'add_button(L"Like"')[0], 0)
 
 
 class PngIhdrHelperTests(unittest.TestCase):
