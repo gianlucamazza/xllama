@@ -512,9 +512,12 @@ same ones; only the reply is written as native Ollama objects.
 - `/api/chat` takes `messages` (roles `system`, `user`, `assistant`, `tool`;
   string content) and optional `tools`. An assistant message replays its
   `tool_calls` with `function.arguments` as an object; each result follows as
-  a `tool` message naming the call in `tool_name`. Results for a repeated name
-  bind in call order and are rendered in the order the assistant made the
-  calls. The follow-up may omit `tools`: the transcript still renders through
+  a `tool` message. A result binds to the oldest open call named in
+  `tool_name` when it is set; otherwise to the open call whose id is
+  `tool_call_id` (the id a client gave, or the one xllama assigned); otherwise
+  to the oldest open call. `tool_name` and `tool_call_id` that name different
+  calls, an empty `tool_call_id`, or a result with no open call left is 400.
+  Results are rendered in the order the assistant made the calls. The follow-up may omit `tools`: the transcript still renders through
   the GGUF template, with no tool offered.
 - `/api/generate` takes `prompt` and an optional `system`, rendered as one
   user turn through the model's chat template (there is no raw mode).

@@ -234,6 +234,88 @@ TEST_CASE("Ollama: results reorder into call order and keep a client's id") {
     CHECK(transcript.messages[3].content == "three");
 }
 
+TEST_CASE("Ollama: a tool result without tool_name binds to the oldest pending call") {
+    const auto request = parse_ollama_request(R"({
+        "model":"chat","tools":[{"type":"function","function":{"name":"weather"}}],
+        "messages":[{"role":"user","content":"weather?"},
+            {"role":"assistant","tool_calls":[
+                {"function":{"name":"weather","arguments":{"city":"A"}}},
+                {"function":{"name":"time","arguments":{}}}]},
+            {"role":"tool","content":"rain"},
+            {"role":"tool","content":"three"}]})",
+                                              OllamaRoute::Chat);
+    REQUIRE_MESSAGE(request.error.empty(), request.error);
+    const auto transcript = parse_tool_request(request.body);
+    REQUIRE_MESSAGE(transcript.error.empty(), transcript.error);
+    REQUIRE(transcript.messages.size() == 4);
+    CHECK(transcript.messages[2].tool_call_id == transcript.messages[1].tool_calls[0].id);
+    CHECK(transcript.messages[2].content == "rain");
+    CHECK(transcript.messages[3].tool_call_id == transcript.messages[1].tool_calls[1].id);
+    CHECK(transcript.messages[3].content == "three");
+}
+
+TEST_CASE("Ollama: a tool result binds by tool_call_id when tool_name is absent") {
+    const auto request = parse_ollama_request(R"({
+        "model":"chat","tools":[{"type":"function","function":{"name":"weather"}}],
+        "messages":[{"role":"user","content":"weather?"},
+            {"role":"assistant","tool_calls":[
+                {"id":"call00001","function":{"name":"weather","arguments":{}}},
+                {"id":"call00002","function":{"name":"time","arguments":{}}}]},
+            {"role":"tool","tool_call_id":"call00002","content":"three"},
+            {"role":"tool","tool_call_id":"call00001","content":"rain"}]})",
+                                              OllamaRoute::Chat);
+    REQUIRE_MESSAGE(request.error.empty(), request.error);
+    const auto transcript = parse_tool_request(request.body);
+    REQUIRE_MESSAGE(transcript.error.empty(), transcript.error);
+    REQUIRE(transcript.messages.size() == 4);
+    CHECK(transcript.messages[2].tool_call_id == "call00001");
+    CHECK(transcript.messages[2].content == "rain");
+    CHECK(transcript.messages[3].tool_call_id == "call00002");
+    CHECK(transcript.messages[3].content == "three");
+}
+
+TEST_CASE("Ollama: an unknown tool_call_id, a non-string tool_name and a name/id mismatch are "
+          "400") {
+    const auto with_result = [](const char* result) {
+        return std::string(R"({"model":"chat","messages":[{"role":"user","content":"q"},)") +
+               R"({"role":"assistant","tool_calls":[{"id":"call00001","function":)" +
+               R"({"name":"w","arguments":{}}}]},)" + result + "]}";
+    };
+    CHECK(
+        parse_ollama_request(with_result(R"({"role":"tool","tool_call_id":"nope","content":"r"})"),
+                             OllamaRoute::Chat)
+            .error == "tool result has no matching assistant call");
+    CHECK(parse_ollama_request(with_result(R"({"role":"tool","tool_name":7,"content":"r"})"),
+                               OllamaRoute::Chat)
+              .error == "tool_name must be a string");
+    CHECK(parse_ollama_request(with_result(R"({"role":"tool","tool_call_id":"","content":"r"})"),
+                               OllamaRoute::Chat)
+              .error == "tool_call_id must be a non-empty string");
+    CHECK(parse_ollama_request(with_result(R"({"role":"tool","tool_call_id":5,"content":"r"})"),
+                               OllamaRoute::Chat)
+              .error == "tool_call_id must be a non-empty string");
+    CHECK(parse_ollama_request(
+              with_result(
+                  R"({"role":"tool","tool_name":"x","tool_call_id":"call00001","content":"r"})"),
+              OllamaRoute::Chat)
+              .error == "tool_name and tool_call_id name different calls");
+    const auto both = parse_ollama_request(
+        with_result(R"({"role":"tool","tool_name":"w","tool_call_id":"call00001","content":"r"})"),
+        OllamaRoute::Chat);
+    CHECK_MESSAGE(both.error.empty(), both.error);
+}
+
+TEST_CASE("Ollama: more results than calls is 400") {
+    CHECK(parse_ollama_request(R"({"model":"chat","messages":[{"role":"user","content":"q"},)"
+                               R"({"role":"assistant","tool_calls":[)"
+                               R"({"function":{"name":"a","arguments":{}}},)"
+                               R"({"function":{"name":"b","arguments":{}}}]},)"
+                               R"({"role":"tool","content":"1"},{"role":"tool","content":"2"},)"
+                               R"({"role":"tool","content":"3"}]})",
+                               OllamaRoute::Chat)
+              .error == "tool result has no matching assistant call");
+}
+
 TEST_CASE("Ollama: a tool replay without tools still renders through the template") {
     const auto request = parse_ollama_request(R"({
         "model":"chat","messages":[{"role":"user","content":"weather?"},
