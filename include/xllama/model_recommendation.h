@@ -32,8 +32,9 @@ std::wstring format_download_size(std::uint64_t bytes);
 // size, the measured decode speed when the catalogue has one, and
 // "trained from <base>" (or "trained on this console") on a model trained
 // here ("LoRA adapter on <base>" on a trained adapter), and "Recommended" on
-// the recommended entry. For example
-// "LFM2.5 350M (GGUF · CPU · QAD) · ~219 MB · 98.3 tok/s on Series S · Recommended".
+// the recommended entry. The tok/s is a Series S Developer Mode (Game
+// designation) measurement; Store (App-mode) speeds are not measured. Example:
+// "LFM2.5 350M (GGUF · CPU · QAD) · ~219 MB · 98.9 tok/s on Series S · Recommended".
 std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended);
 
 } // namespace xllama

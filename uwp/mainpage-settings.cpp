@@ -485,7 +485,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
 
     // GGUF models: KV reuse works on a persistent llama_context; only EP routing
     // stays ORT-only (the llama.cpp UWP build is CPU-only). Wired live on the
-    // model ComboBox.
+    // model ComboBox. Labels show Series S Developer Mode (Game designation)
+    // measured decode speed; Store (App-mode) speeds are not measured.
     #ifndef XLLAMA_STORE_SKU
     auto sync_backend_toggles = [kvToggle, routingBox, loraStatus, model_is_gguf,
                                  model_lora_status](int idx) {

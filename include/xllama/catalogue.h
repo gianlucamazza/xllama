@@ -117,9 +117,10 @@ struct ManifestEntry {
 
 // App-mode peak working-set budget (MiB) used to decide `store: true`.
 // Source: Xbox App envelope 1024 MB (uwp-constraints.md §5 / platform.h)
-// minus kSessionMemoryMarginMb 192 minus ~320 MiB UI/process headroom, which
-// is the measured App peak of the recommended chat model (lfm25-350m, 320 MiB,
-// bench/results/store-app-vs-game-2026-08-21.csv). 512 leaves that headroom
+// minus kSessionMemoryMarginMb 192 minus ~320 MiB UI/process headroom. The
+// 320 MiB figure is the August Q4_K_M App peak of lfm25-350m
+// (bench/results/store-app-vs-game-2026-08-21.csv). App-designation peak
+// memory for the QAD Q4_0 builds is not measured. 512 leaves that headroom
 // under the 1024 MB cap. lfm25-230m is a Game-envelope desk estimate, not an
 // App measurement; keep it on the floor pending an App console smoke and drop
 // it if that peak is above this budget. Models without an App measurement at
