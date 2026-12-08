@@ -243,6 +243,103 @@ TEST_CASE("list_downloaded_models: only a directory with .complete is downloaded
     const auto listed = list_downloaded_models(tmp.path);
     REQUIRE(listed.size() == 1);
     CHECK(listed[0].id == "lfm25-350m");
+    CHECK_FALSE(listed[0].incomplete);
+}
+
+TEST_CASE("list_removable_downloaded_models: an unmarked directory is incomplete and removable") {
+    const TestTmpDir tmp;
+    write_download(tmp.path, "lfm25-350m", "weights");
+    const fs::path leftover = tmp.path / kModelsRootDir / "lfm25-230m";
+    fs::create_directories(leftover);
+    std::ofstream(leftover / "model.gguf") << "partial";
+    std::ofstream(leftover / "model.gguf.part") << "tmp";
+    fs::create_directories(tmp.path / kModelsRootDir);
+    std::ofstream(tmp.path / kModelsRootDir / ".hidden") << "skip";
+    fs::create_directories(tmp.path / kModelsRootDir / "Upper");
+    std::ofstream(tmp.path / kModelsRootDir / "Upper" / "model.gguf") << "skip";
+    write_download(tmp.path, kPersonalizedModelId, "legacy");
+
+    CHECK(list_downloaded_models(tmp.path).size() == 1);
+    const auto removable = list_removable_downloaded_models(tmp.path);
+    REQUIRE(removable.size() == 2);
+    CHECK(removable[0].id == "lfm25-230m");
+    CHECK(removable[0].incomplete);
+    CHECK(removable[0].bytes > 0);
+    CHECK(removable[1].id == "lfm25-350m");
+    CHECK_FALSE(removable[1].incomplete);
+
+    ModelWriteGate writers;
+    const DownloadedRemovalResult r = remove_downloaded_model(tmp.path, "lfm25-230m", writers, "");
+    CHECK(r.outcome == DownloadedRemoval::Removed);
+    CHECK_FALSE(fs::exists(leftover));
+    CHECK(fs::exists(tmp.path / kModelsRootDir / "lfm25-350m" / "model.gguf"));
+    CHECK(fs::exists(tmp.path / kModelsRootDir / ".hidden"));
+    CHECK(fs::exists(tmp.path / kModelsRootDir / "Upper" / "model.gguf"));
+    CHECK(fs::exists(tmp.path / kModelsRootDir / kPersonalizedModelId / "model.gguf"));
+}
+
+TEST_CASE(
+    "remove_downloaded_model: a torn delete is listed as incomplete and a retry finishes it") {
+    const TestTmpDir tmp;
+    write_download(tmp.path, "lfm25-350m", "weights");
+    const fs::path dir = tmp.path / kModelsRootDir / "lfm25-350m";
+    fs::remove(dir / kModelCompleteMarker);
+    CHECK(list_downloaded_models(tmp.path).empty());
+    const auto leftover = list_removable_downloaded_models(tmp.path);
+    REQUIRE(leftover.size() == 1);
+    CHECK(leftover[0].id == "lfm25-350m");
+    CHECK(leftover[0].incomplete);
+    CHECK(fs::exists(dir / "model.gguf"));
+
+    ModelWriteGate writers;
+    const DownloadedRemovalResult r = remove_downloaded_model(tmp.path, "lfm25-350m", writers, "");
+    CHECK(r.outcome == DownloadedRemoval::Removed);
+    CHECK_FALSE(fs::exists(dir));
+    CHECK(list_removable_downloaded_models(tmp.path).empty());
+}
+
+TEST_CASE("remove_downloaded_model: the next removal finishes a .removing leftover") {
+    const TestTmpDir tmp;
+    write_download(tmp.path, "lfm25-350m", "weights");
+    const fs::path dir = tmp.path / kModelsRootDir / "lfm25-350m";
+    std::ofstream(dir / kTrainedRemovingMarker) << "ok";
+    CHECK(list_downloaded_models(tmp.path).empty());
+    const auto leftover = list_removable_downloaded_models(tmp.path);
+    REQUIRE(leftover.size() == 1);
+    CHECK(leftover[0].incomplete);
+    ModelWriteGate writers;
+    const DownloadedRemovalResult r = remove_downloaded_model(tmp.path, "lfm25-350m", writers, "");
+    CHECK(r.outcome == DownloadedRemoval::Removed);
+    CHECK_FALSE(fs::exists(dir));
+}
+
+TEST_CASE(
+    "recover_downloaded_models: a .removing directory is finished, an unmarked leftover stays") {
+    const TestTmpDir tmp;
+    write_download(tmp.path, "lfm25-350m", "keep");
+    const fs::path removing = tmp.path / kModelsRootDir / "lfm25-230m";
+    fs::create_directories(removing);
+    std::ofstream(removing / "model.gguf") << "going";
+    std::ofstream(removing / kTrainedRemovingMarker) << "ok";
+    const fs::path unmarked = tmp.path / kModelsRootDir / "qwen25-coder-0.5b";
+    fs::create_directories(unmarked);
+    std::ofstream(unmarked / "model.gguf") << "partial";
+
+    CHECK(list_downloaded_models(tmp.path).size() == 1);
+    const auto before = list_removable_downloaded_models(tmp.path);
+    REQUIRE(before.size() == 3);
+    std::string error;
+    REQUIRE(recover_downloaded_models(tmp.path, &error));
+    CHECK_FALSE(fs::exists(removing));
+    CHECK(fs::exists(unmarked / "model.gguf"));
+    CHECK(fs::exists(tmp.path / kModelsRootDir / "lfm25-350m" / "model.gguf"));
+    const auto after = list_removable_downloaded_models(tmp.path);
+    REQUIRE(after.size() == 2);
+    CHECK(after[0].id == "lfm25-350m");
+    CHECK_FALSE(after[0].incomplete);
+    CHECK(after[1].id == "qwen25-coder-0.5b");
+    CHECK(after[1].incomplete);
+    CHECK(recover_downloaded_models(tmp.path / "nowhere", &error));
 }
 
 TEST_CASE("list_downloaded_models: the legacy models/personalized directory is omitted") {
@@ -265,7 +362,7 @@ TEST_CASE("remove_downloaded_model: refuses the loaded adapter's base") {
     ModelWriteGate writers;
     const DownloadedRemovalResult blocked =
         remove_downloaded_model(tmp.path, "lfm25-350m", writers, "my-lora", "lfm25-350m");
-    CHECK(blocked.outcome == DownloadedRemoval::Resident);
+    CHECK(blocked.outcome == DownloadedRemoval::ResidentBase);
     CHECK(blocked.freed_bytes == 0);
     CHECK(fs::exists(tmp.path / kModelsRootDir / "lfm25-350m" / "model.gguf"));
     const DownloadedRemovalResult other =
@@ -275,12 +372,12 @@ TEST_CASE("remove_downloaded_model: refuses the loaded adapter's base") {
     CHECK(fs::exists(tmp.path / kModelsRootDir / "lfm25-350m" / "model.gguf"));
 }
 
-TEST_CASE("remove_downloaded_model: a blocked .complete marker leaves the weights") {
+TEST_CASE("remove_downloaded_model: a blocked .removing marker leaves the complete copy") {
     const TestTmpDir tmp;
+    write_download(tmp.path, "lfm25-350m", "weights");
     const fs::path dir = tmp.path / kModelsRootDir / "lfm25-350m";
-    fs::create_directories(dir / kModelCompleteMarker);
-    std::ofstream(dir / "model.gguf") << "weights";
-    std::ofstream(dir / kModelCompleteMarker / "block") << "x";
+    fs::create_directories(dir / kTrainedRemovingMarker);
+    std::ofstream(dir / kTrainedRemovingMarker / "block") << "x";
     ModelWriteGate writers;
     std::string error;
     const DownloadedRemovalResult r =
@@ -288,7 +385,8 @@ TEST_CASE("remove_downloaded_model: a blocked .complete marker leaves the weight
     CHECK(r.outcome == DownloadedRemoval::Failed);
     CHECK_FALSE(error.empty());
     CHECK(fs::exists(dir / "model.gguf"));
-    CHECK(fs::exists(dir / kModelCompleteMarker / "block"));
+    CHECK(fs::exists(dir / kModelCompleteMarker));
+    CHECK(list_downloaded_models(tmp.path).size() == 1);
 }
 
 TEST_CASE("remove_downloaded_model: shards, a .part, a sidecar and a nested directory go") {
@@ -313,12 +411,8 @@ TEST_CASE("remove_downloaded_model: shards, a .part, a sidecar and a nested dire
     CHECK_FALSE(fs::exists(dir / "tokenizer" / "vocab.json"));
 }
 
+#ifndef _WIN32
 TEST_CASE("list_downloaded_models: a directory symlink is not listed as downloaded") {
-#if defined(_WIN32)
-    MESSAGE("SKIP: POSIX-only: creating a directory symlink needs privileges this host test "
-            "does not take on Windows");
-    return;
-#else
     const TestTmpDir tmp;
     write_download(tmp.path, "lfm25-350m", "weights");
     const fs::path outside = tmp.path / "outside";
@@ -331,15 +425,10 @@ TEST_CASE("list_downloaded_models: a directory symlink is not listed as download
     REQUIRE(listed.size() == 1);
     CHECK(listed[0].id == "lfm25-350m");
     CHECK(fs::exists(outside / "secret"));
-#endif
+    CHECK(list_removable_downloaded_models(tmp.path).size() == 1);
 }
 
 TEST_CASE("remove_downloaded_model: a directory symlink is not followed") {
-#if defined(_WIN32)
-    MESSAGE("SKIP: POSIX-only: creating a directory symlink needs privileges this host test "
-            "does not take on Windows");
-    return;
-#else
     const TestTmpDir tmp;
     const fs::path outside = tmp.path / "outside";
     fs::create_directories(outside);
@@ -352,15 +441,9 @@ TEST_CASE("remove_downloaded_model: a directory symlink is not followed") {
     CHECK(r.outcome == DownloadedRemoval::NotFound);
     CHECK(fs::exists(outside / "secret"));
     CHECK(fs::file_size(outside / "secret") == 4);
-#endif
 }
 
 TEST_CASE("remove_downloaded_model: a file symlink inside the model is unlinked, not its target") {
-#if defined(_WIN32)
-    MESSAGE("SKIP: POSIX-only: creating a file symlink needs privileges this host test "
-            "does not take on Windows");
-    return;
-#else
     const TestTmpDir tmp;
     write_download(tmp.path, "lfm25-350m", "weights");
     const fs::path secret = tmp.path / "secret.txt";
@@ -376,5 +459,5 @@ TEST_CASE("remove_downloaded_model: a file symlink inside the model is unlinked,
     CHECK_FALSE(fs::exists(dir));
     CHECK(fs::exists(secret));
     CHECK(fs::file_size(secret) == 4);
-#endif
 }
+#endif
