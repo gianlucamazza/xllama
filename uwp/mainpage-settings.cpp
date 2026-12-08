@@ -133,8 +133,12 @@ void MainPageController::SaveSettings() {
 
 winrt::fire_and_forget MainPageController::ShowSettings() {
     auto self = shared_from_this();
-    if (m_is_running.load())
+    // m_settings_loading: a second press while the listing below runs off the
+    // UI thread would open a second ContentDialog, which XAML refuses with a
+    // throw inside this fire_and_forget (std::terminate, see m_pane_open).
+    if (m_is_running.load() || m_pane_open.load() || m_settings_loading)
         co_return;
+    m_settings_loading = true;
 
     // Catalogue, models\ listing and volume queries are file I/O: not on the
     // UI thread. One list_removable_downloaded_models call covers both the
@@ -152,6 +156,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         ::xllama::list_trained_models(local_root);
     #endif
     co_await winrt::resume_foreground(dispatcher);
+    m_settings_loading = false;
 
     // --- Model selection ComboBox ---
     winrt::Windows::UI::Xaml::Controls::ComboBox modelBox;
