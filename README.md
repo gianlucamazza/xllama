@@ -101,17 +101,15 @@ Each chart states its source files, run dates and builds; not a speed claim beyo
 | SmolLM2 1.7B `smollm2-1.7b-cpu-int4` | chat | ONNX int4 | 1478 MB | set by the ONNX export | 21.0 (ONNX CPU) | 2324 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4.csv) |
 | Llama 3.2 3B `llama32-3b` | chat (1.54 GB, advanced) | GGUF Q3_K_S | 1543 MB | 2048 (app default) | 14.1 (llama.cpp CPU) | 1827 | not measured | [2026-10-11](bench/results/2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6.csv) |
 | LFM2 2.6B `lfm2-2.6b` | chat (quality) | GGUF Q4_K_M | 1564 MB | 2048 (app default) | 18.1 (llama.cpp CPU) | 1629 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv) |
-| Granite 4.2 3B ¹ `granite42-3b` | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 2567 | not measured | [2026-12-01](bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
+| Granite 4.2 3B `granite42-3b` | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 2567 | not measured | [2026-12-01](bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
 | Gemma 4 E2B `gemma4-e2b` | chat (2.45 GB, advanced) | GGUF Q3_K_S | 2446 MB | 2048 (app default) | 15.3 (llama.cpp CPU) | 2731 | not measured | [2026-11-15](bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv) |
-| Granite 4.0 H Tiny ¹ `granite40-h-tiny` | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 3100 | not measured | [2026-11-24](bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
+| Granite 4.0 H Tiny `granite40-h-tiny` | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 3100 | not measured | [2026-11-24](bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
 | LFM2.5 8B-A1B `lfm25-8b-a1b` | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 3553 | probed ([run](bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](bench/results/phase15-moe-console.csv) |
 | Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 533 | not measured | [2026-07-27](bench/results/phase14-console.csv) |
 | Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 1176 | not measured | [2026-11-30](bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
-| LFM3 1.7B ¹ `lfm3-1.7b` | thinking | QAD GGUF Q4_0 | 1050 MB | 4096 | not measured | not measured | not measured | not measured |
+| LFM3 1.7B `lfm3-1.7b` | thinking | QAD GGUF Q4_0 | 1050 MB | 4096 | not measured | not measured | not measured | not measured |
 
 Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](docs/model-matrix.md).
-
-¹ In the catalogue on `main`, not in the latest release package yet.
 <!-- prettier-ignore-end -->
 <!-- END GENERATED README MATRIX -->
 
@@ -119,7 +117,7 @@ Full matrix with prefill and long-prompt columns: [docs/benchmarks.md](docs/benc
 
 ## LAN API
 
-**Off by default and has no authentication.** Turn it on only on a network you trust. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
+**Off by default and has no authentication.** Turn it on only on a network you trust. These protections apply to builds published from this repository. Forks and other redistributed builds may not include them, so check before you turn on LAN access. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
 
 Turn it on in **Settings → LAN API** (default port 11434); the panel on the main screen shows the base URL. The endpoint answers only while xllama is in the foreground on the console ([why](docs/api-endpoint.md#enabling-and-controlling-it)).
 

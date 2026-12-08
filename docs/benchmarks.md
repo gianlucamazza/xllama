@@ -202,17 +202,15 @@ plus the committed context sweeps. The README carries a compact copy.
 | SmolLM2 1.7B `smollm2-1.7b-cpu-int4` | Hugging Face | chat | ONNX int4 | 1478 MB | set by the ONNX export | 21.0 (ONNX CPU) | 61.1 | 2324 | not measured | not measured | [2026-11-15](../bench/results/2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4.csv) |
 | Llama 3.2 3B `llama32-3b` | Meta | chat (1.54 GB, advanced) | GGUF Q3_K_S | 1543 MB | 2048 (app default) | 14.1 (llama.cpp CPU) | 21.2 | 1827 | 8192, 16384 | not measured | [2026-10-11](../bench/results/2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6.csv) |
 | LFM2 2.6B `lfm2-2.6b` | Liquid AI | chat (quality) | GGUF Q4_K_M | 1564 MB | 2048 (app default) | 18.1 (llama.cpp CPU) | 58.0 | 1629 | not measured | not measured | [2026-11-30](../bench/results/2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv) |
-| Granite 4.2 3B ¹ `granite42-3b` | IBM | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 44.7 | 2567 | not measured | not measured | [2026-12-01](../bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
+| Granite 4.2 3B `granite42-3b` | IBM | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 44.7 | 2567 | not measured | not measured | [2026-12-01](../bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
 | Gemma 4 E2B `gemma4-e2b` | Google DeepMind | chat (2.45 GB, advanced) | GGUF Q3_K_S | 2446 MB | 2048 (app default) | 15.3 (llama.cpp CPU) | 51.1 | 2731 | not measured | not measured | [2026-11-15](../bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv) |
-| Granite 4.0 H Tiny ¹ `granite40-h-tiny` | IBM | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 57.3 | 3100 | 4096, 8192 | not measured | [2026-11-24](../bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
+| Granite 4.0 H Tiny `granite40-h-tiny` | IBM | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 57.3 | 3100 | 4096, 8192 | not measured | [2026-11-24](../bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
 | LFM2.5 8B-A1B `lfm25-8b-a1b` | Liquid AI | chat (3.57 GB, experimental) | GGUF UD-IQ3_S | 3571 MB | 2048 (app default) | 14.5 (llama.cpp CPU) | 19.0 | 3553 | 2048, 3072, 4096, 6144, 8192 | probed ([run](../bench/results/2026-11-27-lfm2-tool-parser-backports/README.md)) | [2026-07-30](../bench/results/phase15-moe-console.csv) |
 | Qwen2.5 Coder 0.5B `qwen25-coder-0.5b` | Alibaba Cloud | coding (fast) | GGUF Q4_K_M | 398 MB | 4096 | 62.4 (llama.cpp CPU) | 148.2 | 533 | not measured | not measured | [2026-07-27](../bench/results/phase14-console.csv) |
 | Qwen2.5 Coder 1.5B `qwen25-coder-1.5b` | Alibaba Cloud | coding | GGUF Q4_K_M | 986 MB | 4096 | 26.1 (llama.cpp CPU) | 104.7 | 1176 | 8192 | not measured | [2026-11-30](../bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv) |
-| LFM3 1.7B ¹ `lfm3-1.7b` | Liquid AI | thinking | QAD GGUF Q4_0 | 1050 MB | 4096 | not measured | not measured | not measured | not measured | not measured | not measured |
+| LFM3 1.7B `lfm3-1.7b` | Liquid AI | thinking | QAD GGUF Q4_0 | 1050 MB | 4096 | not measured | not measured | not measured | not measured | not measured | not measured |
 
 Xbox Series S, Developer Mode. Throughput and memory: the rows [`bench/benchmark-summary.json`](../bench/benchmark-summary.json) selects, median of the recorded repeats; dates link to the CSV. Different dates, builds and bench protocols are not a paired comparison. Not a speed claim beyond these runs. Context: the catalogue value the app opens; every chat GGUF is also capped at its trained context. Tool calls: every GGUF whose chat template renders tools reports `capabilities.tools` in `/v1/models`; "probed" means a committed on-device tool-call run exists. Embedding, image and speech models: [model-matrix.md](model-matrix.md).
-
-¹ In the catalogue on `main`, not in the latest release package yet.
 <!-- prettier-ignore-end -->
 <!-- END GENERATED FULL MODEL MATRIX -->
 
