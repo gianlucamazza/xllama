@@ -22,7 +22,7 @@
   <Identity
     Name="__XLLAMA_STORE_IDENTITY_NAME__"
     Publisher="__XLLAMA_STORE_PUBLISHER__"
-    Version="1.12.0.0"
+    Version="1.13.0.0"
     ProcessorArchitecture="x64" />
 
   <mp:PhoneIdentity

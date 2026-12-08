@@ -1,1 +1,0 @@
-- **The speech probe receipt is documented.** `docs/architecture.md` lists the keys of `asr-result.json` and its marker, and records that `prompt` became `hint` in #952; the host test that pins the receipt bytes keeps the two in step (#1086).

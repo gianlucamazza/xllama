@@ -1,1 +1,0 @@
-- **The SDK examples in `docs/sdk/` are compiled.** A block fenced ` ```cpp example ` is built and linked against the `xllama` target in the linux-test build, so an example that names a removed field or function fails CI at its Markdown line. The Quick Start and the session and routing examples are marked, and now declare every variable they use.

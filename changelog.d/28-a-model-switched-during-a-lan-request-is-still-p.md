@@ -1,1 +1,0 @@
-- **A model switched during a LAN request is still pre-loaded.** The background pre-load found the compute permit busy, did nothing and logged nothing, so the status said Ready and the first Run paid the whole model load. The pre-load now logs the skip to `xllama.log` and runs when the request releases the permit, with no user action (#850).

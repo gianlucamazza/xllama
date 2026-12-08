@@ -15,7 +15,7 @@
   <Identity
     Name="GianlucaMazza.xllama"
     Publisher="CN=xllama-dev"
-    Version="1.12.0.0"
+    Version="1.13.0.0"
     ProcessorArchitecture="x64" />
 
   <mp:PhoneIdentity

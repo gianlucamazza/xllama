@@ -1,1 +1,0 @@
-- **Switching chat model and back while one is still loading no longer loads it twice ([#987](https://github.com/gianlucamazza/xllama/issues/987)).** Each selection frees the previous model on a thread that waits for a running load; a stale one freed the model the user had just selected again. Only the latest selection now decides what is freed.
