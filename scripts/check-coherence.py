@@ -524,6 +524,61 @@ def check_sdk_reference(err, good, root: Path = ROOT) -> None:
         good(f"docs/sdk/ matches include/xllama/ ({checked} structs and functions)")
 
 
+EVIDENCE_ROOTS = ("docs/research/evidence", "docs/audit", "bench/results")
+
+
+def check_evidence_self_contained(err, good, root: Path = ROOT) -> None:
+    """A dated evidence bundle is replayed long after the tests and scripts it
+    was made with have changed. Code stored in one must therefore not import a
+    Python module from tests/ or scripts/, nor include a header from tests/,
+    unless a copy sits beside it: the copy is what the receipt was made with."""
+    import ast
+
+    live_modules = {
+        path.stem: directory
+        for directory in ("tests", "scripts")
+        for path in (root / directory).glob("*.py")
+    }
+    live_headers = {path.name for path in (root / "tests").glob("*.h")}
+    checked = bad = 0
+    for evidence in EVIDENCE_ROOTS:
+        for path in sorted((root / evidence).rglob("*")):
+            relative = path.relative_to(root).as_posix()
+            if path.suffix == ".py":
+                checked += 1
+                try:
+                    tree = ast.parse(path.read_text(encoding="utf-8"))
+                except SyntaxError:
+                    continue
+                for node in ast.walk(tree):
+                    names = []
+                    if isinstance(node, ast.Import):
+                        names = [alias.name for alias in node.names]
+                    elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                        names = [node.module]
+                    for name in names:
+                        module = name.split(".")[0]
+                        if module in live_modules and not (path.parent / f"{module}.py").is_file():
+                            bad += 1
+                            err(f"{relative}:{node.lineno} imports {module} from "
+                                f"{live_modules[module]}/, which changes with the checkout; "
+                                "keep the copy the evidence was made with beside it")
+            elif path.suffix in (".cpp", ".h", ".c"):
+                checked += 1
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for number, line in enumerate(text.splitlines(), 1):
+                    match = re.match(r'\s*#\s*include\s+"([^"]+)"', line)
+                    if not match:
+                        continue
+                    header = match[1]
+                    if header in live_headers and not (path.parent / header).is_file():
+                        bad += 1
+                        err(f"{relative}:{number} includes {header} from tests/, which changes "
+                            "with the checkout; keep the copy the evidence was made with beside it")
+    if not bad:
+        good(f"evidence bundles carry the test code they replay ({checked} files)")
+
+
 def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
     """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
     try:
@@ -2558,6 +2613,7 @@ def check_ci_gates(err, warn, good, root: Path = ROOT):
     check_test_temp_paths(err, good)
     check_changelog_fragments(err, good)
     check_hardware_peaks(err, good)
+    check_evidence_self_contained(err, good)
     check_log_greps(err, good)
     check_sdk_reference(err, good)
     check_capability_matrix(err, good)
