@@ -79,16 +79,19 @@ What that covers and what it does not:
 - **App designation (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor).** They reported that with
   the App designation the app runs at full speed for about ten seconds after
   launch and then at about 40 % of the Game speed (their figure): the system
-  caps an App's CPU. The remedy is the Game designation, which the sideload
-  guide asks for
-  ([#457](https://github.com/gianlucamazza/xllama/issues/457)). Series S App
-  versus Game measurements are in [release-readiness.md](release-readiness.md)
+  caps an App's CPU. The remedy on the Developer Mode sideload is the Game
+  designation, which the sideload guide asks for
+  ([#457](https://github.com/gianlucamazza/xllama/issues/457)). The Store
+  edition runs under the App designation. Series S App versus Game
+  measurements are in [release-readiness.md](release-readiness.md)
   §6 and `bench/results/store-app-vs-game-2026-11-18.csv`. Those Series S
-  figures are not compared with the Series X observation above.
+  figures are not compared with the Series X observation above. The
+  Store vs Developer Mode split is in [editions.md](editions.md).
 
 ## Honest limits
 
-- **Developer Mode only.** Sideloaded onto a console in Developer Mode.
+- **Two editions.** A reduced Store edition and a Developer Mode
+  (sideload) edition. The feature split is in [editions.md](editions.md).
 - **Not Microsoft-affiliated.** Independent research. Microsoft-published
   runtimes (UWP, DirectML, ORT) are used as any third party would.
 - **Not a Microsoft game-runtime integration.** xllama is MIT-licensed, so a

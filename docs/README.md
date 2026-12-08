@@ -25,6 +25,7 @@ The active consolidation program is [Engineering excellence execution — 2026-1
 | Concern                                                                                  | Authoritative home                                                                                                                                                                                                                                        |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Product intent (console inference; MIT reuse; chat = demo; honest limits)                | [positioning.md](./positioning.md)                                                                                                                                                                                                                        |
+| Store vs Developer Mode editions (user-visible feature split)                            | [editions.md](./editions.md)                                                                                                                                                                                                                              |
 | Reuse of inference code in a game (core vs UWP split, caveats a studio owns)             | [reuse-in-a-game.md](./reuse-in-a-game.md)                                                                                                                                                                                                                |
 | System structure (modules, backends, KV, routing, provisioning, LAN, training surface)   | [architecture.md](./architecture.md)                                                                                                                                                                                                                      |
 | Public C++ header API reference (no tok/s, no catalogue status)                          | [sdk/](./sdk/) (numbers stay in [benchmarks.md](./benchmarks.md) / [model-matrix.md](./model-matrix.md))                                                                                                                                                  |
@@ -90,6 +91,7 @@ The ownership table above is the SSOT for _where facts live_. Below is only a
 path checklist for discovery — descriptions are not repeated.
 
 **Structure / product:** [positioning.md](./positioning.md) ·
+[editions.md](./editions.md) ·
 [reuse-in-a-game.md](./reuse-in-a-game.md) ·
 [architecture.md](./architecture.md) ·
 [design-decisions.md](./design-decisions.md) ·
