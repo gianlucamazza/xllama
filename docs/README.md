@@ -177,7 +177,7 @@ python3 scripts/generate-benchmark-summary.py --check
 
 Both gates run in CI on every PR (`build-linux.yml`).
 
-`check-coherence.py` fails closed on drift (no default model, recommended model and measured catalogue figures, routing threshold,
+`check-coherence.py` fails closed on drift (no default model, Store column and editions Store list vs manifest `store: true`, recommended model and measured catalogue figures, routing threshold,
 NuGet pins, API routes, personalize paths, stale download sizes, H9 / Phase 10
 evidence, a tok/s or peak-RAM figure beside a catalogue model in any current
 document that differs from the generated row, broken doc links, links to a heading
