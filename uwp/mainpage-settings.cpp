@@ -150,11 +150,13 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
     const std::vector<::xllama::DownloadedModel> downloaded =
         ::xllama::list_downloaded_models(local_root);
+    const std::vector<::xllama::DownloadedModel> removable =
+        ::xllama::list_removable_downloaded_models(local_root);
     const auto on_disk_of =
         [&downloaded](std::wstring const& name) -> std::optional<std::uint64_t> {
         const std::string id = ::xllama::wstring_to_utf8(name);
         for (const auto& d : downloaded)
-            if (d.id == id)
+            if (d.id == id && !d.incomplete)
                 return d.bytes;
         return std::nullopt;
     };
@@ -619,25 +621,27 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     downloadedBox.Header(winrt::box_value(L"Downloaded models"));
     downloadedBox.FontSize(16);
     downloadedBox.HorizontalAlignment(HorizontalAlignment::Stretch);
-    for (const ::xllama::DownloadedModel& d : downloaded) {
+    for (const ::xllama::DownloadedModel& d : removable) {
         const auto* entry = ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(d.id));
         std::wstring line =
             entry && !entry->display.empty() ? entry->display : ::xllama::utf8_to_wstring(d.id);
+        if (d.incomplete)
+            line += L" · incomplete";
         const std::wstring size = ::xllama::format_download_size(d.bytes);
         if (!size.empty())
             line += L" · " + size;
         downloadedBox.Items().Append(winrt::box_value(winrt::hstring(line)));
     }
     downloadedBox.PlaceholderText(L"None");
-    downloadedBox.SelectedIndex(downloaded.empty() ? -1 : 0);
-    downloadedBox.IsEnabled(!downloaded.empty());
+    downloadedBox.SelectedIndex(removable.empty() ? -1 : 0);
+    downloadedBox.IsEnabled(!removable.empty());
     winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(downloadedBox,
                                                                         L"Downloaded models");
     winrt::Windows::UI::Xaml::Controls::TextBlock downloadedStorage;
     downloadedStorage.TextWrapping(TextWrapping::Wrap);
     downloadedStorage.Opacity(0.7);
     {
-        const std::uint64_t used = ::xllama::downloaded_models_total_bytes(downloaded);
+        const std::uint64_t used = ::xllama::downloaded_models_total_bytes(removable);
         const std::uint64_t avail = ::xllama::volume_available_bytes(local_root);
         std::wstring line = L"Used: ";
         line += used ? ::xllama::format_download_size(used) : L"none";
@@ -651,7 +655,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         downloadedStorage, L"Storage used by downloaded models");
     winrt::Windows::UI::Xaml::Controls::Button deleteDownloaded;
     deleteDownloaded.Content(winrt::box_value(L"Delete downloaded model..."));
-    deleteDownloaded.IsEnabled(!downloaded.empty());
+    deleteDownloaded.IsEnabled(!removable.empty());
     winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(deleteDownloaded,
                                                                         L"Delete downloaded model");
     auto delete_downloaded = std::make_shared<int>(-1);
@@ -853,8 +857,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
 
     auto result = co_await dlg.ShowAsync();
     // Delete was pressed: Settings closed without saving the other fields.
-    if (*delete_downloaded >= 0 && *delete_downloaded < static_cast<int>(downloaded.size())) {
-        self->DeleteDownloadedModel(downloaded[static_cast<size_t>(*delete_downloaded)]);
+    if (*delete_downloaded >= 0 && *delete_downloaded < static_cast<int>(removable.size())) {
+        self->DeleteDownloadedModel(removable[static_cast<size_t>(*delete_downloaded)]);
         co_return;
     }
     #ifndef XLLAMA_STORE_SKU
@@ -991,6 +995,8 @@ winrt::fire_and_forget MainPageController::DeleteDownloadedModel(::xllama::Downl
     body.MaxWidth(480);
     const std::wstring size = ::xllama::format_download_size(model.bytes);
     std::wstring text = display + L" (" + id + L")";
+    if (model.incomplete)
+        text += L", incomplete";
     if (!size.empty())
         text += L", " + size;
     text += L". Deleting removes LocalState\\models\\" + id +
@@ -1064,6 +1070,11 @@ winrt::fire_and_forget MainPageController::DeleteDownloadedModel(::xllama::Downl
     }
     case ::xllama::DownloadedRemoval::Resident:
         self->SetStatus(display + L" is loaded. Switch to another model first, then delete it.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::DownloadedRemoval::ResidentBase:
+        self->SetStatus(L"In use as the base of the loaded trained model. Select another model "
+                        L"first.",
                         StatusKind::Error);
         break;
     case ::xllama::DownloadedRemoval::WriterBusy:
