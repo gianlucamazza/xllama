@@ -63,6 +63,8 @@ static void capture(const std::string& model_path, const json& declaration, cons
         if (layers != want_layers)
             throw std::runtime_error("D3D12 registration or model placement failed");
         xllama::apply_gguf_gpu_context(layers, cp, cp.n_ubatch);
+        if (xllama::ggml_d3d12_snapshot().segment != segment)
+            throw std::runtime_error(arm + " D3D12 snapshot.segment does not match the arm");
     }
 #else
     if (arm != "linux-cpu")
@@ -147,10 +149,10 @@ static void capture(const std::string& model_path, const json& declaration, cons
             phases << id << ',' << phase << ',' << start << ',' << n << ',' << calls << ','
                    << submissions << ',' << dispatches << ',' << flush_end << ',' << flush_input
                    << ',' << flush_scratch << std::endl;
-            // The declared count is the knob-off arm's; a segment only moves more
-            // ops onto the GPU, and the capture arm's extra splits are not judged.
+            // The declared count is the knob-off arm's. Keep == until C2a-2; a
+            // segment kernel that adds dispatches will need this check widened.
             const auto want = static_cast<std::uint64_t>(expected_dispatches);
-            const bool dispatch_ok = segment ? dispatches >= want : dispatches == want;
+            const bool dispatch_ok = dispatches == want;
             if (warp ? (!dispatch_ok || !calls || !submissions)
                      : (calls || submissions || dispatches))
                 throw std::runtime_error(arm + " " + id + " " + phase + " position " +

@@ -18,6 +18,7 @@ on:
       - "include/xllama/logit_dump.h"
       - "include/xllama/llama_raii.h"
       - "include/xllama/json_utils.h"
+      - "include/xllama/tensor_capture.h"
       - "src/bridge/d3d12_*"
       - "src/bridge/d3d12_compute.*"
       - "src/bridge/d3d12_compute.h"
@@ -186,6 +187,7 @@ jobs:
           include/xllama/logit_dump.h
           include/xllama/llama_raii.h
           include/xllama/json_utils.h
+          include/xllama/tensor_capture.h
           shaders/generated/ggml_d3d12_*_dxil.h
           patches/**
           llama.cpp

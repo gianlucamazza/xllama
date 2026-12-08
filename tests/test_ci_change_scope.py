@@ -172,6 +172,7 @@ class D3d12WarpWorkflowTests(unittest.TestCase):
         # those files. tests/windows/d3d12-model/** still covers the fixture itself.
         filters = self.filters()
         for path in ("src/bridge/tensor_capture_eval.cpp", "src/bridge/tensor_capture_eval.h",
+                     "include/xllama/tensor_capture.h",
                      "scripts/check-matmul-reference.py",
                      "tests/windows/d3d12-model/declaration-segment-gate.json",
                      "tests/windows/d3d12-model/capture.cpp"):

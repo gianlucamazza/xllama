@@ -679,8 +679,10 @@ def run_distribution(args) -> int:
 
     print(f"declaration {decl['sha256']}  model={decl['model']}  prompts={len(per)}  "
           f"positions={total} (declared minimum {decl['min_positions']})")
-    print(f"{'prompt':<16} {'pos':>5} {'KLD gpu':>10} {'KLD host':>10} {'top1 gpu':>9} "
-          f"{'top1 host':>9}")
+    kld_col = "KLD floor" if decl["top1_not_below_floor"] else "KLD host"
+    top1_col = "top1 floor" if decl["top1_not_below_floor"] else "top1 host"
+    print(f"{'prompt':<16} {'pos':>5} {'KLD gpu':>10} {kld_col:>10} {'top1 gpu':>9} "
+          f"{top1_col:>10}")
     for p in per:
         print(f"{p['prompt']:<16} {p['positions']:>5} {p['kld_gpu'] / p['positions']:>10.3e} "
               f"{p['kld_host'] / p['positions']:>10.3e} {p['top1_gpu'] / p['positions']:>9.4f} "

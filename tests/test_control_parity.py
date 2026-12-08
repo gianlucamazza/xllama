@@ -67,6 +67,20 @@ class Base(unittest.TestCase):
         return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)],
                               capture_output=True, text=True, check=False)
 
+    def arm(self, name, noise):
+        """Six prompts of 12 positions over a 64-token vocabulary."""
+        d = self.root / name
+        d.mkdir()
+        for i in range(6):
+            base = np.random.default_rng(50 + i).standard_normal((12, 64)) * 3
+            base[np.arange(12), base.argmax(axis=1)] += 4.0  # a clear top token per position
+            extra = np.random.default_rng(zlib.crc32(name.encode()) + i).standard_normal((12, 64))
+            (base + noise * extra).astype(np.float32).tofile(d / f"p{i}.bin.positions.bin")
+            (d / f"p{i}.bin.positions.json").write_text(json.dumps(
+                {"prompt": f"prompt p{i}", "vocab_size": 64, "stride": 1,
+                 "n_prompt_tokens": 12, "positions": list(range(12))}))
+        return d
+
 
 def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
@@ -249,8 +263,6 @@ class SpreadTests(Base):
 class SegmentGateTests(Base):
     """Schema v5 (#753): the knob-on arm judged against the knob-off arm as the floor."""
 
-    arm = None  # bound below to AmendmentTests.arm
-
     def decl5(self, **over):
         segment = {"kld_ratio_limit": 2.0, "top1_margin": 0.01, "top1_not_below_floor": True,
                    "confidence": 0.95, "min_positions": 60, "bootstrap": 200, "seed": 1}
@@ -281,6 +293,9 @@ class SegmentGateTests(Base):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual((v["kld_ratio"], v["top1_deficit"]), (1.0, 0.0))
         self.assertTrue(v["top1_not_below_floor_pass"])
+        self.assertIn("KLD floor", r.stdout)
+        self.assertIn("top1 floor", r.stdout)
+        self.assertNotIn("KLD host", r.stdout)
 
     def test_a_noisier_knob_on_arm_fails_on_kld(self):
         r, v = self.gate(self.arm("on", 0.1), self.decl5())
@@ -335,20 +350,6 @@ class AmendmentTests(Base):
         path = self.root / f"decl2-{len(list(self.root.glob('decl2-*')))}.json"
         path.write_text(json.dumps(decl))
         return path
-
-    def arm(self, name, noise):
-        """Six prompts of 12 positions over a 64-token vocabulary."""
-        d = self.root / name
-        d.mkdir()
-        for i in range(6):
-            base = np.random.default_rng(50 + i).standard_normal((12, 64)) * 3
-            base[np.arange(12), base.argmax(axis=1)] += 4.0  # a clear top token per position
-            extra = np.random.default_rng(zlib.crc32(name.encode()) + i).standard_normal((12, 64))
-            (base + noise * extra).astype(np.float32).tofile(d / f"p{i}.bin.positions.bin")
-            (d / f"p{i}.bin.positions.json").write_text(json.dumps(
-                {"prompt": f"prompt p{i}", "vocab_size": 64, "stride": 1,
-                 "n_prompt_tokens": 12, "positions": list(range(12))}))
-        return d
 
     def distribution(self, gpu_noise, decl=None, host_noise=0.05):
         if not (self.root / "console").exists():
@@ -581,6 +582,3 @@ class AmendmentTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-SegmentGateTests.arm = AmendmentTests.arm
