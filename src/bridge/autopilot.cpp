@@ -149,6 +149,11 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
             return false;
         }
 
+        if (a.op == "rate" && store_sku) {
+            err = where(i, a.op) + "feedback not available in Store SKU";
+            return false;
+        }
+
         // GUI dictation (ADR 0016 §7). The Store package declares no
         // microphone, so neither op exists there.
         const bool mic_op = a.op == "dictate_hold" || a.op == "dictate_discard";

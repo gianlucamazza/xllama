@@ -668,7 +668,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
         } else if (a.op == "rate") {
     #ifdef XLLAMA_STORE_SKU
             throw std::runtime_error("action " + std::to_string(i) +
-                                     " rate: not available in Store SKU");
+                                     " rate: feedback not available in Store SKU");
     #else
             // Preference capture (training hybrid loop): append last user+assistant
             // turn to LocalState\training\samples.jsonl with label like|dislike|...
