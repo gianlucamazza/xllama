@@ -979,14 +979,8 @@ winrt::fire_and_forget MainPageController::DeleteDownloadedModel(::xllama::Downl
     const std::wstring id = ::xllama::utf8_to_wstring(model.id);
     const auto* entry = ::xllama::FindManifestEntry(CachedManifest(), id);
     const std::wstring display = entry && !entry->display.empty() ? entry->display : id;
-    std::string resident;
-    {
-        auto& hub = ::xllama::session_hub();
-        std::lock_guard<std::mutex> lock(hub.mtx);
-        resident = hub.model;
-    }
-    if (resident == model.id) {
-        SetStatus(display + L" is loaded. Switch to another model first, then delete it.",
+    if (m_is_running.load() || m_train_running.load() || m_diffuse_running.load()) {
+        SetStatus(L"Wait until chat, training or image generation ends, then delete.",
                   StatusKind::Error);
         co_return;
     }
@@ -1011,20 +1005,36 @@ winrt::fire_and_forget MainPageController::DeleteDownloadedModel(::xllama::Downl
     if (co_await confirm.ShowAsync() !=
         winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
         co_return;
+    if (m_is_running.load() || m_train_running.load() || m_diffuse_running.load()) {
+        SetStatus(L"Wait until chat, training or image generation ends, then delete.",
+                  StatusKind::Error);
+        co_return;
+    }
 
     SetStatus(L"Deleting " + display + L"...", StatusKind::Working);
     const bool was_selected = m_model_filename == id;
+    // hub.mtx can be held for a whole chat turn, pre-load or LAN request, so
+    // not on the UI thread. Resident (and a loaded adapter's base) is checked
+    // under the lock below.
     co_await winrt::resume_background();
     const std::filesystem::path local(
         winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
     std::string error;
     ::xllama::DownloadedRemovalResult outcome;
+    bool cleared_model_txt = true;
     {
         auto& hub = ::xllama::session_hub();
         std::lock_guard<std::mutex> lock(hub.mtx);
+        std::string resident_base;
+        const auto manifest = ::xllama::LoadModelManifest();
+        if (const auto* loaded =
+                ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(hub.model)))
+            resident_base = ::xllama::wstring_to_utf8(::xllama::trained_adapter_base(*loaded));
         outcome = ::xllama::remove_downloaded_model(local, model.id, ModelDownloader::WriterGate(),
-                                                    hub.model, &error);
+                                                    hub.model, resident_base, &error);
     }
+    if (outcome.outcome == ::xllama::DownloadedRemoval::Removed && was_selected)
+        cleared_model_txt = ::xllama::write_local_text("model.txt", "");
     co_await winrt::resume_foreground(dispatcher);
     switch (outcome.outcome) {
     case ::xllama::DownloadedRemoval::Removed: {
@@ -1038,7 +1048,13 @@ winrt::fire_and_forget MainPageController::DeleteDownloadedModel(::xllama::Downl
             self->m_kv_valid = false;
             self->m_model_ready.store(false);
             self->SaveSettings();
-            ::xllama::write_local_text("model.txt", "");
+            if (!cleared_model_txt) {
+                log_output("[xllama] removed downloaded model " + model.id +
+                           " but could not clear model.txt\n");
+                self->SetStatus(L"Deleted " + display +
+                                    L". Could not clear model.txt; choose a model again.",
+                                StatusKind::Error);
+            }
             self->ShowNoModelStatus();
             self->ShowModelChoiceAsync();
         } else {

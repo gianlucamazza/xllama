@@ -3,6 +3,7 @@
 #include "xllama/api_delete.h"
 
 #include "xllama/atomic_file.h"
+#include "xllama/personalize.h"
 
 #include <nlohmann/json.hpp>
 
@@ -120,7 +121,11 @@ std::vector<DownloadedModel> list_downloaded_models(const fs::path& local) {
         if (st_ec || st.type() != fs::file_type::directory)
             continue;
         const std::string id = entry.path().filename().string();
-        if (!downloaded_model_id_valid(id))
+        if (!downloaded_model_id_valid(id) || id == kPersonalizedModelId)
+            continue;
+        std::error_code marker_ec;
+        if (fs::symlink_status(entry.path() / kModelCompleteMarker, marker_ec).type() !=
+            fs::file_type::regular)
             continue;
         DownloadedModel m;
         m.id = id;
@@ -142,18 +147,14 @@ std::uint64_t volume_available_bytes(const fs::path& path) {
 
 DownloadedRemovalResult remove_downloaded_model(const fs::path& local, const std::string& id,
                                                 ModelWriteGate& writers, std::string_view resident,
-                                                std::string* err) {
+                                                std::string_view resident_base, std::string* err) {
     DownloadedRemovalResult result;
-    if (!downloaded_model_id_valid(id)) {
+    if (!downloaded_model_id_valid(id) || id == kPersonalizedModelId) {
         result.outcome = DownloadedRemoval::InvalidId;
         return result;
     }
     const fs::path models = local / kModelsRootDir;
-    const fs::path dir = models / fs::u8path(id);
-    if (dir.parent_path() != models) {
-        result.outcome = DownloadedRemoval::InvalidId;
-        return result;
-    }
+    const fs::path dir = local / kModelsRootDir / fs::u8path(id);
     const ModelWriteGate::Permit permit = writers.try_acquire();
     if (!permit.owns_lock()) {
         result.outcome = DownloadedRemoval::WriterBusy;
@@ -164,11 +165,19 @@ DownloadedRemovalResult remove_downloaded_model(const fs::path& local, const std
         result.outcome = DownloadedRemoval::NotFound;
         return result;
     }
-    if (!resident.empty() && resident == id) {
+    if ((!resident.empty() && resident == id) || (!resident_base.empty() && resident_base == id)) {
         result.outcome = DownloadedRemoval::Resident;
         return result;
     }
     result.freed_bytes = directory_byte_size(dir);
+    std::error_code marker_ec;
+    if (!remove_file_durable(dir / kModelCompleteMarker, marker_ec)) {
+        if (err)
+            *err = "Could not remove " + std::string(kModelCompleteMarker) + ": " +
+                   marker_ec.message();
+        result.outcome = DownloadedRemoval::Failed;
+        return result;
+    }
     fs::remove_all(dir, ec);
     if (ec) {
         if (err)
