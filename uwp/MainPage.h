@@ -219,7 +219,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     winrt::fire_and_forget DeleteTrainedModel(::xllama::TrainedModel model);
     #endif
     // Settings (both SKUs): ask, then remove a downloaded catalogue model
-    // (remove_downloaded_model). Refuses the model that is loaded.
+    // (remove_downloaded_model). Refuses the loaded model and, in Developer
+    // Mode, the catalogue base of a loaded trained adapter.
     winrt::fire_and_forget DeleteDownloadedModel(::xllama::DownloadedModel model);
     // LocalState-relative path of the base a run trains from, or empty; its
     // provenance goes in |provenance| (trained_model.h).

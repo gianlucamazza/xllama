@@ -112,7 +112,35 @@ std::uint64_t directory_byte_size(const fs::path& dir) {
     return n;
 }
 
-std::vector<DownloadedModel> list_downloaded_models(const fs::path& local) {
+namespace {
+
+bool regular_marker(const fs::path& path) {
+    std::error_code ec;
+    return fs::symlink_status(path, ec).type() == fs::file_type::regular;
+}
+
+void set_err(std::string* err, const std::string& msg) {
+    if (err)
+        *err = msg;
+}
+
+// Delete a directory and everything in it, then flush its parent's entry.
+bool remove_directory_durably(const fs::path& dir, std::string* err) {
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    if (ec) {
+        set_err(err, ec.message());
+        return false;
+    }
+    if (!sync_directory(dir.parent_path(), ec)) {
+        set_err(err,
+                "Could not flush " + dir.parent_path().filename().string() + ": " + ec.message());
+        return false;
+    }
+    return true;
+}
+
+std::vector<DownloadedModel> list_downloaded_model_dirs(const fs::path& local, bool complete_only) {
     std::vector<DownloadedModel> out;
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(local / kModelsRootDir, ec)) {
@@ -123,18 +151,71 @@ std::vector<DownloadedModel> list_downloaded_models(const fs::path& local) {
         const std::string id = entry.path().filename().string();
         if (!downloaded_model_id_valid(id) || id == kPersonalizedModelId)
             continue;
-        std::error_code marker_ec;
-        if (fs::symlink_status(entry.path() / kModelCompleteMarker, marker_ec).type() !=
-            fs::file_type::regular)
-            continue;
+        const bool removing = regular_marker(entry.path() / kTrainedRemovingMarker);
+        const bool complete = regular_marker(entry.path() / kModelCompleteMarker);
+        if (complete_only) {
+            if (removing || !complete)
+                continue;
+        }
         DownloadedModel m;
         m.id = id;
         m.bytes = directory_byte_size(entry.path());
+        m.incomplete = removing || !complete;
         out.push_back(std::move(m));
     }
     std::sort(out.begin(), out.end(),
               [](const DownloadedModel& a, const DownloadedModel& b) { return a.id < b.id; });
     return out;
+}
+
+} // namespace
+
+std::vector<DownloadedModel> list_downloaded_models(const fs::path& local) {
+    return list_downloaded_model_dirs(local, /*complete_only=*/true);
+}
+
+std::vector<DownloadedModel> list_removable_downloaded_models(const fs::path& local) {
+    return list_downloaded_model_dirs(local, /*complete_only=*/false);
+}
+
+bool recover_downloaded_model(const fs::path& local, const std::string& id, std::string* err) {
+    if (!downloaded_model_id_valid(id) || id == kPersonalizedModelId) {
+        set_err(err, "invalid downloaded model id");
+        return false;
+    }
+    const fs::path dir = local / kModelsRootDir / fs::u8path(id);
+    std::error_code ec;
+    const auto st = fs::symlink_status(dir, ec);
+    if (ec || st.type() != fs::file_type::directory)
+        return true; // missing, or a symlink we must not follow
+    if (fs::is_empty(dir, ec)) {
+        fs::remove(dir, ec);
+        return true;
+    }
+    if (regular_marker(dir / kTrainedRemovingMarker))
+        return remove_directory_durably(dir, err);
+    return true;
+}
+
+bool recover_downloaded_models(const fs::path& local, std::string* err) {
+    bool ok = true;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(local / kModelsRootDir, ec)) {
+        std::error_code st_ec;
+        const auto st = fs::symlink_status(entry.path(), st_ec);
+        if (st_ec || st.type() != fs::file_type::directory)
+            continue;
+        const std::string id = entry.path().filename().string();
+        if (!downloaded_model_id_valid(id) || id == kPersonalizedModelId)
+            continue;
+        std::string error;
+        if (!recover_downloaded_model(local, id, &error)) {
+            if (ok)
+                set_err(err, std::string(kModelsRootDir) + "/" + id + ": " + error);
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 std::uint64_t volume_available_bytes(const fs::path& path) {
@@ -153,7 +234,6 @@ DownloadedRemovalResult remove_downloaded_model(const fs::path& local, const std
         result.outcome = DownloadedRemoval::InvalidId;
         return result;
     }
-    const fs::path models = local / kModelsRootDir;
     const fs::path dir = local / kModelsRootDir / fs::u8path(id);
     const ModelWriteGate::Permit permit = writers.try_acquire();
     if (!permit.owns_lock()) {
@@ -165,28 +245,33 @@ DownloadedRemovalResult remove_downloaded_model(const fs::path& local, const std
         result.outcome = DownloadedRemoval::NotFound;
         return result;
     }
-    if ((!resident.empty() && resident == id) || (!resident_base.empty() && resident_base == id)) {
+    if (!resident.empty() && resident == id) {
         result.outcome = DownloadedRemoval::Resident;
         return result;
     }
+    if (!resident_base.empty() && resident_base == id) {
+        result.outcome = DownloadedRemoval::ResidentBase;
+        return result;
+    }
     result.freed_bytes = directory_byte_size(dir);
-    std::error_code marker_ec;
-    if (!remove_file_durable(dir / kModelCompleteMarker, marker_ec)) {
-        if (err)
-            *err = "Could not remove " + std::string(kModelCompleteMarker) + ": " +
-                   marker_ec.message();
+    if (!replace_file_bytes(dir / kTrainedRemovingMarker, "ok")) {
+        set_err(err, "Could not mark the model for removal");
         result.outcome = DownloadedRemoval::Failed;
         return result;
     }
-    fs::remove_all(dir, ec);
-    if (ec) {
-        if (err)
-            *err = ec.message();
+    if (regular_marker(dir / kModelCompleteMarker)) {
+        std::error_code marker_ec;
+        if (!remove_file_durable(dir / kModelCompleteMarker, marker_ec)) {
+            set_err(err, "Could not remove " + std::string(kModelCompleteMarker) + ": " +
+                             marker_ec.message());
+            result.outcome = DownloadedRemoval::Failed;
+            return result;
+        }
+    }
+    if (!remove_directory_durably(dir, err)) {
         result.outcome = DownloadedRemoval::Failed;
         return result;
     }
-    std::error_code sync_ec;
-    sync_directory(models, sync_ec); // POSIX durability; Windows has no directory flush
     result.outcome = DownloadedRemoval::Removed;
     return result;
 }

@@ -7,6 +7,7 @@
 // pch.h must be first: it includes <unknwn.h> before WinRT headers (COM IUnknown guard).
 #include "pch.h"
 #include "App.h"
+#include "xllama/api_delete.h"
 #include "xllama/personalize.h"
 #include "MainPage.h"
 #include "inference-bridge.h"
@@ -331,6 +332,10 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
             if (!::xllama::recover_trained_storage(std::filesystem::path(root.c_str()),
                                                    &recovery_error))
                 ::xllama::log_output("[xllama] trained model recovery: " + recovery_error);
+            recovery_error.clear();
+            if (!::xllama::recover_downloaded_models(std::filesystem::path(root.c_str()),
+                                                     &recovery_error))
+                ::xllama::log_output("[xllama] downloaded model recovery: " + recovery_error);
             log_write("[xllama] building MainPageController\n");
             m_controller = std::make_shared<::xllama::MainPageController>();
             log_write("[xllama] MainPageController built\n");

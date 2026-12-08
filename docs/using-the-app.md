@@ -249,16 +249,21 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   scale, or `none`. A copy already on the console is marked _downloaded_.
 - **Downloaded models** — both editions. Lists catalogue-style model
   directories under `LocalState\models\` that have a `.complete` marker, with
-  the space each uses, and the free space on that volume. A leftover
-  `models\personalized` directory from older builds is not listed. Pick one
-  and press **Delete downloaded model...**, then **Delete** in the
-  confirmation (the button that is focused first, A on the pad, is **Keep
-  it**). Settings closes when you press the button, without saving the other
-  fields. A model that is loaded cannot be deleted: switch to another model
-  first. Chat, training and image generation must be idle too. If you delete
-  the model you had selected, the app asks you to choose a model again, or
-  Later. If you delete a model that was not selected, Settings reopens so you
-  can pick another. Deleting is how that space comes back.
+  the space each uses, and the free space on that volume. A leftover without
+  that marker (an interrupted delete, or a download that did not finish) is
+  listed as **incomplete**, with the same confirmation, so you can retry the
+  removal. A leftover `models\personalized` directory from older builds is
+  not listed. An incomplete copy is never marked **downloaded** in **Choose a
+  model**. Pick one and press **Delete downloaded model...**, then **Delete**
+  in the confirmation (the button that is focused first, A on the pad, is
+  **Keep it**). Settings closes when you press the button, without saving the
+  other fields. A model that is loaded cannot be deleted: switch to another
+  model first. In Developer Mode, a catalogue model that is the base of the
+  loaded trained adapter cannot be deleted either. Chat, training and image
+  generation must be idle too. If you delete the model you had selected, the
+  app asks you to choose a model again, or Later. If you delete a model that
+  was not selected, Settings reopens so you can pick another. Deleting is how
+  that space comes back.
 - **Personalize** — Developer Mode only: the Store SKU Settings dialog omits
   this block, the LAN-samples toggle, and **Train on my feedback**. The status
   line shows how many preference samples a training run would use, how many it
