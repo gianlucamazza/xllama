@@ -23,7 +23,7 @@ After you accept it, the app opens **Choose a model**.
 No model comes with the app (the MSIX is ~20.5 MB) and none is downloaded on
 its own. **Choose a model** lists the chat models of the catalogue
 with their download size and their measured decode
-speed on a Series S in Developer Mode (Game designation; see [editions.md](./editions.md)). A model already in `LocalState\models\` is marked **downloaded**. The catalogue's recommended model (**LFM2.5-350M** QAD
+speed on a Series S in Developer Mode (Game designation; see [editions.md](./editions.md)). A finished catalogue download is marked **downloaded**. The catalogue's recommended model (**LFM2.5-350M** QAD
 Q4_0, ~219 MB) is preselected and marked **Recommended**. **Download** fetches
 the model you picked from its source with a progress bar, writes it to
 `LocalState\models\`, and opens the chat. **Later** closes the choice without
@@ -247,14 +247,18 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   if the console does not have it yet.
   The read-only **Runtime LoRA** line shows the selected entry's adapter and
   scale, or `none`. A copy already on the console is marked _downloaded_.
-- **Downloaded models** — both editions. Lists each model in
-  `LocalState\models\` with the space it uses, and the free space on that
-  volume. Pick one and press **Delete downloaded model...**, then **Delete** in
-  the confirmation (the dialog's default button, A on the pad, is **Keep it**).
-  Settings closes when you press the button, without saving the other fields.
-  A model that is loaded cannot be deleted: switch to another model first. If
-  you delete the model you had selected, the app asks you to choose a model
-  again, or Later. Deleting is how that space comes back.
+- **Downloaded models** — both editions. Lists catalogue-style model
+  directories under `LocalState\models\` that have a `.complete` marker, with
+  the space each uses, and the free space on that volume. A leftover
+  `models\personalized` directory from older builds is not listed. Pick one
+  and press **Delete downloaded model...**, then **Delete** in the
+  confirmation (the button that is focused first, A on the pad, is **Keep
+  it**). Settings closes when you press the button, without saving the other
+  fields. A model that is loaded cannot be deleted: switch to another model
+  first. Chat, training and image generation must be idle too. If you delete
+  the model you had selected, the app asks you to choose a model again, or
+  Later. If you delete a model that was not selected, Settings reopens so you
+  can pick another. Deleting is how that space comes back.
 - **Personalize** — Developer Mode only: the Store SKU Settings dialog omits
   this block, the LAN-samples toggle, and **Train on my feedback**. The status
   line shows how many preference samples a training run would use, how many it
