@@ -1,5 +1,8 @@
 # Release readiness
 
+**This document is historical.** Current edition facts (Store vs Developer Mode
+sideload, published speed figures) live in [editions.md](editions.md).
+
 > **Single source of truth for the dual-SKU policy, the catalogue licence matrix, and the App vs Game resource gate.**
 > Product code and Developer Mode install docs stay on the
 > research path. Numbers and platform constraints still live in
@@ -40,6 +43,8 @@ Contributors keep the Developer Mode sideload path.
 
 ## 1. Baseline (what ships today)
 
+**Historical.** Current edition facts: [editions.md](editions.md).
+
 | Area               | Current                                           | Reduced SKU                                             |
 | ------------------ | ------------------------------------------------- | ------------------------------------------------------- |
 | Distribution       | Device Portal sideload + CI / GitHub Release      | Not distributed; CI artifact only (`workflow_dispatch`) |
@@ -58,6 +63,8 @@ Manifest capabilities today (`uwp/AppxManifest.xml`): `internetClient`,
 ---
 
 ## 2. Product decisions (D1–D4)
+
+**Historical.** Current edition facts: [editions.md](editions.md).
 
 ### D1 — Game vs App designation
 
@@ -279,6 +286,13 @@ allowlist draft** — not legal advice; re-verify before shipping.
 ---
 
 ## 6. Spike procedure — App vs Game resources
+
+**Superseded for current weights.** The 2026-08-21 App vs Game spike used
+`lfm25-350m` **Q4_K_M**. The Store catalogue now ships QAD Q4_0. The 320 MiB App
+peak is that August Q4_K_M measurement
+([`bench/results/store-app-vs-game-2026-08-21.csv`](../bench/results/store-app-vs-game-2026-08-21.csv)).
+App-designation peak memory for the QAD Q4_0 builds is not measured. Current
+edition facts: [editions.md](editions.md).
 
 **Goal:** quantify whether a public **App** designation can run the default
 hobbyist path.
