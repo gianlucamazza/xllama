@@ -45,7 +45,8 @@ class HostModelTrustTests(unittest.TestCase):
         transformers = types.ModuleType("transformers")
         transformers.AutoTokenizer = types.SimpleNamespace(from_pretrained=tokenizer_loader)
         transformers.AutoModelForCausalLM = types.SimpleNamespace(from_pretrained=model_loader)
-        for name in ("DataCollatorForLanguageModeling", "Trainer", "TrainingArguments"):
+        for name in ("DataCollatorForLanguageModeling", "EarlyStoppingCallback", "Trainer",
+                     "TrainingArguments"):
             setattr(transformers, name, Mock())
         modules = {
             "torch": torch,

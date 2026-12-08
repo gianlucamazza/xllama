@@ -63,6 +63,7 @@ tests/test_evidence_self_contained.py        research
 tests/test_generate_readme_charts.py         readme-charts
 tests/test_hellaswag_token_mean.py           research
 tests/test_host_model_trust.py               host-training
+tests/test_host_rendered_samples.py          host-training
 tests/test_host_training_env.py              host-training
 tests/test_lan_api_defaults.py               research
 tests/test_log_greps.py                      research
