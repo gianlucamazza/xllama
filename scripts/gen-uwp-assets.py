@@ -33,6 +33,15 @@ SMALL_PX = 100
 PANEL_ASPECT = 280 / 150
 PANEL_RX_RATIO = 8 / 150
 PANEL_BAR_RATIO = 38 / 150
+# social.svg draws the mark with 2 px strokes and 4 px teal dots in a 446 px
+# wide viewBox. Fitted into a 150 px tile at scale-200 (300 px; Xbox XAML apps
+# render at 200 %) that is under 1 px and reads thin on the dashboard (#1052).
+# Strokes and dots grow so a stroke lands on at least this many output pixels.
+MIN_STROKE_OUT_PX = 2.5
+SVG_STROKE = 2.0
+SVG_MARK_W = 446
+# Dots grow less than strokes: past this they merge into one blob.
+MAX_DOT_WEIGHT = 2.0
 
 SCALES = (100, 125, 150, 200, 400)
 TARGETSIZES = (16, 24, 32, 48, 256)
@@ -86,13 +95,40 @@ def is_small(width: int, height: int) -> bool:
     return min(width, height) < SMALL_PX
 
 
-def extract_mark_svg(svg_text: str) -> str:
+def mark_weight(mark_w_px: float) -> float:
+    """How much to thicken strokes and dots for a mark drawn mark_w_px wide:
+    1.0 when a 2 px SVG stroke already lands on MIN_STROKE_OUT_PX."""
+    out_stroke = SVG_STROKE * mark_w_px / SVG_MARK_W
+    return max(1.0, MIN_STROKE_OUT_PX / out_stroke)
+
+
+def _weighted(groups: str, weight: float) -> str:
+    if weight == 1.0:
+        return groups
+    groups = groups.replace(
+        f'stroke-width="{int(SVG_STROKE)}"', f'stroke-width="{SVG_STROKE * weight:.3f}"', 1
+    )
+    return re.sub(
+        r'(<g fill="#2f8f92">.*?</g>)',
+        lambda m: re.sub(r'r="4"', f'r="{4 * min(weight, MAX_DOT_WEIGHT):.3f}"', m.group(1)),
+        groups,
+        flags=re.DOTALL,
+    )
+
+
+def extract_mark_svg(svg_text: str, weight: float = 1.0) -> str:
     match = _MARK_GROUPS.search(svg_text)
     if not match:
         raise SystemExit("social.svg: gold panel / teal-dot groups not found")
-    groups = match.group(1) + match.group(2)
+    groups = _weighted(match.group(1) + match.group(2), weight)
+    viewbox = MARK_VIEWBOX
+    if weight != 1.0:
+        # Grow the viewBox so a thicker stroke or dot is not clipped.
+        x, y, w, h = (float(v) for v in MARK_VIEWBOX.split())
+        pad = max(SVG_STROKE * weight / 2, 4 * min(weight, MAX_DOT_WEIGHT)) + 1
+        viewbox = f"{x - pad:.3f} {y - pad:.3f} {w + 2 * pad:.3f} {h + 2 * pad:.3f}"
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{MARK_VIEWBOX}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{viewbox}" '
         f'width="446" height="154">\n{groups}\n</svg>\n'
     )
 
@@ -202,6 +238,8 @@ def compose(mark, width: int, height: int, wordmark: bool):
     inner_h = max(1.0, height - 2 * pad_y)
 
     if not wordmark:
+        if callable(mark):
+            mark = mark(mark_weight(min(inner_w, inner_h * SVG_MARK_W / 154)))
         fitted = fit_contain(mark, inner_w, inner_h)
         x = (width - fitted.width) // 2
         y = (height - fitted.height) // 2
@@ -250,13 +288,24 @@ def generate(svg_path: Path, out_dir: Path) -> list[Path]:
     _require_render_deps()
     svg_text = svg_path.read_text(encoding="utf-8")
     mark = rasterize_mark(extract_mark_svg(svg_text))
+    weighted: dict[float, object] = {1.0: mark}
+
+    def mark_for(weight: float):
+        # Wide and Splash keep the 2 px mark: their wordmark needs the Inter
+        # font of the machine that rendered them, so they are not regenerated
+        # with this change.
+        key = round(weight, 3)
+        if key not in weighted:
+            weighted[key] = rasterize_mark(extract_mark_svg(svg_text, key))
+        return weighted[key]
+
     written: list[Path] = []
     cache: dict[tuple[int, int, bool], object] = {}
     for name, w, h in expected_outputs():
         wordmark = name.startswith("Wide310x150Logo") or name.startswith("SplashScreen")
         key = (w, h, wordmark)
         if key not in cache:
-            cache[key] = compose(mark, w, h, wordmark)
+            cache[key] = compose(mark if wordmark else mark_for, w, h, wordmark)
         dest = out_dir / name
         write_png(cache[key], dest)
         written.append(dest)
