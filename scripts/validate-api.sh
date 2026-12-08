@@ -76,7 +76,9 @@
 #          choice), 200, gone from /v1/models and /api/tags, and 404 for a
 #          second delete. Needs /health capabilities.delete. Not part of `all`.
 #   prefs  POST /v1/preferences -> appends a dislike sample, which no training
-#          run uses, so the probe leaves nothing to train on (#118, #929).
+#          run uses (#118, #929). The owner's training\samples.jsonl is put
+#          back on exit, so the probe leaves no sample behind (prefs, framing
+#          and all; console-localstate-restore.sh).
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
 #   compat native Ollama /api/chat and /api/generate (validate-api-compat.py):
 #          NDJSON and JSON framing, refused options and fields, think,
@@ -134,7 +136,31 @@ if [[ -n "${XLLAMA_EXPECTED_PFN:-}" && "$PFN" != "$XLLAMA_EXPECTED_PFN" ]]; then
 fi
 
 TMPDIR_LOCAL=$(mktemp -d)
-trap 'rm -rf "$TMPDIR_LOCAL"; wdp_curl_auth_cleanup' EXIT
+# prefs appends a sample to the owner's training\samples.jsonl, and framing
+# would if a refused POST were accepted: put the file back on every exit, and
+# fail the run when it cannot be put back.
+# shellcheck disable=SC1090,SC1091
+source "${SCRIPT_DIR}/console-localstate-restore.sh"
+on_exit() {
+	local rc=$?
+	if ! localstate_restore; then
+		echo "Error: could not restore training\\samples.jsonl; its copy is in ${TMPDIR_LOCAL}" >&2
+		wdp_curl_auth_cleanup
+		exit 1
+	fi
+	rm -rf "$TMPDIR_LOCAL"
+	wdp_curl_auth_cleanup
+	exit "$rc"
+}
+trap on_exit EXIT
+case "${1:-}" in
+prefs | framing | all)
+	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'training\samples.jsonl' || {
+		echo "Error: could not save training\\samples.jsonl before the run" >&2
+		exit 1
+	}
+	;;
+esac
 # shellcheck source=scripts/console-run-log.sh
 source "${SCRIPT_DIR}/console-run-log.sh" # _download_run_log
 
