@@ -1584,7 +1584,7 @@ bool gguf_model_renders_tools(const std::string& id) {
 // listed id is valid for POST "model" — the server switches Sessions on
 // demand. n_ctx is the resident session's when it is the active model, else
 // the catalogue's.
-std::string models_json() {
+std::vector<::xllama::ModelInfo> model_infos() {
     const std::vector<::xllama::ManifestEntry> manifest = ::xllama::LoadModelManifest();
     std::string active;
     int active_n_ctx = 0;
@@ -1645,7 +1645,37 @@ std::string models_json() {
             ::xllama::resolve_sampling(entry ? entry->sampling : ::xllama::SamplingOverrides{});
         models.push_back(std::move(m));
     }
-    return ::xllama::models_list_json(models, static_cast<std::int64_t>(time(nullptr)));
+    return models;
+}
+
+std::string models_json() {
+    return ::xllama::models_list_json(model_infos(), static_cast<std::int64_t>(time(nullptr)));
+}
+
+// Ollama POST /api/show (#1167): what /v1/models knows about one listed model,
+// in Ollama's shape, plus two GGUF header keys. No compute permit; the hub is
+// read with try_lock inside model_infos(), as the model list does.
+void handle_show(StreamSocket const& socket, const std::string& body) {
+    const ::xllama::OllamaShowRequest request = ::xllama::parse_ollama_show_request(body);
+    if (!request.error.empty()) {
+        write_response(socket, "400 Bad Request", ollama_error_json(request.error));
+        return;
+    }
+    for (const ::xllama::ModelInfo& m : model_infos()) {
+        if (m.id != request.model)
+            continue;
+        ::xllama::GgufHeaderInfo header;
+        if (m.kind == "gguf") {
+            const std::string path =
+                ::xllama::first_gguf_in_dir(::xllama::resolve_model_path(m.id));
+            if (!path.empty())
+                header = ::xllama::gguf_header_info(path);
+        }
+        write_response(socket, "200 OK", ::xllama::ollama_show_json(m, header));
+        return;
+    }
+    write_response(socket, "404 Not Found",
+                   ollama_error_json("model '" + request.model + "' not found"));
 }
 
 // Ollama GET /api/ps under hub.mtx: zero or one resident model, its loaded
@@ -2743,6 +2773,16 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
         }
         if (route == ::xllama::ApiRoute::Tags) {
             write_response(socket, "200 OK", tags_json());
+            return;
+        }
+        // Ollama connection checks (#1167): xllama's package version, never an
+        // Ollama version, and a listed model's capabilities.
+        if (route == ::xllama::ApiRoute::OllamaVersion) {
+            write_response(socket, "200 OK", ::xllama::ollama_version_json(package_version()));
+            return;
+        }
+        if (route == ::xllama::ApiRoute::OllamaShow) {
+            handle_show(socket, req.body);
             return;
         }
         // What a client may offer to download (#658); not a servable list.

@@ -59,6 +59,14 @@ inline constexpr const char* kOllamaThinkInvalid =
 // "1h30m", "750ms", "-1s"); anything else is 400. Any negative value becomes
 // -1 ms. options.num_ctx passes through for the handler to check against the
 // catalogue context (validate_context_override, api_policy.h).
+//
+// A `tool` message answers one open call of the assistant turn before it:
+// the oldest open call named `tool_name` when that is set; otherwise the open
+// call whose id is `tool_call_id` (a client's id or the synthesized
+// X1000000n one); otherwise the oldest open call. Both set and naming
+// different calls, a non-string `tool_name`, an empty or non-string
+// `tool_call_id`, or no open candidate is 400. Results are rendered in the
+// order the assistant issued its calls, whatever order they arrive in.
 OllamaRequest parse_ollama_request(std::string_view body, OllamaRoute route);
 
 } // namespace xllama
