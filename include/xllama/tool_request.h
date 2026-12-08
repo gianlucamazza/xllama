@@ -58,4 +58,19 @@ struct PlainChatRequest {
 
 PlainChatRequest parse_plain_chat(const std::string& body);
 
+// One supervised training sample for a tool-calling model: a JSON object with
+// `messages` (read as parse_tool_request reads them, tool_calls and tool
+// results included) and an optional `tools` array (the same schema shapes).
+// The last message is the assistant turn to learn, with text, calls or both.
+// Everything before it must be a transcript a tool proposal admits
+// (admit_transcript, tool_choice auto), and every call in the target must name
+// an offered tool. `error` is set when the line is not such a sample.
+struct ToolSample {
+    std::string error;
+    std::vector<ChatMessage> messages;
+    std::vector<ToolSpec> tools;
+};
+
+ToolSample parse_tool_sample(const std::string& line);
+
 } // namespace xllama

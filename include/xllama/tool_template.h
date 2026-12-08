@@ -61,6 +61,24 @@ ToolParseResult parse_tool_generation(const void* llama_model, bool enable_think
                                       const std::string& forced_name, const std::string& raw_text,
                                       bool hit_cap, bool parallel_tool_calls = true);
 
+// A supervised training sample rendered the way a tool proposal renders its
+// request. `prompt` is the transcript before the last message, with the
+// generation prompt, exactly what a request ending there would send (tool
+// choice auto). `target` is what the template writes for that last assistant
+// message after it, end-of-turn marker included. The sample fails when the
+// rendered request is not a prefix of the rendered sample.
+struct TrainSampleRender {
+    bool ok = false;
+    std::string error;
+    std::string prompt;
+    std::string target;
+};
+
+TrainSampleRender render_tool_train_sample(const void* llama_model, bool enable_thinking,
+                                           const std::string& jinja_override,
+                                           const std::vector<ChatMessage>& messages,
+                                           const std::vector<ToolSpec>& tools);
+
 // Whether a chat template renders a tool schema: the same check a tool
 // proposal makes before it generates ("model chat template does not render
 // tools"), on a one-message probe. False for an empty template.

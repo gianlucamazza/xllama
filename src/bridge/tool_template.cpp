@@ -196,10 +196,13 @@ GrammarSpec grammar_spec(const common_chat_params& params) {
     return spec;
 }
 
+// add_generation_prompt is true for a request (the prompt a model continues)
+// and false for a training render that ends on the assistant turn it teaches.
 Applied apply_template(const void* llama_model, bool enable_thinking,
                        const std::string& jinja_override, const std::vector<ChatMessage>& messages,
                        const std::vector<ToolSpec>& tools, ToolChoice choice,
-                       const std::string& forced_name, bool parallel_tool_calls) {
+                       const std::string& forced_name, bool parallel_tool_calls,
+                       bool add_generation_prompt = true) {
     Applied applied;
     if (llama_model == nullptr && jinja_override.empty()) {
         applied.error = "tools require a GGUF chat template";
@@ -246,7 +249,7 @@ Applied apply_template(const void* llama_model, bool enable_thinking,
     const bool replay_lfm_calls = lfm_template_drops_tool_calls(source);
 
     common_chat_templates_inputs inputs;
-    inputs.add_generation_prompt = true;
+    inputs.add_generation_prompt = add_generation_prompt;
     inputs.use_jinja = true;
     inputs.parallel_tool_calls = parallel_tool_calls;
     inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
@@ -332,6 +335,44 @@ ToolTemplateResult render_tool_prompt(const void* llama_model, bool enable_think
     return out;
 }
 
+TrainSampleRender render_tool_train_sample(const void* llama_model, bool enable_thinking,
+                                           const std::string& jinja_override,
+                                           const std::vector<ChatMessage>& messages,
+                                           const std::vector<ToolSpec>& tools) {
+    TrainSampleRender out;
+    if (messages.empty() || messages.back().role != ChatRole::Assistant) {
+        out.error = "a training sample ends on an assistant message";
+        return out;
+    }
+    const std::vector<ChatMessage> request(messages.begin(), messages.end() - 1);
+    const Applied prompt = apply_template(llama_model, enable_thinking, jinja_override, request,
+                                          tools, ToolChoice::Auto, "", true, true);
+    if (!prompt.ok) {
+        out.error = prompt.error;
+        return out;
+    }
+    const Applied full = apply_template(llama_model, enable_thinking, jinja_override, messages,
+                                        tools, ToolChoice::Auto, "", true, false);
+    if (!full.ok) {
+        out.error = full.error;
+        return out;
+    }
+    // The target is what the template writes after the request's generation
+    // prompt. A template that renders earlier turns differently once an
+    // assistant turn follows (one that drops past reasoning, say) has no such
+    // suffix, and the sample cannot be split without training on a prompt the
+    // model never sees.
+    if (full.prompt.size() <= prompt.prompt.size() ||
+        full.prompt.compare(0, prompt.prompt.size(), prompt.prompt) != 0) {
+        out.error = "the rendered request is not a prefix of the rendered sample";
+        return out;
+    }
+    out.ok = true;
+    out.prompt = prompt.prompt;
+    out.target = full.prompt.substr(prompt.prompt.size());
+    return out;
+}
+
 ToolParseResult parse_tool_generation(const void* llama_model, bool enable_thinking,
                                       const std::string& jinja_override,
                                       const std::vector<ChatMessage>& messages,
@@ -410,6 +451,14 @@ ToolTemplateResult render_tool_prompt(const void*, bool, const std::string&,
                                       const std::vector<ChatMessage>&, const std::vector<ToolSpec>&,
                                       ToolChoice, const std::string&, bool) {
     ToolTemplateResult out;
+    out.error = "tools require a GGUF chat template";
+    return out;
+}
+
+TrainSampleRender render_tool_train_sample(const void*, bool, const std::string&,
+                                           const std::vector<ChatMessage>&,
+                                           const std::vector<ToolSpec>&) {
+    TrainSampleRender out;
     out.error = "tools require a GGUF chat template";
     return out;
 }

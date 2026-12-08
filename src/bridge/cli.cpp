@@ -120,6 +120,10 @@ std::string cli_help_text(const char* prog) {
             "      --train-job <job.json>\n"
             "                       Run lora_peft via the host runner, or partial_ft\n"
             "                       in-process when the Lane B engine is compiled\n"
+            "      --render-train-samples <samples.jsonl>\n"
+            "                       Render tool training samples through -m's chat\n"
+            "                       template and tokenizer to stdout as JSONL\n"
+            "                       (--think for the thinking template), and exit\n"
             "      --training-capabilities\n"
             "                       Print the training-pillar capability matrix\n"
             "                       (available/experimental/designed/research/rejected)\n"
@@ -278,6 +282,7 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
         {"gpugemv-verdict", required_argument, nullptr, 36},
         {"think", no_argument, nullptr, 37},
         {"reasoning-budget", required_argument, nullptr, 38},
+        {"render-train-samples", required_argument, nullptr, 39},
         {"help", no_argument, nullptr, 'h'},
         {nullptr, 0, nullptr, 0}};
 
@@ -433,6 +438,9 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
             valid =
                 parse_whole(optarg, out.reasoning_budget, kReasoningBudgetOff, kMaxReasoningBudget);
             break;
+        case 39:
+            out.train_samples_path = optarg;
+            break;
         case 'h':
             print_help(argv[0]);
             std::exit(0);
@@ -464,6 +472,13 @@ bool parse_cli_args(int argc, char** argv, InferenceParams& out) {
     }
     if (out.run_training_capabilities)
         return true;
+    if (!out.train_samples_path.empty()) {
+        if (out.model_path.empty()) {
+            std::fprintf(stderr, "Error: --render-train-samples requires -m <model.gguf>.\n");
+            return false;
+        }
+        return true;
+    }
     if (out.run_validate_train_job || out.run_train_job) {
         if (out.train_job_path.empty()) {
             std::fprintf(stderr, "Error: train job path is required.\n");
