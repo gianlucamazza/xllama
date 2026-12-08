@@ -90,10 +90,10 @@ std::vector<DownloadedModel> list_downloaded_models(const std::filesystem::path&
 // omitted. Sorted by id.
 std::vector<DownloadedModel> list_removable_downloaded_models(const std::filesystem::path& local);
 
-// Finish an interrupted removal of models\<id>\ (a `.removing` marker), or
-// drop the directory when it is empty. Unmarked leftovers (no `.complete`)
-// stay: Settings lists those as incomplete so the user can confirm. Run for
-// every catalogue-style directory by recover_downloaded_models.
+// Finish an interrupted removal of models\<id>\ (a `.removing` marker).
+// Unmarked leftovers (no `.complete`), including an empty directory, stay:
+// Settings lists those as incomplete so the user can confirm. Run for every
+// catalogue-style directory by recover_downloaded_models.
 bool recover_downloaded_model(const std::filesystem::path& local, const std::string& id,
                               std::string* err = nullptr);
 

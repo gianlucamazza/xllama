@@ -94,9 +94,43 @@ TEST_CASE("Model writer publishes only after success and preserves adapter and r
     CHECK(gate.try_acquire().owns_lock()); // completion callback may chain a download
 }
 
+TEST_CASE("Model writer begin drops a leftover .removing with .complete") {
+    ModelDir dir;
+    dir.put(".complete", "old marker");
+    dir.put(".removing", "ok");
+    dir.put("model.gguf", "existing weights");
+    xllama::ModelWriteGate gate;
+    xllama::ModelWriteOperation writer(gate, dir.path);
+    std::error_code ec;
+    REQUIRE(writer.begin(ec));
+    CHECK_FALSE(std::filesystem::exists(dir.path / ".removing"));
+    CHECK_FALSE(std::filesystem::exists(dir.path / ".complete"));
+    CHECK(dir.read("model.gguf") == "existing weights");
+    REQUIRE(writer.complete({L"model.gguf"}, ec));
+    CHECK(dir.read(".complete") == "ok");
+    CHECK_FALSE(std::filesystem::exists(dir.path / ".removing"));
+}
+
+TEST_CASE("Model writer begin fails when .removing is a directory") {
+    ModelDir dir;
+    dir.put(".complete", "old marker");
+    dir.put("model.gguf", "existing weights");
+    std::filesystem::create_directories(dir.path / ".removing");
+    std::ofstream(dir.path / ".removing" / "block") << "x";
+    xllama::ModelWriteGate gate;
+    xllama::ModelWriteOperation writer(gate, dir.path);
+    std::error_code ec;
+    CHECK_FALSE(writer.begin(ec));
+    CHECK(ec);
+    CHECK(dir.read(".complete") == "old marker");
+    CHECK(std::filesystem::exists(dir.path / ".removing" / "block"));
+    CHECK(dir.read("model.gguf") == "existing weights");
+}
+
 TEST_CASE("download rejected for storage leaves the installed generation ready") {
     ModelDir dir;
     dir.put(".complete", "old marker");
+    dir.put(".removing", "ok");
     dir.put("model.gguf", "existing weights");
     xllama::ModelWriteGate gate;
     xllama::ModelWriteOperation writer(gate, dir.path);
@@ -107,6 +141,7 @@ TEST_CASE("download rejected for storage leaves the installed generation ready")
     CHECK_FALSE(budget.ok);
     CHECK(budget.need_bytes == UINT64_MAX);
     CHECK(dir.read(".complete") == "old marker");
+    CHECK(dir.read(".removing") == "ok");
     CHECK(dir.read("model.gguf") == "existing weights");
 }
 

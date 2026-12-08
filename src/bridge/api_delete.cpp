@@ -188,10 +188,6 @@ bool recover_downloaded_model(const fs::path& local, const std::string& id, std:
     const auto st = fs::symlink_status(dir, ec);
     if (ec || st.type() != fs::file_type::directory)
         return true; // missing, or a symlink we must not follow
-    if (fs::is_empty(dir, ec)) {
-        fs::remove(dir, ec);
-        return true;
-    }
     if (regular_marker(dir / kTrainedRemovingMarker))
         return remove_directory_durably(dir, err);
     return true;

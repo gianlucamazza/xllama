@@ -455,6 +455,8 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // autopilot-done.txt, which from the host looks like a mute timeout, so the
     // autopilot checks this and refuses with a readable error instead.
     std::atomic<bool> m_pane_open{false};
+    // ShowSettings is gathering its listing off the UI thread (UI thread only).
+    bool m_settings_loading = false;
     winrt::Windows::UI::Xaml::Controls::ContentDialog m_ap_dialog{nullptr};
     // The open model choice, so a selection made elsewhere (Settings cannot be
     // open with it, but the autopilot's set_model can) closes it.
