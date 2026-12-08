@@ -1,8 +1,8 @@
 # Using xllama on Xbox Series S and Series X consoles
 
-Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. The product is the local
+Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. Published speed figures are Developer Mode (Game designation) measurements on Series S; Store (App-mode) speeds are not measured — see [editions.md](./editions.md). The product is the local
 inference stack (games and assistants), not this chat surface — see
-[positioning.md](./positioning.md). For installation see
+[positioning.md](./positioning.md). For sideload steps see
 [install-release.md](./install-release.md); for recommended models and settings see
 [recommended-config.md](./recommended-config.md); for the engineering background see
 [technical-report.md](./technical-report.md).
@@ -22,8 +22,8 @@ After you accept it, the app opens **Choose a model**.
 
 No model comes with the app (the MSIX is ~20.5 MB) and none is downloaded on
 its own. **Choose a model** lists the chat models of the catalogue
-(`uwp/models/manifest.json`) with their download size and their measured decode
-speed on a Series S. The catalogue's recommended model (**LFM2.5-350M** QAD
+with their download size and their measured decode
+speed on a Series S in Developer Mode (Game designation; see [editions.md](./editions.md)). The catalogue's recommended model (**LFM2.5-350M** QAD
 Q4_0, ~219 MB) is preselected and marked **Recommended**. **Download** fetches
 the model you picked from its source with a progress bar, writes it to
 `LocalState\models\`, and opens the chat. **Later** closes the choice without

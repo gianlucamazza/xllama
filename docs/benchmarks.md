@@ -472,8 +472,10 @@ a `membw.flag` into `LocalState` to reproduce (`membw-result.csv`, 1t + full-wid
 llama.cpp GGUF decode on the CPU, with repacked weights and 6 threads, now
 streams **~27 GB/s**:
 
-- Qwen2.5-Coder-3B: 14.0 tok/s × 1.92 GB;
-- LFM2.5-1.2B: 39.8 tok/s × 0.69 GB.
+- Qwen2.5-Coder-3B: 14.0 tok/s × 1.92 GB
+  ([`phase14-console.csv`](../bench/results/phase14-console.csv));
+- LFM2.5-1.2B: 40.3 tok/s × 0.69 GB (CPU t6, 2026-12-08 remeasure,
+  [`2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv`](../bench/results/2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv)).
 
 That is ~90% of the 8-thread read ceiling, so the CPU GGUF decode path sits at
 its roofline.
