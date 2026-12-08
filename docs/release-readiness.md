@@ -25,7 +25,7 @@ sampler chain) merged since the last remeasure, run
 `scripts/bench-headline-remeasure.sh` on the release package. See
 [bench/README.md § Release headline remeasure](../bench/README.md#release-headline-remeasure).
 
-Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor.
+Supported on Series S and Series X. The project measures on Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 
 Developer Mode packages are test-signed (`CN=xllama-dev`). Store SKU
 identity is injected at build time from the `store` GitHub Environment
