@@ -410,15 +410,21 @@ downloaded on Linux as `xllama_1.5.1.771_x64.msix` (~19 MB) + `xllama-test.cer`.
 ### Install on Xbox Series S in Developer Mode (from Linux)
 
 A Store-identity package does **not** replace the Developer Mode install
-(distinct Identity Name / Publisher). Sideloading the unsigned CI artifact
-needs a publisher cert that matches the injected identity (owner). The
-historical same-identity Store SKU did replace Dev; that path is gone.
+(distinct Identity Name / Publisher). `install-latest-build.sh --store` signs
+the unsigned CI artifact with a throwaway certificate whose subject is the
+injected Publisher (needs `osslsigncode`), trusts that certificate on the
+console, deletes the key, and removes only an earlier install of the Store
+family: the Developer Mode package and its LocalState stay. A fresh Store
+install takes the **App** designation; the `[resources]` line says which
+(`app_memory_limit_mb=1024` is App). Later `deploy.sh` and
+`validate-console.sh` calls reach the Store package with `XLLAMA_APP_ID`,
+which the script prints.
 
 ```bash
 source ~/.config/xllama/xbox-env
 ./scripts/install-latest-build.sh --store          # this branch
 ./scripts/install-latest-build.sh main --store     # explicit branch
-# --bench is rejected on --store (headless flags compiled out)
+# --bench and --provision are rejected on --store
 ```
 
 ### Optional local Windows (not required)
@@ -529,13 +535,13 @@ and Series X (measured on Series S).
    pinned RSA catalogue key and downloaded `lfm25-350m`. Repeat:
    ```bash
    source ~/.config/xllama/xbox-env
-   ./scripts/install-latest-build.sh main --store   # uninstalls Dev SKU; wipes LocalState
-   # Confirm Dev Home App type is still Game (reinstall can reset it).
+   ./scripts/install-latest-build.sh main --store   # beside the Dev SKU; prints XLLAMA_APP_ID
+   export XLLAMA_APP_ID=<printed identity name>
    ./scripts/deploy.sh stop-app
    ./scripts/validate-console.sh store              # chat + catalogue download + set_api reject
-   ./scripts/install-latest-build.sh main --provision  # restore Dev SKU
    ```
-   Same identity as Dev: do not leave the reduced SKU installed. `--bench` is rejected.
+   That 2026-08-26 run predates the Store identity: the reduced SKU then
+   replaced the Dev SKU. It now installs beside it. `--bench` is rejected.
 2. NOTICE / attributions: already drafted at repo root; re-verify on the
    shipping build.
 

@@ -41,10 +41,17 @@ BASE_URL="$(wdp_base_url)"
 # shellcheck disable=SC1090,SC1091
 source "${DEPLOY_SCRIPT_DIR}/wdp-file-upload.sh"
 wdp_setup_curl_auth "${WDP_CURL_TIME_LIMIT[@]}"
-APP_ID="GianlucaMazza.xllama"
+# XLLAMA_APP_ID targets another package family, such as the Store SKU's
+# injected identity installed beside the Developer Mode package
+# (install-latest-build.sh --store exports it). Unset: the Developer Mode app.
+APP_ID="${XLLAMA_APP_ID:-GianlucaMazza.xllama}"
 # Pre-rebrand package identity (≤ v1.4.x installs). Kept so pfn/uninstall/log
-# sub-commands still find an old package during the migration window.
+# sub-commands still find an old package during the migration window. Not
+# matched when XLLAMA_APP_ID names another family.
 APP_ID_LEGACY="VenereLabs.xllama"
+if [[ -n "${XLLAMA_APP_ID:-}" ]]; then
+	APP_ID_LEGACY="$APP_ID"
+fi
 
 # Xbox WDP requires X-CSRF-Token on all POST/DELETE requests; extract it from
 # the Set-Cookie header of a plain GET.
@@ -90,7 +97,7 @@ import sys
 app_ids = (os.environ["APP_ID"], os.environ["APP_ID_LEGACY"])
 data = json.load(sys.stdin)
 matches = [p for p in data.get("InstalledPackages", [])
-           if any(a in p.get("PackageRelativeId", "") for a in app_ids)]
+           if any(p.get("PackageRelativeId", "").startswith(a + "_") for a in app_ids)]
 if not matches:
     sys.exit(0)
 

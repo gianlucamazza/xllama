@@ -17,8 +17,14 @@
 #
 # --store downloads the Store SKU artifact (xllama-appx-store) from a
 # workflow_dispatch run that set store_sku=true. That SKU has no headless
-# flags — --bench is rejected. Same package identity as dev for now, so this
-# replaces the Dev Mode install on the console (docs/release-readiness.md).
+# flags — --bench and --provision are rejected. Its package identity is the
+# Store one, injected at build time, so it installs beside the Developer Mode
+# app: only an earlier install of the same Store family is removed, and the
+# Developer Mode package and its LocalState are left alone. The CI artifact is
+# unsigned; the script signs it with a throwaway certificate whose subject is
+# the package Publisher (osslsigncode, docs/release-readiness.md), trusts that
+# certificate on the console and deletes the key. Later deploy.sh calls reach
+# the Store package with XLLAMA_APP_ID=<identity name>, which this prints.
 # No local Windows VM: packages come from GitHub Actions windows-2022 only.
 
 set -euo pipefail
@@ -51,6 +57,15 @@ BRANCH="${BRANCH:-$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)}"
 ARTIFACT_NAME="xllama-appx"
 if [[ "$STORE_SKU" == true ]]; then
 	ARTIFACT_NAME="xllama-appx-store"
+fi
+if [[ "$STORE_SKU" == true && "$PROVISION" == true ]]; then
+	echo "ERROR: --provision is not supported with --store (the gate models are" >&2
+	echo "Developer Mode catalogue entries; the Store app downloads its own)." >&2
+	exit 1
+fi
+if [[ "$STORE_SKU" == true ]] && ! command -v osslsigncode >/dev/null 2>&1; then
+	echo "ERROR: --store needs osslsigncode to sign the unsigned Store artifact." >&2
+	exit 1
 fi
 if [[ "$STORE_SKU" == true && "$UPLOAD_BENCH" == true ]]; then
 	echo "ERROR: --bench is not supported on the Store SKU (headless flags compiled out)." >&2
@@ -130,6 +145,55 @@ fi
 
 echo "==> Found MSIX: $MSIX"
 
+# The families this install replaces: the Developer Mode app (and its legacy
+# name), or, with --store, only the Store identity named in the package.
+FAMILIES="GianlucaMazza.xllama VenereLabs.xllama"
+if [[ "$STORE_SKU" == true ]]; then
+	FAMILIES=$(python3 -I - "$MSIX" <<'EOF'
+import re, sys, zipfile
+manifest = zipfile.ZipFile(sys.argv[1]).read("AppxManifest.xml").decode("utf-8")
+identity = re.search(r"<Identity\b[^>]*>", manifest).group(0)
+print(re.search(r'Name="([^"]+)"', identity).group(1))
+EOF
+	)
+	if [[ -z "$FAMILIES" || "$FAMILIES" == GianlucaMazza.xllama || "$FAMILIES" == VenereLabs.xllama ]]; then
+		echo "ERROR: the Store artifact does not carry the Store identity; refusing" >&2
+		echo "to replace the Developer Mode install." >&2
+		exit 1
+	fi
+	echo "==> Store identity: ${FAMILIES} (the Developer Mode app is not touched)"
+	echo "==> Signing the unsigned Store artifact with a throwaway certificate ..."
+	CERT_DIR="${WORK_DIR}/cert"
+	mkdir -p "$CERT_DIR"
+	chmod 700 "$CERT_DIR"
+	SUBJECT=$(python3 -I - "$MSIX" <<'EOF'
+import re, sys, zipfile
+manifest = zipfile.ZipFile(sys.argv[1]).read("AppxManifest.xml").decode("utf-8")
+identity = re.search(r"<Identity\b[^>]*>", manifest).group(0)
+publisher = re.search(r'Publisher="([^"]+)"', identity).group(1)
+parts = [p.strip() for p in re.split(r',(?=(?:[^"]*"[^"]*")*[^"]*$)', publisher)]
+print("/" + "/".join(p.replace("/", "\\/") for p in reversed(parts)))
+EOF
+	)
+	openssl req -x509 -newkey rsa:3072 -sha256 -days 7 -nodes -subj "$SUBJECT" \
+		-keyout "${CERT_DIR}/key.pem" -out "${CERT_DIR}/cert.pem" \
+		-addext "basicConstraints=critical,CA:FALSE" \
+		-addext "keyUsage=critical,digitalSignature" \
+		-addext "extendedKeyUsage=codeSigning" 2>/dev/null
+	openssl x509 -in "${CERT_DIR}/cert.pem" -outform der -out "${CERT_DIR}/xllama-store-test.cer"
+	SIGNED_DIR="${WORK_DIR}/signed"
+	mkdir -p "${SIGNED_DIR}/Dependencies"
+	osslsigncode sign -certs "${CERT_DIR}/cert.pem" -key "${CERT_DIR}/key.pem" -h sha256 \
+		-in "$MSIX" -out "${SIGNED_DIR}/$(basename "$MSIX")" >/dev/null
+	rm -f "${CERT_DIR}/key.pem"
+	if [[ -d "$(dirname "$MSIX")/Dependencies/x64" ]]; then
+		cp -r "$(dirname "$MSIX")/Dependencies/x64" "${SIGNED_DIR}/Dependencies/"
+	fi
+	MSIX="${SIGNED_DIR}/$(basename "$MSIX")"
+	"${SCRIPT_DIR}/deploy.sh" install-cert "${CERT_DIR}/xllama-store-test.cer"
+	export XLLAMA_APP_ID="$FAMILIES"
+fi
+
 # Uninstall current version first to avoid MSIX update requiring space for both old+new.
 echo "==> Uninstalling current version (if any) ..."
 CSRF=$(curl "${CURL_AUTH[@]}" "$(wdp_base_url)/" \
@@ -137,7 +201,7 @@ CSRF=$(curl "${CURL_AUTH[@]}" "$(wdp_base_url)/" \
 	sed -n 's/.*[Cc][Ss][Rr][Ff]-[Tt]oken=\([^;[:space:]]*\).*/\1/p' | tr -d '\r' | head -1)
 CURRENT_PFN=$(curl "${CURL_AUTH[@]}" \
 	"$(wdp_base_url)/api/app/packagemanager/packages" |
-	python3 -c 'import json,sys,os; d=json.load(sys.stdin); [print(p["PackageFullName"]) for p in d.get("InstalledPackages",[]) if any(a in p.get("PackageRelativeId","") for a in ("GianlucaMazza.xllama","VenereLabs.xllama"))]' 2>/dev/null || true)
+	FAMILIES="$FAMILIES" python3 -c 'import json,sys,os; fams=os.environ["FAMILIES"].split(); d=json.load(sys.stdin); [print(p["PackageFullName"]) for p in d.get("InstalledPackages",[]) if any(p.get("PackageRelativeId","").startswith(f+"_") for f in fams)]' 2>/dev/null || true)
 if [[ -n "$CURRENT_PFN" ]]; then
 	# May list several packages during the VenereLabs -> GianlucaMazza identity
 	# migration (old and new family can be registered side by side).
@@ -198,6 +262,11 @@ if [[ "$PROVISION" == true ]]; then
 	sleep 60
 	echo "==> Provisioning the console-gate model set ..."
 	"${SCRIPT_DIR}/provision-models.sh" --force "${GATE_MODELS[@]}"
+elif [[ "$STORE_SKU" == true ]]; then
+	echo ""
+	echo "==> Store package installed beside the Developer Mode app. Reach it with:"
+	echo "      XLLAMA_APP_ID=${XLLAMA_APP_ID} ./scripts/deploy.sh <command>"
+	echo "    A fresh install takes the App designation; check the [resources] line."
 else
 	echo ""
 	echo "==> LocalState was wiped by the uninstall. The console gates need:"
