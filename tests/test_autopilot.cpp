@@ -212,6 +212,18 @@ TEST_CASE("autopilot: set_api is rejected in the Store SKU, accepted otherwise")
     CHECK(why({a}, true) == "action 0 set_api: LAN API not available in Store SKU");
 }
 
+TEST_CASE("autopilot: rate is rejected in the Store SKU, accepted otherwise") {
+    AutopilotAction a = op("rate");
+    a.arg = L"like";
+    CHECK(ok({a}, /*store_sku=*/false));
+    CHECK_FALSE(ok({a}, /*store_sku=*/true));
+    CHECK(why({a}, true) == "action 0 rate: feedback not available in Store SKU");
+    AutopilotAction sampling = op("set_sampling");
+    sampling.temperature = 0.7;
+    CHECK_FALSE(ok({sampling, a}, /*store_sku=*/true));
+    CHECK(why({sampling, a}, true) == "action 1 rate: feedback not available in Store SKU");
+}
+
 TEST_CASE("autopilot: UI GPU diagnostics validate before execution") {
     CHECK(ok({op("gpu_selftest")}));
     auto logits = op("dump_logits");

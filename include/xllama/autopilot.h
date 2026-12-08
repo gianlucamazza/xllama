@@ -99,10 +99,10 @@ bool autopilot_op_known(const std::string& op);
 // a failure that reads exactly like a product failure. Nothing here touches the
 // device, so there is no reason to find out late.
 //
-// |store_sku| exists because set_api and the dictation ops (the Store package
-// declares no microphone) are rejected in the Store SKU, and taking
-// it as a parameter rather than reading a macro is what makes both branches
-// testable on the host.
+// |store_sku| exists because set_api, rate (no feedback buttons) and the
+// dictation ops (the Store package declares no microphone) are rejected in the
+// Store SKU, and taking it as a parameter rather than reading a macro is what
+// makes both branches testable on the host.
 //
 // Runtime conditions stay in the driver on purpose: whether a chat file exists,
 // whether a port binds, whether the UI is busy. Those are not properties of the
