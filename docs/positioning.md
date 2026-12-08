@@ -61,8 +61,7 @@ raw runs in `bench/results/series-x-2026-11-13.csv` and
 What that covers and what it does not:
 
 - **Covered (package 1.7.0.1495):** sideload, model
-  download, CPU text generation and the LAN API, for those two models. 143
-  timed runs and a one-hour run with no failed generation.
+  download, CPU text generation and the LAN API, for those two models.
 - **Later report from the same tester (package 1.7.0.1626, discussion
   #434):** they also ran the GGUF GPU path, image generation, and on-device
   training on their Series X. Raw files they contributed sit in
