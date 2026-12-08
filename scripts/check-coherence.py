@@ -2140,9 +2140,10 @@ def check_benchmark_summary(cat, err, good, root: Path = ROOT):
         if not stale:
             good(f"perf figures next to catalogue ids match the summary ({checked} lines)")
 
-        # The Series X LAN end-to-end figures (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor) are not in the
-        # generated summary; README and positioning quote them, so derive them
-        # from the raw CSV they come from and require each doc to say exactly that.
+        # The Series X LAN end-to-end figures are not in the generated
+        # summary; positioning quotes them, so derive them from the raw CSV
+        # they come from and require that doc to say exactly that. The README
+        # does not quote Series X figures.
         sx_path = root / "bench/results/series-x-end-to-end-2026-11-13.csv"
         sx: dict[tuple[str, str], list[float]] = defaultdict(list)
         sx_lines = sx_path.read_text(encoding="utf-8").strip().splitlines()
@@ -2156,12 +2157,6 @@ def check_benchmark_summary(cat, err, good, root: Path = ROOT):
 
         pre = [sum(v) / len(v) for k, v in sx.items() if k[0] == "pre-game"]
         sx_want = {
-            "README.md": (
-                f"**{sx_mean(('post-game', 'heavy-2'))} tok/s**",
-                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
-                f"**{sx_mean(('post-game', 'atlas-1.2b-cpu'))} tok/s**",
-                "series-x-end-to-end-2026-11-13.csv",
-            ),
             "docs/positioning.md": (
                 f"{sx_mean(('post-game', 'heavy-2'))} tok/s",
                 f"{min(pre):.1f} to {max(pre):.1f} tok/s",
