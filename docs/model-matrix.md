@@ -129,6 +129,10 @@ cards' sampling values in the catalogue (`sampling`). The 1.2B has temperature 0
 found no regression and no measured gain against the global defaults: +0.002 [−0.008,
 +0.013] on the 1.2B and +0.016 [−0.042, +0.074] on the 8B
 ([`2026-11-27-lfm25-card-sampling/`](../bench/results/2026-11-27-lfm25-card-sampling/)).
+`lfm25-350m` and `lfm25-230m` keep the global defaults: the same card values measured
++0.028 [−0.037, +0.096] and +0.037 [−0.037, +0.115], within noise, and lost short
+messages such as "ok" or "thanks" (21 → 13 and 13 → 9 of 24)
+([`2026-12-08-lfm25-small-card-sampling/`](../bench/results/2026-12-08-lfm25-small-card-sampling/)).
 Other entries keep the global defaults until they are measured.
 
 ### A2. Phase 14 — console-validated (Series S, 2026-07-27)
