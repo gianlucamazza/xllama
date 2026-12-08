@@ -18,9 +18,10 @@ and links here.
   "diminished or lost functionality" on a Developer Mode console, and a
   console reset deletes local saves that aren't synced to the cloud.
 - **Unofficial.** Independent project, not affiliated with or endorsed by
-  Microsoft. xllama is not reviewed or supported by Microsoft and
-  is not distributed through the Microsoft Store. Sideload it only on a
-  console you own, at your own risk. This project makes no statement about
+  Microsoft. The Developer Mode build this guide covers is not reviewed or
+  supported by Microsoft, and it is not the version distributed through the
+  Microsoft Store. Sideload it only on a console you own, at your own risk.
+  This project makes no statement about
   warranty coverage or about how Microsoft may treat Developer Mode use; read
   Microsoft's terms and warranty for your country.
 - **Sideload only from this repository's Releases page** and check the
