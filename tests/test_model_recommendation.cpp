@@ -121,6 +121,17 @@ TEST_CASE("model_recommendation: size and label") {
     trained.lora = L"adapter.gguf";
     CHECK(xllama::format_model_choice_label(trained, false) ==
           L"bare \u00b7 LoRA adapter on qwen25-coder-0.5b");
+#ifdef XLLAMA_STORE_SKU
+    CHECK(xllama::format_model_choice_label(entries[0], false, 219312832) ==
+          L"M (GGUF) · ~219 MB · downloaded");
+#else
+    CHECK(xllama::format_model_choice_label(entries[0], false, 219312832) ==
+          L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · downloaded");
+#endif
+    CHECK(xllama::format_model_choice_label(entries[0], false).find(L"downloaded") ==
+          std::wstring::npos);
+    CHECK(xllama::format_model_choice_label(entries[1], false, 1000000) ==
+          L"bare \u00b7 downloaded \u00b7 ~1 MB");
 }
 
 #ifdef XLLAMA_STORE_SKU

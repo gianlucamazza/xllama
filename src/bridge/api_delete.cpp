@@ -2,9 +2,16 @@
 // SPDX-License-Identifier: MIT
 #include "xllama/api_delete.h"
 
+#include "xllama/atomic_file.h"
+
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <system_error>
+
 namespace xllama {
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -75,6 +82,104 @@ ApiDeleteReply api_delete_reply(TrainedRemoval outcome, const std::string& id,
         break;
     }
     return refuse("500 Internal Server Error", "could not remove model '" + id + "': " + error);
+}
+
+bool downloaded_model_id_valid(std::string_view id) {
+    if (id.find("..") != std::string_view::npos)
+        return false;
+    if (id.find('/') != std::string_view::npos || id.find('\\') != std::string_view::npos)
+        return false;
+    return trained_model_id_valid(id);
+}
+
+std::uint64_t directory_byte_size(const fs::path& dir) {
+    std::uint64_t n = 0;
+    std::error_code ec;
+    const auto opts = fs::directory_options::skip_permission_denied;
+    for (fs::recursive_directory_iterator it(dir, opts, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        if (ec)
+            break;
+        std::error_code st_ec;
+        const auto st = it->symlink_status(st_ec);
+        if (st_ec || st.type() != fs::file_type::regular)
+            continue;
+        const auto sz = it->file_size(st_ec);
+        if (!st_ec)
+            n += static_cast<std::uint64_t>(sz);
+    }
+    return n;
+}
+
+std::vector<DownloadedModel> list_downloaded_models(const fs::path& local) {
+    std::vector<DownloadedModel> out;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(local / kModelsRootDir, ec)) {
+        std::error_code st_ec;
+        const auto st = fs::symlink_status(entry.path(), st_ec);
+        if (st_ec || st.type() != fs::file_type::directory)
+            continue;
+        const std::string id = entry.path().filename().string();
+        if (!downloaded_model_id_valid(id))
+            continue;
+        DownloadedModel m;
+        m.id = id;
+        m.bytes = directory_byte_size(entry.path());
+        out.push_back(std::move(m));
+    }
+    std::sort(out.begin(), out.end(),
+              [](const DownloadedModel& a, const DownloadedModel& b) { return a.id < b.id; });
+    return out;
+}
+
+std::uint64_t volume_available_bytes(const fs::path& path) {
+    std::error_code ec;
+    const fs::space_info si = fs::space(path, ec);
+    if (ec)
+        return 0;
+    return static_cast<std::uint64_t>(si.available);
+}
+
+DownloadedRemovalResult remove_downloaded_model(const fs::path& local, const std::string& id,
+                                                ModelWriteGate& writers, std::string_view resident,
+                                                std::string* err) {
+    DownloadedRemovalResult result;
+    if (!downloaded_model_id_valid(id)) {
+        result.outcome = DownloadedRemoval::InvalidId;
+        return result;
+    }
+    const fs::path models = local / kModelsRootDir;
+    const fs::path dir = models / fs::u8path(id);
+    if (dir.parent_path() != models) {
+        result.outcome = DownloadedRemoval::InvalidId;
+        return result;
+    }
+    const ModelWriteGate::Permit permit = writers.try_acquire();
+    if (!permit.owns_lock()) {
+        result.outcome = DownloadedRemoval::WriterBusy;
+        return result;
+    }
+    std::error_code ec;
+    if (fs::symlink_status(dir, ec).type() != fs::file_type::directory) {
+        result.outcome = DownloadedRemoval::NotFound;
+        return result;
+    }
+    if (!resident.empty() && resident == id) {
+        result.outcome = DownloadedRemoval::Resident;
+        return result;
+    }
+    result.freed_bytes = directory_byte_size(dir);
+    fs::remove_all(dir, ec);
+    if (ec) {
+        if (err)
+            *err = ec.message();
+        result.outcome = DownloadedRemoval::Failed;
+        return result;
+    }
+    std::error_code sync_ec;
+    sync_directory(models, sync_ec); // POSIX durability; Windows has no directory flush
+    result.outcome = DownloadedRemoval::Removed;
+    return result;
 }
 
 } // namespace xllama

@@ -12,6 +12,7 @@
 #include "xllama/catalogue.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,11 +33,13 @@ std::wstring format_download_size(std::uint64_t bytes);
 // One line of the model choice: the catalogue display name, the download
 // size, the measured decode speed when the catalogue has one (omitted when
 // XLLAMA_STORE_SKU is defined: those figures are Developer Mode measurements;
-// Store (App-mode) speeds are not measured), and "trained from <base>" (or
-// "trained on this console") on a model trained here ("LoRA adapter on <base>"
-// on a trained adapter), and "Recommended" on the recommended entry. Example
-// (Developer Mode):
-// "LFM2.5 350M (GGUF · CPU · QAD) · ~219 MB · 98.9 tok/s on Series S · Recommended".
-std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended);
+// Store (App-mode) speeds are not measured), "downloaded" when |on_disk_bytes|
+// is set (a copy is already in LocalState\models\), and "trained from <base>"
+// (or "trained on this console") on a model trained here ("LoRA adapter on
+// <base>" on a trained adapter), and "Recommended" on the recommended entry.
+// Example (Developer Mode):
+// "LFM2.5 350M (GGUF · CPU · QAD) · ~219 MB · 98.9 tok/s on Series S · downloaded · Recommended".
+std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended,
+                                       std::optional<std::uint64_t> on_disk_bytes = std::nullopt);
 
 } // namespace xllama

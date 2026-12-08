@@ -7,14 +7,23 @@
 // body is {"model":"<id>"}, the field POST /api/pull reads. WinRT-free so every
 // status is host-tested; uwp/api-server.cpp takes the hub lock and calls
 // remove_trained_model between the two decisions below.
+//
+// Settings (both SKUs) lists and deletes a downloaded catalogue model in
+// LocalState\models\<id> through the helpers below: the same removal the LAN
+// path would call, so the GUI does not grow a second deleter. The HTTP route
+// still refuses a catalogue id (api_delete_precheck).
 #pragma once
 
 #include "xllama/catalogue.h"
+#include "xllama/model_write.h"
 #include "xllama/trained_model.h"
 
+#include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace xllama {
 
@@ -47,5 +56,57 @@ std::optional<ApiDeleteReply> api_delete_precheck(const std::string& id,
 // when a file could not be removed (|error| says which).
 ApiDeleteReply api_delete_reply(TrainedRemoval outcome, const std::string& id,
                                 const std::string& error);
+
+// A catalogue download (or operator upload) under LocalState\models\<id>.
+struct DownloadedModel {
+    std::string id;
+    std::uint64_t bytes = 0; // on-disk size of that directory
+};
+
+// A models\ directory name: the trained-id charset (1-64 of [a-z0-9._-],
+// starting with a letter or digit) and never a path: no '/', '\\', or "..".
+bool downloaded_model_id_valid(std::string_view id);
+
+// Sum of regular files under |dir|, not following directory symlinks. 0 if
+// |dir| is missing.
+std::uint64_t directory_byte_size(const std::filesystem::path& dir);
+
+// Every models\<id>\ whose name is a downloaded id, sorted by id. Reads only
+// LocalState\models\; trained\ is a different listing.
+std::vector<DownloadedModel> list_downloaded_models(const std::filesystem::path& local);
+
+inline std::uint64_t downloaded_models_total_bytes(const std::vector<DownloadedModel>& listed) {
+    std::uint64_t n = 0;
+    for (const DownloadedModel& m : listed)
+        n += m.bytes;
+    return n;
+}
+
+// Available bytes on the volume that holds |path|; 0 when the query fails.
+std::uint64_t volume_available_bytes(const std::filesystem::path& path);
+
+enum class DownloadedRemoval {
+    Removed,
+    InvalidId,  // not a downloaded id: nothing looked up, nothing deleted
+    NotFound,   // no models\<id>\ directory
+    Resident,   // |id| is the resident session's model: switch away first
+    WriterBusy, // another model write (download, import, publication) holds the permit
+    Failed,     // a file could not be removed; *err says which
+};
+
+struct DownloadedRemovalResult {
+    DownloadedRemoval outcome = DownloadedRemoval::Failed;
+    std::uint64_t freed_bytes = 0; // size of models\<id>\ before the removal
+};
+
+// Remove LocalState\models\<id>\ under the model writer permit. |resident| is
+// SessionHub::model (empty if none is loaded). Never deletes outside models\:
+// an id with a separator or ".." is InvalidId. The selected model may go: the
+// GUI then opens the choose-a-model flow. The caller holds SessionHub::mtx so
+// no surface can load the model while its files go.
+DownloadedRemovalResult remove_downloaded_model(const std::filesystem::path& local,
+                                                const std::string& id, ModelWriteGate& writers,
+                                                std::string_view resident,
+                                                std::string* err = nullptr);
 
 } // namespace xllama
