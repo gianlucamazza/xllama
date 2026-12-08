@@ -54,6 +54,11 @@ const char* http_framing_status(int code);
 // example "200 OK"; Content-Length is the body's size in bytes.
 std::string http_json_response(std::string_view status, std::string_view json);
 
+// The same reply with `Retry-After: <retry_after_seconds>`, for a 503 busy
+// (#1168). Other replies carry no Retry-After.
+std::string http_json_response(std::string_view status, std::string_view json,
+                               int retry_after_seconds);
+
 // The same reply with any media type, for a route that can answer in plain
 // text (POST /v1/audio/transcriptions with response_format=text).
 std::string http_response(std::string_view status, std::string_view content_type,

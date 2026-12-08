@@ -147,24 +147,43 @@ const char* http_framing_status(int code) {
     }
 }
 
-std::string http_json_response(std::string_view status, std::string_view json) {
-    return http_response(status, "application/json", json);
-}
+namespace {
 
-std::string http_response(std::string_view status, std::string_view content_type,
-                          std::string_view body) {
+std::string response_with(std::string_view status, std::string_view content_type,
+                          std::string_view body, int retry_after_seconds) {
     std::string out = "HTTP/1.1 ";
     out += status;
     out += "\r\nContent-Type: ";
     out += content_type;
     out += "\r\nContent-Length: ";
     out += std::to_string(body.size());
+    if (retry_after_seconds > 0) {
+        out += "\r\nRetry-After: ";
+        out += std::to_string(retry_after_seconds);
+    }
     // Allow-Origin alone is not enough for browser clients: they send a custom
     // Authorization header + application/json, which triggers a CORS preflight
     // (cors_preflight_response).
     out += "\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
     out += body;
     return out;
+}
+
+} // namespace
+
+std::string http_json_response(std::string_view status, std::string_view json) {
+    return response_with(status, "application/json", json, 0);
+}
+
+std::string http_json_response(std::string_view status, std::string_view json,
+                               int retry_after_seconds) {
+    return response_with(status, "application/json", json,
+                         retry_after_seconds > 0 ? retry_after_seconds : 1);
+}
+
+std::string http_response(std::string_view status, std::string_view content_type,
+                          std::string_view body) {
+    return response_with(status, content_type, body, 0);
 }
 
 std::string ndjson_response_head() {

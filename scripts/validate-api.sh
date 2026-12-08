@@ -19,13 +19,14 @@
 #   stream SSE streaming round-trip: text/event-stream, chunked framing, one
 #          delta per frame, a final finish_reason chunk and `data: [DONE]`.
 #          Implies the spike gate first.
-#   admission compute-permit hold (ADR 0008): a long streamed reply
-#          (max_tokens >= 256) holds the permit; the probe waits for the first
-#          SSE data chunk, then a second /v1/chat/completions must be HTTP 503
-#          busy, and the stream must still finish with data: [DONE]. Address is
-#          $XBOX_IP:$API_PORT (no hardcoded host). Implies the spike gate first.
-#          For a GUI turn already generating, the same curl (printed by this
-#          mode) must be 503.
+#   admission compute-permit hold (ADR 0008): a streamed reply longer than
+#          the API busy wait (15 s, #1168) holds the permit; the probe waits for
+#          the first SSE data chunk, then a second /v1/chat/completions waits
+#          and must be HTTP 503 busy with a Retry-After header, and the stream
+#          must still finish with data: [DONE]. Address is $XBOX_IP:$API_PORT
+#          (no hardcoded host). Implies the spike gate first. For a GUI turn
+#          already generating, the same curl (printed by this mode) waits, then
+#          is 200 if the turn ends within the wait, else 503 with Retry-After.
 #   budget context budget over the wire: a long messages[] is trimmed and answered,
 #          an oversized single message is 400 "prompt too long" (not 500), and
 #          invalid generation numbers (max_tokens -1/1.5/INT_MAX, temperature,
@@ -539,22 +540,38 @@ sys.exit(0 if (err.get("code"), err.get("param")) == ("unsupported_response_form
 
 	validate_reasoning_control || verdict=1
 
-	# 503-busy: fire two concurrent requests; at least one should be 503 while the
-	# single slot is occupied (best-effort — a very fast model may serialize both).
-	echo "  checking single-slot 503 (two concurrent requests)..."
-	local c1 c2
-	curl -sS -m 180 -o /dev/null -w "%{http_code}" -H 'Content-Type: application/json' \
+	# Single slot: fire two concurrent requests. The second waits for the first
+	# (#1168): 200 after the wait, or 503 busy with Retry-After when the first
+	# outlasts it. Anything else fails.
+	echo "  checking the single slot (two concurrent requests)..."
+	local c1 c2 i code
+	curl -sS -m 180 -D "${TMPDIR_LOCAL}/h1" -o /dev/null -w "%{http_code}" \
+		-H 'Content-Type: application/json' \
 		-d "$req" "${API_URL}/v1/chat/completions" >"${TMPDIR_LOCAL}/c1" 2>/dev/null &
-	curl -sS -m 180 -o /dev/null -w "%{http_code}" -H 'Content-Type: application/json' \
+	curl -sS -m 180 -D "${TMPDIR_LOCAL}/h2" -o /dev/null -w "%{http_code}" \
+		-H 'Content-Type: application/json' \
 		-d "$req" "${API_URL}/v1/chat/completions" >"${TMPDIR_LOCAL}/c2" 2>/dev/null &
 	wait
 	c1=$(cat "${TMPDIR_LOCAL}/c1" 2>/dev/null || echo "000")
 	c2=$(cat "${TMPDIR_LOCAL}/c2" 2>/dev/null || echo "000")
 	echo "  concurrent codes: ${c1} ${c2}"
-	if [[ "$c1" == "503" || "$c2" == "503" ]]; then
-		echo "  ok: single-slot 503 observed"
-	else
-		echo "  note: no 503 seen (both ${c1}/${c2}) — acceptable if the model served fast"
+	for i in 1 2; do
+		code=$c1
+		[[ $i -eq 2 ]] && code=$c2
+		if [[ "$code" == "503" ]]; then
+			if grep -qi '^Retry-After: [1-9][0-9]*' "${TMPDIR_LOCAL}/h${i}"; then
+				echo "  ok: request ${i} is 503 busy with Retry-After"
+			else
+				echo "  FAIL: request ${i} is 503 without a Retry-After header"
+				verdict=1
+			fi
+		elif [[ "$code" != "200" ]]; then
+			echo "  FAIL: request ${i} was HTTP ${code} (want 200, or 503 with Retry-After)"
+			verdict=1
+		fi
+	done
+	if [[ "$c1" == "200" && "$c2" == "200" ]]; then
+		echo "  ok: both 200 (the second waited for the first)"
 	fi
 
 	[[ $verdict -eq 0 ]] && echo "chat: PASS" || echo "chat: FAIL"
@@ -761,13 +778,15 @@ print(json.dumps(body))
 # --- compute admission (streamed permit hold) ------------------------------
 
 # Drive (b) from a LAN host: the permit stays held until the last SSE event, so
-# a second chat request during the stream is 503. (a) is the same URL while a
-# GUI turn is generating — this mode prints that curl (XBOX_IP / API_PORT).
+# a second chat request during a stream that outlasts the API busy wait (15 s,
+# #1168) is 503 with Retry-After. (a) is the same URL while a GUI turn is
+# generating — this mode prints that curl (XBOX_IP / API_PORT).
 validate_admission() {
 	echo "=== admission: streamed /v1/chat/completions holds the compute permit ==="
 	local stream_req probe_req headers out probe_body stream_code probe_code
 	local verdict=0 spid
-	stream_req=$(printf '{"model":"%s","messages":[{"role":"user","content":"Count slowly from one to one hundred."}],"max_tokens":256,"temperature":0,"seed":42,"stream":true}' "${MODEL}")
+	# Long enough to outlast the 15 s busy wait at Series S decode rates.
+	stream_req=$(printf '{"model":"%s","messages":[{"role":"user","content":"Write every number from 1 to 3000 in words, one per line, with no other text."}],"max_tokens":4096,"temperature":0,"seed":42,"stream":true}' "${MODEL}")
 	probe_req=$(printf '{"model":"%s","messages":[{"role":"user","content":"ping"}],"max_tokens":8,"temperature":0,"seed":1}' "${MODEL}")
 	headers="${TMPDIR_LOCAL}/admission-headers.txt"
 	out="${TMPDIR_LOCAL}/admission-stream.txt"
@@ -799,14 +818,27 @@ validate_admission() {
 		echo "admission: FAIL"
 		return 1
 	fi
-	probe_code=$(curl -sS -m 30 -o "${probe_body}" -w "%{http_code}" \
+	local probe_headers="${TMPDIR_LOCAL}/admission-probe-headers.txt"
+	: >"${probe_headers}"
+	probe_code=$(curl -sS -m 60 -D "${probe_headers}" -o "${probe_body}" -w "%{http_code}" \
 		-H 'Content-Type: application/json' -d "${probe_req}" \
 		"${API_URL}/v1/chat/completions" || echo "000")
+	local stream_ended_first=1
+	kill -0 "${spid}" 2>/dev/null && stream_ended_first=0
 	wait "${spid}" || true
 	stream_code=$(cat "${TMPDIR_LOCAL}/admission-stream-code" 2>/dev/null || echo "000")
 
 	if [[ "${probe_code}" == "503" ]]; then
-		echo "  ok: probe during SSE is 503 busy"
+		if grep -qi '^Retry-After: [1-9][0-9]*' "${probe_headers}"; then
+			echo "  ok: probe during SSE waited, then 503 busy with Retry-After"
+		else
+			echo "  FAIL: probe during SSE was 503 without a Retry-After header"
+			verdict=1
+		fi
+	elif [[ "${probe_code}" == "200" && "${stream_ended_first}" -eq 1 ]]; then
+		echo "  FAIL: the stream ended within the busy wait, so the probe was admitted (200);"
+		echo "        the reply is too short to hold the permit past the wait. Use a slower or larger MODEL."
+		verdict=1
 	else
 		echo "  FAIL: probe during SSE was HTTP ${probe_code} (want 503). Raw: $(head -c 120 "${probe_body}" 2>/dev/null)"
 		verdict=1
@@ -826,16 +858,20 @@ validate_admission() {
 	printf "      -H 'Content-Type: application/json' \\\\\n"
 	printf "      -d '%s' \\\\\n" "${probe_req}"
 	printf "      '%s/v1/chat/completions'\n" "${API_URL}"
-	echo "    expect 503 and {\"error\":{\"message\":\"busy\"}}"
+	echo "    expect a wait, then 200 if the turn ends within 15 s, else 503"
+	echo "    {\"error\":{\"message\":\"busy\"}} with a Retry-After header"
 	if [[ "${ADMISSION_GUI:-}" == "1" ]]; then
-		echo "  ADMISSION_GUI=1: requiring 503 on a single request (GUI must be generating)"
-		probe_code=$(curl -sS -m 30 -o "${probe_body}" -w "%{http_code}" \
+		echo "  ADMISSION_GUI=1: one request while the GUI is generating"
+		: >"${probe_headers}"
+		probe_code=$(curl -sS -m 60 -D "${probe_headers}" -o "${probe_body}" -w "%{http_code}" \
 			-H 'Content-Type: application/json' -d "${probe_req}" \
 			"${API_URL}/v1/chat/completions" || echo "000")
-		if [[ "${probe_code}" == "503" ]]; then
-			echo "  ok: GUI-overlap probe is 503 busy"
+		if [[ "${probe_code}" == "503" ]] && grep -qi '^Retry-After: [1-9][0-9]*' "${probe_headers}"; then
+			echo "  ok: GUI-overlap probe waited, then 503 busy with Retry-After"
+		elif [[ "${probe_code}" == "200" ]]; then
+			echo "  ok: GUI-overlap probe waited for the turn and was admitted (200)"
 		else
-			echo "  FAIL: GUI-overlap probe was HTTP ${probe_code} (want 503)"
+			echo "  FAIL: GUI-overlap probe was HTTP ${probe_code} (want 503 with Retry-After, or 200)"
 			verdict=1
 		fi
 	fi
