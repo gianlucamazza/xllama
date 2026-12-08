@@ -45,8 +45,9 @@ The following are stored only in the app's own storage on your device:
   sends nothing over the network;
 - app log files used for troubleshooting.
 
-The developer does not receive these files. You can delete them by clearing the
-app's data or uninstalling the app.
+The developer does not receive these files. You can delete a downloaded model
+in Settings. You can delete all of this data by clearing the app's data or
+uninstalling the app.
 
 Dictation (Developer Mode builds only): the app records from the microphone
 only while you dictate (while you hold X, or between two presses of Dictate).

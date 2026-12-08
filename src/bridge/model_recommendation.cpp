@@ -39,7 +39,8 @@ std::wstring format_download_size(std::uint64_t bytes) {
     return utf8_to_wstring(buf);
 }
 
-std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended) {
+std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended,
+                                       std::optional<std::uint64_t> on_disk_bytes) {
     static const std::wstring sep = L" · ";
     std::wstring out = e.display.empty() ? e.name : e.display;
     const std::wstring size = format_download_size(catalogue_entry_bytes(e));
@@ -52,6 +53,11 @@ std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended)
         out += sep + utf8_to_wstring(buf);
     }
 #endif // !XLLAMA_STORE_SKU
+    if (on_disk_bytes) {
+        out += sep + L"downloaded";
+        if (size.empty() && *on_disk_bytes > 0)
+            out += sep + format_download_size(*on_disk_bytes);
+    }
     if (e.origin == ModelOrigin::Trained && !e.lora.empty())
         out += sep + L"LoRA adapter on " + e.base; // an adapter always names its base
     else if (e.origin == ModelOrigin::Trained)

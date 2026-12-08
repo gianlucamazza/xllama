@@ -1335,7 +1335,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_rerank.cpp`              | `api_rerank.h`: request fields, each refusal and its param, reply order, `top_n`, `return_documents`                                                  |
 | `test_rerank.cpp`                  | `rerank.h` pair layout, truncation, order; opt-in parity on the #558 fixture (`XLLAMA_TEST_RERANK_MODEL`)                                             |
 | `test_api_route.cpp`               | `api_route.h` — every route, method mismatch, exact match, preflight                                                                                  |
-| `test_api_delete.cpp`              | `api_delete.h`: the `DELETE /api/delete` body, catalogue and override refusals, the status of every removal outcome                                   |
+| `test_api_delete.cpp`              | `api_delete.h`: DELETE /api/delete; models\ list/size/remove (loaded, adapter base, .complete, shards, POSIX symlinks)                                |
 | `test_json_utils.cpp`              | `json_utils.h`                                                                                                                                        |
 | `test_kv_store.cpp`                | `kv_store.h`                                                                                                                                          |
 | `test_atomic_file.cpp`             | `atomic_file.h`: replace, failure stages, `durable_rename`, parent-directory flush through a test hook                                                |

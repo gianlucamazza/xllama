@@ -148,9 +148,21 @@ winrt::fire_and_forget MainPageController::ShowModelChoiceAsync() {
         co_return;
 
     // Chat models only, as in the Settings picker; the recommended entry first
-    // selected. Labels carry size and measured Series S speed.
+    // selected. Labels carry size, measured Series S speed, and whether a copy
+    // is already in LocalState.
     const auto& manifest = CachedManifest();
     const ::xllama::ManifestEntry* recommended = ::xllama::recommended_chat_model(manifest);
+    const std::filesystem::path local_root(
+        winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
+    const auto downloaded = ::xllama::list_downloaded_models(local_root);
+    const auto on_disk_of =
+        [&downloaded](std::wstring const& name) -> std::optional<std::uint64_t> {
+        const std::string id = ::xllama::wstring_to_utf8(name);
+        for (const auto& d : downloaded)
+            if (d.id == id)
+                return d.bytes;
+        return std::nullopt;
+    };
     std::vector<std::wstring> ids;
     winrt::Windows::UI::Xaml::Controls::ListView list;
     list.SelectionMode(winrt::Windows::UI::Xaml::Controls::ListViewSelectionMode::Single);
@@ -163,7 +175,7 @@ winrt::fire_and_forget MainPageController::ShowModelChoiceAsync() {
             continue;
         winrt::Windows::UI::Xaml::Controls::TextBlock item;
         item.TextWrapping(TextWrapping::Wrap);
-        item.Text(::xllama::format_model_choice_label(e, &e == recommended));
+        item.Text(::xllama::format_model_choice_label(e, &e == recommended, on_disk_of(e.name)));
         if (&e == recommended)
             selected = static_cast<int>(ids.size());
         list.Items().Append(item);

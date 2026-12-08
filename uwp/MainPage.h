@@ -11,6 +11,7 @@
     #include "mic-capture.h"
     #include "model-downloader.h"
     #include "pch.h"
+    #include "xllama/api_delete.h"
     #include "xllama/app_settings.h"
     #include "xllama/audio_pcm.h"
     #include "xllama/autopilot.h"
@@ -69,9 +70,10 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // chosen, open the model choice. No model ships in the package and none is
     // a default; nothing downloads until the user picks one.
     void StartChosenModelOrAsk();
-    // "Choose a model": the catalogue's chat models with size and measured
-    // speed, the recommended one preselected (model_recommendation.h). Download
-    // selects it; Later leaves the app without a model.
+    // "Choose a model": the catalogue's chat models with size, measured
+    // speed, and which copies are already in LocalState, the recommended one
+    // preselected (model_recommendation.h). Download selects it; Later leaves
+    // the app without a model.
     winrt::fire_and_forget ShowModelChoiceAsync();
     // UI thread: no chat model chosen yet. Run opens the model choice.
     void ShowNoModelStatus();
@@ -216,6 +218,9 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     // (remove_trained_model). Refuses the model the app has selected.
     winrt::fire_and_forget DeleteTrainedModel(::xllama::TrainedModel model);
     #endif
+    // Settings (both SKUs): ask, then remove a downloaded catalogue model
+    // (remove_downloaded_model). Refuses the model that is loaded.
+    winrt::fire_and_forget DeleteDownloadedModel(::xllama::DownloadedModel model);
     // LocalState-relative path of the base a run trains from, or empty; its
     // provenance goes in |provenance| (trained_model.h).
     std::string ResolvePersonalizeBase(::xllama::TrainedBase* provenance = nullptr) const;
