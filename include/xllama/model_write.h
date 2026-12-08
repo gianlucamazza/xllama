@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "xllama/atomic_file.h"
 #include "xllama/model_file_plan.h"
 
 #include <algorithm>
@@ -131,8 +132,16 @@ class ModelWriteOperation {
                 return false;
             }
         }
-        std::filesystem::remove(m_root / ".complete", ec);
-        return !ec;
+        // A leftover `.removing` from a failed Settings delete would otherwise
+        // survive this write: complete() only publishes `.complete`, and
+        // recover_downloaded_models deletes any directory that still has
+        // `.removing` (including the crash window that has both markers).
+        // Drop `.removing` first so a failed removal of it leaves `.complete`.
+        if (!remove_file_durable(m_root / ".removing", ec))
+            return false;
+        if (!remove_file_durable(m_root / ".complete", ec))
+            return false;
+        return true;
     }
 
     bool begin_usb_import(std::error_code& ec) {
