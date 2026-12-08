@@ -1,0 +1,13 @@
+Uploading gpubw.flag to GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 ...
+Uploading gpubw.flag → LocalState\\gpubw.flag ...
+Done.
+Stopped GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
+Started GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
+Waiting for gpubw-result.csv.done (timeout 180s) ...
+Fetched gpubw-result.csv -> /tmp/tmp.tB0KeFpOdJ/gpubw-result.csv
+Wrote /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/gpubw.csv
+buffer_mb,iterations,read_gbs,checksum_ok,d3d12_ran,checksum,expected,host,date,error
+1024,3,119.19,1,1,3738094503,3738094503,xbox-series-s-declared,2026-12-08T09:44:40Z,-
+--- kill gate ---
+no host xllama-cli found (build linux-release or set XLLAMA_CLI); run:
+  xllama-cli --gpubw-verdict /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/gpubw.csv
