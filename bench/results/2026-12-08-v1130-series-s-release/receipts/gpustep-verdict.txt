@@ -1,0 +1,6 @@
+rows=26 g1_headless=1 g1_inproc=1
+D1a rt_best_us=50.6 (<= 100) PASS
+D1b step_sync_ms=21.15 (<= 40) PASS; nosync_ms=14.74
+D1c heap=default+copy
+D1d inproc=PASS
+ladder=D2-matmul-only

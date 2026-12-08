@@ -1,0 +1,75 @@
+[xllama] d3d12be.flag detected -> headless d3d12 backend selftest
+[xllama] headless d3d12be: starting
+[xllama] d3d12be: host=xbox-series-s-declared
+[xllama] d3d12be: app_memory_limit_mb=5120
+[xllama] d3d12be: backend selftest (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS vs q8 vec_dot)
+[xllama] d3d12: prefill_columns=1
+[xllama] d3d12: bias_add=1
+[xllama] d3d12: rope=0
+[xllama] d3d12: gpu_quant=0
+[xllama] d3d12: dispatch_timing=0
+[xllama] d3d12be: bias ADD cold_scratch=1
+[xllama] d3d12: D3D12_Weights buffer 9.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 9.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 12.1 MiB
+[xllama] d3d12: D3D12_Weights buffer 12.1 MiB
+[xllama] d3d12: D3D12_Weights buffer 17.6 MiB
+[xllama] d3d12: D3D12_Weights buffer 52.5 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 14.8 MiB
+[xllama] d3d12: D3D12_Weights buffer 14.8 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 2.1 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Host buffer 2.0 MiB
+[xllama] d3d12: D3D12_Weights buffer 1.5 MiB
+[xllama] d3d12: D3D12_Weights buffer 243.4 MiB
+[xllama] d3d12: D3D12_Weights buffer 52.5 MiB
+[xllama] d3d12be: activation cache graph cases
+[xllama] d3d12be: activation cache offset=0 pitch=128 same_owner=0 before=32512.000000 after=65024.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=-128 pitch=128 same_owner=0 before=32512.000000 after=48768.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=128 pitch=128 same_owner=0 before=32512.000000 after=48768.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=-256 pitch=128 same_owner=0 before=32512.000000 after=32512.000000 replay=-32512.000000 submissions=2 dispatches=4
+[xllama] d3d12be: activation cache offset=256 pitch=128 same_owner=0 before=32512.000000 after=32512.000000 replay=-32512.000000 submissions=2 dispatches=4
+[xllama] d3d12be: activation cache offset=128 pitch=192 same_owner=0 before=32512.000000 after=48768.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=0 pitch=128 same_owner=1 before=32512.000000 after=65024.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=-128 pitch=128 same_owner=1 before=32512.000000 after=48768.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=128 pitch=128 same_owner=1 before=32512.000000 after=48768.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=-256 pitch=128 same_owner=1 before=32512.000000 after=32512.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=256 pitch=128 same_owner=1 before=32512.000000 after=32512.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12be: activation cache offset=128 pitch=192 same_owner=1 before=32512.000000 after=48768.000000 replay=-32512.000000 submissions=3 dispatches=4
+[xllama] d3d12: 159 graph_compute calls, 183 dispatches, 103.9 ms wall (55.7 ms GPU), 0 c4 dispatches
+[xllama] d3d12be: add_f32 n=129 k=0 ncols=2 rel_err=0 gpu_ms=0.0032 gbs=0.00 ok=1 err=match=ftz
+[xllama] d3d12be: q4_0 n=8192 k=2048 ncols=1 rel_err=2.38e-07 gpu_ms=0.0747 gbs=126.32 ok=1 err=-
+[xllama] d3d12be: q4_0 n=2048 k=8192 ncols=1 rel_err=2.57e-07 gpu_ms=0.0910 gbs=103.67 ok=1 err=-
+[xllama] d3d12be: q4_k n=11008 k=2048 ncols=1 rel_err=2.05e-07 gpu_ms=0.0794 gbs=159.64 ok=1 err=-
+[xllama] d3d12be: q4_k n=2048 k=11008 ncols=1 rel_err=2.85e-07 gpu_ms=0.0896 gbs=141.49 ok=1 err=-
+[xllama] d3d12be: q6_k n=2048 k=11008 ncols=1 rel_err=2.84e-07 gpu_ms=0.1516 gbs=121.97 ok=1 err=-
+[xllama] d3d12be: q6_k n=65536 k=1024 ncols=1 rel_err=1.79e-07 gpu_ms=0.3993 gbs=137.87 ok=1 err=-
+[xllama] d3d12be: q4_0 n=1024 k=1024 ncols=7 rel_err=1.36e-07 gpu_ms=0.0220 gbs=26.79 ok=1 err=-
+[xllama] d3d12be: q4_k n=1024 k=1024 ncols=7 rel_err=2.15e-07 gpu_ms=0.0249 gbs=23.69 ok=1 err=-
+[xllama] d3d12be: q6_k n=1024 k=1024 ncols=7 rel_err=1.75e-07 gpu_ms=0.0344 gbs=24.97 ok=1 err=-
+[xllama] d3d12be: q4_0 n=1024 k=1024 ncols=512 rel_err=1.87e-07 gpu_ms=1.0143 gbs=0.58 ok=1 err=-
+[xllama] d3d12be: q4_k n=1024 k=1024 ncols=512 rel_err=2.23e-07 gpu_ms=1.5484 gbs=0.38 ok=1 err=-
+[xllama] d3d12be: q6_k n=1024 k=1024 ncols=512 rel_err=1.87e-07 gpu_ms=1.9038 gbs=0.45 ok=1 err=-
+[xllama] d3d12be: q5_k n=11008 k=2048 ncols=1 rel_err=2e-07 gpu_ms=0.0930 gbs=166.67 ok=1 err=-
+[xllama] d3d12be: q5_k n=2048 k=11008 ncols=1 rel_err=2.95e-07 gpu_ms=0.1049 gbs=147.75 ok=1 err=-
+[xllama] d3d12be: q5_k n=1024 k=1024 ncols=7 rel_err=1.97e-07 gpu_ms=0.0286 gbs=25.25 ok=1 err=-
+[xllama] d3d12be: q5_k n=1024 k=1024 ncols=512 rel_err=2.23e-07 gpu_ms=1.7872 gbs=0.40 ok=1 err=-
+[xllama] d3d12be: iq4_xs n=2048 k=2048 ncols=1 rel_err=1.46e-07 gpu_ms=0.0200 gbs=111.58 ok=1 err=-
+[xllama] d3d12be: iq4_xs n=1024 k=1024 ncols=7 rel_err=8.83e-08 gpu_ms=0.0275 gbs=20.28 ok=1 err=-
+[xllama] d3d12be: iq4_xs n=1024 k=1024 ncols=512 rel_err=1.49e-07 gpu_ms=1.6679 gbs=0.33 ok=1 err=-
+[xllama] d3d12be: iq3_xxs n=2048 k=2048 ncols=1 rel_err=1.47e-07 gpu_ms=0.0256 gbs=62.66 ok=1 err=-
+[xllama] d3d12be: iq3_xxs n=1024 k=1024 ncols=7 rel_err=1.78e-07 gpu_ms=0.0361 gbs=11.13 ok=1 err=-
+[xllama] d3d12be: iq3_xxs n=3 k=256 ncols=1 rel_err=5.81e-08 gpu_ms=0.0088 gbs=0.03 ok=1 err=-
+[xllama] d3d12be: get_rows_q6_k n=151936 k=2048 ncols=6 rel_err=0 gpu_ms=0.0033 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: get_rows_q6_k n=65536 k=1024 ncols=6 rel_err=0 gpu_ms=0.0033 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: cache_add_q4_0 n=1 k=256 ncols=1 rel_err=0 gpu_ms=0.0000 gbs=0.00 ok=1 err=-
+[xllama] d3d12be: 26/26 cases ok
+[xllama] headless d3d12be: done, exiting

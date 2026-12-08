@@ -1,1 +1,0 @@
-- **The D3D12 capability receipt records the shader model the runtime returns.** Schema 4 adds `shader_model_highest` next to `shader_model_through_6_4`, which is capped at 6.4, so a console that reports more is visible; `scripts/verify-d3d12-selftest.py` checks that the two agree and still accepts schema 2 and 3 receipts (E9 of `docs/research/gpu-acceleration-report.md`).

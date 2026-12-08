@@ -1,0 +1,12 @@
+{
+  "source_sha": "690cdb400ab40c0678bf397f4579f5cb5f8a9dbc",
+  "package_version": "1.13.0.3683",
+  "msix_sha256": "3319d04bc7139944eca9884efedb118162d207c7289209020afd652918211198",
+  "device": "Xbox Series S",
+  "date": "2026-12-08",
+  "console_gates": "PASS 10/10 validate-console.sh all (routing, gguf and kvsnap passed on a rerun after an external LAN client held the compute permit during the first run) + dictation PASS",
+  "lan_api_gates": "PASS 17/17 (validate-api.sh all 12 gates, disconnect, compat, transcribe on whisper-small-dml-fp16, delete, response format and generation fields)",
+  "selftests": "PASS: d3d12 selftest 24/24 under the complete-receipt gate, knobs absent; bias-add selftest 26 cases with add_f32 match=ftz; gpubw 119.19 GB/s (gate 100); gpugemv dot4 131.02 GB/s median; gpustep D1 PASS",
+  "restoration": "PASS (owner files identical by sha256 after a manual removal of the sample line validate-api.sh prefs appended, fixed in #1151; settings.json restored and gate chats removed by the gates)",
+  "overall": "RELEASE_READY"
+}
