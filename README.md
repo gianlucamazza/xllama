@@ -117,7 +117,7 @@ Full matrix with prefill and long-prompt columns: [docs/benchmarks.md](docs/benc
 
 ## LAN API
 
-**Off by default and has no authentication.** Turn it on only on a network you trust. These protections apply to builds published from this repository. Forks and other redistributed builds may not include them, so check before you turn on LAN access. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
+**Off by default and has no authentication.** Turn it on only on a network you trust. The LAN API's safeguards (off by default, an access token for the routes that change the console, and refusing requests from foreign browser origins) apply to builds published from this repository. Forks and other redistributed builds may not include them, so check before you turn on LAN access. Protocol: [docs/api-endpoint.md](docs/api-endpoint.md).
 
 Turn it on in **Settings → LAN API** (default port 11434); the panel on the main screen shows the base URL. The endpoint answers only while xllama is in the foreground on the console ([why](docs/api-endpoint.md#enabling-and-controlling-it)).
 

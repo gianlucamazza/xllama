@@ -44,6 +44,11 @@ by design — it is a single-operator research tool, not a multi-user service.
 Reports demonstrating impact beyond "anyone on the LAN can call a documented
 endpoint" are especially valuable.
 
+The LAN API's safeguards (off by default, an access token for the routes that
+change the console, and refusing requests from foreign browser origins) apply
+to builds published from this repository. Forks and other redistributed
+builds may not include them, so check before you turn on LAN access.
+
 ## Response targets
 
 - Acknowledgement: within ~7 days
