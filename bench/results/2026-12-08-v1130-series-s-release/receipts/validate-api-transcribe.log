@@ -1,0 +1,21 @@
+=== spike: LAN bind + HTTP 200 ===
+  Waiting for http://console:11434/ (timeout 120s)...
+  Endpoint up after 0s.
+  GET / -> {"status":"ok","service":"xllama","version":"1.13.0.3683","api":1,"capabilities":{"tools":true,"tools_stream":true,"embeddings":true,"images":true,"pull":true,"preferences":true,"training_status":true,"reasoning_content":true,"reasoning_tokens":true,"cached_tokens":true,"model_sampling":true,"ollama_chat":true,"ollama_keep_alive":true,"chat_context":true,"reasoning_control":true,"reasoning_budget":true,"catalog":true,"transcriptions":true,"delete":true,"rerank":true},"sampling":["temperature","top_p","top_k","repetition_penalty","seed"],"response_formats":["text"],"runtime":{"llama_cpp":"8642541","patches":["0001-uwp-appcontainer-guards","0004-recurrent-state-fill-zero","0005-required-tool-call-no-content-prefix","0006-peg-escape-control-chars-in-tool-args","0007-lfm2-undeclared-tool-calls-in-auto"]}}
+spike: PASS
+=== transcribe: /v1/audio/transcriptions (ADR 0016) ===
+  ok: /health reports capabilities.transcriptions
+  ok: speech, json: HTTP 200 (7.42 s)
+     text: 'Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.'
+  ok: speech, text: HTTP 200 (4.54 s)
+  ok: silence: HTTP 200 (0.03 s)
+  ok: 31 s of audio: HTTP 400 (0.09 s)
+  ok: not a WAV: HTTP 415 (0.01 s)
+  ok: no file: HTTP 400 (0.01 s)
+  ok: no language: HTTP 400 (0.04 s)
+  ok: unknown language: HTTP 400 (0.03 s)
+  ok: special token in prompt: HTTP 400 (0.04 s)
+  ok: stream: HTTP 400 (0.04 s)
+  ok: verbose_json: HTTP 400 (0.04 s)
+  ok: model not on the console: HTTP 404 (0.04 s)
+  ok: model with another role: HTTP 400 (0.04 s)

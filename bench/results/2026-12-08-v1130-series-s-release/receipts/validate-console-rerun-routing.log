@@ -1,0 +1,19 @@
+Stopped GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
+=== §2 routing A/B ===
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  decoy: 8638 chars, trimmer estimate 1727 tok (budget 1800), ~1617 real tok (threshold 1550); index entries: 35
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  Waiting for autopilot-done.txt (timeout 1300s)...
+  Done after 21s.
+  autopilot: ok
+  ok: long turn routed to GPU (1769 tok)
+  ok: short turn routed to CPU (23 tok)
+  ok: no 887A0036 (patched DLL works in XAML)
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  ok: removed decoy chat ap-routing-longctx-5661c9d0619646db876f3a6f7990a8ad
+§2 routing: PASS
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  restoring the user's settings.json ...
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  restored the user's settings.json
+  relaunching xllama (it was running before the gates) ...
