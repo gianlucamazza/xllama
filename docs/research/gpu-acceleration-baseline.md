@@ -154,7 +154,11 @@ schema 3 receipt, Series S under Game, keeps the device
 ([receipt](../../bench/results/2026-11-30-d3d12-capture-no-queue/README.md)). Each `null` means
 the query was unavailable. A successful query can return `false` or zero. A
 returned shader model of 6.4 or feature level of 12.1 is the ceiling tested by this
-report. Bind the capture to the package hash and a device receipt for the SKU.
+report. Schema 4 (E9 of the [report](gpu-acceleration-report.md#experiment-backlog))
+keeps `shader_model_through_6_4` and adds `shader_model_highest`, the
+`HighestShaderModel` the runtime returned, not clamped; the clamped field must equal
+it capped at 6.4, and schema 2 and 3 receipts, which have no raw field, stay
+verifiable. Bind the capture to the package hash and a device receipt for the SKU.
 Use `--hardware xbox-series-s` or `--hardware xbox-series-x` with
 `--capabilities` to check the declaration in every selftest CSV row.
 Historical packages used a fixed Series S label.

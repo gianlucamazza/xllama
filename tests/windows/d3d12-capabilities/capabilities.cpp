@@ -70,7 +70,9 @@ void run() {
             *highest = static_cast<unsigned>(sm.HighestShaderModel);
             return static_cast<std::int32_t>(hr);
         });
-    require(capture(device.Get(), state).at("shader_model_through_6_4").is_null(),
+    const auto unqueried = capture(device.Get(), state);
+    require(unqueried.at("shader_model_through_6_4").is_null() &&
+                unqueried.at("shader_model_highest").is_null(),
             "shader model reported without the backend's query");
     state.shader_model = shader_model;
     const auto before_queue = capture(device.Get(), state);
@@ -90,7 +92,7 @@ void run() {
     char luid[18];
     std::snprintf(luid, sizeof(luid), "%08x:%08x", static_cast<unsigned>(desc.AdapterLuid.HighPart),
                   static_cast<unsigned>(desc.AdapterLuid.LowPart));
-    require(report.at("schema_version") == 3 && report.at("device_created") == true &&
+    require(report.at("schema_version") == 4 && report.at("device_created") == true &&
                 report.at("software_adapter") == true && report.at("adapter_luid") == luid,
             "receipt does not identify the selected WARP device");
     require(report.at("backend_ready") == false &&
@@ -135,6 +137,12 @@ void run() {
                            : json(nullptr);
     require(report.at("shader_model_through_6_4") == model,
             "shader model differs from the backend's SHADER_MODEL query");
+    // The raw value is what the query returned, not clamped to 6.4 (E9).
+    const json raw = shader_model.known
+                         ? json(xllama::d3d12_shader_model_text(shader_model.highest))
+                         : json(nullptr);
+    require(report.at("shader_model_highest") == raw,
+            "raw shader model differs from the backend's SHADER_MODEL query");
     // The capture creates nothing on the device it reads (#933).
     require(!report.contains("compute_queue") && !report.contains("copy_queue"),
             "the capture reported a queue it must not create");
