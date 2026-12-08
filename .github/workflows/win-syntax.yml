@@ -49,11 +49,21 @@ jobs:
       # (STL1000), and the runner image's default is older.
       - name: Install clang-cl
         run: |
-          sudo apt-get update
-          # Debian and Ubuntu ship clang-cl in clang-tools.
-          # lld and llvm supply lld-link, llvm-lib, llvm-rc and llvm-mt for the link check.
-          sudo apt-get install -y "clang-$CLANG_CL_MAJOR" "clang-tools-$CLANG_CL_MAJOR" \
-            "lld-$CLANG_CL_MAJOR" "llvm-$CLANG_CL_MAJOR"
+          # GitHub ubuntu-24.04 resolves archives via apt-mirrors.txt. A stalled
+          # regional EC2 mirror (us-west-2 on run 48105902165) held this step
+          # until timeout-minutes: 15, so the syntax and link checks never ran.
+          # Pin archive.ubuntu.com. llvm-N Recommends llvm-N-dev (~48 MB), which
+          # clang-cl / lld-link / llvm-lib / llvm-rc / llvm-mt do not need; name
+          # llvm-N-tools so --no-install-recommends still ships llvm-rc and
+          # llvm-mt.
+          if [[ -f /etc/apt/apt-mirrors.txt ]]; then
+            printf '%s\n' 'http://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+          fi
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            -o Acquire::Retries=5 \
+            "clang-$CLANG_CL_MAJOR" "clang-tools-$CLANG_CL_MAJOR" \
+            "lld-$CLANG_CL_MAJOR" "llvm-$CLANG_CL_MAJOR" "llvm-$CLANG_CL_MAJOR-tools"
           command -v "clang-cl-$CLANG_CL_MAJOR"
           "clang-cl-$CLANG_CL_MAJOR" --version
           command -v "lld-link-$CLANG_CL_MAJOR" "llvm-lib-$CLANG_CL_MAJOR" \
