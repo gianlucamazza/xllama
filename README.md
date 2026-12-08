@@ -1,6 +1,6 @@
 # xllama
 
-xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S. Two editions exist: a reduced Microsoft Store edition, and a Developer Mode edition you sideload from this repository. The split is in [editions.md](docs/editions.md). The Developer Mode edition includes chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. No model ships in the app: there is no default model, LFM2.5-350M is recommended, and the first model you choose needs an internet connection to download.
+xllama is a free, MIT-licensed open-source project for running local language models on Xbox Series X|S. The published edition is a Developer Mode app you sideload from this repository. A reduced Microsoft Store edition is in preparation and not published ([editions.md](docs/editions.md) has the split). The Developer Mode edition includes chat, an OpenAI-compatible API on your local network, and image generation. Inference runs on the console. Once a model is on the console, the app only goes online to download a model you don't have yet. No model ships in the app: there is no default model, LFM2.5-350M is recommended, and the first model you choose needs an internet connection to download.
 
 [![build-uwp](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-uwp.yml)
 [![build-linux](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml/badge.svg)](https://github.com/gianlucamazza/xllama/actions/workflows/build-linux.yml)
@@ -26,7 +26,7 @@ xllama is MIT-licensed, so a studio could reuse its inference code in its own ga
 
 ## Before you sideload
 
-- **Developer Mode sideload.** You activate Developer Mode with your own Partner Center developer account and accept Microsoft's [Developer Mode terms](https://learn.microsoft.com/en-us/legal/windows/agreements/xbox-one-developer-mode-activation). The Store edition is a separate, reduced package; see [editions.md](docs/editions.md).
+- **Developer Mode sideload.** You activate Developer Mode with your own Partner Center developer account and accept Microsoft's [Developer Mode terms](https://learn.microsoft.com/en-us/legal/windows/agreements/xbox-one-developer-mode-activation). A reduced Store edition is in preparation, not published; see [editions.md](docs/editions.md).
 - **Sideload only from this repository's [Releases](https://github.com/gianlucamazza/xllama/releases)** and check the SHA-256. The package is signed with a test certificate.
 - **The LAN API is off by default and has no authentication.** Turn it on only on a network you trust.
 - **Models come from third parties,** each under its own licence, and are downloaded separately.
@@ -67,7 +67,7 @@ Older recordings and their capture notes: [docs/screenshots](docs/screenshots/RE
 
 ## What you can do
 
-- **Chat** — multi-turn pad UI. There is no default model; LFM2.5-350M is recommended. Other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)). The Store edition is a smaller set of features; see [editions.md](docs/editions.md).
+- **Chat** — multi-turn pad UI. There is no default model; LFM2.5-350M is recommended. Other [catalogue models](docs/model-matrix.md) you download ([which one to choose](docs/using-the-app.md#model-tiers-chat-coding-thinking)). The Store edition in preparation has fewer features; see [editions.md](docs/editions.md).
 - **LAN API** — OpenAI-compatible and native Ollama chat (`/api/chat`, `/api/generate`, `/api/ps`) on your local network, with per-request reasoning control, embeddings, image generation, and a catalogue you can list and download from (`/api/catalog`, `/api/pull`). Tool calling on `/v1/chat/completions` (streamed `tool_calls` too) and `/api/chat`, on GGUF models whose chat template supports tools (`/v1/models` lists `capabilities.tools`); your client runs the tools, xllama does not. One request at a time, and a 2048-token context on most models. **Off by default and has no authentication.** See [docs/api-endpoint.md](docs/api-endpoint.md).
 - **Image generation** — SD-Turbo on the console. **Powered by Stability AI.**
 - **Benchmarks** — headless tok/s and platform probes on the console, with every figure traceable to a committed run. See [the charts below](#models-and-performance-series-s), [docs/benchmarks.md](docs/benchmarks.md) and [bench/README.md](bench/README.md).

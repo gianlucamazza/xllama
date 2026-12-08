@@ -1,7 +1,7 @@
 # Read before sideloading
 
-xllama has two editions: a reduced Microsoft Store edition, and a Developer
-Mode edition you sideload. These notes are the full list for the sideload
+xllama is published as a Developer Mode edition you sideload. A reduced
+Microsoft Store edition is in preparation and not published. These notes are the full list for the sideload
 path that used to live on the README. The README keeps a short checklist
 and links here. The split is in [editions.md](editions.md).
 
@@ -19,8 +19,8 @@ and links here. The split is in [editions.md](editions.md).
   console reset deletes local saves that aren't synced to the cloud.
 - **Unofficial.** Independent project, not affiliated with or endorsed by
   Microsoft. The Developer Mode build this guide covers is not reviewed or
-  supported by Microsoft, and it is not the version distributed through the
-  Microsoft Store. Sideload it only on a console you own, at your own risk.
+  supported by Microsoft, and it is not distributed through the Microsoft
+  Store. Sideload it only on a console you own, at your own risk.
   This project makes no statement about
   warranty coverage or about how Microsoft may treat Developer Mode use; read
   Microsoft's terms and warranty for your country.
