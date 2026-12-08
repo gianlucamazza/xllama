@@ -23,6 +23,24 @@ std::string shipped_manifest() {
     return ss.str();
 }
 
+bool label_has_toks(const std::wstring& s) {
+    return s.find(L"tok/s") != std::wstring::npos;
+}
+
+// Digits, optional fraction, optional space, then tok/s (the Store label must
+// not show a Developer Mode figure this way either).
+bool label_has_digit_toks(const std::wstring& s) {
+    const std::wstring unit = L"tok/s";
+    for (size_t pos = s.find(unit); pos != std::wstring::npos; pos = s.find(unit, pos + 1)) {
+        size_t i = pos;
+        while (i > 0 && (s[i - 1] == L' ' || s[i - 1] == L'\t'))
+            --i;
+        if (i > 0 && s[i - 1] >= L'0' && s[i - 1] <= L'9')
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 TEST_CASE("model_recommendation: measured and recommended parse, malformed values skip the entry") {
@@ -80,10 +98,16 @@ TEST_CASE("model_recommendation: size and label") {
     ]})j");
     REQUIRE(entries.size() == 2);
     CHECK(xllama::catalogue_entry_bytes(entries[0]) == 219312832);
+#ifdef XLLAMA_STORE_SKU
+    CHECK(xllama::format_model_choice_label(entries[0], true) ==
+          L"M (GGUF) · ~219 MB · Recommended");
+    CHECK(xllama::format_model_choice_label(entries[0], false) == L"M (GGUF) · ~219 MB");
+#else
     CHECK(xllama::format_model_choice_label(entries[0], true) ==
           L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · Recommended");
     CHECK(xllama::format_model_choice_label(entries[0], false) ==
           L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S");
+#endif
     CHECK(xllama::format_model_choice_label(entries[1], false) == L"bare");
     ManifestEntry trained = entries[1];
     trained.origin = xllama::ModelOrigin::Trained;
@@ -98,6 +122,40 @@ TEST_CASE("model_recommendation: size and label") {
     CHECK(xllama::format_model_choice_label(trained, false) ==
           L"bare \u00b7 LoRA adapter on qwen25-coder-0.5b");
 }
+
+#ifdef XLLAMA_STORE_SKU
+TEST_CASE("model_recommendation: Store SKU model-choice label has no tok/s") {
+    const auto entries = parse_catalogue(R"j({"models":[
+        {"name":"m","display":"M (GGUF)","files":[{"filename":"a","approx_bytes":219312832}],
+         "measured":{"decode_tps":98.3,"peak_mib":311}}
+    ]})j");
+    REQUIRE(entries.size() == 1);
+    const std::wstring recommended = xllama::format_model_choice_label(entries[0], true);
+    const std::wstring plain = xllama::format_model_choice_label(entries[0], false);
+    CHECK_FALSE(label_has_toks(recommended));
+    CHECK_FALSE(label_has_toks(plain));
+    CHECK_FALSE(label_has_digit_toks(recommended));
+    CHECK_FALSE(label_has_digit_toks(plain));
+    CHECK(recommended == L"M (GGUF) · ~219 MB · Recommended");
+    CHECK(plain == L"M (GGUF) · ~219 MB");
+}
+#else
+TEST_CASE("model_recommendation: Developer Mode model-choice label keeps measured tok/s") {
+    const auto entries = parse_catalogue(R"j({"models":[
+        {"name":"m","display":"M (GGUF)","files":[{"filename":"a","approx_bytes":219312832}],
+         "measured":{"decode_tps":98.3,"peak_mib":311}}
+    ]})j");
+    REQUIRE(entries.size() == 1);
+    const std::wstring recommended = xllama::format_model_choice_label(entries[0], true);
+    const std::wstring plain = xllama::format_model_choice_label(entries[0], false);
+    CHECK(label_has_toks(recommended));
+    CHECK(label_has_toks(plain));
+    CHECK(label_has_digit_toks(recommended));
+    CHECK(label_has_digit_toks(plain));
+    CHECK(recommended == L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · Recommended");
+    CHECK(plain == L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S");
+}
+#endif
 
 TEST_CASE("model_recommendation: the shipped catalogue recommends one Store chat model") {
     std::vector<std::string> skipped;
@@ -117,4 +175,12 @@ TEST_CASE("model_recommendation: the shipped catalogue recommends one Store chat
     const ManifestEntry* store_rec = xllama::recommended_chat_model(entries);
     REQUIRE(store_rec != nullptr);
     CHECK(store_rec->name == id);
+    const std::wstring store_label = xllama::format_model_choice_label(*store_rec, true);
+#ifdef XLLAMA_STORE_SKU
+    CHECK_FALSE(label_has_toks(store_label));
+    CHECK_FALSE(label_has_digit_toks(store_label));
+#else
+    CHECK(label_has_toks(store_label));
+    CHECK(label_has_digit_toks(store_label));
+#endif
 }
