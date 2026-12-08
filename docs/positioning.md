@@ -69,8 +69,8 @@ What that covers and what it does not:
   labelled `xbox-series-x-declared`) and there is no device receipt from the
   project. The project owns no Series X. The project's own published figures
   are Series S figures. Series X testing by Joshua Henne (Eidon Labs Inc.),
-  xllama contributor (discussion #434)
-  and are labelled as theirs.
+  xllama contributor (discussion #434). Those Series X figures
+  are labelled as theirs.
 - **Game designation (their observation).** The tester reported that, after
   the app was set as a Game, LFM2.5-350M averaged about 95.7 tok/s over the
   LAN API end to end (ten 1024-token generations). Before that change, their

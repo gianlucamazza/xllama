@@ -2270,21 +2270,25 @@ def matrix_store_ids(text: str) -> set[str] | None:
     return found if saw_column else None
 
 
-def editions_store_ids(text: str, catalogue_ids: set[str] | None = None) -> set[str] | None:
-    """Catalogue ids listed in the editions.md Catalogue / Store cell.
+def editions_store_ids(text: str) -> set[str] | None:
+    """Catalogue ids in the editions.md Catalogue / Store `only:` list.
 
-    Backticked kind names such as `ort-genai` are ignored unless they are a
-    catalogue id. None if that row is missing.
+    The filter explanation after that list (kinds such as `ort-genai`) is
+    not part of the list. Unknown ids in the list are kept, so a made-up
+    extra cannot pass by being absent from the catalogue. None if the
+    Catalogue row is missing.
     """
     for line in text.splitlines():
         if not line.startswith("|"):
             continue
         cells = _md_table_cells(line)
         if cells and cells[0].casefold() == "catalogue" and len(cells) >= 2:
-            found = set(STORE_MODEL_ID_RE.findall(cells[1]))
-            if catalogue_ids is not None:
-                found &= catalogue_ids
-            return found
+            cell = cells[1]
+            m = re.search(r'"store"\s*:\s*true`[^.\n]*only:\s*', cell, re.I)
+            if m:
+                rest = re.split(r"\s*\(\[|\.\s+", cell[m.end():], maxsplit=1)[0]
+                return set(STORE_MODEL_ID_RE.findall(rest))
+            return set(STORE_MODEL_ID_RE.findall(cell))
     return None
 
 
@@ -2330,7 +2334,7 @@ def check_store_edition_facts(cat, err, good, root: Path = ROOT) -> None:
             )
 
     ed_text = (root / "docs/editions.md").read_text(encoding="utf-8")
-    got_ed = editions_store_ids(ed_text, set(cat))
+    got_ed = editions_store_ids(ed_text)
     if got_ed is None:
         err(
             "docs/editions.md has no Catalogue row listing Store models; "

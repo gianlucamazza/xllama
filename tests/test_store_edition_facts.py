@@ -143,6 +143,33 @@ class EditionsStoreListTests(Tree):
             self.errors,
         )
 
+    def test_unknown_id_in_editions_list_fails(self):
+        self.write(
+            editions=EDITIONS.replace(
+                "`lfm25-230m` and `lfm25-350m`",
+                "`lfm25-230m`, `lfm25-350m` and `lfm25-999m`",
+            )
+        )
+        self.run_check()
+        self.assertTrue(
+            any(
+                "editions.md Store catalogue extra Store model(s): lfm25-999m" in m
+                for m in self.errors
+            ),
+            self.errors,
+        )
+
+    def test_kind_in_editions_explanation_is_not_a_store_model(self):
+        self.write(
+            editions=EDITIONS.replace(
+                "`lfm25-230m` and `lfm25-350m`",
+                '`lfm25-230m` and `lfm25-350m` ([`uwp/models/manifest.json`](x)). '
+                "After load, kind `ort-genai`",
+            )
+        )
+        self.run_check()
+        self.assertEqual(self.errors, [])
+
 
 class ReadmeDefaultModelTests(Tree):
     def test_default_model_in_readme_fails(self):
