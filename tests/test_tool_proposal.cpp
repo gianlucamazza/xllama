@@ -16,13 +16,16 @@
 #include "xllama/tool_request.h"
 #include "xllama/tool_template.h"
 #include "xllama/tool_transcript.h"
+#include "xllama/train_render.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1453,4 +1456,163 @@ TEST_CASE("LFM2.5: an undeclared tool call is a call in auto mode, never under r
         CHECK(strict.grammar.gbnf.find("tool-undeclared") == std::string::npos);
         CHECK(strict.grammar.gbnf.find("ping") != std::string::npos);
     }
+}
+
+namespace {
+// A greeting, then a request the model should answer with a call: the shape of
+// the samples a tool-calling fine-tune learns from.
+const char* kTrainSample =
+    R"({"tools":[{"type":"function","function":{"name":"ping","description":"reply",)"
+    R"("parameters":{"type":"object","properties":{"text":{"type":"string"}}}}}],)"
+    R"("messages":[{"role":"user","content":"ciao"},{"role":"assistant","content":"ciao"},)"
+    R"({"role":"user","content":"fai ping"},)"
+    R"({"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function",)"
+    R"("function":{"name":"ping","arguments":"{\"text\":\"hi\"}"}}]}]})";
+} // namespace
+
+TEST_CASE("parse_tool_sample reads a transcript that ends on the assistant turn to learn") {
+    const xllama::ToolSample sample = xllama::parse_tool_sample(kTrainSample);
+    REQUIRE_MESSAGE(sample.error.empty(), sample.error);
+    REQUIRE(sample.messages.size() == 4);
+    REQUIRE(sample.tools.size() == 1);
+    CHECK(sample.tools[0].name == "ping");
+    REQUIRE(sample.messages.back().tool_calls.size() == 1);
+    CHECK(sample.messages.back().tool_calls[0].arguments_json == R"({"text":"hi"})");
+}
+
+TEST_CASE("parse_tool_sample refuses what a fine-tune must not learn from") {
+    using nlohmann::json;
+    const json base = json::parse(kTrainSample);
+
+    json no_target = base;
+    no_target["messages"].erase(no_target["messages"].end() - 1);
+    CHECK(xllama::parse_tool_sample(no_target.dump()).error ==
+          "the last message is not the assistant turn to learn");
+
+    json unoffered = base;
+    unoffered["messages"].back()["tool_calls"][0]["function"]["name"] = "pong";
+    CHECK(xllama::parse_tool_sample(unoffered.dump()).error ==
+          "the assistant turn calls a tool that is not offered: pong");
+
+    json empty_turn = base;
+    empty_turn["messages"].back().erase("tool_calls");
+    CHECK(xllama::parse_tool_sample(empty_turn.dump()).error ==
+          "the assistant turn to learn has no text and no calls");
+
+    // Two assistant turns in a row: the request before the target ends on an
+    // assistant message, which no tool proposal admits.
+    json not_a_request = base;
+    not_a_request["messages"].erase(not_a_request["messages"].begin() + 2);
+    CHECK(xllama::parse_tool_sample(not_a_request.dump())
+              .error.rfind("the transcript before the assistant turn: ", 0) == 0);
+
+    json no_messages = base;
+    no_messages["messages"] = json::array();
+    CHECK_FALSE(xllama::parse_tool_sample(no_messages.dump()).error.empty());
+    CHECK(xllama::parse_tool_sample("[]").error == "not a JSON object");
+    CHECK(xllama::parse_tool_sample("{").error == "not a JSON object");
+}
+
+TEST_CASE("a training sample's prompt is the request a tool proposal renders") {
+    const xllama::ToolSample sample = xllama::parse_tool_sample(kTrainSample);
+    REQUIRE(sample.error.empty());
+    const std::vector<xllama::ChatMessage> request(sample.messages.begin(),
+                                                   sample.messages.end() - 1);
+    // LFM2.5-8B-A1B writes calls itself; LFM2.5-Instruct drops them and the
+    // bridge adds the model's call syntax (#664). Both must train on what
+    // inference sends and on the call syntax the parser reads back.
+    for (const char* name : {"LFM2.5-8B-A1B.jinja", "LFM2.5-Instruct.jinja"}) {
+        INFO("template: " << name);
+        const std::string jinja = read_template(name);
+        REQUIRE_FALSE(jinja.empty());
+        const xllama::TrainSampleRender rendered =
+            xllama::render_tool_train_sample(nullptr, false, jinja, sample.messages, sample.tools);
+        REQUIRE_MESSAGE(rendered.ok, rendered.error);
+        const xllama::ToolTemplateResult served = xllama::render_tool_prompt(
+            nullptr, false, jinja, request, sample.tools, xllama::ToolChoice::Auto, "");
+        REQUIRE_MESSAGE(served.ok, served.error);
+        CHECK(rendered.prompt == served.prompt);
+        CHECK(rendered.target.find("<|tool_call_start|>[ping(text=") == 0);
+        CHECK(ends_with(rendered.target, "<|im_end|>\n"));
+
+        const xllama::ToolParseResult parsed = xllama::parse_tool_generation(
+            nullptr, false, jinja, request, sample.tools, xllama::ToolChoice::Auto, "",
+            rendered.target.substr(0, rendered.target.find("<|im_end|>")), false);
+        REQUIRE(parsed.calls.size() == 1);
+        CHECK(parsed.calls[0].name == "ping");
+        CHECK(nlohmann::json::parse(parsed.calls[0].arguments) ==
+              nlohmann::json::parse(R"({"text":"hi"})"));
+    }
+}
+
+TEST_CASE("a training sample can teach the answer after a tool result") {
+    std::vector<xllama::ChatMessage> messages = replayed_ping();
+    messages.push_back(message(xllama::ChatRole::Assistant, "pong ricevuto"));
+    const xllama::TrainSampleRender rendered = xllama::render_tool_train_sample(
+        nullptr, false, read_template("LFM2.5-8B-A1B.jinja"), messages, {ping_tool()});
+    REQUIRE_MESSAGE(rendered.ok, rendered.error);
+    CHECK(rendered.prompt.find("pong-result") != std::string::npos);
+    CHECK(rendered.target == "pong ricevuto<|im_end|>\n");
+}
+
+TEST_CASE("a template whose history differs from its generation prompt cannot be split") {
+    // The generation prompt opens the turn one way, a rendered assistant turn
+    // another: there is no target that follows the request the model is served.
+    const std::string jinja = R"({%- for tool in tools -%}{{ tool.function.name }}{%- endfor -%}
+{%- for message in messages -%}
+{%- if message.role == 'assistant' -%}A: {{ message.content }}
+{%- else -%}<|im_start|>{{ message.role }}
+{{ message.content }}<|im_end|>
+{%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}<|im_start|>assistant
+{%- endif -%})";
+    const std::vector<xllama::ChatMessage> messages{message(xllama::ChatRole::User, "go"),
+                                                    message(xllama::ChatRole::Assistant, "ok")};
+    const xllama::TrainSampleRender rendered =
+        xllama::render_tool_train_sample(nullptr, false, jinja, messages, {ping_tool()});
+    CHECK_FALSE(rendered.ok);
+    CHECK(rendered.error == "the rendered request is not a prefix of the rendered sample");
+
+    const xllama::TrainSampleRender no_target = xllama::render_tool_train_sample(
+        nullptr, false, jinja, {message(xllama::ChatRole::User, "go")}, {ping_tool()});
+    CHECK(no_target.error == "a training sample ends on an assistant message");
+}
+
+TEST_CASE("render_train_samples masks exactly the request's tokens (opt-in: XLLAMA_TOOL_MODEL)") {
+    const char* model_env = std::getenv("XLLAMA_TOOL_MODEL");
+    if (!model_env)
+        return;
+    const std::string path = "render-train-samples-test.jsonl";
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << kTrainSample << "\n\n" << kTrainSample << "\n";
+    }
+    std::ostringstream rows;
+    const xllama::TrainRenderSummary summary =
+        xllama::render_train_samples(model_env, path, false, rows);
+    std::remove(path.c_str());
+    REQUIRE_MESSAGE(summary.ok, summary.error);
+    CHECK(summary.samples == 2);
+    std::istringstream lines(rows.str());
+    std::string line;
+    std::getline(lines, line);
+    const nlohmann::json row = nlohmann::json::parse(line);
+    CHECK(row["line"] == 1);
+    const size_t n_prompt = row["n_prompt"].get<size_t>();
+    const auto& tokens = row["tokens"];
+    REQUIRE(tokens.size() > n_prompt);
+    CHECK(summary.target_tokens == 2 * (tokens.size() - n_prompt));
+
+    // The bad line is named, and nothing after it is rendered.
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << kTrainSample << "\n" << R"({"messages":[{"role":"user","content":"x"}]})" << "\n";
+    }
+    std::ostringstream ignored;
+    const xllama::TrainRenderSummary bad =
+        xllama::render_train_samples(model_env, path, false, ignored);
+    std::remove(path.c_str());
+    CHECK_FALSE(bad.ok);
+    CHECK(bad.error == path + ":2: the last message is not the assistant turn to learn");
 }
