@@ -4,6 +4,7 @@
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,20 @@ class Base(unittest.TestCase):
     def run_cmp(self, *args):
         return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)],
                               capture_output=True, text=True, check=False)
+
+    def arm(self, name, noise):
+        """Six prompts of 12 positions over a 64-token vocabulary."""
+        d = self.root / name
+        d.mkdir()
+        for i in range(6):
+            base = np.random.default_rng(50 + i).standard_normal((12, 64)) * 3
+            base[np.arange(12), base.argmax(axis=1)] += 4.0  # a clear top token per position
+            extra = np.random.default_rng(zlib.crc32(name.encode()) + i).standard_normal((12, 64))
+            (base + noise * extra).astype(np.float32).tofile(d / f"p{i}.bin.positions.bin")
+            (d / f"p{i}.bin.positions.json").write_text(json.dumps(
+                {"prompt": f"prompt p{i}", "vocab_size": 64, "stride": 1,
+                 "n_prompt_tokens": 12, "positions": list(range(12))}))
+        return d
 
 
 def sha(text):
@@ -245,6 +260,79 @@ class SpreadTests(Base):
             self.assertEqual(r.returncode, 2, bad)
 
 
+class SegmentGateTests(Base):
+    """Schema v5 (#753): the knob-on arm judged against the knob-off arm as the floor."""
+
+    def decl5(self, **over):
+        segment = {"kld_ratio_limit": 2.0, "top1_margin": 0.01, "top1_not_below_floor": True,
+                   "confidence": 0.95, "min_positions": 60, "bootstrap": 200, "seed": 1}
+        segment.update(over)
+        decl = {"schema": "xllama.control-declaration/v5", "model": "test-model",
+                "segment": segment,
+                "prompts": [{"id": f"p{i}", "sha256": sha(f"prompt p{i}")} for i in range(6)]}
+        path = self.root / f"decl5-{len(list(self.root.glob('decl5-*')))}.json"
+        path.write_text(json.dumps(decl))
+        return path
+
+    def gate(self, on, decl):
+        out = self.root / f"gate-{on.name}.json"
+        r = self.run_cmp("distribution", "--declaration", decl, "--cpu-console",
+                         self.root / "console", "--cpu-host", self.root / "off", "--gpu", on,
+                         "--json-out", out)
+        return r, (json.loads(out.read_text()) if out.exists() else None)
+
+    def setUp(self):
+        super().setUp()
+        self.arm("console", 0.0)
+        self.off = self.arm("off", 0.05)
+
+    def test_a_knob_that_changes_nothing_passes(self):
+        on = self.root / "on"
+        shutil.copytree(self.off, on)
+        r, v = self.gate(on, self.decl5())
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual((v["kld_ratio"], v["top1_deficit"]), (1.0, 0.0))
+        self.assertTrue(v["top1_not_below_floor_pass"])
+        self.assertIn("KLD floor", r.stdout)
+        self.assertIn("top1 floor", r.stdout)
+        self.assertNotIn("KLD host", r.stdout)
+
+    def test_a_noisier_knob_on_arm_fails_on_kld(self):
+        r, v = self.gate(self.arm("on", 0.1), self.decl5())
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertGreater(v["kld_ratio"], 2.0)
+
+    def test_one_extra_flip_fails_even_inside_the_margin(self):
+        on = self.root / "on"
+        shutil.copytree(self.off, on)
+        rows = np.fromfile(on / "p0.bin.positions.bin", dtype=np.float32).reshape(12, 64)
+        ref = np.fromfile(self.root / "console" / "p0.bin.positions.bin",
+                          dtype=np.float32).reshape(12, 64)
+        top = int(ref[0].argmax())
+        rows[0, (top + 1) % 64] = rows[0].max() + 1.0  # the knob-on arm now disagrees here
+        rows.tofile(on / "p0.bin.positions.bin")
+        r, v = self.gate(on, self.decl5(top1_margin=0.5, kld_ratio_limit=1e6))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertGreater(v["top1_deficit"], 0.0)
+        self.assertLessEqual(v["top1_deficit_upper_bound"], 0.5)  # the margin alone passes
+        self.assertFalse(v["top1_not_below_floor_pass"])
+
+    def test_the_frozen_segment_declaration(self):
+        mod = load_module()
+        decl = mod.load_declaration(ROOT / "tests/windows/d3d12-model/declaration-segment-gate.json",
+                                    "distribution")
+        self.assertEqual(list(decl["prompts"]), [f"p{i}" for i in range(1, 9)])
+        self.assertTrue(decl["top1_not_below_floor"])
+        self.assertIsNone(decl["kld_floor"])
+        self.assertEqual((decl["kld_ratio_limit"], decl["top1_margin"], decl["min_positions"]),
+                         (2.0, 0.01, 136))
+
+    def test_segment_section_fails_closed(self):
+        for bad in ({"top1_not_below_floor": "yes"}, {"kld_ratio_limit": 0.5}):
+            r, _ = self.gate(self.arm(f"on{len(bad)}{list(bad)[0]}", 0.05), self.decl5(**bad))
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+
 class AmendmentTests(Base):
     """Schema v2: the reference arithmetic and the distribution decision."""
 
@@ -262,20 +350,6 @@ class AmendmentTests(Base):
         path = self.root / f"decl2-{len(list(self.root.glob('decl2-*')))}.json"
         path.write_text(json.dumps(decl))
         return path
-
-    def arm(self, name, noise):
-        """Six prompts of 12 positions over a 64-token vocabulary."""
-        d = self.root / name
-        d.mkdir()
-        for i in range(6):
-            base = np.random.default_rng(50 + i).standard_normal((12, 64)) * 3
-            base[np.arange(12), base.argmax(axis=1)] += 4.0  # a clear top token per position
-            extra = np.random.default_rng(zlib.crc32(name.encode()) + i).standard_normal((12, 64))
-            (base + noise * extra).astype(np.float32).tofile(d / f"p{i}.bin.positions.bin")
-            (d / f"p{i}.bin.positions.json").write_text(json.dumps(
-                {"prompt": f"prompt p{i}", "vocab_size": 64, "stride": 1,
-                 "n_prompt_tokens": 12, "positions": list(range(12))}))
-        return d
 
     def distribution(self, gpu_noise, decl=None, host_noise=0.05):
         if not (self.root / "console").exists():

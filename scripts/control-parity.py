@@ -103,6 +103,13 @@ SCHEMA_V3 = "xllama.control-declaration/v3"
 # v4: a v3 WARP fixture declaration that names its fixture, GPU layer count and
 # dispatches per call (tests/windows/d3d12-model/declaration-segment.json).
 SCHEMA_V4 = "xllama.control-declaration/v4"
+# v5: the #753 segment gate (tests/windows/d3d12-model/declaration-segment-gate.json).
+# Its `segment` section takes the place of `distribution`: --cpu-host is the
+# knob-off GPU arm (the floor) and --gpu the knob-on arm, both measured from
+# --cpu-console. Every declared prompt is used, there is no float32 floor, and
+# `top1_not_below_floor` also requires the knob-on arm's top-token agreement
+# to be at least the floor's on the whole set.
+SCHEMA_V5 = "xllama.control-declaration/v5"
 QK_K = 256
 # Weight types whose CPU kernels quantize the activation operand with q8_K.
 Q8_K_WEIGHTS = {"q2_K", "q3_K", "q4_K", "q5_K", "q6_K"}
@@ -128,7 +135,7 @@ def load_declaration(path: Path, need: str):
     except (OSError, ValueError) as e:
         raise Invalid(f"cannot read declaration {path}: {e}") from None
     want = {"reference": (SCHEMA_V2, SCHEMA_V3, SCHEMA_V4),
-            "distribution": (SCHEMA_V2, SCHEMA_V3, SCHEMA_V4)}.get(
+            "distribution": (SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5)}.get(
         need, (SCHEMA,))
     if not isinstance(decl, dict) or decl.get("schema") not in want:
         raise Invalid(f"declaration schema must be {' or '.join(want)} for the {need} mode")
@@ -156,19 +163,28 @@ def load_declaration(path: Path, need: str):
         if any(pid not in out["prompts"] for pid in out["captures"]):
             raise Invalid("declaration reference.captures must name declared prompt ids")
     elif need == "distribution":
-        d = decl.get("distribution")
-        out["kld_ratio_limit"] = _number(d, "kld_ratio_limit", "distribution", 1.0, 1e6)
-        out["top1_margin"] = _number(d, "top1_margin", "distribution", 0.0, 1.0)
-        out["confidence"] = _number(d, "confidence", "distribution", 0.5, 1.0, lo_open=True)
+        v5 = decl["schema"] == SCHEMA_V5
+        section = "segment" if v5 else "distribution"
+        d = decl.get(section)
+        if not isinstance(d, dict):
+            raise Invalid(f"declaration {section} must be an object")
+        out["kld_ratio_limit"] = _number(d, "kld_ratio_limit", section, 1.0, 1e6)
+        out["top1_margin"] = _number(d, "top1_margin", section, 0.0, 1.0)
+        out["confidence"] = _number(d, "confidence", section, 0.5, 1.0, lo_open=True)
         if out["confidence"] >= 1.0:
-            raise Invalid("declaration distribution.confidence must be below 1")
+            raise Invalid(f"declaration {section}.confidence must be below 1")
         for key, lo in (("min_positions", 1), ("bootstrap", 100), ("seed", 0)):
             v = d.get(key)
             if type(v) is not int or v < lo:
-                raise Invalid(f"declaration distribution.{key} must be an integer >= {lo}")
+                raise Invalid(f"declaration {section}.{key} must be an integer >= {lo}")
             out[key] = v
+        out["top1_not_below_floor"] = False
+        if v5:
+            if d.get("top1_not_below_floor") not in (True, False):
+                raise Invalid("declaration segment.top1_not_below_floor must be a boolean")
+            out["top1_not_below_floor"] = d["top1_not_below_floor"]
         declared = _prompts(decl)
-        ids = d.get("prompts")
+        ids = list(declared) if v5 else d.get("prompts")
         if (not isinstance(ids, list) or not ids or len(set(ids)) != len(ids)
                 or any(i not in declared for i in ids)):
             raise Invalid("declaration distribution.prompts must list distinct declared prompt ids")
@@ -657,11 +673,16 @@ def run_distribution(args) -> int:
     else:
         kld_ok = math.isfinite(ratio_ub) and ratio_ub <= decl["kld_ratio_limit"]
     passed = enough and kld_ok and deficit_ub <= decl["top1_margin"]
+    not_below = bool(deficit <= 0)
+    if decl["top1_not_below_floor"]:  # v5: no flip the floor does not have
+        passed = passed and not_below
 
     print(f"declaration {decl['sha256']}  model={decl['model']}  prompts={len(per)}  "
           f"positions={total} (declared minimum {decl['min_positions']})")
-    print(f"{'prompt':<16} {'pos':>5} {'KLD gpu':>10} {'KLD host':>10} {'top1 gpu':>9} "
-          f"{'top1 host':>9}")
+    kld_col = "KLD floor" if decl["top1_not_below_floor"] else "KLD host"
+    top1_col = "top1 floor" if decl["top1_not_below_floor"] else "top1 host"
+    print(f"{'prompt':<16} {'pos':>5} {'KLD gpu':>10} {kld_col:>10} {'top1 gpu':>9} "
+          f"{top1_col:>10}")
     for p in per:
         print(f"{p['prompt']:<16} {p['positions']:>5} {p['kld_gpu'] / p['positions']:>10.3e} "
               f"{p['kld_host'] / p['positions']:>10.3e} {p['top1_gpu'] / p['positions']:>9.4f} "
@@ -677,6 +698,8 @@ def run_distribution(args) -> int:
               "(limit 1)")
     print(f"  top-token agreement deficit: {deficit:+.4f}, upper bound {deficit_ub:+.4f} "
           f"(margin {decl['top1_margin']:g})")
+    if decl["top1_not_below_floor"]:
+        print(f"  top-token agreement not below the floor: {'yes' if not_below else 'NO'}")
     if not enough:
         print("  too few positions for the declared minimum")
     summary = {
@@ -691,6 +714,9 @@ def run_distribution(args) -> int:
         "top1_deficit": deficit, "top1_deficit_upper_bound": deficit_ub,
         "top1_margin": decl["top1_margin"], "pass": passed, "rows": per,
     }
+    if decl["top1_not_below_floor"]:
+        summary.update({"adr": "0010, #753 segment gate (declaration v5)",
+                        "top1_not_below_floor": True, "top1_not_below_floor_pass": not_below})
     if floor:  # v2 verdicts keep their exact form, so archived ones still replay byte for byte
         summary.update({
             "adr": "0010 amendment 2026-11-29 part 2",

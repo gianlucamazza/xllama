@@ -13,7 +13,7 @@ set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "")
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "")
 set(LLAMA_BUILD_APP OFF CACHE BOOL "")
 add_subdirectory("${root}/llama.cpp" llama-build)
-add_executable(model-logits capture.cpp)
+add_executable(model-logits capture.cpp "${bridge}/tensor_capture_eval.cpp")
 target_compile_features(model-logits PRIVATE cxx_std_17)
 target_compile_definitions(model-logits PRIVATE XLLAMA_USE_LLAMA=1)
 target_include_directories(model-logits PRIVATE "${root}/include" "${bridge}" "${root}/llama.cpp/vendor")
@@ -43,7 +43,8 @@ set_target_properties(model-logits PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_
 # XLLAMA_USE_LLAMA. Built on both runners: WARP must fill the four cells, the
 # Linux CPU arm (no D3D12 device) must leave them empty.
 add_executable(bench-row bench-row.cpp
-    "${bridge}/inference.cpp" "${bridge}/bench.cpp" "${bridge}/chat_prompt.cpp"
+    "${bridge}/inference.cpp" "${bridge}/tensor_capture_eval.cpp" "${bridge}/bench.cpp"
+    "${bridge}/chat_prompt.cpp"
     "${bridge}/memory_admission.cpp"
     "${bridge}/thinking_split.cpp" "${bridge}/prompt_budget.cpp" "${bridge}/reasoning_budget.cpp"
     "${bridge}/ggml_d3d12_init.cpp" "${bridge}/ggml_d3d12_buffers.cpp"

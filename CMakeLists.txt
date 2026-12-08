@@ -107,6 +107,7 @@ set_target_properties(md4c PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON
 # ------------------------------------------------------------------
 add_library(xllama STATIC
     src/bridge/inference.cpp
+    src/bridge/tensor_capture_eval.cpp
     src/bridge/session.cpp
     src/bridge/session_llama.cpp
     src/bridge/session_ort.cpp

@@ -18,6 +18,7 @@ on:
       - "include/xllama/logit_dump.h"
       - "include/xllama/llama_raii.h"
       - "include/xllama/json_utils.h"
+      - "include/xllama/tensor_capture.h"
       - "src/bridge/d3d12_*"
       - "src/bridge/d3d12_compute.*"
       - "src/bridge/d3d12_compute.h"
@@ -29,6 +30,7 @@ on:
       - "src/bridge/local_knob.cpp"
       - "src/bridge/llama_gpu.h"
       - "src/bridge/inference.cpp"
+      - "src/bridge/tensor_capture_eval.*"
       - "src/bridge/bench.cpp"
       - "src/bridge/chat_prompt.cpp"
       - "src/bridge/thinking_split.cpp"
@@ -56,6 +58,7 @@ on:
       - "tests/windows/d3d12-model/**"
       - "scripts/cpu-smoke-fixture.py"
       - "scripts/control-parity.py"
+      - "scripts/check-matmul-reference.py"
       - "scripts/logit_comparison.py"
       - "patches/**"
       - "llama.cpp"
@@ -158,6 +161,7 @@ jobs:
           tests/windows/common/**
           scripts/cpu-smoke-fixture.py
           scripts/control-parity.py
+          scripts/check-matmul-reference.py
           scripts/logit_comparison.py
           src/bridge/llama_gpu.h
           src/bridge/ggml_d3d12*
@@ -167,6 +171,7 @@ jobs:
           src/bridge/path_utils.cpp
           src/bridge/local_knob.cpp
           src/bridge/inference.cpp
+          src/bridge/tensor_capture_eval.*
           src/bridge/bench.cpp
           src/bridge/chat_prompt.cpp
           src/bridge/thinking_split.cpp
@@ -182,6 +187,7 @@ jobs:
           include/xllama/logit_dump.h
           include/xllama/llama_raii.h
           include/xllama/json_utils.h
+          include/xllama/tensor_capture.h
           shaders/generated/ggml_d3d12_*_dxil.h
           patches/**
           llama.cpp
@@ -315,6 +321,13 @@ jobs:
             build/model/capture/model-logits build/fixture-segment.gguf \
               tests/windows/d3d12-model/declaration-segment-gate.json "$arm" "build/receipts/segment/$arm"
           done
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # #753 v5: the segment knob on, then the same arm with every weight product captured.
+            for arm in windows-warp-segment windows-warp-segment-products; do
+              build/model/capture/model-logits build/fixture-segment.gguf \
+                tests/windows/d3d12-model/declaration-segment-gate.json "$arm" "build/receipts/segment/$arm"
+            done
+          fi
       - name: Check the bench CSV D3D12 columns (#833)
         run: build/model/capture/bench-row build/fixture.gguf build/bench-row
       - uses: actions/upload-artifact@v7
@@ -329,12 +342,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true # gguf-py, for the segment fixture and its reference check
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
       - name: Load pinned tool versions
         run: grep -E '^[A-Z_]+=' .github/tool-versions.conf >> "$GITHUB_ENV"
-      - run: python -m pip install "numpy==${NUMPY_VERSION}"
+      - run: python -m pip install "numpy==${NUMPY_VERSION}" "pyyaml==${PYYAML_VERSION}"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: model-*
@@ -347,9 +362,23 @@ jobs:
             --cpu-console captures/q4_0/windows-cpu --cpu-host captures/q4_0/linux-cpu \
             --gpu captures/q4_0/windows-warp --json-out captures/q4_0/verdict.json
       # The #753 segment fixture (declaration v5): its knob-off arm against the
-      # CPU is reported, not judged. The knob-on gate arrives with the first knob.
+      # CPU is reported, not judged; the knob-on arm is judged against it.
       - name: Validate the segment fixture and report its knob-off baseline
         run: python tests/windows/d3d12-model/report.py captures/segment tests/windows/d3d12-model/declaration-segment-gate.json
+      - name: Judge the segment knob against the knob-off arm (declaration v5)
+        run: |
+          python scripts/control-parity.py distribution \
+            --declaration tests/windows/d3d12-model/declaration-segment-gate.json \
+            --cpu-console captures/segment/windows-cpu --cpu-host captures/segment/windows-warp \
+            --gpu captures/segment/windows-warp-segment --json-out captures/segment/verdict.json
+      - name: Check every knob-on weight product against the exact reference (declaration v5)
+        run: |
+          decl=tests/windows/d3d12-model/declaration-segment-gate.json
+          limit=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["segment"]["reference"]["nmse_limit"])' "$decl")
+          python scripts/cpu-smoke-fixture.py --warp-segment build/fixture-segment.gguf
+          python scripts/check-matmul-reference.py build/fixture-segment.gguf \
+            captures/segment/windows-warp-segment-products --nmse-limit "$limit" \
+            --json-out captures/segment/products-reference.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:

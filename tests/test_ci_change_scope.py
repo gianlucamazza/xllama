@@ -166,6 +166,20 @@ class D3d12WarpWorkflowTests(unittest.TestCase):
                 self.assertIn(f"{name}: ${{{{ steps.scope.outputs.{name} }}}}", self.TEXT)
                 self.assertIn(f"if: needs.changes.outputs.{name} == 'true'", self.TEXT)
 
+    def test_the_segment_gate_inputs_start_the_model_job(self):
+        # The callback and the product check live outside tests/windows/d3d12-model/;
+        # omitting them from [model] would skip the v5 gate on a change that is only
+        # those files. tests/windows/d3d12-model/** still covers the fixture itself.
+        filters = self.filters()
+        for path in ("src/bridge/tensor_capture_eval.cpp", "src/bridge/tensor_capture_eval.h",
+                     "include/xllama/tensor_capture.h",
+                     "scripts/check-matmul-reference.py",
+                     "tests/windows/d3d12-model/declaration-segment-gate.json",
+                     "tests/windows/d3d12-model/capture.cpp"):
+            with self.subTest(path=path):
+                self.assertTrue(scope.match_filters(filters, [path])["model"],
+                                f"{path} must start the model job")
+
 
 if __name__ == "__main__":
     unittest.main()

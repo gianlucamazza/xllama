@@ -1,5 +1,6 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
+#include "tensor_capture_eval.h"
 #include "xllama/llama_raii.h"
 #include "xllama/logit_dump.h"
 #ifdef _WIN32
@@ -20,9 +21,17 @@
 using nlohmann::json;
 namespace fs = std::filesystem;
 
+// Arms. windows-warp runs every knob off; windows-warp-segment turns the #753
+// segment knob on (declaration v5 judges it against windows-warp);
+// windows-warp-segment-products is that arm again with every weight MUL_MAT and
+// its operand captured on the first prompt, for the exact-reference product
+// check (scripts/check-matmul-reference.py). Capture adds synchronisation
+// points, so that arm's logits and counters are not compared with anything.
 static void capture(const std::string& model_path, const json& declaration, const std::string& arm,
                     const fs::path& output) {
-    const bool warp = arm == "windows-warp";
+    const bool products = arm == "windows-warp-segment-products";
+    const bool segment = arm == "windows-warp-segment" || products;
+    const bool warp = arm == "windows-warp" || segment;
     llama_model_params mp = llama_model_default_params();
     static ggml_backend_dev_t cpu_only[] = {nullptr};
     mp.devices = cpu_only;
@@ -35,8 +44,16 @@ static void capture(const std::string& model_path, const json& declaration, cons
     cp.offload_kqv = false;
 #ifdef _WIN32
     if (arm != "windows-cpu" && !warp)
-        throw std::runtime_error("expected windows-cpu or windows-warp arm");
+        throw std::runtime_error("expected windows-cpu, windows-warp, windows-warp-segment or "
+                                 "windows-warp-segment-products arm");
+    if (segment && declaration.at("schema") != "xllama.control-declaration/v5")
+        throw std::runtime_error("a segment arm needs a v5 declaration");
     if (warp) {
+        // Explicit options: the run never depends on knob files in the working directory.
+        xllama::D3d12BackendOptions options;
+        options.segment = segment;
+        if (!xllama::ggml_d3d12_set_options(options))
+            throw std::runtime_error("D3D12 options: backend already initialised");
         std::string error;
         const auto device = xllama_test::create_warp_device(&error);
         if (!device || !xllama::ggml_d3d12_set_device({device, nullptr}))
@@ -46,11 +63,27 @@ static void capture(const std::string& model_path, const json& declaration, cons
         if (layers != want_layers)
             throw std::runtime_error("D3D12 registration or model placement failed");
         xllama::apply_gguf_gpu_context(layers, cp, cp.n_ubatch);
+        if (xllama::ggml_d3d12_snapshot().segment != segment)
+            throw std::runtime_error(arm + " D3D12 snapshot.segment does not match the arm");
     }
 #else
     if (arm != "linux-cpu")
         throw std::runtime_error("expected linux-cpu reference arm");
 #endif
+    xllama::TensorCaptureState products_capture;
+    if (products) {
+        xllama::TensorCaptureSpec spec;
+        std::string error;
+        // Every weight product of every evaluation, the output layer's included.
+        if (!xllama::parse_tensor_capture_spec(
+                "result_output;mode=full;max_mb=256;matmul_inputs=result_output", spec, error))
+            throw std::runtime_error("capture spec: " + error);
+        fs::create_directories(output);
+        products_capture.writer =
+            std::make_unique<xllama::TensorCaptureWriter>(output.string(), spec);
+        cp.cb_eval = xllama::tensor_capture_eval;
+        cp.cb_eval_user_data = &products_capture;
+    }
     xllama::LlamaModelPtr model(llama_model_load_from_file(model_path.c_str(), mp));
     if (!model)
         throw std::runtime_error("cannot load fixture");
@@ -88,9 +121,14 @@ static void capture(const std::string& model_path, const json& declaration, cons
 #ifdef _WIN32
             xllama::ggml_d3d12_take_stats(nullptr);
 #endif
+            if (products) {
+                products_capture.writer->begin_eval();
+                products_capture.active = true;
+            }
             if (llama_decode(ctx.get(), batch) != 0)
                 throw std::runtime_error("llama_decode failed for " + id);
             llama_synchronize(ctx.get());
+            products_capture.active = false;
             if (llama_memory_seq_pos_max(llama_get_memory(ctx.get()), 0) != start + n - 1)
                 throw std::runtime_error("teacher-forced KV position mismatch");
             std::uint64_t calls = 0, submissions = 0, dispatches = 0;
@@ -111,8 +149,11 @@ static void capture(const std::string& model_path, const json& declaration, cons
             phases << id << ',' << phase << ',' << start << ',' << n << ',' << calls << ','
                    << submissions << ',' << dispatches << ',' << flush_end << ',' << flush_input
                    << ',' << flush_scratch << std::endl;
-            if (warp ? (dispatches != static_cast<unsigned>(expected_dispatches) || !calls ||
-                        !submissions)
+            // The declared count is the knob-off arm's. Keep == until C2a-2; a
+            // segment kernel that adds dispatches will need this check widened.
+            const auto want = static_cast<std::uint64_t>(expected_dispatches);
+            const bool dispatch_ok = dispatches == want;
+            if (warp ? (!dispatch_ok || !calls || !submissions)
                      : (calls || submissions || dispatches))
                 throw std::runtime_error(arm + " " + id + " " + phase + " position " +
                                          std::to_string(start) +
@@ -124,6 +165,16 @@ static void capture(const std::string& model_path, const json& declaration, cons
         }
         if (!writer.finish(declaration.at("model"), text, arm, 1, count))
             throw std::runtime_error("failed to finish logit dump");
+        if (products)
+            break; // one prompt covers every product of every layer
+    }
+    if (products) {
+        const auto& w = *products_capture.writer;
+        std::cout << "products capture: records=" << w.records() << " skipped=" << w.skipped()
+                  << " bytes=" << w.bytes_written() << '\n';
+        if (w.failed() || products_capture.transfers.failed() || w.records() == 0 ||
+            w.skipped() != 0)
+            throw std::runtime_error("products capture failed or incomplete");
     }
 }
 
