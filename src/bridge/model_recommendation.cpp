@@ -45,11 +45,13 @@ std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended)
     const std::wstring size = format_download_size(catalogue_entry_bytes(e));
     if (!size.empty())
         out += sep + size;
+#ifndef XLLAMA_STORE_SKU
     if (e.measured.decode_tps > 0) {
         char buf[48];
         std::snprintf(buf, sizeof buf, "%.1f tok/s on Series S", e.measured.decode_tps);
         out += sep + utf8_to_wstring(buf);
     }
+#endif // !XLLAMA_STORE_SKU
     if (e.origin == ModelOrigin::Trained && !e.lora.empty())
         out += sep + L"LoRA adapter on " + e.base; // an adapter always names its base
     else if (e.origin == ModelOrigin::Trained)
