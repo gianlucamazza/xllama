@@ -77,7 +77,7 @@ What that covers and what it does not:
   caps an App's CPU. The remedy on the Developer Mode sideload is the Game
   designation, which the sideload guide asks for
   ([#457](https://github.com/gianlucamazza/xllama/issues/457)). The Store
-  edition in preparation would run under the App designation. Series S App versus Game
+  edition runs under the App designation. Series S App versus Game
   measurements are in [release-readiness.md](release-readiness.md)
   §6 and `bench/results/store-app-vs-game-2026-11-18.csv`. Those Series S
   figures are not compared with the Series X observation above. The
@@ -85,14 +85,15 @@ What that covers and what it does not:
 
 ## Honest limits
 
-- **Developer Mode sideload.** The published edition is sideloaded onto a
-  console in Developer Mode. A reduced Store edition is in preparation and
-  not published; the feature split is in [editions.md](editions.md).
-- **Not Microsoft-affiliated.** Independent research. Microsoft-published
+- **Developer Mode sideload.** The full edition is sideloaded onto a
+  console in Developer Mode. The reduced edition on the Microsoft Store for
+  Xbox has fewer features; the split is in [editions.md](editions.md).
+- **Not affiliated with Microsoft or Ollama.** Independent research. Microsoft-published
   runtimes (UWP, DirectML, ORT) are used as any third party would.
 - **Not a Microsoft game-runtime integration.** xllama is MIT-licensed, so a
   studio could reuse its inference code in its own game. That path isn't
-  built or tested: today xllama runs on the console as a Developer Mode app.
+  built or tested: today xllama runs on the console as a Developer Mode app or as the reduced
+  Store app.
   Nobody has built the core with Microsoft's GDK or run it inside a published
   game. There is no packaged library and no engine integration. No ID@Xbox. Do
   not claim otherwise.
