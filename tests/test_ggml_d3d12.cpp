@@ -1467,7 +1467,7 @@ TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session 
     CHECK_FALSE(host.take("prefill").has_value());
 }
 
-TEST_CASE("d3d12 backend options: read from the five knob files, off unless asked (#1024)") {
+TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked (#1024, #753)") {
     using xllama::D3d12BackendOptions;
     std::vector<std::string> asked;
     const auto none = xllama::d3d12_backend_options_from([&](const char* name) {

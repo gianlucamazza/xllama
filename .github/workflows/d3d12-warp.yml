@@ -29,6 +29,7 @@ on:
       - "src/bridge/local_knob.cpp"
       - "src/bridge/llama_gpu.h"
       - "src/bridge/inference.cpp"
+      - "src/bridge/tensor_capture_eval.*"
       - "src/bridge/bench.cpp"
       - "src/bridge/chat_prompt.cpp"
       - "src/bridge/thinking_split.cpp"
@@ -56,6 +57,7 @@ on:
       - "tests/windows/d3d12-model/**"
       - "scripts/cpu-smoke-fixture.py"
       - "scripts/control-parity.py"
+      - "scripts/check-matmul-reference.py"
       - "scripts/logit_comparison.py"
       - "patches/**"
       - "llama.cpp"
@@ -158,6 +160,7 @@ jobs:
           tests/windows/common/**
           scripts/cpu-smoke-fixture.py
           scripts/control-parity.py
+          scripts/check-matmul-reference.py
           scripts/logit_comparison.py
           src/bridge/llama_gpu.h
           src/bridge/ggml_d3d12*
@@ -167,6 +170,7 @@ jobs:
           src/bridge/path_utils.cpp
           src/bridge/local_knob.cpp
           src/bridge/inference.cpp
+          src/bridge/tensor_capture_eval.*
           src/bridge/bench.cpp
           src/bridge/chat_prompt.cpp
           src/bridge/thinking_split.cpp

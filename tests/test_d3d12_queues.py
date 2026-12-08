@@ -507,9 +507,11 @@ class QueueProbe(unittest.TestCase):
         # The run with knob files is not the run the refusals were recorded under.
         log = run_log_of(built)
         defaults = ("[xllama] d3d12: prefill_columns=1\n[xllama] d3d12: bias_add=0\n"
-                    "[xllama] d3d12: rope=0\n[xllama] d3d12: dispatch_timing=0\n")
+                    "[xllama] d3d12: rope=0\n[xllama] d3d12: segment=0\n"
+                    "[xllama] d3d12: dispatch_timing=0\n")
         gate.check_receipt(copy.deepcopy(built), table=INIT_TABLE, log=defaults + log)
-        for knob in ("prefill_columns=4", "bias_add=1", "rope=1", "dispatch_timing=1"):
+        for knob in ("prefill_columns=4", "bias_add=1", "rope=1", "segment=1",
+                     "dispatch_timing=1"):
             with self.subTest(knob=knob), self.assertRaisesRegex(
                     ValueError, f"a d3d12 knob is set in this launch: {knob}"):
                 gate.check_receipt(copy.deepcopy(built), table=INIT_TABLE,
