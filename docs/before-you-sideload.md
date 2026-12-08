@@ -1,7 +1,7 @@
 # Read before sideloading
 
-xllama is published as a Developer Mode edition you sideload. A reduced
-Microsoft Store edition is in preparation and not published. These notes are the full list for the sideload
+xllama comes in two editions: a reduced edition on the Microsoft Store for
+Xbox, and the Developer Mode edition you sideload. These notes are the full list for the sideload
 path that used to live on the README. The README keeps a short checklist
 and links here. The split is in [editions.md](editions.md).
 
