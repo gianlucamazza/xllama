@@ -443,9 +443,8 @@ re-check the designation after any package install or upgrade (it can reset
 to App).
 
 **App designation on a Series X (#457, 2026-11-16).**
-Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia).
 The app runs at full speed for about ten seconds after launch,
-then at about 40 % of the Game speed. Fewer threads are slower at every step from six down, so it is a
+then runs much slower: the system caps an App's CPU. Fewer threads are slower at every step from six down, so it is a
 CPU cap, not oversubscription. The `[resources]` startup line reports six
 exclusive cores in both designations; only `app_memory_limit_mb` (1024 for
 App, 5120 for Game) tells them apart. A headless bench run starts and ends

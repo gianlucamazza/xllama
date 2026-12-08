@@ -88,8 +88,8 @@ The only Store route for this UWP package is **App**.
 Record tok/s + peak working set. Procedure: §6 below. The headless bench
 starts and ends within about ten seconds of launch, before the system caps an
 App's CPU, so it cannot show the App slowdown: measure App in the UI process
-(LAN API) more than 20 seconds after launch. On a Series X that gives about
-40 % of the Game speed ([#457](https://github.com/gianlucamazza/xllama/issues/457),
+(LAN API) more than 20 seconds after launch. On a Series X the App
+designation then runs much slower ([#457](https://github.com/gianlucamazza/xllama/issues/457),
 [uwp-constraints.md §5](uwp-constraints.md)).
 
 - If App mode is unusable for the intended product → do not ship a Store

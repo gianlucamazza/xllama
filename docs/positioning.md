@@ -51,7 +51,7 @@ Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Ale
 Series X is supported; the published figures are measured on a Series S.
 
 Series X is supported from 2026-11-15, by the owner's decision, on this
-evidence: they ran package 1.7.0.1495 on a Series X in
+evidence: Eidon Labs Inc ran package 1.7.0.1495 on a Series X in
 Developer Mode and generated text with `lfm25-350m` and `lfm25-1.2b-instruct`
 through the LAN API
 ([field report](https://github.com/gianlucamazza/xllama/discussions/434),
@@ -72,10 +72,9 @@ What that covers and what it does not:
   labelled `xbox-series-x-declared`) and there is no device receipt from the
   project. The project owns no Series X. The project's own published figures
   are Series S figures.
-- **Game designation (their observation).** Series X is supported; the published figures are measured on a Series S.
 - **App designation.** They reported that with
   the App designation the app runs at full speed for about ten seconds after
-  launch and then at about 40 % of the Game speed (their figure): the system
+  launch and then runs much slower: the system
   caps an App's CPU. The remedy on the Developer Mode sideload is the Game
   designation, which the sideload guide asks for
   ([#457](https://github.com/gianlucamazza/xllama/issues/457)). The Store

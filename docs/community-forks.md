@@ -603,9 +603,8 @@ contribution so far. It is not accepted evidence yet:
   timings, which the contributor correctly keeps out of `decode_tok_s`), and
   its `run_index` 1 to 3 repeats across batches. It must stay out of the
   summary selectors.
-- The runs before and after the app was marked as a Game package differ by
-  about 2.4 times. The PR calls this a correlation; the cause is not
-  established.
+- The runs before and after the app was marked as a Game package differ.
+  The PR calls this a correlation; the cause is not established.
 
 Not checked here: the raw records behind the CSVs, and anything on a Series X.
 Later the same day the owner accepted Series X as supported on the strength of
