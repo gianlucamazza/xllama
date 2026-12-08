@@ -16,9 +16,10 @@
 #       noted as unknown: restore then leaves that file alone and fails,
 #       because "could not see it" must not become "delete it".
 #   localstate_restore
-#       Upload every saved copy, delete every file that was absent. Returns 1
-#       when a name was unknown or a restore failed, with a line on stderr per
-#       name. Safe to call twice and from an EXIT trap.
+#       Upload every saved copy, delete every file that was absent. A delete
+#       that fails leaves the name unrestored. Returns 1 when a name was
+#       unknown or a restore failed, with a line on stderr per name. Safe to
+#       call twice and from an EXIT trap.
 #
 # A name is a LocalState file name, or a path under LocalState with backslash
 # separators (training\samples.jsonl); each part is [A-Za-z0-9._-]+ and none is
@@ -113,9 +114,13 @@ localstate_restore() {
 			fi
 			;;
 		absent)
-			"$LOCALSTATE_DEPLOY" delete-file "$LOCALSTATE_PFN" "$_LS_BASE" "$_LS_DIR" \
-				>/dev/null 2>&1 || true
-			LOCALSTATE_ORIGINAL[$name]=restored
+			if "$LOCALSTATE_DEPLOY" delete-file "$LOCALSTATE_PFN" "$_LS_BASE" "$_LS_DIR" \
+				>/dev/null 2>&1; then
+				LOCALSTATE_ORIGINAL[$name]=restored
+			else
+				echo "console-localstate-restore: could not remove ${name}" >&2
+				rc=1
+			fi
 			;;
 		unknown)
 			echo "console-localstate-restore: ${name} was not readable before the run; left as the run wrote it" >&2
