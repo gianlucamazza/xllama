@@ -398,9 +398,9 @@ own copy of `uwp/models/manifest.json`. On a server whose `/health` has no
 `capabilities.catalog`, the route does not exist (404): the client should show
 no suggestions and say the server is too old for them.
 
-The `measured` object in the example below is a 2026-11-30 Series S Developer
-Mode (Game designation) snapshot: decode 74.4, prefill 256.2, peak 861
-([`bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv`](../bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv)).
+The `measured` object in the example below is a 2026-12-08 Series S Developer
+Mode (Game designation) snapshot: decode 75.0, prefill 261.0, peak 861
+([`bench/results/2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv`](../bench/results/2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv)).
 Later remeasures live in [benchmarks.md](benchmarks.md). Store (App-mode)
 speeds are not measured ([editions.md](editions.md)).
 
@@ -432,8 +432,8 @@ speeds are not measured ([editions.md](editions.md)).
       },
       "measured": {
         "hardware": "xbox-series-s",
-        "decode_tps": 74.4,
-        "prefill_tps": 256.2,
+        "decode_tps": 75.0,
+        "prefill_tps": 261.0,
         "peak_mib": 861
       },
       "capabilities": {
