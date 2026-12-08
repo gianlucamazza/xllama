@@ -44,9 +44,11 @@ by design — it is a single-operator research tool, not a multi-user service.
 Reports demonstrating impact beyond "anyone on the LAN can call a documented
 endpoint" are especially valuable.
 
-The LAN API's safeguards (off by default, an optional access token for the
-routes that change the console, and refusing requests from foreign browser
-origins) apply to builds published from this repository. Forks and other
+The LAN API's safeguards (off by default, and a `403` for requests from
+browser origins not listed in `api-origins.txt`) apply to builds published
+from this repository. An access token for the routes that change the console
+is planned, not shipped
+([#968](https://github.com/gianlucamazza/xllama/issues/968)). Forks and other
 redistributed builds may not include them, so check before you turn on LAN
 access.
 
