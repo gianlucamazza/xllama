@@ -39,7 +39,13 @@ upload-file)
     cp "$2" "$(at "${4:-}")/${5:-$(basename "$2")}" ;;
 delete-file)
     [[ "${BROKEN_DELETE:-0}" == 0 ]] || exit 1
-    rm -f "$(at "${4:-}")/${3:?}" ;;
+    target="$(at "${4:-}")/${3:?}"
+    # WDP_DELETE=1: Device Portal DELETE of a missing file is HTTP 404 and
+    # deploy.sh uses curl --fail (exit 22). rm -f would hide that.
+    if [[ "${WDP_DELETE:-0}" == 1 && ! -f "$target" ]]; then
+        exit 22
+    fi
+    rm -f "$target" ;;
 start-app | stop-app) ;;
 *) exit 2 ;;
 esac
@@ -165,6 +171,16 @@ class LocalStateRestore(StubConsole, unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual((self.remote / "prompt.txt").read_bytes(), b"x")
         self.assertIn("prompt.txt", r.stderr)
+
+    def test_an_already_absent_file_is_restored_when_delete_is_not_found(self):
+        # framing: the file was absent and the run did not create it. WDP
+        # DELETE of a missing file is 404; that is already-gone, not a failure.
+        r = self.run_driver(
+            'localstate_remember "$D" pfn "$W" prompt.txt\nlocalstate_restore\n',
+            WDP_DELETE="1",
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.names(), [])
 
     def test_a_name_with_a_path_in_it_is_refused(self):
         r = self.run_driver('localstate_remember "$D" pfn "$W" "../x" || echo refused\n')
@@ -409,6 +425,13 @@ class ValidateApiExitRestores(StubConsole, unittest.TestCase):
         r, _, _ = self.run_validate_api_exit("prefs", change, BROKEN_DELETE="1")
         self.assertNotEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.remote / "training/samples.jsonl").read_bytes(), b"probe")
+
+    def test_validate_api_framing_already_absent_file_exits_zero(self):
+        # framing does not create samples.jsonl when the POSTs are refused.
+        r, _, probed = self.run_validate_api_exit("framing", "", WDP_DELETE="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(probed.exists())
+        self.assertFalse((self.remote / "training/samples.jsonl").exists())
 
 
 class AutopilotOwnerFiles(unittest.TestCase):

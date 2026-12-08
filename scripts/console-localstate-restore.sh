@@ -17,9 +17,10 @@
 #       because "could not see it" must not become "delete it".
 #   localstate_restore
 #       Upload every saved copy, delete every file that was absent. A delete
-#       that fails leaves the name unrestored. Returns 1 when a name was
-#       unknown or a restore failed, with a line on stderr per name. Safe to
-#       call twice and from an EXIT trap.
+#       that fails leaves the name unrestored unless a fresh listing shows the
+#       file is already gone (Device Portal 404 on a missing file). Returns 1
+#       when a name was unknown or a restore failed, with a line on stderr per
+#       name. Safe to call twice and from an EXIT trap.
 #
 # A name is a LocalState file name, or a path under LocalState with backslash
 # separators (training\samples.jsonl); each part is [A-Za-z0-9._-]+ and none is
@@ -99,7 +100,7 @@ localstate_remember() {
 }
 
 localstate_restore() {
-	local name rc=0 copy
+	local name rc=0 copy present
 	for name in "${!LOCALSTATE_ORIGINAL[@]}"; do
 		_localstate_split "$name"
 		copy="${LOCALSTATE_DIR}/${name//\\//}"
@@ -118,8 +119,14 @@ localstate_restore() {
 				>/dev/null 2>&1; then
 				LOCALSTATE_ORIGINAL[$name]=restored
 			else
-				echo "console-localstate-restore: could not remove ${name}" >&2
-				rc=1
+				present=$(_localstate_list "$_LS_DIR")
+				if [[ "${present%%$'\n'*}" == ok ]] &&
+					! grep -qxF "${_LS_BASE,,}" <<<"$present"; then
+					LOCALSTATE_ORIGINAL[$name]=restored
+				else
+					echo "console-localstate-restore: could not remove ${name}" >&2
+					rc=1
+				fi
 			fi
 			;;
 		unknown)
