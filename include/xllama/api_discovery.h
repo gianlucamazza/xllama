@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace xllama {
@@ -45,6 +46,7 @@ struct ApiCapabilities {
     bool catalog = false;           // /api/catalog
     bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
     bool rerank = false;            // /v1/rerank (#558)
+    bool ollama_show = false;       // GET /api/version and POST /api/show (#1167)
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
@@ -140,6 +142,40 @@ struct CatalogEntryInfo {
     double prefill_tps = 0;
     int peak_mib = 0;
 };
+
+// Ollama GET /api/version (#1167): {"version":<package version>}, the string
+// /health reports. It is xllama's package version, never an Ollama version.
+std::string ollama_version_json(const std::string& package_version);
+
+// The model POST /api/show asks about: "model", or the legacy "name" when
+// "model" is absent. A non-empty |error| is 400: invalid JSON, a body that is
+// not an object, or a missing, empty or non-string id. "verbose" is ignored.
+struct OllamaShowRequest {
+    std::string model;
+    std::string error;
+};
+OllamaShowRequest parse_ollama_show_request(std::string_view body);
+
+// What /api/show reports from a GGUF header, read without tensors. An empty
+// |architecture| or a 0 |context_length| was not readable and is omitted.
+struct GgufHeaderInfo {
+    std::string architecture;         // general.architecture
+    std::uint64_t context_length = 0; // <architecture>.context_length (trained context)
+};
+// Reads |path|'s header; all fields empty in a build without llama.cpp or
+// when the file is not a readable GGUF.
+GgufHeaderInfo gguf_header_info(const std::string& path);
+
+// POST /api/show reply for a model /api/tags lists, only these fields:
+//  "capabilities": "completion" (a chat model, not an image model), "tools", "thinking" (reasons
+//    by default or on request), "embedding", each only when |m| has it;
+//  "details": {"format":"gguf"} for a GGUF model, else {};
+//  "model_info" (GGUF only): "general.architecture" and
+//    "<arch>.context_length", each only when |header| has it;
+//  "parameters": "num_ctx <n>" with the session context of /v1/models, when
+//    known.
+// No modelfile, template, license, system or modified_at.
+std::string ollama_show_json(const ModelInfo& m, const GgufHeaderInfo& header);
 
 // {"object":"list","data":[{"id":…,"display":…,"kind":…,"role":…,"n_ctx":…,
 //  "size_bytes":…,"installed":…,"pullable":…,"recommended":…,"sampling":{…},
