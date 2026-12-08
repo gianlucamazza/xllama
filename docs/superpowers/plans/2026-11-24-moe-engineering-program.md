@@ -341,18 +341,18 @@ Disable detailed tracing by default; cap size/time and calibrate overhead. No cr
 
 ## 9. Risks, blockers and stop conditions
 
-| Risk                             | Trigger / stop condition                                      | Response                                                                                                                |
-| -------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Granite quality insufficient     | G5 fails                                                      | Reject catalogue promotion; record result, continue independent GPU fixtures if justified                               |
-| Recurrent context corruption     | Cold vs continuation divergence outside frozen criteria       | Block affected continuation capability; fix or safely disable shift; retest                                             |
-| GPU overhead dominates           | Matched end-to-end gate fails even when kernel improves       | Keep CPU default; profile submission/fence/activation costs; no broad fusion without evidence                           |
-| Unified-memory duplication       | Peak/reserve gate fails                                       | Reduce real allocation duplication/staging; no hidden fallback or raised product limit                                  |
-| SSD cache thrash                 | Held-out traces or real runs show no win / excessive reads    | Keep baseline policy; reject speculative predictor                                                                      |
-| Native parity incomplete         | Missing/failed rows, trace partial, reference unavailable     | Keep experimental; never infer parity from EOS/EOT or identical generated tokens                                        |
-| Contributor coordination stalled | No agreed candidate or ownership                              | Review and discuss #479; no parallel extraction without handoff                                                         |
+| Risk                             | Trigger / stop condition                                      | Response                                                                                                     |
+| -------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Granite quality insufficient     | G5 fails                                                      | Reject catalogue promotion; record result, continue independent GPU fixtures if justified                    |
+| Recurrent context corruption     | Cold vs continuation divergence outside frozen criteria       | Block affected continuation capability; fix or safely disable shift; retest                                  |
+| GPU overhead dominates           | Matched end-to-end gate fails even when kernel improves       | Keep CPU default; profile submission/fence/activation costs; no broad fusion without evidence                |
+| Unified-memory duplication       | Peak/reserve gate fails                                       | Reduce real allocation duplication/staging; no hidden fallback or raised product limit                       |
+| SSD cache thrash                 | Held-out traces or real runs show no win / excessive reads    | Keep baseline policy; reject speculative predictor                                                           |
+| Native parity incomplete         | Missing/failed rows, trace partial, reference unavailable     | Keep experimental; never infer parity from EOS/EOT or identical generated tokens                             |
+| Contributor coordination stalled | No agreed candidate or ownership                              | Review and discuss #479; no parallel extraction without handoff                                              |
 | Series X unavailable             | No qualifying hardware evidence                               | Mark blocked, keep Series S claims scoped; state existing contributor Series X figures only as their results |
-| Pin drift/upstream changes       | Backport fails compatibility or requires broad native changes | Stay on pin; separately propose upgrade with full catalogue regression                                                  |
-| I/O/GPU lifecycle failure        | Lease freed before terminal worker/fence, OOM, device lost    | Stop promotion; fix ownership and prove drain; fail safely                                                              |
+| Pin drift/upstream changes       | Backport fails compatibility or requires broad native changes | Stay on pin; separately propose upgrade with full catalogue regression                                       |
+| I/O/GPU lifecycle failure        | Lease freed before terminal worker/fence, OOM, device lost    | Stop promotion; fix ownership and prove drain; fail safely                                                   |
 
 ## 10. Immediate execution queue
 
