@@ -138,12 +138,33 @@ std::string normalize_messages(Json& messages, bool& has_tool_history) {
             }
         }
         if (role == "tool") {
-            if (!message.contains("tool_name") || !message["tool_name"].is_string())
-                return "tool message requires tool_name";
-            const auto& name = message["tool_name"].get_ref<const std::string&>();
-            const auto match = std::find_if(pending.begin(), pending.end(), [&](const auto& call) {
-                return call.name == name && call.result.is_null();
-            });
+            // Ollama makes tool_name optional (#1166). Bind by tool_name, else
+            // by an OpenAI-style tool_call_id, else to the oldest open call.
+            const bool has_name = message.contains("tool_name") && !message["tool_name"].is_null();
+            const bool has_id =
+                message.contains("tool_call_id") && !message["tool_call_id"].is_null();
+            if (has_name && !message["tool_name"].is_string())
+                return "tool_name must be a string";
+            if (has_id && (!message["tool_call_id"].is_string() ||
+                           message["tool_call_id"].get_ref<const std::string&>().empty()))
+                return "tool_call_id must be a non-empty string";
+            const auto open = [](const PendingCall& call) { return call.result.is_null(); };
+            auto match = pending.end();
+            if (has_id) {
+                const auto& id = message["tool_call_id"].get_ref<const std::string&>();
+                match = std::find_if(pending.begin(), pending.end(),
+                                     [&](const auto& call) { return call.id == id && open(call); });
+                if (match != pending.end() && has_name &&
+                    match->name != message["tool_name"].get_ref<const std::string&>())
+                    return "tool_name and tool_call_id name different calls";
+            } else if (has_name) {
+                const auto& name = message["tool_name"].get_ref<const std::string&>();
+                match = std::find_if(pending.begin(), pending.end(), [&](const auto& call) {
+                    return call.name == name && open(call);
+                });
+            } else {
+                match = std::find_if(pending.begin(), pending.end(), open);
+            }
             if (match == pending.end())
                 return "tool result has no matching assistant call";
             message["name"] = match->name;
