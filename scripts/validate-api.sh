@@ -78,7 +78,8 @@
 #   prefs  POST /v1/preferences -> appends a dislike sample, which no training
 #          run uses (#118, #929). The owner's training\samples.jsonl is put
 #          back on exit, so the probe leaves no sample behind (prefs, framing
-#          and all; console-localstate-restore.sh).
+#          and all; console-localstate-restore.sh). An unreadable snapshot
+#          stops before the probe.
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
 #   compat native Ollama /api/chat and /api/generate (validate-api-compat.py):
 #          NDJSON and JSON framing, refused options and fields, think,
@@ -141,10 +142,17 @@ TMPDIR_LOCAL=$(mktemp -d)
 # fail the run when it cannot be put back.
 # shellcheck disable=SC1090,SC1091
 source "${SCRIPT_DIR}/console-localstate-restore.sh"
+# shellcheck disable=SC2329 # invoked from the EXIT trap
 on_exit() {
-	local rc=$?
+	local rc="$1" copy
+	trap - EXIT
 	if ! localstate_restore; then
-		echo "Error: could not restore training\\samples.jsonl; its copy is in ${TMPDIR_LOCAL}" >&2
+		copy="${TMPDIR_LOCAL}/localstate-original/training/samples.jsonl"
+		if [[ -f "$copy" ]]; then
+			echo "Error: could not restore training\\samples.jsonl; its copy is in ${TMPDIR_LOCAL}" >&2
+		else
+			echo "Error: could not restore training\\samples.jsonl" >&2
+		fi
 		wdp_curl_auth_cleanup
 		exit 1
 	fi
@@ -152,13 +160,19 @@ on_exit() {
 	wdp_curl_auth_cleanup
 	exit "$rc"
 }
-trap on_exit EXIT
+trap 'on_exit "$?"' EXIT
 case "${1:-}" in
 prefs | framing | all)
 	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'training\samples.jsonl' || {
 		echo "Error: could not save training\\samples.jsonl before the run" >&2
 		exit 1
 	}
+	for _ls_state in "${LOCALSTATE_ORIGINAL[@]}"; do
+		if [[ "$_ls_state" == unknown ]]; then
+			echo "Error: could not read training\\samples.jsonl before the run; not probing" >&2
+			exit 1
+		fi
+	done
 	;;
 esac
 # shellcheck source=scripts/console-run-log.sh
