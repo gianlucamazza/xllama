@@ -176,6 +176,10 @@ struct InferenceParams {
     /// Print training capability matrix and exit.
     bool run_training_capabilities = false;
 
+    /// Render tool training samples (JSONL) through -m's chat template and
+    /// tokenizer to stdout, and exit (train_render.h).
+    std::string train_samples_path;
+
     /// Run embedding smoke test and exit (load model, embed inputs, report metrics).
     bool run_embed = false;
 

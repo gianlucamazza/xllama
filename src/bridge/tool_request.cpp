@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace xllama {
@@ -318,6 +319,62 @@ ToolRequest parse_tool_request(const std::string& body, bool replay_without_tool
         out.disposition = ApiToolDisposition::Invalid;
         out.error = admitted.error;
     }
+    return out;
+}
+
+ToolSample parse_tool_sample(const std::string& line) {
+    ToolSample out;
+    json root;
+    try {
+        root = json::parse(line);
+    } catch (const std::exception&) {
+        out.error = "not a JSON object";
+        return out;
+    }
+    if (!root.is_object()) {
+        out.error = "not a JSON object";
+        return out;
+    }
+    if (root.contains("tools") && !root.at("tools").is_null()) {
+        if (!root.at("tools").is_array()) {
+            out.error = "tools must be an array";
+            return out;
+        }
+        if (!read_tool_array(root.at("tools"), out.tools, out.error))
+            return out;
+    }
+    if (!root.contains("messages") || !root.at("messages").is_array() ||
+        root.at("messages").empty()) {
+        out.error = "missing, non-array or empty 'messages'";
+        return out;
+    }
+    for (const json& item : root.at("messages")) {
+        ChatMessage message;
+        if (!read_message(item, message, out.error))
+            return out;
+        out.messages.push_back(std::move(message));
+    }
+    const ChatMessage& target = out.messages.back();
+    if (target.role != ChatRole::Assistant) {
+        out.error = "the last message is not the assistant turn to learn";
+        return out;
+    }
+    if (target.content.empty() && target.tool_calls.empty()) {
+        out.error = "the assistant turn to learn has no text and no calls";
+        return out;
+    }
+    for (const ToolCall& call : target.tool_calls) {
+        const bool offered = std::any_of(out.tools.begin(), out.tools.end(),
+                                         [&](const ToolSpec& t) { return t.name == call.name; });
+        if (!offered) {
+            out.error = "the assistant turn calls a tool that is not offered: " + call.name;
+            return out;
+        }
+    }
+    const std::vector<ChatMessage> prompt(out.messages.begin(), out.messages.end() - 1);
+    const AdmitResult admitted = admit_transcript(prompt, out.tools, ToolChoice::Auto, "");
+    if (!admitted.ok)
+        out.error = "the transcript before the assistant turn: " + admitted.error;
     return out;
 }
 
