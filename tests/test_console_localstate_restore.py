@@ -37,7 +37,15 @@ upload-file)
     [[ "${BROKEN_UPLOAD:-0}" == 0 ]] || exit 1
     mkdir -p "$(at "${4:-}")"
     cp "$2" "$(at "${4:-}")/${5:-$(basename "$2")}" ;;
-delete-file) rm -f "$(at "${4:-}")/${3:?}" ;;
+delete-file)
+    [[ "${BROKEN_DELETE:-0}" == 0 ]] || exit 1
+    target="$(at "${4:-}")/${3:?}"
+    # WDP_DELETE=1: Device Portal DELETE of a missing file is HTTP 404 and
+    # deploy.sh uses curl --fail (exit 22). rm -f would hide that.
+    if [[ "${WDP_DELETE:-0}" == 1 && ! -f "$target" ]]; then
+        exit 22
+    fi
+    rm -f "$target" ;;
 start-app | stop-app) ;;
 *) exit 2 ;;
 esac
@@ -150,6 +158,29 @@ class LocalStateRestore(StubConsole, unittest.TestCase):
         )
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("model.txt", r.stderr)
+
+    def test_a_failed_delete_of_an_absent_file_is_reported(self):
+        # Absent before the run, created by the driver, then delete-file fails:
+        # the probe-created file must stay unrestored and the restore must fail.
+        r = self.run_driver(
+            'localstate_remember "$D" pfn "$W" prompt.txt\n'
+            'printf x >"$R/prompt.txt"\n'
+            "localstate_restore\n",
+            BROKEN_DELETE="1",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual((self.remote / "prompt.txt").read_bytes(), b"x")
+        self.assertIn("prompt.txt", r.stderr)
+
+    def test_an_already_absent_file_is_restored_when_delete_is_not_found(self):
+        # framing: the file was absent and the run did not create it. WDP
+        # DELETE of a missing file is 404; that is already-gone, not a failure.
+        r = self.run_driver(
+            'localstate_remember "$D" pfn "$W" prompt.txt\nlocalstate_restore\n',
+            WDP_DELETE="1",
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.names(), [])
 
     def test_a_name_with_a_path_in_it_is_refused(self):
         r = self.run_driver('localstate_remember "$D" pfn "$W" "../x" || echo refused\n')
@@ -272,6 +303,22 @@ def handler(script, name):
     return text[start:text.index("\n}\n", start) + 3]
 
 
+def validate_api_on_exit_trap():
+    """The EXIT trap validate-api.sh installs for on_exit, or '' if none."""
+    text = (ROOT / "scripts" / "validate-api.sh").read_text()
+    m = re.search(r"^trap\s+.*on_exit.*\s+EXIT\s*$", text, re.M)
+    return m.group(0) if m else ""
+
+
+def validate_api_remember_case():
+    """The prefs/framing/all snapshot case from validate-api.sh."""
+    text = (ROOT / "scripts" / "validate-api.sh").read_text()
+    needle = "prefs | framing | all)"
+    i = text.index(needle)
+    start = text.rfind("\ncase ", 0, i) + 1
+    return text[start : text.index("\nesac\n", i) + len("\nesac\n")]
+
+
 class DriverExitRestores(StubConsole, unittest.TestCase):
     """The exit handlers of the drivers that touch the owner's files (#1112)
     run against the stub console: the files come back, or the copies stay."""
@@ -327,6 +374,64 @@ class DriverExitRestores(StubConsole, unittest.TestCase):
                 self.assertEqual((self.remote / "prompt.txt").read_bytes(), b"owner prompt")
                 self.assertFalse(work.exists())
                 self.assertIn("start-app", (self.tmp / "calls").read_text())
+
+
+class ValidateApiExitRestores(StubConsole, unittest.TestCase):
+    """validate-api.sh on_exit against the stub console (#1151)."""
+
+    def run_validate_api_exit(self, mode, change, **env):
+        work = self.tmp / "work"
+        work.mkdir(exist_ok=True)
+        probed = self.tmp / "probed"
+        probed.unlink(missing_ok=True)
+        body = (
+            f'TMPDIR_LOCAL="{work}"; DEPLOY="$D"; PFN=pfn\n'
+            "wdp_curl_auth_cleanup() { :; }\n"
+            + handler("validate-api.sh", "on_exit")
+            + "\n"
+            + validate_api_on_exit_trap()
+            + f"\nset -- {mode}\n"
+            + validate_api_remember_case()
+            + change
+            + f'printf probed >"{probed}"\n'
+            + "exit 0\n"
+        )
+        return self.run_driver(body, **env), work, probed
+
+    def test_validate_api_exit_puts_samples_back(self):
+        # Restore runs on EXIT: removing the on_exit EXIT trap from the script
+        # leaves the probe line in place and this assertion fails.
+        (self.remote / "training").mkdir()
+        (self.remote / "training/samples.jsonl").write_bytes(b"owner\n")
+        change = 'printf "probe\\n" >>"$R/training/samples.jsonl"\n'
+        r, work, _ = self.run_validate_api_exit("prefs", change)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.remote / "training/samples.jsonl").read_bytes(), b"owner\n")
+        self.assertFalse(work.exists())
+
+    def test_validate_api_unknown_snapshot_does_not_probe(self):
+        for mode in ("prefs", "framing", "all"):
+            with self.subTest(mode=mode):
+                for p in list(self.remote.iterdir()):
+                    shutil.rmtree(p) if p.is_dir() else p.unlink()
+                r, work, probed = self.run_validate_api_exit(mode, "", BROKEN_LISTING="1")
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertFalse(probed.exists(), r.stdout + r.stderr)
+                self.assertNotIn("its copy is in", r.stderr)
+                self.assertFalse((work / "localstate-original/training/samples.jsonl").is_file())
+
+    def test_validate_api_absent_file_failed_delete_exits_nonzero(self):
+        change = 'mkdir -p "$R/training"\nprintf probe >"$R/training/samples.jsonl"\n'
+        r, _, _ = self.run_validate_api_exit("prefs", change, BROKEN_DELETE="1")
+        self.assertNotEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.remote / "training/samples.jsonl").read_bytes(), b"probe")
+
+    def test_validate_api_framing_already_absent_file_exits_zero(self):
+        # framing does not create samples.jsonl when the POSTs are refused.
+        r, _, probed = self.run_validate_api_exit("framing", "", WDP_DELETE="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(probed.exists())
+        self.assertFalse((self.remote / "training/samples.jsonl").exists())
 
 
 class AutopilotOwnerFiles(unittest.TestCase):

@@ -16,7 +16,9 @@
 #       noted as unknown: restore then leaves that file alone and fails,
 #       because "could not see it" must not become "delete it".
 #   localstate_restore
-#       Upload every saved copy, delete every file that was absent. Returns 1
+#       Upload every saved copy, delete every file that was absent. A delete
+#       that fails leaves the name unrestored unless a fresh listing shows the
+#       file is already gone (Device Portal 404 on a missing file). Returns 1
 #       when a name was unknown or a restore failed, with a line on stderr per
 #       name. Safe to call twice and from an EXIT trap.
 #
@@ -98,7 +100,7 @@ localstate_remember() {
 }
 
 localstate_restore() {
-	local name rc=0 copy
+	local name rc=0 copy present
 	for name in "${!LOCALSTATE_ORIGINAL[@]}"; do
 		_localstate_split "$name"
 		copy="${LOCALSTATE_DIR}/${name//\\//}"
@@ -113,9 +115,19 @@ localstate_restore() {
 			fi
 			;;
 		absent)
-			"$LOCALSTATE_DEPLOY" delete-file "$LOCALSTATE_PFN" "$_LS_BASE" "$_LS_DIR" \
-				>/dev/null 2>&1 || true
-			LOCALSTATE_ORIGINAL[$name]=restored
+			if "$LOCALSTATE_DEPLOY" delete-file "$LOCALSTATE_PFN" "$_LS_BASE" "$_LS_DIR" \
+				>/dev/null 2>&1; then
+				LOCALSTATE_ORIGINAL[$name]=restored
+			else
+				present=$(_localstate_list "$_LS_DIR")
+				if [[ "${present%%$'\n'*}" == ok ]] &&
+					! grep -qxF "${_LS_BASE,,}" <<<"$present"; then
+					LOCALSTATE_ORIGINAL[$name]=restored
+				else
+					echo "console-localstate-restore: could not remove ${name}" >&2
+					rc=1
+				fi
+			fi
 			;;
 		unknown)
 			echo "console-localstate-restore: ${name} was not readable before the run; left as the run wrote it" >&2
