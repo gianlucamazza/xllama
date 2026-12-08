@@ -56,8 +56,10 @@ a gamepad UI and an opt-in LAN integration surface. The
    multi-step agent runs measured on Series S at the larger context (in
    progress). Routes and residency rules are in the
    [LAN API reference](docs/api-endpoint.md).
-3. **Editions.** The Store edition and the Developer Mode (sideload)
-   edition are compared in [editions.md](docs/editions.md). Licence
+3. **Editions.** The Developer Mode (sideload) edition is the published
+   one. The reduced Store edition is in preparation, not published (closed
+   test readiness: [#971](https://github.com/gianlucamazza/xllama/issues/971));
+   [editions.md](docs/editions.md) compares the two. Licence
    review and App versus Game measurements stay in the
    [release readiness plan](docs/release-readiness.md).
    The research release still needs
