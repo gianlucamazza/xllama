@@ -25,6 +25,7 @@ The active consolidation program is [Engineering excellence execution — 2026-1
 | Concern                                                                                  | Authoritative home                                                                                                                                                                                                                                        |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Product intent (console inference; MIT reuse; chat = demo; honest limits)                | [positioning.md](./positioning.md)                                                                                                                                                                                                                        |
+| Store vs Developer Mode editions (user-visible feature split)                            | [editions.md](./editions.md)                                                                                                                                                                                                                              |
 | Reuse of inference code in a game (core vs UWP split, caveats a studio owns)             | [reuse-in-a-game.md](./reuse-in-a-game.md)                                                                                                                                                                                                                |
 | System structure (modules, backends, KV, routing, provisioning, LAN, training surface)   | [architecture.md](./architecture.md)                                                                                                                                                                                                                      |
 | Public C++ header API reference (no tok/s, no catalogue status)                          | [sdk/](./sdk/) (numbers stay in [benchmarks.md](./benchmarks.md) / [model-matrix.md](./model-matrix.md))                                                                                                                                                  |
@@ -67,6 +68,7 @@ The active consolidation program is [Engineering excellence execution — 2026-1
 | GPU acceleration audit, profiling coverage and staged backlog                            | [research/gpu-acceleration-baseline.md](research/gpu-acceleration-baseline.md) + [working report](research/gpu-acceleration-report.md)                                                                                                                    |
 | Distributed inference research (OOC-6), proposed decisions and experiment gates          | [research/distributed/](research/distributed/README.md)                                                                                                                                                                                                   |
 | Community integration assessment: fork delta after 2026-12-01 and proposed sequence      | [research/community-integration-2026-12-07.md](research/community-integration-2026-12-07.md)                                                                                                                                                              |
+| Pithos differential audit: source comparison, opportunity matrix, proposed experiments   | [research/pithos-differential-audit-2026-12-07.md](research/pithos-differential-audit-2026-12-07.md)                                                                                                                                                      |
 | MoE contribution stages, source review, checks and numerical preparation                 | [research/moe-upstream-readiness.md](research/moe-upstream-readiness.md)                                                                                                                                                                                  |
 | GGUF GPU decode design (architecture, cost model, D1–D3/FA gates, controls and verdicts) | [gguf-gpu-decode.md](./gguf-gpu-decode.md)                                                                                                                                                                                                                |
 | Shape speed gate for a Series S–shaped SLM (random-weight GGUFs, predeclared gates)      | [shape-gate-plan.md](./shape-gate-plan.md)                                                                                                                                                                                                                |
@@ -89,6 +91,7 @@ The ownership table above is the SSOT for _where facts live_. Below is only a
 path checklist for discovery — descriptions are not repeated.
 
 **Structure / product:** [positioning.md](./positioning.md) ·
+[editions.md](./editions.md) ·
 [reuse-in-a-game.md](./reuse-in-a-game.md) ·
 [architecture.md](./architecture.md) ·
 [design-decisions.md](./design-decisions.md) ·
@@ -111,6 +114,7 @@ path checklist for discovery — descriptions are not repeated.
 [crossbuild-console.md](./crossbuild-console.md) (Windows host MSVC, or Linux → Xbox via uwp-crossbuild + openappx) ·
 [console-validation-runbook.md](./console-validation-runbook.md) ·
 [release-readiness.md](./release-readiness.md) · [privacy.md](./privacy.md) ·
+[releases/v1.13.0.md](./releases/v1.13.0.md) ·
 [releases/v1.12.0.md](./releases/v1.12.0.md) ·
 [releases/v1.11.1.md](./releases/v1.11.1.md) ·
 [releases/v1.11.0.md](./releases/v1.11.0.md) ·
@@ -173,7 +177,7 @@ python3 scripts/generate-benchmark-summary.py --check
 
 Both gates run in CI on every PR (`build-linux.yml`).
 
-`check-coherence.py` fails closed on drift (no default model, recommended model and measured catalogue figures, routing threshold,
+`check-coherence.py` fails closed on drift (no default model, Store column and editions Store list vs manifest `store: true`, recommended model and measured catalogue figures, routing threshold,
 NuGet pins, API routes, personalize paths, stale download sizes, H9 / Phase 10
 evidence, a tok/s or peak-RAM figure beside a catalogue model in any current
 document that differs from the generated row, broken doc links, links to a heading

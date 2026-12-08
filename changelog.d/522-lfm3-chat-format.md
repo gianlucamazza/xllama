@@ -1,1 +1,0 @@
-- **LFM3 has its own chat format (#522).** An `lfm3` id selects `ChatFormatKind::Lfm3`: Granite 4.2's thinking switch on ChatML, except that thinking on opens `<think>` with no newline. Past assistant turns start with `<think></think>`, and the prompt starts with `<|startoftext|>`, which the template writes because the GGUF does not add BOS. Per-request reasoning control applies.

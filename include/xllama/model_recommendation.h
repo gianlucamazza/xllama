@@ -3,10 +3,11 @@
 #pragma once
 
 // What the model choice shows before a download: which catalogue entry the
-// catalogue recommends, its download size, and its measured Series S speed.
-// No model ships in the package and none is a default: the app downloads a
-// model only when the user picks one. The recommendation preselects an entry
-// in that choice and nothing else.
+// catalogue recommends, its download size, and (Developer Mode only) its
+// measured Series S speed. The Store SKU omits the speed: those figures are
+// Developer Mode measurements. No model ships in the package and none is a
+// default: the app downloads a model only when the user picks one. The
+// recommendation preselects an entry in that choice and nothing else.
 
 #include "xllama/catalogue.h"
 
@@ -29,11 +30,13 @@ const ManifestEntry* recommended_chat_model(const std::vector<ManifestEntry>& en
 std::wstring format_download_size(std::uint64_t bytes);
 
 // One line of the model choice: the catalogue display name, the download
-// size, the measured decode speed when the catalogue has one, and
-// "trained from <base>" (or "trained on this console") on a model trained
-// here ("LoRA adapter on <base>" on a trained adapter), and "Recommended" on
-// the recommended entry. For example
-// "LFM2.5 350M (GGUF · CPU · QAD) · ~219 MB · 98.3 tok/s on Series S · Recommended".
+// size, the measured decode speed when the catalogue has one (omitted when
+// XLLAMA_STORE_SKU is defined: those figures are Developer Mode measurements;
+// Store (App-mode) speeds are not measured), and "trained from <base>" (or
+// "trained on this console") on a model trained here ("LoRA adapter on <base>"
+// on a trained adapter), and "Recommended" on the recommended entry. Example
+// (Developer Mode):
+// "LFM2.5 350M (GGUF · CPU · QAD) · ~219 MB · 98.9 tok/s on Series S · Recommended".
 std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended);
 
 } // namespace xllama

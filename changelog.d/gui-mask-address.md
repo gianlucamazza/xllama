@@ -1,1 +1,0 @@
-- **The console LAN address stays hidden until you press Address.** The new eye-icon **Address** button in the bottom bar, between Image and Run, shows the address on its own line in the header; **Hide**, focus leaving, or a short timeout conceals it again. The LAN API on/off indicator stays visible. Settings has a Show address / Hide address button with the same rules.

@@ -338,6 +338,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     debugToggle.IsOn(m_debug_dashboard);
     #endif
 
+    #ifndef XLLAMA_STORE_SKU
     // --- EP routing ComboBox (experimental; needs the DML fp16 model on device) ---
     winrt::Windows::UI::Xaml::Controls::ComboBox routingBox;
     routingBox.Header(winrt::box_value(L"EP routing (per conversation)"));
@@ -347,6 +348,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     routingBox.Items().Append(winrt::box_value(L"GPU only (DML)"));
     routingBox.Items().Append(winrt::box_value(L"Auto (long prompts → GPU)"));
     routingBox.SelectedIndex(m_routing >= 0 && m_routing <= 2 ? m_routing : 0);
+    #endif
 
     #ifndef XLLAMA_STORE_SKU
     const bool api_enabled = std::filesystem::exists(local_wpath(L"api.flag"));
@@ -485,7 +487,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
 
     // GGUF models: KV reuse works on a persistent llama_context; only EP routing
     // stays ORT-only (the llama.cpp UWP build is CPU-only). Wired live on the
-    // model ComboBox.
+    // model ComboBox. Labels show Series S Developer Mode (Game designation)
+    // measured decode speed; Store (App-mode) speeds are not measured.
     #ifndef XLLAMA_STORE_SKU
     auto sync_backend_toggles = [kvToggle, routingBox, loraStatus, model_is_gguf,
                                  model_lora_status](int idx) {
@@ -496,10 +499,9 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             loraStatus.Text(model_lora_status[static_cast<size_t>(idx)]);
     };
     #else
-    auto sync_backend_toggles = [kvToggle, routingBox, model_is_gguf](int idx) {
-        bool gguf = idx >= 0 && idx < (int)model_is_gguf.size() && model_is_gguf[idx];
+    auto sync_backend_toggles = [kvToggle](int idx) {
+        (void)idx;
         kvToggle.IsEnabled(true);
-        routingBox.IsEnabled(!gguf);
     };
     #endif
     sync_backend_toggles(model_sel);
@@ -672,9 +674,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(kvToggle);
     #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(debugToggle);
-    #endif
     panel.Children().Append(routingBox);
-    #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(apiToggle);
     panel.Children().Append(apiPortBox);
     panel.Children().Append(apiPortError);
@@ -846,6 +846,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     else if (di > 0 && di <= static_cast<int>(dict_device_ids->size()))
         self->m_dictation_device = (*dict_device_ids)[static_cast<size_t>(di - 1)];
     #endif
+    #ifndef XLLAMA_STORE_SKU
     int ri = routingBox.SelectedIndex();
     self->m_routing = (ri >= ::xllama::settings_limits::kRoutingMin &&
                        ri <= ::xllama::settings_limits::kRoutingMax)
@@ -853,6 +854,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                           : 0;
     // Routing is per-conversation: a change applies from the next new/loaded chat
     // (m_active_model stays fixed for the conversation in progress).
+    #endif
     self->SaveSettings();
     #ifndef XLLAMA_STORE_SKU
     self->ApplyApiSettings(apiToggle.IsOn(), selected_api_port);

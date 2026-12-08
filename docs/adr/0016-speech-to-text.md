@@ -1,7 +1,13 @@
 # ADR 0016: Speech-to-text as a transient ORT GenAI job
 
-Status: Proposed, 2026-11-30. The owner approved the plan and its host phase
-(P1) on #555. Product surfaces wait for the console measurements below.
+Status: Accepted, 2026-12-03, on the owner's direction ("ADR 0016 →
+Accepted", relayed by the merger). Proposed 2026-11-30, when the owner
+approved the plan and its host phase (P1) on #555. Shipped under it: the
+fit-or-release rule with `headroom_mb` (#962), `whisper-small-dml-fp16` in the
+catalogue (#1061), the transcription budget (#1063), the LAN route (#1069),
+microphone capture and consent (#1067), the reference decoding fallback
+(#1094) and GUI dictation (#1089). Four of the five gates below are only
+partly measured; each open part is a follow-up issue.
 
 ## Context
 
@@ -181,20 +187,39 @@ not a reliable gate.
 
 ## Gates before a product surface ships
 
-Measured on Series S, as one console slot after v1.12:
+Measured on Series S, as one console slot after v1.12. Status at acceptance:
 
-- the peak with Whisper next to each catalogue chat model (decides
-  coexist-or-release per model);
-- 16 kHz mono against 48 kHz stereo input, and an intra-op thread sweep;
-- ~~whisper-small on the Italian and English fixtures, on CPU and on DML~~:
-  measured (Context above). Italian is inside the bar only with small on
-  DML, which needs the GenAI #2300 DLL (shipping from `vendor-dlls-v2`, #859);
-- silence, breathing and background-noise clips give no invented text, and
-  single short words ("sì", "no") are transcribed: the first gate failed
-  (#916); the redesigned gate passes on the host clips and is re-measured
-  on Series S with the same clips;
-- the peak of whisper-small on DML next to each chat model, since it adds
-  about 1 GB of GPU memory.
+- **Partly met: the peak with Whisper next to each catalogue chat model**
+  (decides coexist-or-release per model). `whisper-base-cpu-fp32`'s
+  `headroom_mb` 650 is its increase over a 30 MiB probe process (1.12.0.2913,
+  #893, #962). Its fit next to `lfm25-8b-a1b` (3574 + 650 ≤ 5120 MB) is
+  computed from that number, not measured with a chat model resident.
+  Follow-up: #1140.
+- **Partly met: 16 kHz mono against 48 kHz stereo input, and an intra-op
+  thread sweep.** On Series S both inputs give the same text through the LAN
+  route
+  ([#1069 gate](https://github.com/gianlucamazza/xllama/pull/1069#issuecomment-7327758080)).
+  The time saving is a host figure, and no thread sweep has run. Follow-up:
+  #1142.
+- **Met: whisper-small on the Italian and English fixtures, on CPU and on
+  DML** (Context above,
+  [receipts](../../bench/results/2026-12-01-whisper-small-dml/README.md)).
+  Italian is inside the bar only with small on DML, which needs the GenAI
+  #2300 DLL (shipping from `vendor-dlls-v2`, #859).
+- **Partly met: silence, breathing and background-noise clips give no
+  invented text, and single short words ("sì", "no") are transcribed.** After
+  the redesign (#916), the same clips on Series S
+  ([receipt](https://github.com/gianlucamazza/xllama/issues/916#issuecomment-7290607933),
+  1.12.0.3049, whisper-base): silence and pink noise at −60, −45 and
+  −35 dBFS give empty text, and three of the four words are right. The 0.40 s
+  "sì" reads `C`. It has not run through whisper-small on Series S, and no
+  breathing clip has been measured. Follow-up: #1143.
+- **Partly met: the peak of whisper-small on DML next to each chat model**,
+  since it adds about 1 GB of GPU memory. Alone it peaks at 1166 MiB over a
+  30 MiB process (`headroom_mb` 1150,
+  [receipts](../../bench/results/2026-12-01-whisper-small-dml/README.md))
+  plus 1039 MiB of GPU memory (#555). Neither is measured next to a resident
+  chat model, and the fit rule reads only the working set. Follow-up: #1141.
 
 ## Alternatives
 
@@ -218,7 +243,22 @@ the shared fit rule. A LAN client can add speech input against the same
 contract without running any model itself.
 Speech-to-text runs on CPU for whisper-base. For Italian, whisper-small on
 DML is the only measured configuration inside the bar (13.4 %). The GenAI DLL
-it needs ships from `vendor-dlls-v2` (#859); shipping the model depends on
-its peak next to the chat models.
+it needs ships from `vendor-dlls-v2` (#859). The owner approved shipping the
+model (#1061) before its peak next to the chat models was measured (#1141).
 On CPU, small misses the bar narrowly (15.2 %) and loads in 11.5 s. Until #898 is fixed in the
 GenAI patch set, a DML Whisper export also carries the fp32 logits rewrite.
+
+Measured on the console while the surfaces shipped:
+
+- **Microphone consent can be stored as a refusal.** On 1.12.0.3506 the
+  system returned `DeniedByUser` for the package family without showing a
+  prompt. After a clean install (1.12.0.3509) the prompt appeared from the
+  app window, and Allow gave `Allowed` (#1067,
+  [§10d](../uwp-constraints.md#10d--audio-capture-works-under-the-appcontainer-probe-2026-08-10-pass-2026-09-30)).
+- **The 444-token loop has no live repro.** It was seen once in live
+  dictation (#1093). On DML the synthetic repeated-speech clips stop after
+  1–5 tokens (1.12.0.3532–3533, #1094), so the fallback that cuts the loop
+  is shown only on the host. #1093 stays open.
+- **A muted headset microphone reads as no microphone.** It reaches the app
+  as `DeviceNotAvailable`, and dictation says "No microphone found" (#1139).
+  The device behaviour is correct; the message is tracked there.

@@ -1,1 +1,0 @@
-- **Autopilot can write the debug dashboard's text.** The new `dump_dashboard` action writes the panel's text to `LocalState\debug-dashboard.txt`, whether or not the panel is shown. The panel is taller than the screen and scrolls away after a turn, so a screenshot could not show every row; a host check now reads the same strings the tests pin (#1040).

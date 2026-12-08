@@ -1,8 +1,8 @@
 # Using xllama on Xbox Series S and Series X consoles
 
-Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S; Series X figures were measured by Joshua Henne (Eidon Labs Inc.), xllama contributor. The product is the local
+Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. Published speed figures are Developer Mode (Game designation) measurements on Series S; Store (App-mode) speeds are not measured — see [editions.md](./editions.md). The product is the local
 inference stack (games and assistants), not this chat surface — see
-[positioning.md](./positioning.md). For installation see
+[positioning.md](./positioning.md). For sideload steps see
 [install-release.md](./install-release.md); for recommended models and settings see
 [recommended-config.md](./recommended-config.md); for the engineering background see
 [technical-report.md](./technical-report.md).
@@ -22,8 +22,8 @@ After you accept it, the app opens **Choose a model**.
 
 No model comes with the app (the MSIX is ~20.5 MB) and none is downloaded on
 its own. **Choose a model** lists the chat models of the catalogue
-(`uwp/models/manifest.json`) with their download size and their measured decode
-speed on a Series S. The catalogue's recommended model (**LFM2.5-350M** QAD
+with their download size and their measured decode
+speed on a Series S in Developer Mode (Game designation; see [editions.md](./editions.md)). The catalogue's recommended model (**LFM2.5-350M** QAD
 Q4_0, ~219 MB) is preselected and marked **Recommended**. **Download** fetches
 the model you picked from its source with a progress bar, writes it to
 `LocalState\models\`, and opens the chat. **Later** closes the choice without
@@ -120,8 +120,8 @@ To read a long reply, scroll the output with the **left stick** or the
 **triggers** (LT up, RT down); the whole reply is reachable, back to its first
 line. The D-pad moves focus between controls and does not scroll the text.
 
-Every completed assistant response has **Like**, **Dislike**, and **Correct**
-actions. A correction requires the preferred answer. Each response can be rated
+Developer Mode only: the Store build has no **Like**, **Dislike**, or **Correct**
+buttons. Every completed assistant response has those actions. A correction requires the preferred answer. Each response can be rated
 once; the choice is stored with the conversation and appended to
 `LocalState\training\samples.jsonl`. A cancelled or failed turn keeps any visible answer in history as `[incomplete]`. A turn that fails before any answer (the model cannot load, another job holds it, the message is too long) is not kept: the status line says what to do and your message goes back into the prompt box. Feedback is available only for completed replies.
 
@@ -347,7 +347,7 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   drop `debug-dashboard.flag` into `LocalState` (same persistence idea as
   `api.flag`). Original idea by
   [@maxmorrison74](https://github.com/maxmorrison74).
-- **EP routing (per conversation)** — where inference runs. Routing requires a
+- **EP routing (per conversation)** — Developer Mode only: the Store SKU Settings dialog omits this box. Routing requires a
   parity-validated DML text asset as `gpu_model` (`dml_text_model_ok`,
   #91 postmortem: the broken DML RMSNorm kernel is worked around by the
   `smollm2-360m-dml-fp16-v2` decomposed graph). With any other `gpu_model`
@@ -401,8 +401,8 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
 
 **Note for GGUF models** (`kind: "gguf"` in the catalogue): **KV-cache reuse
 works** (persistent `llama_context`; measured ratios in
-[benchmarks.md](benchmarks.md)). Only **EP routing** is greyed out: GGUF models
-are not routed per conversation.
+[benchmarks.md](benchmarks.md)). In Developer Mode, only **EP routing** is greyed out: GGUF models
+are not routed per conversation. The Store build has no routing setting.
 
 - **LFM2.5-1.2B** runs its matmuls on the GPU by default. The model list
   says "GGUF · GPU" for it. The Qwen2.5-Coder-3B GPU numbers in the

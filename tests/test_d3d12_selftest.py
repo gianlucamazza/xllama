@@ -45,6 +45,9 @@ CAPS = {"schema_version": 2, "device_created": True, "backend_ready": True,
 CAPS_V3 = dict({k: v for k, v in CAPS.items() if k not in ("compute_queue", "copy_queue")},
                schema_version=3)
 
+# Schema 4 (E9): the raw HighestShaderModel next to the clamped field.
+CAPS_V4 = dict(CAPS_V3, schema_version=4, shader_model_highest="6.7")
+
 
 def receipt(profile):
     with (RECEIPTS / f"d3d12-selftest-b47fe34-{profile}.csv").open() as stream:
@@ -342,12 +345,30 @@ esac
             with self.subTest(probed=probed), self.assertRaisesRegex(ValueError, "must not report"):
                 gate.verify_capabilities(dict(CAPS_V3, **{probed: CAPS[probed]}))
         removed = dict(CAPS["direct_queue"], device_removed_reason_hresult=0x887A0006)
-        for changes in ({"direct_queue": removed}, {"direct_queue": None}, {"schema_version": 4},
+        for changes in ({"direct_queue": removed}, {"direct_queue": None}, {"schema_version": 5},
                         {"backend_timestamp_resources_ready": False}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 gate.verify_capabilities(dict(CAPS_V3, **changes))
         # Recorded schema 2 receipts stay verifiable.
         gate.verify_capabilities(CAPS)
+
+    def test_schema_4_reports_the_raw_shader_model(self):
+        gate.verify_capabilities(CAPS_V4)
+        gate.verify_capabilities(dict(CAPS_V4, shader_model_highest="6.4"))
+        gate.verify_capabilities(dict(CAPS_V4, shader_model_through_6_4="6.2", shader_model_highest="6.2"))
+        gate.verify_capabilities(dict(CAPS_V4, shader_model_through_6_4=None, shader_model_highest=None))
+        bad = ({"shader_model_highest": "7.0"}, {"shader_model_highest": 0x67},
+               # The clamped field must be min(raw, 6.4).
+               {"shader_model_highest": "6.3"}, {"shader_model_through_6_4": None},
+               {"shader_model_through_6_4": "6.2", "shader_model_highest": "6.7"})
+        for changes in bad:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.verify_capabilities(dict(CAPS_V4, **changes))
+        with self.assertRaises(ValueError):
+            gate.verify_capabilities({k: v for k, v in CAPS_V4.items() if k != "shader_model_highest"})
+        # Schema 3 has no raw field and must not carry one.
+        with self.assertRaises(ValueError):
+            gate.verify_capabilities(dict(CAPS_V3, shader_model_highest="6.7"))
 
     def test_truncated_receipts(self):
         rows = receipt("off")

@@ -1271,7 +1271,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `cpu_smoke.cpp`                    | `session.h`, `decode_loop.h` (native CPU GGUF numerics; run by `scripts/run-cpu-smoke.py`, not ctest)                                                 |
 | `test_api_sampling.cpp`            | `api_sampling.h` (field ranges, `repeat_penalty` spelling, model values, negative seed)                                                               |
 | `test_catalogue.cpp`               | `catalogue.h` parse of the shipped manifest, malformed entries, signed envelope, Store SKU `store` filter                                             |
-| `test_model_recommendation.cpp`    | `model_recommendation.h`: the recommended chat entry, download size and measured-speed label of the model choice                                      |
+| `test_model_recommendation.cpp`    | `model_recommendation.h`: the recommended chat entry, download size and measured-speed label (Store omits tok/s)                                      |
 | `test_content_filter.cpp`          | `content_filter.h` phrase list, word-boundary match, Store default-on, LocalState opt-in                                                              |
 | `test_llama_patches.cpp`           | `llama_patches.h` (the list equals `patches/0*.patch`, in order)                                                                                      |
 | `test_api_ollama.cpp`              | `api_ollama.h` (native Ollama request translation, refusals, `think`, tool replay, `keep_alive`, `num_ctx`, `ollama_chat_model`)                      |

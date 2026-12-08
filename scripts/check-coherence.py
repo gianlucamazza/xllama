@@ -524,6 +524,61 @@ def check_sdk_reference(err, good, root: Path = ROOT) -> None:
         good(f"docs/sdk/ matches include/xllama/ ({checked} structs and functions)")
 
 
+EVIDENCE_ROOTS = ("docs/research/evidence", "docs/audit", "bench/results")
+
+
+def check_evidence_self_contained(err, good, root: Path = ROOT) -> None:
+    """A dated evidence bundle is replayed long after the tests and scripts it
+    was made with have changed. Code stored in one must therefore not import a
+    Python module from tests/ or scripts/, nor include a header from tests/,
+    unless a copy sits beside it: the copy is what the receipt was made with."""
+    import ast
+
+    live_modules = {
+        path.stem: directory
+        for directory in ("tests", "scripts")
+        for path in (root / directory).glob("*.py")
+    }
+    live_headers = {path.name for path in (root / "tests").glob("*.h")}
+    checked = bad = 0
+    for evidence in EVIDENCE_ROOTS:
+        for path in sorted((root / evidence).rglob("*")):
+            relative = path.relative_to(root).as_posix()
+            if path.suffix == ".py":
+                checked += 1
+                try:
+                    tree = ast.parse(path.read_text(encoding="utf-8"))
+                except SyntaxError:
+                    continue
+                for node in ast.walk(tree):
+                    names = []
+                    if isinstance(node, ast.Import):
+                        names = [alias.name for alias in node.names]
+                    elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                        names = [node.module]
+                    for name in names:
+                        module = name.split(".")[0]
+                        if module in live_modules and not (path.parent / f"{module}.py").is_file():
+                            bad += 1
+                            err(f"{relative}:{node.lineno} imports {module} from "
+                                f"{live_modules[module]}/, which changes with the checkout; "
+                                "keep the copy the evidence was made with beside it")
+            elif path.suffix in (".cpp", ".h", ".c"):
+                checked += 1
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for number, line in enumerate(text.splitlines(), 1):
+                    match = re.match(r'\s*#\s*include\s+"([^"]+)"', line)
+                    if not match:
+                        continue
+                    header = match[1]
+                    if header in live_headers and not (path.parent / header).is_file():
+                        bad += 1
+                        err(f"{relative}:{number} includes {header} from tests/, which changes "
+                            "with the checkout; keep the copy the evidence was made with beside it")
+    if not bad:
+        good(f"evidence bundles carry the test code they replay ({checked} files)")
+
+
 def check_hardware_peaks(err, good, root: Path = ROOT) -> None:
     """bench/hardware-peaks.json validates and equals the uwp-constraints §14d table."""
     try:
@@ -2169,6 +2224,166 @@ def check_benchmark_summary(cat, err, good, root: Path = ROOT):
                 good("README model matrix is the generated block")
 
 
+STORE_MODEL_ID_RE = re.compile(r"`([a-z][a-z0-9.]*(?:-[a-z0-9.]+)+)`")
+STORE_YES_MARKS = frozenset({"yes", "true", "y", "store"})
+
+
+def manifest_store_ids(cat: dict) -> set[str]:
+    """Catalogue ids with `store: true` (the Store edition allowlist)."""
+    return {n for n, e in cat.items() if e.get("store")}
+
+
+def _md_table_cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _md_header_names(cells: list[str]) -> list[str]:
+    return [re.sub(r"\*", "", c).strip() for c in cells]
+
+
+def matrix_store_ids(text: str) -> tuple[set[str] | None, list[str]]:
+    """Catalogue ids whose Store cell is a yes-mark.
+
+    A Store-yes row must contribute a hyphenated catalogue id or it is an
+    error that names the row (empty cell, `—`, or a backticked token with
+    no hyphen). None for the set if no Store column exists.
+    """
+    found: set[str] = set()
+    problems: list[str] = []
+    saw_column = False
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("|"):
+            names = _md_header_names(_md_table_cells(line))
+            if "Store" in names and "Catalogue" in names:
+                saw_column = True
+                store_i = names.index("Store")
+                cat_i = names.index("Catalogue")
+                model_i = names.index("Model") if "Model" in names else None
+                i += 1
+                if i < len(lines) and set(lines[i].strip()) <= set("|:- "):
+                    i += 1
+                while i < len(lines) and lines[i].startswith("|"):
+                    row = _md_table_cells(lines[i])
+                    if len(row) > max(store_i, cat_i):
+                        mark = re.sub(r"[*_`]", "", row[store_i]).strip().casefold()
+                        if mark in STORE_YES_MARKS:
+                            cell = row[cat_i]
+                            ids = STORE_MODEL_ID_RE.findall(cell)
+                            if ids:
+                                found.update(ids)
+                            else:
+                                named = (
+                                    model_i is not None
+                                    and model_i < len(row)
+                                    and row[model_i].strip()
+                                )
+                                label = row[model_i].strip() if named else "(unnamed)"
+                                got = cell.strip() or "(empty)"
+                                problems.append(
+                                    f"docs/model-matrix.md Store yes row {label}: "
+                                    f"Catalogue cell has no catalogue id (got {got})"
+                                )
+                    i += 1
+                continue
+        i += 1
+    return (found if saw_column else None), problems
+
+
+def editions_store_ids(text: str) -> set[str] | None:
+    """Catalogue ids in the editions.md Catalogue / Store `only:` list.
+
+    The filter explanation after that list (kinds such as `ort-genai`) is
+    not part of the list. Unknown ids in the list are kept, so a made-up
+    extra cannot pass by being absent from the catalogue. None if the
+    Catalogue row is missing.
+    """
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = _md_table_cells(line)
+        if cells and cells[0].casefold() == "catalogue" and len(cells) >= 2:
+            cell = cells[1]
+            m = re.search(r'"store"\s*:\s*true`[^.\n]*only:\s*', cell, re.I)
+            if m:
+                rest = re.split(r"\s*\(\[|\.\s+", cell[m.end():], maxsplit=1)[0]
+                return set(STORE_MODEL_ID_RE.findall(rest))
+            return set(STORE_MODEL_ID_RE.findall(cell))
+    return None
+
+
+def _store_set_errors(where: str, got: set[str], want: set[str]) -> list[str]:
+    msgs = []
+    extra = sorted(got - want)
+    missing = sorted(want - got)
+    if extra:
+        msgs.append(
+            f"{where} extra Store model(s): {', '.join(extra)} "
+            "(not store: true in uwp/models/manifest.json)"
+        )
+    if missing:
+        msgs.append(
+            f"{where} missing Store model(s): {', '.join(missing)} "
+            "(store: true in uwp/models/manifest.json)"
+        )
+    return msgs
+
+
+def check_store_edition_facts(cat, err, good, root: Path = ROOT) -> None:
+    """Store-edition facts in docs must copy the manifest `store: true` set,
+    and README.md must not call any model a default (v1.13 has none;
+    LFM2.5-350M is recommended)."""
+    want = manifest_store_ids(cat)
+    want_list = ", ".join(sorted(want)) if want else "(none)"
+
+    mm_text = (root / "docs/model-matrix.md").read_text(encoding="utf-8")
+    got_mm, row_errs = matrix_store_ids(mm_text)
+    for msg in row_errs:
+        err(msg)
+    if got_mm is None:
+        err(
+            "docs/model-matrix.md has no Store column; expected store: true "
+            f"models: {want_list}"
+        )
+    else:
+        mm_errs = _store_set_errors("docs/model-matrix.md Store column", got_mm, want)
+        for msg in mm_errs:
+            err(msg)
+        if not mm_errs and not row_errs:
+            good(
+                f"model-matrix Store column matches manifest store: true "
+                f"({len(want)} models)"
+            )
+
+    ed_text = (root / "docs/editions.md").read_text(encoding="utf-8")
+    got_ed = editions_store_ids(ed_text)
+    if got_ed is None:
+        err(
+            "docs/editions.md has no Catalogue row listing Store models; "
+            f"expected store: true models: {want_list}"
+        )
+    else:
+        ed_errs = _store_set_errors("docs/editions.md Store catalogue", got_ed, want)
+        for msg in ed_errs:
+            err(msg)
+        if not ed_errs:
+            good(
+                f"editions.md Store catalogue matches manifest store: true "
+                f"({len(want)} models)"
+            )
+
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    if re.search(r"default\s+model", readme, re.I):
+        err(
+            'README.md says "default model"; v1.13 has no default model '
+            "(LFM2.5-350M is recommended)"
+        )
+    else:
+        good("README.md does not call any model a default")
+
+
 def check_model_matrix(err, good, root: Path = ROOT):
     """Model-matrix keeps status, not a second perf table."""
     # docs/benchmarks.md is the numbers SSOT and model-matrix.md is the status
@@ -2558,6 +2773,7 @@ def check_ci_gates(err, warn, good, root: Path = ROOT):
     check_test_temp_paths(err, good)
     check_changelog_fragments(err, good)
     check_hardware_peaks(err, good)
+    check_evidence_self_contained(err, good)
     check_log_greps(err, good)
     check_sdk_reference(err, good)
     check_capability_matrix(err, good)
@@ -2604,6 +2820,7 @@ def main() -> int:
     check_benchmark_summary(cat, err, good)
     mm_path = check_model_matrix(err, good)
     check_models_documented(cat, bench_only_models, mm_path, err, good)
+    check_store_edition_facts(cat, err, good)
     check_stale_sizes(sizes, err, good)
     check_evidence_files(err, good)
     check_conflict_markers(err, good)

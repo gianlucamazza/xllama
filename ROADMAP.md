@@ -2,11 +2,11 @@
 
 ## Current product state
 
-The current Developer Mode release is **1.12.0.0**. Its package uses the
+The current Developer Mode release is **1.13.0.0**. Its package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
-See the [release notes](docs/releases/v1.12.0.md),
+See the [release notes](docs/releases/v1.13.0.md),
 [installation guide](docs/install-release.md), and [changelog](CHANGELOG.md)
 for released and unreleased changes.
 
@@ -17,23 +17,23 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Current follow-up priorities
 
-1. **Engineering consolidation and the next release.** 1.12.0 ships the
-   D3D12 backend lifetime and qualification fixes, Gemma 4 E2B reasoning
-   channels, the gamepad UI fixes found on Series S, durable saves and the
-   core parsing of the catalogue and of LAN chat requests; the
-   [release notes](docs/releases/v1.12.0.md) list them. The llama.cpp pin is
-   unchanged; qualifying the next one is
-   [#741](https://github.com/gianlucamazza/xllama/issues/741) for 1.13. Keep
-   the reproducibility, runtime and client validation work in
+1. **Engineering consolidation and the next release.** 1.13.0 ships
+   speech-to-text (dictation in the app and the LAN transcription route),
+   the first-launch model choice with no default model, Markdown chat
+   replies, trained models kept apart from downloads, the reasoning tier
+   (`lfm3-1.7b`), Granite, EmbeddingGemma 2 and a reranker, and the llama.cpp
+   v0.8.0 pin qualified in
+   [#741](https://github.com/gianlucamazza/xllama/issues/741); the
+   [release notes](docs/releases/v1.13.0.md) list them. Keep the
+   reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
-   closing the Gemma 4 reasoning split after its console
-   check ([#671](https://github.com/gianlucamazza/xllama/issues/671)), a per-request
-   reasoning token budget
-   ([#680](https://github.com/gianlucamazza/xllama/issues/680)), repeated hybrid
-   shifts in one conversation
-   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), memory when a
-   stalled D3D12 submission keeps a model-sized buffer next to a CPU reload
-   ([#882](https://github.com/gianlucamazza/xllama/issues/882)), the
+   the speech-to-text console gates
+   ([#1140](https://github.com/gianlucamazza/xllama/issues/1140)–[#1143](https://github.com/gianlucamazza/xllama/issues/1143))
+   and dictation's muted-headset message
+   ([#1139](https://github.com/gianlucamazza/xllama/issues/1139)), repeated
+   hybrid shifts in one conversation
+   ([#725](https://github.com/gianlucamazza/xllama/issues/725)), the D3D12
+   segment ([#753](https://github.com/gianlucamazza/xllama/issues/753)) and
    four-column prefill campaign
    ([#778](https://github.com/gianlucamazza/xllama/issues/778)), and the
    unreachable upstream runtime repositories
@@ -56,9 +56,13 @@ a gamepad UI and an opt-in LAN integration surface. The
    multi-step agent runs measured on Series S at the larger context (in
    progress). Routes and residency rules are in the
    [LAN API reference](docs/api-endpoint.md).
-3. **Release readiness.** Use the [release readiness plan](docs/release-readiness.md)
-   for the Store SKU, licence review and App vs Game decision. Developer Mode
-   is the supported installation path. The research release still needs
+3. **Editions.** The Developer Mode (sideload) edition is the published
+   one. The reduced Store edition is in preparation, not published (closed
+   test readiness: [#971](https://github.com/gianlucamazza/xllama/issues/971));
+   [editions.md](docs/editions.md) compares the two. Licence
+   review and App versus Game measurements stay in the
+   [release readiness plan](docs/release-readiness.md).
+   The research release still needs
    physical power and thermal evidence before a publication-grade Series S
    baseline, and matched device evidence before cross-platform claims.
    See the [research package](paper/README.md) and

@@ -1,0 +1,59 @@
+{
+  "device": {
+    "Platform": "Xbox Series S",
+    "OsVersion": "26100.9662.amd64fre.xb_flt_2610ge.261104-2200",
+    "OsEdition": "SystemOS"
+  },
+  "package": {
+    "version": "1.13.0.3683",
+    "sku": "Developer Mode unified CI MSVC (xllama-appx, build-uwp push workflow run 48027934188 on the source commit)",
+    "attestation": "gh attestation verify: signer build-uwp.yml, source refs/heads/main at the source commit (exit 0)",
+    "install": "in-place update over 1.12.0.3668 via Device Portal",
+    "health": {
+      "api": 1,
+      "sampling": [
+        "temperature",
+        "top_p",
+        "top_k",
+        "repetition_penalty",
+        "seed"
+      ],
+      "response_formats": [
+        "text"
+      ],
+      "runtime": {
+        "llama_cpp": "8642541",
+        "patches": [
+          "0001-uwp-appcontainer-guards",
+          "0004-recurrent-state-fill-zero",
+          "0005-required-tool-call-no-content-prefix",
+          "0006-peg-escape-control-chars-in-tool-args",
+          "0007-lfm2-undeclared-tool-calls-in-auto"
+        ]
+      },
+      "capabilities": [
+        "cached_tokens",
+        "catalog",
+        "chat_context",
+        "delete",
+        "embeddings",
+        "images",
+        "model_sampling",
+        "ollama_chat",
+        "ollama_keep_alive",
+        "preferences",
+        "pull",
+        "reasoning_budget",
+        "reasoning_content",
+        "reasoning_control",
+        "reasoning_tokens",
+        "rerank",
+        "tools",
+        "tools_stream",
+        "training_status",
+        "transcriptions"
+      ]
+    }
+  },
+  "source_sha": "690cdb400ab40c0678bf397f4579f5cb5f8a9dbc"
+}

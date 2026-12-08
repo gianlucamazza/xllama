@@ -1,1 +1,0 @@
-- **The COPY-queue refusal of [#941](https://github.com/gianlucamazza/xllama/issues/941) does not come from the D3D12 backend's init or its selftest.** On the Series S the backend's own device created a COPY queue after every init stage, the whole selftest included; the one difference left from the recorded refusals is a COMPUTE queue created and released first.

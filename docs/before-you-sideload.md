@@ -1,13 +1,13 @@
 # Read before sideloading
 
-xllama runs only on an Xbox console in **Developer Mode**. These notes are the
-full list that used to live on the README. The README keeps a short checklist
-and links here.
+xllama is published as a Developer Mode edition you sideload. A reduced
+Microsoft Store edition is in preparation and not published. These notes are the full list for the sideload
+path that used to live on the README. The README keeps a short checklist
+and links here. The split is in [editions.md](editions.md).
 
-- **Developer Mode only.** xllama runs only on an Xbox console in Developer
-  Mode, Microsoft's program for developing and testing apps. To activate it,
-  you need your own Partner Center developer account, and you must accept
-  Microsoft's
+- **Developer Mode sideload.** This guide covers the Developer Mode edition.
+  To activate Developer Mode you need your own Partner Center developer
+  account, and you must accept Microsoft's
   [Xbox Developer Mode Activation terms](https://learn.microsoft.com/en-us/legal/windows/agreements/xbox-one-developer-mode-activation)
   yourself. You activate Developer Mode with Microsoft's **Xbox Dev Mode**
   app from the Microsoft Store. **Xbox Dev Mode** is the Store app;
@@ -18,9 +18,10 @@ and links here.
   "diminished or lost functionality" on a Developer Mode console, and a
   console reset deletes local saves that aren't synced to the cloud.
 - **Unofficial.** Independent project, not affiliated with or endorsed by
-  Microsoft. xllama is not reviewed or supported by Microsoft and
-  is not distributed through the Microsoft Store. Sideload it only on a
-  console you own, at your own risk. This project makes no statement about
+  Microsoft. The Developer Mode build this guide covers is not reviewed or
+  supported by Microsoft, and it is not distributed through the Microsoft
+  Store. Sideload it only on a console you own, at your own risk.
+  This project makes no statement about
   warranty coverage or about how Microsoft may treat Developer Mode use; read
   Microsoft's terms and warranty for your country.
 - **Sideload only from this repository's Releases page** and check the
