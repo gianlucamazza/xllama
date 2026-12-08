@@ -1,6 +1,7 @@
 # ADR 0008: Process-wide compute-job admission
 
-Status: Accepted (2026-11-30); amended 2026-11-30 (pre-load retry, below). The
+Status: Accepted (2026-11-30); amended 2026-11-30 (pre-load retry, below);
+amended 2026-12-08 (bounded API wait and `Retry-After`, below; #1168). The
 permit shipped in `include/xllama/compute_admission.h` while this record was
 still proposed; acceptance records the decision the code already follows.
 
@@ -47,6 +48,39 @@ gives up: it logs the skip and registers one callback with
 #850). The permit runs that callback on the releasing thread after the slot is
 free; it must only schedule work elsewhere, and it receives no permit, so the
 retried pre-load competes for admission like any other job.
+
+### Amendment 2026-12-08: bounded API wait and `Retry-After` (#1168)
+
+An API compute request that finds the permit held by another admitted job,
+other than the startup pre-load, which keeps its own wait, may wait for it, up
+to a fixed budget, before answering 503 `busy`. Every API 503 `busy` then tells
+the client when to retry.
+
+- `kApiBusyWaitMs = 15000`. It is the same budget as the pre-load wait, so a
+  client sees one wait limit whatever holds the permit. It is below the default
+  request timeout of common HTTP clients (60 s and up), so a waiting client gets
+  its 503 before it times out.
+- `kApiBusyMaxWaiters = 3`. A waiter keeps one of the
+  `kApiMaxInFlightConnections` (8) slots. The holder plus three waiters is half
+  of them, which leaves four for `/health`, `/api/ps` and probes while every
+  waiter is parked.
+
+Both are design limits, not measurements. A change to either is an amendment
+here, not an implementation detail.
+
+The waiter polls `try_acquire` at the existing pre-load wait slice, before any
+response head is written, so a streamed reply opens only after admission. A
+request past the waiter cap gets 503 at once. A busy 503 carries
+`Retry-After: <seconds>`, with seconds = `ceil(kApiBusyWaitMs / 1000)` and a
+minimum of 1. That covers the compute-busy reply, the hub-busy reply,
+`/api/ps` busy and the non-streamed pull busy reply. A streamed pull keeps its
+NDJSON error record, which has no header. The `server stopped` and
+`out of memory` 503s get no `Retry-After`.
+
+Waiters do not use `on_next_release`: its single slot belongs to the pre-load
+(#850). GUI admission does not wait. The lock order (permit, then SessionHub)
+does not change. The busy count rises once per final 503, not per poll. There is
+no queue and no FIFO fairness: the next request to poll after a release wins.
 
 Model downloads and preference writes are not compute jobs and keep their
 existing writer and file-append policies. API pull acquires compute admission
