@@ -755,7 +755,7 @@ and package binding. [Support decision](positioning.md#series-x) · [Eidon Labs 
 
 weiting-tw independently captured Device Portal's Series X platform and installed package
 1.7.0.1495. The project verified all 23 payload digests, nine catalogue weight digests
-and the release MSIX binding for that campaign. Its 11 inference CSVs contain 33 observations.
+and the release MSIX binding for that campaign.
 Current-package project validation still requires the matched Series S/X matrix and console
 and API gates below. [Device receipt](https://github.com/weiting-tw/xllama/blob/d42e60157d56ca2a663a70b1255ab4ffc41ce84f/bench/results/2026-11-15-series-x/device-receipt.json) · [Package provenance](https://github.com/weiting-tw/xllama/blob/d42e60157d56ca2a663a70b1255ab4ffc41ce84f/bench/results/2026-11-15-series-x/provenance.json) · [Verification and remaining gate](https://github.com/gianlucamazza/xllama/issues/422#issuecomment-7238804795).
 

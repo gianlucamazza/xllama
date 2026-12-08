@@ -442,10 +442,9 @@ issue, consistent with the fused-int4 analysis above. Operational note:
 re-check the designation after any package install or upgrade (it can reset
 to App).
 
-**App designation on a Series X (#457, Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor,
-2026-11-16).** The app runs at full speed for about ten seconds after launch,
-then at about 40 % of the Game speed (`lfm25-350m`, about 38 against about
-100 tok/s). Fewer threads are slower at every step from six down, so it is a
+**App designation on a Series X (#457, 2026-11-16).**
+The app runs at full speed for about ten seconds after launch,
+then runs much slower: the system caps an App's CPU. Fewer threads are slower at every step from six down, so it is a
 CPU cap, not oversubscription. The `[resources]` startup line reports six
 exclusive cores in both designations; only `app_memory_limit_mb` (1024 for
 App, 5120 for Game) tells them apart. A headless bench run starts and ends
@@ -1135,7 +1134,7 @@ between designations (raw `bench/results/store-app-vs-game-2026-08-21.csv`):
 
 The App designation leaves the default CPU chat model working; the 1.2B and
 larger models, DirectML and diffusion do not fit. The Game budget is the §7
-figure. The App CPU throttle (Series X, about 38 against about 100 tok/s) is in
+figure. The App CPU throttle (Series X) is in
 §5 (continued), "App designation on a Series X".
 
 ### §14d — Hardware peaks (roofline denominators)
