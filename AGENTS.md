@@ -302,6 +302,7 @@ Load-bearing headers agents usually touch:
 | `api_route.h`                        | LAN API route table: method and path to handler                                              |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |
+| `api_delete.h`                       | DELETE /api/delete (trained); list and remove LocalState `models\` downloads                 |
 | `session_residency.h`                | Who holds the resident session; what an Ollama `keep_alive` may do (the app keeps its model) |
 | `sse.h`                              | SSE and chunked framing; one terminal write per stream (error, `[DONE]`)                     |
 | `debug_dashboard.h`                  | Optional debug dashboard snapshot (real readings)                                            |

@@ -146,6 +146,18 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     // uploaded via Device Portal under a custom name), append it so the current
     // selection is always representable.
     auto manifest = ::xllama::LoadModelManifest();
+    const std::filesystem::path local_root(
+        winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
+    const std::vector<::xllama::DownloadedModel> downloaded =
+        ::xllama::list_downloaded_models(local_root);
+    const auto on_disk_of =
+        [&downloaded](std::wstring const& name) -> std::optional<std::uint64_t> {
+        const std::string id = ::xllama::wstring_to_utf8(name);
+        for (const auto& d : downloaded)
+            if (d.id == id)
+                return d.bytes;
+        return std::nullopt;
+    };
     std::vector<std::wstring> model_keys;
     std::vector<bool> model_is_gguf; // parallel to model_keys; gates the KV/routing UI
     #ifndef XLLAMA_STORE_SKU
@@ -160,8 +172,8 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             continue; // image models belong to the Image dialog, not the chat picker
         if (!::xllama::role_is_chat(::xllama::wstring_to_utf8(e.role)))
             continue; // embedding and transcription models are not chat models
-        modelBox.Items().Append(winrt::box_value(
-            winrt::hstring(::xllama::format_model_choice_label(e, &e == recommended))));
+        modelBox.Items().Append(winrt::box_value(winrt::hstring(
+            ::xllama::format_model_choice_label(e, &e == recommended, on_disk_of(e.name)))));
         if (m_model_filename == e.name)
             model_sel = (int)model_keys.size();
         model_keys.push_back(e.name);
@@ -176,7 +188,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     #endif
     }
     if (!m_model_filename.empty() && !::xllama::FindManifestEntry(manifest, m_model_filename)) {
-        modelBox.Items().Append(winrt::box_value(winrt::hstring(m_model_filename + L" (custom)")));
+        std::wstring custom = m_model_filename + L" (custom)";
+        if (on_disk_of(m_model_filename))
+            custom += L" · downloaded";
+        modelBox.Items().Append(winrt::box_value(winrt::hstring(custom)));
         model_sel = (int)model_keys.size();
         model_keys.push_back(m_model_filename);
         model_is_gguf.push_back(false);
@@ -596,6 +611,51 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     auto delete_trained = std::make_shared<int>(-1);
     #endif // !XLLAMA_STORE_SKU
 
+    // --- Downloaded catalogue models (both SKUs) ---
+    // One is picked here and deleted after a confirmation. A ContentDialog
+    // cannot open another, so the button closes Settings with the pick and
+    // DeleteDownloadedModel asks.
+    winrt::Windows::UI::Xaml::Controls::ComboBox downloadedBox;
+    downloadedBox.Header(winrt::box_value(L"Downloaded models"));
+    downloadedBox.FontSize(16);
+    downloadedBox.HorizontalAlignment(HorizontalAlignment::Stretch);
+    for (const ::xllama::DownloadedModel& d : downloaded) {
+        const auto* entry = ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(d.id));
+        std::wstring line =
+            entry && !entry->display.empty() ? entry->display : ::xllama::utf8_to_wstring(d.id);
+        const std::wstring size = ::xllama::format_download_size(d.bytes);
+        if (!size.empty())
+            line += L" · " + size;
+        downloadedBox.Items().Append(winrt::box_value(winrt::hstring(line)));
+    }
+    downloadedBox.PlaceholderText(L"None");
+    downloadedBox.SelectedIndex(downloaded.empty() ? -1 : 0);
+    downloadedBox.IsEnabled(!downloaded.empty());
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(downloadedBox,
+                                                                        L"Downloaded models");
+    winrt::Windows::UI::Xaml::Controls::TextBlock downloadedStorage;
+    downloadedStorage.TextWrapping(TextWrapping::Wrap);
+    downloadedStorage.Opacity(0.7);
+    {
+        const std::uint64_t used = ::xllama::downloaded_models_total_bytes(downloaded);
+        const std::uint64_t avail = ::xllama::volume_available_bytes(local_root);
+        std::wstring line = L"Used: ";
+        line += used ? ::xllama::format_download_size(used) : L"none";
+        const std::wstring free = ::xllama::format_download_size(avail);
+        if (!free.empty())
+            line += L". Free: " + free;
+        line += L".";
+        downloadedStorage.Text(line);
+    }
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(
+        downloadedStorage, L"Storage used by downloaded models");
+    winrt::Windows::UI::Xaml::Controls::Button deleteDownloaded;
+    deleteDownloaded.Content(winrt::box_value(L"Delete downloaded model..."));
+    deleteDownloaded.IsEnabled(!downloaded.empty());
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(deleteDownloaded,
+                                                                        L"Delete downloaded model");
+    auto delete_downloaded = std::make_shared<int>(-1);
+
     #ifdef XLLAMA_GUI_DICTATION
     // --- Dictation (ADR 0016 §7): language, model and microphone. Unset ones
     // stay unset: no default is preselected.
@@ -655,6 +715,11 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(modelBox);
     #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(loraStatus);
+    #endif
+    panel.Children().Append(downloadedBox);
+    panel.Children().Append(downloadedStorage);
+    panel.Children().Append(deleteDownloaded);
+    #ifndef XLLAMA_STORE_SKU
     panel.Children().Append(personalizeStatus);
     panel.Children().Append(lanSamplesToggle);
     panel.Children().Append(trainNameBox);
@@ -742,6 +807,12 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
             dialog.Hide();
     });
     #endif // !XLLAMA_STORE_SKU
+    deleteDownloaded.Click([weak_dlg = winrt::make_weak(dlg), downloadedBox,
+                            delete_downloaded](IInspectable const&, RoutedEventArgs const&) {
+        *delete_downloaded = downloadedBox.SelectedIndex();
+        if (auto dialog = weak_dlg.get())
+            dialog.Hide();
+    });
     dlg.XamlRoot(m_root.XamlRoot());
     ApTrackDialog(dlg);
     #ifndef XLLAMA_STORE_SKU
@@ -781,8 +852,12 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     #endif
 
     auto result = co_await dlg.ShowAsync();
-    #ifndef XLLAMA_STORE_SKU
     // Delete was pressed: Settings closed without saving the other fields.
+    if (*delete_downloaded >= 0 && *delete_downloaded < static_cast<int>(downloaded.size())) {
+        self->DeleteDownloadedModel(downloaded[static_cast<size_t>(*delete_downloaded)]);
+        co_return;
+    }
+    #ifndef XLLAMA_STORE_SKU
     if (*delete_trained >= 0 && *delete_trained < static_cast<int>(trained_models.size())) {
         self->DeleteTrainedModel(trained_models[static_cast<size_t>(*delete_trained)]);
         co_return;
@@ -896,6 +971,115 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     ::xllama::write_local_text(std::string(::xllama::kMatureContentOptInFile),
                                ::xllama::format_mature_content_opt_in(unfiltered, iso_day));
     #endif
+}
+
+winrt::fire_and_forget MainPageController::DeleteDownloadedModel(::xllama::DownloadedModel model) {
+    auto self = shared_from_this();
+    auto dispatcher = m_root.Dispatcher();
+    const std::wstring id = ::xllama::utf8_to_wstring(model.id);
+    const auto* entry = ::xllama::FindManifestEntry(CachedManifest(), id);
+    const std::wstring display = entry && !entry->display.empty() ? entry->display : id;
+    if (m_is_running.load() || m_train_running.load() || m_diffuse_running.load()) {
+        SetStatus(L"Wait until chat, training or image generation ends, then delete.",
+                  StatusKind::Error);
+        co_return;
+    }
+    winrt::Windows::UI::Xaml::Controls::ContentDialog confirm;
+    confirm.Title(winrt::box_value(L"Delete this model?"));
+    winrt::Windows::UI::Xaml::Controls::TextBlock body;
+    body.TextWrapping(TextWrapping::Wrap);
+    body.MaxWidth(480);
+    const std::wstring size = ::xllama::format_download_size(model.bytes);
+    std::wstring text = display + L" (" + id + L")";
+    if (!size.empty())
+        text += L", " + size;
+    text += L". Deleting removes LocalState\\models\\" + id +
+            L" from the console. It cannot be undone.";
+    body.Text(text);
+    confirm.Content(body);
+    confirm.PrimaryButtonText(L"Delete");
+    confirm.CloseButtonText(L"Keep it");
+    confirm.DefaultButton(winrt::Windows::UI::Xaml::Controls::ContentDialogButton::Close);
+    confirm.XamlRoot(m_root.XamlRoot());
+    ApTrackDialog(confirm);
+    if (co_await confirm.ShowAsync() !=
+        winrt::Windows::UI::Xaml::Controls::ContentDialogResult::Primary)
+        co_return;
+    if (m_is_running.load() || m_train_running.load() || m_diffuse_running.load()) {
+        SetStatus(L"Wait until chat, training or image generation ends, then delete.",
+                  StatusKind::Error);
+        co_return;
+    }
+
+    SetStatus(L"Deleting " + display + L"...", StatusKind::Working);
+    const bool was_selected = m_model_filename == id;
+    // hub.mtx can be held for a whole chat turn, pre-load or LAN request, so
+    // not on the UI thread. Resident (and a loaded adapter's base) is checked
+    // under the lock below.
+    co_await winrt::resume_background();
+    const std::filesystem::path local(
+        winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str());
+    std::string error;
+    ::xllama::DownloadedRemovalResult outcome;
+    bool cleared_model_txt = true;
+    {
+        auto& hub = ::xllama::session_hub();
+        std::lock_guard<std::mutex> lock(hub.mtx);
+        std::string resident_base;
+        const auto manifest = ::xllama::LoadModelManifest();
+        if (const auto* loaded =
+                ::xllama::FindManifestEntry(manifest, ::xllama::utf8_to_wstring(hub.model)))
+            resident_base = ::xllama::wstring_to_utf8(::xllama::trained_adapter_base(*loaded));
+        outcome = ::xllama::remove_downloaded_model(local, model.id, ModelDownloader::WriterGate(),
+                                                    hub.model, resident_base, &error);
+    }
+    if (outcome.outcome == ::xllama::DownloadedRemoval::Removed && was_selected)
+        cleared_model_txt = ::xllama::write_local_text("model.txt", "");
+    co_await winrt::resume_foreground(dispatcher);
+    switch (outcome.outcome) {
+    case ::xllama::DownloadedRemoval::Removed: {
+        log_output("[xllama] removed downloaded model " + model.id + "\n");
+        const std::wstring freed = ::xllama::format_download_size(outcome.freed_bytes);
+        self->SetStatus(L"Deleted " + display + (freed.empty() ? L"" : L" (" + freed + L")"),
+                        StatusKind::Success);
+        if (was_selected) {
+            self->m_model_filename.clear();
+            self->m_active_model.clear();
+            self->m_kv_valid = false;
+            self->m_model_ready.store(false);
+            self->SaveSettings();
+            if (!cleared_model_txt) {
+                log_output("[xllama] removed downloaded model " + model.id +
+                           " but could not clear model.txt\n");
+                self->SetStatus(L"Deleted " + display +
+                                    L". Could not clear model.txt; choose a model again.",
+                                StatusKind::Error);
+            }
+            self->ShowNoModelStatus();
+            self->ShowModelChoiceAsync();
+        } else {
+            self->ShowSettings();
+        }
+        break;
+    }
+    case ::xllama::DownloadedRemoval::Resident:
+        self->SetStatus(display + L" is loaded. Switch to another model first, then delete it.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::DownloadedRemoval::WriterBusy:
+        self->SetStatus(L"Another model download or write is in progress. Try again when it ends.",
+                        StatusKind::Error);
+        break;
+    case ::xllama::DownloadedRemoval::NotFound:
+    case ::xllama::DownloadedRemoval::InvalidId:
+        self->SetStatus(display + L" is no longer on the console.", StatusKind::Error);
+        break;
+    case ::xllama::DownloadedRemoval::Failed:
+        log_output("[xllama] removing downloaded model " + model.id + ": " + error + "\n");
+        self->SetStatus(L"Could not delete " + display + L": " + ::xllama::utf8_to_wstring(error),
+                        StatusKind::Error);
+        break;
+    }
 }
 
 } // namespace xllama

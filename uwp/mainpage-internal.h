@@ -18,6 +18,7 @@
     #endif
     #include "chat-history.h"
     #include "inference-bridge.h"
+    #include "xllama/api_delete.h"
     #include "xllama/app_settings.h"
     #include "xllama/cancel_policy.h"
     #include "xllama/chat_prompt.h"
