@@ -238,6 +238,21 @@ class DriverCoverage(unittest.TestCase):
                         self.assertIn("localstate_restore", text)
         self.assertGreaterEqual(checked, 5)
 
+    def test_a_driver_that_posts_preferences_puts_the_samples_back(self):
+        # POST /v1/preferences appends to the owner's training\samples.jsonl;
+        # the driver must save it before the run and restore it on exit.
+        posting = []
+        for path in sorted((ROOT / "scripts").glob("*.sh")):
+            text = path.read_text()
+            if "/v1/preferences" not in text:
+                continue
+            posting.append(path.name)
+            with self.subTest(script=path.name):
+                self.assertIn("console-localstate-restore.sh", text)
+                self.assertIn("training\\samples.jsonl", self.remembered(text))
+                self.assertIn("localstate_restore", text)
+        self.assertIn("validate-api.sh", posting)
+
     def test_the_exceptions_still_exist(self):
         for name in self.OWN_RESTORE:
             self.assertTrue((ROOT / "scripts" / name).is_file(), name)
