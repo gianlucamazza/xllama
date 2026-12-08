@@ -47,6 +47,7 @@ d3d12_backend_options_from(const std::function<std::string(const char* name)>& r
     options.gpu_quant = d3d12_flag_enabled(read("d3d12-gpu-quant.txt"));
     options.dispatch_timing = d3d12_flag_enabled(read("d3d12-dispatch-timing.txt"));
     options.prefill_columns = d3d12_prefill_columns(read("d3d12-prefill-columns.txt"));
+    options.segment = d3d12_flag_enabled(read("d3d12-segment.txt"));
     return options;
 }
 

@@ -109,9 +109,10 @@ DONE_LINE = re.compile(r"^\[xllama\] d3d12queues: done sequence=(\S*) steps=(\d+
 # What init_gpu logs for each knob it reads (src/bridge/ggml_d3d12_init.cpp), and the
 # value it logs when the knob file is absent.
 KNOB_LINE = re.compile(
-    r"^\[xllama\] d3d12: (prefill_columns|bias_add|rope|gpu_quant|dispatch_timing)=(\S+)$", re.M)
+    r"^\[xllama\] d3d12: (prefill_columns|bias_add|rope|gpu_quant|segment|dispatch_timing)=(\S+)$",
+    re.M)
 KNOB_DEFAULTS = {"prefill_columns": "1", "bias_add": "0", "rope": "0", "gpu_quant": "0",
-                 "dispatch_timing": "0"}
+                 "segment": "0", "dispatch_timing": "0"}
 
 
 def receipt_name(sequence, launch=None):

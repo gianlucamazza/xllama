@@ -274,6 +274,7 @@ D3d12BackendSnapshot ggml_d3d12_snapshot() {
     s.accepted = g.lifetime.submission.accepted();
     s.unresolved = g.lifetime.submission.unresolved();
     s.bias_add = g.options.bias_add;
+    s.segment = g.options.segment;
     s.dispatch_timing = g.options.dispatch_timing;
     s.target = g.lifetime.submission.target();
     s.completed = g.init.ok ? g.native().completed() : 0;

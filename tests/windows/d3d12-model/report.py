@@ -18,6 +18,11 @@ from logit_comparison import compare_logits
 
 CONTROL = runpy.run_path(str(ROOT / "scripts/control-parity.py"))
 ARMS = ("windows-cpu", "linux-cpu", "windows-warp")
+SEGMENT_ARM = "windows-warp-segment"  # v5: the #753 knob on
+
+
+def arms(decl):
+    return ARMS + ((SEGMENT_ARM,) if decl["schema"] == "xllama.control-declaration/v5" else ())
 
 
 def dispatches_per_call(decl):
@@ -43,8 +48,10 @@ def validate_phases(root, arm, decl):
         flushes = [int(r[k]) for k in ("flush_end", "flush_input", "flush_scratch")]
         # Every submission has one reason, and every call ends with one (#753).
         accounted = sum(flushes) == subs and flushes[0] == calls
-        ok = ((dispatches == want and calls > 0 and subs > 0 and accounted)
-              if arm == "windows-warp" else (calls, subs, dispatches, *flushes) == (0,) * 6)
+        # Keep == until C2a-2; a segment kernel that adds dispatches will need this widened.
+        dispatch_ok = dispatches == want
+        ok = ((dispatch_ok and calls > 0 and subs > 0 and accounted)
+              if arm.startswith("windows-warp") else (calls, subs, dispatches, *flushes) == (0,) * 6)
         if not ok:
             raise ValueError(f"{arm}: dispatch evidence disagrees with the frozen declaration: {r}")
 
@@ -57,7 +64,7 @@ def main():
     root = args.captures
     raw = args.declaration.read_bytes()
     decl = json.loads(raw)
-    for arm in ARMS:
+    for arm in arms(decl):
         validate_phases(root, arm, decl)
     n = decl["prefill_tokens"] + decl["decode_tokens"]
     required_positions = list(range(n))
@@ -68,7 +75,7 @@ def main():
                          "kl_to_windows_cpu", "top1_id", "top1_match", "top10_overlap"])
         for prompt in decl["prompts"]:
             ref = None
-            for arm in ARMS:
+            for arm in arms(decl):
                 directory = root / arm
                 pid = prompt["id"]
                 side = json.loads((directory / f"{pid}.bin.positions.json").read_bytes())

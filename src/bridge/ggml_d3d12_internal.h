@@ -48,6 +48,7 @@ struct D3d12BackendSnapshot {
     bool accepted = false;         // the queue took the fence signal for it
     bool unresolved = false;       // a wait gave up on it
     bool bias_add = false;         // d3d12-bias-add.txt
+    bool segment = false;          // d3d12-segment.txt
     bool dispatch_timing = false;  // d3d12-dispatch-timing.txt
     std::uint64_t target = 0;      // fence value of the last submission
     std::uint64_t completed = 0;   // fence value the device has reached

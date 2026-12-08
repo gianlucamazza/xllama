@@ -981,7 +981,9 @@ XLLAMA_TEST_TRAIN_MODEL="$PWD/build/train-fixture/model.gguf" XLLAMA_TEST_TRAIN_
 
 ### Intermediate tensor capture (#420)
 
-`tensor_capture.h` / `test_tensor_capture.cpp`. When a logit-parity run fails,
+`tensor_capture.h` / `test_tensor_capture.cpp`; the ggml eval callback is
+`src/bridge/tensor_capture_eval.h`, shared by the CLI and the Windows WARP
+model harness. When a logit-parity run fails,
 this capture shows where in the graph the error grows. It is off by default.
 On the llama.cpp path, `--capture-tensors <dir> --capture-spec <spec>` (CLI) or
 a `tensor-capture.txt` spec file (console `logits.flag`/`dump_logits`, records in
