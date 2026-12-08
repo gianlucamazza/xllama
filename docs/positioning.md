@@ -76,7 +76,7 @@ What that covers and what it does not:
   LAN API end to end (ten 1024-token generations). Before that change, their
   batches averaged about 35.4 to 38.8 tok/s. Those are different measures from
   the project's Series S benches; they are not compared here.
-- **App designation (their observation).** They reported that with
+- **App designation (measured by Joshua Henne (Eidon Labs Inc.), xllama contributor).** They reported that with
   the App designation the app runs at full speed for about ten seconds after
   launch and then at about 40 % of the Game speed (their figure): the system
   caps an App's CPU. The remedy on the Developer Mode sideload is the Game
