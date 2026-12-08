@@ -1,0 +1,24 @@
+Uploading gpugemv.flag to GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 ...
+Uploading gpugemv.flag → LocalState\\gpugemv.flag ...
+Done.
+Stopped GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
+Started GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
+Waiting for gpugemv-result.csv.done (timeout 300s) ...
+Fetched gpugemv-result.csv -> /tmp/tmp.YJeAx8L9OH/gpugemv-result.csv
+Wrote /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/gpugemv.csv
+kernel,n,k,iterations,run_index,packed_mb,packed_gbs,packed_gbs_cpu,packed_gbs_h61,max_abs_err,checksum_ok,d3d12_ran,gpu_timestamp,wave_ops,checksum,expected,host,date,error
+naive,8192,8192,3,1,36.000,2.01,2.00,2.00,4.57764e-05,1,1,1,0,19259594,19262242,xbox-series-s-declared,2026-12-08T09:44:47Z,-
+naive,8192,8192,3,2,36.000,2.07,2.06,2.06,4.57764e-05,1,1,1,0,19259594,19262242,xbox-series-s-declared,2026-12-08T09:44:47Z,-
+naive,8192,8192,3,3,36.000,2.19,2.18,2.17,4.57764e-05,1,1,1,0,19259594,19262242,xbox-series-s-declared,2026-12-08T09:44:47Z,-
+wave32,8192,8192,3,1,36.000,25.60,24.39,23.69,0.000358582,1,1,1,0,19265284,19262242,xbox-series-s-declared,2026-12-08T09:44:47Z,-
+wave32,8192,8192,3,2,36.000,26.05,25.15,24.40,0.000358582,1,1,1,0,19265284,19262242,xbox-series-s-declared,2026-12-08T09:44:47Z,-
+wave32,8192,8192,3,3,36.000,25.25,24.55,23.84,0.000358582,1,1,1,0,19265284,19262242,xbox-series-s-declared,2026-12-08T09:44:47Z,-
+rows,8192,8192,3,1,36.000,141.37,114.69,100.69,0.000366211,1,1,1,0,19261862,19262242,xbox-series-s-declared,2026-12-08T09:44:48Z,-
+rows,8192,8192,3,2,36.000,138.99,120.82,105.52,0.000366211,1,1,1,0,19261862,19262242,xbox-series-s-declared,2026-12-08T09:44:48Z,-
+rows,8192,8192,3,3,36.000,140.27,121.32,105.86,0.000366211,1,1,1,0,19261862,19262242,xbox-series-s-declared,2026-12-08T09:44:48Z,-
+dot4,8192,8192,3,1,36.000,135.45,116.11,100.34,0.000526428,1,1,1,0,2138973009,2138970631,xbox-series-s-declared,2026-12-08T09:44:48Z,-
+dot4,8192,8192,3,2,36.000,131.29,113.27,98.69,0.000526428,1,1,1,0,2138973009,2138970631,xbox-series-s-declared,2026-12-08T09:44:48Z,-
+dot4,8192,8192,3,3,36.000,131.02,113.56,98.84,0.000526428,1,1,1,0,2138973009,2138970631,xbox-series-s-declared,2026-12-08T09:44:48Z,-
+--- H6 verdict ---
+no host xllama-cli found (build linux-release or set XLLAMA_CLI); run:
+  xllama-cli --gpugemv-verdict /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/gpugemv.csv

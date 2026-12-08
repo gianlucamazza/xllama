@@ -1,0 +1,11 @@
+date_utc: 2026-12-08T09:49:17Z
+package: GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14
+hardware: xbox-series-s (operator-declared)
+repo_head: 690cdb400ab40c0678bf397f4579f5cb5f8a9dbc
+idle_gate: consecutive=3 interval_s=5 max_samples=60 settle_s=10
+lfm25-230m-qad-q40-cpu-t6-eog: scripts/bench-xbox-ort.sh lfm25-230m --hardware xbox-series-s --threads 6 --runs 4 --ctx 2048 --n-predict 512 --max-length 0 --ignore-eog --out /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv
+lfm25-350m-qad-q40-cpu-t6-eog: scripts/bench-xbox-ort.sh lfm25-350m --hardware xbox-series-s --threads 6 --runs 4 --ctx 2048 --n-predict 512 --max-length 0 --ignore-eog --out /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv
+lfm25-1.2b-qad-q40-cpu-t6-eog: scripts/bench-xbox-ort.sh lfm25-1.2b-instruct --hardware xbox-series-s --threads 6 --runs 4 --ctx 2048 --n-predict 256 --max-length 0 --ignore-eog --out /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv
+lfm25-1.2b-qad-q40-d3d12-g99-eog: scripts/bench-xbox-ort.sh lfm25-1.2b-instruct --hardware xbox-series-s --threads 6 --runs 4 --ctx 2048 --n-predict 256 --max-length 0 --ignore-eog --gpu-layers 99 --out /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv
+qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog: scripts/bench-xbox-ort.sh qwen25-coder-1.5b --hardware xbox-series-s --threads 6 --runs 4 --ctx 4096 --n-predict 512 --max-length 0 --ignore-eog --out /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv
+lfm2-2.6b-q4km-cpu-t6-eog: scripts/bench-xbox-ort.sh lfm2-2.6b --hardware xbox-series-s --threads 6 --runs 4 --ctx 2048 --n-predict 512 --max-length 0 --ignore-eog --out /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv

@@ -254,10 +254,10 @@
       "kind": "gguf",
       "store": true,
       "measured": {
-        "decode_tps": 127.0,
-        "prefill_tps": 624.1,
-        "peak_mib": 234,
-        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv"
+        "decode_tps": 128.9,
+        "prefill_tps": 642.3,
+        "peak_mib": 237,
+        "source": "bench/results/2026-12-08-v1130-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv"
       },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF/resolve/main",
       "files": [
@@ -283,10 +283,10 @@
       "kind": "gguf",
       "store": true,
       "measured": {
-        "decode_tps": 98.3,
-        "prefill_tps": 371.6,
-        "peak_mib": 311,
-        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv"
+        "decode_tps": 98.9,
+        "prefill_tps": 376.7,
+        "peak_mib": 310,
+        "source": "bench/results/2026-12-08-v1130-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv"
       },
       "recommended": true,
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main",
@@ -314,10 +314,10 @@
       "gpu_layers": 99,
       "sampling": { "temperature": 0.1, "top_k": 50, "repetition_penalty": 1.05 },
       "measured": {
-        "decode_tps": 74.4,
-        "prefill_tps": 256.2,
+        "decode_tps": 75.0,
+        "prefill_tps": 261.0,
         "peak_mib": 861,
-        "source": "bench/results/2026-11-30-v1120-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv"
+        "source": "bench/results/2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv"
       },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main",
       "files": [
@@ -342,10 +342,10 @@
       "maker": "Liquid AI",
       "kind": "gguf",
       "measured": {
-        "decode_tps": 18.1,
-        "prefill_tps": 58.0,
-        "peak_mib": 1629,
-        "source": "bench/results/2026-11-30-v1120-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv"
+        "decode_tps": 18.0,
+        "prefill_tps": 59.9,
+        "peak_mib": 1626,
+        "source": "bench/results/2026-12-08-v1130-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv"
       },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/resolve/main",
       "files": [
@@ -418,10 +418,10 @@
       "role": "coding",
       "n_ctx": 4096,
       "measured": {
-        "decode_tps": 26.1,
-        "prefill_tps": 104.7,
-        "peak_mib": 1176,
-        "source": "bench/results/2026-11-30-v1120-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv"
+        "decode_tps": 25.9,
+        "prefill_tps": 104.0,
+        "peak_mib": 1175,
+        "source": "bench/results/2026-12-08-v1130-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv"
       },
       "hf_base_url": "https://huggingface.co/unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main",
       "files": [

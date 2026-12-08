@@ -1,0 +1,16 @@
+Stopped GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
+=== dictation (set_dictation + dictate_wav: text in the prompt box, nothing sent) ===
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  Waiting for autopilot-done.txt (timeout 420s)...
+  Done after 10s.
+  autopilot: ok
+  ok: transcript inserted, nothing sent
+  ok: text (5.9 s of audio, 22 tokens, 4818 ms, model whisper-small-dml-fp16, language en)
+  prompt box: 'Mr. Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.'
+  ok: all 3 expected words present
+dictation: PASS
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  restoring the user's settings.json ...
+GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
+  restored the user's settings.json
+  relaunching xllama (it was running before the gates) ...
