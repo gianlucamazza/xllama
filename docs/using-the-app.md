@@ -121,7 +121,8 @@ To read a long reply, scroll the output with the **left stick** or the
 line. The D-pad moves focus between controls and does not scroll the text.
 
 Developer Mode only: the Store build has no **Like**, **Dislike**, or **Correct**
-buttons. Every completed assistant response has those actions. A correction requires the preferred answer. Each response can be rated
+buttons (from the Store update after 1.13; Store versions 1.12 and 1.13 still
+show them). Every completed assistant response has those actions. A correction requires the preferred answer. Each response can be rated
 once; the choice is stored with the conversation and appended to
 `LocalState\training\samples.jsonl`. A cancelled or failed turn keeps any visible answer in history as `[incomplete]`. A turn that fails before any answer (the model cannot load, another job holds it, the message is too long) is not kept: the status line says what to do and your message goes back into the prompt box. Feedback is available only for completed replies.
 
@@ -364,7 +365,7 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   drop `debug-dashboard.flag` into `LocalState` (same persistence idea as
   `api.flag`). Original idea by
   [@maxmorrison74](https://github.com/maxmorrison74).
-- **EP routing (per conversation)** — Developer Mode only: the Store SKU Settings dialog omits this box. Routing requires a
+- **EP routing (per conversation)** — Developer Mode only: the Store SKU Settings dialog omits this box (from the Store update after 1.13; Store versions 1.12 and 1.13 still show it). Routing requires a
   parity-validated DML text asset as `gpu_model` (`dml_text_model_ok`,
   #91 postmortem: the broken DML RMSNorm kernel is worked around by the
   `smollm2-360m-dml-fp16-v2` decomposed graph). With any other `gpu_model`
