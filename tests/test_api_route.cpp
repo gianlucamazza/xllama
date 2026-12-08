@@ -23,6 +23,10 @@ TEST_CASE("api route: every documented method and path reaches its handler") {
     CHECK(resolve_api_route("GET", "/health") == ApiRoute::Health);
     CHECK(resolve_api_route("GET", "/v1/models") == ApiRoute::Models);
     CHECK(resolve_api_route("GET", "/api/tags") == ApiRoute::Tags);
+    CHECK(resolve_api_route("GET", "/api/version") == ApiRoute::OllamaVersion);
+    CHECK(resolve_api_route("POST", "/api/version") == ApiRoute::NotFound);
+    CHECK(resolve_api_route("POST", "/api/show") == ApiRoute::OllamaShow);
+    CHECK(resolve_api_route("GET", "/api/show") == ApiRoute::NotFound);
     CHECK(resolve_api_route("GET", "/api/catalog") == ApiRoute::Catalog);
     CHECK(resolve_api_route("GET", "/api/ps") == ApiRoute::Ps);
     CHECK(resolve_api_route("POST", "/api/pull") == ApiRoute::Pull);

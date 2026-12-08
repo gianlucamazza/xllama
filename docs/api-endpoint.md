@@ -216,8 +216,9 @@ For a separate Open WebUI qualification, pin the image tag and record its digest
 failed` line with the cause. `malformed request body` (400) means only that a
   field had the wrong type or was missing.
 - Ollama connection "verify" fails with "no such endpoint": the client probes
-  an Ollama management route xllama does not serve (`/api/version`,
-  `/api/show`). Use the OpenAI API connection type.
+  an Ollama management route xllama does not serve (`/api/version` and
+  `/api/show` are served since #1167; `/api/create`, `/api/copy`, `/api/push`
+  and blobs are not). Use the OpenAI API connection type.
 
 ## Protocol (v1)
 
@@ -226,6 +227,8 @@ failed` line with the cause. `malformed request body` (400) means only that a
 | `GET`     | `/` or `/health`           | `200 {"status":"ok","service":"xllama",…}` plus build `version`, contract `api` and route `capabilities` ([Discovery](#discovery-health-and-v1models)).                                                |
 | `GET`     | `/v1/models`               | OpenAI model discovery: every servable on-device model, with `active`, `kind`, `role`, `n_ctx` and `capabilities` ([Discovery](#discovery-health-and-v1models)).                                       |
 | `GET`     | `/api/tags`                | Ollama model discovery — same list, Ollama shape.                                                                                                                                                      |
+| `GET`     | `/api/version`             | `{"version":…}`: xllama's package version, the one `/health` reports, never an Ollama version ([Ollama show](#ollama-connection-checks-apiversion-apishow)).                                           |
+| `POST`    | `/api/show`                | One listed model's capabilities, format, two GGUF header keys and `num_ctx`, Ollama shape ([Ollama show](#ollama-connection-checks-apiversion-apishow)).                                               |
 | `POST`    | `/api/chat`                | Native Ollama chat and tool proposals on GGUF models; NDJSON, or JSON with `stream: false` ([Native Ollama](#native-ollama-generation-apichat-apigenerate)).                                           |
 | `POST`    | `/api/generate`            | Native Ollama prompt completion through the model's chat template; NDJSON or JSON as `/api/chat`.                                                                                                      |
 | `GET`     | `/api/ps`                  | Ollama resident-model discovery: zero or one model, its loaded context, who holds it, and the lease expiry ([Model residency](#model-residency-keep_alive-apips)).                                     |
@@ -276,7 +279,8 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "catalog": true,
     "transcriptions": true,
     "delete": true,
-    "rerank": true
+    "rerank": true,
+    "ollama_show": true
   },
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
   "response_formats": ["text"],
@@ -317,7 +321,9 @@ serves `GET /api/catalog` ([Catalogue](#catalogue-apicatalog)).
 ([ADR 0016](adr/0016-speech-to-text.md)); it needs ORT GenAI, so the
 llama.cpp-only bench lane reports `false`. `delete` means the build serves
 [Model removal](#model-removal-delete-apidelete). `rerank` means the build
-serves [Rerank](#rerank-post-v1rerank); it needs llama.cpp. `runtime`
+serves [Rerank](#rerank-post-v1rerank); it needs llama.cpp. `ollama_show`
+means the build serves `GET /api/version` and `POST /api/show`
+([Ollama connection checks](#ollama-connection-checks-apiversion-apishow)). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -471,6 +477,30 @@ full volume; those are answered by the pull itself. `installed` and `pullable`
 are independent: an installed entry keeps the `pullable` its catalogue checks
 give.
 
+### Ollama connection checks (`/api/version`, `/api/show`)
+
+Some Ollama-mode clients probe these two routes before they send a request
+(#1167). xllama is not affiliated with Ollama.
+
+- `GET /api/version` returns `{"version":"1.13.0.3683"}`: xllama's package
+  version, the string `/health` reports. It is never an Ollama version, and it
+  has four parts, which a client that expects semver may not parse.
+- `POST /api/show` takes `{"model":"<id>"}`; `name` is accepted when `model` is
+  absent, and `verbose` is ignored. Invalid JSON or a missing id is `400`, an
+  id `/api/tags` does not list is `404 {"error":"model '<id>' not found"}`. The
+  reply has only these fields:
+  - `capabilities`: `completion` (a chat model), `tools`, `thinking` (it
+    reasons by default or on request) and `embedding`, each only when the
+    model has it, from the same facts as `/v1/models`;
+  - `details`: `{"format":"gguf"}` for a GGUF model, otherwise `{}`;
+  - `model_info`, GGUF only: `general.architecture` and
+    `<architecture>.context_length` (the trained context), read from the file
+    header without its tensors; a key that cannot be read is left out;
+  - `parameters`: `"num_ctx <n>"`, the context `/v1/models` reports as `n_ctx`.
+
+  There is no `modelfile`, `template`, `license`, `system` or `modified_at`.
+  It takes no compute permit and reads the session as the model list does.
+
 ### Native Ollama generation (`/api/chat`, `/api/generate`)
 
 Both routes translate the native body into the same chat request
@@ -482,9 +512,12 @@ same ones; only the reply is written as native Ollama objects.
 - `/api/chat` takes `messages` (roles `system`, `user`, `assistant`, `tool`;
   string content) and optional `tools`. An assistant message replays its
   `tool_calls` with `function.arguments` as an object; each result follows as
-  a `tool` message naming the call in `tool_name`. Results for a repeated name
-  bind in call order and are rendered in the order the assistant made the
-  calls. The follow-up may omit `tools`: the transcript still renders through
+  a `tool` message. A result binds to the oldest open call named in
+  `tool_name` when it is set; otherwise to the open call whose id is
+  `tool_call_id` (the id a client gave, or the one xllama assigned); otherwise
+  to the oldest open call. `tool_name` and `tool_call_id` that name different
+  calls, an empty `tool_call_id`, or a result with no open call left is 400.
+  Results are rendered in the order the assistant made the calls. The follow-up may omit `tools`: the transcript still renders through
   the GGUF template, with no tool offered.
 - `/api/generate` takes `prompt` and an optional `system`, rendered as one
   user turn through the model's chat template (there is no raw mode).
@@ -1152,7 +1185,9 @@ run in one physical microbatch. Inputs beyond
 that limit are truncated when `truncate=true` (default), or rejected with 400 when
 `truncate=false`.
 
-Embedding models retain their own pooling behavior from GGUF metadata. The API does not inject task prefixes automatically: clients must prepend the appropriate instruction strings themselves. Models can be downloaded only from the built-in model list; `/api/show` and full Ollama model-management parity are not implemented.
+Embedding models retain their own pooling behavior from GGUF metadata. The API does not inject task prefixes automatically: clients must prepend the appropriate instruction strings themselves. Models can be downloaded only from the built-in model list; full Ollama model-management parity is not implemented: `/api/show` reports
+what [Ollama connection checks](#ollama-connection-checks-apiversion-apishow)
+lists, and `/api/create`, `/api/copy` and `/api/push` are not served.
 
 ### Preferences (`POST /v1/preferences`)
 

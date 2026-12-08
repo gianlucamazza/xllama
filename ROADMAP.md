@@ -56,10 +56,13 @@ a gamepad UI and an opt-in LAN integration surface. The
    multi-step agent runs measured on Series S at the larger context (in
    progress). Routes and residency rules are in the
    [LAN API reference](docs/api-endpoint.md).
-3. **Editions.** The Developer Mode (sideload) edition is the published
-   one. The reduced Store edition is in preparation, not published (closed
-   test readiness: [#971](https://github.com/gianlucamazza/xllama/issues/971));
-   [editions.md](docs/editions.md) compares the two. Licence
+3. **Editions.** Both editions are published. The reduced edition has been
+   on the [Microsoft Store for Xbox](https://apps.microsoft.com/detail/9MVMXZJ6QTKP) since 2026-12-03 (version 1.12),
+   and the Developer Mode (sideload) edition stays the full one;
+   [editions.md](docs/editions.md) compares the two. Store follow-ups:
+   [#971](https://github.com/gianlucamazza/xllama/issues/971) and
+   [#1047](https://github.com/gianlucamazza/xllama/issues/1047) to
+   [#1051](https://github.com/gianlucamazza/xllama/issues/1051). Licence
    review and App versus Game measurements stay in the
    [release readiness plan](docs/release-readiness.md).
    The research release still needs

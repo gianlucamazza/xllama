@@ -447,7 +447,11 @@ of the host job `training/jobs/qwen25-coder-0.5b-marker.json` as trained model
 `lora-rt-gate` (`adapter.gguf`, a schema 2 provenance on `qwen25-coder-0.5b`,
 `.complete`), selects it, and passes when the log shows the runtime LoRA
 applied and a chat of this run carries the marker; the base must already be
-downloaded, and the gate removes what it uploaded. `inapp-train-cancel` stops the same flow 60 s
+downloaded, and the gate removes what it uploaded. The install and the removal
+are `scripts/console-install-adapter.sh` (`install <dir>`, `remove <id>`). The
+same script puts any other adapter on the console. It installs only on a base
+that matches its catalogue pin, never over another trained model, and writes
+`.complete` last. `inapp-train-cancel` stops the same flow 60 s
 in (the autopilot `start_train` timeout asks for the stop that Cancel asks for)
 and passes when the outcome is `cancelled`, `result.json` says `aborted`, and no
 model or manifest entry was published. Each chat gate pins its starting settings
