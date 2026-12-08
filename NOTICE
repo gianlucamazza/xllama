@@ -3,8 +3,9 @@
 This file is an attribution list for the packages xllama distributes.
 It is **not** legal advice. Verify licence texts against the versions
 actually shipped in each release (`uwp/packages.config`, `vendor/*/SHA256SUMS`,
-submodule pin). Redistributed runtime licence texts also ship in the MSIX
-under `licenses/`.
+submodule pin). Redistributed runtime licence texts, the licence texts of the
+Store catalogue models, this file (`licenses/NOTICE`) and xllama's own licence
+(`licenses/xllama-LICENSE`) also ship in the MSIX under `licenses/`.
 
 ## xllama
 
@@ -76,6 +77,10 @@ TAESD: MIT. Author: madebyollin. Source: https://huggingface.co/madebyollin/taes
 SmolLM2: Apache-2.0. Author: HuggingFaceTB. Source: https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct. Modified by xllama: converted to ONNX int4 (`smollm2-360m-cpu-int4`) and ONNX fp16 with RMSNorm nodes decomposed into primitive ops for DirectML (`smollm2-360m-dml-fp16-v2`); upstream revision not recorded.
 
 SmolLM2-1.7B: Apache-2.0. Author: HuggingFaceTB. Source: https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct. Modified by xllama: converted to ONNX int4 (`smollm2-1.7b-cpu-int4`); upstream revision not recorded. The model-card licence check used Hugging Face revision 31b70e2e869a7173562077fd711b654946d38674; that is the licence check, not the conversion input.
+
+LFM2.5-230M and LFM2.5-350M (the Store catalogue models): LFM Open License v1.0. Licensor: Liquid AI, Inc. Source: https://huggingface.co/LiquidAI/LFM2.5-230M-GGUF and https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF. Downloaded unchanged from the source. Licence texts: LICENSES/LiquidAI-LFM2.5-230M-LICENSE and LICENSES/LiquidAI-LFM2.5-350M-LICENSE, also packaged in the MSIX under `licenses/`.
+
+Whisper (speech-to-text, Developer Mode edition): Apache-2.0. Author: OpenAI. Source: https://huggingface.co/openai/whisper-base and https://huggingface.co/openai/whisper-small. Modified by xllama: exported to ONNX Runtime GenAI format (`whisper-base-cpu-fp32`, `whisper-small-dml-fp16`); details in LICENSES/openai-whisper-base-cpu-fp32-NOTICE and LICENSES/openai-whisper-small-dml-fp16-NOTICE.
 
 Qwen3.5-0.8B: Apache-2.0. Author: Qwen (Alibaba Cloud). Source: https://huggingface.co/Qwen/Qwen3.5-0.8B. GGUF quantisation: https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF. Redistributed unchanged by xllama; quantized by unsloth.
 
