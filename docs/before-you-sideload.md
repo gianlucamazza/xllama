@@ -1,13 +1,13 @@
 # Read before sideloading
 
-xllama runs only on an Xbox console in **Developer Mode**. These notes are the
-full list that used to live on the README. The README keeps a short checklist
-and links here.
+xllama has two editions: a reduced Microsoft Store edition, and a Developer
+Mode edition you sideload. These notes are the full list for the sideload
+path that used to live on the README. The README keeps a short checklist
+and links here. The split is in [editions.md](editions.md).
 
-- **Developer Mode only.** xllama runs only on an Xbox console in Developer
-  Mode, Microsoft's program for developing and testing apps. To activate it,
-  you need your own Partner Center developer account, and you must accept
-  Microsoft's
+- **Developer Mode sideload.** This guide covers the Developer Mode edition.
+  To activate Developer Mode you need your own Partner Center developer
+  account, and you must accept Microsoft's
   [Xbox Developer Mode Activation terms](https://learn.microsoft.com/en-us/legal/windows/agreements/xbox-one-developer-mode-activation)
   yourself. You activate Developer Mode with Microsoft's **Xbox Dev Mode**
   app from the Microsoft Store. **Xbox Dev Mode** is the Store app;
