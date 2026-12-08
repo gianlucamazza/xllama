@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 #ifndef _WIN32
@@ -342,6 +343,63 @@ TEST_CASE(
     CHECK(recover_downloaded_models(tmp.path / "nowhere", &error));
 }
 
+TEST_CASE("recover_downloaded_models: both .removing and .complete still deletes") {
+    const TestTmpDir tmp;
+    write_download(tmp.path, "lfm25-350m", "weights");
+    const fs::path dir = tmp.path / kModelsRootDir / "lfm25-350m";
+    std::ofstream(dir / kTrainedRemovingMarker) << "ok";
+    CHECK(fs::exists(dir / kModelCompleteMarker));
+    std::string error;
+    REQUIRE(recover_downloaded_models(tmp.path, &error));
+    CHECK_FALSE(fs::exists(dir));
+}
+
+TEST_CASE("begin then complete then recover: leftover .removing does not delete the new copy") {
+    const TestTmpDir tmp;
+    write_download(tmp.path, "lfm25-350m", "old");
+    const fs::path dir = tmp.path / kModelsRootDir / "lfm25-350m";
+    std::ofstream(dir / kTrainedRemovingMarker) << "ok";
+    CHECK(list_downloaded_models(tmp.path).empty());
+
+    ModelWriteGate writers;
+    {
+        ModelWriteOperation writer(writers, dir);
+        std::error_code ec;
+        REQUIRE(writer.begin(ec));
+        CHECK_FALSE(fs::exists(dir / kTrainedRemovingMarker));
+        CHECK_FALSE(fs::exists(dir / kModelCompleteMarker));
+        std::ofstream(dir / "model.gguf", std::ios::binary) << "new";
+        REQUIRE(writer.complete({L"model.gguf"}, ec));
+        CHECK(fs::exists(dir / kModelCompleteMarker));
+        CHECK_FALSE(fs::exists(dir / kTrainedRemovingMarker));
+    }
+    std::string error;
+    REQUIRE(recover_downloaded_models(tmp.path, &error));
+    CHECK(fs::exists(dir / "model.gguf"));
+    CHECK(fs::exists(dir / kModelCompleteMarker));
+    CHECK_FALSE(fs::exists(dir / kTrainedRemovingMarker));
+    const auto listed = list_downloaded_models(tmp.path);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].id == "lfm25-350m");
+    std::ifstream in(dir / "model.gguf", std::ios::binary);
+    const std::string body{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    CHECK(body == "new");
+}
+
+TEST_CASE("recover_downloaded_models: an empty unmarked directory stays") {
+    const TestTmpDir tmp;
+    const fs::path empty = tmp.path / kModelsRootDir / "lfm25-230m";
+    fs::create_directories(empty);
+    std::string error;
+    REQUIRE(recover_downloaded_models(tmp.path, &error));
+    CHECK(fs::is_directory(empty));
+    CHECK(fs::is_empty(empty));
+    const auto leftover = list_removable_downloaded_models(tmp.path);
+    REQUIRE(leftover.size() == 1);
+    CHECK(leftover[0].id == "lfm25-230m");
+    CHECK(leftover[0].incomplete);
+}
+
 TEST_CASE("list_downloaded_models: the legacy models/personalized directory is omitted") {
     const TestTmpDir tmp;
     write_download(tmp.path, kPersonalizedModelId, "legacy");
@@ -412,6 +470,22 @@ TEST_CASE("remove_downloaded_model: shards, a .part, a sidecar and a nested dire
 }
 
 #ifndef _WIN32
+TEST_CASE("recover_downloaded_models: a directory symlink is not followed") {
+    const TestTmpDir tmp;
+    const fs::path outside = tmp.path / "outside";
+    fs::create_directories(outside);
+    std::ofstream(outside / "secret") << "keep";
+    std::ofstream(outside / kTrainedRemovingMarker) << "ok";
+    const fs::path link = tmp.path / kModelsRootDir / "lfm25-230m";
+    fs::create_directories(tmp.path / kModelsRootDir);
+    REQUIRE(::symlink(outside.c_str(), link.c_str()) == 0);
+    std::string error;
+    REQUIRE(recover_downloaded_models(tmp.path, &error));
+    CHECK(fs::exists(outside / "secret"));
+    CHECK(fs::exists(outside / kTrainedRemovingMarker));
+    CHECK(fs::is_symlink(link));
+}
+
 TEST_CASE("list_downloaded_models: a directory symlink is not listed as downloaded") {
     const TestTmpDir tmp;
     write_download(tmp.path, "lfm25-350m", "weights");

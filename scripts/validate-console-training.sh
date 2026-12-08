@@ -537,12 +537,13 @@ LORA_RT_ID="lora-rt-gate"
 LORA_RT_BASE="${LORA_RT_BASE:-qwen25-coder-0.5b}"
 LORA_RT_OUT="${LORA_RT_OUT:-${REPO_ROOT}/training/out/qwen25-coder-0.5b-marker}"
 
+# Install and removal are scripts/console-install-adapter.sh's: the catalogue
+# pin of the base, the refusal to replace an existing trained\<id>, and the
+# .complete written last (removed first).
+INSTALL_ADAPTER="${SCRIPT_DIR}/console-install-adapter.sh"
+
 lora_rt_cleanup() {
-	stop_app || return 1
-	delete_file "adapter.gguf" "trained\\${LORA_RT_ID}"
-	delete_file "provenance.json" "trained\\${LORA_RT_ID}"
-	delete_file ".complete" "trained\\${LORA_RT_ID}"
-	echo "  cleanup: trained\\${LORA_RT_ID} removed (the app drops the empty directory)"
+	"$INSTALL_ADAPTER" remove "$LORA_RT_ID"
 }
 
 validate_lora_rt() {
@@ -552,73 +553,19 @@ validate_lora_rt() {
 		echo "FAIL: need ${ad} (run training/host/run_job.sh training/jobs/qwen25-coder-0.5b-marker.json)"
 		return 1
 	}
-	# The base's weight file, checked against its catalogue pin the way the app
-	# checks a download (model_file_plan.h): exact size when the entry gives
-	# one, and the sha256 when it pins one. Presence alone does not prove a
-	# finished download. A directory provisioned by scripts/provision-models.sh
-	# has no .complete marker (that script uploads the files only); the pin is
-	# what the app itself trusts, so it is what the gate checks.
-	local state base_file base_bytes base_sha
-	read -r base_file base_bytes base_sha < <(python3 -c 'import json, sys
-for e in json.load(open(sys.argv[1]))["models"]:
-    if e["name"] == sys.argv[2]:
-        f = next(f for f in e["files"] if f["filename"].endswith(".gguf"))
-        print(f["filename"], f.get("approx_bytes", 0), f.get("sha256") or "-")' \
-		"${REPO_ROOT}/uwp/models/manifest.json" "$LORA_RT_BASE") || true
-	[[ -n "${base_file:-}" ]] || {
-		echo "FAIL: ${LORA_RT_BASE} is not a catalogue GGUF entry"
-		return 1
-	}
-	local have_bytes
-	have_bytes=$("${DEPLOY}" list-localstate "$PFN" "models\\${LORA_RT_BASE}" 2>/dev/null | python3 -c 'import json, sys
-items = json.load(sys.stdin).get("Items", [])
-print(next((i.get("FileSize", 0) for i in items if i.get("Name") == sys.argv[1]), ""))' "$base_file") || have_bytes=""
-	[[ -n "$have_bytes" ]] || {
-		echo "FAIL: the base ${LORA_RT_BASE} (${base_file}) is not on the console; download it once (select it in Settings)"
-		return 1
-	}
-	if [[ "$base_bytes" != 0 && "$have_bytes" != "$base_bytes" ]]; then
-		echo "FAIL: ${base_file} is ${have_bytes} bytes, the catalogue pins ${base_bytes}: an unfinished download"
-		return 1
-	fi
-	if [[ "$base_sha" != "-" ]]; then
-		local got_sha
-		fetch_file "$base_file" "${TMPDIR_LOCAL}/lora-rt-base.gguf" "models\\${LORA_RT_BASE}"
-		got_sha=$(sha256sum "${TMPDIR_LOCAL}/lora-rt-base.gguf" 2>/dev/null | cut -d' ' -f1)
-		rm -f "${TMPDIR_LOCAL}/lora-rt-base.gguf"
-		[[ "$got_sha" == "$base_sha" ]] || {
-			echo "FAIL: ${base_file} sha256 ${got_sha:-unreadable} is not the catalogue pin ${base_sha}"
-			return 1
-		}
-	fi
-	local pin_note="${have_bytes} bytes"
-	[[ "$base_sha" != "-" ]] && pin_note+=", sha256 ${base_sha:0:12}…"
-	echo "  ok: base ${LORA_RT_BASE} matches its catalogue pin (${pin_note})"
-	state=$(remote_file_state "trained" "$LORA_RT_ID" "provenance.json")
-	[[ "$state" == "absent" ]] || {
-		echo "FAIL: trained\\${LORA_RT_ID} is already on the console (${state}); this gate would replace it"
-		return 1
-	}
-	local prov_dir="${TMPDIR_LOCAL}/lora-rt"
+	local stage="${TMPDIR_LOCAL}/lora-rt"
+	mkdir -p "$stage"
+	cp "$ad" "${stage}/adapter.gguf"
 	python3 "${REPO_ROOT}/training/host/trained_provenance.py" model \
 		--id "$LORA_RT_ID" --display "Runtime LoRA (training validation)" \
-		--gguf "$ad" --method lora_adapter --adapter --base-id "$LORA_RT_BASE" \
+		--gguf "${stage}/adapter.gguf" --method lora_adapter --adapter --base-id "$LORA_RT_BASE" \
 		--base-source "host marker job training/jobs/qwen25-coder-0.5b-marker.json" \
-		--out "$prov_dir" >/dev/null || {
+		--out "$stage" >/dev/null || {
 		echo "FAIL: could not write the adapter's provenance"
 		return 1
 	}
-	stop_app || return 1
-	echo "  uploading the adapter to trained\\${LORA_RT_ID}..."
-	"${DEPLOY}" mkdir-localstate "$PFN" "trained" >/dev/null || true
-	"${DEPLOY}" mkdir-localstate "$PFN" "trained\\${LORA_RT_ID}" >/dev/null
-	: >"${TMPDIR_LOCAL}/.complete"
-	if ! upload_file "$ad" "trained\\${LORA_RT_ID}" "adapter.gguf" ||
-		! upload_file "${prov_dir}/provenance.json" "trained\\${LORA_RT_ID}" "provenance.json" ||
-		! upload_file "${TMPDIR_LOCAL}/.complete" "trained\\${LORA_RT_ID}" ".complete"; then
-		lora_rt_cleanup
-		return 1
-	fi
+	# A refusal (base not pinned, id already there) leaves the console as it was.
+	"$INSTALL_ADAPTER" install "$stage" | sed 's/^/  /' || return 1
 
 	local marker ap_rc=0 cid
 	cid=$(new_temp_chat "ap-train-lora-rt") || {

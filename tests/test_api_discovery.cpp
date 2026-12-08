@@ -1,5 +1,6 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
+#include "test_tmpdir.h"
 #include "xllama/api_discovery.h"
 #include "xllama/chat_prompt.h"
 #include "xllama/llama_patches.h"
@@ -7,6 +8,10 @@
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
+
+#ifdef XLLAMA_USE_LLAMA
+    #include "gguf.h"
+#endif
 
 using nlohmann::json;
 
@@ -34,7 +39,8 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["capabilities"]["catalog"] == false);
     CHECK(j["capabilities"]["delete"] == false);
     CHECK(j["capabilities"]["rerank"] == false);
-    CHECK(j["capabilities"].size() == 20);
+    CHECK(j["capabilities"]["ollama_show"] == false);
+    CHECK(j["capabilities"].size() == 21);
     // The accepted sampling fields, from the same table the request is checked against.
     CHECK(j["sampling"] ==
           json::array({"temperature", "top_p", "top_k", "repetition_penalty", "seed"}));
@@ -84,6 +90,7 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
 #endif
     CHECK(caps.catalog);
     CHECK(caps.delete_trained);
+    CHECK(caps.ollama_show);
 }
 
 TEST_CASE("catalog_lists_entry leaves out withdrawn ids and diffusion assets") {
@@ -347,4 +354,117 @@ TEST_CASE("a reranker reports capabilities.rerank in /v1/models and /api/catalog
     const json c = json::parse(xllama::catalog_json({entry}))["data"][0];
     CHECK(c["capabilities"] ==
           json({{"reasoning", false}, {"embedding", false}, {"rerank", true}}));
+}
+
+TEST_CASE("ollama_version_json reports the package version, not an Ollama version") {
+    const json j = json::parse(xllama::ollama_version_json("1.13.0.3683"));
+    CHECK(j == json({{"version", "1.13.0.3683"}}));
+}
+
+TEST_CASE("parse_ollama_show_request takes model, else the legacy name") {
+    CHECK(xllama::parse_ollama_show_request(R"({"model":"lfm25-350m"})").model == "lfm25-350m");
+    CHECK(xllama::parse_ollama_show_request(R"({"name":"lfm25-350m","verbose":true})").model ==
+          "lfm25-350m");
+    // "model" wins when both are present, even if it is invalid.
+    CHECK_FALSE(
+        xllama::parse_ollama_show_request(R"({"model":7,"name":"lfm25-350m"})").error.empty());
+    for (const char* bad : {"", "{", "[]", R"({})", R"({"model":""})", R"({"model":null})"}) {
+        CAPTURE(bad);
+        const auto r = xllama::parse_ollama_show_request(bad);
+        CHECK_FALSE(r.error.empty());
+        CHECK(r.model.empty());
+    }
+}
+
+TEST_CASE("ollama_show_json lists only the capabilities a model has") {
+    xllama::ModelInfo chat;
+    chat.id = "lfm25-350m";
+    chat.kind = "gguf";
+    chat.role = "chat";
+    chat.tools = true;
+    json j = json::parse(xllama::ollama_show_json(chat, {}));
+    CHECK(j["capabilities"] == json::array({"completion", "tools"}));
+    CHECK(j["details"] == json({{"format", "gguf"}}));
+
+    xllama::ModelInfo thinker = chat;
+    thinker.tools = false;
+    thinker.reasoning_control = true;
+    CHECK(json::parse(xllama::ollama_show_json(thinker, {}))["capabilities"] ==
+          json::array({"completion", "thinking"}));
+
+    xllama::ModelInfo embed;
+    embed.kind = "gguf";
+    embed.role = "embedding";
+    embed.embedding = true;
+    CHECK(json::parse(xllama::ollama_show_json(embed, {}))["capabilities"] ==
+          json::array({"embedding"}));
+
+    xllama::ModelInfo rerank;
+    rerank.kind = "gguf";
+    rerank.role = "rerank";
+    rerank.rerank = true;
+    CHECK(json::parse(xllama::ollama_show_json(rerank, {}))["capabilities"] == json::array());
+
+    xllama::ModelInfo image;
+    image.kind = "diffusion";
+    image.role = "image";
+    CHECK(json::parse(xllama::ollama_show_json(image, {}))["capabilities"] == json::array());
+
+    xllama::ModelInfo onnx;
+    onnx.kind = "ort-genai";
+    onnx.role = "chat";
+    j = json::parse(xllama::ollama_show_json(onnx, {}));
+    CHECK(j["details"] == json::object());
+    CHECK_FALSE(j.contains("model_info"));
+    for (const char* absent : {"modelfile", "template", "license", "system", "modified_at"})
+        CHECK_FALSE(j.contains(absent));
+}
+
+TEST_CASE("ollama_show_json omits model_info keys it cannot read") {
+    xllama::ModelInfo m;
+    m.kind = "gguf";
+    m.role = "chat";
+    CHECK(json::parse(xllama::ollama_show_json(m, {}))["model_info"] == json::object());
+    xllama::GgufHeaderInfo arch_only;
+    arch_only.architecture = "lfm2";
+    CHECK(json::parse(xllama::ollama_show_json(m, arch_only))["model_info"] ==
+          json({{"general.architecture", "lfm2"}}));
+    xllama::GgufHeaderInfo full;
+    full.architecture = "lfm2";
+    full.context_length = 128000;
+    CHECK(json::parse(xllama::ollama_show_json(m, full))["model_info"] ==
+          json({{"general.architecture", "lfm2"}, {"lfm2.context_length", 128000}}));
+}
+
+TEST_CASE("ollama_show_json parameters carries num_ctx from the session context") {
+    xllama::ModelInfo m;
+    m.kind = "gguf";
+    m.role = "chat";
+    CHECK_FALSE(json::parse(xllama::ollama_show_json(m, {})).contains("parameters"));
+    m.n_ctx = 4096;
+    CHECK(json::parse(xllama::ollama_show_json(m, {}))["parameters"] == "num_ctx 4096");
+}
+
+TEST_CASE("gguf_header_info reads the architecture and trained context, else nothing") {
+    const TestTmpDir tmp;
+    CHECK(xllama::gguf_header_info((tmp.path / "missing.gguf").string()).architecture.empty());
+#ifdef XLLAMA_USE_LLAMA
+    const auto write = [&](const char* name, bool with_ctx) {
+        gguf_context* g = gguf_init_empty();
+        gguf_set_val_str(g, "general.architecture", "lfm2");
+        if (with_ctx)
+            gguf_set_val_u32(g, "lfm2.context_length", 128000);
+        const std::string path = (tmp.path / name).string();
+        const bool ok = gguf_write_to_file(g, path.c_str(), /*only_meta=*/true);
+        gguf_free(g);
+        REQUIRE(ok);
+        return path;
+    };
+    const auto full = xllama::gguf_header_info(write("full.gguf", true));
+    CHECK(full.architecture == "lfm2");
+    CHECK(full.context_length == 128000);
+    const auto bare = xllama::gguf_header_info(write("bare.gguf", false));
+    CHECK(bare.architecture == "lfm2");
+    CHECK(bare.context_length == 0);
+#endif
 }
