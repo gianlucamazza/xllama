@@ -153,7 +153,7 @@ UWP/AppContainer limits apply (no mmap, no dlopen, no registry, no arbitrary pat
 | Use      | Choose a model       | [model tiers](docs/using-the-app.md#model-tiers-chat-coding-thinking) |
 | Use      | Model catalogue      | [model-matrix.md](docs/model-matrix.md)                               |
 | Use      | Privacy and security | [privacy.md](docs/privacy.md) · [SECURITY.md](SECURITY.md)            |
-| Use      | Release notes        | [v1.12.0](docs/releases/v1.12.0.md) · [CHANGELOG.md](CHANGELOG.md)    |
+| Use      | Release notes        | [v1.13.0](docs/releases/v1.13.0.md) · [CHANGELOG.md](CHANGELOG.md)    |
 | Build    | Architecture         | [architecture.md](docs/architecture.md)                               |
 | Build    | Build from source    | [crossbuild-console.md](docs/crossbuild-console.md)                   |
 | Build    | Platform limits      | [uwp-constraints.md](docs/uwp-constraints.md)                         |

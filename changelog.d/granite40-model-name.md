@@ -1,1 +1,0 @@
-- **`granite40-h-tiny` now reports a model name and maker.** Discovery (`/v1/models`, `/api/catalog`) lists it as "Granite 4.0 H Tiny" by IBM, like every other catalogue entry, instead of the bare id.

@@ -1,1 +1,0 @@
-- **The docs quote the first-run notice as the app shows it: "not affiliated with or endorsed by Microsoft".** `docs/install-release.md` and the Store listing drafts in `docs/release-readiness.md` still said "not affiliated with Microsoft", shorter than the dialog text since #1068.

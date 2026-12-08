@@ -1,1 +1,0 @@
-- **`probe-asr.sh` refuses a `--runs` the probe cannot honour.** The device probe reads 1..8 runs per clip and silently fell back to 4 for anything else, so `--runs 24` measured 4 runs per clip (seen on the #1059 repetition run). The script now stops with an error and points to repeating the clip in `--clips` for more samples.

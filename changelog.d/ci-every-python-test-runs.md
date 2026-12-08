@@ -1,1 +1,0 @@
-- **CI runs every Python test module.** `tests/test_readme_coherence.py` and `tests/test_sdk_reference.py` were in no workflow step; they now run, and `check-coherence.py` fails on a `tests/test_*.py` that no workflow names and ctest does not run.

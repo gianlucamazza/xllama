@@ -1,6 +1,0 @@
-- **LFM2.5 1.2B Thinking leaves the catalogue (#981).** On the host GSM8K (100 frozen items) `lfm25-1.2b-thinking` answered 45 at the 1024-token product cap with 80 answers cut off, 73 at 2048 with 57 cut, and 68 to 70 with a llama.cpp reasoning budget inside 1024. `qwen3-1.7b` answers 85 at 1024 without reasoning. Reasoning control moves to a per-request reasoning budget (#680); LFM3 1.7B can enter only through the #522 ladder. Receipts: `bench/results/2026-12-02-reasoning-tier-gsm8k/`. The model is retired, not withdrawn, so a console that already has it keeps a working non-catalogue model:
-  - The LAN API still lists and serves it, and its reasoning is still stripped for display (the name says `thinking`).
-  - The chat picker drops it, unless it is the active model, which shows as "lfm25-1.2b-thinking (custom)".
-  - Selecting it no longer sets Max new tokens to 1024; the Settings value applies.
-  - It can no longer be downloaded. Delete it from `LocalState\models\lfm25-1.2b-thinking` to reclaim its 731 MB.
-- **The `thinkcut` and `thinkdone` console gates run on `lfm25-8b-a1b` (#981).** It is the catalogue's remaining thinking model; `provision-models.sh --all-test` and `install-latest-build.sh --provision` seed it instead (3.57 GB).

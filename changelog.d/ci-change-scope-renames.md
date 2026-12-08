@@ -1,1 +1,0 @@
-- **A file moved into `docs/` no longer passes as a documentation-only change (developer-facing).** `scripts/ci-change-scope.py` diffs with `--no-renames`, so a rename counts as a change to both its old and its new path. Before, `git diff` reported only the new path, and a pull request that moved code into `docs/` skipped the UWP package build and the CodeQL analysis.

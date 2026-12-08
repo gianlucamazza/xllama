@@ -1,1 +1,0 @@
-- **Granite 4.2 3B proposes tool calls over the LAN API.** `validate-api.sh tools` passes on `granite42-3b`: the forced proposal, the tool-result turn, the SSE stream, and the 400s for oversized and conflicting tools. It is the check the Phi-4-mini it replaced did not pass (`bench/results/2026-12-01-granite42-v080/`).

@@ -1,1 +1,0 @@
-- **Two console drivers can keep a receipt as the device wrote it.** `scripts/probe-asr.sh --raw-out DIR` saves `asr-result.json` and its marker byte for byte, and `scripts/validate-logit-parity.sh` does the same for `logits.done` when `RAW_RECEIPT_DIR` is set. Both drivers delete those files from the console when they finish, so the bytes could not be checked afterwards (#1044).

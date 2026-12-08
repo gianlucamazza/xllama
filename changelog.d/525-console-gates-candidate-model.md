@@ -1,1 +1,0 @@
-- **The console context gates run on a candidate model, and clean up its KV snapshot.** `validate-console.sh longchat` and `kvsnap` take `XLLAMA_GATE_MODEL=<catalogue id>` (default `lfm25-350m`). Removing a gate's temporary chat now also deletes its `LocalState\kv\<chat id>.kv` snapshot and checks that it is gone; before, every `kvsnap` run left one behind (120 MB for Granite).
