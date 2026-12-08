@@ -148,6 +148,7 @@ add_library(xllama STATIC
     src/bridge/tool_transcript.cpp
     src/bridge/tool_request.cpp
     src/bridge/tool_template.cpp
+    src/bridge/train_render.cpp
     src/bridge/cli.cpp
     src/bridge/training.cpp
     src/bridge/device_train.cpp
