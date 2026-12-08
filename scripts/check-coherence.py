@@ -2093,8 +2093,9 @@ def check_benchmark_summary(cat, err, good, root: Path = ROOT):
 
         for rel in perf_docs:
             for no, line in text_units((root / rel).read_text(encoding="utf-8")):
-                # LAN end-to-end figures are a different measure; the Series X
-                # check below ties them to their CSV.
+                # LAN end-to-end timings are a different measure from the
+                # generated decode rows; public docs do not quote Series X
+                # tok/s.
                 if "end to end" in line or "end-to-end" in line:
                     continue
                 # A unit that carries its own date is history ("then 97.9 on
@@ -2139,39 +2140,6 @@ def check_benchmark_summary(cat, err, good, root: Path = ROOT):
                     )
         if not stale:
             good(f"perf figures next to catalogue ids match the summary ({checked} lines)")
-
-        # The Series X LAN end-to-end figures are not in the generated
-        # summary; positioning quotes them, so derive them from the raw CSV
-        # they come from and require that doc to say exactly that. The README
-        # does not quote Series X figures.
-        sx_path = root / "bench/results/series-x-end-to-end-2026-11-13.csv"
-        sx: dict[tuple[str, str], list[float]] = defaultdict(list)
-        sx_lines = sx_path.read_text(encoding="utf-8").strip().splitlines()
-        sx_head = sx_lines[0].split(",")
-        for line in sx_lines[1:]:
-            c = dict(zip(sx_head, line.split(",")))
-            sx[(c["designation"], c["batch"])].append(float(c["end_to_end_tok_s"]))
-
-        def sx_mean(key: tuple[str, str]) -> str:
-            return f"{sum(sx[key]) / len(sx[key]):.1f}"
-
-        pre = [sum(v) / len(v) for k, v in sx.items() if k[0] == "pre-game"]
-        sx_want = {
-            "docs/positioning.md": (
-                f"{sx_mean(('post-game', 'heavy-2'))} tok/s",
-                f"{min(pre):.1f} to {max(pre):.1f} tok/s",
-                "series-x-end-to-end-2026-11-13.csv",
-            ),
-        }
-        sx_bad = 0
-        for rel, wants in sx_want.items():
-            text = (root / rel).read_text(encoding="utf-8")
-            for want in wants:
-                if want not in text:
-                    sx_bad += 1
-                    err(f"{rel}: Series X LAN figure {want!r} (from {sx_path.name}) missing")
-        if not sx_bad:
-            good(f"Series X LAN figures match {sx_path.name}")
 
         # benchmarks.md prose outside the generated blocks is history: it may
         # quote a number with its date and package, but it may not call a number
