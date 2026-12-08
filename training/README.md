@@ -118,6 +118,15 @@ render itself and trains on it:
   `lora.epochs` passes on `lora.target_modules`, with `holdout_fraction`,
   `early_stop_patience` and `min_heldout_loss_decrease` read on a held-out
   share chosen by each sample's token ids (`metrics.json`);
+- every `lora.checkpoint_steps` optimizer steps, and after each held-out
+  reading, `adapter/trainer_state/checkpoint-<step>/` keeps the adapter, the
+  optimizer, the scheduler, the RNG state and the held-out tracker (best
+  epoch, patience). `RESUME=1` continues an interrupted run from its last
+  complete checkpoint, on the same batches. The trainer refuses a resume
+  whose data or settings differ from the run's (`adapter/run.json`), and a
+  fresh start over an unfinished run. A checkpoint cut short has no
+  `trainer_state.json`; it is skipped and removed. The adapter exported is the
+  best epoch's (`adapter/best/`), not the last one's;
 - `merge: false` exports the adapter only, as
   `trained/<name>/adapter.gguf` with a provenance on `base_id`, the catalogue
   model it loads on (#1076).

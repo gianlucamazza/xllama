@@ -23,6 +23,7 @@ import argparse
 import hashlib
 import json
 import random
+import shutil
 import sys
 from pathlib import Path
 
@@ -33,10 +34,11 @@ from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
     DataCollatorForLanguageModeling,
-    EarlyStoppingCallback,
     Trainer,
+    TrainerCallback,
     TrainingArguments,
 )
+from transformers.trainer_callback import ExportableState
 
 
 MARKER = "XLLAMA-LORA-OK"
@@ -237,6 +239,14 @@ def main() -> int:
     ap.add_argument("--holdout-fraction", type=float, default=0.0)
     ap.add_argument("--early-stop-patience", type=int, default=0)
     ap.add_argument("--min-heldout-loss-decrease", type=float, default=0.0)
+    ap.add_argument(
+        "--checkpoint-steps", type=int, default=10,
+        help="--rendered: save a resumable checkpoint every N optimizer steps",
+    )
+    ap.add_argument(
+        "--resume", action="store_true",
+        help="--rendered: continue the run in --out from its last complete checkpoint",
+    )
     args = ap.parse_args()
 
     random.seed(args.seed)
@@ -335,8 +345,104 @@ def main() -> int:
     return 0
 
 
+RUN_FILE = "run.json"  # the run's fingerprint and base loss, in --out
+STATE_DIR = "trainer_state"  # checkpoint-<step>/ directories, in --out
+BEST_DIR = "best"  # the adapter of the epoch with the lowest held-out loss
+
+
+def write_json_atomic(path: Path, doc: dict) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def run_fingerprint(args: argparse.Namespace, rendered_sha: str) -> dict:
+    """What a resumed run must share with the run it continues: the data and
+    every setting that changes the optimisation."""
+    return {
+        "rendered_sha256": rendered_sha,
+        "model": str(args.model),
+        "rank": args.rank,
+        "alpha": args.alpha,
+        "lr": args.lr,
+        "epochs": args.epochs,
+        "max_seq": args.max_seq,
+        "seed": args.seed,
+        "grad_accum": args.grad_accum,
+        "target_modules": args.target_modules or "",
+        "holdout_fraction": args.holdout_fraction,
+        "early_stop_patience": args.early_stop_patience,
+        "checkpoint_steps": args.checkpoint_steps,
+    }
+
+
+def last_complete_checkpoint(state_dir: Path) -> Path | None:
+    """The newest checkpoint-<step>/ that holds trainer_state.json, which the
+    Trainer writes last: a checkpoint cut short has none, and resuming from it
+    would silently start over. Incomplete ones newer than it are removed, so
+    checkpoint rotation never keeps them in place of a complete one."""
+    if not state_dir.is_dir():
+        return None
+    steps = sorted(
+        (int(d.name.split("-", 1)[1]), d)
+        for d in state_dir.iterdir()
+        if d.is_dir() and d.name.startswith("checkpoint-") and d.name.split("-", 1)[1].isdigit()
+    )
+    while steps and not (steps[-1][1] / "trainer_state.json").is_file():
+        print(f"removing incomplete checkpoint {steps[-1][1].name}", file=sys.stderr)
+        shutil.rmtree(steps.pop()[1])
+    return steps[-1][1] if steps else None
+
+
+class HeldoutTracker(TrainerCallback, ExportableState):
+    """Held-out readings at the end of each epoch: keeps the adapter of the
+    lowest one in BEST_DIR, stops after ``patience`` epochs without a lower
+    one, and asks for a checkpoint after every reading, so a resumed run knows
+    the best epoch and the patience count. Its attributes are saved in each
+    checkpoint (ExportableState) and rebuilt from them on resume, which is why
+    it holds only JSON values; the model comes with each event."""
+
+    def __init__(self, best_dir: str = "", patience: int = 0, loss_base: float = float("inf")):
+        self.best_dir = best_dir
+        self.patience = patience
+        self.best_loss = loss_base  # an epoch must beat the base to count
+        self.best_step = 0  # 0: no epoch beat the base yet
+        self.stale = 0  # readings since the last lower one
+
+    def state(self) -> dict:
+        return {
+            "args": {"best_dir": self.best_dir, "patience": self.patience},
+            "attributes": {
+                "best_loss": self.best_loss,
+                "best_step": self.best_step,
+                "stale": self.stale,
+            },
+        }
+
+    def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
+        if state.global_step == 0 or not metrics or "eval_loss" not in metrics:
+            return control  # the base's reading, before training
+        loss = float(metrics["eval_loss"])
+        if loss < self.best_loss:
+            self.best_loss, self.best_step, self.stale = loss, state.global_step, 0
+            best = Path(self.best_dir)
+            tmp = best.with_name(best.name + ".tmp")
+            shutil.rmtree(tmp, ignore_errors=True)
+            model.save_pretrained(str(tmp))
+            shutil.rmtree(best, ignore_errors=True)
+            tmp.replace(best)
+        else:
+            self.stale += 1
+            if self.patience and self.stale >= self.patience:
+                control.should_training_stop = True
+        control.should_save = True
+        return control
+
+
 def train_rendered(args: argparse.Namespace, model, tokenizer) -> int:
-    """Tool samples: loss on the assistant turn, optional held-out reading."""
+    """Tool samples: loss on the assistant turn, optional held-out reading,
+    checkpoints every ``--checkpoint-steps`` optimizer steps (``--resume``)."""
+    rendered_bytes = args.rendered.read_bytes()
     rows = read_rendered(args.rendered)
     held = [r for r in rows if is_heldout(r["tokens"], args.holdout_fraction)]
     train = [r for r in rows if not is_heldout(r["tokens"], args.holdout_fraction)]
@@ -354,21 +460,41 @@ def train_rendered(args: argparse.Namespace, model, tokenizer) -> int:
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0
 
     args.out.mkdir(parents=True, exist_ok=True)
-    per_epoch = "epoch" if eval_ds is not None else "no"
+    run_path = args.out / RUN_FILE
+    state_dir = args.out / STATE_DIR
+    fingerprint = run_fingerprint(args, hashlib.sha256(rendered_bytes).hexdigest())
+    resume_from = None
+    run: dict = {"fingerprint": fingerprint}
+    if args.resume:
+        if not run_path.is_file():
+            raise SystemExit(f"--resume: no run to resume in {args.out}")
+        run = json.loads(run_path.read_text(encoding="utf-8"))
+        if run.get("fingerprint") != fingerprint:
+            changed = sorted(
+                k for k in fingerprint if run.get("fingerprint", {}).get(k) != fingerprint[k]
+            )
+            raise SystemExit(f"--resume: this run differs from the one in {args.out}: {changed}")
+        resume_from = last_complete_checkpoint(state_dir)
+        print(f"resuming from {resume_from or 'the start (no complete checkpoint)'}", file=sys.stderr)
+    elif run_path.exists() or state_dir.exists():
+        raise SystemExit(f"{args.out} holds a run: pass --resume, or remove it to start over")
+    write_json_atomic(run_path, run)
+
     targs = TrainingArguments(
-        output_dir=str(args.out / "trainer_state"),
+        output_dir=str(state_dir),
         per_device_train_batch_size=1,
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=args.grad_accum,
         num_train_epochs=args.epochs,
         learning_rate=args.lr,
         logging_steps=10,
-        eval_strategy=per_epoch,
-        save_strategy=per_epoch,
+        eval_strategy="epoch" if eval_ds is not None else "no",
+        # Optimizer, scheduler and RNG state too, so a resumed run continues on
+        # the same batches; the tracker adds one after each held-out reading.
+        save_strategy="steps",
+        save_steps=args.checkpoint_steps,
         save_total_limit=2,
-        load_best_model_at_end=eval_ds is not None,
-        metric_for_best_model="eval_loss",
-        greater_is_better=False,
+        restore_callback_states_from_checkpoint=True,
         report_to=[],
         seed=args.seed,
         bf16=False,
@@ -377,35 +503,47 @@ def train_rendered(args: argparse.Namespace, model, tokenizer) -> int:
         dataloader_num_workers=0,
         dataloader_pin_memory=False,
     )
-    callbacks = []
-    if args.early_stop_patience > 0:
-        callbacks.append(EarlyStoppingCallback(early_stopping_patience=args.early_stop_patience))
     trainer = Trainer(
         model=model,
         args=targs,
         train_dataset=train_ds,
         eval_dataset=eval_ds,
         data_collator=collate_rendered(pad_id),
-        callbacks=callbacks,
     )
     heldout: dict[str, object] = {}
     if eval_ds is not None:
-        heldout["loss_base"] = trainer.evaluate()["eval_loss"]
-    trainer.train()
+        if "loss_base" not in run:
+            run["loss_base"] = trainer.evaluate()["eval_loss"]
+            write_json_atomic(run_path, run)
+        heldout["loss_base"] = run["loss_base"]
+        trainer.add_callback(
+            HeldoutTracker(str(args.out / BEST_DIR), args.early_stop_patience, run["loss_base"])
+        )
+    trainer.train(resume_from_checkpoint=str(resume_from) if resume_from else None)
+
+    adapter_files = ("adapter_config.json", "adapter_model.safetensors")
     if eval_ds is not None:
-        # train() starts a fresh log: its readings are the epochs' only.
+        tracker = next(c for c in trainer.callback_handler.callbacks if isinstance(c, HeldoutTracker))
         heldout["loss_by_epoch"] = [
             e["eval_loss"] for e in trainer.state.log_history if "eval_loss" in e
         ]
-        heldout["loss_trained"] = trainer.evaluate()["eval_loss"]  # the best epoch's weights
+        heldout["best_step"] = tracker.best_step
+        if tracker.best_step == 0:
+            raise SystemExit(
+                f"learning: no epoch lowered the held-out loss below the base's "
+                f"({run['loss_base']:.4f}); no adapter written"
+            )
+        heldout["loss_trained"] = tracker.best_loss
     metrics = {
         "train_samples": len(train),
         "heldout_samples": len(held),
         "target_tokens": target_tokens,
         "epochs_run": trainer.state.epoch,
+        "global_step": trainer.state.global_step,
+        "resumed_from": resume_from.name if resume_from else None,
         "heldout": heldout,
     }
-    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    write_json_atomic(args.out / "metrics.json", metrics)
     if args.min_heldout_loss_decrease > 0:
         gained = float(heldout["loss_base"]) - float(heldout["loss_trained"])
         if gained < args.min_heldout_loss_decrease:
@@ -413,7 +551,12 @@ def train_rendered(args: argparse.Namespace, model, tokenizer) -> int:
                 f"learning: held-out loss fell {gained:.4f} nats per token, "
                 f"less than {args.min_heldout_loss_decrease}; no adapter written"
             )
-    model.save_pretrained(str(args.out))
+    if eval_ds is not None:
+        # The best epoch's weights, not the last epoch's.
+        for name in adapter_files:
+            shutil.copy(args.out / BEST_DIR / name, args.out / name)
+    else:
+        model.save_pretrained(str(args.out))
     tokenizer.save_pretrained(str(args.out))
     print(f"adapter saved to {args.out}; held-out {heldout}", file=sys.stderr)
     return 0

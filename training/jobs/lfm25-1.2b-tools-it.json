@@ -17,6 +17,7 @@
     "seed": 42,
     "learning_rate": 0.0002,
     "max_seq": 1024,
+    "checkpoint_steps": 10,
     "target_modules": ["q_proj", "k_proj", "v_proj", "w1", "w2", "w3"]
   },
   "holdout_fraction": 0.1,

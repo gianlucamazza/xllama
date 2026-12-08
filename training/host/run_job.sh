@@ -9,6 +9,11 @@
 #      --local-dir X` gives X/qad).
 #      SERVED_GGUF=<file> (dataset_format tool_samples): the GGUF the console
 #      serves; its template and tokenizer render the samples (#1173).
+#      RESUME=1 (tool_samples): continue an interrupted run from its last
+#      complete checkpoint (every lora.checkpoint_steps optimizer steps). The
+#      trainer refuses when the data or a setting differs from that run, and
+#      refuses to start over on a run it did not finish unless RESUME=1 or the
+#      run's adapter/ directory is removed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -53,6 +58,7 @@ emit("TARGET_MODULES", ",".join(lora.get("target_modules") or []))
 emit("HOLDOUT", job.get("holdout_fraction", 0))
 emit("PATIENCE", job.get("early_stop_patience", 0))
 emit("MIN_DECREASE", job.get("min_heldout_loss_decrease", 0))
+emit("CHECKPOINT_STEPS", lora.get("checkpoint_steps", 10))
 emit("OUT", job.get("out_dir", "training/out/job"))
 emit("RANK", lora.get("rank", 8))
 emit("ALPHA", lora.get("alpha", 16))
@@ -223,6 +229,8 @@ if [[ "${DATASET_FORMAT}" == "tool_samples" ]]; then
 fi
 
 # --- train ---
+RESUME_ARGS=()
+[[ "${RESUME:-0}" == "1" ]] && RESUME_ARGS=(--resume)
 if [[ "${SKIP_TRAIN:-0}" != "1" && "${DATASET_FORMAT}" == "tool_samples" ]]; then
   ensure_venv
   mark_stage train
@@ -239,7 +247,9 @@ if [[ "${SKIP_TRAIN:-0}" != "1" && "${DATASET_FORMAT}" == "tool_samples" ]]; the
     ${TARGET_MODULES:+--target-modules "${TARGET_MODULES}"} \
     --holdout-fraction "${HOLDOUT}" \
     --early-stop-patience "${PATIENCE}" \
-    --min-heldout-loss-decrease "${MIN_DECREASE}"
+    --min-heldout-loss-decrease "${MIN_DECREASE}" \
+    --checkpoint-steps "${CHECKPOINT_STEPS}" \
+    "${RESUME_ARGS[@]}"
 elif [[ "${SKIP_TRAIN:-0}" != "1" ]]; then
   ensure_venv
   mark_stage train

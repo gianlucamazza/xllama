@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # Copyright (c) 2024 Gianluca Mazza
 # SPDX-License-Identifier: MIT
-"""train_lora.py --rendered: the loss mask and the held-out share, without ML
-dependencies (torch is stood in for by plain lists)."""
+"""train_lora.py --rendered: the loss mask, the held-out share and the
+checkpoints a run resumes from, without ML dependencies (torch is stood in for
+by plain lists, the Trainer's events by plain objects)."""
 
+import argparse
 import importlib.util
+import json
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -29,10 +33,14 @@ def load_trainer():
         setattr(peft, name, Mock())
     transformers = types.ModuleType("transformers")
     for name in ("AutoModelForCausalLM", "AutoTokenizer", "DataCollatorForLanguageModeling",
-                 "EarlyStoppingCallback", "Trainer", "TrainingArguments"):
+                 "Trainer", "TrainingArguments"):
         setattr(transformers, name, Mock())
+    transformers.TrainerCallback = type("TrainerCallback", (), {})
+    trainer_callback = types.ModuleType("transformers.trainer_callback")
+    trainer_callback.ExportableState = type("ExportableState", (), {})
     modules = {"torch": torch, "torch.utils": types.ModuleType("torch.utils"),
-               "torch.utils.data": data, "peft": peft, "transformers": transformers}
+               "torch.utils.data": data, "peft": peft, "transformers": transformers,
+               "transformers.trainer_callback": trainer_callback}
     spec = importlib.util.spec_from_file_location(
         "host_train_lora_rendered", ROOT / "training/host/train_lora.py")
     module = importlib.util.module_from_spec(spec)
@@ -69,6 +77,99 @@ class RenderedSampleTests(unittest.TestCase):
         self.assertFalse(any(self.trainer.is_heldout(r, 0.0) for r in rows))
         self.assertTrue(set(map(tuple, held)) <= {
             tuple(r) for r in rows if self.trainer.is_heldout(r, 0.5)})
+
+
+
+class FakeModel:
+    """Saves an adapter the way PeftModel.save_pretrained does, tagged."""
+
+    def __init__(self):
+        self.tag = "epoch-1"
+
+    def save_pretrained(self, path):
+        Path(path).mkdir(parents=True)
+        Path(path, "adapter_model.safetensors").write_text(self.tag)
+
+
+class Control:
+    should_save = False
+    should_training_stop = False
+
+
+class CheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.trainer = load_trainer()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp))
+
+    def checkpoint(self, step, complete=True):
+        d = self.tmp / f"checkpoint-{step}"
+        d.mkdir()
+        if complete:
+            (d / "trainer_state.json").write_text("{}")
+        return d
+
+    def test_resume_skips_and_removes_a_checkpoint_cut_short(self):
+        self.assertIsNone(self.trainer.last_complete_checkpoint(self.tmp / "none"))
+        self.checkpoint(10)
+        good = self.checkpoint(20)
+        cut = self.checkpoint(30, complete=False)
+        (self.tmp / "checkpoint-x").mkdir()
+        self.assertEqual(self.trainer.last_complete_checkpoint(self.tmp), good)
+        self.assertFalse(cut.exists())
+        # Step order, not name order: checkpoint-100 is newer than checkpoint-20.
+        self.assertEqual(self.trainer.last_complete_checkpoint(self.tmp), good)
+        newest = self.checkpoint(100)
+        self.assertEqual(self.trainer.last_complete_checkpoint(self.tmp), newest)
+
+    def test_a_run_resumes_only_with_the_same_data_and_settings(self):
+        args = argparse.Namespace(
+            model="m", rank=16, alpha=32, lr=2e-4, epochs=2, max_seq=1024, seed=42,
+            grad_accum=4, target_modules="q_proj", holdout_fraction=0.1,
+            early_stop_patience=1, checkpoint_steps=10)
+        base = self.trainer.run_fingerprint(args, "sha-a")
+        self.assertEqual(base, self.trainer.run_fingerprint(args, "sha-a"))
+        self.assertNotEqual(base, self.trainer.run_fingerprint(args, "sha-b"))
+        args.lr = 1e-4
+        self.assertNotEqual(base, self.trainer.run_fingerprint(args, "sha-a"))
+        json.dumps(base)  # it is stored in run.json
+
+    def test_the_tracker_keeps_the_best_epoch_and_stops_on_patience(self):
+        best = self.tmp / "best"
+        tracker = self.trainer.HeldoutTracker(str(best), patience=1, loss_base=1.3)
+        model = FakeModel()
+        state = argparse.Namespace(global_step=0)
+        control = Control()
+        # The base's own reading, before training, changes nothing.
+        tracker.on_evaluate(None, state, control, metrics={"eval_loss": 1.3}, model=model)
+        self.assertFalse(control.should_save or best.exists())
+
+        state.global_step = 54
+        tracker.on_evaluate(None, state, control, metrics={"eval_loss": 0.4}, model=model)
+        self.assertTrue(control.should_save)  # a checkpoint follows every reading
+        self.assertEqual((best / "adapter_model.safetensors").read_text(), "epoch-1")
+        self.assertEqual((tracker.best_step, tracker.best_loss), (54, 0.4))
+
+        # A resumed run rebuilds the tracker from its saved state.
+        saved = tracker.state()
+        tracker = self.trainer.HeldoutTracker(**saved["args"])
+        for name, value in saved["attributes"].items():
+            setattr(tracker, name, value)
+
+        model.tag = "epoch-2"
+        state.global_step = 108
+        control = Control()
+        tracker.on_evaluate(None, state, control, metrics={"eval_loss": 0.5}, model=model)
+        self.assertTrue(control.should_training_stop)
+        self.assertEqual((best / "adapter_model.safetensors").read_text(), "epoch-1")
+        self.assertEqual(tracker.best_step, 54)
+
+    def test_no_epoch_below_the_base_leaves_no_best(self):
+        tracker = self.trainer.HeldoutTracker(str(self.tmp / "best"), patience=0, loss_base=0.2)
+        state = argparse.Namespace(global_step=10)
+        tracker.on_evaluate(None, state, Control(), metrics={"eval_loss": 0.3}, model=FakeModel())
+        self.assertEqual(tracker.best_step, 0)
+        self.assertFalse((self.tmp / "best").exists())
 
 
 if __name__ == "__main__":
