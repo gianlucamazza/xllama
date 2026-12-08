@@ -10,6 +10,7 @@
 
 namespace xllama {
 
+    #ifndef XLLAMA_STORE_SKU
 void MainPageController::AppendFeedbackControls(
     winrt::Windows::UI::Xaml::Documents::Paragraph const& paragraph, size_t assistant_index) {
     using namespace winrt::Windows::UI::Xaml::Controls;
@@ -160,6 +161,7 @@ winrt::fire_and_forget MainPageController::ShowCorrectionDialog(size_t assistant
         self->SetStatus(L"Correction failed: " + ::xllama::utf8_to_wstring(err), StatusKind::Error);
     }
 }
+    #endif // !XLLAMA_STORE_SKU
 
 bool MainPageController::SaveCurrentConversation(bool partial) {
     if (m_current.id.empty())
@@ -246,9 +248,11 @@ void MainPageController::RenderConversation() {
                 incomplete.Text(L" [incomplete]");
                 reply.last().Inlines().Append(incomplete);
             }
+    #ifndef XLLAMA_STORE_SKU
             Paragraph controls;
             AppendFeedbackControls(controls, message_index);
             m_outputBody.Blocks().Append(controls);
+    #endif
         }
         m_outputBody.Blocks().Append(Paragraph()); // spacing
     }
@@ -278,9 +282,11 @@ void MainPageController::FinalizeStreamedTurn(const std::string& output_text) {
     m_reply.reset();
     m_reply_text.clear();
     // The assistant message was just pushed onto m_current.messages.
+    #ifndef XLLAMA_STORE_SKU
     Paragraph controls;
     AppendFeedbackControls(controls, m_current.messages.size() - 1);
     m_outputBody.Blocks().Append(controls);
+    #endif
     m_outputBody.Blocks().Append(Paragraph()); // spacing
     m_currentParagraph = Paragraph();
     m_outputBody.Blocks().Append(m_currentParagraph);

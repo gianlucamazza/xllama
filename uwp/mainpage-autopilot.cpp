@@ -666,6 +666,10 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             // every numerical CSV row / compare the fresh binary distributions.
             log_output("[autopilot] " + a.op + ": ui-process complete\n");
         } else if (a.op == "rate") {
+    #ifdef XLLAMA_STORE_SKU
+            throw std::runtime_error("action " + std::to_string(i) +
+                                     " rate: not available in Store SKU");
+    #else
             // Preference capture (training hybrid loop): append last user+assistant
             // turn to LocalState\training\samples.jsonl with label like|dislike|...
             std::string label = ::xllama::wstring_to_utf8(a.arg);
@@ -689,6 +693,7 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
             if (!saved)
                 throw std::runtime_error("action " + std::to_string(i) + " rate: " + rate_err);
             log_output("[autopilot] rate label=" + label + " appended preference sample\n");
+    #endif // !XLLAMA_STORE_SKU
         } else if (a.op == "start_train") {
             // Phase 11 (#116): in-process personalize; non-blocking start, then wait.
             if (!not_running() || m_train_running.load())
