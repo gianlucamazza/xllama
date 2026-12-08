@@ -2241,9 +2241,15 @@ def _md_header_names(cells: list[str]) -> list[str]:
     return [re.sub(r"\*", "", c).strip() for c in cells]
 
 
-def matrix_store_ids(text: str) -> set[str] | None:
-    """Catalogue ids whose Store cell is a yes-mark. None if no Store column."""
+def matrix_store_ids(text: str) -> tuple[set[str] | None, list[str]]:
+    """Catalogue ids whose Store cell is a yes-mark.
+
+    A Store-yes row must contribute a hyphenated catalogue id or it is an
+    error that names the row (empty cell, `—`, or a backticked token with
+    no hyphen). None for the set if no Store column exists.
+    """
     found: set[str] = set()
+    problems: list[str] = []
     saw_column = False
     lines = text.splitlines()
     i = 0
@@ -2255,6 +2261,7 @@ def matrix_store_ids(text: str) -> set[str] | None:
                 saw_column = True
                 store_i = names.index("Store")
                 cat_i = names.index("Catalogue")
+                model_i = names.index("Model") if "Model" in names else None
                 i += 1
                 if i < len(lines) and set(lines[i].strip()) <= set("|:- "):
                     i += 1
@@ -2263,11 +2270,26 @@ def matrix_store_ids(text: str) -> set[str] | None:
                     if len(row) > max(store_i, cat_i):
                         mark = re.sub(r"[*_`]", "", row[store_i]).strip().casefold()
                         if mark in STORE_YES_MARKS:
-                            found.update(STORE_MODEL_ID_RE.findall(row[cat_i]))
+                            cell = row[cat_i]
+                            ids = STORE_MODEL_ID_RE.findall(cell)
+                            if ids:
+                                found.update(ids)
+                            else:
+                                named = (
+                                    model_i is not None
+                                    and model_i < len(row)
+                                    and row[model_i].strip()
+                                )
+                                label = row[model_i].strip() if named else "(unnamed)"
+                                got = cell.strip() or "(empty)"
+                                problems.append(
+                                    f"docs/model-matrix.md Store yes row {label}: "
+                                    f"Catalogue cell has no catalogue id (got {got})"
+                                )
                     i += 1
                 continue
         i += 1
-    return found if saw_column else None
+    return (found if saw_column else None), problems
 
 
 def editions_store_ids(text: str) -> set[str] | None:
@@ -2317,7 +2339,9 @@ def check_store_edition_facts(cat, err, good, root: Path = ROOT) -> None:
     want_list = ", ".join(sorted(want)) if want else "(none)"
 
     mm_text = (root / "docs/model-matrix.md").read_text(encoding="utf-8")
-    got_mm = matrix_store_ids(mm_text)
+    got_mm, row_errs = matrix_store_ids(mm_text)
+    for msg in row_errs:
+        err(msg)
     if got_mm is None:
         err(
             "docs/model-matrix.md has no Store column; expected store: true "
@@ -2327,7 +2351,7 @@ def check_store_edition_facts(cat, err, good, root: Path = ROOT) -> None:
         mm_errs = _store_set_errors("docs/model-matrix.md Store column", got_mm, want)
         for msg in mm_errs:
             err(msg)
-        if not mm_errs:
+        if not mm_errs and not row_errs:
             good(
                 f"model-matrix Store column matches manifest store: true "
                 f"({len(want)} models)"

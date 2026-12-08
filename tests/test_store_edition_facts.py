@@ -114,6 +114,20 @@ class StoreColumnTests(Tree):
             self.errors,
         )
 
+    def test_malformed_catalogue_id_on_store_yes_row_fails(self):
+        # Store yes with a backticked id that has no hyphen must not be
+        # dropped: the valid Store rows still match the manifest, so the set
+        # comparison would pass without a row error.
+        self.write(matrix=MATRIX.replace("`gemma3-270m` | —", "`lfm25` | yes"))
+        self.run_check()
+        self.assertTrue(
+            any(
+                "Store yes row Gemma-3-270M" in m and "no catalogue id" in m and "`lfm25`" in m
+                for m in self.errors
+            ),
+            self.errors,
+        )
+
 
 class EditionsStoreListTests(Tree):
     def test_extra_store_model_in_editions_fails(self):
