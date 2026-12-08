@@ -188,16 +188,17 @@ def verify_capabilities(caps):
 
     Schema 3 (#933): the capture creates nothing on the backend's device, so
     it reports the backend's own DIRECT queue and must not report a COMPUTE or
-    COPY queue. Schema 2 is the recorded receipts: the capture created both
+    COPY queue. Schema 4 adds `shader_model_highest`, the HighestShaderModel the
+    runtime returned; `shader_model_through_6_4` must then be it clamped to 6.4. Schema 2 is the recorded receipts: the capture created both
     as temporary queues, and each queue carries GetDeviceRemovedReason read
     right after it; removal, once seen, is sticky. In both, the DIRECT queue
     must report an intact device.
     """
     if (not isinstance(caps, dict) or type(caps.get("schema_version")) is not int
-            or caps["schema_version"] not in (2, 3)):
+            or caps["schema_version"] not in (2, 3, 4)):
         raise ValueError("unknown D3D12 capability schema")
     probed = ("direct", "compute", "copy") if caps["schema_version"] == 2 else ("direct",)
-    if caps["schema_version"] == 3 and ("compute_queue" in caps or "copy_queue" in caps):
+    if caps["schema_version"] >= 3 and ("compute_queue" in caps or "copy_queue" in caps):
         raise ValueError("a schema 3 receipt must not report a COMPUTE or COPY queue")
     if caps.get("device_created") is not True or caps.get("backend_ready") is not True:
         raise ValueError("selftest requires a created device and a ready backend")
@@ -216,6 +217,17 @@ def verify_capabilities(caps):
                          ("shader_model_through_6_4", ("5.1", "6.0", "6.1", "6.2", "6.3", "6.4"))):
         if key not in caps or (caps[key] is not None and caps[key] not in allowed):
             raise ValueError(f"invalid capability {key}")
+    models = ("5.1",) + tuple(f"6.{minor}" for minor in range(10))
+    if caps["schema_version"] >= 4:
+        if "shader_model_highest" not in caps or (caps["shader_model_highest"] is not None
+                                                  and caps["shader_model_highest"] not in models):
+            raise ValueError("invalid capability shader_model_highest")
+        raw = caps["shader_model_highest"]
+        clamped = None if raw is None else min(raw, "6.4", key=models.index)
+        if caps["shader_model_through_6_4"] != clamped:
+            raise ValueError("shader_model_through_6_4 is not shader_model_highest clamped to 6.4")
+    elif "shader_model_highest" in caps:
+        raise ValueError("schema 2 and 3 have no shader_model_highest")
     for key, bits in (("wave_lane_count_min", 32), ("wave_lane_count_max", 32),
                       ("local_budget_bytes", 64), ("local_usage_bytes", 64)):
         uint_field(caps, key, bits)

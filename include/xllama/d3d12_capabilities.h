@@ -25,7 +25,9 @@ struct D3d12DeviceCapabilities {
     std::optional<std::string> adapter_luid; // boot-local identifier, high and low words in hex
     std::optional<bool> software_adapter;
     std::optional<std::string> feature_level_through_12_1;
-    std::optional<std::string> shader_model_through_6_4;
+    // The shader model clamped to 6.4, the highest packaged compute target, and
+    // the HighestShaderModel the runtime returned, not clamped (schema 4, E9).
+    std::optional<std::string> shader_model_through_6_4, shader_model_highest;
     std::optional<unsigned> resource_binding_tier, resource_heap_tier;
     std::optional<std::uint32_t> root_signature_query_hresult;
     std::optional<std::string> root_signature_through_1_1;
