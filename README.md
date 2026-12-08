@@ -12,7 +12,7 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22118437.svg)](https://doi.org/10.5281/zenodo.22118437)
 <!-- XLLAMA_DOI_END -->
 
-Supported on Series S and Series X. The project's own figures are measured on a Series S; Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. Those Series X figures are labelled as such ([details](docs/positioning.md#series-x)).
+Supported on Series S and Series X. The project's own figures are measured on a Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. Those Series X figures are labelled as such ([details](docs/positioning.md#series-x)).
 On a Series S, the recommended model LFM2.5-350M generates text at **98.9 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
 
 Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor (xllama 1.7.0.1495, [discussion #434](https://github.com/gianlucamazza/xllama/discussions/434); raw runs in [`series-x-end-to-end-2026-11-13.csv`](bench/results/series-x-end-to-end-2026-11-13.csv)), not by the project:

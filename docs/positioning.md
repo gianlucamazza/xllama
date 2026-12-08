@@ -10,7 +10,7 @@ Release status in [release-readiness.md](release-readiness.md); LAN protocol in
 
 xllama is a local inference stack that runs on Xbox Series X|S consoles in
 Developer Mode. Supported on Series S and Series X. The project measures on
-Series S; Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. It has four
+Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. It has four
 parts, described in [architecture.md](architecture.md): the C++ core library,
 the LAN server, the Developer Mode app, and the research report.
 

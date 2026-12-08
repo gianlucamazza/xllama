@@ -1,7 +1,7 @@
 # Install a release build on Xbox Series S and Series X consoles
 
 Install a tagged app release or a specific CI MSVC package on an Xbox in
-Developer Mode. Supported on Series S and Series X. The project measures on Series S; Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor.
+Developer Mode. Supported on Series S and Series X. The project measures on Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor.
 On the [releases page](https://github.com/gianlucamazza/xllama/releases),
 look for the newest app tag (`v*`). Its notes identify the exact CI package
 and validation results. Research tags (`research-v*`) do not contain an app MSIX.
