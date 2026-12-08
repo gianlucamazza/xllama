@@ -1,6 +1,6 @@
 # Using xllama on Xbox Series S and Series X consoles
 
-Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor. Published speed figures are Developer Mode (Game designation) measurements on Series S; Store (App-mode) speeds are not measured — see [editions.md](./editions.md). The product is the local
+Gamepad UI for the on-console **demo shell**. Supported on Series S and Series X. The project measures on Series S. Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia). Published speed figures are Developer Mode (Game designation) measurements on Series S; Store (App-mode) speeds are not measured — see [editions.md](./editions.md). The product is the local
 inference stack (games and assistants), not this chat surface — see
 [positioning.md](./positioning.md). For sideload steps see
 [install-release.md](./install-release.md); for recommended models and settings see

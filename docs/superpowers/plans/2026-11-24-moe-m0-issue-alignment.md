@@ -119,8 +119,7 @@ dated checkpoint; do not rewrite older checkpoints.
   before M1 GPU work.
 - #421 and #422 remain open on their existing Series X / matched-matrix
   gates. This program's new tests run on Series S only. Any Series X
-  figure is attributed exactly as "Series X testing by Joshua
-  Henne (Eidon Labs Inc.), xllama contributor"; never "validated" or
+  figure is attributed exactly as "Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia)"; never "validated" or
   "certified".
 - #479 still awaits an agreed cache candidate. No parallel extraction.
 - M1 GPU, M2 contributor SSD, and M3–M5 are **not** authorized from this
