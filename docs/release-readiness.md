@@ -102,7 +102,7 @@ designation then runs much slower ([#457](https://github.com/gianlucamazza/xllam
 | SKU                              | Channel                                           | Surfaces                                                            |
 | -------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
 | **dev** (default today)          | Developer Mode sideload                           | LAN API, bench flags, USB path, full catalogue                      |
-| **reduced** (`XLLAMA_STORE_SKU`) | Not published; CI artifact for console smoke only | No LAN, no bench/USB research paths; curated catalogue; disclaimers |
+| **reduced** (`XLLAMA_STORE_SKU`) | Microsoft Store for Xbox, since 2026-12-03 (1.12) | No LAN, no bench/USB research paths; curated catalogue; disclaimers |
 
 Compile-time flag: `XLLAMA_STORE_SKU`. Dev package identity
 (`GianlucaMazza.xllama` / `CN=xllama-dev`) must **not** be broken for existing
@@ -278,8 +278,10 @@ allowlist draft** — not legal advice; re-verify before shipping.
 
 ### Go/no-go
 
-- [ ] **Go** only if: App-vs-Game acceptable, core catalogue licences OK,
-      generative-AI bar accepted (or text-only fallback).
+- [x] **Go** only if: App-vs-Game acceptable, core catalogue licences OK,
+      generative-AI bar accepted (or text-only fallback). Outcome: go. The
+      reduced edition went live on the Microsoft Store for Xbox on
+      2026-12-03 (1.12); [editions.md](editions.md) has the current split.
 - [ ] **Stop / pivot** to “public Developer Mode only” if App mode is unusable
       for the intended product, or model/AI policy blocks a public cut.
 

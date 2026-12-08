@@ -1,13 +1,13 @@
 # Store and Developer Mode editions
 
-xllama has two console builds. The Developer Mode edition, which you sideload
-from this repository's Releases, is the published one. The reduced Microsoft
-Store edition (`XLLAMA_STORE_SKU`) is in preparation and not published: it is
-a CI artifact for console smoke tests, and no Store submission has been made
-([release-readiness.md](release-readiness.md),
-[#971](https://github.com/gianlucamazza/xllama/issues/971)). This page is the
-source of truth for the user-visible split. Other pages link here instead of
-restating the table.
+xllama has two console builds, both published. The Developer Mode edition is
+the one you sideload from this repository's Releases. The reduced edition
+(`XLLAMA_STORE_SKU`) is on the
+[Microsoft Store for Xbox](https://apps.microsoft.com/detail/9MVMXZJ6QTKP): version 1.12 went live on 2026-12-03. The
+table describes the code on `main`. A change made since then reaches the Store
+with a later Store update, so the version installed from the Store can be
+behind this page. This page is the source of truth for the user-visible split.
+Other pages link here instead of restating the table.
 
 There is no default model. LFM2.5-350M (`lfm25-350m`) is the catalogue
 `recommended` entry.
