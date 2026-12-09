@@ -5,7 +5,7 @@
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>
+#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|token|compat|all>
 #
 #   spike  bind gate only: GET / -> HTTP 200 (proves the StreamSocketListener
 #          survives the Series S firewall/PLM). No inference.
@@ -83,6 +83,11 @@
 #          and all; console-localstate-restore.sh). An unreadable snapshot
 #          stops before the probe.
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
+#   token  LocalState\api-token.txt (#968): writes a random token, restarts the
+#          app, checks discovery stays open, 401 with WWW-Authenticate without
+#          or with a wrong token, 200 with it, then removes the file and
+#          restarts. Refuses to run when api-token.txt already exists. Not
+#          part of `all`.
 #   compat native Ollama /api/chat and /api/generate (validate-api-compat.py):
 #          NDJSON and JSON framing, refused options and fields, think,
 #          load-only requests, a tool proposal and its replay, and busy while a
@@ -164,6 +169,18 @@ on_exit() {
 }
 trap 'on_exit "$?"' EXIT
 case "${1:-}" in
+token)
+	# The token mode writes api-token.txt; it runs only on a console without
+	# one, so the exit trap's restore is a delete (#968).
+	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'api-token.txt' || {
+		echo "Error: could not read api-token.txt before the run" >&2
+		exit 1
+	}
+	if [[ "${LOCALSTATE_ORIGINAL[api-token.txt]:-}" != absent ]]; then
+		echo "Error: api-token.txt already exists or could not be read; not probing" >&2
+		exit 1
+	fi
+	;;
 prefs | framing | all)
 	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'training\samples.jsonl' || {
 		echo "Error: could not save training\\samples.jsonl before the run" >&2
@@ -252,6 +269,62 @@ wait_endpoint() {
 
 # --- spike gate ------------------------------------------------------------
 
+# --- token gate (#968) -----------------------------------------------------
+
+# api-token.txt, read when the listener starts: with a token, discovery stays
+# open and every other route answers 401 without the right Bearer token. The
+# file is removed and the app restarted afterwards, so the API is open again.
+validate_token() {
+	echo '=== token: LocalState api-token.txt (#968) ==='
+	local token verdict=0 code
+	token=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+	printf '# validate-api.sh token\n%s\n' "$token" >"${TMPDIR_LOCAL}/api-token.txt"
+	upload_file "${TMPDIR_LOCAL}/api-token.txt"
+	restart_app
+	wait_endpoint 120 || return 1
+	status_of() { curl -sS -m 15 -o "${TMPDIR_LOCAL}/token-body.json" -D "${TMPDIR_LOCAL}/token-head.txt" -w '%{http_code}' "$@" || echo 000; }
+	expect() {
+		local want="$1" label="$2"
+		shift 2
+		code=$(status_of "$@")
+		if [[ "$code" == "$want" ]]; then
+			echo "  ok: ${label} -> ${code}"
+		else
+			echo "  FAIL: ${label} -> ${code}, expected ${want}: $(head -c 300 "${TMPDIR_LOCAL}/token-body.json")"
+			verdict=1
+		fi
+	}
+	expect 200 "GET /health without a token" "${API_URL}/health"
+	if ! python3 -c 'import json,sys; h=json.load(open(sys.argv[1])); sys.exit(0 if h.get("token_required") is True and h["capabilities"].get("api_token") is True else 1)' "${TMPDIR_LOCAL}/token-body.json"; then
+		echo "  FAIL: /health does not report token_required true"
+		verdict=1
+	fi
+	expect 200 "GET /v1/models without a token" "${API_URL}/v1/models"
+	# The protected probe is /api/catalog: it reads the manifest and never waits
+	# on the session, which the app's start-up pre-load holds (/api/ps is busy then).
+	expect 401 "GET /api/catalog without a token" "${API_URL}/api/catalog"
+	if ! grep -qi '^WWW-Authenticate: Bearer' "${TMPDIR_LOCAL}/token-head.txt"; then
+		echo "  FAIL: the 401 has no WWW-Authenticate: Bearer"
+		verdict=1
+	fi
+	expect 401 "GET /api/catalog with a wrong token" -H "Authorization: Bearer ${token%?}0" "${API_URL}/api/catalog"
+	expect 200 "GET /api/catalog with the token" -H "Authorization: Bearer ${token}" "${API_URL}/api/catalog"
+	expect 401 "POST /v1/chat/completions without a token" -H 'Content-Type: application/json' \
+		-d "{\"model\":\"${MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":8}" \
+		"${API_URL}/v1/chat/completions"
+	expect 200 "POST /v1/chat/completions with the token" -H 'Content-Type: application/json' \
+		-H "Authorization: Bearer ${token}" \
+		-d "{\"model\":\"${MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":8}" \
+		"${API_URL}/v1/chat/completions"
+	# Back to an open API: no file, and a listener that has re-read it.
+	delete_file "api-token.txt"
+	restart_app
+	wait_endpoint 120 || return 1
+	expect 200 "GET /api/catalog after the file is removed" "${API_URL}/api/catalog"
+	[[ $verdict -eq 0 ]] && echo "  PASS" || echo "  FAIL"
+	return $verdict
+}
+
 validate_spike() {
 	echo "=== spike: LAN bind + HTTP 200 ==="
 	start_endpoint
@@ -289,7 +362,8 @@ h = json.loads(sys.argv[1])
 assert h["status"] == "ok" and h["service"] == "xllama", h
 assert isinstance(h["version"], str) and h["version"].count(".") == 3, h["version"]
 assert isinstance(h["api"], int) and h["api"] >= 1, h["api"]
-assert h["response_formats"] == ["text"], h.get("response_formats")
+assert h["response_formats"][0] == "text", h.get("response_formats")
+assert set(h["response_formats"]) <= {"text", "json_object", "json_schema"}, h["response_formats"]
 caps = h["capabilities"]
 for key in ("tools", "tools_stream", "embeddings", "images", "pull", "preferences",
             "training_status", "reasoning_content", "reasoning_tokens", "cached_tokens"):
@@ -522,12 +596,14 @@ print(m[0].get("kind", "") if m else "")
 		verdict=1
 	fi
 
-	# A structured-output request must fail before a missing model is looked up,
+	# A malformed response_format must fail before a missing model is looked up,
 	# even when the client asked for SSE. The error is one HTTP JSON response.
+	# (json_object and json_schema are accepted since #1169; a type the server
+	# does not know stays unsupported_response_format.)
 	local format_status
 	format_status=$(curl -sS -m 15 -o "${TMPDIR_LOCAL}/format-error.json" -w '%{http_code}' \
 		-H 'Content-Type: application/json' \
-		-d '{"model":"xllama-missing-format-test-model","messages":[{"role":"user","content":"Hi"}],"stream":true,"response_format":{"type":"json_object"}}' \
+		-d '{"model":"xllama-missing-format-test-model","messages":[{"role":"user","content":"Hi"}],"stream":true,"response_format":{"type":"xml"}}' \
 		"${API_URL}/v1/chat/completions" || true)
 	if [[ "$format_status" != 400 ]] || ! python3 -c '
 import json, sys
@@ -1701,6 +1777,10 @@ transcribe)
 	validate_spike || exit 1
 	validate_transcribe
 	;;
+token)
+	validate_spike || exit 1
+	validate_token
+	;;
 compat)
 	validate_spike || exit 1
 	compat_args=(--tool-model "${TOOLS_MODEL:-$MODEL}" --ort-model "${ORT_MODEL:-}")
@@ -1733,7 +1813,7 @@ all)
 	exit $rc
 	;;
 *)
-	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>" >&2
+	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|token|compat|all>" >&2
 	exit 1
 	;;
 esac

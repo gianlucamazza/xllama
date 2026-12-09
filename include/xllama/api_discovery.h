@@ -47,6 +47,10 @@ struct ApiCapabilities {
     bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
     bool rerank = false;            // /v1/rerank (#558)
     bool ollama_show = false;       // GET /api/version and POST /api/show (#1167)
+    // response_format json_object / json_schema and Ollama `format` (#1169):
+    // /health lists the three response_formats instead of "text" alone.
+    bool structured_output = false;
+    bool api_token = false; // LocalState\api-token.txt is enforced (#968, api_auth.h)
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
@@ -65,9 +69,10 @@ std::string build_llama_cpp();
 // fields are the original body and stay first. "sampling" lists the chat
 // fields of api_sampling.h (#609). "runtime" (#611) names the llama.cpp pin
 // and the patches applied to it (llama_patches.h); it is left out when
-// |llama_cpp| is empty (a build without llama.cpp).
+// |llama_cpp| is empty (a build without llama.cpp). "token_required" (#968)
+// says whether routes other than discovery need the API token now.
 std::string health_json(const std::string& version, const ApiCapabilities& caps,
-                        const std::string& llama_cpp);
+                        const std::string& llama_cpp, bool token_required = false);
 
 struct ModelInfo {
     std::string id;
@@ -85,6 +90,8 @@ struct ModelInfo {
     bool embedding = false;
     bool rerank = false;      // role_is_rerank(role): /v1/rerank serves it
     bool ollama_chat = false; // /api/chat and /api/generate serve it (ollama_chat_model)
+    // A JSON response format can constrain its replies: a GGUF chat model (#1169).
+    bool response_format = false;
     // The sampling a request that sets none of the fields gets, and where each
     // value came from (model_sampling.h). Written for chat models only.
     bool has_sampling = false;

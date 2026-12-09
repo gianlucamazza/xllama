@@ -10,7 +10,9 @@ namespace xllama {
 
 // The grammar a GGUF chat template returns for a tool proposal (ADR 0005),
 // with its triggers already in sampler form: patterns are regexes (a template
-// WORD is escaped, a full pattern anchored), tokens are vocabulary ids.
+// WORD is escaped, a full pattern anchored), tokens are vocabulary ids. A JSON
+// response format's grammar (#1169, response_format.h) uses the same type:
+// full, with no triggers and no generation prompt.
 struct GrammarSpec {
     std::string gbnf;
     // Lazy: passive until a trigger matches, then the call rule, then only

@@ -89,6 +89,7 @@ add_executable(xllama-tests
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp
+    test_api_auth.cpp
     test_api_origin.cpp
     test_api_route.cpp
     test_sse.cpp
@@ -133,6 +134,7 @@ add_executable(xllama-tests
     test_api_request_fields.cpp
     test_reasoning_budget.cpp
     test_reasoning_control.cpp
+    test_response_format.cpp
     test_session_residency.cpp
     test_llama_patches.cpp
     test_thinking_split.cpp
