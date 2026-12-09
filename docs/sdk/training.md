@@ -18,6 +18,7 @@ struct TrainingJob {
     int steps = 120;
     int seed = 42;
     float learning_rate = 2e-4f;
+    bool tool_samples = false;
     std::string eval_prompt;
     std::string eval_expect_contains;
     double max_retention_loss_increase = 0.0;
@@ -34,6 +35,12 @@ struct TrainingJob {
 };
 ```
 
+- `tool_samples` (`"dataset_format": "tool_samples"`) marks a host PEFT job
+  whose dataset is tool-calling samples: the runner renders them with
+  `--render-train-samples` on the served GGUF and trains on the assistant turn
+  only, for `epochs` passes. It is refused on any other method or device, and
+  it is the only `lora_peft` job that takes `holdout_fraction`
+  ([Tool-calling samples](../../training/README.md#tool-calling-samples)).
 - `n_ctx_train` must be a multiple of 256 in [256, 4096]. llama.cpp rounds the
   training context up to a multiple of 256, so `validate_training_job` refuses
   any other value.

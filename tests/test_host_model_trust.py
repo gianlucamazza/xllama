@@ -47,12 +47,16 @@ class HostModelTrustTests(unittest.TestCase):
         transformers.AutoModelForCausalLM = types.SimpleNamespace(from_pretrained=model_loader)
         for name in ("DataCollatorForLanguageModeling", "Trainer", "TrainingArguments"):
             setattr(transformers, name, Mock())
+        transformers.TrainerCallback = type("TrainerCallback", (), {})
+        trainer_callback = types.ModuleType("transformers.trainer_callback")
+        trainer_callback.ExportableState = type("ExportableState", (), {})
         modules = {
             "torch": torch,
             "torch.utils": types.ModuleType("torch.utils"),
             "torch.utils.data": data,
             "peft": peft,
             "transformers": transformers,
+            "transformers.trainer_callback": trainer_callback,
         }
         spec = importlib.util.spec_from_file_location(
             "host_train_lora", ROOT / "training/host/train_lora.py"
