@@ -307,7 +307,9 @@ TEST_CASE("health_json and models_list_json report structured output") {
     CHECK(json::parse(xllama::health_json("1", caps, ""))["response_formats"] ==
           json::array({"text", "json_object", "json_schema"}));
     // It is a response format list, not a new capability key.
-    CHECK(json::parse(xllama::health_json("1", caps, ""))["capabilities"].size() == 21);
+    CHECK(json::parse(xllama::health_json("1", caps, ""))["capabilities"].size() ==
+          json::parse(xllama::health_json("1", xllama::ApiCapabilities{}, ""))["capabilities"]
+              .size());
 
     xllama::ModelInfo m;
     m.id = "lfm25-350m";
