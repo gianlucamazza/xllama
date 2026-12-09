@@ -47,6 +47,7 @@ struct ApiCapabilities {
     bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
     bool rerank = false;            // /v1/rerank (#558)
     bool ollama_show = false;       // GET /api/version and POST /api/show (#1167)
+    bool api_token = false;         // LocalState\api-token.txt is enforced (#968, api_auth.h)
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
@@ -65,9 +66,10 @@ std::string build_llama_cpp();
 // fields are the original body and stay first. "sampling" lists the chat
 // fields of api_sampling.h (#609). "runtime" (#611) names the llama.cpp pin
 // and the patches applied to it (llama_patches.h); it is left out when
-// |llama_cpp| is empty (a build without llama.cpp).
+// |llama_cpp| is empty (a build without llama.cpp). "token_required" (#968)
+// says whether routes other than discovery need the API token now.
 std::string health_json(const std::string& version, const ApiCapabilities& caps,
-                        const std::string& llama_cpp);
+                        const std::string& llama_cpp, bool token_required = false);
 
 struct ModelInfo {
     std::string id;

@@ -82,6 +82,7 @@ ApiCapabilities build_api_capabilities() {
     caps.reasoning_control = true; // #648: per model, capabilities.reasoning_control
     caps.catalog = true;           // #658: the trusted catalogue, installed or not
     caps.ollama_show = true;       // #1167: GET /api/version and POST /api/show
+    caps.api_token = true;         // #968: api-token.txt, when present, protects the routes
     return caps;
 }
 
@@ -94,7 +95,7 @@ std::string build_llama_cpp() {
 }
 
 std::string health_json(const std::string& version, const ApiCapabilities& caps,
-                        const std::string& llama_cpp) {
+                        const std::string& llama_cpp, bool token_required) {
     std::string out = "{\"status\":\"ok\",\"service\":\"xllama\",\"version\":" + quoted(version) +
                       ",\"api\":" + std::to_string(kApiContractVersion) + ",\"capabilities\":{";
     out += "\"tools\":" + std::string(boolean(caps.tools));
@@ -118,6 +119,7 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
     out += ",\"delete\":" + std::string(boolean(caps.delete_trained));
     out += ",\"rerank\":" + std::string(boolean(caps.rerank));
     out += ",\"ollama_show\":" + std::string(boolean(caps.ollama_show));
+    out += ",\"api_token\":" + std::string(boolean(caps.api_token));
     // The sampling fields a chat request may set (api_sampling.h, #609); a
     // client sends only these instead of assuming them per version.
     out += "},\"sampling\":[";
@@ -125,6 +127,7 @@ std::string health_json(const std::string& version, const ApiCapabilities& caps,
         out += std::string(i ? "," : "") + quoted(kApiSamplingFields[i].key);
     out += "]";
     out += ",\"response_formats\":[" + quoted(kTextResponseFormat) + "]";
+    out += ",\"token_required\":" + std::string(boolean(token_required));
     if (!llama_cpp.empty()) {
         out += ",\"runtime\":{\"llama_cpp\":" + quoted(llama_cpp) + ",\"patches\":[";
         for (std::size_t i = 0; i < kLlamaPatches.size(); ++i)

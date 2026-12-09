@@ -23,6 +23,7 @@
     #include "inference-bridge.h"
     #include "model-downloader.h"
     #include "xllama/api_activity.h"
+    #include "xllama/api_auth.h"
     #include "xllama/api_chat_wire.h"
     #include "xllama/api_connection.h"
     #include "xllama/api_delete.h"
@@ -147,6 +148,9 @@ StreamSocketListener g_listener{nullptr};
 // Browser origins this listener serves (#968, xllama/api_origin.h): read from
 // api-origins.txt when the listener starts, under g_state_mtx.
 ::xllama::ApiOriginPolicy g_origin_policy = ::xllama::api_origin_policy_default();
+// The LAN API token (#968, xllama/api_auth.h): read from api-token.txt when the
+// listener starts, under g_state_mtx.
+::xllama::ApiTokenPolicy g_token_policy;
 
 // Xbox blocks binding ports in [57344, 65535] (traffic is silently dropped, per
 // the UWP-on-Xbox known-issues doc); 11443 is the Device Portal. Reject those so
@@ -171,6 +175,8 @@ struct HttpRequest {
     std::string body;
     bool has_origin = false; // a browser's Origin header (#968)
     std::string origin;
+    bool has_authorization = false; // the Authorization header: the API token (#968)
+    std::string authorization;
     // 0 = a complete, exactly framed request. Otherwise the 4xx to answer with
     // (parse_http_head's codes, 400 for a short body, 408 past a deadline).
     int status = 400;
@@ -234,6 +240,8 @@ HttpRequest read_request(StreamSocket const& socket) {
     req.path = head.path;
     req.has_origin = head.has_origin;
     req.origin = head.origin;
+    req.has_authorization = head.has_authorization;
+    req.authorization = head.authorization;
     req.content_type = head.content_type;
 
     const auto body_deadline = clock::now() + ::xllama::kHttpBodyDeadline;
@@ -2761,6 +2769,26 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
         // The route table is xllama/api_route.h (host-tested).
         const ::xllama::ApiRoute route = ::xllama::resolve_api_route(req.method, req.path);
 
+        // #968: with api-token.txt, every route but discovery needs the token.
+        bool token_required = false;
+        ::xllama::ApiAuthResult auth = ::xllama::ApiAuthResult::Allowed;
+        {
+            std::lock_guard<std::mutex> lock(g_state_mtx);
+            token_required = g_token_policy.state != ::xllama::ApiTokenPolicy::State::Off;
+            auth = ::xllama::api_authorize(g_token_policy, route, req.has_authorization,
+                                           req.authorization);
+        }
+        if (auth != ::xllama::ApiAuthResult::Allowed) {
+            ::xllama::log_output("[xllama] api: refused " + req.method + " " + req.path + " (" +
+                                 (auth == ::xllama::ApiAuthResult::Missing ? "no token"
+                                  : auth == ::xllama::ApiAuthResult::Wrong ? "wrong token"
+                                                                           : "invalid token file") +
+                                 ")\n");
+            write_raw(socket, ::xllama::http_unauthorized_response(
+                                  ::xllama::api_auth_refusal_json(auth, req.path)));
+            return;
+        }
+
         // CORS preflight for browser clients (Continue.dev webview, web UIs).
         if (route == ::xllama::ApiRoute::Preflight) {
             write_cors_preflight(socket);
@@ -2772,7 +2800,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             write_response(socket, "200 OK",
                            ::xllama::health_json(package_version(),
                                                  ::xllama::build_api_capabilities(),
-                                                 ::xllama::build_llama_cpp()));
+                                                 ::xllama::build_llama_cpp(), token_required));
             return;
         }
 
@@ -3273,13 +3301,22 @@ void start_server(int requested_port) {
         const bool origins_file = origins_text.has_value();
         const ::xllama::ApiOriginPolicy origins =
             ::xllama::api_origin_policy(origins_file, origins_text.value_or(std::string{}));
+        // An absent file keeps the API open as before; an invalid one refuses
+        // every route but discovery.
+        const std::optional<std::string> token_text =
+            ::xllama::read_local_file(std::string(::xllama::kApiTokenFile));
+        const ::xllama::ApiTokenPolicy token =
+            ::xllama::api_token_policy(token_text.has_value(), token_text.value_or(std::string{}));
         listener.BindServiceNameAsync(winrt::to_hstring(std::to_string(port))).get();
         {
             std::lock_guard<std::mutex> lock(g_state_mtx);
             g_listener = listener;
             g_status = {ServerState::Running, port, {}};
             g_origin_policy = origins;
+            g_token_policy = token;
         }
+        ::xllama::log_output("[xllama] api: token " + ::xllama::describe_api_token_policy(token) +
+                             "\n");
         ::xllama::log_output("[xllama] api: browser origins " +
                              ::xllama::describe_api_origin_policy(origins, origins_file) + "\n");
         ::xllama::log_output("[xllama] api: listening on 0.0.0.0:" + std::to_string(port) +

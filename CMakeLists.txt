@@ -135,6 +135,7 @@ add_library(xllama STATIC
     src/bridge/tool_budget.cpp
     src/bridge/moe_streaming.cpp
     src/bridge/http_framing.cpp
+    src/bridge/api_auth.cpp
     src/bridge/api_origin.cpp
     src/bridge/multipart.cpp
     src/bridge/api_transcription.cpp
