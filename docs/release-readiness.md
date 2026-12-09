@@ -25,7 +25,7 @@ sampler chain) merged since the last remeasure, run
 `scripts/bench-headline-remeasure.sh` on the release package. See
 [bench/README.md § Release headline remeasure](../bench/README.md#release-headline-remeasure).
 
-Supported on Series S and Series X. The project measures on Series S. Series X testing by Joshua Henne (Eidon Labs Inc.), xllama contributor.
+Supported on Series S and Series X. The project measures on Series S. Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia).
 
 Developer Mode packages are test-signed (`CN=xllama-dev`). Store SKU
 identity is injected at build time from the `store` GitHub Environment
@@ -102,7 +102,7 @@ designation then runs much slower ([#457](https://github.com/gianlucamazza/xllam
 | SKU                              | Channel                                           | Surfaces                                                            |
 | -------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
 | **dev** (default today)          | Developer Mode sideload                           | LAN API, bench flags, USB path, full catalogue                      |
-| **reduced** (`XLLAMA_STORE_SKU`) | Not published; CI artifact for console smoke only | No LAN, no bench/USB research paths; curated catalogue; disclaimers |
+| **reduced** (`XLLAMA_STORE_SKU`) | Microsoft Store for Xbox, since 2026-12-03 (1.12) | No LAN, no bench/USB research paths; curated catalogue; disclaimers |
 
 Compile-time flag: `XLLAMA_STORE_SKU`. Dev package identity
 (`GianlucaMazza.xllama` / `CN=xllama-dev`) must **not** be broken for existing
@@ -278,8 +278,10 @@ allowlist draft** — not legal advice; re-verify before shipping.
 
 ### Go/no-go
 
-- [ ] **Go** only if: App-vs-Game acceptable, core catalogue licences OK,
-      generative-AI bar accepted (or text-only fallback).
+- [x] **Go** only if: App-vs-Game acceptable, core catalogue licences OK,
+      generative-AI bar accepted (or text-only fallback). Outcome: go. The
+      reduced edition went live on the Microsoft Store for Xbox on
+      2026-12-03 (1.12); [editions.md](editions.md) has the current split.
 - [ ] **Stop / pivot** to “public Developer Mode only” if App mode is unusable
       for the intended product, or model/AI policy blocks a public cut.
 
@@ -410,15 +412,21 @@ downloaded on Linux as `xllama_1.5.1.771_x64.msix` (~19 MB) + `xllama-test.cer`.
 ### Install on Xbox Series S in Developer Mode (from Linux)
 
 A Store-identity package does **not** replace the Developer Mode install
-(distinct Identity Name / Publisher). Sideloading the unsigned CI artifact
-needs a publisher cert that matches the injected identity (owner). The
-historical same-identity Store SKU did replace Dev; that path is gone.
+(distinct Identity Name / Publisher). `install-latest-build.sh --store` signs
+the unsigned CI artifact with a throwaway certificate whose subject is the
+injected Publisher (needs `osslsigncode`), trusts that certificate on the
+console, deletes the key, and removes only an earlier install of the Store
+family: the Developer Mode package and its LocalState stay. A fresh Store
+install takes the **App** designation; the `[resources]` line says which
+(`app_memory_limit_mb=1024` is App). Later `deploy.sh` and
+`validate-console.sh` calls reach the Store package with `XLLAMA_APP_ID`,
+which the script prints.
 
 ```bash
 source ~/.config/xllama/xbox-env
 ./scripts/install-latest-build.sh --store          # this branch
 ./scripts/install-latest-build.sh main --store     # explicit branch
-# --bench is rejected on --store (headless flags compiled out)
+# --bench and --provision are rejected on --store
 ```
 
 ### Optional local Windows (not required)
@@ -529,13 +537,13 @@ and Series X (measured on Series S).
    pinned RSA catalogue key and downloaded `lfm25-350m`. Repeat:
    ```bash
    source ~/.config/xllama/xbox-env
-   ./scripts/install-latest-build.sh main --store   # uninstalls Dev SKU; wipes LocalState
-   # Confirm Dev Home App type is still Game (reinstall can reset it).
+   ./scripts/install-latest-build.sh main --store   # beside the Dev SKU; prints XLLAMA_APP_ID
+   export XLLAMA_APP_ID=<printed identity name>
    ./scripts/deploy.sh stop-app
    ./scripts/validate-console.sh store              # chat + catalogue download + set_api reject
-   ./scripts/install-latest-build.sh main --provision  # restore Dev SKU
    ```
-   Same identity as Dev: do not leave the reduced SKU installed. `--bench` is rejected.
+   That 2026-08-26 run predates the Store identity: the reduced SKU then
+   replaced the Dev SKU. It now installs beside it. `--bench` is rejected.
 2. NOTICE / attributions: already drafted at repo root; re-verify on the
    shipping build.
 

@@ -193,7 +193,11 @@ outside the operator's manifest override.
 catalogue GGUF's Hugging Face weights goes to `trained\<id>\adapter.gguf` with
 `provenance.json` from `host/trained_provenance.py model --adapter --base-id
 <catalogue id>` and `.complete`; the app loads it on the downloaded base. The
-`lora-rt` gate does this with `jobs/qwen25-coder-0.5b-marker.json`. Put
+`lora-rt` gate does this with `jobs/qwen25-coder-0.5b-marker.json`, through
+`scripts/console-install-adapter.sh install <dir>` (`<dir>` holds
+`adapter.gguf` and `provenance.json`). That script checks the base on the
+console against its catalogue pin, refuses to replace a trained model already
+there, and writes `.complete` last. `remove <id>` takes `.complete` off first. Put
 `base-f16.json` (`{"source": "…"}`) next to an uploaded base so the
 provenance says where the base came from.
 
