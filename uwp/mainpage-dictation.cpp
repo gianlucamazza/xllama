@@ -216,7 +216,7 @@ winrt::fire_and_forget MainPageController::BeginDictation(bool hold) {
                 s->SetStatus(refusal ? *refusal : *::xllama::mic_access_refusal("DeniedByUser"),
                              StatusKind::Error);
             } else if (outcome == "NoDevice") {
-                s->SetStatus(::xllama::mic_open_failure("Success", "DeviceNotAvailable"),
+                s->SetStatus(::xllama::mic_open_failure("Success", "DeviceNotAvailable", false),
                              StatusKind::Error);
             } else {
                 s->SetStatus(L"The microphone access request failed (" +
@@ -239,6 +239,7 @@ winrt::fire_and_forget MainPageController::BeginDictation(bool hold) {
         ::xllama::bridge::MicOpenResult opened;
         ::xllama::CaptureChoice choice;
         std::string error;
+        bool device_listed = false;
         try {
             // Listing is needed only to find a pinned device (or to say it is gone).
             std::vector<::xllama::CaptureDevice> devices;
@@ -246,8 +247,16 @@ winrt::fire_and_forget MainPageController::BeginDictation(bool hold) {
                 devices = ::xllama::bridge::list_capture_devices();
             choice = ::xllama::choose_capture_device(devices, pinned);
             opened = mic->open(choice.id);
-            if (opened.ok())
+            if (opened.ok()) {
                 mic->start();
+            } else if (opened.input_status == "DeviceNotAvailable" ||
+                       opened.graph_status == "DeviceNotAvailable") {
+                // A muted headset microphone fails like a missing one (#1139);
+                // the listing tells them apart for the status line.
+                if (pinned.empty())
+                    devices = ::xllama::bridge::list_capture_devices();
+                device_listed = !devices.empty();
+            }
         } catch (const winrt::hresult_error& e) {
             char b[32];
             snprintf(b, sizeof(b), "0x%08X", static_cast<std::uint32_t>(e.code().value));
@@ -259,8 +268,9 @@ winrt::fire_and_forget MainPageController::BeginDictation(bool hold) {
         }
         // Moved through, so the last reference never ends on the UI thread.
         dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, mic = std::move(mic), opened,
-                                                             choice, error, generation]() mutable {
-            self->OnMicOpened(std::move(mic), opened, choice, error, generation);
+                                                             choice, error, device_listed,
+                                                             generation]() mutable {
+            self->OnMicOpened(std::move(mic), opened, choice, error, device_listed, generation);
         });
     }).detach();
 }
@@ -268,18 +278,20 @@ winrt::fire_and_forget MainPageController::BeginDictation(bool hold) {
 void MainPageController::OnMicOpened(std::shared_ptr<::xllama::bridge::MicRecorder> mic,
                                      ::xllama::bridge::MicOpenResult opened,
                                      ::xllama::CaptureChoice choice, std::string error,
-                                     std::uint64_t generation) {
+                                     bool device_listed, std::uint64_t generation) {
     if (generation != m_dictation_generation || m_dictation_state != DictationState::Opening) {
         release_recorder(std::move(mic)); // discarded while it opened
         return;
     }
     if (!error.empty() || !opened.ok()) {
         log_output("[xllama] dictation: microphone open failed (graph " + opened.graph_status +
-                   ", input " + opened.input_status + (error.empty() ? "" : ", " + error) + ")\n");
+                   ", input " + opened.input_status + (error.empty() ? "" : ", " + error) +
+                   (device_listed ? ", a capture device is listed" : "") + ")\n");
         release_recorder(std::move(mic));
         SetDictationState(DictationState::Idle);
         SetStatus(error.empty()
-                      ? ::xllama::mic_open_failure(opened.graph_status, opened.input_status)
+                      ? ::xllama::mic_open_failure(opened.graph_status, opened.input_status,
+                                                   device_listed)
                       : L"Cannot open the microphone (" + ::xllama::utf8_to_wstring(error) + L").",
                   StatusKind::Error);
         return;

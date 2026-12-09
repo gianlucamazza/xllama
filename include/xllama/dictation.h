@@ -83,7 +83,11 @@ std::optional<std::wstring> mic_access_refusal(std::string_view access);
 
 // The status line for a MicRecorder::open that failed, from its statuses by
 // name (AccessDenied and DeviceNotAvailable are different answers).
-std::wstring mic_open_failure(std::string_view graph_status, std::string_view input_status);
+// |capture_device_listed| says whether the system still lists a capture
+// device: a muted headset microphone opens as DeviceNotAvailable while the
+// headset is listed, so the line must not say that no microphone is connected.
+std::wstring mic_open_failure(std::string_view graph_status, std::string_view input_status,
+                              bool capture_device_listed);
 
 // "Listening 3 s ▮▮▮▯▯ — release X to finish" (hold) or "... press A to
 // finish" (button): whole seconds and the last quantum's RMS level as five

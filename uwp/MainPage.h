@@ -255,7 +255,7 @@ class MainPageController : public std::enable_shared_from_this<MainPageControlle
     bool DiscardDictation();
     void OnMicOpened(std::shared_ptr<::xllama::bridge::MicRecorder> mic,
                      ::xllama::bridge::MicOpenResult opened, ::xllama::CaptureChoice choice,
-                     std::string error, std::uint64_t generation);
+                     std::string error, bool device_listed, std::uint64_t generation);
     void TickDictation();
     void FinishDictation(::xllama::DictationOutcome const& outcome);
     void SetDictationState(DictationState state);
