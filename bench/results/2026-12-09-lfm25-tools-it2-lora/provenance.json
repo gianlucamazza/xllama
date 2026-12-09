@@ -1,0 +1,24 @@
+{
+  "schema": 2,
+  "id": "lfm25-1.2b-tools-it2",
+  "display": "lfm25-1.2b-tools-it2 (LoRA on lfm25-1.2b-instruct)",
+  "base": {
+    "id": "lfm25-1.2b-instruct",
+    "file": "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+    "sha256": "",
+    "source": "hf:LiquidAI/LFM2.5-1.2B-Instruct-GGUF@8ed288026e23958ad9dfa92d53ed773a8eee7125/qad"
+  },
+  "method": "lora_peft",
+  "created": "2026-12-09T14:24:55Z",
+  "samples": 427,
+  "retention": {
+    "base": 0.0,
+    "trained": 0.0,
+    "limit": 0.0
+  },
+  "model_bytes": 17507296,
+  "adapter": {
+    "file": "adapter.gguf",
+    "scale": 1.0
+  }
+}

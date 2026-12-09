@@ -1,0 +1,17 @@
+{
+  "train_samples": 384,
+  "heldout_samples": 43,
+  "target_tokens": 5620,
+  "epochs_run": 2.0,
+  "global_step": 192,
+  "resumed_from": null,
+  "heldout": {
+    "loss_base": 1.4042682647705078,
+    "loss_by_epoch": [
+      0.08853193372488022,
+      0.05990041047334671
+    ],
+    "best_step": 192,
+    "loss_trained": 0.05990041047334671
+  }
+}
