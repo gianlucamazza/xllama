@@ -357,13 +357,13 @@ fi
 stages_json=$(printf '%s\n' "${STAGES[@]:-}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
 success=0
 [[ "${MERGED_HIT}" -eq 1 ]] && success=1
-python3 - "${ROOT}" "${RESULT_JSON}" "${success}" "${ADAPTER_DIR}" "${MERGED_GGUF}" "${stages_json}" "${BASE_HIT}" "${MERGED_HIT}" "${MARKER}" <<'PY'
+python3 - "${ROOT}" "${RESULT_JSON}" "${success}" "${ADAPTER_DIR}" "${MERGED_GGUF}" "${stages_json}" "${BASE_HIT}" "${MERGED_HIT}" "${MARKER}" "${DO_MERGE}" <<'PY'
 import importlib.util
 import json
 import sys
 from pathlib import Path
 
-root, path, success, adapter, merged, stages, base_hit, merged_hit, marker = sys.argv[1:10]
+root, path, success, adapter, merged, stages, base_hit, merged_hit, marker, do_merge = sys.argv[1:11]
 spec = importlib.util.spec_from_file_location(
     "redact_recorded_path", Path(root) / "scripts" / "redact_recorded_path.py"
 )
@@ -384,6 +384,14 @@ doc = {
     "merged_hit": merged_hit == "1",
   },
 }
+if do_merge != "1":
+  # No merged model and no marker A/B: the adapter is the output, and the
+  # trainer's held-out readings are the run's evidence when it kept any.
+  doc["merged_gguf_path"] = None
+  doc["eval"] = None
+  metrics = Path(sys.argv[4]) / "metrics.json"
+  if metrics.is_file():
+    doc["heldout"] = json.loads(metrics.read_text()).get("heldout")
 if success != "1":
   doc["error_msg"] = f"merged output missing marker {marker}"
 Path(path).write_text(json.dumps(doc, indent=2) + "\n")
@@ -394,7 +402,9 @@ if [[ "${success}" -ne 1 ]]; then
   echo "FAIL: merged missing ${MARKER}" >&2
   exit 1
 fi
-if [[ "${BASE_HIT}" -eq 0 ]]; then
+if [[ "${DO_MERGE}" != "1" ]]; then
+  echo "PASS: adapter exported, no merged model to check"
+elif [[ "${BASE_HIT}" -eq 0 ]]; then
   echo "PASS: merged has marker, base does not"
 else
   echo "PASS (weak): merged has marker (base also hit)"
