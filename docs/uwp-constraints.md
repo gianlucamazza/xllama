@@ -476,7 +476,11 @@ designation does not go through this capability either: on the Series S,
 `app_memory_limit_mb=5120`
 ([evidence](research/evidence/2026-11-18-d3d12-layer-overhead/README.md)).
 The `[resources]` field `expanded` therefore does not tell the designations
-apart; `app_memory_limit_mb` does.
+apart; `app_memory_limit_mb` does. Declaring the capability does not change that
+in Developer Mode: a test package with it in the Developer Mode manifest
+installed in place on the Series S (CI 1.13.0.3805, 2026-12-09) and, as Game,
+logged the same `expanded=0 exclusive_cpus=6 app_memory_limit_mb=5120` as the
+package without it. The App designation with the capability was not tried.
 
 **Image generation next to a resident chat model (#548, Series S, 2026-11-25).**
 SD-Turbo adds 2.5–3.2 GB to the process working set over whatever chat model is
