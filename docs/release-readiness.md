@@ -76,7 +76,9 @@ details → App type) and can reset on reinstall.
 A Store package cannot request Game status. Microsoft's Xbox apps FAQ states
 that "UWP based games are no longer accepted in the Xbox Store"
 (<https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/frequently-asked-questions>).
-The only Store route for this UWP package is **App**.
+The only Store route for this UWP package is **App**. The `expandedResources`
+restricted capability does not change that: Xbox certification rejects it
+(`uwp-constraints.md` §5 (continued)).
 
 | Designation                      | Implication                                                         |
 | -------------------------------- | ------------------------------------------------------------------- |
