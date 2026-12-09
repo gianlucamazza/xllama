@@ -226,7 +226,7 @@ source ~/.config/xllama/xbox-env
 ./scripts/validate-console.sh <gate|all>
 # modes: serve|rate|serve-stale|rate-stale|lora-rt|device-train|inapp-train|inapp-train-cancel|all
 ./scripts/validate-console-training.sh <mode>
-./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>
+./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|token|compat|all>
 ```
 
 ## Code style
@@ -299,6 +299,7 @@ Load-bearing headers agents usually touch:
 | `api_connection.h`                   | Bounded LAN slots and HTTP 200/503 mapping for a compute admit                               |
 | `api_port.h`                         | LAN API default port and bind range; scripts read it too                                     |
 | `lan_address_display.h`              | Console LAN URL: own line until the Address button; hide on Tick or blur                     |
+| `api_auth.h`                         | Optional LAN API token: `api-token.txt`, open discovery routes, Bearer check, 401            |
 | `api_route.h`                        | LAN API route table: method and path to handler                                              |
 | `api_discovery.h`                    | `/health` capabilities, `/v1/models` and `/api/catalog` fields                               |
 | `api_ollama.h`                       | Native Ollama `/api/chat` and `/api/generate` checked and translated into the chat request   |

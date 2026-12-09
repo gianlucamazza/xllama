@@ -138,7 +138,26 @@ Browsers always send `Origin` on such a request, and a page cannot set it. So th
 
 The file is read when the listener starts. Turn the endpoint off and on in **Settings → LAN API** to apply a change. The log records the policy in force (`api: browser origins …`) and every refusal (`api: refused origin …`).
 
-This blocks web pages. It does not protect the traffic itself. The endpoint is plain HTTP, and a UWP app cannot serve TLS ([`UpgradeToSslAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.upgradetosslasync) is client-only), so anyone who can watch the LAN can read prompts and replies. An access token for the routes that change the console is [#968](https://github.com/gianlucamazza/xllama/issues/968)'s next step.
+This blocks web pages. It does not protect the traffic itself. The endpoint is plain HTTP, and a UWP app cannot serve TLS ([`UpgradeToSslAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.upgradetosslasync) is client-only), so anyone who can watch the LAN can read prompts and replies.
+
+### API token (`api-token.txt`)
+
+Other hosts on the LAN can call every route unless a token is set ([#968](https://github.com/gianlucamazza/xllama/issues/968)). Put one in `LocalState\api-token.txt` and every route except discovery needs `Authorization: Bearer <token>`. That is the header OpenAI-compatible clients send for an API key: in Open WebUI, the OpenAI SDK or Continue.dev, set the token as the API key.
+
+| `LocalState\api-token.txt`         | Effect                                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| absent (default)                   | No token: every route is served, as before                                                                             |
+| one token                          | Routes other than discovery answer **`401`** with `WWW-Authenticate: Bearer` unless the request sends `Bearer <token>` |
+| no token, two, or an invalid token | Fail closed: every route except discovery answers `401` until the file is fixed, and the log says why                  |
+
+- The token is one line of at least 16 characters from `A-Z a-z 0-9 - . _ ~ + /`, optionally ending in `=` (RFC 6750). Lines starting with `#` and blank lines are ignored. Use a random one, for example `openssl rand -hex 32` or `python3 -c "import secrets; print(secrets.token_hex(32))"`.
+- **Discovery stays open:** `GET /health` (and `/`), `GET /v1/models`, `GET /api/tags`, `GET /api/version`, and the CORS preflight. A client can find the console and read `token_required` in `/health`. Every other route needs the token, including an unknown path, so a route added later is protected too.
+- The `401` body has the route family's shape: OpenAI `{"error":{…,"code":"invalid_api_key"}}`, or Ollama `{"error":"…"}` under `/api/`. The browser-origin check above runs first.
+- The file is read when the listener starts. Turn the endpoint off and on in **Settings → LAN API** (or restart the app) to apply a new token. The log records the policy as `api: token on (64-character token)`, giving the length and never the token, and records each refusal as `api: refused <method> <path> (no token|wrong token|invalid token file)`.
+- The token travels in the clear, like the rest of the traffic. It keeps other hosts and pages on the LAN from using the console, not someone who can watch the network.
+- The token is compared in constant time for a given length.
+
+Check it from another host with `scripts/validate-api.sh token`. It refuses to run if a token is already set.
 
 ### Open WebUI
 
@@ -154,9 +173,10 @@ model-management routes xllama does not have.
    after a short window, when you press **Hide**, or when focus leaves the
    button.
 2. In Open WebUI, go to **Admin Settings → Connections → OpenAI API** and add a
-   connection. URL `http://<console IP>:<port>/v1`, API key empty: the endpoint
-   has no authentication, so use a trusted LAN only. If Open WebUI runs in
-   Docker, use the console's LAN address, not localhost.
+   connection. URL `http://<console IP>:<port>/v1`. Set the API key to the
+   console's token if `LocalState\api-token.txt` has one
+   ([API token](#api-token-api-tokentxt)); leave it empty otherwise. If Open
+   WebUI runs in Docker, use the console's LAN address, not localhost.
 3. Select a tool-capable GGUF such as `lfm25-350m` for native function
    calling. For plain chat on ONNX, edit the model under **Admin → Models →
    Capabilities** and turn off **Builtin Tools**. Remove any tools attached to
@@ -281,10 +301,12 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "transcriptions": true,
     "delete": true,
     "rerank": true,
-    "ollama_show": true
+    "ollama_show": true,
+    "api_token": true
   },
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
   "response_formats": ["text", "json_object", "json_schema"],
+  "token_required": false,
   "runtime": {
     "llama_cpp": "8642541",
     "patches": [
@@ -327,7 +349,10 @@ means the build serves `GET /api/version` and `POST /api/show`
 ([Ollama connection checks](#ollama-connection-checks-apiversion-apishow)).
 `response_formats` lists the chat `response_format` types the build accepts:
 `text`, and `json_object` and `json_schema` in a build with llama.cpp
-([Chat response format](#chat-response-format)). `runtime`
+([Chat response format](#chat-response-format)).
+`api_token` means the build enforces `LocalState\api-token.txt`, and
+`token_required` says whether one is set now, so routes other than discovery
+need `Authorization: Bearer <token>` ([API token](#api-token-api-tokentxt)). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -1544,14 +1569,14 @@ curl -sS -o /tmp/xllama-gui-busy.json -w '%{http_code}\n' \
 - No `internetClientServer` / public inbound — `privateNetworkClientServer` (already in the
   manifest) covers LAN only.
 - No `llama.cpp/tools/server` or cpp-httplib imported into the MSIX.
-- The endpoint is **unauthenticated** — only expose it on a trusted LAN. Browser pages on foreign origins are refused ([Browser origins](#browser-origins-api-originstxt)); other clients are not.
+- The endpoint has no accounts and no TLS. Use it on a trusted LAN. Browser pages on foreign origins are refused ([Browser origins](#browser-origins-api-originstxt)), and an optional token limits the other clients ([API token](#api-token-api-tokentxt)).
 - ~~Memory note: the server's `Session` is independent of the UI's…~~ **Done
   (PR #161/#164)**: server and UI share the one `session_hub()` Session behind
   the same mutex — two loaded copies can no longer happen.
 
 ## Validation
 
-See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`; `all` runs every mode except `disconnect`, `delete` and `compat`). Run it **from another host on the LAN**,
+See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|token|compat|all`; `all` runs every mode except `disconnect`, `delete`, `token` and `compat`). Run it **from another host on the LAN**,
 not from a client on the console itself — cross-device inbound needs no loopback exemption,
 but a same-host localhost client would (`CheckNetIsolation`). Spike gate first (`GET /` → 200
 proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `delete` checks [Model removal](#model-removal-delete-apidelete): it uploads a placeholder trained model (`DELETE_TRAINED_ID`, default `xllama-delete-gate`), or uses a real one already on the console with `DELETE_TRAINED_EXISTING=1`, sees it in `/v1/models` with `origin: "trained"`, gets 403 for the catalogue id `MODEL`, 400 for a path and for a body without `model`, 409 while `model.txt` selects it (the gate writes `model.txt` for its run anyway; it skips this check when `settings.json` names a model, because it does not change the owner's choice), deletes the model (200), and then finds it gone from `/v1/models` and `/api/tags` and gets 404 for a second delete. With `DELETE_TRAINED_EXISTING=1` it first loads the model with a one-token chat and expects 409 while it is resident; a placeholder is never loaded. `tools` checks the tool-proposal contract:
