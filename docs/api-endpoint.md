@@ -208,8 +208,9 @@ For a separate Open WebUI qualification, pin the image tag and record its digest
   `api: listening` and Device Portal (11443) answers: the same package version
   was installed again in place (#603). Install a newer package revision; see
   the [runbook](console-validation-runbook.md#troubleshooting).
-- `busy` (503): another request or console chat turn is running. Retry when it
-  ends.
+- `busy` (503): another request or console chat turn is running, and it did
+  not end within the server's wait. The reply's `Retry-After` header says how
+  many seconds to wait before retrying.
 - `out of memory` (503): the request ran the console out of memory. Use a
   smaller model, context or batch. `internal error` (500): the server failed.
   `xllama.log` (`./scripts/deploy.sh get-log`) holds an `[xllama] api: <route>
@@ -1447,10 +1448,24 @@ only queues a bounded thread-pool work item (`kApiMaxInFlightConnections` in
 inline would hide the permit from every later LAN request until the current
 reply ends. Compute requests first acquire the process-wide RAII permit in
 [ADR 0008](adr/0008-process-compute-admission.md), then acquire
-`session_hub().mtx` with `try_lock`: a request arriving while another request,
-GUI turn, image generation, or device training is active gets **HTTP 503**
-`{"error":{"message":"busy"}}` for OpenAI-compatible routes and
-`{"error":"busy"}` for native Ollama generation and embedding routes. The slot covers the
+`session_hub().mtx` with `try_lock`. A request arriving while another request,
+GUI turn, image generation, or device training holds the permit waits for it,
+up to `kApiBusyWaitMs` (15 s), before any response head is written, so a
+streamed reply opens only once the request is admitted. At most
+`kApiBusyMaxWaiters` (3) requests wait at once; a waiter keeps its connection
+slot, and the cap leaves slots for `/health` and probes. A request admitted
+after waiting is a normal 200. A request past the cap, or still waiting when
+the budget runs out, gets **HTTP 503** `{"error":{"message":"busy"}}` for
+OpenAI-compatible routes and `{"error":"busy"}` for native Ollama generation
+and embedding routes, with `Retry-After: 15` (`kApiBusyRetryAfterSeconds`).
+A held session mutex, `/api/ps` while a turn holds the session, a full
+connection gate and a non-streamed pull's load step give the same busy reply
+and header; a streamed pull reports busy as an NDJSON error record, with no
+header. `server stopped` and `out of memory` 503s carry no `Retry-After`. The
+`busy` counter rises once per final 503. There is no queue: after a release,
+the next waiter to poll wins. A GUI turn that finds the permit held is still
+refused at once; only API requests wait. The constants are design limits set
+in the [ADR 0008 amendment](adr/0008-process-compute-admission.md). The slot covers the
 whole process, including a streamed `/v1/chat/completions` reply (the permit
 stays held until the last SSE event, and is released if the client
 disconnects mid-stream). Buffered chat and embedding replies release the session mutex and compute permit once their reply has been prepared, including on a failed request. The connection slot stays occupied until delivery finishes. Native `/api/embed`, `/api/embeddings`,
@@ -1467,9 +1482,13 @@ From a LAN host (console address is `XBOX_IP` / `API_PORT`, never hardcoded):
 
 ```bash
 source ~/.config/xllama/xbox-env
-# (b) streamed reply holds the permit: second request is 503, stream ends [DONE]
+# (b) a streamed reply longer than the wait: second request is 503 with
+#     Retry-After, stream ends [DONE]. The stream uses ADMISSION_MODEL
+#     (default llama32-3b): max_tokens fits the 2048 context, so only a slow
+#     model outlasts the wait.
 ./scripts/validate-api.sh admission
-# (a) while a GUI turn is generating, the same URL must be 503:
+# (a) while a GUI turn is generating, the same URL waits, then is 200 if the
+#     turn ends within 15 s, else 503 with Retry-After:
 curl -sS -o /tmp/xllama-gui-busy.json -w '%{http_code}\n' \
   -H 'Content-Type: application/json' \
   -d "{\"model\":\"${MODEL:-lfm25-350m}\",\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}],\"max_tokens\":8}" \

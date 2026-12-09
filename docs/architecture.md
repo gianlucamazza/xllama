@@ -445,9 +445,13 @@ Resource-heavy jobs also share one process-wide compute permit, implemented by
 `include/xllama/compute_admission.h` and proposed in
 [ADR 0008](adr/0008-process-compute-admission.md). Chat, embeddings, diffusion,
 device training, startup pre-load, and post-pull model loading acquire it before
-touching the SessionHub. API requests that find the permit occupied return 503
-`busy` (streaming pulls emit their existing busy error record), except that
-requests wait briefly while the startup pre-load is active. A streamed
+touching the SessionHub. An API request that finds the permit held by another
+admitted job waits for it, up to `kApiBusyWaitMs`, in one of
+`kApiBusyMaxWaiters` waiter slots (`api_connection.h`, ADR 0008 amendment,
+#1168), before any response head is written; past the budget or the cap it
+returns 503 `busy` with `Retry-After` (streaming pulls emit their existing busy
+error record). While the startup pre-load is active the request keeps the
+pre-load wait instead, never both. GUI admission does not wait. A streamed
 `/v1/chat/completions` reply keeps the permit until the last SSE event. The
 listener must not serve the socket inside `ConnectionReceived`: that callback
 returns before the next accept is raised, so an in-line streamed reply hid the
@@ -1102,9 +1106,11 @@ restores it when the persistent `LocalState\api.flag` is present. The flag is
 not consumed and the server coexists with the live chat UI. Port 11434
 (override `api-port.txt`); `ConnectionReceived` only queues a work item so a
 second LAN request can observe 503 while a streamed reply holds the compute
-permit. Chat and images take the hub mutex with `try_lock` → HTTP 503 when
-busy — busy includes a running **chat-UI turn**; during the session pre-load
-the request waits briefly instead (`acquire_hub_or_busy`, ≤15 s). Stopping
+permit. A compute request waits up to `kApiBusyWaitMs` for a permit another
+job holds, including a running **chat-UI turn**, then answers 503 `busy` with
+`Retry-After`; during the session pre-load it keeps the pre-load wait (≤15 s).
+Chat and images then take the hub mutex with `try_lock` → HTTP 503 `busy`,
+with `Retry-After`, when it is held (`acquire_hub_or_busy`). Stopping
 the endpoint does not free the Session (it is hub-owned).
 Preferences and training status are file I/O only (no inference lock).
 
@@ -1285,7 +1291,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_thinking_split.cpp`          | `thinking_split.h` (batch and stream reasoning split, spans, reasoning token count, `split_output`)                                                      |
 | `test_compute_admission.cpp`       | `compute_admission.h`                                                                                                                                    |
 | `test_session_preload.cpp`         | `session_preload.h`: pre-load admission, the skip log line and the retry on permit release                                                               |
-| `test_api_connection.cpp`          | `api_connection.h` — overlapping compute requests are 200+503; connection-gate bound                                                                     |
+| `test_api_connection.cpp`          | `api_connection.h` — overlapping compute requests are 200+503; bounded busy wait, waiter cap; connection-gate bound                                      |
 | `test_admission_allocation.cpp`    | Isolated allocation-failure test for connection and compute permit ownership                                                                             |
 | `test_api_failure.cpp`             | `api_failure.h` — HRESULT and std exception classification, status per kind                                                                              |
 | `test_debug_dashboard.cpp`         | `debug_dashboard.h`                                                                                                                                      |
