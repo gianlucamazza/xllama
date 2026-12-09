@@ -927,3 +927,48 @@ Compared against upstream [e07c1c2](https://github.com/gianlucamazza/xllama/comm
 - **vetax-by — RESEARCH-INPUT; the #668 credit is unchanged.** The new commits are diagnostics for a CPU-versus-hybrid drift whose cause is not located. Streamed-versus-resident parity is still N/D, and the published I/O figures are logical bytes.
 - **raze-raptor — RESEARCH-INPUT for #690 and #968.** A new fork. Its RPC work stays inside llama.cpp's RPC backend, with host receipts marked simulated and no console result. Eleven other branches hold upstream-authored commits.
 - **ChristopheCONIGLIO/xAIstudio — no action.** A product and UI fork that keeps the upstream credit; its `src/bridge` changes port upstream's reasoning budget and speech fallback.
+
+## Inventory addendum, 2026-12-08
+
+Compared against upstream [7040c87](https://github.com/gianlucamazza/xllama/commit/7040c873). Only Git objects were read; nothing from a fork was built or run (`NOT_RUN`). The dispositions below are proposals. Every branch of the 15 forks not named here is at the tip in the [2026-11-28 TSV](audit/excellence/fork-branches-2026-11-28.tsv), and a repository search by name found no new fork. vetax-by, christopherbearman, Chorss and [Pithos](research/pithos-differential-audit-2026-12-07.md) (`efd93fb`) are at the tips already reviewed, so their verdicts stand. The `LICENSE` blob is byte-identical to upstream's MIT file on all four tips in the table.
+
+| Fork / branch                                       | SHA                                        | Ahead / behind |
+| --------------------------------------------------- | ------------------------------------------ | -------------- |
+| `Sco-a/xllama` / `perf/mmv-rows8`                   | `e857e9c1702d64dc017e4a7f07427c152d1e43f4` | 317 / 332      |
+| `ChristopheCONIGLIO/xAIstudio` / `main`             | `bcbd9861776af118c09c960606509620be0d091b` | 151 / 143      |
+| `bjoern2088/xllama` / `jarvis-bigmodel`             | `e0caca2932ddde6981fe146e574d1ee063e6a31c` | 26 / 631       |
+| `raze-raptor/xllama` / `claude/practical-babbage-…` | `7b1c68ae89c4f84ed5d4495641f5223464cb7f6f` | 5 / 35         |
+
+### Sco-a: the fork becomes "Pithos on Xbox"
+
+`perf/mmv-rows8` is new. It contains `feat/ones-gpu-vision-cols2` (`097a19e`) and adds 78 commits ([range](https://github.com/Sco-a/xllama/compare/097a19ef2188355ad2b935f18b537a98644d92c9...e857e9c1702d64dc017e4a7f07427c152d1e43f4)). Against that tip it changes 158 paths, +7,402/−125,561.
+
+- **Direction.** The README now leads with "a fork that adopts the Pithos frontend and keeps part of the xllama D3D12 backend, adapted for Ministral 3 on the Xbox One S rather than general inference". The package identity is `Pithos.Xbox`, still at `Version` `1.11.2.0`. The commits remove ONNX Runtime, DirectML, the diffusion tree and the training tree, so llama.cpp is the only backend. The app reads a `models.tsv` catalogue beside `uwp/models/manifest.json`, and the LAN API serves the Pithos chat frontend (`uwp/web/`).
+- **D3D12.** [`f24e978a`](https://github.com/Sco-a/xllama/commit/f24e978a) binds a GPU-produced broadcast operand in place when its byte range cannot overlap the output, where the fork used to end the submission to stage it on the CPU. Its message reports 39 flushes fewer per run, with no stored log. Nine kernel micro-optimizations were committed as A/B trials and six were reverted (row group of 8, double-buffered and vectorized weight loads, a K-tile prefetch, `float4` LDS reads). The three kept are vectorized Q4_K F32X activation loads (`17b8a167`), hoisted GEMM lane indices (`acd66b15`) and interleaved GEMM columns against LDS bank conflicts (`8cba873c`). No commit gives a figure for either outcome.
+- **Evidence.** No `bench/results/` row, raw log or device receipt was added. Under `tests/` the range mostly deletes (16 paths, +133/−1,476) and adds `test_model_catalog.cpp` and `test_models_tsv.py`. `/arch:AVX2` is still absent from `uwp/ggml-uwp.vcxproj`.
+
+**Verdict — NOT-TAKEN as a branch; RESEARCH-INPUT per theme, as before.** The fork is no longer a candidate for a merge: it has dropped a backend `main` ships, and its `ggml_d3d12.cpp` is one 357 KB file where `main` has nine files with an owner per area. A theme that is taken is written again on `main` under its owner issue, with credit.
+
+- `f24e978a` is RESEARCH-INPUT for [#753](https://github.com/gianlucamazza/xllama/issues/753): a disjoint, a partly overlapping and an exactly overlapping operand are cases for its write-ordering tests. The fork decides overlap from host addresses of a `D3D12_Host` buffer only.
+- `e51ac13f` (a log line for the flush reason) is EQUIVALENT-IN-MAIN: #1138 counts `flush_end`, `flush_input` and `flush_scratch`.
+- The reverted trials are recorded as the contributor's negative results without numbers. They are no evidence for or against the same ideas on a Series S.
+- `models.tsv` is NOT-TAKEN: a second catalogue format beside the signed manifest. `9e47821c` ("no model inside the MSIX") agrees with `main`.
+- The themes of the [2026-12-07 addendum](#inventory-addendum-2026-12-07) keep their owners: fusion and the split-membership rule for #753, flash attention and the KV device heap for [#754](https://github.com/gianlucamazza/xllama/issues/754).
+
+### ChristopheCONIGLIO/xAIstudio: 1.0.0
+
+`main` moved from `a3ba18d` by 26 commits, all dated 2026-12-07. They publish release v1.0.0 with a public site and install guide, add an inline thinking selector, resolve the prompt and reasoning identity of an imported GGUF from the manifest, retry incomplete downloads, and set a 32K context for the default Qwen entry in the fork's manifest. The README says "Tested on Series X"; the repository holds no device receipt, raw log or `bench/results/` row for that run or for the 32K context (CLAIM).
+
+Against upstream the fork changes 21 files under `include/xllama/` and `src/bridge/` (+920/−109). Most of that is upstream's own reasoning budget, reasoning control and speech-to-text work, carried to a base (`d2edbcc`) that predates it. The product code is in `uwp/`: a browser studio, a workflow runner, an embedded JavaScript engine (`uwp/lab-js-engine.c`) and an MCP surface (`uwp/studio-mcp.inc`). The LAN API has no token there either, and the fork discovers and imports models from Hugging Face outside the trusted catalogue of [`api_pull_policy.h`](../include/xllama/api_pull_policy.h).
+
+**Verdict — no code taken.** It is the first derived product, and it shows where a downstream had to patch the core. That is an input for [ADR 0018](adr/0018-sdk-stability-tiers.md), and its scripting surface on an open LAN port is a further reason for [#968](https://github.com/gianlucamazza/xllama/issues/968). Its Series X statement does not count toward [#422](https://github.com/gianlucamazza/xllama/issues/422) until an operator runs the [acceptance protocol](console-validation-runbook.md#independent-series-x-acceptance-374).
+
+### bjoern2088 `jarvis-bigmodel`
+
+A new branch, four commits after `jarvis-fast` (`6b55903`), dated 2026-12-08. It downloads the LFM2.5-8B-A1B GGUF in CI, packages it as `DeploymentContent`, and makes `src/bridge/path_utils.cpp` return `InstalledPath` when that directory holds a GGUF, so the model is read in place and never copied to LocalState. It also drops the llama.cpp bench lane from the fork's workflow. No receipt.
+
+**Verdict — NOT-TAKEN.** `main` ships no model in the MSIX, and `check-coherence.py` and the MSIX inventory refuse one. What reopens it as a question: a measured need for a model that LocalState cannot hold, which belongs to the storage limits in [uwp-constraints.md](uwp-constraints.md) and to the MoE program, not to packaging.
+
+### raze-raptor `claude/practical-babbage-zl46xq`
+
+Two more commits (`ce4c4ec9`, `7b1c68ae`): notes, a tool-calling evaluation and result files under `bastion/` for a third-party Tiger Lake machine and cloud hosts. The verdict of 2026-12-07 stands: NOT-TAKEN, third-party hardware. The fork's other three `claude/*` branches are unchanged, so the RESEARCH-INPUT dispositions for [#690](https://github.com/gianlucamazza/xllama/issues/690) and #968 stand.
