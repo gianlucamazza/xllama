@@ -1353,6 +1353,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_context_admission.cpp`       | Public GGUF session, failed quantized context, default-KV admission under pressure and retry after relief (pinned CPU fixture)                           |
 | `test_memory_admission.cpp`        | `memory_admission.h` (host limit, GPU budget, refusal prefix); `Session::estimate_memory` opt-in in `test_session.cpp`                                   |
 | `test_model_provision.cpp`         | `model_provision.h`                                                                                                                                      |
+| `test_download_attempt.cpp`        | `download_attempt.h`                                                                                                                                     |
 | `test_model_file_plan.cpp`         | `model_file_plan.h`                                                                                                                                      |
 | `test_moe_expert_cache.cpp`        | Expert slice admission, eviction, lease lifetime, Reader failures, cancellation and counters                                                             |
 | `test_moe_resident_operator.cpp`   | Resident CPU `MUL_MAT_ID` against scalar dots, plus GGUF-backed selected slices against resident outputs for F32, Q4_K and Q6_K                          |

@@ -34,7 +34,10 @@ The console needs internet access for the download. After that, the app only
 goes online to download a model you choose and don't have yet. The optional LAN API, off
 by default, accepts connections only from your local network and has no authentication. If the download
 fails, the status line says why; press **Run** to try again (your prompt is
-kept). Provisioning via Device Portal or USB
+kept). Each file gets three tries before that. A connection that sends no data
+for 60 seconds counts as a failed try, and so does a file whose SHA-256 does
+not match the catalogue. After the last try the status line reads
+`Download stalled: no data for 60 s (<file>)` or `SHA-256 mismatch for <file>`. Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in
 [model-selection.md](./model-selection.md).
 

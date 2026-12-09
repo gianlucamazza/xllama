@@ -742,7 +742,11 @@ Streaming returns chunked `application/x-ndjson`: status records report download
 model loading, followed by `{"status":"success"}`. A failure after streaming starts is an
 NDJSON `{"error":"..."}` record. When the files to fetch do not fit on the LocalState
 volume, that record is `Not enough storage for this model: needs N MB, M MB available`
-and no bytes are downloaded. With `stream:false`, the endpoint waits and returns one
+and no bytes are downloaded. Each file gets three tries
+(`download_attempt.h`, #1192): a network error, a 429 or 5xx status, a SHA-256
+mismatch, or no data for 60 s fetches it again after a 1 s, then 2 s, pause. The
+record after the last try names the cause, for example
+`Download stalled: no data for 60 s (<file>)`. With `stream:false`, the endpoint waits and returns one
 JSON result. The API pull gate spans transfer and model loading. A simultaneous
 API pull receives HTTP 409 when its handler overlaps; the WinRT listener may
 otherwise dispatch the handlers sequentially. GUI downloads, USB import and explicit

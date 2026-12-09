@@ -104,6 +104,7 @@ add_executable(xllama-tests
     test_d3d12_queue_probe.cpp
     test_model_provision.cpp
     test_model_file_plan.cpp
+    test_download_attempt.cpp
     test_moe_resident_operator.cpp
     test_moe_streaming.cpp
     test_moe_expert_cache.cpp

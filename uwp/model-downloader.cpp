@@ -7,10 +7,12 @@
 #include "pch.h"
 #include "model-downloader.h"
 #include <bcrypt.h>
+#include <winrt/Windows.System.Threading.h>
 // clang-format on
 
     #include "xllama/atomic_file.h"
     #include "xllama/catalog_trust.h"
+    #include "xllama/download_attempt.h"
     #include "xllama/manifest_merge.h"
     #include "xllama/model_file_plan.h"
     #include "xllama/model_provision.h"
@@ -29,11 +31,14 @@
     #include <exception>
     #include <filesystem>
     #include <fstream>
+    #include <memory>
+    #include <mutex>
 
 using namespace winrt;
 using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::Storage;
 using namespace winrt::Windows::Storage::Streams;
+using namespace winrt::Windows::System::Threading;
 using namespace winrt::Windows::Web::Http;
 using namespace winrt::Windows::Web::Http::Filters;
 using namespace winrt::Windows::UI::Core;
@@ -230,9 +235,71 @@ FileHashResult file_sha256_result(const std::filesystem::path& path, const std::
     return result;
 }
 
-bool http_status_retryable(int code) {
-    return code == 429 || code >= 500;
-}
+// The stall deadline of one download attempt (#1192). A periodic timer checks
+// the watch and cancels the network operation the attempt is waiting on, so a
+// quiet connection fails like a read error and reaches the retry. Cancelling
+// from the timer blocks no thread; the waiting co_await throws hresult_canceled.
+class AttemptStallGuard {
+  public:
+    AttemptStallGuard() : m_state(std::make_shared<State>()) {
+        std::weak_ptr<State> weak = m_state;
+        m_timer = ThreadPoolTimer::CreatePeriodicTimer(
+            [weak](ThreadPoolTimer const&) {
+                if (auto state = weak.lock())
+                    state->poll();
+            },
+            std::chrono::duration_cast<TimeSpan>(kDownloadStallPoll));
+    }
+    ~AttemptStallGuard() {
+        if (m_timer)
+            m_timer.Cancel();
+    }
+    AttemptStallGuard(const AttemptStallGuard&) = delete;
+    AttemptStallGuard& operator=(const AttemptStallGuard&) = delete;
+
+    // Start waiting on |op|. A trip between here and the co_await cancels the
+    // operation before it is awaited, which throws there just the same.
+    void watch(IAsyncInfo const& op) {
+        std::lock_guard<std::mutex> lock(m_state->mtx);
+        m_state->pending = op;
+        m_state->watch.arm(DownloadStallWatch::Clock::now());
+    }
+    // The wait returned or threw.
+    void done() {
+        std::lock_guard<std::mutex> lock(m_state->mtx);
+        m_state->pending = nullptr;
+        m_state->watch.disarm();
+    }
+    // Read after a failed wait: was it cancelled for a stall?
+    bool stalled() const {
+        return m_state->watch.tripped();
+    }
+
+  private:
+    struct State {
+        std::mutex mtx;
+        IAsyncInfo pending{nullptr};
+        DownloadStallWatch watch;
+        void poll() {
+            IAsyncInfo op{nullptr};
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                if (pending && watch.trip(DownloadStallWatch::Clock::now()))
+                    op = pending;
+            }
+            // Outside the lock: Cancel can complete the operation and resume
+            // the download coroutine on this thread, which calls done().
+            if (op) {
+                try {
+                    op.Cancel();
+                } catch (...) {
+                }
+            }
+        }
+    };
+    std::shared_ptr<State> m_state;
+    ThreadPoolTimer m_timer{nullptr};
+};
 
 } // namespace
 
@@ -292,7 +359,6 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
 
         uint64_t bytes_done = 0;
         constexpr uint32_t kBufSize = 256 * 1024; // 256 KB read buffer
-        constexpr int kMaxAttempts = 3;
         const std::filesystem::path local_dir_fs(local_dir);
 
         std::vector<PinCheck> decisions;
@@ -403,16 +469,20 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
             std::wstring last_err;
             bool file_ok = false;
 
-            for (int attempt = 1; attempt <= kMaxAttempts && !file_ok; ++attempt) {
+            for (int attempt = 1; attempt <= kDownloadMaxAttempts && !file_ok; ++attempt) {
                 if (attempt > 1) {
-                    const int backoff_s = 1 << (attempt - 2); // 1s, 2s
+                    const int backoff_s = download_backoff_seconds(attempt);
                     log_output(("[downloader] retry " + std::to_string(attempt) + "/" +
-                                std::to_string(kMaxAttempts) + " for " +
+                                std::to_string(kDownloadMaxAttempts) + " for " +
                                 ::xllama::wstring_to_utf8(f.filename) + " after " +
-                                std::to_string(backoff_s) + "s")
+                                std::to_string(backoff_s) +
+                                "s: " + ::xllama::wstring_to_utf8(last_err) + "\n")
                                    .c_str());
                     co_await winrt::resume_after(std::chrono::seconds(backoff_s));
                 }
+                AttemptStallGuard stall;
+                const std::wstring stall_err =
+                    utf8_to_wstring(download_stall_error(::xllama::wstring_to_utf8(f.filename)));
 
                 // --- Send HTTP request --------------------------------------------
                 HttpRequestMessage req(HttpMethod::Get(), uri);
@@ -421,15 +491,25 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                 // co_await is illegal inside a catch block (MSVC C2304): flag the
                 // failure and await/report after the try/catch.
                 bool net_failed = false;
+                DownloadFault net_fault = DownloadFault::Network;
                 try {
-                    resp = co_await client.SendRequestAsync(
-                        req, HttpCompletionOption::ResponseHeadersRead);
+                    auto pending =
+                        client.SendRequestAsync(req, HttpCompletionOption::ResponseHeadersRead);
+                    stall.watch(pending);
+                    resp = co_await pending;
+                    stall.done();
                 } catch (...) {
-                    last_err = L"Network error downloading " + f.filename;
+                    stall.done();
+                    net_fault = stall.stalled() ? DownloadFault::Stalled : DownloadFault::Network;
+                    last_err = net_fault == DownloadFault::Stalled
+                                   ? stall_err
+                                   : L"Network error downloading " + f.filename;
                     net_failed = true;
                 }
                 if (net_failed) {
-                    if (attempt < kMaxAttempts)
+                    log_output(
+                        ("[downloader] " + ::xllama::wstring_to_utf8(last_err) + "\n").c_str());
+                    if (download_should_retry(net_fault, attempt))
                         continue;
                     if (dispatcher)
                         co_await winrt::resume_foreground(dispatcher);
@@ -440,7 +520,7 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                 if (!resp.IsSuccessStatusCode()) {
                     const int code = static_cast<int>(resp.StatusCode());
                     last_err = L"HTTP " + std::to_wstring(code) + L" for " + f.filename;
-                    if (http_status_retryable(code) && attempt < kMaxAttempts)
+                    if (download_should_retry(DownloadFault::HttpStatus, attempt, code))
                         continue;
                     if (dispatcher)
                         co_await winrt::resume_foreground(dispatcher);
@@ -510,10 +590,14 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                 for (;;) {
                     IBuffer read_buf{nullptr};
                     try {
-                        read_buf = co_await content_stream.ReadAsync(buf, kBufSize,
-                                                                     InputStreamOptions::Partial);
+                        auto pending =
+                            content_stream.ReadAsync(buf, kBufSize, InputStreamOptions::Partial);
+                        stall.watch(pending);
+                        read_buf = co_await pending;
+                        stall.done();
                     } catch (...) {
-                        last_err = L"Read error on " + f.filename;
+                        stall.done();
+                        last_err = stall.stalled() ? stall_err : L"Read error on " + f.filename;
                         read_failed = true;
                     }
                     if (read_failed)
@@ -564,10 +648,11 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                         co_await out_file.DeleteAsync();
                     } catch (...) {
                     }
-                    if (write_failed)
-                        log_output(
-                            ("[downloader] " + ::xllama::wstring_to_utf8(last_err) + "\n").c_str());
-                    if (read_failed && attempt < kMaxAttempts)
+                    log_output(
+                        ("[downloader] " + ::xllama::wstring_to_utf8(last_err) + "\n").c_str());
+                    // A stall and a read error are both the connection's; a
+                    // write error is the console's and would fail again.
+                    if (read_failed && download_should_retry(DownloadFault::BodyRead, attempt))
                         continue;
                     if (dispatcher)
                         co_await winrt::resume_foreground(dispatcher);
@@ -588,6 +673,12 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                         co_await out_file.DeleteAsync();
                     } catch (...) {
                     }
+                    log_output(
+                        ("[downloader] " + ::xllama::wstring_to_utf8(last_err) + "\n").c_str());
+                    // A body corrupted in transit is transient: fetch it again.
+                    bytes_done = bytes_before;
+                    if (download_should_retry(DownloadFault::HashMismatch, attempt))
+                        continue;
                     if (dispatcher)
                         co_await winrt::resume_foreground(dispatcher);
                     done(false, last_err);
