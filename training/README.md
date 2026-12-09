@@ -136,6 +136,11 @@ SERVED_GGUF=…/LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf \
   ./training/host/run_job.sh training/jobs/lfm25-1.2b-tools-it.json
 ```
 
+That job's adapter was measured on the console against the bare
+`lfm25-1.2b-instruct` and ruled out: no gain beyond noise on Italian tool
+calls, and abstention broken with no tools
+([receipts](../bench/results/2026-12-09-lfm25-tools-it-lora/README.md)).
+
 ## Stages
 
 | Stage          | Host status                                                                                 |
