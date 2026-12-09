@@ -1,0 +1,5 @@
+ok json_object stream=False: {"answer": "Rome", "country": "Italy"}
+ok json_object stream=True: {"answer": "Rome", "country": "Italy"}
+ok json_schema stream=False: {"city": "Rome", "country": "Italy"}
+ok json_schema stream=True: {"city": "Rome", "country": "Italy"}
+PASS openai-python 3.60.0: chat format, structured output and generation fields
