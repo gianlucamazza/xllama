@@ -170,8 +170,9 @@ TEST_CASE("dictation: a failed open says whether it was access or the device") {
     CHECK(no_graph == none);
     CHECK(xllama::mic_open_failure("Success", "Timeout", true).find(L"respond") !=
           std::wstring::npos);
-    CHECK(xllama::mic_open_failure("UnknownFailure", "not-attempted", true)
-              .find(L"UnknownFailure") != std::wstring::npos);
+    CHECK(
+        xllama::mic_open_failure("UnknownFailure", "not-attempted", true).find(L"UnknownFailure") !=
+        std::wstring::npos);
 }
 
 TEST_CASE("dictation: a listed microphone that will not open is not called missing (#1139)") {

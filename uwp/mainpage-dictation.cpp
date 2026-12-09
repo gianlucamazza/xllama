@@ -267,12 +267,11 @@ winrt::fire_and_forget MainPageController::BeginDictation(bool hold) {
             error = "unknown error";
         }
         // Moved through, so the last reference never ends on the UI thread.
-        dispatcher.RunAsync(CoreDispatcherPriority::Normal,
-                            [self, mic = std::move(mic), opened, choice, error, device_listed,
-                             generation]() mutable {
-                                self->OnMicOpened(std::move(mic), opened, choice, error,
-                                                  device_listed, generation);
-                            });
+        dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, mic = std::move(mic), opened,
+                                                             choice, error, device_listed,
+                                                             generation]() mutable {
+            self->OnMicOpened(std::move(mic), opened, choice, error, device_listed, generation);
+        });
     }).detach();
 }
 
