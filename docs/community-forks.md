@@ -965,7 +965,7 @@ Against upstream the fork changes 21 files under `include/xllama/` and `src/brid
 
 ### bjoern2088 `jarvis-bigmodel`
 
-A new branch, four commits after `jarvis-fast` (`6b55903`), dated 2026-12-08. It downloads the LFM2.5-8B-A1B GGUF in CI, packages it as `DeploymentContent`, and makes `src/bridge/path_utils.cpp` return `InstalledPath` when that directory holds a GGUF, so the model is read in place and never copied to LocalState. It also drops the llama.cpp bench lane from the fork's workflow. No receipt.
+A new branch, four commits after `jarvis-fast` (`6b55903`), dated 2026-12-08. It downloads the LFM2.5-8B-A1B GGUF in CI, packages it as `DeploymentContent`, and makes `src/bridge/path_utils.cpp` return `InstalledPath` when that directory holds a GGUF, so the model is read in place and never copied to LocalState. It also drops the llama.cpp bench lane from the fork's workflow. No receipt. On 2026-12-09 the branch moved to `45da1c20`, two commits that switch the packaged model to Qwen3-4B Q4_K_M; the model is still inside the MSIX.
 
 **Verdict — NOT-TAKEN.** `main` ships no model in the MSIX, and `check-coherence.py` and the MSIX inventory refuse one. What reopens it as a question: a measured need for a model that LocalState cannot hold, which belongs to the storage limits in [uwp-constraints.md](uwp-constraints.md) and to the MoE program, not to packaging.
 
