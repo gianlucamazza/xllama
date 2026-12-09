@@ -299,7 +299,8 @@ The share of a GGUF's dense matmul bytes for which the d3d12 backend has a
 kernel. This is a header-only census with an upper bound: it does not show
 placement or speed. GPU status per model stays in the Evidence cells above, and
 the measured rates are in [benchmarks.md](benchmarks.md).
-[Census, method and limits](research/evidence/2026-12-01-d3d12-tensor-census/README.md)
+[Census, method and limits](research/evidence/2026-12-01-d3d12-tensor-census/README.md); catalogue files it did not cover:
+[2026-12-09 addendum](research/evidence/2026-12-09-d3d12-tensor-census-catalogue/README.md)
 
 | GGUF on the ladder                                                                                              | d3d12-readable dense bytes | Not covered                                 |
 | --------------------------------------------------------------------------------------------------------------- | -------------------------: | ------------------------------------------- |
@@ -309,6 +310,11 @@ the measured rates are in [benchmarks.md](benchmarks.md).
 | Gemma 4 E2B Q3_K_S                                                                                              |                     **0%** | Q3_K layers and tied Q3_K output; F32, BF16 |
 | Granite-4.0-H-Tiny Q3_K_S                                                                                       |                        27% | Q3_K dense; 2475 MiB of experts             |
 | LFM2.5-8B-A1B Q4_K_M                                                                                            |                        99% | 4447 MiB of experts (`MUL_MAT_ID`)          |
+| LFM2.5-230M Q4_0, LFM2-2.6B Q4_K_M, LFM3-1.7B Q4_0, Qwen2.5-Coder-1.5B Q4_K_M (2026-12-09)                      |                       100% | —                                           |
+| Llama-3.2-3B Q3_K_S (2026-12-09)                                                                                |                        21% | Q3_K layers; only the tied Q6_K head        |
+| Qwen2.5-Coder-0.5B / Gemma 3 270M Q4_K_M (2026-12-09)                                                           |                   18% / 9% | Q5_0 layers; tied Q8_0 embedding            |
+| LFM2.5-8B-A1B UD-IQ3_S, shipped file (2026-12-09)                                                               |                        71% | IQ3_S dense; 2944 MiB of experts            |
+| BGE-M3 Q8_0 (2026-12-09)                                                                                        |                         0% | no Q8_0 weight kernel                       |
 
 Requesting GPU layers for a 0% file adds a device and buffers but moves no
 weight read to the GPU. Catalogue verdicts for these files are in §A and
