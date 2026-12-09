@@ -99,6 +99,11 @@ struct TrainingJob {
     int steps = 120;
     int seed = 42;
     float learning_rate = 2e-4f;
+    // A host PEFT job on `tool_samples` (train_render.h): each line is a
+    // tool-calling sample the runner renders through the base's own GGUF
+    // template and tokenizer, and the trainer learns on the assistant turn
+    // only, for `epochs` passes. Unset: chat lines trained for `steps`.
+    bool tool_samples = false;
 
     // Evaluate stage (optional marker A/B)
     std::string eval_prompt;
@@ -125,7 +130,8 @@ struct TrainingJob {
     int epochs = 1;           // full passes over the dataset, in [1, kMaxTrainEpochs]
     int checkpoint_every = 0; // save a checkpoint GGUF every N epochs (0 = off)
 
-    // Held-out learning reading (method == PartialFt). A share of the samples,
+    // Held-out learning reading (PartialFt, and LoraPeft on tool_samples). A
+    // share of the samples,
     // chosen by the SHA-256 of each rendered sample (so a sample is held out in
     // every run, whatever the file order), is never trained on; the loss on it
     // is read before training and after each epoch. 0 = off, at most

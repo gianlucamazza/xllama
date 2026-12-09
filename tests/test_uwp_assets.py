@@ -407,20 +407,7 @@ class UwpAssetTests(unittest.TestCase):
             )
 
     def test_store_lfm_licenses_are_packaged(self) -> None:
-        tree = ET.parse(VCXPROJ)
-        ns = {"m": MSBUILD_NS}
-        items = []
-        for none in tree.getroot().findall(".//m:None", ns):
-            include = (none.get("Include") or "").replace("/", "\\")
-            dc = none.find("m:DeploymentContent", ns)
-            tp = none.find("m:TargetPath", ns)
-            items.append(
-                {
-                    "include": include,
-                    "deployment": (dc.text or "").strip() if dc is not None else "",
-                    "target": (tp.text or "").strip() if tp is not None else "",
-                }
-            )
+        items = _packaged_none_items()
         cat = {e["name"]: e for e in json.loads(MANIFEST_JSON.read_text(encoding="utf-8"))["models"]}
         for filename, model_id, sha in LFM_PACKAGE_LICENSES:
             with self.subTest(file=filename):
@@ -431,18 +418,82 @@ class UwpAssetTests(unittest.TestCase):
                     f for f in cat[model_id]["files"] if f.get("filename") == "LICENSE"
                 )
                 self.assertEqual(lic["sha256"], sha)
-                want_include = rf"..\LICENSES\{filename}".lower()
-                matches = [
-                    it
-                    for it in items
-                    if it["include"].replace("/", "\\").lower() == want_include
-                ]
-                self.assertEqual(len(matches), 1, matches)
-                self.assertEqual(matches[0]["deployment"].lower(), "true")
-                self.assertEqual(
-                    matches[0]["target"].replace("/", "\\").lower(),
-                    rf"licenses\{filename}".lower(),
-                )
+                self.assertEqual(_packaged_target(items, rf"..\LICENSES\{filename}"),
+                                 rf"licenses\{filename}".lower())
+
+    def test_every_store_model_licence_is_packaged(self) -> None:
+        # Derived from the catalogue, so a new `store: true` entry cannot ship
+        # without its licence text in the MSIX.
+        models = json.loads(MANIFEST_JSON.read_text(encoding="utf-8"))["models"]
+        self.assertEqual(_store_licence_gaps(models, _packaged_none_items(), LICENSES), [])
+
+    def test_store_licence_check_catches_an_unpackaged_licence(self) -> None:
+        models = [
+            {
+                "name": "seeded-store-model",
+                "store": True,
+                "files": [{"filename": "LICENSE", "role": "licence", "sha256": "0" * 64}],
+            }
+        ]
+        gaps = _store_licence_gaps(models, _packaged_none_items(), LICENSES)
+        self.assertEqual(len(gaps), 1, gaps)
+        self.assertIn("seeded-store-model", gaps[0])
+
+    def test_notice_and_xllama_licence_are_packaged(self) -> None:
+        items = _packaged_none_items()
+        self.assertEqual(_packaged_target(items, r"..\NOTICE"), r"licenses\notice")
+        self.assertEqual(_packaged_target(items, r"..\LICENSE"), r"licenses\xllama-license")
+
+
+def _packaged_none_items() -> list[dict[str, str]]:
+    tree = ET.parse(VCXPROJ)
+    ns = {"m": MSBUILD_NS}
+    items = []
+    for none in tree.getroot().findall(".//m:None", ns):
+        dc = none.find("m:DeploymentContent", ns)
+        tp = none.find("m:TargetPath", ns)
+        items.append(
+            {
+                "include": (none.get("Include") or "").replace("/", "\\").lower(),
+                "deployment": (dc.text or "").strip().lower() if dc is not None else "",
+                "target": (tp.text or "").strip().replace("/", "\\").lower()
+                if tp is not None
+                else "",
+            }
+        )
+    return items
+
+
+def _packaged_target(items: list[dict[str, str]], include: str) -> str | None:
+    """TargetPath of the one deployed None item for |include|, else None."""
+    want = include.replace("/", "\\").lower()
+    matches = [it for it in items if it["include"] == want and it["deployment"] == "true"]
+    return matches[0]["target"] if len(matches) == 1 else None
+
+
+def _store_licence_gaps(models, items, licenses_dir: Path) -> list[str]:
+    """Each licence file of a `store: true` entry must be a LICENSES/ file with
+    the same sha256, deployed under licenses\\ in the MSIX."""
+    by_sha = {
+        hashlib.sha256(p.read_bytes()).hexdigest(): p.name
+        for p in licenses_dir.iterdir()
+        if p.is_file()
+    }
+    gaps = []
+    for e in models:
+        if not e.get("store"):
+            continue
+        for f in e.get("files", []):
+            if f.get("role") != "licence":
+                continue
+            name = by_sha.get(f.get("sha256", ""))
+            if name is None:
+                gaps.append(f"{e['name']}: {f.get('filename')} has no LICENSES/ copy")
+                continue
+            target = _packaged_target(items, rf"..\LICENSES\{name}")
+            if target != rf"licenses\{name}".lower():
+                gaps.append(f"{e['name']}: LICENSES/{name} is not packaged under licenses\\")
+    return gaps
 
 
 class StoreSkuExclusionHelperTests(unittest.TestCase):
