@@ -85,8 +85,10 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
     CHECK(caps.ollama_chat);
     CHECK(caps.ollama_keep_alive);
     CHECK(caps.rerank);
+    CHECK(caps.structured_output);
 #else
     CHECK_FALSE(caps.rerank);
+    CHECK_FALSE(caps.structured_output);
 #endif
     CHECK(caps.catalog);
     CHECK(caps.delete_trained);
@@ -287,11 +289,32 @@ TEST_CASE("models_list_json reports capabilities.reasoning_control from the poli
     CHECK(caps(1)["reasoning_control"] == false);
     CHECK(caps(2)["reasoning"] == false);
     CHECK(caps(2)["reasoning_control"] == false);
-    CHECK(caps(0).size() == 7);
+    CHECK(caps(0).size() == 8);
     // #680: a budget where the model reasons in <think>, switchable or not.
     CHECK(caps(0)["reasoning_budget"] == true);
     CHECK(caps(1)["reasoning_budget"] == true);
     CHECK(caps(2)["reasoning_budget"] == false);
+    CHECK(caps(0)["response_format"] == false); // not set by this fixture
+}
+
+// #1169: the three response formats when the build constrains replies with a
+// grammar, "text" alone otherwise; per model, capabilities.response_format.
+TEST_CASE("health_json and models_list_json report structured output") {
+    xllama::ApiCapabilities caps;
+    CHECK(json::parse(xllama::health_json("1", caps, ""))["response_formats"] ==
+          json::array({"text"}));
+    caps.structured_output = true;
+    CHECK(json::parse(xllama::health_json("1", caps, ""))["response_formats"] ==
+          json::array({"text", "json_object", "json_schema"}));
+    // It is a response format list, not a new capability key.
+    CHECK(json::parse(xllama::health_json("1", caps, ""))["capabilities"].size() == 21);
+
+    xllama::ModelInfo m;
+    m.id = "lfm25-350m";
+    m.kind = "gguf";
+    m.response_format = true;
+    const json j = json::parse(xllama::models_list_json({m}, 0));
+    CHECK(j["data"][0]["capabilities"]["response_format"] == true);
 }
 
 TEST_CASE("discovery reports a model's bare name and maker beside display, when known") {

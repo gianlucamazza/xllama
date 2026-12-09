@@ -55,6 +55,14 @@ bool ollama_chat_model(std::string_view id, bool gguf, bool chat);
 inline constexpr const char* kOllamaThinkInvalid =
     "think must be a boolean or \"low\", \"medium\" or \"high\"";
 
+// `format` is "json" or a JSON schema object (#1169); "" and null mean absent,
+// and anything else is 400 with this message. "json" becomes response_format
+// {"type":"json_object"} and an object {"type":"json_schema","json_schema":
+// {"name":"ollama_format","schema":<object>}} in the canonical body, so the
+// chat handler applies the one response-format decision (api_policy.h).
+inline constexpr const char* kOllamaFormatInvalid =
+    "format must be \"json\" or a JSON schema object";
+
 // keep_alive is a number of seconds or a Go-style duration string ("5m",
 // "1h30m", "750ms", "-1s"); anything else is 400. Any negative value becomes
 // -1 ms. options.num_ctx passes through for the handler to check against the

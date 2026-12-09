@@ -75,9 +75,9 @@ class ApiRequestFields {
     // which the route refuses ("'stream' must be boolean").
     std::optional<bool> stream() const;
 
-    // response_format, decided by api_response_format_supported: absent, null
-    // or exactly {"type":"text"}.
-    bool response_format_supported() const;
+    // response_format, decided by decide_response_format (api_policy.h):
+    // text, a JSON object, a JSON schema, or the 400 that refuses it.
+    ResponseFormatDecision response_format() const;
 
     // The first OpenAI generation field set to a value this server cannot
     // honour (unsupported_openai_generation_field), or nullptr.

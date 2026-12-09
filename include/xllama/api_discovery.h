@@ -47,6 +47,9 @@ struct ApiCapabilities {
     bool transcriptions = false;    // /v1/audio/transcriptions (ADR 0016)
     bool rerank = false;            // /v1/rerank (#558)
     bool ollama_show = false;       // GET /api/version and POST /api/show (#1167)
+    // response_format json_object / json_schema and Ollama `format` (#1169):
+    // /health lists the three response_formats instead of "text" alone.
+    bool structured_output = false;
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
@@ -85,6 +88,8 @@ struct ModelInfo {
     bool embedding = false;
     bool rerank = false;      // role_is_rerank(role): /v1/rerank serves it
     bool ollama_chat = false; // /api/chat and /api/generate serve it (ollama_chat_model)
+    // A JSON response format can constrain its replies: a GGUF chat model (#1169).
+    bool response_format = false;
     // The sampling a request that sets none of the fields gets, and where each
     // value came from (model_sampling.h). Written for chat models only.
     bool has_sampling = false;
