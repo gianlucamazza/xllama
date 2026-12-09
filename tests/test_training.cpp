@@ -297,12 +297,41 @@ TEST_CASE("validate_training_job: held-out fraction, learning gate and early sto
     CHECK_FALSE(validate_training_job(job, &err));
     job.early_stop_patience = kMaxTrainEpochs + 1;
     CHECK_FALSE(validate_training_job(job, &err));
-    // A host PEFT job has no held-out reading.
+    // A host PEFT job reads a held-out loss only on tool samples.
     job.early_stop_patience = 0;
     job.method = TrainMethod::LoraPeft;
     job.param_filter.clear();
     CHECK_FALSE(validate_training_job(job, &err));
-    CHECK(err.find("partial_ft") != std::string::npos);
+    CHECK(err.find("tool_samples") != std::string::npos);
+    job.tool_samples = true;
+    job.early_stop_patience = 1;
+    CHECK(validate_training_job(job, &err));
+}
+
+TEST_CASE("validate_training_job: tool samples are a host PEFT dataset") {
+    TrainingJob job;
+    REQUIRE(parse_training_job_json(
+        R"({"schema_version": 1, "name": "t", "method": "lora_peft", "device": "host",
+            "base_model": "m", "dataset": "d", "out_dir": "o", "dataset_format": "tool_samples",
+            "lora": {"rank": 16, "epochs": 3}, "holdout_fraction": 0.1,
+            "early_stop_patience": 1})",
+        job, nullptr));
+    CHECK(job.tool_samples);
+    CHECK(job.epochs == 3);
+    std::string err;
+    CHECK(validate_training_job(job, &err));
+    CHECK(format_training_job_summary(job).find("tool_samples epochs=3") != std::string::npos);
+
+    job.method = TrainMethod::PartialFt;
+    job.param_filter = {"output_norm"};
+    CHECK_FALSE(validate_training_job(job, &err));
+    CHECK(err.find("tool_samples applies to method lora_peft") != std::string::npos);
+
+    TrainingJob other;
+    CHECK_FALSE(parse_training_job_json(
+        R"({"name": "t", "method": "lora_peft", "base_model": "m", "dataset": "d",
+            "out_dir": "o", "dataset_format": "parquet"})",
+        other, nullptr));
 }
 
 TEST_CASE("format_training_job_summary includes name and method") {

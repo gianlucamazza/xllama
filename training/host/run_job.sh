@@ -4,6 +4,16 @@
 #   ./training/host/run_job.sh training/jobs/smollm2-360m-marker.json
 # Env: SKIP_TRAIN=1 SKIP_CONVERT=1 SKIP_AB=1 QUANTIZE=1 CACHE_DIR=... STEPS=...
 #      XLLAMA_RECORD_FULL_PATHS=1 keeps absolute paths in result.json (default: redact).
+#      BASE_DIR=<dir> trains on that local HF directory instead of the cache's
+#      snapshot (e.g. `hf download <repo> --revision <rev> --include 'qad/*'
+#      --local-dir X` gives X/qad).
+#      SERVED_GGUF=<file> (dataset_format tool_samples): the GGUF the console
+#      serves; its template and tokenizer render the samples (#1173).
+#      RESUME=1 (tool_samples): continue an interrupted run from its last
+#      complete checkpoint (every lora.checkpoint_steps optimizer steps). The
+#      trainer refuses when the data or a setting differs from that run, and
+#      refuses to start over on a run it did not finish unless RESUME=1 or the
+#      run's adapter/ directory is removed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -38,6 +48,17 @@ emit("METHOD", job.get("method", "lora_peft"))
 emit("DEVICE", job.get("device", "host"))
 emit("MODEL_ID", job.get("base_model", ""))
 emit("DATASET", job.get("dataset", ""))
+emit("DATASET_FORMAT", job.get("dataset_format", "chat"))
+emit("BASE_SUBFOLDER", job.get("base_subfolder", ""))
+emit("BASE_REVISION", job.get("base_revision", ""))
+emit("BASE_ID", job.get("base_id", ""))
+emit("EPOCHS", lora.get("epochs", job.get("epochs", 1)))
+emit("MAX_SEQ", lora.get("max_seq", 512))
+emit("TARGET_MODULES", ",".join(lora.get("target_modules") or []))
+emit("HOLDOUT", job.get("holdout_fraction", 0))
+emit("PATIENCE", job.get("early_stop_patience", 0))
+emit("MIN_DECREASE", job.get("min_heldout_loss_decrease", 0))
+emit("CHECKPOINT_STEPS", lora.get("checkpoint_steps", 10))
 emit("OUT", job.get("out_dir", "training/out/job"))
 emit("RANK", lora.get("rank", 8))
 emit("ALPHA", lora.get("alpha", 16))
@@ -82,9 +103,16 @@ resolve_snapshot() {
   # HuggingFaceTB/SmolLM2-360M-Instruct → models--HuggingFaceTB--SmolLM2-360M-Instruct
   local safe="models--${org_model//\//--}"
   local snaps="${CACHE_DIR}/${safe}/snapshots"
+  # A pinned revision is that snapshot or nothing.
+  if [[ -n "${BASE_REVISION}" ]]; then
+    local d="${snaps}/${BASE_REVISION}${BASE_SUBFOLDER:+/${BASE_SUBFOLDER}}"
+    [[ -f "${d}/config.json" ]] && { echo "${d}"; return 0; }
+    return 1
+  fi
   if [[ -d "${snaps}" ]]; then
     local best="" newest=0 d m
     for d in "${snaps}"/*; do
+      d="${d}${BASE_SUBFOLDER:+/${BASE_SUBFOLDER}}"
       [[ -f "${d}/config.json" ]] || continue
       [[ -e "${d}/model.safetensors" || -e "${d}/pytorch_model.bin" ]] || continue
       m=$(stat -c %Y "${d}" 2>/dev/null || stat -f %m "${d}")
@@ -95,11 +123,17 @@ resolve_snapshot() {
   return 1
 }
 
-HF_SNAPSHOT="$(resolve_snapshot "${MODEL_ID}" || true)"
+if [[ -n "${BASE_DIR:-}" ]]; then
+  [[ -f "${BASE_DIR}/config.json" ]] || { echo "error: BASE_DIR has no config.json: ${BASE_DIR}" >&2; exit 1; }
+  HF_SNAPSHOT="$(cd "${BASE_DIR}" && pwd)"
+else
+  HF_SNAPSHOT="$(resolve_snapshot "${MODEL_ID}" || true)"
+fi
 if [[ -z "${HF_SNAPSHOT}" ]]; then
-  echo "error: no local HF snapshot for ${MODEL_ID} under ${CACHE_DIR}" >&2
+  echo "error: no local HF snapshot for ${MODEL_ID}${BASE_REVISION:+@${BASE_REVISION}}${BASE_SUBFOLDER:+/${BASE_SUBFOLDER}} under ${CACHE_DIR}" >&2
   exit 1
 fi
+BASE_SOURCE="hf:${MODEL_ID}@${BASE_REVISION:-$(basename "${HF_SNAPSHOT}")}${BASE_SUBFOLDER:+/${BASE_SUBFOLDER}}"
 echo "==> job ${JOB_NAME}  base=${MODEL_ID}  snapshot=${HF_SNAPSHOT}"
 echo "==> stages: prepare → train → export_adapter → merge → evaluate"
 
@@ -125,9 +159,13 @@ if [[ -z "${XLLAMA_CLI}" ]]; then
   exit 1
 fi
 
-# Optional C++ validate
+# Optional C++ validate (required for tool samples: the binary must render them)
 if "${XLLAMA_CLI}" --validate-train-job "${JOB_JSON}" 2>/dev/null; then
   :
+elif [[ "${DATASET_FORMAT}" == "tool_samples" ]]; then
+  "${XLLAMA_CLI}" --validate-train-job "${JOB_JSON}" >&2 || true
+  echo "error: the job does not validate" >&2
+  exit 1
 else
   echo "warn: xllama-cli --validate-train-job failed or binary old; continuing" >&2
 fi
@@ -177,9 +215,42 @@ mark_stage() { STAGES+=("$1"); echo "==> stage: $1"; }
 # --- prepare ---
 mark_stage prepare
 [[ -f "${DATASET}" ]] || { echo "error: dataset missing: ${DATASET}" >&2; exit 1; }
+RENDERED="${OUT}/rendered.jsonl"
+if [[ "${DATASET_FORMAT}" == "tool_samples" ]]; then
+  # The samples become the token ids the console serves: the served GGUF's own
+  # template and tokenizer, on the tool-proposal path (#1173).
+  [[ -f "${SERVED_GGUF:-}" ]] || {
+    echo "error: dataset_format tool_samples needs SERVED_GGUF=<the GGUF the console serves>" >&2
+    exit 1
+  }
+  [[ -n "${BASE_ID}" ]] || { echo "error: dataset_format tool_samples needs base_id" >&2; exit 1; }
+  echo "==> render ${DATASET} with ${SERVED_GGUF}"
+  "${XLLAMA_CLI}" -m "${SERVED_GGUF}" --render-train-samples "${DATASET}" >"${RENDERED}"
+fi
 
 # --- train ---
-if [[ "${SKIP_TRAIN:-0}" != "1" ]]; then
+RESUME_ARGS=()
+[[ "${RESUME:-0}" == "1" ]] && RESUME_ARGS=(--resume)
+if [[ "${SKIP_TRAIN:-0}" != "1" && "${DATASET_FORMAT}" == "tool_samples" ]]; then
+  ensure_venv
+  mark_stage train
+  "${PY}" "${HOST}/train_lora.py" \
+    --model "${HF_SNAPSHOT}" \
+    --rendered "${RENDERED}" \
+    --out "${ADAPTER_DIR}" \
+    --epochs "${EPOCHS}" \
+    --max-seq "${MAX_SEQ}" \
+    --rank "${RANK}" \
+    --alpha "${ALPHA}" \
+    --seed "${SEED}" \
+    --lr "${LR}" \
+    ${TARGET_MODULES:+--target-modules "${TARGET_MODULES}"} \
+    --holdout-fraction "${HOLDOUT}" \
+    --early-stop-patience "${PATIENCE}" \
+    --min-heldout-loss-decrease "${MIN_DECREASE}" \
+    --checkpoint-steps "${CHECKPOINT_STEPS}" \
+    "${RESUME_ARGS[@]}"
+elif [[ "${SKIP_TRAIN:-0}" != "1" ]]; then
   ensure_venv
   mark_stage train
   "${PY}" "${HOST}/train_lora.py" \
@@ -206,7 +277,9 @@ if [[ "${SKIP_CONVERT:-0}" != "1" ]]; then
   ensure_venv
   ensure_export_lora
   mark_stage export_adapter
-  if [[ ! -f "${BASE_GGUF}" ]]; then
+  if [[ "${DO_MERGE}" != "1" ]]; then
+    echo "==> merge: false, the base is not converted"
+  elif [[ ! -f "${BASE_GGUF}" ]]; then
     echo "==> convert base → GGUF f16"
     "${PY}" "${ROOT}/llama.cpp/convert_hf_to_gguf.py" "${HF_SNAPSHOT}" \
       --outfile "${BASE_GGUF}" --outtype f16
@@ -215,8 +288,8 @@ if [[ "${SKIP_CONVERT:-0}" != "1" ]]; then
   fi
   # Where the base came from, next to it: the console's in-app run records it
   # in the provenance of the model it trains (training\base-f16.json).
-  python3 "${HOST}/trained_provenance.py" base \
-    --source "hf:${MODEL_ID}@$(basename "${HF_SNAPSHOT}") convert_hf_to_gguf f16" \
+  [[ "${DO_MERGE}" != "1" ]] || python3 "${HOST}/trained_provenance.py" base \
+    --source "${BASE_SOURCE} convert_hf_to_gguf f16" \
     --out "${BASE_GGUF%.gguf}.json"
   echo "==> convert LoRA → GGUF"
   "${PY}" "${ROOT}/llama.cpp/convert_lora_to_gguf.py" \
@@ -284,13 +357,13 @@ fi
 stages_json=$(printf '%s\n' "${STAGES[@]:-}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
 success=0
 [[ "${MERGED_HIT}" -eq 1 ]] && success=1
-python3 - "${ROOT}" "${RESULT_JSON}" "${success}" "${ADAPTER_DIR}" "${MERGED_GGUF}" "${stages_json}" "${BASE_HIT}" "${MERGED_HIT}" "${MARKER}" <<'PY'
+python3 - "${ROOT}" "${RESULT_JSON}" "${success}" "${ADAPTER_DIR}" "${MERGED_GGUF}" "${stages_json}" "${BASE_HIT}" "${MERGED_HIT}" "${MARKER}" "${DO_MERGE}" <<'PY'
 import importlib.util
 import json
 import sys
 from pathlib import Path
 
-root, path, success, adapter, merged, stages, base_hit, merged_hit, marker = sys.argv[1:10]
+root, path, success, adapter, merged, stages, base_hit, merged_hit, marker, do_merge = sys.argv[1:11]
 spec = importlib.util.spec_from_file_location(
     "redact_recorded_path", Path(root) / "scripts" / "redact_recorded_path.py"
 )
@@ -311,6 +384,14 @@ doc = {
     "merged_hit": merged_hit == "1",
   },
 }
+if do_merge != "1":
+  # No merged model and no marker A/B: the adapter is the output, and the
+  # trainer's held-out readings are the run's evidence when it kept any.
+  doc["merged_gguf_path"] = None
+  doc["eval"] = None
+  metrics = Path(sys.argv[4]) / "metrics.json"
+  if metrics.is_file():
+    doc["heldout"] = json.loads(metrics.read_text()).get("heldout")
 if success != "1":
   doc["error_msg"] = f"merged output missing marker {marker}"
 Path(path).write_text(json.dumps(doc, indent=2) + "\n")
@@ -321,7 +402,9 @@ if [[ "${success}" -ne 1 ]]; then
   echo "FAIL: merged missing ${MARKER}" >&2
   exit 1
 fi
-if [[ "${BASE_HIT}" -eq 0 ]]; then
+if [[ "${DO_MERGE}" != "1" ]]; then
+  echo "PASS: adapter exported, no merged model to check"
+elif [[ "${BASE_HIT}" -eq 0 ]]; then
   echo "PASS: merged has marker, base does not"
 else
   echo "PASS (weak): merged has marker (base also hit)"
@@ -337,12 +420,32 @@ if [[ -f "${MERGED_GGUF}" ]]; then
     --display "${JOB_NAME} (trained on the host)" \
     --gguf "${MERGED_GGUF}" \
     --method lora_merged \
-    --base-source "hf:${MODEL_ID}@$(basename "${HF_SNAPSHOT}")" \
+    --base-source "${BASE_SOURCE}" \
     --dataset "${DATASET}" \
     --out "${TRAINED_DIR}"
   printf '==> publish: upload to LocalState\\trained\\%s\\\n' "${TRAINED_ID}"
   printf '%s\n' "    ${MERGED_GGUF} as model.gguf" \
     "    ${TRAINED_DIR}/provenance.json" \
     "    an empty .complete, last"
+elif [[ "${DATASET_FORMAT}" == "tool_samples" && -f "${ADAPTER_GGUF}" ]]; then
+  # A runtime adapter: LocalState\trained\<id>\adapter.gguf on the catalogue
+  # base it was trained for (#1076).
+  TRAINED_ID="$(printf '%s' "${JOB_NAME}" | tr '[:upper:]' '[:lower:]')"
+  TRAINED_DIR="${OUT}/trained/${TRAINED_ID}"
+  mkdir -p "${TRAINED_DIR}"
+  cp "${ADAPTER_GGUF}" "${TRAINED_DIR}/adapter.gguf"
+  python3 "${HOST}/trained_provenance.py" model \
+    --id "${TRAINED_ID}" \
+    --display "${JOB_NAME} (LoRA on ${BASE_ID})" \
+    --gguf "${TRAINED_DIR}/adapter.gguf" \
+    --method lora_peft \
+    --adapter \
+    --base-id "${BASE_ID}" \
+    --base-file "$(basename "${SERVED_GGUF}")" \
+    --base-source "${BASE_SOURCE}" \
+    --dataset "${DATASET}" \
+    --out "${TRAINED_DIR}"
+  printf '==> publish: upload %s to LocalState\\trained\\%s\\, an empty .complete last\n' \
+    "${TRAINED_DIR}" "${TRAINED_ID}"
 fi
 exit 0

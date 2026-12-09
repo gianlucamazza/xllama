@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "name": "lfm25-1.2b-tools-it",
+  "method": "lora_peft",
+  "device": "host",
+  "base_model": "LiquidAI/LFM2.5-1.2B-Instruct-GGUF",
+  "base_revision": "8ed288026e23958ad9dfa92d53ed773a8eee7125",
+  "base_subfolder": "qad",
+  "base_id": "lfm25-1.2b-instruct",
+  "dataset": "training/out/lfm25-1.2b-tools-it/samples.jsonl",
+  "dataset_format": "tool_samples",
+  "out_dir": "training/out/lfm25-1.2b-tools-it",
+  "lora": {
+    "rank": 16,
+    "alpha": 32,
+    "epochs": 2,
+    "seed": 42,
+    "learning_rate": 0.0002,
+    "max_seq": 1024,
+    "checkpoint_steps": 10,
+    "target_modules": ["q_proj", "k_proj", "v_proj", "w1", "w2", "w3"]
+  },
+  "holdout_fraction": 0.1,
+  "early_stop_patience": 1,
+  "merge": false,
+  "quantize": null,
+  "_comment": "Italian tool calling (#1173). The samples come from xllama-remote scripts/train/build_tool_sft.py; the runner renders them with SERVED_GGUF=<LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf>, the catalogue file the QAD FP32 weights of base_subfolder qad were quantized to. out_proj is left out: in LFM2 it names both the attention output and the short-conv output."
+}

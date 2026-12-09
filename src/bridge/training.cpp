@@ -184,6 +184,14 @@ bool apply_string_field(TrainingJob& job, const std::string& key, const std::str
         job.eval_prompt = val;
     else if (key == "expect_contains" || key == "eval_expect_contains")
         job.eval_expect_contains = val;
+    else if (key == "dataset_format") {
+        if (val == "tool_samples")
+            job.tool_samples = true;
+        else if (val == "chat")
+            job.tool_samples = false;
+        else
+            return false;
+    }
     // ignore unknown string keys
     return true;
 }
@@ -473,6 +481,15 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
                      "(lora_peft runs on the host PEFT pipeline)");
         return false;
     }
+    if (job.tool_samples &&
+        (job.method != TrainMethod::LoraPeft || job.device != TrainDevice::Host)) {
+        set_err(err, "dataset_format tool_samples applies to method lora_peft on the host only");
+        return false;
+    }
+    if (job.epochs < 1 || job.epochs > kMaxTrainEpochs) {
+        set_err(err, "epochs must be in [1, " + std::to_string(kMaxTrainEpochs) + "]");
+        return false;
+    }
     if (job.method == TrainMethod::PartialFt) {
         if (job.param_filter.empty()) {
             set_err(err, "partial_ft requires a non-empty param_filter "
@@ -490,10 +507,6 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
         // loop then reads the dataset in windows of that size.
         if (job.n_ctx_train < 256 || job.n_ctx_train > 4096 || job.n_ctx_train % 256 != 0) {
             set_err(err, "n_ctx_train must be a multiple of 256 in [256, 4096]");
-            return false;
-        }
-        if (job.epochs < 1 || job.epochs > kMaxTrainEpochs) {
-            set_err(err, "epochs must be in [1, " + std::to_string(kMaxTrainEpochs) + "]");
             return false;
         }
         if (job.checkpoint_every < 0) {
@@ -526,8 +539,10 @@ bool validate_training_job(const TrainingJob& job, std::string* err) {
         set_err(err, "early_stop_patience must be in [0, " + std::to_string(kMaxTrainEpochs) + "]");
         return false;
     }
-    if (job.holdout_fraction > 0.0 && job.method != TrainMethod::PartialFt) {
-        set_err(err, "holdout_fraction applies to method partial_ft only");
+    // The device engine reads the held-out loss itself; the host trainer reads
+    // it only on tool samples (training/host/train_lora.py --rendered).
+    if (job.holdout_fraction > 0.0 && job.method != TrainMethod::PartialFt && !job.tool_samples) {
+        set_err(err, "holdout_fraction applies to method partial_ft, or lora_peft on tool_samples");
         return false;
     }
     if ((job.min_heldout_loss_decrease > 0.0 || job.early_stop_patience > 0) &&
@@ -586,6 +601,8 @@ std::string format_training_job_summary(const TrainingJob& job) {
         os << " epochs=" << job.epochs << " n_ctx_train=" << job.n_ctx_train
            << " param_filter=" << job.param_filter.size()
            << " samples=" << (job.gui_samples_only ? "gui" : "all");
+    } else if (job.tool_samples) {
+        os << " tool_samples epochs=" << job.epochs << " rank=" << job.lora_rank;
     } else {
         os << " steps=" << job.steps << " rank=" << job.lora_rank;
     }
