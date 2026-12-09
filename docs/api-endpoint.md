@@ -144,6 +144,8 @@ This blocks web pages. It does not protect the traffic itself. The endpoint is p
 
 Other hosts on the LAN can call every route unless a token is set ([#968](https://github.com/gianlucamazza/xllama/issues/968)). Put one in `LocalState\api-token.txt` and every route except discovery needs `Authorization: Bearer <token>`. That is the header OpenAI-compatible clients send for an API key: in Open WebUI, the OpenAI SDK or Continue.dev, set the token as the API key.
 
+Checked on Series S (`validate-api.sh token`) in [`2026-12-09-api-dictation-markdown-series-s`](../bench/results/2026-12-09-api-dictation-markdown-series-s/README.md).
+
 | `LocalState\api-token.txt`         | Effect                                                                                                                 |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | absent (default)                   | No token: every route is served, as before                                                                             |
@@ -1144,6 +1146,7 @@ Series S (2026-10-16, `lfm25-1.2b-instruct`, 52-token reply): first byte at 11 m
 `GET /health` lists the accepted types in `response_formats`. A build with
 llama.cpp lists `["text","json_object","json_schema"]`; one without lists
 `["text"]`. Earlier packages accept only text.
+Checked on Series S in [`2026-12-09-api-dictation-markdown-series-s`](../bench/results/2026-12-09-api-dictation-markdown-series-s/README.md).
 
 - **Text:** omit `response_format`, send `null` (OpenAI's "not given") or send
   `{"type":"text"}`.

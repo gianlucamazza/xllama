@@ -56,7 +56,7 @@ at the end of its text, so what you type is appended.
 
 Video: [`xllama-chat-multiturn.mp4`](media/xllama-chat-multiturn.mp4).
 
-Replies are shown formatted, not as raw Markdown (#851), as they stream and in
+Replies are shown formatted, not as raw Markdown (#851; [console check](../bench/results/2026-12-09-api-dictation-markdown-series-s/README.md)), as they stream and in
 History:
 
 - **bold**, _italic_, ~~strikethrough~~ and `inline code` (in amber);

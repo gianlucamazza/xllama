@@ -1,0 +1,16 @@
+Stopped GianlucaMazza.xllama_1.13.0.3820_x64__pj67f1fcj4n14.
+=== dictation (set_dictation + dictate_wav: text in the prompt box, nothing sent) ===
+GianlucaMazza.xllama_1.13.0.3820_x64__pj67f1fcj4n14 is not running.
+  Waiting for autopilot-done.txt (timeout 420s)...
+  Done after 21s.
+  autopilot: ok
+  ok: transcript inserted, nothing sent
+  ok: text (29.0 s of audio, 74 tokens, 10270 ms, model whisper-small-dml-fp16, language it)
+  prompt box: "Ciascuno avrebbe voluto tutto per sé per la sua lite il signor avvocato, ma prevedeva che questi, dovendo dare audience a tanti nella mattinata, gli avrebbe accordato pochissimo tempo, e che stanco e s'austo dalla troppa fatica con quella temperatura di 40 gradi."
+  ok: all 1 expected words present
+dictation: PASS
+GianlucaMazza.xllama_1.13.0.3820_x64__pj67f1fcj4n14 is not running.
+  restoring the user's settings.json ...
+GianlucaMazza.xllama_1.13.0.3820_x64__pj67f1fcj4n14 is not running.
+  restored the user's settings.json
+  relaunching xllama (it was running before the gates) ...
