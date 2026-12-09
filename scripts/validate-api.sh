@@ -300,13 +300,15 @@ validate_token() {
 		verdict=1
 	fi
 	expect 200 "GET /v1/models without a token" "${API_URL}/v1/models"
-	expect 401 "GET /api/ps without a token" "${API_URL}/api/ps"
+	# The protected probe is /api/catalog: it reads the manifest and never waits
+	# on the session, which the app's start-up pre-load holds (/api/ps is busy then).
+	expect 401 "GET /api/catalog without a token" "${API_URL}/api/catalog"
 	if ! grep -qi '^WWW-Authenticate: Bearer' "${TMPDIR_LOCAL}/token-head.txt"; then
 		echo "  FAIL: the 401 has no WWW-Authenticate: Bearer"
 		verdict=1
 	fi
-	expect 401 "GET /api/ps with a wrong token" -H "Authorization: Bearer ${token%?}0" "${API_URL}/api/ps"
-	expect 200 "GET /api/ps with the token" -H "Authorization: Bearer ${token}" "${API_URL}/api/ps"
+	expect 401 "GET /api/catalog with a wrong token" -H "Authorization: Bearer ${token%?}0" "${API_URL}/api/catalog"
+	expect 200 "GET /api/catalog with the token" -H "Authorization: Bearer ${token}" "${API_URL}/api/catalog"
 	expect 401 "POST /v1/chat/completions without a token" -H 'Content-Type: application/json' \
 		-d "{\"model\":\"${MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":8}" \
 		"${API_URL}/v1/chat/completions"
@@ -318,7 +320,7 @@ validate_token() {
 	delete_file "api-token.txt"
 	restart_app
 	wait_endpoint 120 || return 1
-	expect 200 "GET /api/ps after the file is removed" "${API_URL}/api/ps"
+	expect 200 "GET /api/catalog after the file is removed" "${API_URL}/api/catalog"
 	[[ $verdict -eq 0 ]] && echo "  PASS" || echo "  FAIL"
 	return $verdict
 }
