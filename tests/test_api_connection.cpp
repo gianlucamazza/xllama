@@ -8,8 +8,14 @@
 #include <vector>
 
 using xllama::admit_api_compute;
+using xllama::admit_api_compute_waiting;
+using xllama::ApiBusyWaiters;
 using xllama::ApiConnectionGate;
 using xllama::ComputeJobAdmission;
+using xllama::kApiBusyMaxWaiters;
+using xllama::kApiBusyRetryAfterSeconds;
+using xllama::kApiBusyWaitAttempts;
+using xllama::kApiBusyWaitMs;
 using xllama::kApiHttpBusy;
 using xllama::kApiHttpOk;
 using xllama::kApiMaxInFlightConnections;
@@ -23,14 +29,19 @@ static bool held(const ApiConnectionGate::Handle& handle) {
 }
 
 TEST_CASE("two overlapping API compute requests yield one 200 and one 503") {
+    // The first request holds its permit until the second has answered, so it
+    // outlasts the second's whole wait budget (#1168).
     ComputeJobAdmission admission;
+    ApiBusyWaiters waiters;
+    const std::atomic<bool> preloading{false};
     std::atomic<int> n200{0};
     std::atomic<int> n503{0};
     std::atomic<bool> hold{true};
     std::atomic<int> started{0};
 
     auto request = [&] {
-        const auto outcome = admit_api_compute(admission);
+        const auto outcome = admit_api_compute_waiting(admission, preloading, waiters, 1, 3,
+                                                       [] { std::this_thread::yield(); });
         ++started;
         if (outcome.http_code == kApiHttpOk) {
             REQUIRE(held(outcome.permit));
@@ -55,6 +66,84 @@ TEST_CASE("two overlapping API compute requests yield one 200 and one 503") {
     second.join();
     CHECK(n200 == 1);
     CHECK(n503 == 1);
+}
+
+TEST_CASE("API busy wait constants: Retry-After is the wait in whole seconds, waiters leave "
+          "slots") {
+    CHECK(kApiBusyRetryAfterSeconds == (kApiBusyWaitMs + 999) / 1000);
+    CHECK(kApiBusyRetryAfterSeconds >= 1);
+    CHECK(kApiBusyWaitAttempts * xllama::kComputePreloadWaitSliceMs == kApiBusyWaitMs);
+    CHECK(1 + kApiBusyMaxWaiters < kApiMaxInFlightConnections);
+}
+
+TEST_CASE("a second API request waits and gets 200 when the first ends inside the wait") {
+    ComputeJobAdmission admission;
+    ApiBusyWaiters waiters;
+    const std::atomic<bool> preloading{false};
+    auto first = admit_api_compute(admission);
+    REQUIRE(first.http_code == kApiHttpOk);
+
+    int sleeps = 0;
+    const auto second = admit_api_compute_waiting(admission, preloading, waiters, 5, 5, [&] {
+        CHECK(waiters.waiting() == 1);
+        if (++sleeps == 3)
+            first.permit.reset(); // the first stream ends
+    });
+    CHECK(second.http_code == kApiHttpOk);
+    CHECK(held(second.permit));
+    CHECK(sleeps == 3);
+    CHECK(waiters.waiting() == 0);
+}
+
+TEST_CASE("a second API request gets 503 when the first outlasts the wait") {
+    ComputeJobAdmission admission;
+    ApiBusyWaiters waiters;
+    const std::atomic<bool> preloading{false};
+    const auto first = admit_api_compute(admission);
+    REQUIRE(first.http_code == kApiHttpOk);
+
+    int sleeps = 0;
+    const auto second =
+        admit_api_compute_waiting(admission, preloading, waiters, 5, 4, [&] { ++sleeps; });
+    CHECK(second.http_code == kApiHttpBusy);
+    CHECK_FALSE(held(second.permit));
+    CHECK(sleeps == 4); // the busy wait only; the preload wait did not sleep
+    CHECK(waiters.waiting() == 0);
+}
+
+TEST_CASE("waiters beyond kApiBusyMaxWaiters get 503 without waiting") {
+    ComputeJobAdmission admission;
+    ApiBusyWaiters waiters;
+    const std::atomic<bool> preloading{false};
+    const auto first = admit_api_compute(admission);
+    REQUIRE(first.http_code == kApiHttpOk);
+    for (int i = 0; i < kApiBusyMaxWaiters; ++i)
+        REQUIRE(waiters.try_enter()); // parked waiters
+
+    int sleeps = 0;
+    const auto late =
+        admit_api_compute_waiting(admission, preloading, waiters, 5, 5, [&] { ++sleeps; });
+    CHECK(late.http_code == kApiHttpBusy);
+    CHECK_FALSE(held(late.permit));
+    CHECK(sleeps == 0);
+    CHECK(waiters.waiting() == kApiBusyMaxWaiters);
+    for (int i = 0; i < kApiBusyMaxWaiters; ++i)
+        waiters.leave();
+}
+
+TEST_CASE("an API request behind the startup pre-load keeps the pre-load wait only") {
+    ComputeJobAdmission admission;
+    ApiBusyWaiters waiters;
+    std::atomic<bool> preloading{true};
+    const auto preload = admission.try_acquire();
+    REQUIRE(held(preload));
+
+    int sleeps = 0;
+    const auto request =
+        admit_api_compute_waiting(admission, preloading, waiters, 3, 5, [&] { ++sleeps; });
+    CHECK(request.http_code == kApiHttpBusy);
+    CHECK(sleeps == 3); // the pre-load budget; no second wait on top
+    CHECK(waiters.waiting() == 0);
 }
 
 TEST_CASE("API compute permit release on abort admits the next request as 200") {

@@ -8,8 +8,10 @@
 #include "xllama/compute_admission.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <utility>
 
 namespace xllama {
@@ -21,6 +23,22 @@ inline constexpr int kApiMaxInFlightConnections = 8;
 inline constexpr int kApiHttpOk = 200;
 inline constexpr int kApiHttpBusy = 503;
 inline constexpr const char* kApiBusyStatus = "503 Service Unavailable";
+
+// Bounded API admission wait (#1168). Design limits set in the ADR 0008
+// amendment, not measurements: change them there first.
+// The same budget as the pre-load wait, below common client timeouts.
+inline constexpr int kApiBusyWaitMs = 15000;
+// The holder plus three waiters is half of kApiMaxInFlightConnections, which
+// leaves four slots for /health, /api/ps and probes.
+inline constexpr int kApiBusyMaxWaiters = 3;
+static_assert(1 + kApiBusyMaxWaiters < kApiMaxInFlightConnections,
+              "API waiters must leave connection slots for health and probes");
+// Polls at the pre-load wait slice.
+inline constexpr int kApiBusyWaitAttempts = kApiBusyWaitMs / kComputePreloadWaitSliceMs;
+// Retry-After on every API 503 busy: ceil(kApiBusyWaitMs / 1000), at least 1.
+inline constexpr int kApiBusyRetryAfterSeconds = (kApiBusyWaitMs + 999) / 1000 > 0
+                                                     ? (kApiBusyWaitMs + 999) / 1000
+                                                     : 1;
 
 // N-slot RAII gate for accepted TCP clients. Separate from the single compute
 // permit: a connection can be admitted here and still get HTTP 503 if compute
@@ -118,6 +136,70 @@ inline ApiComputeOutcome admit_api_compute(ComputeJobAdmission& admission) {
     if (out.permit)
         out.http_code = kApiHttpOk;
     return out;
+}
+
+// The count of API requests waiting for the compute permit. A request that
+// cannot take a waiter slot gets 503 at once.
+class ApiBusyWaiters {
+  public:
+    explicit ApiBusyWaiters(int max_waiters = kApiBusyMaxWaiters) : m_max(max_waiters) {}
+
+    bool try_enter() {
+        int cur = m_waiting.load(std::memory_order_acquire);
+        while (cur < m_max) {
+            if (m_waiting.compare_exchange_weak(cur, cur + 1, std::memory_order_acq_rel,
+                                                std::memory_order_acquire))
+                return true;
+        }
+        return false;
+    }
+    void leave() {
+        m_waiting.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    int waiting() const {
+        return m_waiting.load(std::memory_order_acquire);
+    }
+
+  private:
+    const int m_max;
+    std::atomic<int> m_waiting{0};
+};
+
+inline ApiBusyWaiters& process_api_busy_waiters() {
+    static ApiBusyWaiters waiters;
+    return waiters;
+}
+
+// One API compute admission: the startup pre-load wait, then, if another
+// admitted job holds the permit, a bounded wait in one of the waiter slots.
+// It runs before any response head is written. `sleep_fn` is injected so the
+// host suite covers wait, timeout and the waiter cap without sleeping.
+template <typename SleepFn>
+ApiComputeOutcome admit_api_compute_waiting(ComputeJobAdmission& admission,
+                                            const std::atomic<bool>& preloading,
+                                            ApiBusyWaiters& waiters, int preload_attempts,
+                                            int busy_attempts, SleepFn&& sleep_fn) {
+    ApiComputeOutcome out;
+    out.permit = try_acquire_while_preloading(admission, preloading, preload_attempts, sleep_fn);
+    if (!out.permit && !preloading.load(std::memory_order_acquire) && waiters.try_enter()) {
+        struct Leave {
+            ApiBusyWaiters& w;
+            ~Leave() {
+                w.leave();
+            }
+        } leave{waiters};
+        out.permit = try_acquire_within_wait(admission, preloading, busy_attempts, sleep_fn);
+    }
+    if (out.permit)
+        out.http_code = kApiHttpOk;
+    return out;
+}
+
+inline ApiComputeOutcome admit_process_api_compute(const std::atomic<bool>& preloading) {
+    return admit_api_compute_waiting(
+        process_compute_job_admission(), preloading, process_api_busy_waiters(),
+        kComputePreloadWaitAttempts, kApiBusyWaitAttempts,
+        [] { std::this_thread::sleep_for(std::chrono::milliseconds(kComputePreloadWaitSliceMs)); });
 }
 
 } // namespace xllama

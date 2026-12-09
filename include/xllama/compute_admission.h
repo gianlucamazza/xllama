@@ -138,6 +138,25 @@ ComputeJobAdmission::Handle try_acquire_while_preloading(ComputeJobAdmission& ad
     return admission.try_acquire();
 }
 
+// Retry try_acquire while another admitted job holds the slot, up to
+// `max_attempts` sleeps (#1168, ADR 0008 amendment). It does not run while
+// `preloading` is set: the pre-load wait above owns that case, and this returns
+// empty at once so the caller does not wait twice. `sleep_fn` is injected as
+// above.
+template <typename SleepFn>
+ComputeJobAdmission::Handle try_acquire_within_wait(ComputeJobAdmission& admission,
+                                                    const std::atomic<bool>& preloading,
+                                                    int max_attempts, SleepFn&& sleep_fn) {
+    if (preloading.load(std::memory_order_acquire))
+        return {};
+    for (int i = 0; i < max_attempts; ++i) {
+        if (auto permit = admission.try_acquire())
+            return permit;
+        sleep_fn();
+    }
+    return admission.try_acquire();
+}
+
 inline ComputeJobAdmission::Handle
 try_acquire_compute_job_while_preloading(const std::atomic<bool>& preloading,
                                          int max_attempts = kComputePreloadWaitAttempts) {

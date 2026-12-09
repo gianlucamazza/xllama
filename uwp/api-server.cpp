@@ -117,11 +117,15 @@ std::unique_lock<std::mutex> acquire_hub_or_busy() {
 }
 
 // Acquire the process-wide compute lease before touching the SessionHub. The
-// startup pre-load is the only admitted job that API clients wait behind;
-// every other occupied slot keeps the existing bounded busy response. The
-// returned handle covers generation, including its SSE token writes.
+// startup pre-load keeps its own wait; a permit held by any other admitted job
+// is waited for up to kApiBusyWaitMs in one of kApiBusyMaxWaiters slots
+// (#1168, ADR 0008 amendment), before any response head is written. Empty →
+// the caller answers 503 busy with Retry-After. The returned handle covers
+// generation, including its SSE token writes. Callers: chat completions,
+// Ollama chat and generate, embeddings, image generations, and the pull's
+// post-download load.
 ::xllama::ComputeJobAdmission::Handle acquire_compute_job_or_busy() {
-    return ::xllama::try_acquire_compute_job_while_preloading(::xllama::session_hub().preloading);
+    return ::xllama::admit_process_api_compute(::xllama::session_hub().preloading).permit;
 }
 
 std::mutex g_state_mtx;
@@ -261,6 +265,13 @@ void write_raw(StreamSocket const& socket, const std::string& out) {
 // Reply heads are xllama/http_framing.h (host-tested); this file only writes them.
 void write_response(StreamSocket const& socket, const char* status, const std::string& json) {
     write_raw(socket, ::xllama::http_json_response(status, json));
+}
+
+// Every API 503 busy: the body as before, plus Retry-After (#1168). The
+// server-stopped and out-of-memory 503s go through write_response.
+void write_busy_response(StreamSocket const& socket, const std::string& json) {
+    write_raw(socket, ::xllama::http_json_response(::xllama::kApiBusyStatus, json,
+                                                   ::xllama::kApiBusyRetryAfterSeconds));
 }
 
 class PullJsonStream {
@@ -2576,7 +2587,7 @@ void handle_pull(StreamSocket const& socket, const std::string& body, uint64_t g
             (void)output->write_line(ollama_error_json(message));
             output->finish();
         } else {
-            write_response(socket, "503 Service Unavailable", ollama_error_json(message));
+            write_busy_response(socket, ollama_error_json(message));
         }
         return;
     }
@@ -2667,7 +2678,7 @@ void handle_delete(StreamSocket const& socket, const std::string& body) {
     std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
     if (!lk.owns_lock()) {
         activity().busy();
-        write_response(socket, ::xllama::kApiBusyStatus, ollama_error_json("busy"));
+        write_busy_response(socket, ollama_error_json("busy"));
         return;
     }
     std::string error;
@@ -2796,7 +2807,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
         if (route == ::xllama::ApiRoute::Ps) {
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
             if (!lk.owns_lock()) {
-                write_response(socket, ::xllama::kApiBusyStatus, ollama_error_json("busy"));
+                write_busy_response(socket, ollama_error_json("busy"));
                 return;
             }
             const std::string json = ps_json_locked();
@@ -2910,7 +2921,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, failure_json("busy"));
+                write_busy_response(socket, failure_json("busy"));
                 return;
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
@@ -2919,7 +2930,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 ::xllama::check_api_session_admission(lk, compute_permit, listener_is_current);
             if (admission == ::xllama::ApiSessionAdmission::HubBusy) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, failure_json("busy"));
+                write_busy_response(socket, failure_json("busy"));
                 return;
             }
             if (admission == ::xllama::ApiSessionAdmission::ServerStopped) {
@@ -2967,8 +2978,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus,
-                               embedding_error_json(embedding_api, "busy"));
+                write_busy_response(socket, embedding_error_json(embedding_api, "busy"));
                 return;
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
@@ -2976,8 +2986,7 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 ::xllama::check_api_session_admission(lk, compute_permit, listener_is_current);
             if (admission == ::xllama::ApiSessionAdmission::HubBusy) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus,
-                               embedding_error_json(embedding_api, "busy"));
+                write_busy_response(socket, embedding_error_json(embedding_api, "busy"));
                 return;
             }
             if (admission == ::xllama::ApiSessionAdmission::ServerStopped) {
@@ -3029,13 +3038,13 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                write_busy_response(socket, openai_error_json("busy"));
                 return;
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
             if (!lk.owns_lock()) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                write_busy_response(socket, openai_error_json("busy"));
                 return;
             }
             bool active = false;
@@ -3072,13 +3081,13 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                write_busy_response(socket, openai_error_json("busy"));
                 return;
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
             if (!lk.owns_lock()) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                write_busy_response(socket, openai_error_json("busy"));
                 return;
             }
             bool active = false;
@@ -3115,13 +3124,13 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             auto compute_permit = acquire_compute_job_or_busy();
             if (!compute_permit) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                write_busy_response(socket, openai_error_json("busy"));
                 return;
             }
             std::unique_lock<std::mutex> lk = acquire_hub_or_busy();
             if (!lk.owns_lock()) {
                 activity().busy();
-                write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+                write_busy_response(socket, openai_error_json("busy"));
                 return;
             }
             bool active = false;
@@ -3171,7 +3180,7 @@ void dispatch_connection(StreamSocket const& socket, uint64_t generation) {
     if (!slot) {
         try {
             activity().busy();
-            write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+            write_busy_response(socket, openai_error_json("busy"));
         } catch (...) {
         }
         return;
@@ -3188,7 +3197,7 @@ void dispatch_connection(StreamSocket const& socket, uint64_t generation) {
     } catch (...) {
         try {
             activity().busy();
-            write_response(socket, ::xllama::kApiBusyStatus, openai_error_json("busy"));
+            write_busy_response(socket, openai_error_json("busy"));
         } catch (...) {
         }
     }

@@ -11,6 +11,7 @@
 using xllama::claim_session_preload;
 using xllama::ComputeJobAdmission;
 using xllama::try_acquire_while_preloading;
+using xllama::try_acquire_within_wait;
 
 static bool held(const ComputeJobAdmission::Handle& handle) {
     return static_cast<bool>(handle);
@@ -127,6 +128,45 @@ TEST_CASE("preload wait times out while preloading stays set") {
     auto waiter = try_acquire_while_preloading(admission, preloading, 3, [&] { ++sleeps; });
     CHECK_FALSE(held(waiter));
     CHECK(sleeps == 3);
+}
+
+TEST_CASE("bounded wait admits when the holder releases within the budget") {
+    ComputeJobAdmission admission;
+    std::atomic<bool> preloading{false};
+    auto occupant = admission.try_acquire();
+    REQUIRE(held(occupant));
+
+    int sleeps = 0;
+    auto waiter = try_acquire_within_wait(admission, preloading, 5, [&] {
+        if (++sleeps == 2)
+            occupant.reset();
+    });
+    CHECK(held(waiter));
+    CHECK(sleeps == 2);
+}
+
+TEST_CASE("bounded wait returns empty after the budget while the holder stays") {
+    ComputeJobAdmission admission;
+    std::atomic<bool> preloading{false};
+    auto occupant = admission.try_acquire();
+    REQUIRE(held(occupant));
+
+    int sleeps = 0;
+    auto waiter = try_acquire_within_wait(admission, preloading, 4, [&] { ++sleeps; });
+    CHECK_FALSE(held(waiter));
+    CHECK(sleeps == 4);
+}
+
+TEST_CASE("bounded wait does not run while preloading; the preload wait owns that case") {
+    ComputeJobAdmission admission;
+    std::atomic<bool> preloading{true};
+    auto occupant = admission.try_acquire();
+    REQUIRE(held(occupant));
+
+    int sleeps = 0;
+    auto waiter = try_acquire_within_wait(admission, preloading, 4, [&] { ++sleeps; });
+    CHECK_FALSE(held(waiter));
+    CHECK(sleeps == 0);
 }
 
 TEST_CASE("claim_session_preload is exclusive and only the owner may advertise") {
