@@ -284,7 +284,7 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "ollama_show": true
   },
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
-  "response_formats": ["text"],
+  "response_formats": ["text", "json_object", "json_schema"],
   "runtime": {
     "llama_cpp": "8642541",
     "patches": [
@@ -324,7 +324,10 @@ llama.cpp-only bench lane reports `false`. `delete` means the build serves
 [Model removal](#model-removal-delete-apidelete). `rerank` means the build
 serves [Rerank](#rerank-post-v1rerank); it needs llama.cpp. `ollama_show`
 means the build serves `GET /api/version` and `POST /api/show`
-([Ollama connection checks](#ollama-connection-checks-apiversion-apishow)). `runtime`
+([Ollama connection checks](#ollama-connection-checks-apiversion-apishow)).
+`response_formats` lists the chat `response_format` types the build accepts:
+`text`, and `json_object` and `json_schema` in a build with llama.cpp
+([Chat response format](#chat-response-format)). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -344,7 +347,7 @@ and adds non-standard fields that clients may ignore:
 | `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                                                                                                                                                    |
 | `role`         | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (a cross-encoder reranker, not a chat model; #558)                                                                                                                                             |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                                                                                                                                               |
-| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `rerank` (`/v1/rerank` serves it), `ollama_chat` (see below)                                                                                         |
+| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `rerank` (`/v1/rerank` serves it), `ollama_chat` (see below), `response_format` (see below)                                                          |
 | `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                                                                                                                                                 |
 | `origin`       | Where the model comes from: `catalogue` (downloaded from the signed catalogue), `override` (the operator's LocalState `manifest.json`), `trained` (trained on this console, kept in `LocalState\trained\`), or `custom` (files the catalogue does not describe)                                                       |
 | `trained`      | Trained models only: `base` (the catalogue id it was trained from, or `null` for an uploaded base file), `base_source`, `method`, `created` (UTC), `samples` and `adapter` (`true` for a LoRA adapter applied at load to its `base`, which must be downloaded for the model to be listed), from its `provenance.json` |
@@ -360,6 +363,9 @@ change that ([Reasoning control](#reasoning-control-reasoning_effort-enable_thin
 `reasoning_budget` is whether a request may cap that reasoning: a GGUF chat model
 that reasons in `<think>` tags, by default or on request
 ([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
+`response_format` is whether a `json_object` or `json_schema` response format
+can constrain the model's replies: a GGUF chat model that does not always reason
+first ([Chat response format](#chat-response-format)).
 
 `sampling` comes from one rule (`include/xllama/model_sampling.h`): the global
 defaults, then the model's catalogue values, then the request. A model entry in
@@ -557,7 +563,12 @@ same ones; only the reply is written as native Ollama objects.
 - An empty `messages` (or none) on `/api/chat`, or an empty or missing
   `prompt` on `/api/generate`, loads the model and answers one JSON object
   with `done_reason: "load"`.
-- Refused with 400 before admission: `format` (structured output), `images`,
+- `format` is `"json"` or a JSON schema object, read as `response_format`
+  `{"type":"json_object"}` or `{"type":"json_schema","json_schema":{"name":"ollama_format","schema":<object>}}`,
+  so the [Chat response format](#chat-response-format) rules and errors apply;
+  `""` and `null` mean absent, and anything else is 400
+  `format must be "json" or a JSON schema object`.
+- Refused with 400 before admission: `images`,
   `raw`, `suffix`, `template`, `context`, `logprobs`, `top_logprobs`, and a
   message's `images`, when set to anything but their empty default; a `model`
   that is not a plain id. An ONNX or embedding model is 400 naming
@@ -1105,23 +1116,56 @@ Series S (2026-10-16, `lfm25-1.2b-instruct`, 52-token reply): first byte at 11 m
 
 ### Chat response format
 
-When `GET /health` contains `"response_formats":["text"]`, omit
-`response_format`, send `null` (OpenAI's "not given") or send `{"type":"text"}`
-for ordinary chat. All other values, including `json_object`, `json_schema`
-and extra object members, receive HTTP 400 with `error.code` equal to
-`unsupported_response_format` and `error.param` equal to `response_format`.
-This validation precedes compute admission, model lookup and the SSE response
-head, as does the check that the body is JSON (`invalid JSON body`).
-The decision is `api_response_format_supported` in `include/xllama/api_policy.h`. Tool proposals keep their own grammar and execution boundary.
-Earlier packages omitted the discovery field and could silently ignore an
-explicit format. A client requiring structured output must verify support
-before sending a request.
+`GET /health` lists the accepted types in `response_formats`. A build with
+llama.cpp lists `["text","json_object","json_schema"]`; one without lists
+`["text"]`. Earlier packages accept only text.
+
+- **Text:** omit `response_format`, send `null` (OpenAI's "not given") or send
+  `{"type":"text"}`.
+- **`{"type":"json_object"}`:** the reply is one JSON object.
+- **`{"type":"json_schema","json_schema":{"name":…,"schema":{…},"strict":…}}`:**
+  the reply follows `schema`, which is required and must be an object. `name`
+  (a string) and `strict` (a boolean) are optional, and `strict` does not change
+  enforcement. Other keys of `json_schema` are ignored.
+
+The output is constrained by a grammar derived from the schema: llama.cpp's
+`json_schema_to_grammar` at the pin, used as is
+([grammar notes](https://github.com/ggml-org/llama.cpp/blob/8642541/grammars/README.md)),
+applied from the first token of the reply. Keywords the converter does not
+support are not enforced; an unsupported `pattern`, for example, accepts any
+string. The schema is not put into the prompt, so say in the messages what the
+JSON should contain. The reply is the JSON text in `content`, streamed or not.
+With a `max_tokens` cap the reply can end with `finish_reason: "length"` and
+incomplete JSON, and a client `stop` can cut it too. Check `finish_reason` before
+parsing.
+
+Errors, all HTTP 400 before compute admission, model lookup and the SSE response
+head, except the backend check, which comes before the model loads:
+
+| Case                                                                                                                   | `error.code`                            | `error.param`                                                     |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------- |
+| Another `type`, a non-object, or an extra member next to `type` (`text`, `json_object`)                                | `unsupported_response_format`           | `response_format`                                                 |
+| `json_schema` without a `json_schema` object or without a `schema` object; `name` not a string; `strict` not a boolean | `invalid_value`                         | `response_format.json_schema`, `….schema`, `….name` or `….strict` |
+| A schema the converter refuses (the message is the converter's)                                                        | `invalid_json_schema`                   | `response_format`                                                 |
+| Combined with a tool proposal (`response_format json_object/json_schema cannot be combined with tools`)                | `unsupported_response_format`           | `response_format`                                                 |
+| The request turns reasoning on, or sets a reasoning budget (`structured output needs reasoning off`)                   | `unsupported_response_format`           | `response_format`                                                 |
+| A model that always reasons first (`model '<id>' always reasons first; structured output is not available for it`)     | `unsupported_response_format`           | `response_format`                                                 |
+| An ONNX model: no grammar sampler                                                                                      | `response_format_unsupported_for_model` | `model`                                                           |
+
+`tool_choice: "none"` and `tools: []` are plain chat, so a JSON format applies
+there. A model whose reasoning a request can switch is answered with reasoning
+off. `/v1/models` reports `capabilities.response_format` per model. The decision
+is `decide_response_format` (`include/xllama/api_policy.h`); the conversion and
+the reasoning rule are in `include/xllama/response_format.h`. The JSON body is
+checked first (`invalid JSON body`).
 
 For a live response-format check, keep the app in the foreground, install
 `openai==3.60.0` in a host Python environment and run
 `python scripts/validate-api-response-format.py http://<console-ip>:11434/v1 lfm25-350m`.
-The SDK checks successful default and explicit-text chat and inspects the HTTP
-400 code and parameter for malformed formats and unsupported generation fields, including streaming requests.
+The SDK checks default and explicit-text chat, `json_object` and `json_schema`
+replies (non-streamed and streamed: `finish_reason` `stop`, the content parses,
+the schema's required keys are present), and the HTTP 400 code and parameter for
+malformed formats, an unconvertible schema and unsupported generation fields.
 
 ### Embeddings (`/api/embed`, `/api/embeddings`, `/v1/embeddings`)
 

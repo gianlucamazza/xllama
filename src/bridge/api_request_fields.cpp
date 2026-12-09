@@ -158,8 +158,15 @@ std::optional<bool> ApiRequestFields::stream() const {
     return v->get<bool>();
 }
 
-bool ApiRequestFields::response_format_supported() const {
+ResponseFormatDecision ApiRequestFields::response_format() const {
     using Kind = ApiResponseFormat::Kind;
+    using Member = ApiResponseFormat::Member;
+    const auto member = [](const json& object, const char* key) {
+        const auto it = object.find(key);
+        if (it == object.end() || it->is_null())
+            return Member::Absent;
+        return it->is_object() ? Member::Object : Member::Other;
+    };
     ApiResponseFormat format;
     if (m_doc) {
         const auto it = m_doc->json.find("response_format");
@@ -174,12 +181,25 @@ bool ApiRequestFields::response_format_supported() const {
                     format.type_is_string = true;
                     format.type = type->get<std::string>();
                 }
+                format.json_schema = member(*it, "json_schema");
+                if (format.json_schema == Member::Object) {
+                    const json& js = it->at("json_schema");
+                    format.schema = member(js, "schema");
+                    if (format.schema == Member::Object)
+                        format.schema_text = js.at("schema").dump();
+                    const auto name = js.find("name");
+                    format.name_not_string =
+                        name != js.end() && !name->is_null() && !name->is_string();
+                    const auto strict = js.find("strict");
+                    format.strict_not_bool =
+                        strict != js.end() && !strict->is_null() && !strict->is_boolean();
+                }
             } else {
                 format.kind = Kind::Other;
             }
         }
     }
-    return api_response_format_supported(format);
+    return decide_response_format(format);
 }
 
 const char* ApiRequestFields::unsupported_generation_field() const {

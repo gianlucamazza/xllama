@@ -745,18 +745,19 @@ class LlamaSession final : public Session {
         }
         llama_sampler* sampler_chain = m_sampler.get();
 
-        // ADR 0005: a tool proposal carries its template's grammar. It lives for
-        // this generate only; a grammar that does not parse fails the request.
+        // A tool proposal carries its template's grammar (ADR 0005), a JSON
+        // response format its schema's (#1169). It lives for this generate
+        // only; a grammar that does not parse fails the request.
         LlamaSamplerPtr grammar(make_grammar_sampler(vocab, gp.grammar));
         if (!gp.grammar.empty()) {
             if (!grammar) {
-                res.error_msg = "tool grammar did not parse";
+                res.error_msg = "grammar did not parse";
                 log_output("[xllama] session generate: " + res.error_msg + "\n");
                 return res;
             }
             if (!gp.grammar.lazy &&
                 !prefill_grammar(grammar.get(), vocab, gp.grammar.generation_prompt)) {
-                res.error_msg = "tool grammar rejected the generation prompt";
+                res.error_msg = "grammar rejected the generation prompt";
                 log_output("[xllama] session generate: " + res.error_msg + "\n");
                 return res;
             }
