@@ -1483,7 +1483,9 @@ From a LAN host (console address is `XBOX_IP` / `API_PORT`, never hardcoded):
 ```bash
 source ~/.config/xllama/xbox-env
 # (b) a streamed reply longer than the wait: second request is 503 with
-#     Retry-After, stream ends [DONE]
+#     Retry-After, stream ends [DONE]. The stream uses ADMISSION_MODEL
+#     (default llama32-3b): max_tokens fits the 2048 context, so only a slow
+#     model outlasts the wait.
 ./scripts/validate-api.sh admission
 # (a) while a GUI turn is generating, the same URL waits, then is 200 if the
 #     turn ends within 15 s, else 503 with Retry-After:

@@ -24,7 +24,8 @@
 #          the first SSE data chunk, then a second /v1/chat/completions waits
 #          and must be HTTP 503 busy with a Retry-After header, and the stream
 #          must still finish with data: [DONE]. Address is $XBOX_IP:$API_PORT
-#          (no hardcoded host). Implies the spike gate first. For a GUI turn
+#          (no hardcoded host). ADMISSION_MODEL (default llama32-3b) must
+#          decode slowly enough to outlast the wait. Implies the spike gate first. For a GUI turn
 #          already generating, the same curl (printed by this mode) waits, then
 #          is 200 if the turn ends within the wait, else 503 with Retry-After.
 #   budget context budget over the wire: a long messages[] is trimmed and answered,
@@ -784,10 +785,13 @@ print(json.dumps(body))
 validate_admission() {
 	echo "=== admission: streamed /v1/chat/completions holds the compute permit ==="
 	local stream_req probe_req headers out probe_body stream_code probe_code
-	local verdict=0 spid
-	# Long enough to outlast the 15 s busy wait at Series S decode rates.
-	stream_req=$(printf '{"model":"%s","messages":[{"role":"user","content":"Write every number from 1 to 3000 in words, one per line, with no other text."}],"max_tokens":4096,"temperature":0,"seed":42,"stream":true}' "${MODEL}")
-	probe_req=$(printf '{"model":"%s","messages":[{"role":"user","content":"ping"}],"max_tokens":8,"temperature":0,"seed":1}' "${MODEL}")
+	local verdict=0 spid model="${ADMISSION_MODEL:-llama32-3b}"
+	# The stream must outlast the 15 s busy wait. max_tokens stays inside the
+	# shipping context (kDefaultNCtx, include/xllama/inference_params.h), so the
+	# length comes from a slow model: 768 tokens of a 3B on the Series S CPU are
+	# close to a minute. A small model finishes inside the wait.
+	stream_req=$(printf '{"model":"%s","messages":[{"role":"user","content":"Write every number from 1 to 3000 in words, one per line, with no other text."}],"max_tokens":768,"temperature":0,"seed":42,"stream":true}' "${model}")
+	probe_req=$(printf '{"model":"%s","messages":[{"role":"user","content":"ping"}],"max_tokens":8,"temperature":0,"seed":1}' "${model}")
 	headers="${TMPDIR_LOCAL}/admission-headers.txt"
 	out="${TMPDIR_LOCAL}/admission-stream.txt"
 	probe_body="${TMPDIR_LOCAL}/admission-probe.txt"
@@ -837,7 +841,7 @@ validate_admission() {
 		fi
 	elif [[ "${probe_code}" == "200" && "${stream_ended_first}" -eq 1 ]]; then
 		echo "  FAIL: the stream ended within the busy wait, so the probe was admitted (200);"
-		echo "        the reply is too short to hold the permit past the wait. Use a slower or larger MODEL."
+		echo "        the reply is too short to hold the permit past the wait. Use a slower ADMISSION_MODEL."
 		verdict=1
 	else
 		echo "  FAIL: probe during SSE was HTTP ${probe_code} (want 503). Raw: $(head -c 120 "${probe_body}" 2>/dev/null)"
