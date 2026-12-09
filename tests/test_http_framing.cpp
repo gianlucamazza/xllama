@@ -106,6 +106,18 @@ TEST_CASE("http reply: a JSON reply is one head and the body, with its length in
     CHECK(xllama::http_head_end(empty) == empty.size());
 }
 
+TEST_CASE("http reply: a busy reply carries Retry-After, other replies do not (#1168)") {
+    CHECK(xllama::http_json_response("503 Service Unavailable", "{}", 15) ==
+          "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n"
+          "Content-Length: 2\r\nRetry-After: 15\r\n"
+          "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n{}");
+    // A non-positive value still tells the client to retry, after a second.
+    CHECK(xllama::http_json_response("503 Service Unavailable", "{}", 0)
+              .find("\r\nRetry-After: 1\r\n") != std::string::npos);
+    CHECK(xllama::http_json_response("503 Service Unavailable", "{}").find("Retry-After") ==
+          std::string::npos);
+}
+
 TEST_CASE("http reply: the NDJSON head opens a chunked stream and nothing else") {
     const std::string head = xllama::ndjson_response_head();
     CHECK(head == "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
