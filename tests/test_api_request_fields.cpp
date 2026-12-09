@@ -5,6 +5,7 @@
 #include "xllama/api_request_fields.h"
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include <optional>
 #include <string>
@@ -160,17 +161,48 @@ TEST_CASE("api_request_fields: stream") {
 }
 
 TEST_CASE("api_request_fields: response_format") {
-    const auto supported = [](const char* body) {
-        return ApiRequestFields::parse(body).response_format_supported();
+    using Kind = xllama::ResponseFormatDecision::Kind;
+    const auto decide = [](const char* body) {
+        return ApiRequestFields::parse(body).response_format();
     };
-    CHECK(supported("{}"));
-    CHECK(supported(R"({"response_format":null})"));
-    CHECK(supported(R"({"response_format":{"type":"text"}})"));
-    CHECK_FALSE(supported(R"({"response_format":{"type":"json_object"}})"));
-    CHECK_FALSE(supported(R"({"response_format":{"type":"text","json_schema":{}}})"));
-    CHECK_FALSE(supported(R"({"response_format":{"type":1}})"));
-    CHECK_FALSE(supported(R"({"response_format":{}})"));
-    CHECK_FALSE(supported(R"({"response_format":"text"})"));
+    CHECK(decide(R"({})").kind == Kind::Text);
+    CHECK(decide(R"({"response_format":null})").error.empty());
+    CHECK(decide(R"({"response_format":{"type":"text"}})").kind == Kind::Text);
+
+    const auto object = decide(R"({"response_format":{"type":"json_object"}})");
+    CHECK(object.kind == Kind::JsonObject);
+    CHECK(object.schema == R"({"type":"object"})");
+
+    const auto schema = decide(
+        R"({"response_format":{"type":"json_schema","json_schema":{"name":"city","strict":true,)"
+        R"("description":"ignored","schema":{"type":"object","required":["city"]}}}})");
+    REQUIRE_MESSAGE(schema.error.empty(), schema.error);
+    CHECK(schema.kind == Kind::JsonSchema);
+    CHECK(nlohmann::json::parse(schema.schema) ==
+          nlohmann::json::parse(R"({"type":"object","required":["city"]})"));
+
+    const auto no_schema =
+        decide(R"({"response_format":{"type":"json_schema","json_schema":{"name":"x"}}})");
+    CHECK(std::string(no_schema.code) == "invalid_value");
+    CHECK(std::string(no_schema.param) == "response_format.json_schema.schema");
+    CHECK(std::string(
+              decide(R"({"response_format":{"type":"json_schema","json_schema":{"schema":[]}}})")
+                  .param) == "response_format.json_schema.schema");
+    CHECK(std::string(decide(R"({"response_format":{"type":"json_schema","json_schema":)"
+                             R"({"schema":{},"strict":"yes"}}})")
+                          .param) == "response_format.json_schema.strict");
+    CHECK(std::string(decide(R"({"response_format":{"type":"json_schema"}})").param) ==
+          "response_format.json_schema");
+
+    for (const char* body :
+         {R"({"response_format":{"type":"text","json_schema":{}}})",
+          R"({"response_format":{"type":1}})", R"({"response_format":{}})",
+          R"({"response_format":"text"})", R"({"response_format":{"type":"xml"}})"}) {
+        CAPTURE(body);
+        const auto d = decide(body);
+        CHECK(std::string(d.code) == "unsupported_response_format");
+        CHECK(std::string(d.param) == "response_format");
+    }
 }
 
 TEST_CASE("api_request_fields: OpenAI fields this server cannot honour") {

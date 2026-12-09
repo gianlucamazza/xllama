@@ -54,6 +54,7 @@
     #include "xllama/preference_capture.h"
     #include "xllama/prompt_budget.h"
     #include "xllama/reasoning_control.h"
+    #include "xllama/response_format.h"
     #include "xllama/routing_policy.h"
     #include "xllama/session.h"
     #include "xllama/session_hub.h"
@@ -1173,7 +1174,9 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
                                const char*& status, ::xllama::ApiActivity::Ticket& ticket,
                                StreamSocket const& socket, bool stream, ChatResponse& response,
                                const ::xllama::OllamaRequest* native,
-                               const ::xllama::ReasoningDecision& reasoning) {
+                               const ::xllama::ReasoningDecision& reasoning,
+                               const ::xllama::ResponseFormatDecision& response_format,
+                               const std::string& response_grammar) {
     const bool thinking = reasoning.thinking;
     // A tool proposal is parsed here and executed by the client. This process
     // does not run tools. Plain chat (no schema, empty tools, tool_choice none)
@@ -1187,6 +1190,14 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
     }
     const bool proposal = request.disposition == ::xllama::ApiToolDisposition::Proposal ||
                           request.disposition == ::xllama::ApiToolDisposition::Legacy;
+    // #1169: a JSON format is a full grammar over the reply; a proposal has
+    // the template's own (ADR 0005). Never both.
+    if (const char* conflict =
+            ::xllama::response_format_tools_conflict(response_format, request.disposition);
+        *conflict) {
+        status = "400 Bad Request";
+        return openai_error_json(conflict, "unsupported_response_format", "response_format");
+    }
 
     const std::string model = request_model(fields); // model.txt: field-test fallback
     if (model.empty()) {
@@ -1313,6 +1324,13 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
                                          "invalid_value", reasoning.budget_param);
             }
         }
+        // #1169: only the llama.cpp sampler takes a grammar; refused before load.
+        if (response_format.json() &&
+            ::xllama::Session::backend_for(sp) != ::xllama::Backend::LlamaCpp) {
+            status = "400 Bad Request";
+            return openai_error_json(::xllama::response_format_backend_error(model),
+                                     ::xllama::kResponseFormatUnsupportedForModelCode, "model");
+        }
         if (proposal && ::xllama::Session::backend_for(sp) != ::xllama::Backend::LlamaCpp) {
             status = "400 Bad Request";
             return openai_error_json(
@@ -1397,6 +1415,12 @@ std::string handle_chat_locked(const ::xllama::ApiRequestFields& fields, const s
     // much room the reply asks for.
     gp.n_predict = n_predict;
     gp.reasoning_budget = reasoning.budget; // #680: inside n_predict
+    // #1169: the reply is held to the schema's grammar from its first token.
+    // Reasoning is off for a JSON request, so the prompt ends where it starts.
+    if (!response_grammar.empty()) {
+        gp.grammar.gbnf = response_grammar;
+        gp.grammar.lazy = false;
+    }
 
     // Same budget as the chat UI, same primitive, same tokenizer: the oldest
     // messages[] entries are dropped until the prompt plus the requested reply fit
@@ -1652,6 +1676,10 @@ std::vector<::xllama::ModelInfo> model_infos() {
         m.has_sampling = chat && m.kind != "diffusion";
         // What /api/chat and /api/generate accept (api_ollama.h).
         m.ollama_chat = ::xllama::ollama_chat_model(id, m.kind == "gguf", chat);
+        // #1169: a grammar needs the llama.cpp sampler, and a model that
+        // always reasons first is refused (structured_output_reasoning).
+        m.response_format = chat && m.kind == "gguf" &&
+                            (!m.reasoning || ::xllama::model_supports_reasoning_control(id));
         m.sampling =
             ::xllama::resolve_sampling(entry ? entry->sampling : ::xllama::SamplingOverrides{});
         models.push_back(std::move(m));
@@ -2864,11 +2892,15 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                                openai_error_json("'stream' must be boolean"));
                 return;
             }
-            if (!fields.response_format_supported()) {
-                write_response(
-                    socket, "400 Bad Request",
-                    openai_error_json("response_format must be an object with only type 'text'",
-                                      "unsupported_response_format", "response_format"));
+            // response_format (Ollama `format` maps onto it): text, or a JSON
+            // object or schema whose grammar is built below, before admission.
+            const ::xllama::ResponseFormatDecision response_format = fields.response_format();
+            if (!response_format.error.empty()) {
+                write_response(socket, "400 Bad Request",
+                               native
+                                   ? ollama_error_json(response_format.error)
+                                   : openai_error_json(response_format.error, response_format.code,
+                                                       response_format.param));
                 return;
             }
             if (!native) {
@@ -2897,14 +2929,42 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
             // reasoning_effort, chat_template_kwargs.enable_thinking (and Ollama
             // `think`, mapped onto them): a switch the model cannot honour is
             // the client's error, so it is refused here, not after a load.
-            const ::xllama::ReasoningDecision reasoning = ::xllama::decide_reasoning(
-                request_model(fields), ::xllama::read_reasoning_fields(body));
+            const ::xllama::ReasoningFields reasoning_fields =
+                ::xllama::read_reasoning_fields(body);
+            ::xllama::ReasoningDecision reasoning =
+                ::xllama::decide_reasoning(request_model(fields), reasoning_fields);
             if (!reasoning.error.empty()) {
                 write_response(
                     socket, "400 Bad Request",
                     native ? ollama_error_json(reasoning.error)
                            : openai_error_json(reasoning.error, reasoning.code, reasoning.param));
                 return;
+            }
+            // #1169: a JSON reply needs reasoning off, and its schema converts
+            // to a grammar once, here. A schema the converter refuses is the
+            // client's error.
+            std::string response_grammar;
+            if (response_format.json()) {
+                if (const std::string error = ::xllama::structured_output_reasoning(
+                        request_model(fields), reasoning_fields, reasoning);
+                    !error.empty()) {
+                    write_response(socket, "400 Bad Request",
+                                   native ? ollama_error_json(error)
+                                          : openai_error_json(error, "unsupported_response_format",
+                                                              "response_format"));
+                    return;
+                }
+                const ::xllama::ResponseFormatGrammar grammar =
+                    ::xllama::response_format_grammar(response_format.schema);
+                if (!grammar.error.empty()) {
+                    write_response(socket, "400 Bad Request",
+                                   native ? ollama_error_json(grammar.error)
+                                          : openai_error_json(grammar.error,
+                                                              ::xllama::kInvalidJsonSchemaCode,
+                                                              "response_format"));
+                    return;
+                }
+                response_grammar = grammar.gbnf;
             }
             const bool stream = native ? native->stream : *client_stream;
             // Like response_format: a malformed option is the client's error
@@ -2947,7 +3007,8 @@ void handle_connection(StreamSocket const& socket, uint64_t generation) {
                 const KeepAliveAtEnd keep_alive{response};
                 try {
                     json = handle_chat_locked(fields, body, status, ticket, socket, stream,
-                                              response, native ? &*native : nullptr, reasoning);
+                                              response, native ? &*native : nullptr, reasoning,
+                                              response_format, response_grammar);
                     // Native Ollama errors are {"error":"<text>"}.
                     if (native && status[0] != '2' && !json.empty())
                         json = ollama_error_json(error_text(json));

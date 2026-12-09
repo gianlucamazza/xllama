@@ -1286,6 +1286,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_api_request_fields.cpp`      | `api_request_fields.h` (LAN generation fields: model, reply limit, `num_ctx`, sampling, `stop`, type errors)                                             |
 | `test_reasoning_budget.cpp`        | `reasoning_budget.h` (#680 meter: counting, injection point, split close tag, budget 0; value and room rules; request decision; GUI helper)              |
 | `test_reasoning_control.cpp`       | `reasoning_control.h` (#648 policy table, `reasoning_effort` / `enable_thinking` parsing, plain-chat and tool renders of the effective decision)         |
+| `test_response_format.cpp`         | `response_format.h` (#1169): schema to grammar and its errors, reasoning off; opt-in a reply that parses and ends                                        |
 | `test_session_residency.cpp`       | `session_residency.h`, `session_hub.h` residency (who owns the session, `keep_alive_action`, stale leases)                                               |
 | `test_transient_job.cpp`           | `transient_job.h` fit-or-release (SD-Turbo and Whisper headroom, unmeasured job, host limit)                                                             |
 | `test_thinking_split.cpp`          | `thinking_split.h` (batch and stream reasoning split, spans, reasoning token count, `split_output`)                                                      |

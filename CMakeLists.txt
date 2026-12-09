@@ -131,6 +131,7 @@ add_library(xllama STATIC
     src/bridge/api_request_fields.cpp
     src/bridge/reasoning_budget.cpp
     src/bridge/reasoning_control.cpp
+    src/bridge/response_format.cpp
     src/bridge/thinking_split.cpp
     src/bridge/tool_budget.cpp
     src/bridge/moe_streaming.cpp
