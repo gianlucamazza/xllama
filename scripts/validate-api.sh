@@ -362,7 +362,8 @@ h = json.loads(sys.argv[1])
 assert h["status"] == "ok" and h["service"] == "xllama", h
 assert isinstance(h["version"], str) and h["version"].count(".") == 3, h["version"]
 assert isinstance(h["api"], int) and h["api"] >= 1, h["api"]
-assert h["response_formats"] == ["text"], h.get("response_formats")
+assert h["response_formats"][0] == "text", h.get("response_formats")
+assert set(h["response_formats"]) <= {"text", "json_object", "json_schema"}, h["response_formats"]
 caps = h["capabilities"]
 for key in ("tools", "tools_stream", "embeddings", "images", "pull", "preferences",
             "training_status", "reasoning_content", "reasoning_tokens", "cached_tokens"):
@@ -595,12 +596,14 @@ print(m[0].get("kind", "") if m else "")
 		verdict=1
 	fi
 
-	# A structured-output request must fail before a missing model is looked up,
+	# A malformed response_format must fail before a missing model is looked up,
 	# even when the client asked for SSE. The error is one HTTP JSON response.
+	# (json_object and json_schema are accepted since #1169; a type the server
+	# does not know stays unsupported_response_format.)
 	local format_status
 	format_status=$(curl -sS -m 15 -o "${TMPDIR_LOCAL}/format-error.json" -w '%{http_code}' \
 		-H 'Content-Type: application/json' \
-		-d '{"model":"xllama-missing-format-test-model","messages":[{"role":"user","content":"Hi"}],"stream":true,"response_format":{"type":"json_object"}}' \
+		-d '{"model":"xllama-missing-format-test-model","messages":[{"role":"user","content":"Hi"}],"stream":true,"response_format":{"type":"xml"}}' \
 		"${API_URL}/v1/chat/completions" || true)
 	if [[ "$format_status" != 400 ]] || ! python3 -c '
 import json, sys

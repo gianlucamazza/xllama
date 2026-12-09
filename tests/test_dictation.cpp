@@ -162,15 +162,29 @@ TEST_CASE("dictation: recorded consent that blocks the microphone is named") {
 }
 
 TEST_CASE("dictation: a failed open says whether it was access or the device") {
-    const auto denied = xllama::mic_open_failure("Success", "AccessDenied");
-    const auto none = xllama::mic_open_failure("Success", "DeviceNotAvailable");
-    const auto no_graph = xllama::mic_open_failure("DeviceNotAvailable", "not-attempted");
+    const auto denied = xllama::mic_open_failure("Success", "AccessDenied", true);
+    const auto none = xllama::mic_open_failure("Success", "DeviceNotAvailable", false);
+    const auto no_graph = xllama::mic_open_failure("DeviceNotAvailable", "not-attempted", false);
     CHECK(denied.find(L"denied") != std::wstring::npos);
     CHECK(none.find(L"No microphone") != std::wstring::npos);
     CHECK(no_graph == none);
-    CHECK(xllama::mic_open_failure("Success", "Timeout").find(L"respond") != std::wstring::npos);
-    CHECK(xllama::mic_open_failure("UnknownFailure", "not-attempted").find(L"UnknownFailure") !=
+    CHECK(xllama::mic_open_failure("Success", "Timeout", true).find(L"respond") !=
           std::wstring::npos);
+    CHECK(
+        xllama::mic_open_failure("UnknownFailure", "not-attempted", true).find(L"UnknownFailure") !=
+        std::wstring::npos);
+}
+
+TEST_CASE("dictation: a listed microphone that will not open is not called missing (#1139)") {
+    // A muted headset microphone opens as DeviceNotAvailable while the system
+    // still lists the headset (Series S, 1.12.0.3644).
+    const auto muted = xllama::mic_open_failure("Success", "DeviceNotAvailable", true);
+    CHECK(muted.find(L"No microphone") == std::wstring::npos);
+    CHECK(muted.find(L"muted") != std::wstring::npos);
+    CHECK(xllama::mic_open_failure("DeviceNotAvailable", "not-attempted", true) == muted);
+    // Nothing listed: the line still says to connect one.
+    CHECK(xllama::mic_open_failure("Success", "DeviceNotAvailable", false)
+              .find(L"Connect a headset") != std::wstring::npos);
 }
 
 TEST_CASE("dictation: recording status shows whole seconds, a meter and how to finish") {

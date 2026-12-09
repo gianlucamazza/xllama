@@ -156,7 +156,9 @@ model and the microphone (**System default**, or a microphone you pick; when a
 picked one is not connected, dictation uses the default and says so).
 
 The status line names every state: listening, transcribing, **No speech
-heard**, **No microphone found**, **Microphone access was denied** (in
+heard**, **No microphone found**, **The microphone is not available** (a
+microphone is connected but does not open; a muted headset microphone does
+this, so unmute it), **Microphone access was denied** (in
 Developer Mode the console's App privacy cannot change it; reinstalling the app
 asks again), and **Busy** when a reply, an image or a training run is using the
 console. Transcribing takes the console like an image does: a large chat model

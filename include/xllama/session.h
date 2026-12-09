@@ -110,7 +110,8 @@ struct GenerateParams {
     // ignored, as llama-server does. Empty = no special token reaches the text.
     std::vector<std::string> preserved_tokens;
 
-    // A tool template's own grammar (ADR 0005). Empty `gbnf` = unconstrained.
+    // A tool template's own grammar (ADR 0005) or a JSON response format's (#1169).
+    // Empty `gbnf` = unconstrained.
     GrammarSpec grammar;
 
     // Continuous decoding / KV-cache reuse. Honored by BOTH backends now: the

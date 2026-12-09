@@ -326,6 +326,7 @@ Load-bearing headers agents usually touch:
 | `withdrawn_models.h`                 | Catalogue ids that must not be downloadable                                                  |
 | `model_write.h`                      | Shared writer ownership before model mutation                                                |
 | `api_policy.h`                       | Classifies a tool proposal (no executor); `response_format`, numeric and `num_ctx` checks    |
+| `response_format.h`                  | JSON response formats (#1169): schema to llama.cpp grammar, reasoning off, ONNX refusal      |
 | `training.h` / `device_train.h`      | Job validation and Lane B device train                                                       |
 | `personalize.h`                      | In-app personalize helpers                                                                   |
 | `trained_model.h`                    | Trained models apart from downloads: `trained\<id>`, provenance, origin                      |
