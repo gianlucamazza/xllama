@@ -146,11 +146,16 @@ std::optional<std::wstring> mic_access_refusal(std::string_view access) {
     return std::nullopt;
 }
 
-std::wstring mic_open_failure(std::string_view graph_status, std::string_view input_status) {
+std::wstring mic_open_failure(std::string_view graph_status, std::string_view input_status,
+                              bool capture_device_listed) {
     if (input_status == "AccessDenied")
         return L"Microphone access denied. Reinstalling the app asks again.";
-    if (input_status == "DeviceNotAvailable" || graph_status == "DeviceNotAvailable")
+    if (input_status == "DeviceNotAvailable" || graph_status == "DeviceNotAvailable") {
+        if (capture_device_listed)
+            return L"The microphone is not available. If the headset microphone is muted, "
+                   L"unmute it, then try again.";
         return L"No microphone found. Connect a headset or a USB microphone and try again.";
+    }
     if (input_status == "Timeout" || graph_status == "Timeout")
         return L"The microphone did not respond. Try again.";
     return L"Cannot open the microphone (" +
