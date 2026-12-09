@@ -452,6 +452,7 @@
     <ClCompile Include="..\src\bridge\tool_budget.cpp" />
     <ClCompile Include="..\src\bridge\moe_streaming.cpp" />
     <ClCompile Include="..\src\bridge\http_framing.cpp" />
+    <ClCompile Include="..\src\bridge\api_auth.cpp" />
     <ClCompile Include="..\src\bridge\api_origin.cpp" />
     <ClCompile Include="..\src\bridge\multipart.cpp" />
     <ClCompile Include="..\src\bridge\api_transcription.cpp" />

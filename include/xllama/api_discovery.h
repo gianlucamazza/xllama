@@ -50,6 +50,7 @@ struct ApiCapabilities {
     // response_format json_object / json_schema and Ollama `format` (#1169):
     // /health lists the three response_formats instead of "text" alone.
     bool structured_output = false;
+    bool api_token = false; // LocalState\api-token.txt is enforced (#968, api_auth.h)
 };
 
 // The capabilities of the compiled build: GGUF paths need XLLAMA_USE_LLAMA,
@@ -68,9 +69,10 @@ std::string build_llama_cpp();
 // fields are the original body and stay first. "sampling" lists the chat
 // fields of api_sampling.h (#609). "runtime" (#611) names the llama.cpp pin
 // and the patches applied to it (llama_patches.h); it is left out when
-// |llama_cpp| is empty (a build without llama.cpp).
+// |llama_cpp| is empty (a build without llama.cpp). "token_required" (#968)
+// says whether routes other than discovery need the API token now.
 std::string health_json(const std::string& version, const ApiCapabilities& caps,
-                        const std::string& llama_cpp);
+                        const std::string& llama_cpp, bool token_required = false);
 
 struct ModelInfo {
     std::string id;

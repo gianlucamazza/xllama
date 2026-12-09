@@ -1127,7 +1127,7 @@ response may carry `tool_calls`. The process does not run the tool
 ([ADR 0004](adr/0004-tool-proposals.md)). The route list and the contract
 live in [api-endpoint.md](api-endpoint.md) (the owner of LAN routes);
 validation is `scripts/validate-api.sh
-spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`
+spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|token|compat|all`
 (`all` skips `disconnect`, `delete` and `compat`). Capability
 `privateNetworkClientServer` covers LAN inbound; no public inbound.
 
@@ -1337,6 +1337,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                              |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                              |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                         |
+| `test_api_auth.cpp`                | `api_auth.h` LAN API token (#968): api-token.txt and fail closed, open discovery routes, Bearer check, 401 reply                                         |
 | `test_api_origin.cpp`              | `api_origin.h` browser origins the LAN API serves (#968): default schemes, api-origins.txt entries, `*`, no Origin                                       |
 | `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                                  |
 | `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                                  |
