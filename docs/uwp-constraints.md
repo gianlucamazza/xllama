@@ -456,6 +456,32 @@ UI process, with the request starting more than 20 seconds after launch
 ([release-readiness.md](release-readiness.md) §6). That remeasure does not
 replace the Game-metadata verdict.
 
+**The `expandedResources` capability is not a Store route (2026-12-09).**
+Microsoft lists `expandedResources` as a restricted capability that grants
+the Game Mode resources: on Xbox, CPU cores for the app's exclusive use and a
+memory partition of at least 4 GB
+([capability declarations](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations)).
+The Game Mode documentation says the capability "is granted on a per-title
+basis", and that a UWP app declaring it which targets Xbox "will be rejected
+in certification"; the Game Mode APIs are deprecated since Windows 10, version
+1809 ([Game Mode](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/gamemode)).
+Advance approval of a restricted capability for an Xbox game goes through
+ID@Xbox or a managed partner, and the Xbox apps FAQ says UWP based games are
+no longer accepted in the Xbox Store
+([FAQ](https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/frequently-asked-questions)).
+So neither manifest declares it, and the Store package runs as an **App**
+([release-readiness.md](release-readiness.md) D1). The Developer Mode Game
+designation does not go through this capability either: on the Series S,
+`HasExpandedResources` returned 0 on every 2026-11-18 startup logged with
+`app_memory_limit_mb=5120`
+([evidence](research/evidence/2026-11-18-d3d12-layer-overhead/README.md)).
+The `[resources]` field `expanded` therefore does not tell the designations
+apart; `app_memory_limit_mb` does. Declaring the capability does not change that
+in Developer Mode: a test package with it in the Developer Mode manifest
+installed in place on the Series S (CI 1.13.0.3805, 2026-12-09) and, as Game,
+logged the same `expanded=0 exclusive_cpus=6 app_memory_limit_mb=5120` as the
+package without it. The App designation with the capability was not tried.
+
 **Image generation next to a resident chat model (#548, Series S, 2026-11-25).**
 SD-Turbo adds 2.5–3.2 GB to the process working set over whatever chat model is
 resident. Five catalogue models from `lfm25-350m` to `llama32-3b` (1838 MB after
