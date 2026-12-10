@@ -32,7 +32,7 @@ model list in **Settings** works too.
 
 The console needs internet access for the download. After that, the app only
 goes online to download a model you choose and don't have yet. The optional LAN API, off
-by default, accepts connections only from your local network and needs no token unless you make one in Settings. If the download
+by default, accepts connections only from your local network and needs no token unless one is set (in Settings or with `api-token.txt`). If the download
 fails, the status line says why; press **Run** to try again (your prompt is
 kept). Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in
@@ -410,7 +410,8 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   ([model residency](api-endpoint.md#model-residency-keep_alive-apips)). Without a token it is open
   to every device on your network: enable it only on a trusted LAN; see [api-endpoint.md](api-endpoint.md).
   Under the address, the **API token** line says whether a token is on, off, or
-  invalid. **Make a token** writes a random token and puts it in force at once;
+  invalid, and names an `api-token.txt` uploaded since the API read it, which
+  **Save** applies. **Make a token** writes a random token and puts it in force at once;
   once one is set the button reads **New token (the old one stops working)**.
   **Show token** / **Hide token** displays it in large characters, hidden again
   after 30 seconds, when the focus leaves the button, or when Settings closes.

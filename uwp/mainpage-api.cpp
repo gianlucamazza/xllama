@@ -197,9 +197,12 @@ void MainPageController::ApplyApiSettings(bool enabled, int port) {
         std::lock_guard<std::mutex> lifecycle_lock(self->m_api_settings_mutex);
         if (generation != self->m_api_settings_generation.load())
             return;
-        if (enabled)
+        if (enabled) {
             ::xllama::api::start_server(port);
-        else
+            // A running listener on the same port is not restarted; Save still
+            // applies an api-token.txt uploaded since it started (#1195).
+            ::xllama::api::reload_token();
+        } else
             ::xllama::api::stop_server();
         const auto status = ::xllama::api::server_status();
         dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, status, generation]() {

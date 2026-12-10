@@ -566,19 +566,24 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     token_ui->remove = removeToken;
     token_ui->timer = DispatcherTimer{};
     token_ui->timer.Interval(std::chrono::seconds(::xllama::kLanAddressRevealSeconds));
-    // Reads api-token.txt, so the panel shows what the listener enforces.
+    // While the listener runs, the panel shows the policy it enforces; a file
+    // changed since (a Device Portal upload) is named, not shown as in force.
+    // While it is stopped, the file is what the next start applies.
     auto refresh_token = [weak_token](std::wstring const& note) {
         auto t = weak_token.lock();
         if (!t)
             return;
-        const std::optional<std::string> file =
-            ::xllama::read_local_file(std::string(::xllama::kApiTokenFile));
-        t->policy = ::xllama::api_token_policy(file.has_value(), file.value_or(std::string{}));
+        const ::xllama::ApiTokenPolicy file = ::xllama::read_api_token_policy();
+        const bool running =
+            ::xllama::api::server_status().state == ::xllama::api::ServerState::Running;
+        t->policy = running ? ::xllama::api::token_policy() : file;
         const bool on = t->policy.state == ::xllama::ApiTokenPolicy::State::On;
         if (!on)
             t->shown = false;
         std::wstring line =
             ::xllama::utf8_to_wstring(::xllama::api_token_settings_status(t->policy));
+        if (running && (file.state != t->policy.state || file.token != t->policy.token))
+            line += L" api-token.txt has changed since the API read it: Save applies it.";
         if (!note.empty())
             line = note + L" " + line;
         t->status.Text(line);
@@ -644,8 +649,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         }
         std::copy(bytes.begin(), bytes.end(), random.begin());
         const std::string token = ::xllama::format_generated_api_token(random);
-        if (!::xllama::write_local_text(std::string(::xllama::kApiTokenFile),
-                                        ::xllama::api_token_file_text(token))) {
+        if (!::xllama::write_api_token_file(token)) {
             refresh_token(L"No token made: api-token.txt could not be written.");
             return;
         }
@@ -654,8 +658,7 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         reveal_token(L"New token in force.");
     });
     removeToken.Click([refresh_token](IInspectable const&, RoutedEventArgs const&) {
-        const std::wstring path = local_wpath(L"api-token.txt");
-        if (_wremove(path.c_str()) != 0 && std::filesystem::exists(path)) {
+        if (!::xllama::remove_api_token_file()) {
             refresh_token(L"Not removed: api-token.txt could not be deleted.");
             return;
         }

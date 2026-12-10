@@ -4,7 +4,12 @@
 #include "xllama/api_auth.h"
 
 #include "xllama/api_chat_wire.h"
+#include "xllama/local_knob.h"
+#include "xllama/path_utils.h"
 #include "xllama/sse.h"
+
+#include <filesystem>
+#include <system_error>
 
 namespace xllama {
 
@@ -205,6 +210,46 @@ std::string api_token_settings_status(const ApiTokenPolicy& policy) {
     }
     return "API token: the file is invalid (" + policy.error +
            "). Only discovery is served; make a new token or remove it.";
+}
+
+namespace {
+std::filesystem::path token_path(const std::string& name) {
+    return std::filesystem::u8path(resolve_local_path(name));
+}
+} // namespace
+
+ApiTokenPolicy read_api_token_policy(const std::string& name) {
+    const std::optional<std::string> text = read_local_file(name);
+    if (text)
+        return api_token_policy(true, *text);
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(token_path(name), ec);
+    if (!exists && !ec)
+        return {};
+    return invalid("the file could not be read");
+}
+
+bool write_api_token_file(std::string_view token, const std::string& name) {
+    const std::string part = name + ".part";
+    if (!write_local_text(part, api_token_file_text(token))) {
+        std::error_code ignored;
+        std::filesystem::remove(token_path(part), ignored);
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(token_path(part), token_path(name), ec); // replaces the old file
+    if (ec) {
+        std::error_code ignored;
+        std::filesystem::remove(token_path(part), ignored);
+        return false;
+    }
+    return true;
+}
+
+bool remove_api_token_file(const std::string& name) {
+    std::error_code ec;
+    std::filesystem::remove(token_path(name), ec);
+    return !std::filesystem::exists(token_path(name), ec) && !ec;
 }
 
 } // namespace xllama

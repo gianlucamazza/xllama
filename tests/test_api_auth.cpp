@@ -5,9 +5,12 @@
 #include "xllama/api_discovery.h"
 #include "xllama/http_framing.h"
 
+#include "test_tmpdir.h"
+
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <filesystem>
 #include <string>
 
 using nlohmann::json;
@@ -196,4 +199,42 @@ TEST_CASE("the Settings token line names the state, never the token (#1195)") {
     const std::string bad = xllama::api_token_settings_status(xllama::api_token_policy(true, "x"));
     CHECK(bad.find("invalid") != std::string::npos);
     CHECK(bad.find("remove") != std::string::npos);
+}
+
+TEST_CASE("the token file: absent is off, unreadable is invalid, a write replaces it (#1195)") {
+    namespace fs = std::filesystem;
+    const TestTmpDir tmp;
+    const fs::path& dir = tmp.path;
+    const std::string name = (dir / "api-token.txt").string();
+
+    CHECK(xllama::read_api_token_policy(name).state == ApiTokenPolicy::State::Off);
+    CHECK(xllama::remove_api_token_file(name)); // nothing to remove is success
+
+    const std::string first = "0000-1111-2222-3333-4444-5555-6666-7777";
+    REQUIRE(xllama::write_api_token_file(first, name));
+    CHECK_FALSE(fs::exists(name + ".part"));
+    ApiTokenPolicy policy = xllama::read_api_token_policy(name);
+    REQUIRE(policy.state == ApiTokenPolicy::State::On);
+    CHECK(policy.token == first);
+
+    const std::string second = "8888-9999-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF";
+    REQUIRE(xllama::write_api_token_file(second, name));
+    CHECK(xllama::read_api_token_policy(name).token == second);
+
+    // A path that exists but is not a readable file (a directory here) must not
+    // read as "no token": that would open the API.
+    const std::string blocked = (dir / "blocked").string();
+    fs::create_directories(blocked);
+    const ApiTokenPolicy unreadable = xllama::read_api_token_policy(blocked);
+    CHECK(unreadable.state == ApiTokenPolicy::State::Invalid);
+    CHECK(unreadable.error.find("could not be read") != std::string::npos);
+
+    // A failed write (the .part path is a directory) leaves the old token.
+    fs::create_directories(name + ".part");
+    CHECK_FALSE(xllama::write_api_token_file(first, name));
+    CHECK(xllama::read_api_token_policy(name).token == second);
+    fs::remove_all(name + ".part");
+
+    CHECK(xllama::remove_api_token_file(name));
+    CHECK(xllama::read_api_token_policy(name).state == ApiTokenPolicy::State::Off);
 }

@@ -94,6 +94,19 @@ format_generated_api_token(const std::array<std::uint8_t, kApiTokenRandomBytes>&
 // came from, then the token. api_token_policy reads it back as that token.
 std::string api_token_file_text(std::string_view token);
 
+// The token file in LocalState, for the listener and Settings. |name| is
+// resolved as resolve_local_path does (tests pass an absolute path).
+//
+// read_api_token_policy: the policy for the file now. A file that exists but
+// cannot be read is Invalid, not Off, so a read failure never opens the API.
+// write_api_token_file: writes api_token_file_text(token) beside the file and
+// renames it over, so a failed write leaves the previous token in place.
+// remove_api_token_file: true when no file is left.
+ApiTokenPolicy read_api_token_policy(const std::string& name = std::string(kApiTokenFile));
+bool write_api_token_file(std::string_view token,
+                          const std::string& name = std::string(kApiTokenFile));
+bool remove_api_token_file(const std::string& name = std::string(kApiTokenFile));
+
 // The Settings line for the policy read from the file: whether a client needs
 // the token, without the token itself.
 std::string api_token_settings_status(const ApiTokenPolicy& policy);
