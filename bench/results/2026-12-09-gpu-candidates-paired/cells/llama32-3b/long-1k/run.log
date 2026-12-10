@@ -1,0 +1,53 @@
+== ABBA 03:06:27
+pair 1/20 order AB arm A
+pair 1/20 order AB arm B
+pair 2/20 order BA arm B
+pair 2/20 order BA arm A
+pair 3/20 order AB arm A
+pair 3/20 order AB arm B
+pair 4/20 order BA arm B
+pair 4/20 order BA arm A
+pair 5/20 order AB arm A
+pair 5/20 order AB arm B
+pair 6/20 order BA arm B
+pair 6/20 order BA arm A
+pair 7/20 order AB arm A
+pair 7/20 order AB arm B
+pair 8/20 order BA arm B
+pair 8/20 order BA arm A
+pair 9/20 order AB arm A
+pair 9/20 order AB arm B
+pair 10/20 order BA arm B
+pair 10/20 order BA arm A
+pair 11/20 order AB arm A
+pair 11/20 order AB arm B
+pair 12/20 order BA arm B
+pair 12/20 order BA arm A
+pair 13/20 order AB arm A
+pair 13/20 order AB arm B
+pair 14/20 order BA arm B
+pair 14/20 order BA arm A
+pair 15/20 order AB arm A
+pair 15/20 order AB arm B
+pair 16/20 order BA arm B
+pair 16/20 order BA arm A
+pair 17/20 order AB arm A
+pair 17/20 order AB arm B
+pair 18/20 order BA arm B
+pair 18/20 order BA arm A
+pair 19/20 order AB arm A
+pair 19/20 order AB arm B
+pair 20/20 order BA arm B
+pair 20/20 order BA arm A
+done: 20 pairs in .
+  prefill  median 1.5462  95% CI [1.5456, 1.5480]
+  decode   median 1.7567  95% CI [1.7495, 1.7678]
+  ttft     median 0.6468  95% CI [0.6460, 0.6471]
+  peak     median 53.0000 MiB  95% CI [53.0000, 53.0000]
+llama32-3b-q4km P=926 pairs=20: REPORT
+decode CI [1.749, 1.768] -> pass; B ws+gpu max 4304 MiB -> over 3584
+VERDICT NOT PASS
+running: GianlucaMazza.xllama_1.13.0.3833_x64__pj67f1fcj4n14
+owner files after: 44
+owner files identical
+== E16 llama32-3b-q4km end 2026-12-10T04:09:11Z
