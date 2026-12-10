@@ -468,6 +468,19 @@ z
 " clip-path="url(#pd0d2d9a22f)" style="fill: #3b82f6"/>
    </g>
    <g id="PathCollection_15">
+    <path d="M 283.628173 160.281365 
+C 284.527521 160.281365 285.390154 159.924051 286.026089 159.288116 
+C 286.662024 158.652181 287.019338 157.789548 287.019338 156.8902 
+C 287.019338 155.990853 286.662024 155.128219 286.026089 154.492285 
+C 285.390154 153.85635 284.527521 153.499035 283.628173 153.499035 
+C 282.728826 153.499035 281.866192 153.85635 281.230258 154.492285 
+C 280.594323 155.128219 280.237008 155.990853 280.237008 156.8902 
+C 280.237008 157.789548 280.594323 158.652181 281.230258 159.288116 
+C 281.866192 159.924051 282.728826 160.281365 283.628173 160.281365 
+z
+" clip-path="url(#pd0d2d9a22f)" style="fill: #f59e0b"/>
+   </g>
+   <g id="PathCollection_16">
     <path d="M 501.3 262.879802 
 C 502.199347 262.879802 503.061981 262.522488 503.697916 261.886553 
 C 504.33385 261.250619 504.691165 260.387985 504.691165 259.488637 
@@ -480,7 +493,7 @@ C 499.538019 262.522488 500.400653 262.879802 501.3 262.879802
 z
 " clip-path="url(#pd0d2d9a22f)" style="fill: #3b82f6"/>
    </g>
-   <g id="PathCollection_16">
+   <g id="PathCollection_17">
     <path d="M 447.942133 220.951706 
 C 448.841481 220.951706 449.704114 220.594392 450.340049 219.958457 
 C 450.975984 219.322522 451.333298 218.459889 451.333298 217.560541 
@@ -493,7 +506,7 @@ C 446.180152 220.594392 447.042786 220.951706 447.942133 220.951706
 z
 " clip-path="url(#pd0d2d9a22f)" style="fill: #3b82f6"/>
    </g>
-   <g id="PathCollection_17">
+   <g id="PathCollection_18">
     <path d="M 297.998283 265.632178 
 C 298.897631 265.632178 299.760264 265.274863 300.396199 264.638928 
 C 301.032134 264.002994 301.389448 263.14036 301.389448 262.241013 
@@ -506,7 +519,7 @@ C 296.236302 265.274863 297.098936 265.632178 297.998283 265.632178
 z
 " clip-path="url(#pd0d2d9a22f)" style="fill: #3b82f6"/>
    </g>
-   <g id="PathCollection_18">
+   <g id="PathCollection_19">
     <path d="M 385.161244 280.950235 
 C 386.060591 280.950235 386.923225 280.59292 387.55916 279.956985 
 C 388.195094 279.321051 388.552409 278.458417 388.552409 277.55907 
@@ -544,36 +557,39 @@ z
     <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="180.438897" y="164.596364" transform="rotate(-0 180.438897 164.596364)">LFM2.5-1.2B</text>
    </g>
    <g id="text_23">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="173.018266" y="181.131935" transform="rotate(-0 173.018266 181.131935)">Qwen3.5-0.8B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="289.628173" y="167.8902" transform="rotate(-0 289.628173 167.8902)">LFM2-2.6B (GPU)</text>
    </g>
    <g id="text_24">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="227.200647" y="196.56645" transform="rotate(-0 227.200647 196.56645)">Qwen2.5-Coder-1.5B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="173.018266" y="181.131935" transform="rotate(-0 173.018266 181.131935)">Qwen3.5-0.8B</text>
    </g>
    <g id="text_25">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="253.467323" y="214.346133" transform="rotate(-0 253.467323 214.346133)">Qwen3-1.7B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="227.200647" y="196.56645" transform="rotate(-0 227.200647 196.56645)">Qwen2.5-Coder-1.5B</text>
    </g>
    <g id="text_26">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="453.942133" y="214.560541" transform="rotate(-0 453.942133 214.560541)">Granite-4.0-H-Tiny</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="253.467323" y="214.346133" transform="rotate(-0 253.467323 214.346133)">Qwen3-1.7B</text>
    </g>
    <g id="text_27">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="362.538812" y="218.003488" transform="rotate(-0 362.538812 218.003488)">SmolLM2-1.7B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="453.942133" y="214.560541" transform="rotate(-0 453.942133 214.560541)">Granite-4.0-H-Tiny</text>
    </g>
    <g id="text_28">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="280.322938" y="234.07872" transform="rotate(-0 280.322938 234.07872)">LFM2-2.6B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="362.538812" y="218.003488" transform="rotate(-0 362.538812 218.003488)">SmolLM2-1.7B</text>
    </g>
    <g id="text_29">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="410.478441" y="250.854881" transform="rotate(-0 410.478441 250.854881)">Gemma-4-E2B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="280.322938" y="234.07872" transform="rotate(-0 280.322938 234.07872)">LFM2-2.6B</text>
    </g>
    <g id="text_30">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="507.3" y="256.488637" transform="rotate(-0 507.3 256.488637)">LFM2.5-8B-A1B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="410.478441" y="250.854881" transform="rotate(-0 410.478441 250.854881)">Gemma-4-E2B</text>
    </g>
    <g id="text_31">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="303.998283" y="259.241013" transform="rotate(-0 303.998283 259.241013)">Llama-3.2-3B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="507.3" y="256.488637" transform="rotate(-0 507.3 256.488637)">LFM2.5-8B-A1B</text>
    </g>
    <g id="text_32">
-    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="391.161244" y="274.55907" transform="rotate(-0 391.161244 274.55907)">Granite 4.2 3B</text>
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="303.998283" y="259.241013" transform="rotate(-0 303.998283 259.241013)">Llama-3.2-3B</text>
    </g>
    <g id="text_33">
+    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="391.161244" y="274.55907" transform="rotate(-0 391.161244 274.55907)">Granite 4.2 3B</text>
+   </g>
+   <g id="text_34">
     <text style="font-size: 10px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="82.8" y="14.798438" transform="rotate(-0 82.8 14.798438)">Speed against memory, catalogue models</text>
    </g>
    <g id="legend_1">
@@ -595,7 +611,7 @@ z
       <use xlink:href="#m09c77097cf" x="443.38875" y="31.277188" style="fill: #3b82f6; stroke: #3b82f6"/>
      </g>
     </g>
-    <g id="text_34">
+    <g id="text_35">
      <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="457.78875" y="34.077188" transform="rotate(-0 457.78875 34.077188)">llama.cpp CPU</text>
     </g>
     <g id="line2d_32">
@@ -616,7 +632,7 @@ z
       <use xlink:href="#mcf80f2169f" x="443.38875" y="43.277813" style="fill: #f59e0b; stroke: #f59e0b"/>
      </g>
     </g>
-    <g id="text_35">
+    <g id="text_36">
      <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="457.78875" y="46.077813" transform="rotate(-0 457.78875 46.077813)">llama.cpp d3d12 GPU</text>
     </g>
     <g id="line2d_33">
@@ -637,7 +653,7 @@ z
       <use xlink:href="#m11e6571a49" x="443.38875" y="55.278438" style="fill: #10b981; stroke: #10b981"/>
      </g>
     </g>
-    <g id="text_36">
+    <g id="text_37">
      <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="457.78875" y="58.078438" transform="rotate(-0 457.78875 58.078438)">ONNX CPU</text>
     </g>
     <g id="line2d_34">
@@ -658,13 +674,13 @@ z
       <use xlink:href="#ma704265222" x="443.38875" y="67.279063" style="fill: #a855f7; stroke: #a855f7"/>
      </g>
     </g>
-    <g id="text_37">
+    <g id="text_38">
      <text style="font-size: 8px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #1f2328" x="457.78875" y="70.079063" transform="rotate(-0 457.78875 70.079063)">ONNX DirectML GPU</text>
     </g>
    </g>
   </g>
-  <g id="text_38">
-   <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 351.247998)">Same rows as the throughput chart: Xbox Series S as recorded, runs dated 2026-07-27 to 2026-12-08, source bench/benchmark-summary.json -&gt;</text>
+  <g id="text_39">
+   <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 351.247998)">Same rows as the throughput chart: Xbox Series S as recorded, runs dated 2026-07-27 to 2026-12-10, source bench/benchmark-summary.json -&gt;</text>
    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 360.250049)">bench/results/.</text>
    <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Helvetica', 'Arial', sans-serif; fill: #59636e" transform="translate(7.2 369.2521)">Peak working set is the process during the bench run, not the download size; not a speed claim beyond these runs.</text>
   </g>
