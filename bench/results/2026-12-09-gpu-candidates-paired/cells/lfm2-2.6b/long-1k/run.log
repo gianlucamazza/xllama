@@ -1,0 +1,47 @@
+== ABBA 18:44:39
+pair 1/20 order AB arm A
+pair 1/20 order AB arm B
+pair 2/20 order BA arm B
+pair 2/20 order BA arm A
+pair 3/20 order AB arm A
+pair 3/20 order AB arm B
+pair 4/20 order BA arm B
+pair 4/20 order BA arm A
+pair 5/20 order AB arm A
+pair 5/20 order AB arm B
+pair 6/20 order BA arm B
+pair 6/20 order BA arm A
+pair 7/20 order AB arm A
+pair 7/20 order AB arm B
+pair 8/20 order BA arm B
+pair 8/20 order BA arm A
+pair 9/20 order AB arm A
+pair 9/20 order AB arm B
+pair 10/20 order BA arm B
+pair 10/20 order BA arm A
+pair 11/20 order AB arm A
+pair 11/20 order AB arm B
+pair 12/20 order BA arm B
+pair 12/20 order BA arm A
+pair 13/20 order AB arm A
+pair 13/20 order AB arm B
+pair 14/20 order BA arm B
+pair 14/20 order BA arm A
+pair 15/20 order AB arm A
+pair 15/20 order AB arm B
+pair 16/20 order BA arm B
+pair 16/20 order BA arm A
+pair 17/20 order AB arm A
+pair 17/20 order AB arm B
+pair 18/20 order BA arm B
+pair 18/20 order BA arm A
+pair 19/20 order AB arm A
+pair 19/20 order AB arm B
+pair 20/20 order BA arm B
+pair 20/20 order BA arm A
+done: 20 pairs in .
+❌ invalid input: model 'lfm2-2.6b' does not match the campaign
+running: GianlucaMazza.xllama_1.13.0.3833_x64__pj67f1fcj4n14
+owner files after: 44
+owner files identical
+== E12 lfm2-2.6b end 2026-12-09T19:33:58Z

@@ -1,0 +1,53 @@
+== ABBA 00:26:34
+pair 1/20 order AB arm A
+pair 1/20 order AB arm B
+pair 2/20 order BA arm B
+pair 2/20 order BA arm A
+pair 3/20 order AB arm A
+pair 3/20 order AB arm B
+pair 4/20 order BA arm B
+pair 4/20 order BA arm A
+pair 5/20 order AB arm A
+pair 5/20 order AB arm B
+pair 6/20 order BA arm B
+pair 6/20 order BA arm A
+pair 7/20 order AB arm A
+pair 7/20 order AB arm B
+pair 8/20 order BA arm B
+pair 8/20 order BA arm A
+pair 9/20 order AB arm A
+pair 9/20 order AB arm B
+pair 10/20 order BA arm B
+pair 10/20 order BA arm A
+pair 11/20 order AB arm A
+pair 11/20 order AB arm B
+pair 12/20 order BA arm B
+pair 12/20 order BA arm A
+pair 13/20 order AB arm A
+pair 13/20 order AB arm B
+pair 14/20 order BA arm B
+pair 14/20 order BA arm A
+pair 15/20 order AB arm A
+pair 15/20 order AB arm B
+pair 16/20 order BA arm B
+pair 16/20 order BA arm A
+pair 17/20 order AB arm A
+pair 17/20 order AB arm B
+pair 18/20 order BA arm B
+pair 18/20 order BA arm A
+pair 19/20 order AB arm A
+pair 19/20 order AB arm B
+pair 20/20 order BA arm B
+pair 20/20 order BA arm A
+done: 20 pairs in .
+  prefill  median 2.2871  95% CI [2.2848, 2.2879]
+  decode   median 1.6998  95% CI [1.6945, 1.7044]
+  ttft     median 0.4374  95% CI [0.4372, 0.4378]
+  peak     median 90.0000 MiB  95% CI [89.5000, 90.0000]
+lfm3-1.7b P=936 pairs=20: REPORT
+decode CI [1.695, 1.704] -> pass; B ws+gpu max 2350 MiB -> ok
+VERDICT PASS
+running: GianlucaMazza.xllama_1.13.0.3833_x64__pj67f1fcj4n14
+owner files after: 44
+owner files identical
+== E14 lfm3-1.7b end 2026-12-10T01:09:04Z
