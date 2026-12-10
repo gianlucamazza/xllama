@@ -146,6 +146,8 @@ Other hosts on the LAN can call every route unless a token is set ([#968](https:
 
 **From the pad:** **Settings → LAN API** shows whether a token is on, off or invalid, and has three buttons ([#1195](https://github.com/gianlucamazza/xllama/issues/1195)). **Make a token** (**New token** once one is set) writes a random one and applies it at once; the old token stops working with the next request. **Show token** displays it large enough to read from a couch and hides it again after 30 seconds, when the focus leaves the button, or when Settings closes. **Remove token** deletes the file and opens the API again. A made token is 160 random bits in 32 characters from `0-9 A-Z` without `I L O U`, in groups of four joined by `-` (`7K3Q-M0XA-…`). The hyphens are part of the token: send it as shown.
 
+The Settings buttons were checked on Series S (`validate-api.sh settings-token`) in [`2026-12-10-settings-token-series-s`](../bench/results/2026-12-10-settings-token-series-s/README.md).
+
 Checked on Series S (`validate-api.sh token`) in [`2026-12-09-api-dictation-markdown-series-s`](../bench/results/2026-12-09-api-dictation-markdown-series-s/README.md).
 
 | `LocalState\api-token.txt`         | Effect                                                                                                                 |
