@@ -1,0 +1,53 @@
+== ABBA 21:12:10
+pair 1/20 order AB arm A
+pair 1/20 order AB arm B
+pair 2/20 order BA arm B
+pair 2/20 order BA arm A
+pair 3/20 order AB arm A
+pair 3/20 order AB arm B
+pair 4/20 order BA arm B
+pair 4/20 order BA arm A
+pair 5/20 order AB arm A
+pair 5/20 order AB arm B
+pair 6/20 order BA arm B
+pair 6/20 order BA arm A
+pair 7/20 order AB arm A
+pair 7/20 order AB arm B
+pair 8/20 order BA arm B
+pair 8/20 order BA arm A
+pair 9/20 order AB arm A
+pair 9/20 order AB arm B
+pair 10/20 order BA arm B
+pair 10/20 order BA arm A
+pair 11/20 order AB arm A
+pair 11/20 order AB arm B
+pair 12/20 order BA arm B
+pair 12/20 order BA arm A
+pair 13/20 order AB arm A
+pair 13/20 order AB arm B
+pair 14/20 order BA arm B
+pair 14/20 order BA arm A
+pair 15/20 order AB arm A
+pair 15/20 order AB arm B
+pair 16/20 order BA arm B
+pair 16/20 order BA arm A
+pair 17/20 order AB arm A
+pair 17/20 order AB arm B
+pair 18/20 order BA arm B
+pair 18/20 order BA arm A
+pair 19/20 order AB arm A
+pair 19/20 order AB arm B
+pair 20/20 order BA arm B
+pair 20/20 order BA arm A
+done: 20 pairs in .
+  prefill  median 1.4995  95% CI [1.4974, 1.5019]
+  decode   median 1.4321  95% CI [1.4275, 1.4384]
+  ttft     median 0.6670  95% CI [0.6660, 0.6679]
+  peak     median 40.0000 MiB  95% CI [40.0000, 42.0000]
+qwen3-1.7b P=909 pairs=20: REPORT
+decode CI [1.427, 1.438] -> no gain; B ws+gpu max 2536 MiB -> ok
+VERDICT NO GAIN
+running: GianlucaMazza.xllama_1.13.0.3833_x64__pj67f1fcj4n14
+owner files after: 44
+owner files identical
+== E13 qwen3-1.7b end 2026-12-09T21:54:59Z

@@ -66,6 +66,7 @@ generated from the committed raw results by `scripts/generate-benchmark-summary.
 | Qwen2.5-Coder-0.5B | 0.5B | Q4_K_M | llama.cpp CPU · t6 | 148.2 | **62.4** | 56.8–68.0 (n=2) | 533 | `phase14-console` |
 | SmolLM2-360M | 360M | fp16 | ORT DirectML · RMSNorm fixed | 231.3 | **41.2** | 41.2–41.3 (n=3) | 1206 | `2026-10-11-remeasure-1163/smollm2-360m-dml-fp16-v2` |
 | LFM2.5-1.2B | 1.2B | QAD Q4_0 | llama.cpp CPU · t6 · protocol 2 | 110.5 | **40.3** | 40.2–40.3 (n=3) | 778 | `2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog` |
+| LFM2-2.6B | 2.6B | Q4_K_M | llama.cpp · d3d12 GPU (default, E12) · protocol 2 | 96.5 | **39.0** | 39.0–39.6 (n=3) | 1705 | `2026-12-10-lfm2-2.6b-d3d12/lfm2-2.6b-q4km-d3d12-g99-eog` |
 | LFM2.5-1.2B-Thinking (retired) | 1.2B | Q4_K_M | llama.cpp CPU · t6 | 130.4 | **36.7** | 36.7–36.8 (n=2) | 811 | `phase14-console` |
 | Qwen3.5-0.8B | 0.8B | Q4_K_M | llama.cpp CPU · t6 | 174.6 | **34.3** | 34.3–34.4 (n=3) | 715 | `2026-11-15-remeasure-1533/qwen35-0.8b-q4km-cpu-t6` |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | 3B | Q4_K_M | llama.cpp · d3d12 GPU (D3) | 77.7 | **26.7** | 26.5–26.8 (n=3) | 2203 | `2026-10-02-fa-gguf-gpu` |
@@ -201,7 +202,7 @@ plus the committed context sweeps. The README carries a compact copy.
 | Qwen3 1.7B `qwen3-1.7b` | Alibaba Cloud | chat | GGUF Q4_K_M | 1107 MB | 2048 (app default) | 21.8 (llama.cpp CPU) | 89.5 | 1398 | not measured | not measured | [2026-07-27](../bench/results/phase14-console.csv) |
 | SmolLM2 1.7B `smollm2-1.7b-cpu-int4` | Hugging Face | chat | ONNX int4 | 1478 MB | set by the ONNX export | 21.0 (ONNX CPU) | 61.1 | 2324 | not measured | not measured | [2026-11-15](../bench/results/2026-11-15-remeasure-1533/smollm2-1.7b-cpu-int4.csv) |
 | Llama 3.2 3B `llama32-3b` | Meta | chat (1.54 GB, advanced) | GGUF Q3_K_S | 1543 MB | 2048 (app default) | 14.1 (llama.cpp CPU) | 21.2 | 1827 | 8192, 16384 | not measured | [2026-10-11](../bench/results/2026-10-11-remeasure-1163/llama32-3b-q3ks-cpu-t6.csv) |
-| LFM2 2.6B `lfm2-2.6b` | Liquid AI | chat (quality) | GGUF Q4_K_M | 1564 MB | 2048 (app default) | 18.0 (llama.cpp CPU) | 59.9 | 1626 | not measured | not measured | [2026-12-08](../bench/results/2026-12-08-v1130-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv) |
+| LFM2 2.6B `lfm2-2.6b` | Liquid AI | chat (quality) | GGUF Q4_K_M | 1564 MB | 2048 (app default) | 39.0 (llama.cpp d3d12 GPU)<br>18.0 (llama.cpp CPU) | 96.5 (llama.cpp d3d12 GPU)<br>59.9 (llama.cpp CPU) | 1705 (llama.cpp d3d12 GPU)<br>1626 (llama.cpp CPU) | not measured | not measured | [2026-12-10](../bench/results/2026-12-10-lfm2-2.6b-d3d12/lfm2-2.6b-q4km-d3d12-g99-eog.csv)<br>[2026-12-08](../bench/results/2026-12-08-v1130-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv) |
 | Granite 4.2 3B `granite42-3b` | IBM | chat | GGUF Q4_K_M | 2244 MB | 4096 | 12.2 (llama.cpp CPU) | 44.7 | 2567 | not measured | not measured | [2026-12-01](../bench/results/2026-12-01-granite42-v080/t3-granite42-3b-ctx4096.csv) |
 | Gemma 4 E2B `gemma4-e2b` | Google DeepMind | chat (2.45 GB, advanced) | GGUF Q3_K_S | 2446 MB | 2048 (app default) | 15.3 (llama.cpp CPU) | 51.1 | 2731 | not measured | not measured | [2026-11-15](../bench/results/2026-11-15-remeasure-1533/gemma4-e2b-q3ks-cpu-t6.csv) |
 | Granite 4.0 H Tiny `granite40-h-tiny` | IBM | chat (3.06 GB, experimental) | GGUF Q3_K_S | 3062 MB | 2048 | 21.7 (llama.cpp CPU) | 57.3 | 3100 | 4096, 8192 | not measured | [2026-11-24](../bench/results/2026-11-24-granite40-h-tiny/t3-series-s.csv) |
@@ -545,6 +546,7 @@ The ratios are derived, not measured; field definitions and limits are in
 | Qwen2.5-Coder-0.5B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 62.4 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | SmolLM2-360M | fp16 | ORT DirectML · RMSNorm fixed | Xbox Series S | 41.2 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | LFM2.5-1.2B | QAD Q4_0 | llama.cpp CPU · t6 | Xbox Series S | 40.3 | 696 | catalogue:lfm25-1.2b-instruct bb741ebb | 28.0 | — | 13% | CPU read ceiling not measured |
+| LFM2-2.6B | Q4_K_M | llama.cpp · d3d12 GPU (default, E12) | Xbox Series S | 39.0 | 1564 | catalogue:lfm2-2.6b 384bc877 | 61.0 | 43% | 27% |  |
 | LFM2.5-1.2B-Thinking (retired) | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 36.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
 | Qwen3.5-0.8B | Q4_K_M | llama.cpp CPU · t6 | Xbox Series S | 34.3 | 533 | catalogue:qwen35-0.8b bd258782 | 18.3 | — | 8% | CPU read ceiling not measured |
 | Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence) | Q4_K_M | llama.cpp · d3d12 GPU (D3) | Xbox Series S | 26.7 | — | — | — | — | — | no sidecar or catalogue weights binding |
