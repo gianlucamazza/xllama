@@ -3327,6 +3327,22 @@ void stop_server() {
     stop_server_locked(true);
 }
 
+::xllama::ApiTokenPolicy token_policy() {
+    std::lock_guard<std::mutex> lock(g_state_mtx);
+    return g_token_policy;
+}
+
+void reload_token() {
+    ::xllama::ApiTokenPolicy token;
+    {
+        std::lock_guard<std::mutex> lock(g_state_mtx);
+        g_token_policy = ::xllama::read_api_token_policy();
+        token = g_token_policy;
+    }
+    ::xllama::log_output("[xllama] api: token reloaded, " +
+                         ::xllama::describe_api_token_policy(token) + "\n");
+}
+
 void start_server(int requested_port) {
     std::lock_guard<std::mutex> control_lock(g_control_mtx);
     const int port = requested_port == 0 ? listen_port() : requested_port;
@@ -3362,19 +3378,19 @@ void start_server(int requested_port) {
         const bool origins_file = origins_text.has_value();
         const ::xllama::ApiOriginPolicy origins =
             ::xllama::api_origin_policy(origins_file, origins_text.value_or(std::string{}));
-        // An absent file keeps the API open as before; an invalid one refuses
-        // every route but discovery.
-        const std::optional<std::string> token_text =
-            ::xllama::read_local_file(std::string(::xllama::kApiTokenFile));
-        const ::xllama::ApiTokenPolicy token =
-            ::xllama::api_token_policy(token_text.has_value(), token_text.value_or(std::string{}));
         listener.BindServiceNameAsync(winrt::to_hstring(std::to_string(port))).get();
+        // An absent file keeps the API open as before; an invalid or unreadable
+        // one refuses every route but discovery. Read after the bind, under the
+        // lock reload_token takes, so a Settings change during the bind is not
+        // overwritten by an older read.
+        ::xllama::ApiTokenPolicy token;
         {
             std::lock_guard<std::mutex> lock(g_state_mtx);
             g_listener = listener;
             g_status = {ServerState::Running, port, {}};
             g_origin_policy = origins;
-            g_token_policy = token;
+            g_token_policy = ::xllama::read_api_token_policy();
+            token = g_token_policy;
         }
         ::xllama::log_output("[xllama] api: token " + ::xllama::describe_api_token_policy(token) +
                              "\n");
@@ -3424,6 +3440,10 @@ namespace xllama::api {
 }
 void start_server(int) {}
 void stop_server() {}
+void reload_token() {}
+::xllama::ApiTokenPolicy token_policy() {
+    return {};
+}
 ServerStatus server_status() {
     return {};
 }

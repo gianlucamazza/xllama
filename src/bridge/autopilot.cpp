@@ -17,13 +17,35 @@ namespace {
 // Ops the driver implements. Adding one here without adding a branch to ApRun
 // makes a script that validates and then fails at run time, so the two lists
 // belong together; check-coherence.py asserts the documentation side.
-constexpr std::array<const char*, 28> kOps = {
-    "send",         "new_chat",        "load_chat",    "set_model",     "set_api",
-    "set_routing",  "set_sampling",    "set_kv_reuse", "set_taesd",     "set_system_prompt",
-    "wait_idle",    "generate_image",  "mark",         "show_pane",     "rate",
-    "start_train",  "train_status",    "gpu_selftest", "dump_logits",   "dump_dashboard",
-    "focus",        "press",           "wait",         "set_dictation", "dictate_wav",
-    "dictate_hold", "dictate_discard", "quit"};
+constexpr std::array<const char*, 29> kOps = {"send",
+                                              "new_chat",
+                                              "load_chat",
+                                              "set_model",
+                                              "set_api",
+                                              "api_token",
+                                              "set_routing",
+                                              "set_sampling",
+                                              "set_kv_reuse",
+                                              "set_taesd",
+                                              "set_system_prompt",
+                                              "wait_idle",
+                                              "generate_image",
+                                              "mark",
+                                              "show_pane",
+                                              "rate",
+                                              "start_train",
+                                              "train_status",
+                                              "gpu_selftest",
+                                              "dump_logits",
+                                              "dump_dashboard",
+                                              "focus",
+                                              "press",
+                                              "wait",
+                                              "set_dictation",
+                                              "dictate_wav",
+                                              "dictate_hold",
+                                              "dictate_discard",
+                                              "quit"};
 
 // Bottom-bar buttons focus/press drive, in bar order. The driver maps each
 // name to the real Button; press goes through its automation peer, so the
@@ -147,6 +169,18 @@ bool validate_autopilot_script(const std::vector<AutopilotAction>& actions, bool
         if (a.op == "set_api" && store_sku) {
             err = where(i, a.op) + "LAN API not available in Store SKU";
             return false;
+        }
+
+        // #1195: the Settings token buttons, by name.
+        if (a.op == "api_token") {
+            if (store_sku) {
+                err = where(i, a.op) + "LAN API not available in Store SKU";
+                return false;
+            }
+            if (a.arg != L"make" && a.arg != L"remove") {
+                err = where(i, a.op) + "'name' must be make or remove";
+                return false;
+            }
         }
 
         if (a.op == "rate" && store_sku) {

@@ -521,6 +521,20 @@ void MainPageController::ApRun(std::vector<ApAction> actions, std::chrono::secon
                 throw std::runtime_error("action " + std::to_string(i) +
                                          " set_api: lifecycle timeout");
     #endif
+        } else if (a.op == "api_token") {
+    #ifndef XLLAMA_STORE_SKU
+            // The functions the Settings buttons call; the log line gives the
+            // policy in force (the token's length, never the token).
+            const bool make = a.arg == L"make";
+            std::wstring why;
+            bool done = false;
+            ApDispatchSync([&]() { done = make ? make_api_token(why) : remove_api_token(why); });
+            if (!done)
+                throw std::runtime_error("action " + std::to_string(i) +
+                                         " api_token: " + ::xllama::wstring_to_utf8(why));
+            log_output("[autopilot] api_token " + ::xllama::wstring_to_utf8(a.arg) + ": token " +
+                       ::xllama::describe_api_token_policy(::xllama::api::token_policy()) + "\n");
+    #endif
         } else if (a.op == "set_routing") {
             // Same semantics as the Settings panel: per-conversation, applies from
             // the next new/loaded chat (m_active_model stays sticky meanwhile).

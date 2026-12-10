@@ -6,6 +6,8 @@
 
 #include "mainpage-internal.h"
 
+#include "xllama/api_auth.h"
+
 #include <charconv>
 #include <cstdio>
 #include <memory>
@@ -431,13 +433,13 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         apiStatus.Text(::xllama::utf8_to_wstring(::xllama::format_lan_settings_listening()));
         break;
     case ::xllama::api::ServerState::Starting:
-        apiStatus.Text(L"Status: starting. Trusted LAN only; no authentication.");
+        apiStatus.Text(L"Status: starting. Trusted LAN only.");
         break;
     case ::xllama::api::ServerState::Error:
         apiStatus.Text(L"Status: error — " + ::xllama::utf8_to_wstring(api_snapshot.message));
         break;
     default:
-        apiStatus.Text(L"Status: stopped. Trusted LAN only; no authentication.");
+        apiStatus.Text(L"Status: stopped. Trusted LAN only.");
         break;
     }
     auto apiAddress = make_lan_address_line(16);
@@ -514,6 +516,137 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                 r->timer.Stop();
             apply_settings_address();
         });
+
+    // --- LAN API token (#1195, xllama/api_auth.h) ---
+    // The buttons act at once, as Delete does: the file is written or removed
+    // and the listener re-reads it (api::reload_token), so Save and Cancel do
+    // not apply to it. The token is shown only on request, large enough to read
+    // from a couch, and hidden again like the address.
+    struct SettingsToken {
+        bool shown = false;
+        ::xllama::ApiTokenPolicy policy;
+        DispatcherTimer timer{nullptr};
+        winrt::event_token tick_token{};
+        TextBlock status{nullptr};
+        TextBlock text{nullptr};
+        Button show{nullptr};
+        Button make{nullptr};
+        Button remove{nullptr};
+    };
+    auto token_ui = std::make_shared<SettingsToken>();
+    auto weak_token = std::weak_ptr<SettingsToken>(token_ui);
+    TextBlock tokenStatus;
+    tokenStatus.TextWrapping(TextWrapping::Wrap);
+    tokenStatus.Opacity(0.7);
+    TextBlock tokenText;
+    tokenText.FontSize(32);
+    tokenText.FontFamily(winrt::Windows::UI::Xaml::Media::FontFamily(L"Consolas"));
+    tokenText.TextWrapping(TextWrapping::Wrap);
+    tokenText.IsTextSelectionEnabled(false);
+    tokenText.Visibility(Visibility::Collapsed);
+    winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetLiveSetting(
+        tokenText, winrt::Windows::UI::Xaml::Automation::Peers::AutomationLiveSetting::Polite);
+    Button showToken;
+    Button makeToken;
+    Button removeToken;
+    for (Button const& b : {showToken, makeToken, removeToken}) {
+        b.FontSize(16);
+        b.MinHeight(40);
+        b.HorizontalAlignment(HorizontalAlignment::Left);
+    }
+    removeToken.Content(winrt::box_value(L"Remove token"));
+    token_ui->status = tokenStatus;
+    token_ui->text = tokenText;
+    token_ui->show = showToken;
+    token_ui->make = makeToken;
+    token_ui->remove = removeToken;
+    token_ui->timer = DispatcherTimer{};
+    token_ui->timer.Interval(std::chrono::seconds(::xllama::kLanAddressRevealSeconds));
+    // While the listener runs, the panel shows the policy it enforces; a file
+    // changed since (a Device Portal upload) is named, not shown as in force.
+    // While it is stopped, the file is what the next start applies.
+    auto refresh_token = [weak_token](std::wstring const& note) {
+        auto t = weak_token.lock();
+        if (!t)
+            return;
+        const ::xllama::ApiTokenPolicy file = ::xllama::read_api_token_policy();
+        const bool running =
+            ::xllama::api::server_status().state == ::xllama::api::ServerState::Running;
+        t->policy = running ? ::xllama::api::token_policy() : file;
+        const bool on = t->policy.state == ::xllama::ApiTokenPolicy::State::On;
+        if (!on)
+            t->shown = false;
+        std::wstring line =
+            ::xllama::utf8_to_wstring(::xllama::api_token_settings_status(t->policy));
+        if (running && (file.state != t->policy.state || file.token != t->policy.token))
+            line += L" api-token.txt has changed since the API read it: Save applies it.";
+        if (!note.empty())
+            line = note + L" " + line;
+        t->status.Text(line);
+        t->text.Text(t->shown ? ::xllama::utf8_to_wstring(t->policy.token) : L"");
+        t->text.Visibility(t->shown ? Visibility::Visible : Visibility::Collapsed);
+        const wchar_t* show_label = t->shown ? L"Hide token" : L"Show token";
+        t->show.Content(winrt::box_value(show_label));
+        winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(t->show, show_label);
+        t->show.IsEnabled(on);
+        const wchar_t* make_label = t->policy.state == ::xllama::ApiTokenPolicy::State::Off
+                                        ? L"Make a token"
+                                        : L"New token (the old one stops working)";
+        t->make.Content(winrt::box_value(make_label));
+        winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(t->make, make_label);
+        // A file not applied yet can be removed too, as can an enforced token
+        // whose file was deleted outside the app.
+        t->remove.IsEnabled(t->policy.state != ::xllama::ApiTokenPolicy::State::Off ||
+                            file.state != ::xllama::ApiTokenPolicy::State::Off);
+    };
+    auto hide_token = [weak_token, refresh_token]() {
+        auto t = weak_token.lock();
+        if (!t || !t->shown)
+            return;
+        t->shown = false;
+        if (t->timer)
+            t->timer.Stop();
+        refresh_token(L"");
+    };
+    auto reveal_token = [weak_token, refresh_token](std::wstring const& note) {
+        auto t = weak_token.lock();
+        if (!t)
+            return;
+        t->shown = true;
+        if (t->timer) {
+            t->timer.Stop();
+            t->timer.Start();
+        }
+        refresh_token(note);
+    };
+    token_ui->tick_token = token_ui->timer.Tick(
+        [hide_token](IInspectable const&, IInspectable const&) { hide_token(); });
+    showToken.Click(
+        [weak_token, hide_token, reveal_token](IInspectable const&, RoutedEventArgs const&) {
+            auto t = weak_token.lock();
+            if (!t)
+                return;
+            if (t->shown)
+                hide_token();
+            else
+                reveal_token(L"");
+        });
+    showToken.LostFocus(
+        [hide_token](IInspectable const&, RoutedEventArgs const&) { hide_token(); });
+    makeToken.LostFocus(
+        [hide_token](IInspectable const&, RoutedEventArgs const&) { hide_token(); });
+    makeToken.Click([refresh_token, reveal_token](IInspectable const&, RoutedEventArgs const&) {
+        std::wstring why;
+        if (make_api_token(why))
+            reveal_token(L"New token in force.");
+        else
+            refresh_token(why);
+    });
+    removeToken.Click([refresh_token](IInspectable const&, RoutedEventArgs const&) {
+        std::wstring why;
+        refresh_token(remove_api_token(why) ? std::wstring(L"Token removed.") : why);
+    });
+    refresh_token(L"");
     #endif // !XLLAMA_STORE_SKU
 
     // GGUF models: KV reuse works on a persistent llama_context; only EP routing
@@ -764,6 +897,11 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     panel.Children().Append(apiStatus);
     panel.Children().Append(apiAddress);
     panel.Children().Append(showAddress);
+    panel.Children().Append(tokenStatus);
+    panel.Children().Append(tokenText);
+    panel.Children().Append(showToken);
+    panel.Children().Append(makeToken);
+    panel.Children().Append(removeToken);
     #endif
     #ifdef XLLAMA_GUI_DICTATION
     panel.Children().Append(dictLangBox);
@@ -859,12 +997,18 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
         args.Cancel(true);
         refuse_field(trainNameBox, trainNameError, ::xllama::utf8_to_wstring(why));
     });
-    dlg.Closed([reveal](ContentDialog const&, ContentDialogClosedEventArgs const&) {
+    dlg.Closed([reveal, token_ui](ContentDialog const&, ContentDialogClosedEventArgs const&) {
         reveal->requested = false;
         if (reveal->timer) {
             reveal->timer.Tick(reveal->tick_token);
             reveal->timer.Stop();
             reveal->timer = nullptr;
+        }
+        token_ui->shown = false;
+        if (token_ui->timer) {
+            token_ui->timer.Tick(token_ui->tick_token);
+            token_ui->timer.Stop();
+            token_ui->timer = nullptr;
         }
     });
     #endif

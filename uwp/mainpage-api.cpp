@@ -6,11 +6,47 @@
 
 #include "mainpage-internal.h"
 
+#include "xllama/api_auth.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
 #ifdef XLLAMA_UWP
 
 namespace xllama {
 
     #ifndef XLLAMA_STORE_SKU
+
+bool make_api_token(std::wstring& why) {
+    using winrt::Windows::Security::Cryptography::CryptographicBuffer;
+    std::array<std::uint8_t, ::xllama::kApiTokenRandomBytes> random{};
+    winrt::com_array<uint8_t> bytes;
+    CryptographicBuffer::CopyToByteArray(
+        CryptographicBuffer::GenerateRandom(static_cast<uint32_t>(random.size())), bytes);
+    if (bytes.size() != random.size()) {
+        why = L"No token made: the random source failed.";
+        return false;
+    }
+    std::copy(bytes.begin(), bytes.end(), random.begin());
+    if (!::xllama::write_api_token_file(::xllama::format_generated_api_token(random))) {
+        why = L"No token made: api-token.txt could not be written.";
+        return false;
+    }
+    ::xllama::api::reload_token();
+    log_output("[xllama] settings: API token made\n");
+    return true;
+}
+
+bool remove_api_token(std::wstring& why) {
+    if (!::xllama::remove_api_token_file()) {
+        why = L"Not removed: api-token.txt could not be deleted.";
+        return false;
+    }
+    ::xllama::api::reload_token();
+    log_output("[xllama] settings: API token removed\n");
+    return true;
+}
 
 // The console's LAN IPv4: the address on the adapter of the internet profile,
 // else the first IPv4 host name. Empty if none (shown as a placeholder).
@@ -197,9 +233,12 @@ void MainPageController::ApplyApiSettings(bool enabled, int port) {
         std::lock_guard<std::mutex> lifecycle_lock(self->m_api_settings_mutex);
         if (generation != self->m_api_settings_generation.load())
             return;
-        if (enabled)
+        if (enabled) {
             ::xllama::api::start_server(port);
-        else
+            // A running listener on the same port is not restarted; Save still
+            // applies an api-token.txt uploaded since it started (#1195).
+            ::xllama::api::reload_token();
+        } else
             ::xllama::api::stop_server();
         const auto status = ::xllama::api::server_status();
         dispatcher.RunAsync(CoreDispatcherPriority::Normal, [self, status, generation]() {
