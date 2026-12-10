@@ -36,6 +36,11 @@ void start_server(int port = 0);
 // any active request leaves the single-slot mutex.
 void stop_server();
 
+// Read LocalState\api-token.txt again and apply it to the next request, with
+// the listener left running (#1195: Settings writes or removes the token, then
+// calls this). Requests already admitted finish under the token they passed.
+void reload_token();
+
 // Thread-safe snapshot for the Settings UI.
 ServerStatus server_status();
 

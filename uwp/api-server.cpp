@@ -3327,6 +3327,19 @@ void stop_server() {
     stop_server_locked(true);
 }
 
+void reload_token() {
+    const std::optional<std::string> token_text =
+        ::xllama::read_local_file(std::string(::xllama::kApiTokenFile));
+    const ::xllama::ApiTokenPolicy token =
+        ::xllama::api_token_policy(token_text.has_value(), token_text.value_or(std::string{}));
+    {
+        std::lock_guard<std::mutex> lock(g_state_mtx);
+        g_token_policy = token;
+    }
+    ::xllama::log_output("[xllama] api: token reloaded, " +
+                         ::xllama::describe_api_token_policy(token) + "\n");
+}
+
 void start_server(int requested_port) {
     std::lock_guard<std::mutex> control_lock(g_control_mtx);
     const int port = requested_port == 0 ? listen_port() : requested_port;
@@ -3424,6 +3437,7 @@ namespace xllama::api {
 }
 void start_server(int) {}
 void stop_server() {}
+void reload_token() {}
 ServerStatus server_status() {
     return {};
 }

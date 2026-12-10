@@ -169,4 +169,42 @@ std::string describe_api_token_policy(const ApiTokenPolicy& policy) {
     return "invalid, protected routes refused: " + policy.error;
 }
 
+std::string
+format_generated_api_token(const std::array<std::uint8_t, kApiTokenRandomBytes>& random) {
+    static constexpr char kCrockford[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    std::string out;
+    std::uint32_t buffer = 0;
+    int bits = 0;
+    std::size_t written = 0;
+    for (const std::uint8_t byte : random) {
+        buffer = (buffer << 8) | byte;
+        bits += 8;
+        while (bits >= 5) {
+            bits -= 5;
+            if (written > 0 && written % kApiTokenGroupLength == 0)
+                out += '-';
+            out += kCrockford[(buffer >> bits) & 0x1F];
+            ++written;
+        }
+    }
+    return out; // 160 bits are exactly 32 characters: no partial group, no padding
+}
+
+std::string api_token_file_text(std::string_view token) {
+    return "# made in Settings > LAN API; Show token displays it\n" + std::string(token) + "\n";
+}
+
+std::string api_token_settings_status(const ApiTokenPolicy& policy) {
+    switch (policy.state) {
+    case ApiTokenPolicy::State::Off:
+        return "API token: off. Any device on your network can use the API.";
+    case ApiTokenPolicy::State::On:
+        return "API token: on. Clients send it as Authorization: Bearer <token>.";
+    case ApiTokenPolicy::State::Invalid:
+        break;
+    }
+    return "API token: the file is invalid (" + policy.error +
+           "). Only discovery is served; make a new token or remove it.";
+}
+
 } // namespace xllama

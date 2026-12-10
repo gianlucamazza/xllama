@@ -145,3 +145,55 @@ TEST_CASE("the 401 reply and the Authorization header (#968)") {
     CHECK(json::parse(xllama::health_json("1", caps, ""))["token_required"] == false);
     CHECK(xllama::build_api_capabilities().api_token);
 }
+
+TEST_CASE("a generated token: 160 bits, grouped Crockford base32, read back as is (#1195)") {
+    std::array<std::uint8_t, xllama::kApiTokenRandomBytes> zeros{};
+    CHECK(xllama::format_generated_api_token(zeros) == "0000-0000-0000-0000-0000-0000-0000-0000");
+    std::array<std::uint8_t, xllama::kApiTokenRandomBytes> ones{};
+    ones.fill(0xFF);
+    CHECK(xllama::format_generated_api_token(ones) == "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ");
+
+    // Five bytes are eight characters: 0x00 0x44 0x32 0x14 0xC7 is 0..31 in
+    // 5-bit steps 0,1,2,3,4,5,6,7 (RFC 4648 test-vector layout).
+    std::array<std::uint8_t, xllama::kApiTokenRandomBytes> steps{};
+    const std::uint8_t pattern[5] = {0x00, 0x44, 0x32, 0x14, 0xC7};
+    for (std::size_t i = 0; i < steps.size(); ++i)
+        steps[i] = pattern[i % 5];
+    const std::string token = xllama::format_generated_api_token(steps);
+    CHECK(token == "0123-4567-0123-4567-0123-4567-0123-4567");
+
+    std::array<std::uint8_t, xllama::kApiTokenRandomBytes> mixed{};
+    for (std::size_t i = 0; i < mixed.size(); ++i)
+        mixed[i] = static_cast<std::uint8_t>(i * 37 + 11);
+    const std::string made = xllama::format_generated_api_token(mixed);
+    CHECK(made.size() == 39); // 32 characters + 7 hyphens
+    for (std::size_t i = 0; i < made.size(); ++i) {
+        const char c = made[i];
+        if ((i + 1) % 5 == 0) {
+            CHECK(c == '-');
+            continue;
+        }
+        const bool crockford = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z');
+        CHECK(crockford);
+        CHECK(c != 'I');
+        CHECK(c != 'L');
+        CHECK(c != 'O');
+        CHECK(c != 'U');
+    }
+
+    const ApiTokenPolicy policy = xllama::api_token_policy(true, xllama::api_token_file_text(made));
+    REQUIRE(policy.state == ApiTokenPolicy::State::On);
+    CHECK(policy.token == made);
+    CHECK(xllama::api_authorize(policy, ApiRoute::Ps, true, "Bearer " + made) ==
+          ApiAuthResult::Allowed);
+}
+
+TEST_CASE("the Settings token line names the state, never the token (#1195)") {
+    CHECK(xllama::api_token_settings_status({}).find("off") != std::string::npos);
+    const std::string on_line = xllama::api_token_settings_status(on());
+    CHECK(on_line.find("on") != std::string::npos);
+    CHECK(on_line.find(kToken) == std::string::npos);
+    const std::string bad = xllama::api_token_settings_status(xllama::api_token_policy(true, "x"));
+    CHECK(bad.find("invalid") != std::string::npos);
+    CHECK(bad.find("remove") != std::string::npos);
+}
