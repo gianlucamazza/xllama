@@ -1,0 +1,53 @@
+== ABBA 01:42:58
+pair 1/20 order AB arm A
+pair 1/20 order AB arm B
+pair 2/20 order BA arm B
+pair 2/20 order BA arm A
+pair 3/20 order AB arm A
+pair 3/20 order AB arm B
+pair 4/20 order BA arm B
+pair 4/20 order BA arm A
+pair 5/20 order AB arm A
+pair 5/20 order AB arm B
+pair 6/20 order BA arm B
+pair 6/20 order BA arm A
+pair 7/20 order AB arm A
+pair 7/20 order AB arm B
+pair 8/20 order BA arm B
+pair 8/20 order BA arm A
+pair 9/20 order AB arm A
+pair 9/20 order AB arm B
+pair 10/20 order BA arm B
+pair 10/20 order BA arm A
+pair 11/20 order AB arm A
+pair 11/20 order AB arm B
+pair 12/20 order BA arm B
+pair 12/20 order BA arm A
+pair 13/20 order AB arm A
+pair 13/20 order AB arm B
+pair 14/20 order BA arm B
+pair 14/20 order BA arm A
+pair 15/20 order AB arm A
+pair 15/20 order AB arm B
+pair 16/20 order BA arm B
+pair 16/20 order BA arm A
+pair 17/20 order AB arm A
+pair 17/20 order AB arm B
+pair 18/20 order BA arm B
+pair 18/20 order BA arm A
+pair 19/20 order AB arm A
+pair 19/20 order AB arm B
+pair 20/20 order BA arm B
+pair 20/20 order BA arm A
+done: 20 pairs in .
+  prefill  median 1.3837  95% CI [1.3819, 1.3858]
+  decode   median 1.4346  95% CI [1.4281, 1.4371]
+  ttft     median 0.7229  95% CI [0.7217, 0.7238]
+  peak     median 42.0000 MiB  95% CI [41.0000, 42.0000]
+qwen25-coder-1.5b P=905 pairs=20: REPORT
+decode CI [1.428, 1.437] -> no gain; B ws+gpu max 2206 MiB -> ok
+VERDICT NO GAIN
+running: GianlucaMazza.xllama_1.13.0.3833_x64__pj67f1fcj4n14
+owner files after: 44
+owner files identical
+== E15 qwen25-coder-1.5b end 2026-12-10T02:25:32Z
