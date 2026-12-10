@@ -411,7 +411,8 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   to every device on your network: enable it only on a trusted LAN; see [api-endpoint.md](api-endpoint.md).
   Under the address, the **API token** line says whether a token is on, off, or
   invalid, and names an `api-token.txt` uploaded since the API read it, which
-  **Save** applies. **Make a token** writes a random token and puts it in force at once;
+  **Save** applies. The panel reads the file when Settings opens: after an
+  upload, open Settings again to see it. **Make a token** writes a random token and puts it in force at once;
   once one is set the button reads **New token (the old one stops working)**.
   **Show token** / **Hide token** displays it in large characters, hidden again
   after 30 seconds, when the focus leaves the button, or when Settings closes.

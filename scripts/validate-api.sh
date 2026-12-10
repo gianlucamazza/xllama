@@ -338,7 +338,7 @@ validate_token() {
 # an error body, which must not read as a token or a marker.
 fetch_local_200() {
 	local code
-	code=$(curl "${CURL_AUTH[@]}" -o "$2" -w '%{http_code}' \
+	code=$(curl "${CURL_AUTH[@]}" "${WDP_CURL_TIME_LIMIT[@]}" -o "$2" -w '%{http_code}' \
 		"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState&filename=$1" \
 		2>/dev/null || echo 000)
 	[[ "$code" == 200 ]]
@@ -366,6 +366,24 @@ wait_token_mark() {
 	done
 	echo "  FAIL: no mark '${want}' within the time allowed"
 	return 1
+}
+
+# 0 when the LocalState listing has no entry $1, 1 when it has, 2 when the
+# portal gave no listing: a failed fetch of the file is not proof it is gone.
+local_entry_absent() {
+	local listing="${TMPDIR_LOCAL}/localstate-list.json" code
+	code=$(curl "${CURL_AUTH[@]}" "${WDP_CURL_TIME_LIMIT[@]}" -o "$listing" -w '%{http_code}' \
+		"${BASE_URL}/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState" \
+		2>/dev/null) || return 2
+	[[ "$code" == 200 ]] || return 2
+	python3 -c '
+import json, sys
+try:
+    items = json.load(open(sys.argv[1]))["Items"]
+except Exception:
+    raise SystemExit(2)
+raise SystemExit(1 if any((i.get("Name") or i.get("Id")) == sys.argv[2] for i in items) else 0)
+' "$listing" "$1"
 }
 
 # The token in api-token.txt now; never printed. Empty when absent.
@@ -444,7 +462,7 @@ JSON
 
 	wait_token_mark token-settings || return 1
 	if [[ -n "${SETTINGS_TOKEN_SHOT:-}" ]]; then
-		if curl "${CURL_AUTH[@]}" -o "$SETTINGS_TOKEN_SHOT" --fail "${BASE_URL}/ext/screenshot" >/dev/null 2>&1; then
+		if curl "${CURL_AUTH[@]}" "${WDP_CURL_TIME_LIMIT[@]}" -o "$SETTINGS_TOKEN_SHOT" --fail "${BASE_URL}/ext/screenshot" >/dev/null 2>&1; then
 			echo "  Settings screenshot: ${SETTINGS_TOKEN_SHOT}"
 		else
 			echo "  WARN: no Settings screenshot"
@@ -453,10 +471,19 @@ JSON
 	delete_file "autopilot-mark.txt"
 
 	wait_token_mark token-removed || return 1
-	if [[ -z "$(read_console_token)" ]]; then echo "  ok: api-token.txt is gone"; else
-		echo "  FAIL: api-token.txt still holds a token"
+	local absent=0
+	local_entry_absent "api-token.txt" || absent=$?
+	case $absent in
+	0) echo "  ok: the LocalState listing has no api-token.txt" ;;
+	1)
+		echo "  FAIL: api-token.txt is still in LocalState"
 		verdict=1
-	fi
+		;;
+	*)
+		echo "  FAIL: no LocalState listing to confirm api-token.txt is gone"
+		verdict=1
+		;;
+	esac
 	token_required_is false
 	expect 200 "GET /api/catalog without a token after Remove" "${API_URL}/api/catalog"
 	expect 200 "GET /api/catalog with the old token after Remove" -H "Authorization: Bearer ${second}" "${API_URL}/api/catalog"

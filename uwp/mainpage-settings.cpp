@@ -594,7 +594,10 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
                                         : L"New token (the old one stops working)";
         t->make.Content(winrt::box_value(make_label));
         winrt::Windows::UI::Xaml::Automation::AutomationProperties::SetName(t->make, make_label);
-        t->remove.IsEnabled(t->policy.state != ::xllama::ApiTokenPolicy::State::Off);
+        // A file not applied yet can be removed too, as can an enforced token
+        // whose file was deleted outside the app.
+        t->remove.IsEnabled(t->policy.state != ::xllama::ApiTokenPolicy::State::Off ||
+                            file.state != ::xllama::ApiTokenPolicy::State::Off);
     };
     auto hide_token = [weak_token, refresh_token]() {
         auto t = weak_token.lock();

@@ -39,6 +39,14 @@ steps, so every change reached the running listener through
 The log gives the policy as the token's length (`on (39-character token)`),
 never the token. Neither file here contains a token.
 
+The script that ran is the one at 2a6d92b9. After review, the mode was
+changed in three ways; it was not run again on the console:
+
+- the Device Portal requests are bounded;
+- "api-token.txt is gone" is confirmed from the LocalState listing, not from
+  a failed fetch;
+- Remove is enabled for a file that is not yet applied.
+
 **Not covered.** A pad press on the buttons, and the panel itself on screen.
 The run's `show_pane` frame shows the top of Settings, and the token panel is
 below it, so the frame is not kept here.
