@@ -8,12 +8,8 @@
 
 #include "xllama/api_auth.h"
 
-#include <algorithm>
-#include <array>
 #include <charconv>
-#include <cstdint>
 #include <cstdio>
-#include <filesystem>
 #include <memory>
 
 #ifdef XLLAMA_UWP
@@ -637,34 +633,15 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     makeToken.LostFocus(
         [hide_token](IInspectable const&, RoutedEventArgs const&) { hide_token(); });
     makeToken.Click([refresh_token, reveal_token](IInspectable const&, RoutedEventArgs const&) {
-        std::array<std::uint8_t, ::xllama::kApiTokenRandomBytes> random{};
-        const auto buffer =
-            winrt::Windows::Security::Cryptography::CryptographicBuffer::GenerateRandom(
-                static_cast<uint32_t>(random.size()));
-        winrt::com_array<uint8_t> bytes;
-        winrt::Windows::Security::Cryptography::CryptographicBuffer::CopyToByteArray(buffer, bytes);
-        if (bytes.size() != random.size()) {
-            refresh_token(L"No token made: the random source failed.");
-            return;
-        }
-        std::copy(bytes.begin(), bytes.end(), random.begin());
-        const std::string token = ::xllama::format_generated_api_token(random);
-        if (!::xllama::write_api_token_file(token)) {
-            refresh_token(L"No token made: api-token.txt could not be written.");
-            return;
-        }
-        ::xllama::api::reload_token();
-        log_output("[xllama] settings: API token made\n");
-        reveal_token(L"New token in force.");
+        std::wstring why;
+        if (make_api_token(why))
+            reveal_token(L"New token in force.");
+        else
+            refresh_token(why);
     });
     removeToken.Click([refresh_token](IInspectable const&, RoutedEventArgs const&) {
-        if (!::xllama::remove_api_token_file()) {
-            refresh_token(L"Not removed: api-token.txt could not be deleted.");
-            return;
-        }
-        ::xllama::api::reload_token();
-        log_output("[xllama] settings: API token removed\n");
-        refresh_token(L"Token removed.");
+        std::wstring why;
+        refresh_token(remove_api_token(why) ? std::wstring(L"Token removed.") : why);
     });
     refresh_token(L"");
     #endif // !XLLAMA_STORE_SKU
