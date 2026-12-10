@@ -325,6 +325,24 @@
       "catalogue": "lfm2-2.6b"
     },
     {
+      "label": "LFM2-2.6B",
+      "params": "2.6B",
+      "source": "2026-12-10-lfm2-2.6b-d3d12/lfm2-2.6b-q4km-d3d12-g99-eog.csv",
+      "selector": {
+        "model": "lfm2-2.6b",
+        "backend": "d3d12"
+      },
+      "backend_key": "d3d12",
+      "backend_label": "llama.cpp · d3d12 GPU (default, E12)",
+      "note": "measured on the CI package 1.13.0.3833 (main e47efa27), 3 runs, fixed-length decode (2026-12-10)",
+      "weights": {
+        "catalogue": "lfm2-2.6b",
+        "sha256": "384bc877b6c37064982f96885bef69e4475919f5969218ed4e3b9399ae0340df",
+        "pinned": "2026-08-26T10:45:00Z"
+      },
+      "catalogue": "lfm2-2.6b"
+    },
+    {
       "label": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
       "params": "3B",
       "source": "phase14-console.csv",

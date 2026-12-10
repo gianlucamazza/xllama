@@ -335,17 +335,18 @@
       ]
     },
     {
-      "_comment": "Phase 7 H1 PASS (2026-07-17) on Series S, H9 7/8 (above Gemma-4-E2B). Measured figures: docs/benchmarks.md. Quality chat; direct from LiquidAI so the LFM Open License accompanies the weights.",
+      "_comment": "Phase 7 H1 PASS (2026-07-17) on Series S, H9 7/8 (above Gemma-4-E2B). Measured figures: docs/benchmarks.md. Quality chat; direct from LiquidAI so the LFM Open License accompanies the weights. D3D12 offload (gpu_layers 99) from E12 on #704 (2026-12-09): ADR 0010 control and the preregistered paired speed rule passed (docs/research/evidence/2026-12-09-adr0010-control-lfm2-2.6b/).",
       "name": "lfm2-2.6b",
-      "display": "LFM2 2.6B (GGUF · CPU · quality)",
+      "display": "LFM2 2.6B (GGUF · GPU · quality)",
       "model_name": "LFM2 2.6B",
       "maker": "Liquid AI",
       "kind": "gguf",
+      "gpu_layers": 99,
       "measured": {
-        "decode_tps": 18.0,
-        "prefill_tps": 59.9,
-        "peak_mib": 1626,
-        "source": "bench/results/2026-12-08-v1130-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv"
+        "decode_tps": 39.0,
+        "prefill_tps": 96.5,
+        "peak_mib": 1705,
+        "source": "bench/results/2026-12-10-lfm2-2.6b-d3d12/lfm2-2.6b-q4km-d3d12-g99-eog.csv"
       },
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM2-2.6B-GGUF/resolve/main",
       "files": [
@@ -478,12 +479,13 @@
       ]
     },
     {
-      "_comment": "LFM3-1.7B QAD Q4_0, the reasoning tier (#522, owner decision on #981). Official LiquidAI GGUF pinned at revision cd0c74c5; LFM Open License v1.0 travels as LICENSE (LICENSES/LiquidAI-LFM3-1.7B-LICENSE). Arch lfm3 (tri-hybrid) needs llama.cpp v0.8.0. Template: ChatML with a thinking switch whose default is on (ChatFormatKind::Lfm3, model_is_lfm3); model_is_thinking is true, so the GUI strips the reasoning and skips KV snapshots, and a request may turn it off (reasoning_control). Series S: the #522 A/B (max_tokens 1024, budget 768) said ENTER; the shipped configuration was then measured separately, no reasoning budget (the GUI default) on the same 50 GSM8K items: n_predict 1280 failed its preregistered bars, 1792 passed (bench/results/2026-12-02-lfm3-vs-qwen3-series-s/). n_predict 1792 is that measured value, not the A/B's 1024. n_ctx 4096: at the default 2048 the 1793-token reply reserve (prompt_reply_reserve) left 255 tokens for the prompt and later turns dropped their history; 4096 was probed on Series S by LocalState override on build 1.12.0.3634 (peak 1300 MiB, a 3-turn conversation kept its history). A forced reasoning budget is not recommended for this model: after the forced close it keeps reasoning inside the answer. No measured block until a bench.flag row exists.",
+      "_comment": "LFM3-1.7B QAD Q4_0, the reasoning tier (#522, owner decision on #981). Official LiquidAI GGUF pinned at revision cd0c74c5; LFM Open License v1.0 travels as LICENSE (LICENSES/LiquidAI-LFM3-1.7B-LICENSE). Arch lfm3 (tri-hybrid) needs llama.cpp v0.8.0. Template: ChatML with a thinking switch whose default is on (ChatFormatKind::Lfm3, model_is_lfm3); model_is_thinking is true, so the GUI strips the reasoning and skips KV snapshots, and a request may turn it off (reasoning_control). Series S: the #522 A/B (max_tokens 1024, budget 768) said ENTER; the shipped configuration was then measured separately, no reasoning budget (the GUI default) on the same 50 GSM8K items: n_predict 1280 failed its preregistered bars, 1792 passed (bench/results/2026-12-02-lfm3-vs-qwen3-series-s/). n_predict 1792 is that measured value, not the A/B's 1024. n_ctx 4096: at the default 2048 the 1793-token reply reserve (prompt_reply_reserve) left 255 tokens for the prompt and later turns dropped their history; 4096 was probed on Series S by LocalState override on build 1.12.0.3634 (peak 1300 MiB, a 3-turn conversation kept its history). A forced reasoning budget is not recommended for this model: after the forced close it keeps reasoning inside the answer. No measured block until a bench.flag row exists. D3D12 offload (gpu_layers 99) from E14 on #704 (2026-12-10): ADR 0010 control and the preregistered paired speed rule passed at n_ctx 4096 (docs/research/evidence/2026-12-09-adr0010-control-lfm3-1.7b/).",
       "name": "lfm3-1.7b",
-      "display": "LFM3 1.7B (GGUF · CPU · QAD · reasoning)",
+      "display": "LFM3 1.7B (GGUF · GPU · QAD · reasoning)",
       "model_name": "LFM3 1.7B",
       "maker": "Liquid AI",
       "kind": "gguf",
+      "gpu_layers": 99,
       "n_ctx": 4096,
       "n_predict": 1792,
       "hf_base_url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2",

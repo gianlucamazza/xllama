@@ -549,6 +549,24 @@
     "src": "2026-12-08-v1130-remeasure/lfm2-2.6b-q4km-cpu-t6-eog"
   },
   {
+    "model": "LFM2-2.6B",
+    "quant": "Q4_K_M",
+    "be": "d3d12",
+    "backend": "llama.cpp \u00b7 d3d12 GPU (default, E12) \u00b7 protocol 2",
+    "prefill": 96.47,
+    "decode": 39.02,
+    "lo": 38.99,
+    "hi": 39.62,
+    "n": 3,
+    "ram": 1705,
+    "date": "2026-12-10",
+    "catalogue": {
+      "id": "lfm2-2.6b",
+      "mib": 1491
+    },
+    "src": "2026-12-10-lfm2-2.6b-d3d12/lfm2-2.6b-q4km-d3d12-g99-eog"
+  },
+  {
     "model": "Qwen2.5-Coder-3B (benchmark; model under a non-commercial research licence)",
     "quant": "Q4_K_M",
     "be": "llama",
@@ -779,7 +797,7 @@
   }
 ];
   const KV_REUSE = {"speedup": 20.02, "label": "llama.cpp · LFM2-2.6B", "date": "2026-07-16"};
-  const RUNS = {"oldest": "2026-07-07", "latest": "2026-12-08", "on_latest": 6};
+  const RUNS = {"oldest": "2026-07-07", "latest": "2026-12-10", "on_latest": 1};
   const SPOTLIGHT = [
   {
     "catalogue": "gemma3-270m",
