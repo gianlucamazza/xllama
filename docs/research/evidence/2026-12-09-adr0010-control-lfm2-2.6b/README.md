@@ -82,6 +82,15 @@ prompt, `n_ubatch` 512, logit stride 2; host floor arm a Release build with
 
 `paired-bench-summary.py --gates` accepts only the #313 C4 models and applies #313's margins, so the summary is `--report` (the same paired bootstrap, 10,000 resamples, seed 20261107) with the preregistered rule applied to its interval; `verdict.json` in the cell records both.
 
+## Load memory (added 2026-12-10, #1204)
+
+`logs/cpu-t01-memory.txt` and `logs/gpu-t01-memory.txt` are the buffer-size and working-set lines of the t01
+distribution run of each arm, taken from the console log without other change. On the GPU arm llama.cpp keeps a
+1.00 MiB CPU weight buffer and a 1487.99 MiB `D3D12_Weights` buffer, and the working set grows from 115 MB after
+D3D12 init to 1623 MB after the model load; on the CPU arm the CPU and CPU_REPACK buffers (350.45 + 1138.50 MiB)
+bring it to 1599 MB. The DEFAULT-heap weights count in the working set as the CPU weights do
+([`docs/uwp-constraints.md`](../../../uwp-constraints.md) §14b).
+
 ## Not retained
 
 The per-position dumps and the tensor captures are not committed. [`dump-hashes.json`](dump-hashes.json) lists the SHA-256 of every per-position dump of the three arms; the verdict files are in [`verdicts/`](verdicts/).
