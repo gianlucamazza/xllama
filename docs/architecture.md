@@ -593,7 +593,8 @@ accepts with no branch would fail at run time after passing validation, and a
 branch for an op the validator rejects is unreachable code that looks supported.
 
 Ops (`kOps` in `src/bridge/autopilot.cpp` is the list): `send`, `new_chat`,
-`load_chat`, `set_model`, `set_api`, `set_routing`, `set_sampling`,
+`load_chat`, `set_model`, `set_api`, `api_token` (`make` or `remove`, the
+Settings token buttons, #1195), `set_routing`, `set_sampling`,
 `set_kv_reuse`, `set_taesd`, `set_system_prompt`, `wait_idle`,
 `generate_image`, `mark`, `show_pane`, `rate`, `start_train`, `train_status`,
 `gpu_selftest`, `dump_logits`, `dump_dashboard`, `focus`, `press`, `wait`,
@@ -1127,7 +1128,7 @@ response may carry `tool_calls`. The process does not run the tool
 ([ADR 0004](adr/0004-tool-proposals.md)). The route list and the contract
 live in [api-endpoint.md](api-endpoint.md) (the owner of LAN routes);
 validation is `scripts/validate-api.sh
-spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|token|compat|all`
+spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|token|settings-token|compat|all`
 (`all` skips `disconnect`, `delete` and `compat`). Capability
 `privateNetworkClientServer` covers LAN inbound; no public inbound.
 

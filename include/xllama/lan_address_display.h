@@ -69,9 +69,10 @@ inline std::string format_lan_address_url(std::string_view host, int port) {
 }
 
 // Settings status while the listener is running. The URL is never in this
-// line; it has its own line under the status, behind Show address.
+// line; it has its own line under the status, behind Show address. Whether a
+// client needs a token is the API token line under it (api_auth.h).
 inline std::string format_lan_settings_listening() {
-    return "Status: listening. Trusted LAN only; no authentication.";
+    return "Status: listening. Trusted LAN only.";
 }
 
 // What the autopilot logs about the address UI, so a host check reads the

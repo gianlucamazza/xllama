@@ -82,7 +82,7 @@ TEST_CASE("port 0 omits the colon so a starting listener has no fake port") {
 
 TEST_CASE("the settings listening line never includes the URL") {
     const std::string line = format_lan_settings_listening();
-    CHECK(line == "Status: listening. Trusted LAN only; no authentication.");
+    CHECK(line == "Status: listening. Trusted LAN only.");
     CHECK(line.find(kDocHost) == std::string::npos);
     CHECK(line.find("http://") == std::string::npos);
 }

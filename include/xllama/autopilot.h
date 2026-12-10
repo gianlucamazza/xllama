@@ -22,11 +22,11 @@ namespace xllama {
 // One parsed autopilot action. Filled by the JSON parser on the UWP side; kept
 // WinRT-free so validation and tests need neither XAML nor a console.
 struct AutopilotAction {
-    std::string op;   // send|new_chat|load_chat|set_model|set_api|set_routing|set_sampling|
-                      // set_kv_reuse|set_taesd|set_system_prompt|wait_idle|generate_image|
-                      // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|
-                      // dump_dashboard|focus|press|wait|set_dictation|dictate_wav|
-                      // dictate_hold|dictate_discard|quit
+    std::string op; // send|new_chat|load_chat|set_model|set_api|api_token|set_routing|set_sampling|
+                    // set_kv_reuse|set_taesd|set_system_prompt|wait_idle|generate_image|
+                    // mark|show_pane|rate|start_train|train_status|gpu_selftest|dump_logits|
+                    // dump_dashboard|focus|press|wait|set_dictation|dictate_wav|
+                    // dictate_hold|dictate_discard|quit
     std::wstring arg; // text / id / model, pane or start_train name / image prompt / rate label /
                       // dictation model / LocalState WAV name
     // The name the host waits for at a rendez-vous, kept in its own slot rather

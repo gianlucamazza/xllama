@@ -45,13 +45,35 @@ AutopilotAction send(const wchar_t* text) {
 } // namespace
 
 TEST_CASE("autopilot: the op table matches what the driver implements") {
-    for (const char* name :
-         {"send",         "new_chat",        "load_chat",    "set_model",     "set_api",
-          "set_routing",  "set_sampling",    "set_kv_reuse", "set_taesd",     "set_system_prompt",
-          "wait_idle",    "generate_image",  "mark",         "show_pane",     "rate",
-          "start_train",  "train_status",    "gpu_selftest", "dump_logits",   "dump_dashboard",
-          "focus",        "press",           "wait",         "set_dictation", "dictate_wav",
-          "dictate_hold", "dictate_discard", "quit"})
+    for (const char* name : {"send",
+                             "new_chat",
+                             "load_chat",
+                             "set_model",
+                             "set_api",
+                             "api_token",
+                             "set_routing",
+                             "set_sampling",
+                             "set_kv_reuse",
+                             "set_taesd",
+                             "set_system_prompt",
+                             "wait_idle",
+                             "generate_image",
+                             "mark",
+                             "show_pane",
+                             "rate",
+                             "start_train",
+                             "train_status",
+                             "gpu_selftest",
+                             "dump_logits",
+                             "dump_dashboard",
+                             "focus",
+                             "press",
+                             "wait",
+                             "set_dictation",
+                             "dictate_wav",
+                             "dictate_hold",
+                             "dictate_discard",
+                             "quit"})
         CHECK(autopilot_op_known(name));
 
     CHECK_FALSE(autopilot_op_known("sned"));  // typo
@@ -524,4 +546,17 @@ TEST_CASE("autopilot: main's bar ops and the dictation ops validate side by side
     press_with_language.language = "en";
     press_with_language.has_language = true;
     CHECK(why({press_with_language}).find("only read by set_dictation") != std::string::npos);
+}
+
+TEST_CASE("autopilot: api_token names make or remove, and not in the Store SKU (#1195)") {
+    AutopilotAction a = op("api_token");
+    a.arg = L"make";
+    CHECK(why({a}, false).empty());
+    a.arg = L"remove";
+    CHECK(why({a}, false).empty());
+    CHECK(why({a}, true) == "action 0 api_token: LAN API not available in Store SKU");
+    a.arg = L"rotate";
+    CHECK(why({a}, false) == "action 0 api_token: 'name' must be make or remove");
+    a.arg = L"";
+    CHECK(why({a}, false) == "action 0 api_token: 'name' must be make or remove");
 }

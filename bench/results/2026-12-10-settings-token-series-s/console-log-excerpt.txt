@@ -1,0 +1,25 @@
+[autopilot] action 0 api_token start
+[xllama] api: token reloaded, on (39-character token)
+[xllama] settings: API token made
+[autopilot] api_token make: token on (39-character token)
+[autopilot] action 0 api_token end
+[autopilot] mark 'token-made' waiting for host
+[xllama] api: refused GET /api/catalog (no token)
+[autopilot] mark 'token-made' released
+[autopilot] action 2 api_token start
+[xllama] api: token reloaded, on (39-character token)
+[xllama] settings: API token made
+[autopilot] api_token make: token on (39-character token)
+[autopilot] action 2 api_token end
+[autopilot] mark 'token-new' waiting for host
+[xllama] api: refused GET /api/catalog (wrong token)
+[autopilot] mark 'token-new' released
+[autopilot] mark 'token-settings' waiting for host
+[autopilot] mark 'token-settings' released
+[autopilot] action 5 api_token start
+[xllama] api: token reloaded, off (no api-token.txt)
+[xllama] settings: API token removed
+[autopilot] api_token remove: token off (no api-token.txt)
+[autopilot] action 5 api_token end
+[autopilot] mark 'token-removed' waiting for host
+[autopilot] mark 'token-removed' released

@@ -16,7 +16,9 @@
 
 #include "xllama/api_route.h"
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -76,5 +78,37 @@ std::string api_auth_refusal_json(ApiAuthResult result, std::string_view path);
 // One log line describing the policy in force, for xllama.log: the token's
 // length, never the token.
 std::string describe_api_token_policy(const ApiTokenPolicy& policy);
+
+// A token made in Settings (#1195). The random bytes come from the platform
+// CSPRNG (the UWP app uses CryptographicBuffer); this part only spells them.
+// 20 bytes are 160 bits, written as 32 Crockford base32 characters (digits and
+// capitals without I, L, O, U, so none is mistaken for another across a room)
+// in 8 groups of 4 joined by '-': `7K3Q-M0XA-…`. The hyphens are part of the
+// token, so what the screen shows is exactly what a client sends.
+inline constexpr std::size_t kApiTokenRandomBytes = 20;
+inline constexpr std::size_t kApiTokenGroupLength = 4;
+std::string
+format_generated_api_token(const std::array<std::uint8_t, kApiTokenRandomBytes>& random);
+
+// The api-token.txt body for a generated token: a comment line saying where it
+// came from, then the token. api_token_policy reads it back as that token.
+std::string api_token_file_text(std::string_view token);
+
+// The token file in LocalState, for the listener and Settings. |name| is
+// resolved as resolve_local_path does (tests pass an absolute path).
+//
+// read_api_token_policy: the policy for the file now. A file that exists but
+// cannot be read is Invalid, not Off, so a read failure never opens the API.
+// write_api_token_file: writes api_token_file_text(token) beside the file and
+// renames it over, so a failed write leaves the previous token in place.
+// remove_api_token_file: true when no file is left.
+ApiTokenPolicy read_api_token_policy(const std::string& name = std::string(kApiTokenFile));
+bool write_api_token_file(std::string_view token,
+                          const std::string& name = std::string(kApiTokenFile));
+bool remove_api_token_file(const std::string& name = std::string(kApiTokenFile));
+
+// The Settings line for the policy read from the file: whether a client needs
+// the token, without the token itself.
+std::string api_token_settings_status(const ApiTokenPolicy& policy);
 
 } // namespace xllama
