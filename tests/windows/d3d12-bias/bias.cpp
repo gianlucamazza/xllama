@@ -78,7 +78,8 @@ void check_debug_messages(ID3D12InfoQueue* debug) {
 
 enum class Operator { Add, NormMul, Norm, Mul };
 
-template <UINT width> void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op) {
+template <UINT width>
+void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large = false) {
     const bool norm = op == Operator::Norm || op == Operator::NormMul;
     constexpr UINT columns = 2, pitch = width + 4, x_offset = 1, bias_offset = 2;
     constexpr float epsilon = 1e-5f;
@@ -96,6 +97,11 @@ template <UINT width> void run(ID3D12Device* device, ID3D12InfoQueue* debug, Ope
     constexpr std::array<std::uint32_t, 4> edge_x{0x80000000, 0x3f800000, 0x3f800001, 1};
     constexpr std::array<std::uint32_t, 4> edge_b{0x80000000, 0x33800000, 0x33800000, 1};
     constexpr std::array<std::uint32_t, 4> edge_y{0x80000000, 0x3f800000, 0x3f800002, 2};
+    if (large) {
+        for (UINT c = 0; c < columns; ++c)
+            for (UINT i = 0; i < width; ++i)
+                x[x_offset + c * pitch + i] = 1e19f * (1.0f + static_cast<float>((i + c) % 7) / 32);
+    }
     if (op == Operator::Norm)
         bias.fill(1.0f);
     auto expected = x;
@@ -273,5 +279,7 @@ int main() {
     run<129>(device.Get(), debug.Get(), Operator::NormMul);
     run<1536>(device.Get(), debug.Get(), Operator::NormMul);
     run<1536>(device.Get(), debug.Get(), Operator::Norm);
+    run<1536>(device.Get(), debug.Get(), Operator::NormMul, true);
+    run<1536>(device.Get(), debug.Get(), Operator::Norm, true);
     run<1536>(device.Get(), debug.Get(), Operator::Mul);
 }
