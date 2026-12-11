@@ -189,9 +189,9 @@ ComPtr<ID3D12RootSignature> create_table_root_sig(ID3D12Device* device, UINT srv
     return root;
 }
 
-// `with_rope` adds u2 (the ROPE cos/sin table). Without the knob the signature
+// `with_aux_uav` adds u2 (the ROPE cos/sin table). Without the knob the signature
 // is the four-parameter one every other kernel was built against.
-ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool with_rope,
+ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool with_aux_uav,
                                                     std::string* err) {
     D3D12_ROOT_PARAMETER p[5] = {};
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -203,12 +203,12 @@ ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool w
     p[2].Descriptor.ShaderRegister = 0;
     p[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u1 activations
     p[3].Descriptor.ShaderRegister = 1;
-    p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u2 ROPE cos/sin table
+    p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u2 auxiliary activation input
     p[4].Descriptor.ShaderRegister = 2;
     for (auto& q : p)
         q.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     D3D12_ROOT_SIGNATURE_DESC desc = {};
-    desc.NumParameters = with_rope ? 5 : 4;
+    desc.NumParameters = with_aux_uav ? 5 : 4;
     desc.pParameters = p;
     auto serialize = d3d12_dyn::SerializeRootSignature();
     if (!serialize) {

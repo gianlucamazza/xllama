@@ -49,6 +49,7 @@ d3d12_backend_options_from(const std::function<std::string(const char* name)>& r
     options.prefill_columns = d3d12_prefill_columns(read("d3d12-prefill-columns.txt"));
     options.segment = d3d12_flag_enabled(read("d3d12-segment.txt"));
     options.rms_norm = options.segment;
+    options.swiglu = d3d12_flag_enabled(read("d3d12-swiglu.txt"));
     return options;
 }
 
@@ -296,6 +297,8 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
         line += " tracked_bias_submissions=" + std::to_string(s.tracked_bias_submissions);
     if (s.rms_norm_mul_dispatches != 0)
         line += " rms_norm_mul_dispatches=" + std::to_string(s.rms_norm_mul_dispatches);
+    if (s.swiglu_dispatches != 0)
+        line += " swiglu_dispatches=" + std::to_string(s.swiglu_dispatches);
     return line + '\n';
 }
 

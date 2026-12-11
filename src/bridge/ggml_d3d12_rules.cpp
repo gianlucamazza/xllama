@@ -203,6 +203,24 @@ bool d3d12_segment_elementwise_supported(const ggml_tensor* op,
            add_view_addressable(input) && add_view_addressable(op);
 }
 
+bool d3d12_swiglu_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft) {
+    if (!op || op->op != GGML_OP_GLU || ggml_get_glu_op(op) != GGML_GLU_OP_SWIGLU ||
+        op->op_params[1] != 0 || !op->src[0] || !op->src[1] || op->ne[0] <= 0 ||
+        op->ne[0] > std::int64_t{kD3d12MaxGroups} * kD3d12SwiGluThreads || op->ne[1] <= 0 ||
+        op->ne[1] > kD3d12MaxGroups || op->ne[2] != 1 || op->ne[3] != 1 ||
+        op->ne[0] > std::numeric_limits<std::uint32_t>::max() / op->ne[1])
+        return false;
+    const ggml_tensor* tensors[]{op, op->src[0], op->src[1]};
+    for (const auto* tensor : tensors) {
+        const auto buffer = d3d12_tensor_owner(tensor)->buffer;
+        if (tensor->type != GGML_TYPE_F32 || !ggml_are_same_shape(tensor, op) ||
+            !ggml_is_contiguous(tensor) || !add_view_addressable(tensor) ||
+            (buffer && ggml_backend_buffer_get_type(buffer) != host_buft))
+            return false;
+    }
+    return true;
+}
+
 bool d3d12_rope_supported(const D3d12RopeDesc& d) {
     // Same span as the dispatch in submit_ops.
     const std::int64_t span = d3d12_rope_span(d.n_dims, d.ne0);
