@@ -9,6 +9,7 @@
     #if defined(_WIN32)
 
         #include "ggml_d3d12_add_bias_f32_dxil.h"
+        #include "ggml_d3d12_broadcast_mul_f32_dxil.h"
         #include "ggml_d3d12_get_rows_q6_k_dxil.h"
         #include "ggml_d3d12_gpu.h"
         #include "ggml_d3d12_internal.h"
@@ -34,6 +35,8 @@
         #include "ggml_d3d12_mmv_q8_0_t64_dxil.h"
         #include "ggml_d3d12_quantize_q8_0_dxil.h"
         #include "ggml_d3d12_quantize_q8_k_dxil.h"
+        #include "ggml_d3d12_rms_norm_f32_dxil.h"
+        #include "ggml_d3d12_rms_norm_mul_f32_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
 
         #include <algorithm>
@@ -299,8 +302,26 @@ bool init_gpu(Gpu& g) {
     }
     log_output(std::string("[xllama] d3d12: gpu_quant=") + (g.options.gpu_quant ? "1" : "0") +
                "\n");
-    // #753: no segment kernel exists yet, so the knob changes nothing but this line.
     g.options.segment = options.segment;
+    if (g.options.segment && options.rms_norm) {
+        const auto create = [&](D3D12_SHADER_BYTECODE code, ComPtr<ID3D12PipelineState>& pipeline) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+            pd.pRootSignature = g.pipelines.root.Get();
+            pd.CS = code;
+            return SUCCEEDED(g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pipeline)));
+        };
+        if (!create({kGgmlD3d12RmsNormF32Dxil, kGgmlD3d12RmsNormF32DxilSize},
+                    g.pipelines.pso_rms_norm) ||
+            !create({kGgmlD3d12BroadcastMulF32Dxil, kGgmlD3d12BroadcastMulF32DxilSize},
+                    g.pipelines.pso_broadcast_mul) ||
+            !create({kGgmlD3d12RmsNormMulF32Dxil, kGgmlD3d12RmsNormMulF32DxilSize},
+                    g.pipelines.pso_rms_norm_mul)) {
+            g.pipelines.pso_rms_norm.Reset();
+            g.pipelines.pso_broadcast_mul.Reset();
+            g.pipelines.pso_rms_norm_mul.Reset();
+            log_output("[xllama] d3d12: RMS_NORM/MUL pipelines unavailable\n");
+        }
+    }
     log_output(std::string("[xllama] d3d12: segment=") + (g.options.segment ? "1" : "0") + "\n");
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;

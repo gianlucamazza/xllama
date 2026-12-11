@@ -170,6 +170,10 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
         std::memcpy(&d.ext_factor, op->op_params + 7, sizeof(float));
         return d3d12_rope_supported(d);
     }
+    case GGML_OP_RMS_NORM:
+    case GGML_OP_MUL:
+        return gpu().pipelines.pso_rms_norm &&
+               d3d12_segment_elementwise_supported(op, &kWeightsBuft, &kHostBuft);
     case GGML_OP_ADD:
         return gpu().options.bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft);
     default:

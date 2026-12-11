@@ -1,0 +1,1 @@
+- Add opt-in D3D12 RMS_NORM and broadcast MUL for supported GGML layouts. Adjacent operations can fuse when the split owns the pair and the norm intermediate has no other consumer.
