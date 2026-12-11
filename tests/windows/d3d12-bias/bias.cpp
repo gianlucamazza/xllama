@@ -6,6 +6,7 @@
 #include "ggml_d3d12_broadcast_mul_f32_dxil.h"
 #include "ggml_d3d12_rms_norm_f32_dxil.h"
 #include "ggml_d3d12_rms_norm_mul_f32_dxil.h"
+#include "ggml_d3d12_swiglu_f32_dxil.h"
 #include "xllama/d3d12_rms_norm_reference.h"
 
 #include <d3d12sdklayers.h>
@@ -190,8 +191,7 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
         pd.CS = {kGgmlD3d12BroadcastMulF32Dxil, kGgmlD3d12BroadcastMulF32DxilSize};
         break;
     case Operator::SwiGlu:
-        // Negative control until the SwiGLU shader is added.
-        pd.CS = {kGgmlD3d12RmsNormF32Dxil, kGgmlD3d12RmsNormF32DxilSize};
+        pd.CS = {kGgmlD3d12SwiGluF32Dxil, kGgmlD3d12SwiGluF32DxilSize};
         break;
     }
     ComPtr<ID3D12PipelineState> pipeline;
