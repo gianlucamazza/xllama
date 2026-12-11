@@ -1,7 +1,7 @@
 // One group per activation row, with the same root slots as F32 bias ADD.
 // In-place output is supported for identical input/output layouts. Each thread
 // owns the same elements in both passes and all reduction reads finish first.
-#define THREADS 64
+#define THREADS 64 // kD3d12RmsThreads
 
 cbuffer Params : register(b0) {
     uint n;

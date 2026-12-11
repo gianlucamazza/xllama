@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -100,9 +101,7 @@ struct Gate {
     }
 };
 
-// Force the normalization onto CPU while the preceding bias ADD remains
-// claimed by D3D12. Nonuniform inputs distinguish one ADD from a skipped or
-// duplicated ADD even after normalization.
+// Force the normalization onto CPU after a GPU bias ADD.
 void check_norm_after_add(ggml_backend_t gpu_backend, ggml_tensor* gpu_bias) {
     using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
@@ -155,6 +154,113 @@ void check_norm_after_add(ggml_backend_t gpu_backend, ggml_tensor* gpu_bias) {
     require(run(true) == run(false), "CPU norm of GPU bias ADD differs from the CPU graph");
 }
 
+void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) {
+    using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
+    using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
+    using Scheduler = std::unique_ptr<ggml_backend_sched, decltype(&ggml_backend_sched_free)>;
+    Backend cpu(ggml_backend_cpu_init(), ggml_backend_free);
+    require(cpu != nullptr, "CPU fallback backend");
+    enum class Intermediate { Hidden, Output, CpuConsumer };
+    const auto run = [&](bool gpu_norm, bool gpu_mul, Intermediate intermediate,
+                         std::uint64_t dispatches, bool cpu_add = false) {
+        const ggml_init_params params{128 * 1024, nullptr, true};
+        Context context(ggml_init(params), ggml_free);
+        require(context != nullptr, "norm graph context");
+        const auto width = gpu_weight->ne[0];
+        auto* x = ggml_new_tensor_1d(context.get(), GGML_TYPE_F32, width);
+        auto* weight =
+            gpu_mul ? gpu_weight : ggml_new_tensor_1d(context.get(), GGML_TYPE_F32, width);
+        ggml_set_input(x);
+        auto* bias = cpu_add ? ggml_new_tensor_1d(context.get(), GGML_TYPE_F32, width) : nullptr;
+        auto* add = cpu_add ? ggml_add(context.get(), x, bias) : nullptr;
+        auto* norm = ggml_rms_norm(context.get(), add ? add : x, 1e-5f);
+        auto* scaled = ggml_mul(context.get(), norm, weight);
+        ggml_set_output(scaled);
+        if (intermediate == Intermediate::Output)
+            ggml_set_output(norm);
+        auto* graph = ggml_new_graph_custom(context.get(), 16, false);
+        ggml_build_forward_expand(graph, scaled);
+        ggml_tensor* observer = nullptr;
+        if (intermediate == Intermediate::CpuConsumer) {
+            observer = ggml_sqr(context.get(), norm);
+            ggml_set_output(observer);
+            ggml_build_forward_expand(graph, observer);
+        }
+        ggml_backend_t backends[] = {gpu_backend, cpu.get()};
+        Scheduler sched(ggml_backend_sched_new(backends, nullptr, 2, 16, false, false),
+                        ggml_backend_sched_free);
+        require(sched != nullptr, "norm graph scheduler");
+        auto* norm_backend = gpu_norm ? gpu_backend : cpu.get();
+        auto* mul_backend = gpu_mul ? gpu_backend : cpu.get();
+        require(ggml_backend_supports_op(norm_backend, norm), "RMS_NORM unsupported");
+        require(ggml_backend_supports_op(mul_backend, scaled), "broadcast MUL unsupported");
+        ggml_backend_sched_set_tensor_backend(sched.get(), norm, norm_backend);
+        ggml_backend_sched_set_tensor_backend(sched.get(), scaled, mul_backend);
+        if (add)
+            ggml_backend_sched_set_tensor_backend(sched.get(), add, cpu.get());
+        if (observer)
+            ggml_backend_sched_set_tensor_backend(sched.get(), observer, cpu.get());
+        require(ggml_backend_sched_alloc_graph(sched.get(), graph), "norm graph allocation");
+        require(ggml_backend_sched_get_tensor_backend(sched.get(), norm) == norm_backend &&
+                    ggml_backend_sched_get_tensor_backend(sched.get(), scaled) == mul_backend,
+                "unexpected RMS_NORM/MUL placement");
+        require(!add || ggml_backend_sched_get_tensor_backend(sched.get(), add) == cpu.get(),
+                "ADD escaped the forced CPU split");
+        std::vector<float> values(static_cast<std::size_t>(width), 2.0f);
+        const auto bytes = values.size() * sizeof(float);
+        if (!gpu_mul)
+            ggml_backend_tensor_set(weight, values.data(), 0, bytes);
+        if (bias)
+            ggml_backend_tensor_set(bias, values.data(), 0, bytes);
+        for (std::size_t i = 0; i < values.size(); ++i)
+            values[i] = static_cast<float>(i % 7) - 3.0f;
+        ggml_backend_tensor_set(x, values.data(), 0, bytes);
+        xllama::ggml_d3d12_take_stats(nullptr);
+        require(ggml_backend_sched_graph_compute(sched.get(), graph) == GGML_STATUS_SUCCESS,
+                "norm graph execution");
+        ggml_backend_tensor_get(scaled, values.data(), 0, bytes);
+        xllama::D3d12PhaseStats stats;
+        xllama::ggml_d3d12_take_stats(&stats);
+        require(stats.dispatches == dispatches, "unexpected norm graph dispatch count");
+        const bool fused = gpu_norm && gpu_mul && intermediate == Intermediate::Hidden;
+        require(stats.rms_norm_mul_dispatches == (fused ? 1u : 0u),
+                "unexpected fused RMS_NORM/MUL count");
+        if (intermediate == Intermediate::Output) {
+            std::vector<float> saved(values.size());
+            ggml_backend_tensor_get(norm, saved.data(), 0, bytes);
+            for (std::size_t i = 0; i < values.size(); ++i)
+                require(saved[i] * 2.0f == values[i], "observable RMS_NORM output lost");
+        }
+        if (observer) {
+            std::vector<float> observed(values.size());
+            ggml_backend_tensor_get(observer, observed.data(), 0, bytes);
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                const float normalized = values[i] * 0.5f;
+                require(observed[i] == normalized * normalized, "CPU consumer lost norm input");
+            }
+        }
+        return values;
+    };
+    const auto reference = run(false, false, Intermediate::Hidden, 0);
+    const auto compare = [](const std::vector<float>& reference, const std::vector<float>& actual) {
+        double error = 0.0, energy = 0.0;
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            const double delta = static_cast<double>(actual[i]) - reference[i];
+            error += delta * delta;
+            energy += static_cast<double>(reference[i]) * reference[i];
+        }
+        require(error / energy <= 1e-7, "RMS_NORM/MUL differs from CPU reference");
+    };
+    compare(reference, run(true, true, Intermediate::Hidden, 1)); // fused pair
+    compare(reference,
+            run(true, true, Intermediate::Output, 2)); // visible intermediate stays materialized
+    compare(reference, run(true, true, Intermediate::CpuConsumer, 2));
+    compare(reference, run(false, true, Intermediate::Hidden, 1)); // CPU norm, GPU MUL
+    compare(reference, run(true, false, Intermediate::Hidden, 1)); // GPU norm, CPU MUL
+    compare(run(false, false, Intermediate::Hidden, 0, true),
+            run(true, false, Intermediate::Hidden, 1, true)); // CPU ADD, GPU norm
+}
+
 void run_graph() {
     using clock = std::chrono::steady_clock;
     ComPtr<ID3D12Debug> debug;
@@ -171,6 +277,8 @@ void run_graph() {
     // leaving knob files in the working directory for init to find.
     xllama::D3d12BackendOptions options;
     options.bias_add = true;
+    options.segment = true;
+    options.rms_norm = true;
     options.dispatch_timing = true;
     require(xllama::ggml_d3d12_set_options(options), "backend already initialised");
     require(!xllama::ggml_d3d12_set_device({nullptr, queue}),
@@ -218,6 +326,7 @@ void run_graph() {
     std::vector<float> values(width, 2.0f);
     ggml_backend_tensor_set(bias, values.data(), 0, bytes);
     check_norm_after_add(backend.get(), bias);
+    check_norm_mul_splits(backend.get(), bias);
     values.assign(width, 3.0f);
     ggml_backend_tensor_set(x, values.data(), 0, bytes);
 
