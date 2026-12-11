@@ -109,7 +109,7 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
     require(cpu != nullptr, "CPU fallback backend");
     enum class Intermediate { Hidden, Output, CpuConsumer };
     const auto run = [&](bool gpu_norm, bool gpu_mul, Intermediate intermediate,
-                         std::uint64_t dispatches) {
+                         std::uint64_t dispatches, bool cpu_add = false) {
         const ggml_init_params params{128 * 1024, nullptr, true};
         Context context(ggml_init(params), ggml_free);
         require(context != nullptr, "norm graph context");
@@ -118,7 +118,9 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
         auto* weight =
             gpu_mul ? gpu_weight : ggml_new_tensor_1d(context.get(), GGML_TYPE_F32, width);
         ggml_set_input(x);
-        auto* norm = ggml_rms_norm(context.get(), x, 1e-5f);
+        auto* bias = cpu_add ? ggml_new_tensor_1d(context.get(), GGML_TYPE_F32, width) : nullptr;
+        auto* add = cpu_add ? ggml_add(context.get(), x, bias) : nullptr;
+        auto* norm = ggml_rms_norm(context.get(), add ? add : x, 1e-5f);
         auto* scaled = ggml_mul(context.get(), norm, weight);
         ggml_set_output(scaled);
         if (intermediate == Intermediate::Output)
@@ -141,16 +143,22 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
         require(ggml_backend_supports_op(mul_backend, scaled), "broadcast MUL unsupported");
         ggml_backend_sched_set_tensor_backend(sched.get(), norm, norm_backend);
         ggml_backend_sched_set_tensor_backend(sched.get(), scaled, mul_backend);
+        if (add)
+            ggml_backend_sched_set_tensor_backend(sched.get(), add, cpu.get());
         if (observer)
             ggml_backend_sched_set_tensor_backend(sched.get(), observer, cpu.get());
         require(ggml_backend_sched_alloc_graph(sched.get(), graph), "norm graph allocation");
         require(ggml_backend_sched_get_tensor_backend(sched.get(), norm) == norm_backend &&
                     ggml_backend_sched_get_tensor_backend(sched.get(), scaled) == mul_backend,
                 "unexpected RMS_NORM/MUL placement");
+        require(!add || ggml_backend_sched_get_tensor_backend(sched.get(), add) == cpu.get(),
+                "ADD escaped the forced CPU split");
         std::vector<float> values(static_cast<std::size_t>(width), 2.0f);
         const auto bytes = values.size() * sizeof(float);
         if (!gpu_mul)
             ggml_backend_tensor_set(weight, values.data(), 0, bytes);
+        if (bias)
+            ggml_backend_tensor_set(bias, values.data(), 0, bytes);
         for (std::size_t i = 0; i < values.size(); ++i)
             values[i] = static_cast<float>(i % 7) - 3.0f;
         ggml_backend_tensor_set(x, values.data(), 0, bytes);
@@ -181,7 +189,7 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
         return values;
     };
     const auto reference = run(false, false, Intermediate::Hidden, 0);
-    const auto compare = [&](const std::vector<float>& actual) {
+    const auto compare = [](const std::vector<float>& reference, const std::vector<float>& actual) {
         double error = 0.0, energy = 0.0;
         for (std::size_t i = 0; i < actual.size(); ++i) {
             const double delta = static_cast<double>(actual[i]) - reference[i];
@@ -190,11 +198,14 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
         }
         require(error / energy <= 1e-7, "RMS_NORM/MUL differs from CPU reference");
     };
-    compare(run(true, true, Intermediate::Hidden, 1)); // fused pair
-    compare(run(true, true, Intermediate::Output, 2)); // visible intermediate stays materialized
-    compare(run(true, true, Intermediate::CpuConsumer, 2));
-    compare(run(false, true, Intermediate::Hidden, 1)); // CPU norm, GPU MUL
-    compare(run(true, false, Intermediate::Hidden, 1)); // GPU norm, CPU MUL
+    compare(reference, run(true, true, Intermediate::Hidden, 1)); // fused pair
+    compare(reference,
+            run(true, true, Intermediate::Output, 2)); // visible intermediate stays materialized
+    compare(reference, run(true, true, Intermediate::CpuConsumer, 2));
+    compare(reference, run(false, true, Intermediate::Hidden, 1)); // CPU norm, GPU MUL
+    compare(reference, run(true, false, Intermediate::Hidden, 1)); // GPU norm, CPU MUL
+    compare(run(false, false, Intermediate::Hidden, 0, true),
+            run(true, false, Intermediate::Hidden, 1, true)); // CPU ADD, GPU norm
 }
 
 void run_graph() {
