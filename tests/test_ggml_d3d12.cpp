@@ -1409,6 +1409,121 @@ TEST_CASE("d3d12 quant cache: ggml allocator reuses a projected tensor for anoth
 }
 
 namespace {
+
+// One arena of F32 storage with tensors bound at chosen float offsets, so a
+// cached q8 copy's source range and a later write's range can be placed
+// exactly. The cached entry covers 256 floats at offset 256 (1024 bytes).
+struct InvalidateFixture {
+    using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
+    using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
+
+    static constexpr int kCount = 1024; // floats in the arena
+    static constexpr int kRow = 256;    // floats per cached source
+
+    Context ctx{ggml_init({16 * ggml_tensor_overhead(), nullptr, true}), ggml_free};
+    Buffer arena{
+        ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), kCount * sizeof(float)),
+        ggml_backend_buffer_free};
+    ggml_tensor* storage = nullptr;
+    ggml_tensor* x = nullptr; // the cached copy's source: floats [256, 512)
+
+    InvalidateFixture() {
+        REQUIRE(ctx);
+        REQUIRE(arena);
+        storage = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, kCount);
+        REQUIRE(ggml_backend_tensor_alloc(arena.get(), storage,
+                                          ggml_backend_buffer_get_base(arena.get())) ==
+                GGML_STATUS_SUCCESS);
+        x = ggml_view_1d(ctx.get(), storage, kRow, kRow * sizeof(float));
+    }
+
+    // A distinct owner bound at a float offset in the same arena.
+    ggml_tensor* bound_owner(int offset) {
+        auto* t = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, kRow);
+        auto* base = static_cast<float*>(ggml_backend_buffer_get_base(arena.get()));
+        REQUIRE(ggml_backend_tensor_alloc(arena.get(), t, base + offset) == GGML_STATUS_SUCCESS);
+        return t;
+    }
+
+    // A view of the fixture storage (same owner as x) at a float offset.
+    ggml_tensor* view(int offset) {
+        return ggml_view_1d(ctx.get(), storage, kRow, offset * sizeof(float));
+    }
+
+    static D3d12QuantKey key(const ggml_tensor* t) {
+        return {d3d12_tensor_owner(t), t->data, t->nb[1], GGML_TYPE_Q8_0,
+                static_cast<std::uint32_t>(ggml_row_size(GGML_TYPE_Q8_0, t->ne[0]))};
+    }
+
+    D3d12QuantCache cache_with_x() {
+        D3d12QuantCache cache;
+        cache.insert(key(x), 0, 1);
+        REQUIRE(cache.find(key(x), 1).has_value());
+        return cache;
+    }
+};
+
+} // namespace
+
+TEST_CASE("d3d12 quant cache: invalidate drops a copy whose source is rewritten") {
+    InvalidateFixture f;
+
+    SUBCASE("exact overlap: the same source written again") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.view(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("partial overlap: a distinct owner covering the second half") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.bound_owner(InvalidateFixture::kRow + InvalidateFixture::kRow / 2));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("disjoint: a distinct owner elsewhere in the arena keeps the copy") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.bound_owner(3 * InvalidateFixture::kRow));
+        CHECK(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("distinct-owner address reuse: same address, new owner") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.bound_owner(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("in-place mutation through a view of the same owner") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.view(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("same owner, disjoint view: the owner rule drops conservatively") {
+        // Mirrors needs_flush: views of one owner share a producer boundary,
+        // so any same-owner write invalidates, overlap or not.
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.view(3 * InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("invalidate() called directly, without note_write") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.invalidate(f.bound_owner(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+}
+
+TEST_CASE("d3d12 quant cache: invalidate drops only the entries a write touches") {
+    InvalidateFixture f;
+    auto* other = f.bound_owner(3 * InvalidateFixture::kRow);
+    D3d12QuantCache cache;
+    cache.insert(InvalidateFixture::key(f.x), 0, 1);
+    cache.insert(InvalidateFixture::key(other), 512, 1);
+    REQUIRE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    REQUIRE(cache.find(InvalidateFixture::key(other), 1).has_value());
+
+    cache.note_write(f.bound_owner(InvalidateFixture::kRow + InvalidateFixture::kRow / 2));
+    CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    const auto kept = cache.find(InvalidateFixture::key(other), 1);
+    REQUIRE(kept.has_value());
+    CHECK(kept->off == 512);
+}
+
+namespace {
 struct FakeD3d12Counters {
     static inline int resets = 0;
     static inline int takes = 0;
