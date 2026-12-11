@@ -480,8 +480,8 @@ It is a headless diagnostic: it replaces the UI process, is absent from the
 Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
 opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
 `d3d12-prefill-columns.txt`, `d3d12-gpu-quant.txt`, `d3d12-dispatch-timing.txt`,
-`d3d12-segment.txt`) still apply if they
-are present, as for any process that registers the backend, so a receipt is
+`d3d12-segment.txt`, `d3d12-swiglu.txt`) still apply if present, as for
+any process that registers the backend, so a receipt is
 comparable with another only when none of them, or the same ones, were set.
 The fixture stalls the opt-in bias ADD, and the probe stalls the operator that
 ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
