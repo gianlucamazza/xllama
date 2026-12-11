@@ -10,16 +10,21 @@ cbuffer Params : register(b0) {
     float epsilon;
 };
 
+#ifndef NORM_ONLY
 StructuredBuffer<float> W : register(t0);
+#endif
 RWStructuredBuffer<float> X : register(u1);
 RWStructuredBuffer<float> Y : register(u0);
 
+#ifndef MUL_ONLY
 groupshared float squares[THREADS];
+#endif
 
 [numthreads(THREADS, 1, 1)]
 void CSMain(uint3 gid : SV_GroupID, uint tid : SV_GroupIndex) {
     uint x_base = gid.y * x_stride;
     uint y_base = gid.y * y_stride;
+#ifndef MUL_ONLY
     precise float sum = 0.0f;
     for (uint i = tid; i < n; i += THREADS) {
         float value = X[x_base + i];
@@ -33,8 +38,18 @@ void CSMain(uint3 gid : SV_GroupID, uint tid : SV_GroupIndex) {
         GroupMemoryBarrierWithGroupSync();
     }
     float scale = rsqrt(squares[0] / (float)n + epsilon);
+#endif
     for (uint i = tid; i < n; i += THREADS) {
+#ifdef MUL_ONLY
+        precise float value = X[x_base + i] * W[i];
+#else
         precise float normalized = X[x_base + i] * scale;
-        Y[y_base + i] = normalized * W[i];
+#ifdef NORM_ONLY
+        float value = normalized;
+#else
+        precise float value = normalized * W[i];
+#endif
+#endif
+        Y[y_base + i] = value;
     }
 }

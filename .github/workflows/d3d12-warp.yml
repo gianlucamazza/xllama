@@ -44,6 +44,8 @@ on:
       - "shaders/ggml_d3d12_rms_norm_mul_f32.hlsl"
       - "shaders/generated/ggml_d3d12_add_bias_f32_dxil.h"
       - "shaders/generated/ggml_d3d12_rms_norm_mul_f32_dxil.h"
+      - "shaders/generated/ggml_d3d12_rms_norm_f32_dxil.h"
+      - "shaders/generated/ggml_d3d12_broadcast_mul_f32_dxil.h"
       - "shaders/generated/ggml_d3d12_*_dxil.h"
       - "tests/windows/common/**"
       - "tests/windows/d3d12-fence/**"
@@ -109,6 +111,8 @@ jobs:
           shaders/ggml_d3d12_rms_norm_mul_f32.hlsl
           shaders/generated/ggml_d3d12_add_bias_f32_dxil.h
           shaders/generated/ggml_d3d12_rms_norm_mul_f32_dxil.h
+          shaders/generated/ggml_d3d12_rms_norm_f32_dxil.h
+          shaders/generated/ggml_d3d12_broadcast_mul_f32_dxil.h
           tests/windows/d3d12-bias/**
 
           [quant-parity]
