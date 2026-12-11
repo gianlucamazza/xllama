@@ -37,7 +37,29 @@ void CSMain(uint3 gid : SV_GroupID, uint tid : SV_GroupIndex) {
             squares[tid] += squares[tid + span];
         GroupMemoryBarrierWithGroupSync();
     }
-    float scale = rsqrt(squares[0] / (float)n + epsilon);
+    float mean = squares[0] / (float)n;
+    // The CPU accumulates the FP32 squares in double. If the FP32 sum
+    // overflowed, reduce a half-mean so even the largest finite square
+    // leaves headroom for rounding. Restore the factor after the reduction.
+    if (isinf(squares[0])) {
+        precise float half_mean = 0.0f;
+        for (uint i = tid; i < n; i += THREADS) {
+            float value = X[x_base + i];
+            precise float square = value * value;
+            half_mean += (square / (float)n) * 0.5f;
+        }
+        // Every lane has already loaded the overflow decision from squares[0].
+        GroupMemoryBarrierWithGroupSync();
+        squares[tid] = half_mean;
+        GroupMemoryBarrierWithGroupSync();
+        for (uint span = THREADS / 2; span > 0; span /= 2) {
+            if (tid < span)
+                squares[tid] += squares[tid + span];
+            GroupMemoryBarrierWithGroupSync();
+        }
+        mean = min(squares[0] * 2.0f, asfloat(0x7f7fffff));
+    }
+    float scale = rsqrt(mean + epsilon);
 #endif
     for (uint i = tid; i < n; i += THREADS) {
 #ifdef MUL_ONLY
