@@ -1,0 +1,9 @@
+[xllama] d3d12-segment-trace projection=0 add=1 dispatches=2 boundary=split_end q8_offset=0 q8_row=1752 add_staged=0
+[xllama] d3d12-segment-trace role=activation tensor=attn_norm-0 owner=attn_norm-0 offset=0 bytes=1665024 ne=1536,271,1,1 nb=4,6144,1665024,1665024
+[xllama] d3d12-segment-trace role=weight tensor=blk.0.attn_q.weight owner=blk.0.attn_q.weight offset=0 bytes=1327104 ne=1536,1536,1,1 nb=144,864,1327104,1327104
+[xllama] d3d12-segment-trace role=projection tensor=Qcur-0 owner=Qcur-0 offset=0 bytes=1665024 ne=1536,271,1,1 nb=4,6144,1665024,1665024
+[xllama] d3d12-segment-trace role=bias tensor=blk.0.attn_q.bias owner=blk.0.attn_q.bias offset=0 bytes=6144 ne=1536,1,1,1 nb=4,6144,6144,6144
+[xllama] d3d12-segment-trace role=output tensor=Qcur-0 owner=Qcur-0 offset=0 bytes=1665024 ne=1536,271,1,1 nb=4,6144,1665024,1665024
+[xllama] d3d12-segment-trace role=activation tensor=attn_norm-0 owner=attn_norm-0 offset=0 bytes=6144 ne=1536,1,1,1 nb=4,6144,6144,6144
+[xllama] d3d12-segment-trace role=projection tensor=Qcur-0 owner=Qcur-0 offset=0 bytes=6144 ne=1536,1,1,1 nb=4,6144,6144,6144
+[xllama] d3d12-segment-trace role=output tensor=Qcur-0 owner=Qcur-0 offset=0 bytes=6144 ne=1536,1,1,1 nb=4,6144,6144,6144
