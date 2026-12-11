@@ -44,7 +44,7 @@ GPU_QUANT_LOG = "[xllama] d3d12: gpu_quant=1"
 # (release-readiness.md D1), so under App only the correctness gates apply.
 DESIGNATION_LINE = re.compile(r"^\[xllama\] d3d12be: app_memory_limit_mb=(\d+)$", re.M)
 DESIGNATIONS = {1024: "App", 5120: "Game"}
-UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
+UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs|q8_0) "
                          r"t(?:64|128) pipeline unavailable: .+ — type stays on CPU$", re.M)
 
 
