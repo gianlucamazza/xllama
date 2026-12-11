@@ -2182,6 +2182,14 @@ reported in #511 (operator-declared; `logits.flag`, every 16th prompt position
 of `long-1k`, ubatch 512 and 1, all three models, A = bias ADD on, B = bias ADD
 and ROPE on) matched logits byte for byte between the arms.
 
+#### Series S projection and bias ADD segment
+
+The opt-in projection/bias segment in #1211 was qualified on Series S for
+Qwen2.5-Coder-1.5B Q4_K_M. The
+[console and WARP receipts](../bench/results/2026-12-11-d3d12-add-series-s/README.md)
+record the model trace, byte comparisons, paired timing and client
+disconnect recovery. The segment switch remains opt-in.
+
 #### Series S ROPE preregistration (proposal)
 
 Nothing here is agreed yet. The thresholds below reuse the bias ADD ones and
