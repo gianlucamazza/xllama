@@ -12,13 +12,23 @@
 TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumulation") {
     constexpr int width = 64;
     constexpr int heads = 2;
-    constexpr int keys = 79;
+    struct Shape {
+        int queries;
+        int keys;
+        int threads;
+    };
 
     // Equal scores isolate accumulation and masking from exp and dot-product
-    // rounding. At the pinned CPU implementation, one query uses the FP16
-    // V accumulator and a tile of 64 queries uses its FP32 accumulator.
-    for (const int queries : {1, 64}) {
+    // rounding. A single query uses FP16 V accumulation within each KV
+    // chunk. The split path at 512 keys adds the resulting partials in FP32.
+    // A tile of 64 queries accumulates V in FP32 throughout.
+    for (const Shape shape : {Shape{1, 79, 1}, Shape{1, 512, 4}, Shape{64, 79, 1}}) {
+        const int queries = shape.queries;
+        const int keys = shape.keys;
+        const int threads = shape.threads;
         CAPTURE(queries);
+        CAPTURE(keys);
+        CAPTURE(threads);
         const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
             ggml_init({1024 * 1024, nullptr, false}), ggml_free);
         REQUIRE(ctx);
@@ -46,7 +56,9 @@ TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumula
                 }
             }
         }
-        const auto visible = [queries](int query) { return queries == 1 ? keys - 1 : query + 8; };
+        const auto visible = [queries, keys](int query) {
+            return queries == 1 ? keys - 1 : query + 8;
+        };
         for (int query = 0; query < queries; ++query) {
             for (int row = 0; row < keys; ++row) {
                 const float weight =
@@ -56,8 +68,9 @@ TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumula
         }
         auto* graph = ggml_new_graph_custom(ctx.get(), 16, false);
         ggml_build_forward_expand(graph, result);
-        REQUIRE(ggml_graph_compute_with_ctx(ctx.get(), graph, 1) == GGML_STATUS_SUCCESS);
+        REQUIRE(ggml_graph_compute_with_ctx(ctx.get(), graph, threads) == GGML_STATUS_SUCCESS);
         const float* actual = ggml_get_data_f32(result);
+        const int slice = (keys + threads - 1) / threads;
 
         double max_reference_error = 0.0;
         double max_fp32_difference = 0.0;
@@ -65,14 +78,18 @@ TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumula
             const int count = visible(query);
             for (int h = 0; h < heads; ++h) {
                 for (int lane = 0; lane < width; ++lane) {
-                    float sum32 = 0.0f, sum16 = 0.0f;
+                    float sum32 = 0.0f, partial16 = 0.0f, decode_sum = 0.0f;
                     for (int row = 0; row < count; ++row) {
                         const float value = ggml_fp16_to_fp32(v16[(h * keys + row) * width + lane]);
                         sum32 += value;
-                        sum16 = ggml_fp16_to_fp32(ggml_fp32_to_fp16(sum16 + value));
+                        partial16 = ggml_fp16_to_fp32(ggml_fp32_to_fp16(partial16 + value));
+                        if ((row + 1) % slice == 0 || row + 1 == count) {
+                            decode_sum += partial16;
+                            partial16 = 0.0f;
+                        }
                     }
                     const float ref32 = sum32 * (1.0f / count);
-                    const float reference = queries == 1 ? sum16 * (1.0f / count) : ref32;
+                    const float reference = queries == 1 ? decode_sum * (1.0f / count) : ref32;
                     const float got = actual[(query * heads + h) * width + lane];
                     REQUIRE(std::isfinite(got));
                     max_reference_error = std::max(max_reference_error,
