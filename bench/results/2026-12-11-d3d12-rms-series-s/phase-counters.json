@@ -1,0 +1,710 @@
+{
+  "gpu-off": {
+    "t01": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t02": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t03": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t04": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t05": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t06": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t07": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t08": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t09": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t10": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t11": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t12": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t13": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t14": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t15": {
+      "prefill": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    },
+    "t16": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 284,
+        "dispatches": 564,
+        "flush_end": 284,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 142,
+        "dispatches": 282,
+        "flush_end": 142,
+        "flush_input": 0,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 0,
+        "rms_norm_mul_dispatches": 0
+      }
+    }
+  },
+  "gpu-on": {
+    "t01": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t02": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t03": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t04": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t05": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t06": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t07": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t08": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t09": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t10": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t11": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t12": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t13": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t14": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t15": {
+      "prefill": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    },
+    "t16": {
+      "prefill": {
+        "calls": 284,
+        "submissions": 398,
+        "dispatches": 734,
+        "flush_end": 284,
+        "flush_input": 114,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 56,
+        "rms_norm_mul_dispatches": 58
+      },
+      "decode": {
+        "calls": 142,
+        "submissions": 199,
+        "dispatches": 367,
+        "flush_end": 142,
+        "flush_input": 57,
+        "flush_scratch": 0,
+        "tracked_bias_submissions": 28,
+        "rms_norm_mul_dispatches": 29
+      }
+    }
+  }
+}
