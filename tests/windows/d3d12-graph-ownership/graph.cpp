@@ -261,6 +261,60 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
             run(true, false, Intermediate::Hidden, 1, true)); // CPU ADD, GPU norm
 }
 
+void check_norm_quant_submission(ggml_backend_t backend) {
+    constexpr int width = 256;
+    constexpr int columns = 2;
+    constexpr int rows = 2;
+    constexpr ggml_type weight_type = GGML_TYPE_Q4_K;
+    const ggml_init_params params{128 * 1024, nullptr, true};
+    using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
+    using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
+    Context weights(ggml_init(params), ggml_free), ctx(ggml_init(params), ggml_free);
+    require(weights && ctx, "norm to quant contexts");
+    auto* scale = ggml_new_tensor_1d(weights.get(), GGML_TYPE_F32, width);
+    auto* matrix = ggml_new_tensor_2d(weights.get(), weight_type, width, rows);
+    auto* input = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, width, columns);
+    auto* norm = ggml_rms_norm(ctx.get(), input, 1e-5f);
+    auto* scaled = ggml_mul(ctx.get(), norm, scale);
+    auto* result = ggml_mul_mat(ctx.get(), matrix, scaled);
+    ggml_set_output(result);
+    auto* graph = ggml_new_graph_custom(ctx.get(), 16, false);
+    ggml_build_forward_expand(graph, result);
+    Buffer weights_buffer(
+        ggml_backend_alloc_ctx_tensors_from_buft(weights.get(), xllama::ggml_d3d12_weights_buft()),
+        ggml_backend_buffer_free);
+    Buffer graph_buffer(ggml_backend_alloc_ctx_tensors_from_buft(
+                            ctx.get(), ggml_backend_get_default_buffer_type(backend)),
+                        ggml_backend_buffer_free);
+    require(weights_buffer && graph_buffer, "norm to quant buffers");
+    const std::vector<float> scales(width, 2.0f);
+    const std::vector<float> source(width * columns, 1.0f);
+    const std::vector<float> unpacked(width * rows, 1.0f);
+    std::vector<std::uint8_t> packed(ggml_nbytes(matrix));
+    require(ggml_quantize_chunk(weight_type, unpacked.data(), packed.data(), 0, rows, width,
+                                nullptr) == packed.size(),
+            "pack Q4_K projection");
+    ggml_backend_tensor_set(scale, scales.data(), 0, scales.size() * sizeof(float));
+    ggml_backend_tensor_set(input, source.data(), 0, source.size() * sizeof(float));
+    ggml_backend_tensor_set(matrix, packed.data(), 0, packed.size());
+    require(ggml_backend_supports_op(backend, norm) && ggml_backend_supports_op(backend, scaled) &&
+                ggml_backend_supports_op(backend, result),
+            "norm to quant graph unsupported");
+    xllama::ggml_d3d12_take_stats(nullptr);
+    require(ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS,
+            "norm to quant graph execution");
+    float actual[rows * columns]{};
+    ggml_backend_tensor_get(result, actual, 0, sizeof(actual));
+    for (float v : actual)
+        require(std::abs(v - 2.0f * width) < 2.0f, "norm to quant projection differs");
+    xllama::D3d12PhaseStats stats;
+    xllama::ggml_d3d12_take_stats(&stats);
+    require(stats.rms_norm_mul_dispatches == 1 && stats.dispatches == 3,
+            "norm to quant graph did not run both GPU kernels");
+    require(stats.submissions == 1 && stats.flush_input == 0,
+            "norm output forced a submission before GPU quantization");
+}
+
 void run_graph() {
     using clock = std::chrono::steady_clock;
     ComPtr<ID3D12Debug> debug;
@@ -279,6 +333,7 @@ void run_graph() {
     options.bias_add = true;
     options.segment = true;
     options.rms_norm = true;
+    options.gpu_quant = true;
     options.dispatch_timing = true;
     require(xllama::ggml_d3d12_set_options(options), "backend already initialised");
     require(!xllama::ggml_d3d12_set_device({nullptr, queue}),
@@ -327,6 +382,7 @@ void run_graph() {
     ggml_backend_tensor_set(bias, values.data(), 0, bytes);
     check_norm_after_add(backend.get(), bias);
     check_norm_mul_splits(backend.get(), bias);
+    check_norm_quant_submission(backend.get());
     values.assign(width, 3.0f);
     ggml_backend_tensor_set(x, values.data(), 0, bytes);
 
