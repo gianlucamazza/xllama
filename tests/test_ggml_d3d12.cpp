@@ -867,6 +867,9 @@ TEST_CASE("d3d12: phase counters never report missing GPU time as zero") {
           std::string::npos);
     s.ts_missing = 1; // one submission without a valid pair invalidates the sum
     CHECK_FALSE(s.gpu_time_valid());
+    s.tracked_bias_submissions = 2;
+    CHECK(format_d3d12_phase("decode", s).find(" tracked_bias_submissions=2\n") !=
+          std::string::npos);
     CHECK(format_d3d12_phase("decode", s).find("gpu_ms=unavailable") != std::string::npos);
 }
 
