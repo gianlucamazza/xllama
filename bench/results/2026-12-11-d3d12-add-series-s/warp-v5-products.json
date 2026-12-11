@@ -1,0 +1,1183 @@
+{
+ "scope": "diagnostic; each arm against a float64 reference from its own operand",
+ "model": "fixture-segment.gguf",
+ "arms": [
+  "captures/segment/windows-warp-segment-products"
+ ],
+ "records": 90,
+ "worst_nmse": 7.416278583364739e-15,
+ "nmse_limit": 1e-07,
+ "pass": true,
+ "rows": [
+  {
+   "eval": 0,
+   "weight": "blk.0.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.531847656703393e-15,
+     "worst_token_nmse": 8.923768330778454e-15,
+     "max_abs": 1.026543827720161e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.0.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.722730330328482e-15,
+     "worst_token_nmse": 8.942574406962033e-15,
+     "max_abs": 8.33976514513779e-08
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.0.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.558313505530574e-15,
+     "worst_token_nmse": 1.0042815928799262e-14,
+     "max_abs": 7.898535159256426e-08
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.0.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.661219452410468e-15,
+     "worst_token_nmse": 2.265995775126394e-15,
+     "max_abs": 6.689310794172343e-08
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.0.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.4454462811292462e-15,
+     "worst_token_nmse": 1.6898753696750637e-15,
+     "max_abs": 5.427228870757972e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.0.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.521161585395062e-15,
+     "worst_token_nmse": 1.7263458414707695e-15,
+     "max_abs": 5.117834689372103e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.0.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.8664607199385856e-15,
+     "worst_token_nmse": 5.149752279491939e-15,
+     "max_abs": 1.5508358046645299e-06
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.1.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7220497716251691e-15,
+     "worst_token_nmse": 6.572039622748284e-15,
+     "max_abs": 3.423944008318358e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.1.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5329511908105946e-15,
+     "worst_token_nmse": 5.4382071594539925e-15,
+     "max_abs": 2.8238309823791496e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.1.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7934886422247315e-15,
+     "worst_token_nmse": 8.397724943376902e-15,
+     "max_abs": 2.2549988898390438e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.1.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5445847280865838e-15,
+     "worst_token_nmse": 2.499740038920818e-15,
+     "max_abs": 1.0417479643365368e-06
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.1.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6330755671707158e-15,
+     "worst_token_nmse": 4.543843503343921e-15,
+     "max_abs": 5.531912847800413e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.1.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6394677403323217e-15,
+     "worst_token_nmse": 4.2126854727255604e-15,
+     "max_abs": 6.513660650853126e-07
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "blk.1.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.532449496790289e-15,
+     "worst_token_nmse": 4.98075040016125e-15,
+     "max_abs": 7.599554407988762e-08
+    }
+   }
+  },
+  {
+   "eval": 0,
+   "weight": "output.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.5800221366168925e-15,
+     "worst_token_nmse": 5.285324918179596e-15,
+     "max_abs": 7.818084668542724e-08
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.0.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.1820949772754813e-15,
+     "worst_token_nmse": 2.1820949772754813e-15,
+     "max_abs": 8.770439308136702e-08
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.0.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.5121797411602655e-15,
+     "worst_token_nmse": 3.5121797411602655e-15,
+     "max_abs": 5.4906649893382564e-08
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.0.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.496485620455068e-15,
+     "worst_token_nmse": 3.496485620455068e-15,
+     "max_abs": 7.210201147245243e-08
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.0.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.4480796298104384e-15,
+     "worst_token_nmse": 1.4480796298104384e-15,
+     "max_abs": 6.549291242663458e-08
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.0.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.534675489205063e-15,
+     "worst_token_nmse": 1.534675489205063e-15,
+     "max_abs": 5.152854214429681e-07
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.0.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7423418224342862e-15,
+     "worst_token_nmse": 1.7423418224342862e-15,
+     "max_abs": 5.10405698150862e-07
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.0.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.067901344364874e-15,
+     "worst_token_nmse": 4.067901344364874e-15,
+     "max_abs": 4.6825618937873514e-08
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.1.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.3956155515143355e-15,
+     "worst_token_nmse": 1.3956155515143355e-15,
+     "max_abs": 3.277875748608494e-07
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.1.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.1581578758825412e-15,
+     "worst_token_nmse": 1.1581578758825412e-15,
+     "max_abs": 2.590868461993523e-07
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.1.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.3601913833643983e-15,
+     "worst_token_nmse": 1.3601913833643983e-15,
+     "max_abs": 3.357902187417494e-07
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.1.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.4695374550404943e-15,
+     "worst_token_nmse": 1.4695374550404943e-15,
+     "max_abs": 1.0718686098698527e-06
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.1.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5544272253957404e-15,
+     "worst_token_nmse": 1.5544272253957404e-15,
+     "max_abs": 4.3810342731376295e-07
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.1.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6910141748663323e-15,
+     "worst_token_nmse": 1.6910141748663323e-15,
+     "max_abs": 4.957116743753431e-07
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "blk.1.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.694547834870278e-15,
+     "worst_token_nmse": 4.694547834870278e-15,
+     "max_abs": 6.712745914683182e-08
+    }
+   }
+  },
+  {
+   "eval": 1,
+   "weight": "output.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.0434869648226883e-15,
+     "worst_token_nmse": 2.0434869648226883e-15,
+     "max_abs": 3.6907721323586884e-08
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.0.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.853265577685704e-15,
+     "worst_token_nmse": 4.853265577685704e-15,
+     "max_abs": 5.7433680922258645e-08
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.0.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 7.416278583364739e-15,
+     "worst_token_nmse": 7.416278583364739e-15,
+     "max_abs": 7.47604644857347e-08
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.0.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.231518206183811e-15,
+     "worst_token_nmse": 4.231518206183811e-15,
+     "max_abs": 2.98296072287485e-08
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.0.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6868805602156138e-15,
+     "worst_token_nmse": 1.6868805602156138e-15,
+     "max_abs": 3.070311294095518e-08
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.0.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.377680050400719e-15,
+     "worst_token_nmse": 1.377680050400719e-15,
+     "max_abs": 5.590954970102757e-07
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.0.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.512521896840206e-15,
+     "worst_token_nmse": 1.512521896840206e-15,
+     "max_abs": 5.087567842565477e-07
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.0.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.925516699514456e-15,
+     "worst_token_nmse": 3.925516699514456e-15,
+     "max_abs": 6.100225391492131e-08
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.1.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5668612823086702e-15,
+     "worst_token_nmse": 1.5668612823086702e-15,
+     "max_abs": 3.4613549360074103e-07
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.1.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.0946140625816424e-15,
+     "worst_token_nmse": 2.0946140625816424e-15,
+     "max_abs": 3.120912879239768e-07
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.1.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5622947385446e-15,
+     "worst_token_nmse": 1.5622947385446e-15,
+     "max_abs": 2.287770257680677e-07
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.1.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.776407518421371e-15,
+     "worst_token_nmse": 1.776407518421371e-15,
+     "max_abs": 1.2544587661977857e-06
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.1.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.4459487722251514e-15,
+     "worst_token_nmse": 1.4459487722251514e-15,
+     "max_abs": 4.967168933944777e-07
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.1.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.859952610202503e-15,
+     "worst_token_nmse": 1.859952610202503e-15,
+     "max_abs": 6.224654498510063e-07
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "blk.1.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.947036399530186e-15,
+     "worst_token_nmse": 3.947036399530186e-15,
+     "max_abs": 5.340461939340457e-08
+    }
+   }
+  },
+  {
+   "eval": 2,
+   "weight": "output.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.0407029637313884e-15,
+     "worst_token_nmse": 3.0407029637313884e-15,
+     "max_abs": 4.248717289101478e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.0.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.052952584752619e-15,
+     "worst_token_nmse": 5.052952584752619e-15,
+     "max_abs": 6.13548536421149e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.0.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.182235863050933e-15,
+     "worst_token_nmse": 5.182235863050933e-15,
+     "max_abs": 6.630108373428811e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.0.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.775729377814455e-15,
+     "worst_token_nmse": 5.775729377814455e-15,
+     "max_abs": 5.5796533615648514e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.0.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7027237957185962e-15,
+     "worst_token_nmse": 1.7027237957185962e-15,
+     "max_abs": 6.946123676243587e-09
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.0.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7439620756456541e-15,
+     "worst_token_nmse": 1.7439620756456541e-15,
+     "max_abs": 2.6661791707738303e-07
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.0.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6466515708048053e-15,
+     "worst_token_nmse": 1.6466515708048053e-15,
+     "max_abs": 3.110947091045091e-07
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.0.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.000124596405659e-15,
+     "worst_token_nmse": 5.000124596405659e-15,
+     "max_abs": 6.533066709835111e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.1.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6700836023994033e-15,
+     "worst_token_nmse": 1.6700836023994033e-15,
+     "max_abs": 1.2996770237805322e-07
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.1.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7897942596071767e-15,
+     "worst_token_nmse": 1.7897942596071767e-15,
+     "max_abs": 9.155337465927005e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.1.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.0621088690477144e-15,
+     "worst_token_nmse": 2.0621088690477144e-15,
+     "max_abs": 7.553535397164524e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.1.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6797382416915504e-15,
+     "worst_token_nmse": 1.6797382416915504e-15,
+     "max_abs": 1.1018603345291922e-06
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.1.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6432333252815698e-15,
+     "worst_token_nmse": 1.6432333252815698e-15,
+     "max_abs": 5.258066266833339e-07
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.1.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5731125964860445e-15,
+     "worst_token_nmse": 1.5731125964860445e-15,
+     "max_abs": 6.477025635831524e-07
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "blk.1.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.4661771871452876e-15,
+     "worst_token_nmse": 4.4661771871452876e-15,
+     "max_abs": 5.3723454129794845e-08
+    }
+   }
+  },
+  {
+   "eval": 3,
+   "weight": "output.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.0819318689730425e-15,
+     "worst_token_nmse": 5.0819318689730425e-15,
+     "max_abs": 5.6292250860678905e-08
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.0.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.287440629017055e-15,
+     "worst_token_nmse": 5.287440629017055e-15,
+     "max_abs": 8.387064553971868e-08
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.0.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.048374894220383e-15,
+     "worst_token_nmse": 5.048374894220383e-15,
+     "max_abs": 4.7785306378500536e-08
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.0.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 4.924211281906176e-15,
+     "worst_token_nmse": 4.924211281906176e-15,
+     "max_abs": 6.467917046393268e-08
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.0.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.010079401663022e-15,
+     "worst_token_nmse": 2.010079401663022e-15,
+     "max_abs": 6.76271838528919e-09
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.0.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7598990388677206e-15,
+     "worst_token_nmse": 1.7598990388677206e-15,
+     "max_abs": 3.127992158624693e-07
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.0.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5752475715605104e-15,
+     "worst_token_nmse": 1.5752475715605104e-15,
+     "max_abs": 3.707119731188868e-07
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.0.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.748940066174462e-15,
+     "worst_token_nmse": 3.748940066174462e-15,
+     "max_abs": 5.313374629167811e-08
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.1.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.1837940435610664e-15,
+     "worst_token_nmse": 2.1837940435610664e-15,
+     "max_abs": 1.493505124017247e-07
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.1.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.0939244613292168e-15,
+     "worst_token_nmse": 3.0939244613292168e-15,
+     "max_abs": 1.3590158687293297e-07
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.1.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.8009520505850826e-15,
+     "worst_token_nmse": 1.8009520505850826e-15,
+     "max_abs": 8.955055363912834e-08
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.1.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.9940576792425515e-15,
+     "worst_token_nmse": 1.9940576792425515e-15,
+     "max_abs": 1.2923992471769452e-06
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.1.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.5180812132145038e-15,
+     "worst_token_nmse": 1.5180812132145038e-15,
+     "max_abs": 4.862406512984307e-07
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.1.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.6082327378640516e-15,
+     "worst_token_nmse": 1.6082327378640516e-15,
+     "max_abs": 5.486035661306232e-07
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "blk.1.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.162463030999455e-15,
+     "worst_token_nmse": 5.162463030999455e-15,
+     "max_abs": 6.107597982918378e-08
+    }
+   }
+  },
+  {
+   "eval": 4,
+   "weight": "output.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.9409110718565168e-15,
+     "worst_token_nmse": 2.9409110718565168e-15,
+     "max_abs": 4.112017393254064e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.0.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.969909081340809e-15,
+     "worst_token_nmse": 1.969909081340809e-15,
+     "max_abs": 1.0239045877824537e-07
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.0.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.4265646787120872e-15,
+     "worst_token_nmse": 2.4265646787120872e-15,
+     "max_abs": 7.667131285415962e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.0.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.0557378376841964e-15,
+     "worst_token_nmse": 2.0557378376841964e-15,
+     "max_abs": 7.619973985129036e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.0.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.447054179401189e-15,
+     "worst_token_nmse": 1.447054179401189e-15,
+     "max_abs": 5.982424511330464e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.0.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.4778290840577391e-15,
+     "worst_token_nmse": 1.4778290840577391e-15,
+     "max_abs": 4.019981929559435e-07
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.0.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.4954558814193268e-15,
+     "worst_token_nmse": 1.4954558814193268e-15,
+     "max_abs": 5.711081030312926e-07
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.0.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.986087750830884e-15,
+     "worst_token_nmse": 3.986087750830884e-15,
+     "max_abs": 1.270254870178178e-06
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.1.attn_q.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 5.157484774242982e-15,
+     "worst_token_nmse": 5.157484774242982e-15,
+     "max_abs": 7.780181476846337e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.1.attn_v.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.6793726988403756e-15,
+     "worst_token_nmse": 2.6793726988403756e-15,
+     "max_abs": 2.9078819352434948e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.1.attn_k.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.8556811744073e-15,
+     "worst_token_nmse": 3.8556811744073e-15,
+     "max_abs": 4.025241651106626e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.1.attn_output.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.529207102570686e-15,
+     "worst_token_nmse": 1.529207102570686e-15,
+     "max_abs": 2.2415503053707653e-07
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.1.ffn_gate.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 1.7265960551354403e-15,
+     "worst_token_nmse": 1.7265960551354403e-15,
+     "max_abs": 1.427347342541907e-07
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.1.ffn_up.weight",
+   "occ": 0,
+   "weight_type": "q4_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 2.0882907348329446e-15,
+     "worst_token_nmse": 2.0882907348329446e-15,
+     "max_abs": 1.6223248167079873e-07
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "blk.1.ffn_down.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.912214376831704e-15,
+     "worst_token_nmse": 3.912214376831704e-15,
+     "max_abs": 2.5120868940575747e-08
+    }
+   }
+  },
+  {
+   "eval": 5,
+   "weight": "output.weight",
+   "occ": 0,
+   "weight_type": "q6_K",
+   "arms": {
+    "captures/segment/windows-warp-segment-products": {
+     "nmse": 3.4959756077463018e-15,
+     "worst_token_nmse": 3.4959756077463018e-15,
+     "max_abs": 4.244554929755395e-08
+    }
+   }
+  }
+ ]
+}
