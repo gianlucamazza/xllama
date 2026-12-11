@@ -87,11 +87,11 @@ inline bool d3d12_optional_mmv_ready(ggml_type t, unsigned ready) {
 }
 
 // 3×256 IQ3_XXS is a 98-byte unaligned-row correctness case. Packed GB/s is
-// launch-overhead dominated, so the decode speed gate skips it.
+// launch-overhead dominated for it and the 5×256 Q8_0 row-tail case.
 inline bool d3d12_selftest_speed_gated(std::string_view type, int n, int k, int ncols) {
     if (ncols != 1)
         return false;
-    return !(type == "iq3_xxs" && n == 3 && k == 256);
+    return !((type == "iq3_xxs" && n == 3 && k == 256) || (type == "q8_0" && n == 5 && k == 256));
 }
 
 // Packed decode GB/s floors. scripts/verify-d3d12-selftest.py reads them, the

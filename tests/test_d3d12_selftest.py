@@ -618,6 +618,15 @@ esac
                     self.assertEqual(result.returncode, code, result.stderr)
                     self.assertIn(verdict, result.stdout + result.stderr)
 
+    def test_q8_tail_checks_correctness_without_throughput(self):
+        rows = receipt("off")
+        tail = next(r for r in rows if r["type"] == "q8_0" and r["n"] == "5")
+        tail["packed_gbs"] = "0.25"
+        self.assertEqual(verify(rows), len(rows))
+        tail["rel_err"] = "0.1"
+        with self.assertRaisesRegex(ValueError, "rel_err"):
+            verify(rows)
+
     def test_numeric_floors_and_tolerance(self):
         rows = receipt("off")
         for typ, key, value in (("q4_0", "packed_gbs", "99.99"), ("q8_0", "packed_gbs", "99.99"),
