@@ -2210,6 +2210,13 @@ and disconnect gates on Qwen2.5-Coder-1.5B Q4_K_M. The
 record the decode regression with CPU activation quantization and the
 additional input flushes. The segment remains disabled by default.
 
+#### Series S direct prefill Q8 activation quantization
+
+The [Series S receipts](../bench/results/2026-12-11-d3d12-resident-q8-series-s/README.md)
+for #1217 record fewer input flushes for the direct RMS_NORM/MUL
+activation, the matched prefill timing and the client disconnect tests.
+The path uses the existing opt-ins.
+
 #### Series S ROPE preregistration (proposal)
 
 Nothing here is agreed yet. The thresholds below reuse the bias ADD ones and

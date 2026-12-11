@@ -1,0 +1,38 @@
+{
+  "before-upgrade": {
+    "prefill": {
+      "calls": 284,
+      "submissions": 398,
+      "dispatches": 1016,
+      "flush_input": 114,
+      "flush_scratch": 0,
+      "rms_norm_mul_dispatches": 58
+    },
+    "decode": {
+      "calls": 142,
+      "submissions": 199,
+      "dispatches": 367,
+      "flush_input": 57,
+      "flush_scratch": 0,
+      "rms_norm_mul_dispatches": 29
+    }
+  },
+  "resident-q8": {
+    "prefill": {
+      "calls": 284,
+      "submissions": 340,
+      "dispatches": 1016,
+      "flush_input": 56,
+      "flush_scratch": 0,
+      "rms_norm_mul_dispatches": 58
+    },
+    "decode": {
+      "calls": 142,
+      "submissions": 199,
+      "dispatches": 367,
+      "flush_input": 57,
+      "flush_scratch": 0,
+      "rms_norm_mul_dispatches": 29
+    }
+  }
+}
