@@ -143,7 +143,7 @@ bool init_gpu(Gpu& g) {
     if (stop_after(g, D3d12InitStage::list))
         return false;
     g.options.rope = options.rope;
-    bool swiglu = options.segment && options.gpu_quant;
+    bool swiglu = options.segment && options.gpu_quant && options.swiglu;
     const bool extended = g.options.rope || swiglu;
     g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), extended, &err);
     if (!g.pipelines.root && extended) {
@@ -332,6 +332,8 @@ bool init_gpu(Gpu& g) {
         if (FAILED(hr))
             log_output("[xllama] d3d12: SwiGLU pipeline unavailable\n");
     }
+    log_output(std::string("[xllama] d3d12: swiglu=") + (g.pipelines.pso_swiglu ? "1" : "0") +
+               "\n");
     log_output(std::string("[xllama] d3d12: segment=") + (g.options.segment ? "1" : "0") + "\n");
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;

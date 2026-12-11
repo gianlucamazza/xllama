@@ -410,6 +410,7 @@ void run_graph(bool dispatch_timing) {
     options.segment = true;
     options.rms_norm = true;
     options.gpu_quant = true;
+    options.swiglu = true;
     options.dispatch_timing = dispatch_timing;
     require(xllama::ggml_d3d12_set_options(options), "backend already initialised");
     require(!xllama::ggml_d3d12_set_device({nullptr, queue}),

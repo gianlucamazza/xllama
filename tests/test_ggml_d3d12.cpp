@@ -1685,7 +1685,7 @@ TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session 
     CHECK_FALSE(host.take("prefill").has_value());
 }
 
-TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked (#1024, #753)") {
+TEST_CASE("d3d12 backend options: read from the seven knob files, off unless asked (#1024, #753)") {
     using xllama::D3d12BackendOptions;
     std::vector<std::string> asked;
     const auto none = xllama::d3d12_backend_options_from([&](const char* name) {
@@ -1699,11 +1699,13 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK(none.prefill_columns == 1);
     CHECK_FALSE(none.segment);
     CHECK_FALSE(none.rms_norm);
+    CHECK_FALSE(none.swiglu);
     // The backend reads exactly these files, each once.
     std::sort(asked.begin(), asked.end());
     CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
                                             "d3d12-gpu-quant.txt", "d3d12-prefill-columns.txt",
-                                            "d3d12-rope.txt", "d3d12-segment.txt"});
+                                            "d3d12-rope.txt", "d3d12-segment.txt",
+                                            "d3d12-swiglu.txt"});
 
     const auto all = xllama::d3d12_backend_options_from([](const char* name) {
         return std::string(name) == "d3d12-prefill-columns.txt" ? std::string(" 4\n")
@@ -1716,6 +1718,7 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK(all.prefill_columns == 4);
     CHECK(all.segment);
     CHECK(all.rms_norm);
+    CHECK(all.swiglu);
 
     // One knob does not switch another on, and a value that is not the knob's
     // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).

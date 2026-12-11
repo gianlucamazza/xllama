@@ -156,6 +156,7 @@ struct D3d12BackendOptions {
     // kernels arrive one PR at a time; each one takes effect only with this on.
     bool segment = false;
     bool rms_norm = false; // explicit harness control; LocalState enables it with segment
+    bool swiglu = false;   // d3d12-swiglu.txt = 1
 };
 
 // The options a set of knob files asks for: `read(name)` returns the text of
