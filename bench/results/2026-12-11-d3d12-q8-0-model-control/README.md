@@ -21,3 +21,6 @@ top-token agreement deficit upper bound was 0.0023.
 prompt and none on CPU. This is mixed placement. The 960-wide matmuls that
 fail D3D12 eligibility ran on CPU. The hashes bind the retained local dumps.
 This receipt covers the model-level distribution control.
+
+The same package also passed a fresh [native self-test](selftest-3870-verdict.txt)
+in Game mode on all 29 cases, including all five Q8_0 layouts.
