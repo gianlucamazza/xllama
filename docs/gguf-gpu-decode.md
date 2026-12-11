@@ -2217,6 +2217,13 @@ for #1217 record fewer input flushes for the direct RMS_NORM/MUL
 activation, the matched prefill timing and the client disconnect tests.
 The path uses the existing opt-ins.
 
+#### Series S direct decode Q8_K activation quantization
+
+The [Series S receipts](../bench/results/2026-12-11-d3d12-resident-q8-decode-series-s/README.md)
+for #1219 record single-column logit parity, fewer decode input flushes,
+paired timings and recovery from plain and tool-proposal disconnects.
+The path uses the existing opt-ins.
+
 #### Series S ROPE preregistration (proposal)
 
 Nothing here is agreed yet. The thresholds below reuse the bias ADD ones and
