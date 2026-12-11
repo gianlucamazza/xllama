@@ -281,7 +281,7 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
                   "[xllama] d3d12-phase phase=%s calls=%llu submissions=%llu dispatches=%llu "
                   "wall_ms=%.3f quant_ms=%.3f record_ms=%.3f exec_wait_ms=%.3f gpu_ms=%s "
                   "ts_valid=%llu ts_missing=%llu flush_end=%llu flush_input=%llu "
-                  "flush_scratch=%llu\n",
+                  "flush_scratch=%llu",
                   phase ? phase : "-", static_cast<unsigned long long>(s.calls),
                   static_cast<unsigned long long>(s.submissions),
                   static_cast<unsigned long long>(s.dispatches), s.wall_ms, s.quant_ms, s.record_ms,
@@ -290,7 +290,10 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
                   static_cast<unsigned long long>(s.flush_end),
                   static_cast<unsigned long long>(s.flush_input),
                   static_cast<unsigned long long>(s.flush_scratch));
-    return buf;
+    std::string line = buf;
+    if (s.tracked_bias_submissions != 0)
+        line += " tracked_bias_submissions=" + std::to_string(s.tracked_bias_submissions);
+    return line + '\n';
 }
 
 float d3d12_add_f32_daz_ftz(float x, float y) {

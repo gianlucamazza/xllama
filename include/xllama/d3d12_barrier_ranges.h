@@ -6,13 +6,9 @@
 // dispatch waits when it reads what an earlier unbarriered dispatch wrote
 // (RAW), writes what one read (WAR), or writes what one wrote (WAW).
 // Ranges are half-open [lo, hi) byte ranges over mapped host-buffer and
-// scratch (xq) addresses; empty ranges never hazard. Staged copies are
-// written before submit, so they are not tracked as GPU reads.
-// Header-only, WinRT- and D3D12-free, host-testable. The segment submit
-// path (PR B) records each dispatch through D3d12BarrierTracker and emits
-// one UAV barrier when needs_barrier() says so; until segment dispatch
-// lands, the submit path keeps its blanket barriers and this header is
-// exercised by host tests only.
+// scratch (xq) addresses; empty ranges never hazard. For staged inputs, track
+// the scratch range read by the GPU. The CPU copy finishes before submission.
+// The opt-in projection/bias ADD path uses this tracker for its UAV barriers.
 #pragma once
 
 #include "ggml.h"
