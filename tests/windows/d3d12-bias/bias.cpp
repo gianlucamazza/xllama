@@ -3,10 +3,13 @@
 
 #include "d3d12_compute.h"
 #include "ggml_d3d12_add_bias_f32_dxil.h"
+#include "ggml_d3d12_rms_norm_mul_f32_dxil.h"
+#include "xllama/d3d12_rms_norm_reference.h"
 
 #include <d3d12sdklayers.h>
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -71,8 +74,9 @@ void check_debug_messages(ID3D12InfoQueue* debug) {
     }
 }
 
-void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
-    constexpr UINT width = 129, columns = 2, pitch = 133, x_offset = 1, bias_offset = 2;
+template <UINT width> void run(ID3D12Device* device, ID3D12InfoQueue* debug, bool norm) {
+    constexpr UINT columns = 2, pitch = width + 4, x_offset = 1, bias_offset = 2;
+    constexpr float epsilon = 1e-5f;
     std::array<float, x_offset + columns * pitch> x;
     std::array<float, bias_offset + width> bias;
     x.fill(-333.25f);
@@ -88,13 +92,20 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
     constexpr std::array<std::uint32_t, 4> edge_b{0x80000000, 0x33800000, 0x33800000, 1};
     constexpr std::array<std::uint32_t, 4> edge_y{0x80000000, 0x3f800000, 0x3f800002, 2};
     auto expected = x;
-    for (UINT c = 0; c < columns; ++c) {
-        for (UINT i = 0; i < width; ++i)
-            expected[x_offset + c * pitch + i] += bias[bias_offset + i];
-        std::memcpy(x.data() + x_offset + c * pitch, edge_x.data(), sizeof(edge_x));
-        std::memcpy(expected.data() + x_offset + c * pitch, edge_y.data(), sizeof(edge_y));
+    if (norm) {
+        for (UINT c = 0; c < columns; ++c)
+            xllama::d3d12_rms_norm_mul_reference(
+                x.data() + x_offset + c * pitch, bias.data() + bias_offset,
+                expected.data() + x_offset + c * pitch, width, epsilon, false);
+    } else {
+        for (UINT c = 0; c < columns; ++c) {
+            for (UINT i = 0; i < width; ++i)
+                expected[x_offset + c * pitch + i] += bias[bias_offset + i];
+            std::memcpy(x.data() + x_offset + c * pitch, edge_x.data(), sizeof(edge_x));
+            std::memcpy(expected.data() + x_offset + c * pitch, edge_y.data(), sizeof(edge_y));
+        }
+        std::memcpy(bias.data() + bias_offset, edge_b.data(), sizeof(edge_b));
     }
-    std::memcpy(bias.data() + bias_offset, edge_b.data(), sizeof(edge_b));
 
     std::string error;
     auto buffer = [&](UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_FLAGS flags,
@@ -123,11 +134,13 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
     auto root = bias_root(device);
     D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
     pd.pRootSignature = root.Get();
-    pd.CS = {kGgmlD3d12AddBiasF32Dxil, kGgmlD3d12AddBiasF32DxilSize};
+    pd.CS =
+        norm ? D3D12_SHADER_BYTECODE{kGgmlD3d12RmsNormMulF32Dxil, kGgmlD3d12RmsNormMulF32DxilSize}
+             : D3D12_SHADER_BYTECODE{kGgmlD3d12AddBiasF32Dxil, kGgmlD3d12AddBiasF32DxilSize};
     ComPtr<ID3D12PipelineState> pipeline;
     const HRESULT pipeline_hr = device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pipeline));
     check_debug_messages(debug);
-    check(pipeline_hr, "Create bias PSO");
+    check(pipeline_hr, "Create F32 operator PSO");
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     ComPtr<ID3D12CommandQueue> queue;
@@ -150,14 +163,16 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
                                                  D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)};
     list->ResourceBarrier(2, ready);
     list->SetComputeRootSignature(root.Get());
-    const UINT params[8] = {width, pitch, pitch};
+    UINT params[8] = {width, pitch, pitch};
+    if (norm)
+        std::memcpy(&params[3], &epsilon, sizeof(epsilon));
     list->SetComputeRoot32BitConstants(0, 8, params, 0);
     list->SetComputeRootShaderResourceView(1, weights->GetGPUVirtualAddress() +
                                                   bias_offset * sizeof(float));
     const auto address = values->GetGPUVirtualAddress() + x_offset * sizeof(float);
     list->SetComputeRootUnorderedAccessView(2, address);
     list->SetComputeRootUnorderedAccessView(3, address);
-    list->Dispatch((width + 255) / 256, columns, 1);
+    list->Dispatch(norm ? 1 : (width + 255) / 256, columns, 1);
     auto copied = transition(values.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_STATE_COPY_SOURCE);
     list->ResourceBarrier(1, &copied);
@@ -169,24 +184,44 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug) {
     if (!submission.submit([&] { queue->ExecuteCommandLists(1, batch); }) ||
         submission.wait(native, xllama::d3d12c::WaitPolicy::event) !=
             xllama::d3d12c::FenceResult::complete)
-        fail("Failed to synchronize bias dispatch");
+        fail("Failed to synchronize F32 operator dispatch");
     check(device->GetDeviceRemovedReason(), "Device removed");
     check_debug_messages(debug);
     D3D12_RANGE range{0, sizeof(x)};
     check(readback->Map(0, &range, &p), "Map readback");
+    std::array<double, columns> squared_error{}, energy{};
     for (size_t i = 0; i < expected.size(); ++i) {
         std::uint32_t actual, reference;
         std::memcpy(&actual, static_cast<const unsigned char*>(p) + i * sizeof(actual),
                     sizeof(actual));
         std::memcpy(&reference, &expected[i], sizeof(reference));
-        if (actual != reference) {
+        if (norm && i >= x_offset && (i - x_offset) % pitch < width) {
+            const auto row = (i - x_offset) / pitch;
+            float value;
+            std::memcpy(&value, &actual, sizeof(value));
+            if (!std::isfinite(value))
+                fail("Non-finite RMS_NORM output");
+            const double wanted = expected[i];
+            const double error_value = static_cast<double>(value) - wanted;
+            squared_error[row] += error_value * error_value;
+            energy[row] += wanted * wanted;
+        } else if (actual != reference) {
             std::fprintf(stderr, "word %zu: expected 0x%08x, read 0x%08x\n", i, reference, actual);
             fail("Bit parity failed");
         }
     }
     readback->Unmap(0, &empty);
-    std::printf("PASS: %u F32 sums and %zu guard words match, debug layer on\n", width * columns,
-                expected.size() - width * columns);
+    if (norm) {
+        for (UINT row = 0; row < columns; ++row) {
+            const double nmse = squared_error[row] / energy[row];
+            std::printf("RMS_NORM + MUL width=%u row=%u nmse=%.9g\n", width, row, nmse);
+            if (!(nmse <= 1e-7))
+                fail("RMS_NORM + MUL reference tolerance exceeded");
+        }
+    } else {
+        std::printf("PASS: %u F32 sums and %zu guard words match, debug layer on\n",
+                    width * columns, expected.size() - width * columns);
+    }
 }
 
 } // namespace
@@ -211,5 +246,7 @@ int main() {
                  static_cast<unsigned>(sm.HighestShaderModel));
     if (sm.HighestShaderModel < D3D_SHADER_MODEL_6_4)
         fail("WARP does not support the shipped cs_6_4 shader");
-    run(device.Get(), debug.Get());
+    run<129>(device.Get(), debug.Get(), false);
+    run<129>(device.Get(), debug.Get(), true);
+    run<1536>(device.Get(), debug.Get(), true);
 }
