@@ -6,6 +6,7 @@
 #include "d3d12_compute.h"
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
+#include "ggml-cpu.h"
 #include "ggml.h"
 #include "ggml_d3d12_internal.h"
 #include "ggml_transfer.h"
@@ -99,6 +100,61 @@ struct Gate {
     }
 };
 
+// Force the normalization onto CPU while the preceding bias ADD remains
+// claimed by D3D12. Nonuniform inputs distinguish one ADD from a skipped or
+// duplicated ADD even after normalization.
+void check_norm_after_add(ggml_backend_t gpu_backend, ggml_tensor* gpu_bias) {
+    using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
+    using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
+    using Scheduler = std::unique_ptr<ggml_backend_sched, decltype(&ggml_backend_sched_free)>;
+    Backend cpu(ggml_backend_cpu_init(), ggml_backend_free);
+    require(cpu != nullptr, "CPU fallback backend");
+    const auto run = [&](bool gpu_add) {
+        const ggml_init_params params{128 * 1024, nullptr, true};
+        Context context(ggml_init(params), ggml_free);
+        require(context != nullptr, "split graph context");
+        const auto width = gpu_bias->ne[0];
+        auto* x = ggml_new_tensor_1d(context.get(), GGML_TYPE_F32, width);
+        auto* bias = gpu_add ? gpu_bias : ggml_new_tensor_1d(context.get(), GGML_TYPE_F32, width);
+        ggml_set_input(x);
+        auto* sum = ggml_add(context.get(), x, bias);
+        auto* norm = ggml_rms_norm(context.get(), sum, 1e-5f);
+        ggml_set_output(norm);
+        auto* graph = ggml_new_graph_custom(context.get(), 16, false);
+        ggml_build_forward_expand(graph, norm);
+        ggml_backend_t backends[] = {gpu_add ? gpu_backend : cpu.get(), cpu.get()};
+        Scheduler sched(
+            ggml_backend_sched_new(backends, nullptr, gpu_add ? 2 : 1, 16, false, false),
+            ggml_backend_sched_free);
+        require(sched != nullptr, "split graph scheduler");
+        require(!gpu_add || ggml_backend_supports_op(gpu_backend, sum), "bias ADD unsupported");
+        ggml_backend_sched_set_tensor_backend(sched.get(), sum, backends[0]);
+        ggml_backend_sched_set_tensor_backend(sched.get(), norm, cpu.get());
+        require(ggml_backend_sched_alloc_graph(sched.get(), graph), "split graph allocation");
+        require(ggml_backend_sched_get_tensor_backend(sched.get(), sum) == backends[0] &&
+                    ggml_backend_sched_get_tensor_backend(sched.get(), norm) == cpu.get(),
+                "unexpected ADD/norm placement");
+        std::vector<float> values(static_cast<std::size_t>(width));
+        const auto bytes = values.size() * sizeof(float);
+        if (!gpu_add) {
+            values.assign(values.size(), 2.0f);
+            ggml_backend_tensor_set(bias, values.data(), 0, bytes);
+        }
+        for (std::size_t i = 0; i < values.size(); ++i)
+            values[i] = static_cast<float>(i % 7) - 3.0f;
+        ggml_backend_tensor_set(x, values.data(), 0, bytes);
+        xllama::ggml_d3d12_take_stats(nullptr);
+        require(ggml_backend_sched_graph_compute(sched.get(), graph) == GGML_STATUS_SUCCESS,
+                "split graph execution");
+        ggml_backend_tensor_get(norm, values.data(), 0, bytes);
+        xllama::D3d12PhaseStats stats;
+        xllama::ggml_d3d12_take_stats(&stats);
+        require(stats.dispatches == (gpu_add ? 1u : 0u), "unexpected split graph dispatch count");
+        return values;
+    };
+    require(run(true) == run(false), "CPU norm of GPU bias ADD differs from the CPU graph");
+}
+
 void run_graph() {
     using clock = std::chrono::steady_clock;
     ComPtr<ID3D12Debug> debug;
@@ -161,6 +217,7 @@ void run_graph() {
     ggml_build_forward_expand(gf, y);
     std::vector<float> values(width, 2.0f);
     ggml_backend_tensor_set(bias, values.data(), 0, bytes);
+    check_norm_after_add(backend.get(), bias);
     values.assign(width, 3.0f);
     ggml_backend_tensor_set(x, values.data(), 0, bytes);
 
