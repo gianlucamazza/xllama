@@ -39,5 +39,7 @@ file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")
 # No knob files: graph.cpp passes its options (ggml_d3d12_set_options). The
 # d3d12-cache harness keeps the file path, so both ways in stay covered.
 add_test(NAME d3d12-graph-ownership COMMAND graph-ownership-test)
-set_tests_properties(d3d12-graph-ownership PROPERTIES TIMEOUT 60
+add_test(NAME d3d12-graph-ownership-uninstrumented
+    COMMAND graph-ownership-test --no-dispatch-timing)
+set_tests_properties(d3d12-graph-ownership d3d12-graph-ownership-uninstrumented PROPERTIES TIMEOUT 60
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")
