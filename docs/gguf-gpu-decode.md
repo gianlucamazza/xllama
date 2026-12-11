@@ -2271,10 +2271,12 @@ Order of work, cheapest first:
    ([selftest receipts](../bench/results/2026-12-01-d3d12-gpu-quant-selftest/README.md)).
    The dispatch is followed by one UAV
    barrier before the matmuls that read it; an input outside the backend's host
-   buffer is first copied into the staging buffer. The flush before a matmul
-   whose input this batch wrote is unchanged, so the knob alone moves the
-   quantize off the CPU but does not merge splits. `quant_ms` then stays at
-   zero, the submission and dispatch totals count the quantize dispatches, and
+   buffer is first copied into the staging buffer. With the segment switch
+   enabled, a fused RMS_NORM/MUL result in the backend's host buffer can feed
+   the prefill quantizer in the same submission. A UAV barrier orders the
+   fused write before the quantizer reads it. CPU packing, staging and other
+   producers keep their existing input flush. `quant_ms` measures CPU
+   activation packing, the dispatch totals include the GPU quantizer, and
    `bench-d3d12-selftest.sh --require-gpu-quant` requires three selftest rows
    (q8_0, q8_K, q8_K staged) whose q8 bytes equal the twin. Off by default
    until a Series S selftest and a paired run pass.

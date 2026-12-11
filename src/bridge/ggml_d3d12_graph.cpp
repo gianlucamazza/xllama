@@ -220,7 +220,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                         0,
                         0,
                         0};
-                    if (prev && !dt && prev_add)
+                    if (prev && !dt && (prev_add || op.quant_reads_pending))
                         cl->ResourceBarrier(1, &uav);
                     prev = true;
                     prev_add = false;
@@ -739,34 +739,40 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             used += (bytes + 255) & ~std::size_t(255);
             continue;
         }
-        // The CPU must see every earlier GPU write to the activation before it
-        // can reuse or regenerate the q8 copy. flush waits and drops all staged copies.
-        if (done.needs_flush(x) && !flush(Flush::Input))
-            return GGML_STATUS_FAILED;
         const ggml_type at = d3d12_activation_type(w->type);
         const int k = static_cast<int>(x->ne[0]);
         const int ncols = static_cast<int>(x->ne[1]);
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
+        const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
+        const bool direct = x->buffer->buft == &kHostBuft;
+        const bool gpu_quant = g.options.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols);
+        const bool pending = done.needs_flush(x);
+        const bool read_pending = pending && g.options.segment && direct && gpu_quant &&
+                                  std::any_of(ops.begin(), ops.end(), [x](const Op& op) {
+                                      return op.node == x && op.fused_norm;
+                                  });
+        // CPU packing and staging need a completed producer. A direct GPU
+        // read of this fused result uses a UAV barrier in the same submission.
+        if (pending && !read_pending && !flush(Flush::Input))
+            return GGML_STATUS_FAILED;
         const D3d12QuantKey qk{d3d12_tensor_owner(x), x->data, x->nb[1], at, row};
         std::optional<D3d12QuantHit> q = done.find(qk, ncols);
-        // GPU quantize (d3d12-gpu-quant.txt): a dispatch writes the q8 copy
-        // instead of the CPU. The input was not written in this batch (the
-        // needs_flush check above), so the dispatch reads finished data; an
-        // input outside the backend's host buffer is copied dense into xq.
-        const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
-        if (!q && g.options.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols)) {
-            const bool direct = x->buffer->buft == &kHostBuft;
+        if (!q && gpu_quant) {
             const std::size_t qbytes =
                 (static_cast<std::size_t>(row) * ncols + 255) & ~std::size_t(255);
             const std::size_t xrow = static_cast<std::size_t>(k) * sizeof(float);
             const std::size_t fbytes =
                 direct ? 0 : (xrow * static_cast<std::size_t>(ncols) + 255) & ~std::size_t(255);
-            if (used + qbytes + fbytes > g.scratch.xq_bytes && !flush(Flush::Scratch))
+            // Pending direct ops hold no scratch if nothing has been reserved.
+            // In that case the buffer can grow without splitting the producer.
+            const bool can_grow = read_pending && used == 0;
+            if (used + qbytes + fbytes > g.scratch.xq_bytes && !can_grow && !flush(Flush::Scratch))
                 return GGML_STATUS_FAILED;
             if (!ensure_xq(g, used + qbytes + fbytes))
                 return GGML_STATUS_FAILED;
             Op qo{node, used, row, !direct};
             qo.quant = at == GGML_TYPE_Q8_K ? 2 : 1;
+            qo.quant_reads_pending = read_pending && !ops.empty();
             if (!direct) {
                 qo.x_off = used + qbytes;
                 for (int c = 0; c < ncols; ++c)
