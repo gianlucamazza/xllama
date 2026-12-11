@@ -204,4 +204,3 @@ runs:
           uwp/AppPackages/**/*.msix.spdx.json
           uwp/AppPackages/**/*.appx
           uwp/xllama-test.cer
-        retention-days: 14
