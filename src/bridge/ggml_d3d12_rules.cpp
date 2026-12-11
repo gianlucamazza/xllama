@@ -171,6 +171,91 @@ bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weigh
            (op->ne[1] <= 1 || op->nb[1] >= std::size_t(op->ne[0]) * sizeof(float));
 }
 
+namespace {
+
+// One row stride for every flattened row: dims 1..3 collapse into rows of
+// ne0 floats, so nb[2] and nb[3] must continue nb[1] without a gap.
+bool segment_uniform_rows(const ggml_tensor* t) {
+    return t->type == GGML_TYPE_F32 && t->nb[0] == sizeof(float) && t->nb[1] % sizeof(float) == 0 &&
+           (t->ne[2] == 1 || t->nb[2] == t->nb[1] * static_cast<std::size_t>(t->ne[1])) &&
+           (t->ne[3] == 1 || t->nb[3] == t->nb[2] * static_cast<std::size_t>(t->ne[2])) &&
+           (ggml_nrows(t) <= 1 || t->nb[1] >= static_cast<std::size_t>(t->ne[0]) * sizeof(float));
+}
+
+// The segment shaders index four-byte structured elements with uint32
+// row * stride + i over the flattened rows. Validate the view offset, the
+// strided extent against the owner and the last index, as
+// add_view_addressable does for the bias ADD's two dims.
+bool segment_view_addressable(const ggml_tensor* t) {
+    if (t->view_offs % sizeof(float) != 0 || t->nb[0] != sizeof(float) || t->ne[0] <= 0)
+        return false;
+    const std::int64_t rows = ggml_nrows(t);
+    if (rows == 0)
+        return true;
+    const std::size_t bytes = ggml_nbytes(d3d12_tensor_owner(t));
+    const std::size_t row_bytes = std::size_t(t->ne[0]) * sizeof(float);
+    if (t->view_offs > bytes || row_bytes > bytes - t->view_offs)
+        return false;
+    if (rows == 1)
+        return true;
+    const auto last_row = std::uint64_t(rows - 1);
+    const auto max_index = std::numeric_limits<std::uint32_t>::max();
+    return t->nb[1] % sizeof(float) == 0 &&
+           t->nb[1] <= (bytes - t->view_offs - row_bytes) / last_row &&
+           t->nb[1] / sizeof(float) <= (max_index - std::uint64_t(t->ne[0] - 1)) / last_row;
+}
+
+bool segment_tensor_ok(const ggml_tensor* t) {
+    return segment_uniform_rows(t) && segment_view_addressable(t);
+}
+
+bool segment_host_or_none(const ggml_tensor* t, ggml_backend_buffer_type_t weights_buft,
+                          bool weights_ok) {
+    const auto buf = d3d12_tensor_owner(t)->buffer;
+    if (!buf)
+        return true;
+    if (weights_ok && weights_buft && ggml_backend_buffer_get_type(buf) == weights_buft)
+        return true;
+    return ggml_backend_buffer_is_host(buf);
+}
+
+} // namespace
+
+bool d3d12_segment_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
+                             ggml_backend_buffer_type_t host_buft) {
+    if (!op || !op->src[0] || !host_buft)
+        return false;
+    const ggml_tensor* a = op->src[0];
+    const ggml_tensor* b = op->src[1];
+    const auto ybuf = d3d12_tensor_owner(op)->buffer;
+    if ((ybuf && ggml_backend_buffer_get_type(ybuf) != host_buft) || !segment_tensor_ok(op) ||
+        op->ne[0] <= 0 || ggml_nrows(op) > kD3d12MaxGroups ||
+        op->ne[0] > std::int64_t(kD3d12MaxGroups) * kD3d12AddThreads)
+        return false;
+    switch (op->op) {
+    case GGML_OP_RMS_NORM:
+        return ggml_are_same_shape(a, op) && segment_tensor_ok(a) &&
+               segment_host_or_none(a, weights_buft, false);
+    case GGML_OP_ADD:
+    case GGML_OP_MUL:
+        return b && ggml_are_same_shape(a, op) && segment_tensor_ok(a) &&
+               segment_host_or_none(a, weights_buft, false) && segment_tensor_ok(b) &&
+               segment_host_or_none(b, weights_buft, true) && b->ne[0] == a->ne[0] &&
+               (ggml_nrows(b) == 1 || ggml_are_same_shape(a, b));
+    case GGML_OP_GLU: {
+        if ((ggml_get_glu_op(op) != GGML_GLU_OP_SWIGLU && ggml_get_glu_op(op) != GGML_GLU_OP_GEGLU) ||
+            !segment_tensor_ok(a) || !segment_host_or_none(a, weights_buft, false))
+            return false;
+        if (b)
+            return ggml_are_same_shape(a, op) && ggml_are_same_shape(b, op) &&
+                   segment_tensor_ok(b) && segment_host_or_none(b, weights_buft, false);
+        return a->ne[0] == 2 * op->ne[0] && ggml_nrows(a) == ggml_nrows(op);
+    }
+    default:
+        return false;
+    }
+}
+
 bool d3d12_rope_supported(const D3d12RopeDesc& d) {
     // Same span as the dispatch in submit_ops.
     const std::int64_t span = d3d12_rope_span(d.n_dims, d.ne0);

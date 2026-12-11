@@ -773,6 +773,250 @@ TEST_CASE("ggml_d3d12: bias ADD checks view owners, F32 alignment and the last s
     CHECK_FALSE(d3d12_add_supported(ggml_add_inplace(ctx.get(), wrap, bias), cpu, cpu));
 }
 
+TEST_CASE("ggml_d3d12: segment rules (#753)") {
+    const ggml_init_params params = {64 * ggml_tensor_overhead(), nullptr, true};
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
+    REQUIRE(ctx);
+    const auto cpu = ggml_backend_cpu_buffer_type();
+    // The CPU buft plays both bound roles on the host, as in the bias ADD
+    // view test; owners are unallocated (no_alloc), which the rules accept.
+    auto* x = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 2048, 3);
+    CHECK(d3d12_segment_supported(ggml_rms_norm(ctx.get(), x, 1e-6f), cpu, cpu));
+    CHECK(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), x, 1e-6f), cpu, cpu));
+
+    auto* a = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 128, 4);
+    auto* b = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 128, 4);
+    CHECK(d3d12_segment_supported(ggml_add(ctx.get(), a, b), cpu, cpu));
+    CHECK(d3d12_segment_supported(ggml_mul(ctx.get(), a, b), cpu, cpu));
+    auto* gamma = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, 128);
+    CHECK(d3d12_segment_supported(ggml_mul(ctx.get(), a, gamma), cpu, cpu));
+    // A partial broadcast (2 rows over 4) is ggml-legal but not a segment
+    // shape: it falls back to the CPU.
+    auto* b2 = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 128, 2);
+    CHECK_FALSE(d3d12_segment_supported(ggml_add(ctx.get(), a, b2), cpu, cpu));
+    // A scalar broadcast has b->ne[0] != a->ne[0].
+    auto* scalar = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, 1);
+    CHECK_FALSE(d3d12_segment_supported(ggml_mul(ctx.get(), a, scalar), cpu, cpu));
+
+    auto* gate_up = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 256, 2);
+    CHECK(d3d12_segment_supported(ggml_swiglu(ctx.get(), gate_up), cpu, cpu));
+    CHECK(d3d12_segment_supported(ggml_geglu(ctx.get(), gate_up), cpu, cpu));
+    CHECK_FALSE(d3d12_segment_supported(ggml_reglu(ctx.get(), gate_up), cpu, cpu));
+    auto* gate = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 128, 2);
+    auto* up = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 128, 2);
+    CHECK(d3d12_segment_supported(ggml_swiglu_split(ctx.get(), gate, up), cpu, cpu));
+
+    // Non-F32 tensors stay on the CPU.
+    auto* x16 = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, 128, 4);
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm(ctx.get(), x16, 1e-6f), cpu, cpu));
+
+    // Dispatch limits: rows are Dispatch y, elements per row span Dispatch x.
+    auto* tall = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 4, std::int64_t(kD3d12MaxGroups) + 1);
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm(ctx.get(), tall, 1e-6f), cpu, cpu));
+    auto* wide = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32,
+                                    std::int64_t(kD3d12MaxGroups) * kD3d12AddThreads + 1);
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm(ctx.get(), wide, 1e-6f), cpu, cpu));
+
+    // Views: an odd byte offset and a stride past the owner are refused; a
+    // padded view inside the owner is fine.
+    auto* storage = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, 1024);
+    auto* padded = ggml_view_2d(ctx.get(), storage, 129, 2, 136 * sizeof(float), sizeof(float));
+    CHECK(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), padded, 1e-6f), cpu, cpu));
+    auto* odd = ggml_view_2d(ctx.get(), storage, 129, 2, 136 * sizeof(float), 2);
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), odd, 1e-6f), cpu, cpu));
+    auto* beyond = ggml_view_2d(ctx.get(), storage, 129, 2, 1000 * sizeof(float), sizeof(float));
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), beyond, 1e-6f), cpu, cpu));
+    // Overlapping rows (stride below the row width) are not uniform rows.
+    auto* overlap = ggml_view_2d(ctx.get(), storage, 129, 2, 128 * sizeof(float), sizeof(float));
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), overlap, 1e-6f), cpu, cpu));
+    // A 3-D view whose nb[2] breaks the flattened row stride is refused.
+    auto* broken3d = ggml_view_3d(ctx.get(), storage, 32, 2, 2, 64 * sizeof(float),
+                                  100 * sizeof(float), 0);
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), broken3d, 1e-6f), cpu, cpu));
+    auto* flat3d = ggml_view_3d(ctx.get(), storage, 32, 2, 2, 64 * sizeof(float),
+                                128 * sizeof(float), 0);
+    CHECK(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), flat3d, 1e-6f), cpu, cpu));
+
+    // The last structured index must fit uint32 (the bias ADD discipline).
+    const auto max_index = std::numeric_limits<std::uint32_t>::max();
+    auto* large = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, std::int64_t(max_index) + 3);
+    const std::size_t last_stride = (std::size_t(max_index) - 129 + 1) * sizeof(float);
+    auto* exact = ggml_view_2d(ctx.get(), large, 129, 2, last_stride, sizeof(float));
+    auto* wrap = ggml_view_2d(ctx.get(), large, 129, 2, last_stride + sizeof(float), sizeof(float));
+    CHECK(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), exact, 1e-6f), cpu, cpu));
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), wrap, 1e-6f), cpu, cpu));
+
+    CHECK_FALSE(d3d12_segment_supported(nullptr, cpu, cpu));
+    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm(ctx.get(), x, 1e-6f), cpu, nullptr));
+}
+
+namespace {
+
+// NMSE of an emulation output against a float64 reference computed by `ref`.
+template <class Ref>
+double segment_nmse(const std::vector<float>& y, std::size_t y_stride, int n, int rows, Ref ref) {
+    double num = 0.0, den = 0.0;
+    for (int r = 0; r < rows; ++r)
+        for (int i = 0; i < n; ++i) {
+            const double want = ref(r, i);
+            const double got = y[static_cast<std::size_t>(r) * y_stride + i];
+            num += (got - want) * (got - want);
+            den += want * want;
+        }
+    return den > 0.0 ? num / den : num;
+}
+
+std::vector<float> segment_input(std::mt19937& rng, std::size_t count, float scale = 1.0f) {
+    std::uniform_real_distribution<float> uni(-scale, scale);
+    std::vector<float> v(count);
+    for (float& e : v)
+        e = uni(rng);
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("ggml_d3d12: segment binary emulation is bit-exact (#753)") {
+    std::mt19937 rng(753u);
+    const int n = 129, rows = 3;
+    const std::size_t a_stride = n + 3, b_stride = n + 1, y_stride = n + 5;
+    std::vector<float> a = segment_input(rng, a_stride * rows);
+    std::vector<float> b = segment_input(rng, b_stride * rows);
+    // Edge values: signed zeros, denormals, infinities, rounding ties.
+    a[0] = -0.0f;
+    b[0] = -0.0f;
+    a[1] = 1.0f;
+    b[1] = std::nextafter(1.0f, 2.0f);
+    a[2] = std::numeric_limits<float>::denorm_min();
+    b[2] = 0x1p-24f;
+    a[3] = std::numeric_limits<float>::infinity();
+    b[3] = 2.0f;
+    a[4] = -std::numeric_limits<float>::infinity();
+    b[4] = -1.0f;
+    for (const bool is_mul : {false, true}) {
+        for (const int b_rows : {1, rows}) {
+            std::vector<float> y(y_stride * rows, -7.0f);
+            d3d12_binary_emulate(is_mul, a.data(), a_stride, b.data(), b_stride, b_rows, y.data(),
+                                 y_stride, n, rows);
+            for (int r = 0; r < rows; ++r) {
+                for (int i = 0; i < n; ++i) {
+                    const double av = a[static_cast<std::size_t>(r) * a_stride + i];
+                    const double bv = b[static_cast<std::size_t>(r % b_rows) * b_stride + i];
+                    const float want = static_cast<float>(is_mul ? av * bv : av + bv);
+                    const float got = y[static_cast<std::size_t>(r) * y_stride + i];
+                    std::uint32_t gw, ww;
+                    std::memcpy(&gw, &got, 4);
+                    std::memcpy(&ww, &want, 4);
+                    CHECK(gw == ww);
+                }
+                for (std::size_t p = n; p < y_stride; ++p)
+                    CHECK(y[static_cast<std::size_t>(r) * y_stride + p] == -7.0f);
+            }
+        }
+    }
+}
+
+TEST_CASE("ggml_d3d12: segment RMSNorm and GLU emulation meet the float64 NMSE gate (#753)") {
+    // Declared before measurement (ADR-0010 part 1 style): NMSE <= 1e-7
+    // against the float64 reference, the v5 exact-reference class.
+    constexpr double kNmseLimit = 1e-7;
+    std::mt19937 rng(1753u);
+    for (const int n : {1, 32, 129, 2048, 8192}) {
+        const int rows = 3;
+        const std::size_t x_stride = static_cast<std::size_t>(n) + 3, y_stride = x_stride + 2;
+        std::vector<float> x = segment_input(rng, x_stride * rows, 4.0f);
+        std::vector<float> y(y_stride * rows, -7.0f);
+        d3d12_rms_norm_emulate(x.data(), x_stride, y.data(), y_stride, n, rows, 1e-6f);
+        const double nmse = segment_nmse(y, y_stride, n, rows, [&](int r, int i) {
+            double s = 0.0;
+            for (int j = 0; j < n; ++j) {
+                const double v = x[static_cast<std::size_t>(r) * x_stride + j];
+                s += v * v;
+            }
+            return x[static_cast<std::size_t>(r) * x_stride + i] /
+                   std::sqrt(s / n + 1e-6);
+        });
+        MESSAGE("rms_norm n=" << n << " nmse=" << nmse);
+        CHECK(nmse <= kNmseLimit);
+    }
+    // A zero row normalizes to zeros, as on the CPU.
+    {
+        std::vector<float> x(64, 0.0f), y(64, -7.0f);
+        d3d12_rms_norm_emulate(x.data(), 64, y.data(), 64, 64, 1, 1e-6f);
+        for (float v : y)
+            CHECK(v == 0.0f);
+    }
+    for (const bool geglu : {false, true}) {
+        const int n = 1024, rows = 2;
+        const std::size_t a_stride = n + 1, b_stride = n + 4, y_stride = n + 2;
+        std::vector<float> a = segment_input(rng, a_stride * rows, 8.0f);
+        std::vector<float> b = segment_input(rng, b_stride * rows, 2.0f);
+        a[0] = -100.0f;
+        a[1] = 100.0f;
+        a[2] = 0.0f;
+        std::vector<float> y(y_stride * rows, -7.0f);
+        d3d12_glu_emulate(geglu, a.data(), a_stride, b.data(), b_stride, y.data(), y_stride, n,
+                          rows);
+        const double nmse = segment_nmse(y, y_stride, n, rows, [&](int r, int i) {
+            const double v = a[static_cast<std::size_t>(r) * a_stride + i];
+            const double act = geglu ? 0.5 * v * (1.0 + std::tanh(0.79788456080286535587989211986876 *
+                                                                  v * (1.0 + 0.044715 * v * v)))
+                                     : v / (1.0 + std::exp(-v));
+            return act * b[static_cast<std::size_t>(r) * b_stride + i];
+        });
+        MESSAGE("glu geglu=" << geglu << " nmse=" << nmse);
+        CHECK(nmse <= kNmseLimit);
+    }
+}
+
+TEST_CASE("ggml_d3d12: segment emulation is deterministic and drift stays bounded (#753)") {
+    // Token-50 host evidence (findings section 3, steps 1 and 5 in host
+    // form): the emulation is bit-identical run to run, and a 60-deep chain
+    // of segment ops accumulates only drift-class error against the float64
+    // chain — no abrupt, layer-localised jump of the kind a stale buffer or
+    // a missing barrier would produce.
+    std::mt19937 rng(5053u);
+    const int n = 512, rows = 2;
+    std::vector<float> x = segment_input(rng, n * rows, 2.0f);
+    std::vector<double> ref(x.begin(), x.end());
+    std::vector<float> cur = x, again = x;
+    const std::vector<float> small(n * rows, 0.05f);
+    auto chain = [&](std::vector<float>& v) {
+        std::vector<float> t(n * rows), g(n * rows);
+        d3d12_rms_norm_emulate(v.data(), n, t.data(), n, n, rows, 1e-6f);
+        d3d12_glu_emulate(false, t.data(), n, small.data(), n, g.data(), n, n, rows);
+        d3d12_binary_emulate(false, v.data(), n, g.data(), n, rows, v.data(), n, n, rows);
+    };
+    chain(again);
+    std::vector<float> once = x;
+    chain(once);
+    CHECK(again == once);
+    double prev_nmse = 0.0;
+    for (int layer = 0; layer < 60; ++layer) {
+        chain(cur);
+        for (int r = 0; r < rows; ++r) {
+            double s = 0.0;
+            for (int i = 0; i < n; ++i) {
+                const double v = ref[static_cast<std::size_t>(r) * n + i];
+                s += v * v;
+            }
+            const double scale = 1.0 / std::sqrt(s / n + 1e-6);
+            for (int i = 0; i < n; ++i) {
+                double& v = ref[static_cast<std::size_t>(r) * n + i];
+                const double t = v * scale;
+                v += t / (1.0 + std::exp(-t)) * 0.05;
+            }
+        }
+        const double nmse = segment_nmse(cur, n, n, rows, [&](int r, int i) {
+            return ref[static_cast<std::size_t>(r) * n + i];
+        });
+        CHECK(nmse <= 1e-6);
+        CHECK(nmse <= prev_nmse + 1e-7); // gradual growth, no abrupt spike
+        prev_nmse = nmse;
+    }
+    MESSAGE("60-layer chain final nmse=" << prev_nmse);
+}
+
 TEST_CASE("llama_gpu: token_embd type and tie read from the GGUF header") {
     auto write = [](const char* path, bool tied) {
         ggml_init_params ip = {};

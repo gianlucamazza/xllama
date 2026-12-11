@@ -12,6 +12,7 @@
 
     #include "ggml-cpu.h"
 
+    #include <cmath>
     #include <cstdint>
     #include <cstring>
     #include <vector>
@@ -338,6 +339,69 @@ void d3d12_get_rows_emulate(ggml_type t, const std::uint8_t* w, std::size_t w_ro
                 out[64] = d * sc(4) * static_cast<float>(q3);
                 out[96] = d * sc(6) * static_cast<float>(q4);
             }
+        }
+    }
+}
+
+// --- Host emulation of the segment small-op shaders (#753) ---
+
+void d3d12_rms_norm_emulate(const float* x, std::size_t x_stride, float* y, std::size_t y_stride,
+                            int n, int rows, float eps) {
+    if (!x || !y || n <= 0 || rows <= 0)
+        return;
+    for (int r = 0; r < rows; ++r) {
+        const float* xr = x + static_cast<std::size_t>(r) * x_stride;
+        float part[kD3d12NormThreads];
+        for (int tid = 0; tid < kD3d12NormThreads; ++tid) {
+            float s = 0.0f;
+            for (int i = tid; i < n; i += kD3d12NormThreads) {
+                const float v = xr[i];
+                s += v * v;
+            }
+            part[tid] = s;
+        }
+        for (int w = kD3d12NormThreads / 2; w > 0; w >>= 1)
+            for (int i = 0; i < w; ++i)
+                part[i] += part[i + w];
+        const float scale = 1.0f / std::sqrt(part[0] / static_cast<float>(n) + eps);
+        float* yr = y + static_cast<std::size_t>(r) * y_stride;
+        for (int i = 0; i < n; ++i)
+            yr[i] = xr[i] * scale;
+    }
+}
+
+void d3d12_binary_emulate(bool is_mul, const float* a, std::size_t a_stride, const float* b,
+                          std::size_t b_stride, int b_rows, float* y, std::size_t y_stride, int n,
+                          int rows) {
+    if (!a || !b || !y || n <= 0 || rows <= 0 || b_rows <= 0)
+        return;
+    for (int r = 0; r < rows; ++r) {
+        const float* ar = a + static_cast<std::size_t>(r) * a_stride;
+        const float* br = b + static_cast<std::size_t>(r % b_rows) * b_stride;
+        float* yr = y + static_cast<std::size_t>(r) * y_stride;
+        for (int i = 0; i < n; ++i)
+            yr[i] = is_mul ? ar[i] * br[i] : ar[i] + br[i];
+    }
+}
+
+void d3d12_glu_emulate(bool geglu, const float* a, std::size_t a_stride, const float* b,
+                       std::size_t b_stride, float* y, std::size_t y_stride, int n, int rows) {
+    if (!a || !b || !y || n <= 0 || rows <= 0)
+        return;
+    for (int r = 0; r < rows; ++r) {
+        const float* ar = a + static_cast<std::size_t>(r) * a_stride;
+        const float* br = b + static_cast<std::size_t>(r) * b_stride;
+        float* yr = y + static_cast<std::size_t>(r) * y_stride;
+        for (int i = 0; i < n; ++i) {
+            const float v = ar[i];
+            float act;
+            if (geglu) {
+                const float t = 0.79788456080286535587989211986876f * v * (1.0f + 0.044715f * v * v);
+                act = 0.5f * v * (1.0f + std::tanh(t));
+            } else {
+                act = v / (1.0f + std::exp(-v));
+            }
+            yr[i] = act * br[i];
         }
     }
 }

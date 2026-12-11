@@ -347,6 +347,52 @@ void d3d12_rope_cache(const D3d12RopeParams& p, std::int32_t pos, float* table);
 void d3d12_rope_emulate(const D3d12RopeParams& p, int mode, std::int64_t ne0, std::int64_t rows,
                         std::int64_t tokens, const std::int32_t* pos, const float* x, float* y);
 
+// --- Segment small ops (#753, d3d12-segment.txt) ---
+// RMS_NORM, ADD/MUL and GLU SWIGLU/GEGLU on F32 activations, so a layer's
+// matmuls and the elementwise ops between them share one submission (the C0
+// chain: attn_output->ADD->RMS_NORM->MUL->gate/up->SWIGLU->down->ADD->
+// RMS_NORM->MUL->q/k/v->bias->ROPE; SET_ROWS/CPY KV and FLASH_ATTN_EXT stay
+// on the CPU under C0). Every tensor is F32 with rows of ne0 floats at one
+// stride (dims 1..3 flatten into rows); B of ADD/MUL is one row (broadcast
+// over all rows) or A's shape, and may be a D3D12_Weights tensor (the
+// RMSNorm gamma MUL). Partial broadcasts fall back to the CPU. The binary
+// kernel is one precise fp32 op compiled with -denorm preserve: bit-equal
+// with ggml-cpu for equal inputs. RMSNorm sums in fp32 (ggml-cpu in double)
+// and GLU uses the GPU exp/tanh: close to, not bit-equal with, the CPU, and
+// judged by the per-op float64 gates (NMSE <= 1e-7 class, ADR-0010 part 1).
+// The knob is off by default; knob-off placement is byte-identical to main.
+
+inline constexpr int kD3d12NormThreads = 256; // threads per group of the RMS_NORM kernel
+
+// The segment rules of supports_op, buffer placement included: dst in the
+// host buft (or unallocated yet), A in a host buffer (or unallocated), B
+// likewise or in the weights buft (ADD/MUL only). Also checks view
+// alignment, the strided extent against the owner and the shader's uint32
+// indices (the add_view_addressable discipline, flattened over rows).
+bool d3d12_segment_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
+                             ggml_backend_buffer_type_t host_buft);
+
+// Host emulation of shaders/ggml_d3d12_rms_norm_f32.hlsl over `rows` rows of
+// `n` floats: the 256-thread strided fp32 partial sums and their tree
+// reduction, then y = x / sqrt(mean(x^2) + eps) in fp32. Tests compare
+// against a float64 reference.
+void d3d12_rms_norm_emulate(const float* x, std::size_t x_stride, float* y, std::size_t y_stride,
+                            int n, int rows, float eps);
+
+// Host emulation of shaders/ggml_d3d12_binary_f32.hlsl: y[r][i] =
+// a[r][i] (+|*) b[(r % b_rows)][i], one precise fp32 op per element.
+void d3d12_binary_emulate(bool is_mul, const float* a, std::size_t a_stride, const float* b,
+                          std::size_t b_stride, int b_rows, float* y, std::size_t y_stride, int n,
+                          int rows);
+
+// Host emulation of shaders/ggml_d3d12_swiglu_f32.hlsl: y = act(a) * b with
+// act = silu (SWIGLU) or the tanh-form gelu (GEGLU), ggml's constants. The
+// host expf/tanhf stand in for the GPU's approximate ones: the emulation
+// judges the algebra against float64, the WARP fixtures judge the GPU
+// approximations.
+void d3d12_glu_emulate(bool geglu, const float* a, std::size_t a_stride, const float* b,
+                       std::size_t b_stride, float* y, std::size_t y_stride, int n, int rows);
+
 // The D3D12_Weights buffer type, for llama's tensor_buft_overrides. Null
 // until ggml_d3d12_register() succeeds (always on non-Windows).
 ggml_backend_buffer_type_t ggml_d3d12_weights_buft();
