@@ -123,7 +123,9 @@ Each row is an experiment for an existing owner. Host means Linux or WARP; conso
 
 The bounded #754 CPU reference uses distinct accumulation rules for F16 V.
 At the pinned GGML implementation, the short single-query path rounds each
-value update to FP16, and the 64-query tiled path accumulates values in FP32.
+value update to FP16. The split single-query path at 512 keys accumulates each
+KV chunk in FP16 and combines the chunks in FP32. The 64-query tiled path
+accumulates values in FP32.
 The host fixture uses equal attention scores and a causal mask to isolate
 that distinction and checks the output's head/query order. A GPU parity
 campaign should record the applicable CPU path and compare both shapes.
