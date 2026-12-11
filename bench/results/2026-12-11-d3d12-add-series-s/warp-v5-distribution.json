@@ -1,0 +1,106 @@
+{
+ "mode": "distribution",
+ "adr": "0010, #753 segment gate (declaration v5)",
+ "declaration_sha256": "f793c74e221dee9c4f0f196c0946ee42eaf10eea599a9542763ee20b7f70ea41",
+ "model": "synthetic-qwen2-k-warp-segment",
+ "positions": 136,
+ "min_positions": 136,
+ "confidence": 0.95,
+ "bootstrap": 2000,
+ "seed": 1,
+ "mean_kld_gpu": 1.1906522574139242e-08,
+ "mean_kld_host": 1.1906522574139242e-08,
+ "kld_ratio": 1.0,
+ "kld_ratio_upper_bound": 1.0,
+ "kld_ratio_limit": 2.0,
+ "top1_agreement_gpu": 1.0,
+ "top1_agreement_host": 1.0,
+ "top1_deficit": 0.0,
+ "top1_deficit_upper_bound": 0.0,
+ "top1_margin": 0.01,
+ "pass": true,
+ "rows": [
+  {
+   "prompt": "p1",
+   "positions": 17,
+   "kld_gpu": 2.8778951036799816e-14,
+   "kld_host": 2.8778951036799816e-14,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 6.909181721060931e-15,
+   "kld_host_max": 6.909181721060931e-15
+  },
+  {
+   "prompt": "p2",
+   "positions": 17,
+   "kld_gpu": 1.9944286978797497e-07,
+   "kld_host": 1.9944286978797497e-07,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 1.1006929410839884e-07,
+   "kld_host_max": 1.1006929410839884e-07
+  },
+  {
+   "prompt": "p3",
+   "positions": 17,
+   "kld_gpu": 2.674614117046357e-14,
+   "kld_host": 2.674614117046357e-14,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 8.088324836686013e-15,
+   "kld_host_max": 8.088324836686013e-15
+  },
+  {
+   "prompt": "p4",
+   "positions": 17,
+   "kld_gpu": 1.273261600718285e-13,
+   "kld_host": 1.273261600718285e-13,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 1.0606711858042305e-13,
+   "kld_host_max": 1.0606711858042305e-13
+  },
+  {
+   "prompt": "p5",
+   "positions": 17,
+   "kld_gpu": 1.4400994950564977e-07,
+   "kld_host": 1.4400994950564977e-07,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 1.440099376065973e-07,
+   "kld_host_max": 1.440099376065973e-07
+  },
+  {
+   "prompt": "p6",
+   "positions": 17,
+   "kld_gpu": 1.7825602790457062e-14,
+   "kld_host": 1.7825602790457062e-14,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 7.343133935901733e-15,
+   "kld_host_max": 7.343133935901733e-15
+  },
+  {
+   "prompt": "p7",
+   "positions": 17,
+   "kld_gpu": 2.3693580806918484e-14,
+   "kld_host": 2.3693580806918484e-14,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 6.06115797107865e-15,
+   "kld_host_max": 6.06115797107865e-15
+  },
+  {
+   "prompt": "p8",
+   "positions": 17,
+   "kld_gpu": 1.2758340264188763e-06,
+   "kld_host": 1.2758340264188763e-06,
+   "top1_gpu": 17,
+   "top1_host": 17,
+   "kld_gpu_max": 1.0306047928575679e-06,
+   "kld_host_max": 1.0306047928575679e-06
+  }
+ ],
+ "top1_not_below_floor": true,
+ "top1_not_below_floor_pass": true
+}
