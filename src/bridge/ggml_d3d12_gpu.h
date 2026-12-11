@@ -43,7 +43,8 @@ enum Pso {
     kPsoQ5K = 3,
     kPsoIq4Xs = 4,
     kPsoIq3Xxs = 5,
-    kPsoCount = 6
+    kPsoQ80 = 6,
+    kPsoCount = 7
 };
 
 inline int pso_for(ggml_type t) {
@@ -60,6 +61,8 @@ inline int pso_for(ggml_type t) {
         return kPsoIq4Xs;
     case GGML_TYPE_IQ3_XXS:
         return kPsoIq3Xxs;
+    case GGML_TYPE_Q8_0:
+        return kPsoQ80;
     default:
         return -1;
     }

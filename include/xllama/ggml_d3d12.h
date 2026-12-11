@@ -4,7 +4,7 @@
 // ggml backend "d3d12" — GGUF GPU decode D2 (docs/gguf-gpu-decode.md).
 //
 // A GPU-type ggml device, registered at runtime, that runs MUL_MAT with
-// Q4_0 / Q4_K / Q6_K / Q5_K / IQ4_XS / IQ3_XXS weights, GET_ROWS from a Q6_K
+// Q4_0 / Q4_K / Q6_K / Q5_K / IQ4_XS / IQ3_XXS / Q8_0 weights, GET_ROWS from a Q6_K
 // weight, the F32 bias ADD after a projection and (opt-in) plain F32 ROPE on
 // our D3D12 compute shaders; matmul inputs are quantized to q8 on the CPU
 // first, exactly as the CPU backend does.
@@ -52,14 +52,19 @@ inline constexpr std::uint32_t kD3d12MaxGroups = 65535;
 // Weight types the backend runs when their pipelines exist.
 bool d3d12_weight_type_supported(ggml_type t);
 
-// PSO slots 0–2 (Q4_0, Q4_K, Q6_K) are required at backend init. Slots 3–5
-// (Q5_K, IQ4_XS, IQ3_XXS) are optional: one failed CreateComputePipelineState
-// leaves that type on the CPU and keeps the rest of the backend.
+// PSO slots 0–2 (Q4_0, Q4_K, Q6_K) are required at backend init. Slots 3–6
+// (Q5_K, IQ4_XS, IQ3_XXS, Q8_0) are optional: one failed CreateComputePipelineState
+// leaves that type on the CPU and keeps the rest of the backend. Q8_0's own
+// control is this bit plus its WARP/selftest fixtures (PR A0): #753 C0's
+// knob-off identity is declared for non-Q8_0 models, and Q8_0-weight models
+// are judged against the CPU under ADR 0010 instead of silently joining the
+// segment baseline.
 inline constexpr unsigned kD3d12OptionalMmvQ5K = 1u << 0;
 inline constexpr unsigned kD3d12OptionalMmvIq4Xs = 1u << 1;
 inline constexpr unsigned kD3d12OptionalMmvIq3Xxs = 1u << 2;
+inline constexpr unsigned kD3d12OptionalMmvQ80 = 1u << 3;
 inline constexpr unsigned kD3d12OptionalMmvAll =
-    kD3d12OptionalMmvQ5K | kD3d12OptionalMmvIq4Xs | kD3d12OptionalMmvIq3Xxs;
+    kD3d12OptionalMmvQ5K | kD3d12OptionalMmvIq4Xs | kD3d12OptionalMmvIq3Xxs | kD3d12OptionalMmvQ80;
 
 inline unsigned d3d12_optional_mmv_bit(ggml_type t) {
     switch (t) {
@@ -69,6 +74,8 @@ inline unsigned d3d12_optional_mmv_bit(ggml_type t) {
         return kD3d12OptionalMmvIq4Xs;
     case GGML_TYPE_IQ3_XXS:
         return kD3d12OptionalMmvIq3Xxs;
+    case GGML_TYPE_Q8_0:
+        return kD3d12OptionalMmvQ80;
     default:
         return 0;
     }
@@ -80,11 +87,11 @@ inline bool d3d12_optional_mmv_ready(ggml_type t, unsigned ready) {
 }
 
 // 3×256 IQ3_XXS is a 98-byte unaligned-row correctness case. Packed GB/s is
-// launch-overhead dominated, so the decode speed gate skips it.
+// launch-overhead dominated for it and the 5×256 Q8_0 row-tail case.
 inline bool d3d12_selftest_speed_gated(std::string_view type, int n, int k, int ncols) {
     if (ncols != 1)
         return false;
-    return !(type == "iq3_xxs" && n == 3 && k == 256);
+    return !((type == "iq3_xxs" && n == 3 && k == 256) || (type == "q8_0" && n == 5 && k == 256));
 }
 
 // Packed decode GB/s floors. scripts/verify-d3d12-selftest.py reads them, the
@@ -172,8 +179,8 @@ int d3d12_mm_columns_per_group(ggml_type weight, std::int64_t ncols, int prefill
 int d3d12_mm_threads(std::int64_t k);
 
 // Activations go to the GPU the way the CPU backend feeds its own vec_dot:
-// quantized by ggml's from_float of the weight's vec_dot type (Q4_0 → q8_0,
-// Q4_K / Q5_K / Q6_K / IQ4_XS / IQ3_XXS → q8_K), one row of ggml blocks per
+// quantized by ggml's from_float of the weight's vec_dot type (Q4_0 / Q8_0 →
+// q8_0, Q4_K / Q5_K / Q6_K / IQ4_XS / IQ3_XXS → q8_K), one row of ggml blocks per
 // column. The kernels then
 // sum integers exactly, so GPU and CPU differ only in float summation order
 // (#312: f32 activations changed greedy text).
@@ -541,8 +548,8 @@ bool ggml_d3d12_disabled();
 D3d12DeviceCapabilities ggml_d3d12_device_capabilities();
 
 struct D3d12SelftestRow {
-    std::string type; // q4_0 | q4_k | q6_k | q5_k | iq4_xs | iq3_xxs | get_rows_q6_k | add_f32 |
-                      // rope_{neox,norm}[_staged] | cache_add_q4_0
+    std::string type; // q4_0 | q4_k | q6_k | q5_k | iq4_xs | iq3_xxs | q8_0 | get_rows_q6_k |
+                      // add_f32 | rope_{neox,norm}[_staged] | cache_add_q4_0
     int n = 0, k = 0, ncols = 0;
     // max |gpu - ref| / max |ref|; NMSE (sum e^2 / sum ref^2) for the rope_* rows
     double rel_err = 0.0;

@@ -4,8 +4,8 @@
 // 8 root constants at b0, root SRV
 // t0 (weights, DEFAULT heap), root UAVs u0 (output) and u1 (activations). X is
 // not the f32 tensor: the backend quantizes it on the CPU with ggml's own
-// from_float into the weight's vec_dot type (q8_0 for Q4_0, q8_K for Q4_K /
-// Q5_K / Q6_K / IQ4_XS / IQ3_XXS) — one row of ggml blocks per column,
+// from_float into the weight's vec_dot type (q8_0 for Q4_0 / Q8_0, q8_K for
+// Q4_K / Q5_K / Q6_K / IQ4_XS / IQ3_XXS) — one row of ggml blocks per column,
 // x_stride bytes apart — so the
 // kernels sum integers exactly like the CPU's vec_dot (#312). X and Y live in
 // CPU-visible buffers that stay in UNORDERED_ACCESS, so X is read through a UAV.
@@ -56,6 +56,15 @@ uint ld16(uint a) {
     const uint v = W.Load(a & ~3u);
     return (a & 2u) != 0u ? (v >> 16) : (v & 0xffffu);
 }
+
+// 16 bytes at a 2-byte-aligned address: one Load4 plus one dword, funnel-shifted
+// (2 loads instead of up to 8 for ld32 x4).
+uint4 fun4(uint4 w, uint e, bool odd) {
+    return odd ? uint4((w.x >> 16) | (w.y << 16), (w.y >> 16) | (w.z << 16),
+                       (w.z >> 16) | (w.w << 16), (w.w >> 16) | (e << 16)) : w;
+}
+uint4 ld128(uint a) { const uint b = a & ~3u; return fun4(W.Load4(b), W.Load(b + 16u), (a & 2u) != 0u); }
+uint4 xld128(uint a) { const uint b = a & ~3u; return fun4(X.Load4(b), X.Load(b + 16u), (a & 2u) != 0u); }
 
 // X reads: block_q8_0 is 34 B, so q8_0 columns sit on 2-byte boundaries too.
 uint xld32(uint a) {
