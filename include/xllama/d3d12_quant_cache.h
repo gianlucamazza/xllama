@@ -10,6 +10,7 @@
 
 #include "ggml.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -83,17 +84,15 @@ class D3d12QuantCache {
     // q8 copy whose source bytes changed.
     void invalidate(const ggml_tensor* tensor) {
         const Region w = region(tensor);
-        std::vector<Entry> keep;
-        for (const Entry& e : entries_) {
-            const auto a = reinterpret_cast<std::uintptr_t>(e.key.data);
-            const std::size_t n = e.key.stride * static_cast<std::size_t>(e.ncols);
-            const bool hit =
-                e.key.owner == w.owner ||
-                (w.bytes && n && (w.address <= a ? a - w.address < w.bytes : w.address - a < n));
-            if (!hit)
-                keep.push_back(e);
-        }
-        entries_.swap(keep);
+        const auto stale = [&w](const Entry& entry) {
+            const auto address = reinterpret_cast<std::uintptr_t>(entry.key.data);
+            const auto bytes = entry.key.stride * static_cast<std::size_t>(entry.ncols);
+            return entry.key.owner == w.owner ||
+                   (w.bytes && bytes &&
+                    (w.address <= address ? address - w.address < w.bytes
+                                          : w.address - address < bytes));
+        };
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(), stale), entries_.end());
     }
 
     void clear() {
