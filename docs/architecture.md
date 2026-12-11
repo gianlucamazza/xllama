@@ -1337,6 +1337,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_d3d12_barrier_ranges.cpp`    | `d3d12_barrier_ranges.h` (#753 segment barrier predicates: RAW/WAR/WAW, view and xq ranges, broadcast-operand overlaps)                                  |
 | `test_d3d12_fusion_ownership.cpp`  | `d3d12_fusion_ownership.h` (#753 split ownership, external consumers, and GGML allocator reuse)                                                          |
 | `test_d3d12_rms_norm.cpp`          | `d3d12_rms_norm_reference.h` (#753 CPU norm arithmetic and DAZ/FTZ reference)                                                                            |
+| `test_d3d12_flash_reference.cpp`   | #754 pinned CPU F16 KV reference, causal mask, output permutation and decode/prefill accumulation                                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                                |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                              |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                              |
