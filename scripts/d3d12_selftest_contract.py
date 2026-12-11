@@ -17,6 +17,8 @@ literal to forget (scripts/lan_api_defaults.py does the same for the LAN API):
   rope_cases              kSelftestRopeCases[]       (d3d12-rope.txt)
   prefill_tail_cases      kSelftestPrefillTailCases[] (d3d12-prefill-columns.txt = 4)
   gpu_quant_cases         kSelftestGpuQuantCases[]   (d3d12-gpu-quant.txt)
+  segment_cases           kSelftestSegmentCases[]    (d3d12-segment.txt)
+  segment_nmse_tol        kD3d12SelftestSegmentNmseTol
 
 The case lists are CSV keys, (type, n, k, ncols), in the order the selftest
 emits the rows.
@@ -50,6 +52,8 @@ class Contract(NamedTuple):
     rope_cases: list  # (type, head_dim, heads, tokens)
     prefill_tail_cases: list  # (type name, n, k, ncols)
     gpu_quant_cases: list  # (type, n, k, ncols)
+    segment_cases: list  # (type, n, 0, rows)
+    segment_nmse_tol: float
 
     def speed_gated(self, typ, n, k, ncols):
         """d3d12_selftest_speed_gated: single-column rows, minus the one exception."""
@@ -118,6 +122,12 @@ def load(header=HEADER, source=SOURCE):
         if not m:
             raise RuntimeError(f"{source}: kSelftestGpuQuantCases[] row not understood: {{{row}}}")
         quant.append((m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+    segment = []
+    for row in _table(s, "kSelftestSegmentCases", source):
+        m = re.fullmatch(r'"(\w+)"\s*,\s*(\d+)\s*,\s*(\d+)', row)
+        if not m:
+            raise RuntimeError(f"{source}: kSelftestSegmentCases[] row not understood: {{{row}}}")
+        segment.append((m.group(1), int(m.group(2)), 0, int(m.group(3))))
     return Contract(
         rel_tol=_constant(h, "kD3d12SelftestRelTol", header),
         rope_nmse_tol=_constant(h, "kD3d12SelftestRopeNmseTol", header),
@@ -129,6 +139,8 @@ def load(header=HEADER, source=SOURCE):
         rope_cases=rope,
         prefill_tail_cases=tail,
         gpu_quant_cases=quant,
+        segment_cases=segment,
+        segment_nmse_tol=_constant(h, "kD3d12SelftestSegmentNmseTol", header),
     )
 
 

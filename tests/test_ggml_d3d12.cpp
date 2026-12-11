@@ -828,13 +828,15 @@ TEST_CASE("ggml_d3d12: segment rules (#753)") {
     CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), beyond, 1e-6f), cpu, cpu));
     // Overlapping rows (stride below the row width) are not uniform rows.
     auto* overlap = ggml_view_2d(ctx.get(), storage, 129, 2, 128 * sizeof(float), sizeof(float));
-    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), overlap, 1e-6f), cpu, cpu));
+    CHECK_FALSE(
+        d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), overlap, 1e-6f), cpu, cpu));
     // A 3-D view whose nb[2] breaks the flattened row stride is refused.
-    auto* broken3d = ggml_view_3d(ctx.get(), storage, 32, 2, 2, 64 * sizeof(float),
-                                  100 * sizeof(float), 0);
-    CHECK_FALSE(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), broken3d, 1e-6f), cpu, cpu));
-    auto* flat3d = ggml_view_3d(ctx.get(), storage, 32, 2, 2, 64 * sizeof(float),
-                                128 * sizeof(float), 0);
+    auto* broken3d =
+        ggml_view_3d(ctx.get(), storage, 32, 2, 2, 64 * sizeof(float), 100 * sizeof(float), 0);
+    CHECK_FALSE(
+        d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), broken3d, 1e-6f), cpu, cpu));
+    auto* flat3d =
+        ggml_view_3d(ctx.get(), storage, 32, 2, 2, 64 * sizeof(float), 128 * sizeof(float), 0);
     CHECK(d3d12_segment_supported(ggml_rms_norm_inplace(ctx.get(), flat3d, 1e-6f), cpu, cpu));
 
     // The last structured index must fit uint32 (the bias ADD discipline).
@@ -933,8 +935,7 @@ TEST_CASE("ggml_d3d12: segment RMSNorm and GLU emulation meet the float64 NMSE g
                 const double v = x[static_cast<std::size_t>(r) * x_stride + j];
                 s += v * v;
             }
-            return x[static_cast<std::size_t>(r) * x_stride + i] /
-                   std::sqrt(s / n + 1e-6);
+            return x[static_cast<std::size_t>(r) * x_stride + i] / std::sqrt(s / n + 1e-6);
         });
         MESSAGE("rms_norm n=" << n << " nmse=" << nmse);
         CHECK(nmse <= kNmseLimit);
@@ -959,8 +960,9 @@ TEST_CASE("ggml_d3d12: segment RMSNorm and GLU emulation meet the float64 NMSE g
                           rows);
         const double nmse = segment_nmse(y, y_stride, n, rows, [&](int r, int i) {
             const double v = a[static_cast<std::size_t>(r) * a_stride + i];
-            const double act = geglu ? 0.5 * v * (1.0 + std::tanh(0.79788456080286535587989211986876 *
-                                                                  v * (1.0 + 0.044715 * v * v)))
+            const double act = geglu ? 0.5 * v *
+                                           (1.0 + std::tanh(0.79788456080286535587989211986876 * v *
+                                                            (1.0 + 0.044715 * v * v)))
                                      : v / (1.0 + std::exp(-v));
             return act * b[static_cast<std::size_t>(r) * b_stride + i];
         });

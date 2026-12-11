@@ -438,8 +438,20 @@ and no lower top-1 agreement than the floor, plus the exact-reference product
 check (NMSE 1e-7) on every weight product.
 
 The knob is `d3d12-segment.txt` = `1` (LocalState, read once per process, log
-line `d3d12: segment=`). It gathers the segment's kernels as they land, one PR
-each, and changes nothing until the first one does. The Windows model job runs
+line `d3d12: segment=`). The segment core behind it runs RMS_NORM, the binary
+ADD/MUL (one-row broadcast included, a weight B read through the SRV slot) and
+the GLU ops SWIGLU/GEGLU (split and two-source forms) on the GPU, so the
+elementwise chain between a layer's matmuls shares their submission: a matmul
+input the same batch wrote is q8-quantized on the GPU after a barrier
+(chain-quantize) instead of forcing a host flush. Barriers in segment mode are
+range-tracked (RAW/WAR/WAW over the mapped host buffer and the staging buffer;
+`d3d12_barrier_ranges.h`), replacing the blanket fences; knob-off submissions
+keep the fences and stay byte-identical. Segment is effective only when the
+knob is on, the five-parameter root signature was created, the q8 quantize
+pipelines exist and all three segment pipelines were created (all-or-none);
+otherwise the log line reports `segment=0` and every op keeps its previous
+placement. FLASH_ATTN_EXT and the KV writes (SET_ROWS/CPY) stay on the CPU in
+this scope; they land behind the same knob under #754. The Windows model job runs
 two more arms of `capture.cpp` on this fixture: `windows-warp-segment` (the knob
 on) and `windows-warp-segment-products` (the knob on, every weight `MUL_MAT`
 and its operand captured on the first prompt through `tensor_capture_eval.h`,

@@ -438,6 +438,42 @@ esac
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
                 verify(rows + bad, log=log, gpu_quant=True)
 
+    def test_segment_profile(self):
+        rows = receipt("off")
+        segment = []
+        for typ, n, k, cols in gate.CONTRACT.segment_cases:
+            row = dict(rows[0])
+            if typ in gate.SEGMENT_BINARY:
+                note, err = "nmse=0 max_abs=0 bit_identical=1", "0"
+            else:
+                note, err = "nmse=1e-09 max_abs=0.001 bit_identical=0", "1e-09"
+            row.update(type=typ, n=str(n), k=str(k), ncols=str(cols), rel_err=err, error=note)
+            segment.append(row)
+        log = gate.SEGMENT_LOG + "\n[xllama] d3d12be: segment chain submissions=1 dispatches=5\n"
+        self.assertEqual(verify(rows + segment, log=log, segment=True), len(rows) + len(segment))
+        for candidate, args in [(rows + segment, {}),                              # knob on, profile off
+                                (rows, dict(log=log, segment=True)),               # rows missing
+                                (rows + segment[1:], dict(log=log, segment=True)),
+                                (rows + segment[::-1], dict(log=log, segment=True)),  # order matters
+                                (rows + segment, dict(segment=True)),              # knob not proven
+                                (rows + segment, dict(log=log.replace("submissions=1", "submissions=2"),
+                                                      segment=True)),              # chain flushed
+                                (rows + segment, dict(log=log.replace("dispatches=5", "dispatches=4"),
+                                                      segment=True))]:             # chain op missing
+            with self.subTest(n=len(candidate), args=args), self.assertRaises(ValueError):
+                verify(candidate, **args)
+        for index, changes, message in [
+                (2, {"rel_err": "1e-09", "error": "nmse=1e-09 max_abs=0.001 bit_identical=0"},
+                 "bit-exact"),                                                     # binary row must be exact
+                (0, {"rel_err": "2e-07", "error": "nmse=2e-07 max_abs=0.001 bit_identical=0"},
+                 "exceeds"),                                                       # NMSE over the frozen tol
+                (0, {"error": "-"}, "segment comparison"),
+                (0, {"ok": "0"}, "ok=1")]:
+            bad = [dict(r) for r in segment]
+            bad[index].update(changes)
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                verify(rows + bad, log=log, segment=True)
+
     def test_optional_pipeline_diagnostic(self):
         rows = receipt("off")
         for typ in ("q5_k", "iq4_xs", "iq3_xxs"):

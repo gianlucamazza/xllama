@@ -9,6 +9,7 @@
     #if defined(_WIN32)
 
         #include "ggml_d3d12_gpu.h"
+        #include "xllama/d3d12_barrier_ranges.h"
         #include "xllama/d3d12_quant_cache.h"
 
         #include <algorithm>
@@ -109,6 +110,12 @@ const char* dispatch_op_name(const ggml_tensor* node) {
         return "add";
     case GGML_OP_ROPE:
         return "rope";
+    case GGML_OP_RMS_NORM:
+        return "rms_norm";
+    case GGML_OP_MUL:
+        return "mul";
+    case GGML_OP_GLU:
+        return "swiglu";
     default:
         return "mul_mat";
     }
@@ -126,7 +133,10 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
     D3d12DispatchKind k;
     k.type = ggml_type_name(w->type);
     k.cols = d3d12_cols_class(dispatch_columns(node));
-    if (node->op == GGML_OP_ADD) {
+    if (node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_MUL || node->op == GGML_OP_GLU) {
+        k.op = dispatch_op_name(node);
+        k.threads = kD3d12AddThreads;
+    } else if (node->op == GGML_OP_ADD) {
         k.op = "add";
         k.threads = kD3d12AddThreads;
     } else if (node->op == GGML_OP_ROPE) {
@@ -190,9 +200,53 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
             // A GPU quantize writes the q8 copy that later matmuls of this list
             // read, so one UAV barrier separates a run of quantizes from them.
             bool prev = false, prev_add = false, quant_pending = false;
+            // #753 segment: one rule for every barrier. A dispatch waits (UAV
+            // barrier) when it reads what an earlier unbarriered dispatch
+            // wrote, or writes what one read or wrote (d3d12_barrier_ranges.h).
+            // Ranges are CPU addresses of the mapped host buffer and of xq;
+            // staged copies are CPU-written before submit and weight SRV reads
+            // are immutable within a submission, so neither is tracked.
+            const bool seg_mode = g.options.segment;
+            D3d12BarrierTracker tracker;
+            const auto xq_range = [&](std::size_t off, std::size_t bytes) {
+                return d3d12_offset_range(reinterpret_cast<std::uintptr_t>(g.scratch.xq_ptr), off,
+                                          bytes);
+            };
+            const auto track = [&](const Op& op) {
+                std::vector<D3d12ByteRange> reads, writes;
+                const ggml_tensor* n = op.node;
+                if (op.quant) {
+                    const ggml_tensor* x = n->src[1];
+                    if (!op.staged)
+                        reads.push_back(d3d12_tensor_byte_range(x));
+                    writes.push_back(xq_range(op.xq_off, std::size_t(op.xq_row) * x->ne[1]));
+                } else if (op.seg) {
+                    if (op.sa.kind == Op::SegSrc::Direct)
+                        reads.push_back(d3d12_tensor_byte_range(op.sa.t));
+                    if (op.sb.kind == Op::SegSrc::Direct)
+                        reads.push_back(d3d12_tensor_byte_range(op.sb.t));
+                    writes.push_back(d3d12_tensor_byte_range(n));
+                } else if (n->op == GGML_OP_MUL_MAT) {
+                    reads.push_back(xq_range(op.xq_off, std::size_t(op.xq_row) * n->src[1]->ne[1]));
+                    writes.push_back(d3d12_tensor_byte_range(n));
+                } else {
+                    if ((n->op == GGML_OP_ADD || n->op == GGML_OP_ROPE) && !op.staged)
+                        reads.push_back(d3d12_tensor_byte_range(n->src[0]));
+                    writes.push_back(d3d12_tensor_byte_range(n));
+                }
+                if (dt) { // after_dispatch barriers every dispatch: history restarts
+                    tracker.reset();
+                    tracker.needs_barrier(reads, writes);
+                    return;
+                }
+                if (tracker.needs_barrier(reads, writes) && prev)
+                    cl->ResourceBarrier(1, &uav);
+            };
             for (const Op& op : ops) {
                 const ggml_tensor* node = op.node;
                 const ggml_tensor* w = node->src[0];
+                if (seg_mode)
+                    track(op);
                 if (op.quant) {
                     const ggml_tensor* x = node->src[1];
                     const D3d12QuantDispatch qd = d3d12_quant_dispatch(
@@ -206,7 +260,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                         0,
                         0,
                         0};
-                    if (prev && !dt && prev_add)
+                    if (!seg_mode && prev && !dt && prev_add)
                         cl->ResourceBarrier(1, &uav);
                     prev = true;
                     prev_add = false;
@@ -224,15 +278,76 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                     continue;
                 }
                 if (quant_pending) {
-                    if (!dt)
+                    if (!seg_mode && !dt)
                         cl->ResourceBarrier(1, &uav);
                     quant_pending = false;
                     prev_add = false;
                 }
+                if (op.seg) {
+                    prev = true;
+                    // The GLU seg-3 binding reads B at u2; a Weight-kind B
+                    // would bind A there and silently compute act(A) * A.
+                    // supports_op refuses weight B for GLU; defend the binding.
+                    GGML_ASSERT(op.seg != 3 || op.sb.kind != Op::SegSrc::Weight);
+                    const auto va = [&](const Op::SegSrc& src) -> D3D12_GPU_VIRTUAL_ADDRESS {
+                        return src.kind == Op::SegSrc::Staged
+                                   ? xq_va + src.off
+                                   : Transfer::bind_tensor(g, src.t) + src.off;
+                    };
+                    const bool b_srv = op.sb.kind == Op::SegSrc::Weight;
+                    const D3D12_GPU_VIRTUAL_ADDRESS a_va = va(op.sa);
+                    const D3D12_GPU_VIRTUAL_ADDRESS b_va =
+                        op.sb.kind == Op::SegSrc::None ? a_va : va(op.sb);
+                    // Unread slots still get a valid address: the A input.
+                    cl->SetComputeRootShaderResourceView(1, b_srv ? b_va : a_va);
+                    cl->SetComputeRootUnorderedAccessView(2, Transfer::bind_tensor(g, node));
+                    cl->SetComputeRootUnorderedAccessView(3, a_va);
+                    cl->SetComputeRootUnorderedAccessView(4, b_srv ? a_va : b_va);
+                    const std::uint32_t y_stride =
+                        op.rows > 1 ? static_cast<std::uint32_t>(node->nb[1] / sizeof(float))
+                                    : op.n;
+                    const UINT gx = (op.n + kD3d12AddThreads - 1) / kD3d12AddThreads;
+                    if (op.seg == 1) {
+                        std::uint32_t eps_bits;
+                        std::memcpy(&eps_bits, node->op_params, sizeof(eps_bits));
+                        const std::uint32_t c[8] = {op.n, op.sa.stride, y_stride, eps_bits, 0, 0, 0,
+                                                    0};
+                        cl->SetPipelineState(g.pipelines.pso_rms_norm.Get());
+                        cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                        cl->Dispatch(op.rows, 1, 1);
+                    } else if (op.seg == 2) {
+                        const std::uint32_t c[8] = {op.n,
+                                                    op.sa.stride,
+                                                    op.sb.stride,
+                                                    y_stride,
+                                                    op.b_rows,
+                                                    node->op == GGML_OP_MUL ? 1u : 0u,
+                                                    b_srv ? 1u : 0u,
+                                                    0};
+                        cl->SetPipelineState(g.pipelines.pso_binary.Get());
+                        cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                        cl->Dispatch(gx, op.rows, 1);
+                    } else {
+                        const std::uint32_t c[8] = {op.n,
+                                                    op.sa.stride,
+                                                    op.sb.stride,
+                                                    y_stride,
+                                                    ggml_get_glu_op(node) == GGML_GLU_OP_GEGLU ? 1u
+                                                                                               : 0u,
+                                                    0,
+                                                    0,
+                                                    0};
+                        cl->SetPipelineState(g.pipelines.pso_swiglu.Get());
+                        cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                        cl->Dispatch(gx, op.rows, 1);
+                    }
+                    after_dispatch();
+                    continue;
+                }
                 const bool is_rope = node->op == GGML_OP_ROPE;
                 const bool is_add = node->op == GGML_OP_ADD;
                 const bool fenced = is_add || is_rope;
-                if (prev && !dt && (fenced || prev_add))
+                if (!seg_mode && prev && !dt && (fenced || prev_add))
                     cl->ResourceBarrier(1, &uav);
                 prev = true;
                 prev_add = fenced;
@@ -430,6 +545,9 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         case GGML_OP_GET_ROWS:
         case GGML_OP_ADD:
         case GGML_OP_ROPE:
+        case GGML_OP_RMS_NORM:
+        case GGML_OP_MUL:
+        case GGML_OP_GLU:
             mm.push_back(node);
             break;
         case GGML_OP_NONE:
@@ -548,6 +666,81 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             done.note_write(node);
             continue;
         }
+        const bool bias_add = node->op == GGML_OP_ADD && node->src[1]->buffer &&
+                              node->src[1]->buffer->buft == &kWeightsBuft && g.options.bias_add &&
+                              d3d12_add_supported(node, &kWeightsBuft, &kHostBuft);
+        if (node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_MUL || node->op == GGML_OP_GLU ||
+            (node->op == GGML_OP_ADD && !bias_add)) {
+            GGML_ASSERT(g.options.segment && node->buffer && node->buffer->buft == &kHostBuft);
+            if (ggml_nelements(node) == 0)
+                continue;
+            Op o{node, 0, 0, false};
+            o.n = static_cast<std::uint32_t>(node->ne[0]);
+            o.rows = static_cast<std::uint32_t>(ggml_nrows(node));
+            const ggml_tensor* a = node->src[0];
+            const ggml_tensor* b = node->src[1];
+            std::size_t a_off = 0, b_off = 0;
+            if (node->op == GGML_OP_RMS_NORM) {
+                o.seg = 1;
+                b = nullptr;
+            } else if (node->op == GGML_OP_GLU) {
+                o.seg = 3;
+                if (!b) { // one source: the two halves of each row
+                    const bool swapped = node->op_params[1] != 0;
+                    b = a;
+                    (swapped ? a_off : b_off) =
+                        static_cast<std::size_t>(node->ne[0]) * sizeof(float);
+                }
+            } else {
+                o.seg = 2;
+                o.b_rows = static_cast<std::uint32_t>(ggml_nrows(b));
+            }
+            // Inputs outside our buffers are copied dense (n floats a row) into xq.
+            const auto foreign = [&](const ggml_tensor* t) {
+                return t && !(t->buffer &&
+                              (t->buffer->buft == &kHostBuft || t->buffer->buft == &kWeightsBuft));
+            };
+            const std::size_t row_bytes = static_cast<std::size_t>(o.n) * sizeof(float);
+            const auto staged_bytes = [&](const ggml_tensor* t, std::uint32_t rows) {
+                return foreign(t) ? ((row_bytes * rows + 255) & ~std::size_t(255)) : 0;
+            };
+            const std::uint32_t brows = o.seg == 2 ? o.b_rows : o.rows;
+            const std::size_t need = staged_bytes(a, o.rows) + staged_bytes(b, brows);
+            if (need && used + need > g.scratch.xq_bytes && !flush(Flush::Scratch))
+                return GGML_STATUS_FAILED;
+            if (need && !ensure_xq(g, used + need))
+                return GGML_STATUS_FAILED;
+            const auto take = [&](const ggml_tensor* t, std::size_t off, std::uint32_t rows,
+                                  Op::SegSrc& src) {
+                src.t = t;
+                if (!foreign(t)) {
+                    src.kind =
+                        t->buffer->buft == &kWeightsBuft ? Op::SegSrc::Weight : Op::SegSrc::Direct;
+                    src.off = off;
+                    src.stride =
+                        rows > 1 ? static_cast<std::uint32_t>(t->nb[1] / sizeof(float)) : o.n;
+                    return;
+                }
+                GGML_ASSERT(ggml_backend_buffer_is_host(t->buffer));
+                src.kind = Op::SegSrc::Staged;
+                src.off = used;
+                src.stride = o.n;
+                // Rows are uniformly strided (supports_op), so row r is at r * nb[1].
+                for (std::uint32_t r = 0; r < rows; ++r)
+                    std::memcpy(g.scratch.xq_ptr + used + r * row_bytes,
+                                static_cast<const std::uint8_t*>(t->data) + off + r * t->nb[1],
+                                row_bytes);
+                used += (row_bytes * rows + 255) & ~std::size_t(255);
+            };
+            take(a, a_off, o.rows, o.sa);
+            GGML_ASSERT(o.sa.kind !=
+                        Op::SegSrc::Weight); // A binds as a UAV; supports_op refuses it
+            if (b)
+                take(b, b_off, brows, o.sb);
+            ops.push_back(o);
+            done.note_write(node);
+            continue;
+        }
         if (node->op == GGML_OP_ADD) {
             const ggml_tensor* a = node->src[0];
             const ggml_tensor* b = node->src[1];
@@ -602,11 +795,18 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         }
         // The CPU must see every earlier GPU write to the activation before it
         // can reuse or regenerate the q8 copy. flush waits and drops all staged copies.
-        if (done.needs_flush(x) && !flush(Flush::Input))
-            return GGML_STATUS_FAILED;
         const ggml_type at = d3d12_activation_type(w->type);
         const int k = static_cast<int>(x->ne[0]);
         const int ncols = static_cast<int>(x->ne[1]);
+        // #753 segment: an input this batch wrote is quantized on the GPU
+        // after a barrier, so the layer stays in one submission. The write
+        // already invalidated any stale q8 copy (note_write), so find()
+        // below misses and the quantize dispatch regenerates it.
+        const bool chain = g.options.segment && g.pipelines.pso_quant[0] &&
+                           x->buffer->buft == &kHostBuft && d3d12_quant_dispatch(at, k, ncols).ok &&
+                           done.needs_flush(x);
+        if (!chain && done.needs_flush(x) && !flush(Flush::Input))
+            return GGML_STATUS_FAILED;
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
         const D3d12QuantKey qk{d3d12_tensor_owner(x), x->data, x->nb[1], at, row};
         std::optional<D3d12QuantHit> q = done.find(qk, ncols);
@@ -615,7 +815,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         // needs_flush check above), so the dispatch reads finished data; an
         // input outside the backend's host buffer is copied dense into xq.
         const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
-        if (!q && g.options.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols)) {
+        if (!q && ((g.options.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols)) || chain)) {
             const bool direct = x->buffer->buft == &kHostBuft;
             const std::size_t qbytes =
                 (static_cast<std::size_t>(row) * ncols + 255) & ~std::size_t(255);

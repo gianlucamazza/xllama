@@ -48,8 +48,10 @@ def validate_phases(root, arm, decl):
         flushes = [int(r[k]) for k in ("flush_end", "flush_input", "flush_scratch")]
         # Every submission has one reason, and every call ends with one (#753).
         accounted = sum(flushes) == subs and flushes[0] == calls
-        # Keep == until C2a-2; a segment kernel that adds dispatches will need this widened.
-        dispatch_ok = dispatches == want
+        # The segment arm adds GPU dispatches for the small ops it moves off
+        # the CPU, so it may exceed the declared knob-off count but never
+        # fall below it (mirrors capture.cpp); knob-off keeps exact equality.
+        dispatch_ok = dispatches >= want if arm == SEGMENT_ARM else dispatches == want
         ok = ((dispatch_ok and calls > 0 and subs > 0 and accounted)
               if arm.startswith("windows-warp") else (calls, subs, dispatches, *flushes) == (0,) * 6)
         if not ok:

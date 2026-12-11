@@ -9,6 +9,7 @@
     #if defined(_WIN32)
 
         #include "ggml_d3d12_add_bias_f32_dxil.h"
+        #include "ggml_d3d12_binary_f32_dxil.h"
         #include "ggml_d3d12_get_rows_q6_k_dxil.h"
         #include "ggml_d3d12_gpu.h"
         #include "ggml_d3d12_internal.h"
@@ -32,7 +33,9 @@
         #include "ggml_d3d12_mmv_q6_k_t64_dxil.h"
         #include "ggml_d3d12_quantize_q8_0_dxil.h"
         #include "ggml_d3d12_quantize_q8_k_dxil.h"
+        #include "ggml_d3d12_rms_norm_f32_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
+        #include "ggml_d3d12_swiglu_f32_dxil.h"
 
         #include <algorithm>
         #include <atomic>
@@ -137,8 +140,11 @@ bool init_gpu(Gpu& g) {
     if (stop_after(g, D3d12InitStage::list))
         return false;
     g.options.rope = options.rope;
-    g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), g.options.rope, &err);
-    if (!g.pipelines.root && g.options.rope) {
+    // The segment kernels bind a second activation at u2, the ROPE table slot.
+    g.pipelines.root =
+        d3d12c::create_backend_root_sig(g.device.Get(), g.options.rope || options.segment, &err);
+    g.pipelines.root_has_u2 = g.pipelines.root && (g.options.rope || options.segment);
+    if (!g.pipelines.root && (g.options.rope || options.segment)) {
         // The opt-in must not take the backend down: fall back to the
         // four-parameter signature every other kernel was built against.
         log_output("[xllama] d3d12: ROPE unavailable: " + err + "\n");
@@ -271,8 +277,10 @@ bool init_gpu(Gpu& g) {
     }
     log_output(std::string("[xllama] d3d12: rope=") + (g.options.rope ? "1" : "0") + "\n");
     // GPU q8 activation quantize (ADR 0017): both blobs or neither, so a
-    // missing pipeline keeps every matmul on the CPU quantize.
-    g.options.gpu_quant = options.gpu_quant;
+    // missing pipeline keeps every matmul on the CPU quantize. Segment mode
+    // (#753) quantizes in-batch matmul inputs on the GPU, so it needs these
+    // pipelines even when the gpu_quant knob itself is off.
+    g.options.gpu_quant = options.gpu_quant || options.segment;
     if (g.options.gpu_quant) {
         const D3D12_SHADER_BYTECODE blobs[2] = {
             {kGgmlD3d12QuantizeQ80Dxil, kGgmlD3d12QuantizeQ80DxilSize},
@@ -292,10 +300,38 @@ bool init_gpu(Gpu& g) {
             for (auto& p : g.pipelines.pso_quant)
                 p.Reset();
     }
+    const bool quant_ready = g.options.gpu_quant;
+    g.options.gpu_quant = quant_ready && options.gpu_quant;
     log_output(std::string("[xllama] d3d12: gpu_quant=") + (g.options.gpu_quant ? "1" : "0") +
                "\n");
-    // #753: no segment kernel exists yet, so the knob changes nothing but this line.
-    g.options.segment = options.segment;
+    // #753 segment: RMS_NORM, ADD/MUL and GLU on the GPU, so a layer's
+    // matmuls and the elementwise ops between them share one submission. All
+    // three pipelines or none; segment needs the five-parameter root (u2)
+    // and the quantize pipelines for chain-quantize.
+    g.options.segment = options.segment && g.pipelines.root_has_u2 && quant_ready;
+    if (g.options.segment) {
+        const D3D12_SHADER_BYTECODE blobs[3] = {
+            {kGgmlD3d12RmsNormF32Dxil, kGgmlD3d12RmsNormF32DxilSize},
+            {kGgmlD3d12BinaryF32Dxil, kGgmlD3d12BinaryF32DxilSize},
+            {kGgmlD3d12SwigluF32Dxil, kGgmlD3d12SwigluF32DxilSize}};
+        ComPtr<ID3D12PipelineState>* dst[3] = {&g.pipelines.pso_rms_norm, &g.pipelines.pso_binary,
+                                               &g.pipelines.pso_swiglu};
+        for (int i = 0; i < 3 && g.options.segment; ++i) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+            pd.pRootSignature = g.pipelines.root.Get();
+            pd.CS = blobs[i];
+            hr = g.device->CreateComputePipelineState(
+                &pd, IID_PPV_ARGS(dst[i]->ReleaseAndGetAddressOf()));
+            if (FAILED(hr)) {
+                log_output("[xllama] d3d12: segment kernels unavailable: " +
+                           d3d12c::hr_message("CreateComputePipelineState", hr) + "\n");
+                g.options.segment = false;
+            }
+        }
+        if (!g.options.segment)
+            for (auto* p : dst)
+                p->Reset();
+    }
     log_output(std::string("[xllama] d3d12: segment=") + (g.options.segment ? "1" : "0") + "\n");
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;

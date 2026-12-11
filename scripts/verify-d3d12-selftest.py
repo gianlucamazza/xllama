@@ -39,6 +39,12 @@ PREFILL_COLUMNS_LOG = "[xllama] d3d12: prefill_columns=4"
 # MUL_MAT against the host twin, byte for byte (rel_err is the mismatch
 # fraction, so 0), in place and staged.
 GPU_QUANT_LOG = "[xllama] d3d12: gpu_quant=1"
+# d3d12-segment.txt = 1 (#753): per-kernel rows (binary ADD/MUL bit-exact,
+# RMS_NORM/GLU NMSE-gated) plus the chained graph row, whose log line proves
+# chain-quantize kept RMS_NORM -> MUL -> MUL_MAT -> ADD in one submission.
+SEGMENT_LOG = "[xllama] d3d12: segment=1"
+SEGMENT_BINARY = {"seg_add", "seg_add_bcast", "seg_mul"}
+SEGMENT_CHAIN_LOG = re.compile(r"^\[xllama\] d3d12be: segment chain submissions=1 dispatches=(\d+)$", re.M)
 # The selftest producer logs the process memory limit; uwp-constraints.md §5
 # maps it to the App or Game designation. Throughput floors assume Game
 # (release-readiness.md D1), so under App only the correctness gates apply.
@@ -48,7 +54,7 @@ UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
                          r"t(?:64|128) pipeline unavailable: .+ — type stays on CPU$", re.M)
 
 
-def inventory(unavailable, bias, rope, prefill_columns=False, gpu_quant=False):
+def inventory(unavailable, bias, rope, prefill_columns=False, gpu_quant=False, segment=False):
     expected = {("get_rows_q6_k", n, k, 6) for n, k in CONTRACT.get_rows_cases}
     expected.update(case for case in CONTRACT.mul_mat_cases if case[0] not in unavailable)
     if bias:
@@ -59,6 +65,8 @@ def inventory(unavailable, bias, rope, prefill_columns=False, gpu_quant=False):
         expected.update(CONTRACT.prefill_tail_cases)
     if gpu_quant:
         expected.update(CONTRACT.gpu_quant_cases)
+    if segment:
+        expected.update(CONTRACT.segment_cases)
     return expected
 
 
@@ -76,16 +84,17 @@ def designation(log):
 
 
 def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
-           prefill_columns=False, throughput=True, gpu_quant=False):
+           prefill_columns=False, throughput=True, gpu_quant=False, segment=False):
     if hardware is not None and hardware not in HARDWARE:
         raise ValueError(f"invalid hardware declaration {hardware!r}")
     expected_host = hardware + "-declared" if hardware else None
     unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
-    expected = inventory(unavailable, bias, rope, prefill_columns, gpu_quant)
+    expected = inventory(unavailable, bias, rope, prefill_columns, gpu_quant, segment)
     if bias and CACHE_LOG in log.splitlines():
         expected.add(CACHE)
     mul_mat_types = {case[0] for case in CONTRACT.mul_mat_cases}
     rope_keys = set(CONTRACT.rope_cases)
+    segment_keys = set(CONTRACT.segment_cases)
     reader = csv.DictReader(stream, strict=True)
     if sorted(reader.fieldnames or []) != sorted(FIELDS):
         raise ValueError("missing, duplicate or unexpected CSV column")
@@ -130,6 +139,21 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
             if nmse != err or not math.isfinite(max_abs) or max_abs < 0:
                 raise ValueError(f"{key}: invalid RoPE comparison")
             tolerance = CONTRACT.rope_nmse_tol
+        elif key in segment_keys:
+            note = re.fullmatch(r"nmse=(\S+) max_abs=(\S+) bit_identical=[01]", row["error"])
+            if not note:
+                raise ValueError(f"{key}: missing segment comparison")
+            nmse, max_abs = map(float, note.groups())
+            if not math.isfinite(max_abs) or max_abs < 0:
+                raise ValueError(f"{key}: invalid segment comparison")
+            if typ in SEGMENT_BINARY:
+                if err != 0 or nmse != 0:
+                    raise ValueError(f"{key}: binary segment row is not bit-exact")
+                tolerance = 0
+            else:
+                if nmse != err:
+                    raise ValueError(f"{key}: invalid segment comparison")
+                tolerance = CONTRACT.segment_nmse_tol
         elif key == BIAS:
             if not BIAS_MATCH.fullmatch(row["error"]):
                 raise ValueError(f"{key}: {row['error']}")
@@ -156,6 +180,12 @@ def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hard
         raise ValueError("four-column prefill pipelines were not created in this run")
     if gpu_quant and GPU_QUANT_LOG not in log.splitlines():
         raise ValueError("GPU quantize pipelines were not created in this run")
+    if segment:
+        chain = SEGMENT_CHAIN_LOG.search(log)
+        if ([key for key in ordered if key in segment_keys] != CONTRACT.segment_cases
+                or SEGMENT_LOG not in log.splitlines()
+                or not chain or int(chain.group(1)) < 5):
+            raise ValueError("ordered segment cases or one-submission chain proof missing")
     return len(seen)
 
 
@@ -285,6 +315,8 @@ def main():
                         help="d3d12-prefill-columns.txt = 4: require the four-column tail cases")
     parser.add_argument("--require-gpu-quant", action="store_true",
                         help="d3d12-gpu-quant.txt = 1: require the byte-exact GPU quantize rows")
+    parser.add_argument("--require-segment", action="store_true",
+                        help="d3d12-segment.txt = 1: require the segment kernel and chain rows")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
     args = parser.parse_args()
@@ -292,7 +324,7 @@ def main():
     try:
         if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
                 or args.require_prefill_columns or args.require_gpu_quant
-                or args.hardware) and not args.run_log:
+                or args.require_segment or args.hardware) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         run = designation(log)
@@ -304,7 +336,7 @@ def main():
             count = verify(stream, log, args.require_bias_add, args.require_rope,
                            args.allow_unavailable_mmv, args.hardware, args.require_prefill_columns,
                            throughput=run is None or run[0] == "Game",
-                           gpu_quant=args.require_gpu_quant)
+                           gpu_quant=args.require_gpu_quant, segment=args.require_segment)
         # A SKU-bound run must state its designation; older receipts replay without it.
         if args.hardware and run is None:
             raise ValueError("run log has no app_memory_limit_mb line; designation unknown")

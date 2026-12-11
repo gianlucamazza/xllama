@@ -608,6 +608,11 @@ struct D3d12SelftestRow {
 inline constexpr double kD3d12SelftestRelTol = 1e-5;
 // ROPE against ggml-cpu's ggml_rope_ext: normalised mean squared error (G2).
 inline constexpr double kD3d12SelftestRopeNmseTol = 1e-7;
+// #753 segment kernels vs ggml-cpu (ADR 0010 part 1 class): RMS_NORM, GLU and
+// the chained segment graph are NMSE-gated at the same bound; the binary
+// ADD/MUL rows are bit-exact (inputs keep every operand and result normal,
+// so the Series S subnormal flush #757 cannot engage).
+constexpr double kD3d12SelftestSegmentNmseTol = 1e-7;
 
 const char* d3d12_selftest_csv_header();
 std::string format_d3d12_selftest_row(const D3d12SelftestRow& r, const char* host_label);

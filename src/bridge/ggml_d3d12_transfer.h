@@ -343,6 +343,16 @@ template <class B> struct D3d12Transfer {
         int mode = 0;            // ROPE
         int quant = 0;           // GPU quantize of node's input: 1 q8_0, 2 q8_K (ADR 0017)
         std::size_t x_off = 0;   // quantize: the staged F32 input in g.scratch.xq when `staged`
+        // #753 segment ops (RMS_NORM, ADD/MUL, GLU): up to two F32 inputs.
+        struct SegSrc {
+            enum Kind { None, Direct, Staged, Weight } kind = None;
+            const ggml_tensor* t = nullptr;
+            std::size_t off = 0;      // Direct/Weight: bytes into t; Staged: offset in xq
+            std::uint32_t stride = 0; // floats between rows
+        };
+        int seg = 0; // 0 none, 1 rms_norm, 2 binary, 3 glu
+        SegSrc sa, sb;
+        std::uint32_t n = 0, rows = 0, b_rows = 1;
     };
 
     // The weight a dispatch reads: src[0] for MUL_MAT / GET_ROWS, the bias for ADD.

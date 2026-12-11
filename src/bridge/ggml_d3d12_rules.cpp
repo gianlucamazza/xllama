@@ -243,7 +243,8 @@ bool d3d12_segment_supported(const ggml_tensor* op, ggml_backend_buffer_type_t w
                segment_host_or_none(b, weights_buft, true) && b->ne[0] == a->ne[0] &&
                (ggml_nrows(b) == 1 || ggml_are_same_shape(a, b));
     case GGML_OP_GLU: {
-        if ((ggml_get_glu_op(op) != GGML_GLU_OP_SWIGLU && ggml_get_glu_op(op) != GGML_GLU_OP_GEGLU) ||
+        if ((ggml_get_glu_op(op) != GGML_GLU_OP_SWIGLU &&
+             ggml_get_glu_op(op) != GGML_GLU_OP_GEGLU) ||
             !segment_tensor_ok(a) || !segment_host_or_none(a, weights_buft, false))
             return false;
         if (b)

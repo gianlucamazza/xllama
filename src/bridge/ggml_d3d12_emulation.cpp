@@ -396,7 +396,8 @@ void d3d12_glu_emulate(bool geglu, const float* a, std::size_t a_stride, const f
             const float v = ar[i];
             float act;
             if (geglu) {
-                const float t = 0.79788456080286535587989211986876f * v * (1.0f + 0.044715f * v * v);
+                const float t =
+                    0.79788456080286535587989211986876f * v * (1.0f + 0.044715f * v * v);
                 act = 0.5f * v * (1.0f + std::tanh(t));
             } else {
                 act = v / (1.0f + std::exp(-v));

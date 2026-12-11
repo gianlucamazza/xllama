@@ -29,7 +29,7 @@ const char* dev_name(ggml_backend_dev_t) {
 }
 const char* dev_description(ggml_backend_dev_t) {
     return "xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS matmul, Q6_K get_rows, F32 "
-           "bias add and ROPE)";
+           "bias add and ROPE, segment RMS_NORM/ADD/MUL/GLU with d3d12-segment.txt)";
 }
 void dev_memory(ggml_backend_dev_t, size_t* free, size_t* total) {
     *free = *total = 0;
@@ -170,7 +170,13 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
         return d3d12_rope_supported(d);
     }
     case GGML_OP_ADD:
-        return gpu().options.bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft);
+        if (gpu().options.bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft))
+            return true;
+        return gpu().options.segment && d3d12_segment_supported(op, &kWeightsBuft, &kHostBuft);
+    case GGML_OP_RMS_NORM:
+    case GGML_OP_MUL:
+    case GGML_OP_GLU:
+        return gpu().options.segment && d3d12_segment_supported(op, &kWeightsBuft, &kHostBuft);
     default:
         return false;
     }

@@ -144,6 +144,20 @@ const SelftestQuantCase kSelftestGpuQuantCases[] = {
     {GGML_TYPE_Q4_K, true, "quant_q8_K_staged", 256, 4096, 3},
 };
 
+// #753 segment (d3d12-segment.txt): per-kernel rows plus one chained graph
+// (RMS_NORM -> MUL -> MUL_MAT -> ADD) proving chain-quantize keeps the layer
+// in a single submission. `n` is the row width, `rows` the flattened rows.
+struct SelftestSegmentCase {
+    const char* name;
+    int n;
+    int rows;
+};
+const SelftestSegmentCase kSelftestSegmentCases[] = {
+    {"seg_rms_norm", 2048, 3}, {"seg_rms_norm", 129, 2}, {"seg_add", 2048, 3},
+    {"seg_add_bcast", 129, 4}, {"seg_mul", 2048, 3},     {"seg_swiglu", 1024, 2},
+    {"seg_geglu", 1024, 2},    {"seg_chain", 2048, 2},
+};
+
 } // namespace d3d12_detail
 
 // Random weights in [-1, 1) quantized into `q` (sized ggml_nbytes for n rows
@@ -746,6 +760,213 @@ D3d12SelftestRow run_rope_case(ggml_backend_t backend, const SelftestRopeCase& r
     return row;
 }
 
+// #753 segment kernels against ggml-cpu. Binary ADD/MUL rows are bit-exact:
+// inputs keep every operand and result normal (|x| in [0.25, 2]), so the
+// Series S subnormal flush (#757) cannot engage; denormal bit-exactness of
+// the algebra is host-tested. RMS_NORM, GLU and the chained graph are
+// NMSE-gated (kD3d12SelftestSegmentNmseTol). The chain row additionally
+// requires exactly one submission, proving chain-quantize kept the layer in
+// one batch.
+D3d12SelftestRow run_segment_case(ggml_backend_t backend, const SelftestSegmentCase& seg_case) {
+    const std::string name = seg_case.name;
+    const int n = seg_case.n, rows = seg_case.rows;
+    const bool binary = name == "seg_add" || name == "seg_add_bcast" || name == "seg_mul";
+    const bool chain = name == "seg_chain";
+    D3d12SelftestRow row;
+    row.type = name;
+    row.n = n;
+    row.k = 0;
+    row.ncols = rows;
+
+    ggml_init_params ip = {};
+    ip.mem_size = 24 * ggml_tensor_overhead() + 2 * ggml_graph_overhead();
+    ip.no_alloc = true;
+    ggml_context* ctx_x = ggml_init(ip);
+    ggml_context* ctx_w = ggml_init(ip);
+    ggml_context* ctx_g = ggml_init(ip);
+    ggml_gallocr_t galloc = nullptr;
+    ggml_backend_buffer_t xbuf = nullptr, wbuf = nullptr;
+    auto cleanup = [&] {
+        if (galloc)
+            ggml_gallocr_free(galloc);
+        if (xbuf)
+            ggml_backend_buffer_free(xbuf);
+        if (wbuf)
+            ggml_backend_buffer_free(wbuf);
+        ggml_free(ctx_g);
+        ggml_free(ctx_w);
+        ggml_free(ctx_x);
+    };
+    if (!ctx_x || !ctx_w || !ctx_g) {
+        row.error = "context allocation failed";
+        cleanup();
+        return row;
+    }
+    std::mt19937 rng(7777u + static_cast<unsigned>(n * 131 + rows * 17 + name.size()));
+    std::uniform_real_distribution<float> uni(-2.f, 2.f);
+    std::uniform_real_distribution<float> mag(0.25f, 2.f);
+    const auto fill = [&](std::vector<float>& v) {
+        for (float& e : v)
+            e = binary ? (uni(rng) < 0 ? -mag(rng) : mag(rng)) : uni(rng);
+    };
+
+    const int x_width = name == "seg_swiglu" ? 2 * n : n;
+    ggml_tensor* x = ggml_new_tensor_2d(ctx_x, GGML_TYPE_F32, x_width, rows);
+    ggml_tensor* b = nullptr;
+    ggml_tensor* gamma = nullptr;
+    ggml_tensor* weight = nullptr;
+    ggml_tensor* residual = nullptr;
+    if (name == "seg_add")
+        b = ggml_new_tensor_2d(ctx_x, GGML_TYPE_F32, n, rows);
+    else if (name == "seg_add_bcast")
+        b = ggml_new_tensor_1d(ctx_x, GGML_TYPE_F32, n);
+    else if (name == "seg_geglu")
+        b = ggml_new_tensor_2d(ctx_x, GGML_TYPE_F32, n, rows);
+    else if (name == "seg_mul" || chain)
+        gamma = ggml_new_tensor_1d(ctx_w, GGML_TYPE_F32, n);
+    if (chain) {
+        weight = ggml_new_tensor_2d(ctx_w, GGML_TYPE_Q4_0, n, 256);
+        residual = ggml_new_tensor_2d(ctx_x, GGML_TYPE_F32, 256, rows);
+    }
+    xbuf = ggml_backend_alloc_ctx_tensors_from_buft(ctx_x, &kHostBuft);
+    if (gamma || weight)
+        wbuf = ggml_backend_alloc_ctx_tensors_from_buft(ctx_w, &kWeightsBuft);
+    if (!xbuf || ((gamma || weight) && !wbuf)) {
+        row.error = "buffer allocation failed";
+        cleanup();
+        return row;
+    }
+    std::vector<float> xf(static_cast<std::size_t>(x_width) * rows), bf, gf, rf;
+    fill(xf);
+    ggml_backend_tensor_set(x, xf.data(), 0, xf.size() * sizeof(float));
+    if (b) {
+        bf.assign(static_cast<std::size_t>(ggml_nelements(b)), 0.f);
+        fill(bf);
+        ggml_backend_tensor_set(b, bf.data(), 0, bf.size() * sizeof(float));
+    }
+    if (gamma) {
+        gf.assign(static_cast<std::size_t>(n), 0.f);
+        fill(gf);
+        ggml_backend_tensor_set(gamma, gf.data(), 0, gf.size() * sizeof(float));
+    }
+    std::vector<std::uint8_t> qbytes;
+    if (chain) {
+        d3d12_fill_quantized_uniform(GGML_TYPE_Q4_0, 256, n, rng, qbytes);
+        ggml_backend_tensor_set(weight, qbytes.data(), 0, qbytes.size());
+        rf.assign(static_cast<std::size_t>(256) * rows, 0.f);
+        fill(rf);
+        ggml_backend_tensor_set(residual, rf.data(), 0, rf.size() * sizeof(float));
+    }
+
+    const auto build = [&](ggml_context* c, ggml_tensor* cx, ggml_tensor* cb, ggml_tensor* cg,
+                           ggml_tensor* cw, ggml_tensor* cr) {
+        if (name == "seg_rms_norm")
+            return n == 129 ? ggml_rms_norm_inplace(c, cx, 1e-6f) : ggml_rms_norm(c, cx, 1e-6f);
+        if (name == "seg_add" || name == "seg_add_bcast")
+            return ggml_add(c, cx, cb);
+        if (name == "seg_mul")
+            return ggml_mul(c, cx, cg);
+        if (name == "seg_swiglu")
+            return ggml_swiglu(c, cx);
+        if (name == "seg_geglu")
+            return ggml_geglu_split(c, cx, cb);
+        ggml_tensor* m = ggml_mul(c, ggml_rms_norm(c, cx, 1e-6f), cg);
+        return ggml_add(c, ggml_mul_mat(c, cw, m), cr);
+    };
+    ggml_tensor* y = build(ctx_g, x, b, gamma, weight, residual);
+    ggml_cgraph* graph = ggml_new_graph(ctx_g);
+    ggml_build_forward_expand(graph, y);
+    galloc = ggml_gallocr_new(&kHostBuft);
+    if (!ggml_gallocr_alloc_graph(galloc, graph)) {
+        row.error = "graph allocation failed";
+        cleanup();
+        return row;
+    }
+    const auto counts = [&] {
+        std::lock_guard<std::mutex> lock(gpu().stats.mu);
+        return std::make_pair(gpu().stats.phase.submissions, gpu().stats.phase.dispatches);
+    };
+    const auto before = counts();
+    row.d3d12_ran = ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS;
+    const auto after = counts();
+    if (!row.d3d12_ran) {
+        row.error = "graph_compute failed";
+        cleanup();
+        return row;
+    }
+    row.gpu_ms = gpu().stats.last_gpu_ms;
+    const std::size_t count = static_cast<std::size_t>(ggml_nelements(y));
+    std::vector<float> got(count);
+    ggml_backend_tensor_get(y, got.data(), 0, count * sizeof(float));
+    const auto submissions = after.first - before.first, dispatches = after.second - before.second;
+    if (chain)
+        log_output("[xllama] d3d12be: segment chain submissions=" + std::to_string(submissions) +
+                   " dispatches=" + std::to_string(dispatches) + "\n");
+
+    ggml_init_params rp = {};
+    rp.mem_size = (xf.size() + bf.size() + gf.size() + rf.size() + count) * sizeof(float) * 2 +
+                  qbytes.size() + (4u << 20);
+    ggml_context* rc = ggml_init(rp);
+    if (!rc) {
+        row.error = "reference context allocation failed";
+        cleanup();
+        return row;
+    }
+    ggml_tensor* rx = ggml_new_tensor_2d(rc, GGML_TYPE_F32, x_width, rows);
+    std::memcpy(rx->data, xf.data(), xf.size() * sizeof(float));
+    ggml_tensor* rb = nullptr;
+    if (b) {
+        rb = ggml_new_tensor_2d(rc, GGML_TYPE_F32, b->ne[0], b->ne[1]);
+        std::memcpy(rb->data, bf.data(), bf.size() * sizeof(float));
+    }
+    ggml_tensor* rg = nullptr;
+    if (gamma) {
+        rg = ggml_new_tensor_1d(rc, GGML_TYPE_F32, n);
+        std::memcpy(rg->data, gf.data(), gf.size() * sizeof(float));
+    }
+    ggml_tensor* rw = nullptr;
+    ggml_tensor* rr = nullptr;
+    if (chain) {
+        rw = ggml_new_tensor_2d(rc, GGML_TYPE_Q4_0, n, 256);
+        std::memcpy(rw->data, qbytes.data(), qbytes.size());
+        rr = ggml_new_tensor_2d(rc, GGML_TYPE_F32, 256, rows);
+        std::memcpy(rr->data, rf.data(), rf.size() * sizeof(float));
+    }
+    ggml_tensor* ry = build(rc, rx, rb, rg, rw, rr);
+    ggml_cgraph* rgraph = ggml_new_graph(rc);
+    ggml_build_forward_expand(rgraph, ry);
+    const bool ref_ok = ggml_graph_compute_with_ctx(rc, rgraph, 1) == GGML_STATUS_SUCCESS;
+    double num = 0.0, den = 0.0, max_abs = 0.0;
+    bool finite = ref_ok, identical = ref_ok;
+    if (ref_ok) {
+        const auto* ref = static_cast<const float*>(ry->data);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!std::isfinite(ref[i]) || !std::isfinite(got[i]))
+                finite = false;
+            const double e = static_cast<double>(got[i]) - ref[i];
+            num += e * e;
+            den += static_cast<double>(ref[i]) * ref[i];
+            max_abs = std::max(max_abs, std::fabs(e));
+            identical = identical && std::memcmp(&got[i], &ref[i], sizeof(float)) == 0;
+        }
+    }
+    ggml_free(rc);
+    const double nmse = den > 0.0 ? num / den : num;
+    const bool chained = !chain || (submissions == 1 && dispatches >= 5);
+    row.rel_err = binary && identical ? 0.0 : nmse;
+    row.ok =
+        ref_ok && finite && chained && (binary ? identical : nmse <= kD3d12SelftestSegmentNmseTol);
+    char note[128];
+    std::snprintf(note, sizeof(note), "nmse=%.3g max_abs=%.3g bit_identical=%d", nmse, max_abs,
+                  identical ? 1 : 0);
+    row.error = !ref_ok    ? "cpu reference failed"
+                : !finite  ? "non-finite segment output"
+                : !chained ? "segment chain left one submission"
+                           : note;
+    cleanup();
+    return row;
+}
+
 } // namespace
 
 D3d12SelftestRow run_d3d12_cache_graphs(ggml_backend_t backend) {
@@ -820,6 +1041,9 @@ void run_d3d12_selftest(std::vector<D3d12SelftestRow>* out) {
     if (gpu().options.gpu_quant)
         for (const auto& qc : kSelftestGpuQuantCases)
             out->push_back(run_quant_case(backend, qc));
+    if (gpu().options.segment)
+        for (const auto& seg : kSelftestSegmentCases)
+            out->push_back(run_segment_case(backend, seg));
     for (const auto& gr : kSelftestGetRowsCases)
         out->push_back(run_get_rows_case(backend, gr.n, gr.k));
     // The first ROPE row ran before the matmul cases, above.
