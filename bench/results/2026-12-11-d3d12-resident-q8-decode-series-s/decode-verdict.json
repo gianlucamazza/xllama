@@ -1,0 +1,82 @@
+{
+  "pass": true,
+  "positions": 638,
+  "counters": {
+    "t01": {
+      "before-upgrade": {
+        "prefill": {
+          "calls": 95850,
+          "submissions": 132640,
+          "dispatches": 245703,
+          "flush_input": 37801,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 18901
+        },
+        "decode": {
+          "calls": 142,
+          "submissions": 199,
+          "dispatches": 367,
+          "flush_input": 57,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29
+        }
+      },
+      "resident-q8-decode": {
+        "prefill": {
+          "calls": 95850,
+          "submissions": 113739,
+          "dispatches": 264604,
+          "flush_input": 18900,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 18901
+        },
+        "decode": {
+          "calls": 142,
+          "submissions": 170,
+          "dispatches": 396,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29
+        }
+      }
+    },
+    "t02": {
+      "before-upgrade": {
+        "prefill": {
+          "calls": 85058,
+          "submissions": 117706,
+          "dispatches": 218039,
+          "flush_input": 33545,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 16773
+        },
+        "decode": {
+          "calls": 142,
+          "submissions": 199,
+          "dispatches": 367,
+          "flush_input": 57,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29
+        }
+      },
+      "resident-q8-decode": {
+        "prefill": {
+          "calls": 85058,
+          "submissions": 100933,
+          "dispatches": 234812,
+          "flush_input": 16772,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 16773
+        },
+        "decode": {
+          "calls": 142,
+          "submissions": 170,
+          "dispatches": 396,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29
+        }
+      }
+    }
+  }
+}
