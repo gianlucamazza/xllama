@@ -84,9 +84,10 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
     const bool norm = op == Operator::Norm || op == Operator::NormMul;
     const bool swiglu = op == Operator::SwiGlu;
     constexpr UINT columns = 2, pitch = width + 4, x_offset = 1, bias_offset = 2;
+    constexpr UINT up_pitch = width + 7;
     constexpr float epsilon = 1e-5f;
     std::array<float, x_offset + columns * pitch> x;
-    std::array<float, bias_offset + columns * pitch> bias;
+    std::array<float, bias_offset + columns * up_pitch> bias;
     x.fill(-333.25f);
     bias.fill(777.5f);
     for (UINT i = 0; i < width; ++i) {
@@ -109,7 +110,7 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
     if (swiglu) {
         for (UINT c = 0; c < columns; ++c) {
             for (UINT i = 0; i < width; ++i)
-                bias[bias_offset + c * pitch + i] =
+                bias[bias_offset + c * up_pitch + i] =
                     (static_cast<int>((i * 3 + c) % 17) - 8) * 0.25f;
             x[x_offset + c * pitch] = -100.0f;
             x[x_offset + c * pitch + 1] = 100.0f;
@@ -123,7 +124,7 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
                 const auto x_index = x_offset + c * pitch + i;
                 const float value = x[x_index];
                 expected[x_index] =
-                    (value / (1.0f + std::exp(-value))) * bias[bias_offset + c * pitch + i];
+                    (value / (1.0f + std::exp(-value))) * bias[bias_offset + c * up_pitch + i];
             }
         }
     } else if (norm) {
@@ -224,7 +225,7 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
     list->SetComputeRootSignature(root.Get());
     UINT params[8] = {width, pitch, pitch};
     if (swiglu)
-        params[3] = pitch;
+        params[3] = up_pitch;
     else if (norm)
         std::memcpy(&params[3], &epsilon, sizeof(epsilon));
     list->SetComputeRoot32BitConstants(0, 8, params, 0);
