@@ -465,9 +465,55 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     std::vector<RopeTable> tables;
     std::size_t used = 0;
     enum class Flush { End, Input, Scratch };
+    // Capture the first Q projection and its bias in the same submission.
+    // Log offsets relative to their GGML owners instead of process addresses.
+    const auto trace_q_bias = [&](const char* boundary) {
+        if (!g.options.segment || !g.options.dispatch_timing)
+            return;
+        for (std::size_t i = 1; i < ops.size(); ++i) {
+            const Op& projection = ops[i - 1];
+            const Op& add = ops[i];
+            if (projection.quant || projection.node->op != GGML_OP_MUL_MAT ||
+                add.node->op != GGML_OP_ADD || add.node->src[0] != projection.node ||
+                std::strcmp(projection.node->src[0]->name, "blk.0.attn_q.weight") != 0)
+                continue;
+            const auto trace_tensor = [](const char* role, const ggml_tensor* tensor) {
+                const auto* owner = d3d12_tensor_owner(tensor);
+                const auto offset = reinterpret_cast<std::uintptr_t>(tensor->data) -
+                                    reinterpret_cast<std::uintptr_t>(owner->data);
+                char line[512];
+                std::snprintf(line, sizeof(line),
+                              "[xllama] d3d12-segment-trace role=%s tensor=%s owner=%s "
+                              "offset=%zu bytes=%zu ne=%lld,%lld,%lld,%lld nb=%zu,%zu,%zu,%zu\n",
+                              role, tensor->name, owner->name, static_cast<std::size_t>(offset),
+                              ggml_nbytes(tensor), static_cast<long long>(tensor->ne[0]),
+                              static_cast<long long>(tensor->ne[1]),
+                              static_cast<long long>(tensor->ne[2]),
+                              static_cast<long long>(tensor->ne[3]), tensor->nb[0], tensor->nb[1],
+                              tensor->nb[2], tensor->nb[3]);
+                log_output(line);
+            };
+            char line[256];
+            std::snprintf(line, sizeof(line),
+                          "[xllama] d3d12-segment-trace projection=%zu add=%zu dispatches=%zu "
+                          "boundary=%s q8_offset=%zu q8_row=%u add_staged=%d\n",
+                          i - 1, i, ops.size(), boundary, projection.xq_off, projection.xq_row,
+                          static_cast<int>(add.staged));
+            log_output(line);
+            trace_tensor("activation", projection.node->src[1]);
+            trace_tensor("weight", projection.node->src[0]);
+            trace_tensor("projection", projection.node);
+            trace_tensor("bias", add.node->src[1]);
+            trace_tensor("output", add.node);
+            return;
+        }
+    };
     auto flush = [&](Flush why) -> bool {
         if (ops.empty())
             return true;
+        trace_q_bias(why == Flush::End     ? "split_end"
+                     : why == Flush::Input ? "cpu_input"
+                                           : "scratch");
         const bool ok = submit_ops(g, ops);
         if (ok)
             ++(why == Flush::End     ? g.stats.phase.flush_end
