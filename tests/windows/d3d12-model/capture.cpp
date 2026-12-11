@@ -52,6 +52,7 @@ static void capture(const std::string& model_path, const json& declaration, cons
         // Explicit options: the run never depends on knob files in the working directory.
         xllama::D3d12BackendOptions options;
         options.segment = segment;
+        options.bias_add = segment;
         if (!xllama::ggml_d3d12_set_options(options))
             throw std::runtime_error("D3D12 options: backend already initialised");
         std::string error;
@@ -138,6 +139,9 @@ static void capture(const std::string& model_path, const json& declaration, cons
             const bool available = xllama::ggml_d3d12_take_stats(&stats);
             if (warp && !available)
                 throw std::runtime_error("D3D12 counters unavailable");
+            if (segment && stats.tracked_bias_submissions == 0)
+                throw std::runtime_error(
+                    "segment arm did not submit a tracked projection + bias ADD");
             calls = stats.calls;
             submissions = stats.submissions;
             dispatches = stats.dispatches;

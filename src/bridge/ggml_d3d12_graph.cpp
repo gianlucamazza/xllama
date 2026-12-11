@@ -9,6 +9,7 @@
     #if defined(_WIN32)
 
         #include "ggml_d3d12_gpu.h"
+        #include "xllama/d3d12_barrier_ranges.h"
         #include "xllama/d3d12_quant_cache.h"
 
         #include <algorithm>
@@ -162,6 +163,12 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     D3D12_RESOURCE_BARRIER uav = {};
     uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     uav.UAV.pResource = nullptr;
+    // The qualified segment is a complete submission. Mixed submissions keep
+    // their existing barriers, including GPU quantization and RoPE.
+    const bool tracked_bias = g.options.segment && ops.size() == 2 && !ops[0].quant &&
+                              !ops[1].quant && ops[0].node->op == GGML_OP_MUL_MAT &&
+                              ops[1].node->op == GGML_OP_ADD && !ops[1].staged &&
+                              ops[1].node->src[0] == ops[0].node;
     const double exec_before = g.stats.phase.exec_wait_ms;
     // Charged with n_dispatches, only once the list has run.
     std::uint64_t c4_dispatches = 0;
@@ -189,6 +196,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
             // barrier on both sides (dt already puts one after each dispatch).
             // A GPU quantize writes the q8 copy that later matmuls of this list
             // read, so one UAV barrier separates a run of quantizes from them.
+            D3d12BarrierTracker tracker;
             bool prev = false, prev_add = false, quant_pending = false;
             for (const Op& op : ops) {
                 const ggml_tensor* node = op.node;
@@ -232,8 +240,16 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 const bool is_rope = node->op == GGML_OP_ROPE;
                 const bool is_add = node->op == GGML_OP_ADD;
                 const bool fenced = is_add || is_rope;
-                if (prev && !dt && (fenced || prev_add))
+                if (tracked_bias && !dt) {
+                    const auto input = is_add
+                                           ? d3d12_tensor_byte_range(node->src[0])
+                                           : d3d12_byte_range(g.scratch.xq_ptr + op.xq_off,
+                                                              op.xq_row * std::size_t(node->ne[1]));
+                    if (tracker.needs_barrier({input}, {d3d12_tensor_byte_range(node)}))
+                        cl->ResourceBarrier(1, &uav);
+                } else if (prev && !dt && (fenced || prev_add)) {
                     cl->ResourceBarrier(1, &uav);
+                }
                 prev = true;
                 prev_add = fenced;
                 Transfer::bind_dispatch(g, cl, op, xq_va);
@@ -413,6 +429,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     g.stats.n_c4_dispatches += c4_dispatches;
     g.stats.n_quant_dispatches += quant_dispatches;
     g.stats.phase.dispatches += ops.size();
+    if (tracked_bias && !dt)
+        ++g.stats.phase.tracked_bias_submissions;
     return true;
 }
 
