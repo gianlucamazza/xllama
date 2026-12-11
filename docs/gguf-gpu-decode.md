@@ -380,7 +380,9 @@ twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cach
 The [Series S cache regression receipt](../bench/results/2026-12-11-d3d12-cache-series-s/README.md)
 covers the existing dispatch path after #1207. The
 [Series S Q8_0 self-test receipt](../bench/results/2026-12-11-d3d12-q8-0-series-s/README.md)
-records the separate #1208 candidate and its throughput gate failure.
+records the separate #1208 candidate and its throughput gate failure. The
+[Q8_0 model control](../bench/results/2026-12-11-d3d12-q8-0-model-control/README.md)
+records its separate ADR 0010 distribution result.
 
 The identity key from #534 keeps an allocator's new tensor from hitting the
 previous owner's quantized copy. An earlier write through a different owner
@@ -2179,6 +2181,14 @@ neither knob file Coder-1.5B takes 170 (6 × 28 + 2). The Series X comparisons
 reported in #511 (operator-declared; `logits.flag`, every 16th prompt position
 of `long-1k`, ubatch 512 and 1, all three models, A = bias ADD on, B = bias ADD
 and ROPE on) matched logits byte for byte between the arms.
+
+#### Series S projection and bias ADD segment
+
+The opt-in projection/bias segment in #1211 was qualified on Series S for
+Qwen2.5-Coder-1.5B Q4_K_M. The
+[console and WARP receipts](../bench/results/2026-12-11-d3d12-add-series-s/README.md)
+record the model trace, byte comparisons, paired timing and client
+disconnect recovery. The segment switch remains opt-in.
 
 #### Series S ROPE preregistration (proposal)
 

@@ -22,6 +22,13 @@ The CPU computes each square in float, accumulates in `ggml_float` (double),
 rounds the mean to float, and forms the scale with `1.0f / sqrtf(mean + eps)`.
 The fused path multiplies by the scale and the broadcast weight.
 
+Operator parity applies to rows with finite F32 inputs and broadcast weights
+for which the reference produces a positive finite `mean + eps` and finite
+outputs. Use a finite positive normal epsilon for qualification. A zero
+denominator, including when a subnormal epsilon flushes to zero, or a
+reference square that overflows to infinity places the row outside this
+comparison domain.
+
 Reuse the `1e-7` operator NMSE limit from
 [ADR 0010](0010-logit-parity-reference-spread.md) per tested output tensor
 against that CPU result. Record max

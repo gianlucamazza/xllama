@@ -5,6 +5,7 @@
 
 #include "ggml-cpu.h"
 #include "ggml.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
@@ -21,7 +22,8 @@ TEST_CASE("d3d12 RMS norm reference follows pinned ggml CPU arithmetic") {
     REQUIRE(ctx);
     auto* input = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, width, rows);
     auto* weight = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, width);
-    auto* result = ggml_mul(ctx.get(), ggml_rms_norm(ctx.get(), input, epsilon), weight);
+    auto* norm = ggml_rms_norm(ctx.get(), input, epsilon);
+    auto* result = ggml_mul(ctx.get(), norm, weight);
     auto* graph = ggml_new_graph_custom(ctx.get(), 16, false);
     ggml_build_forward_expand(graph, result);
     auto* x = ggml_get_data_f32(input);
@@ -30,7 +32,12 @@ TEST_CASE("d3d12 RMS norm reference follows pinned ggml CPU arithmetic") {
         x[i] = static_cast<float>(i % 31 - 15) / (i < width ? 8.0f : 8192.0f);
     for (int i = 0; i < width; ++i)
         w[i] = static_cast<float>(i % 17 - 8) / 4.0f;
+    constexpr float sentinel = 12345.0f;
+    const auto intermediate = ggml_get_data_f32(norm);
+    std::fill_n(intermediate, width * rows, sentinel);
     REQUIRE(ggml_graph_compute_with_ctx(ctx.get(), graph, 1) == GGML_STATUS_SUCCESS);
+    REQUIRE(std::all_of(intermediate, intermediate + width * rows,
+                        [](float value) { return value == sentinel; }));
     const auto* expected = ggml_get_data_f32(result);
     std::vector<float> actual(width);
     for (int row = 0; row < rows; ++row) {
