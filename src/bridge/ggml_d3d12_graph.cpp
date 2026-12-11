@@ -113,6 +113,8 @@ const char* dispatch_op_name(const ggml_tensor* node) {
         return "rms_norm";
     case GGML_OP_MUL:
         return "mul";
+    case GGML_OP_GLU:
+        return "swiglu";
     case GGML_OP_ROPE:
         return "rope";
     default:
@@ -135,6 +137,9 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
     if (node->op == GGML_OP_ADD || node->op == GGML_OP_MUL || node->op == GGML_OP_RMS_NORM) {
         k.op = dispatch_op_name(node);
         k.threads = node->op == GGML_OP_ADD ? kD3d12AddThreads : kD3d12RmsThreads;
+    } else if (node->op == GGML_OP_GLU) {
+        k.op = "swiglu";
+        k.threads = kD3d12SwiGluThreads;
     } else if (node->op == GGML_OP_ROPE) {
         k.op = "rope";
         k.threads = kD3d12RopeThreads;
@@ -179,6 +184,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     std::uint64_t c4_dispatches = 0;
     std::uint64_t quant_dispatches = 0;
     std::uint64_t norm_mul_dispatches = 0;
+    std::uint64_t swiglu_dispatches = 0;
     const bool ran = Transfer::run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -247,7 +253,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 const bool is_add = node->op == GGML_OP_ADD;
                 const bool is_norm = node->op == GGML_OP_RMS_NORM;
                 const bool is_mul = node->op == GGML_OP_MUL;
-                const bool fenced = is_add || is_rope || is_norm || is_mul;
+                const bool is_swiglu = node->op == GGML_OP_GLU;
+                const bool fenced = is_add || is_rope || is_norm || is_mul || is_swiglu;
                 if (tracked_bias && !dt) {
                     const auto input = is_add
                                            ? d3d12_tensor_byte_range(node->src[0])
@@ -261,6 +268,20 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 prev = true;
                 prev_add = fenced;
                 Transfer::bind_dispatch(g, cl, op, xq_va);
+                if (is_swiglu) {
+                    const std::uint32_t c[8] = {
+                        static_cast<std::uint32_t>(node->ne[0]),
+                        static_cast<std::uint32_t>(node->src[0]->nb[1] / sizeof(float)),
+                        static_cast<std::uint32_t>(node->nb[1] / sizeof(float)),
+                        static_cast<std::uint32_t>(node->src[1]->nb[1] / sizeof(float))};
+                    cl->SetPipelineState(g.pipelines.pso_swiglu.Get());
+                    cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                    cl->Dispatch((c[0] + kD3d12SwiGluThreads - 1) / kD3d12SwiGluThreads,
+                                 static_cast<UINT>(node->ne[1]), 1);
+                    ++swiglu_dispatches;
+                    after_dispatch();
+                    continue;
+                }
                 if (is_rope) {
                     const ggml_tensor* x = node->src[0];
                     const std::uint32_t nd = static_cast<std::uint32_t>(op.n_dims);
@@ -445,12 +466,14 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 return;
             }
             const ggml_tensor* w = Transfer::dispatch_weight(node);
-            const double bytes = node->op == GGML_OP_ADD || node->op == GGML_OP_ROPE ||
-                                         node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_MUL
-                                     ? static_cast<double>(ggml_nbytes(w))
-                                 : node->op == GGML_OP_GET_ROWS
-                                     ? static_cast<double>(w->nb[1]) * node->ne[1]
-                                     : static_cast<double>(w->nb[1]) * w->ne[1];
+            const double bytes =
+                node->op == GGML_OP_GLU
+                    ? static_cast<double>(ggml_nbytes(w) + ggml_nbytes(node->src[1]))
+                : node->op == GGML_OP_ADD || node->op == GGML_OP_ROPE ||
+                        node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_MUL
+                    ? static_cast<double>(ggml_nbytes(w))
+                : node->op == GGML_OP_GET_ROWS ? static_cast<double>(w->nb[1]) * node->ne[1]
+                                               : static_cast<double>(w->nb[1]) * w->ne[1];
             auto kind = dispatch_kind(node);
             if (ops[i].fused_norm)
                 kind.op = "rms_norm_mul";
@@ -465,6 +488,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     g.stats.n_quant_dispatches += quant_dispatches;
     g.stats.phase.dispatches += ops.size();
     g.stats.phase.rms_norm_mul_dispatches += norm_mul_dispatches;
+    g.stats.phase.swiglu_dispatches += swiglu_dispatches;
     if (tracked_bias && !dt)
         ++g.stats.phase.tracked_bias_submissions;
     return true;
@@ -518,6 +542,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         case GGML_OP_ROPE:
         case GGML_OP_MUL:
         case GGML_OP_RMS_NORM:
+        case GGML_OP_GLU:
             mm.push_back({node, 0, 0});
             break;
         case GGML_OP_NONE:
@@ -683,6 +708,13 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             done.note_write(node);
             continue;
         }
+        if (node->op == GGML_OP_GLU) {
+            GGML_ASSERT(d3d12_swiglu_supported(node, &kHostBuft));
+            candidate.staged = false;
+            ops.push_back(candidate);
+            done.note_write(node);
+            continue;
+        }
         if (node->op == GGML_OP_ADD || node->op == GGML_OP_MUL || node->op == GGML_OP_RMS_NORM) {
             const ggml_tensor* a = candidate.input();
             if (node->op != GGML_OP_RMS_NORM) {
@@ -748,13 +780,14 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         const bool can_gpu_quant = g.options.gpu_quant && qd.ok;
         const bool prefill = d3d12_gpu_quant_applies(ncols);
         const bool pending = done.needs_flush(x);
-        // Keep ordinary single-column quantization on CPU. An exact fused
-        // Q8_K producer can use the GPU to avoid a whole submission boundary.
-        const bool read_pending = pending && g.options.segment && direct && can_gpu_quant &&
-                                  (prefill || (ncols == 1 && at == GGML_TYPE_Q8_K)) &&
-                                  std::any_of(ops.begin(), ops.end(), [x](const Op& op) {
-                                      return op.node == x && op.fused_norm;
-                                  });
+        // A direct Q8_K pointwise result can stay on GPU even for a single
+        // column when the quantizer avoids a submission boundary.
+        const bool read_pending =
+            pending && g.options.segment && direct && can_gpu_quant &&
+            (prefill || (ncols == 1 && at == GGML_TYPE_Q8_K)) &&
+            std::any_of(ops.begin(), ops.end(), [x](const Op& op) {
+                return op.node == x && (op.fused_norm || op.node->op == GGML_OP_GLU);
+            });
         const bool gpu_quant = can_gpu_quant && (prefill || read_pending);
         // CPU packing and staging need a completed producer. A direct GPU
         // read of this fused result uses a UAV barrier in the same submission.

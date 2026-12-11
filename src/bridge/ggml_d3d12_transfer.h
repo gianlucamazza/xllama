@@ -361,13 +361,15 @@ template <class B> struct D3d12Transfer {
     // The singleton already owns the scratch used for staged inputs and ROPE tables.
     static void bind_dispatch(Gpu& g, CommandList* cl, const Op& op, GpuAddress xq) {
         const ggml_tensor* node = op.node;
-        if (node->op != GGML_OP_ROPE && node->op != GGML_OP_RMS_NORM)
+        if (node->op != GGML_OP_ROPE && node->op != GGML_OP_RMS_NORM && node->op != GGML_OP_GLU)
             cl->SetComputeRootShaderResourceView(1, bind_tensor(g, dispatch_weight(node)));
         cl->SetComputeRootUnorderedAccessView(2, bind_tensor(g, node));
         cl->SetComputeRootUnorderedAccessView(3, op.staged ? xq + op.xq_off
                                                            : bind_tensor(g, op.input()));
         if (node->op == GGML_OP_ROPE)
             cl->SetComputeRootUnorderedAccessView(4, xq + op.tab_off);
+        else if (node->op == GGML_OP_GLU)
+            cl->SetComputeRootUnorderedAccessView(4, bind_tensor(g, node->src[1]));
     }
 
     static void poll_submission_retirement() {

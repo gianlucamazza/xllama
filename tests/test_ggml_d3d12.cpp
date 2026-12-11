@@ -736,6 +736,21 @@ TEST_CASE("ggml_d3d12: GET_ROWS rules and tied-embedding placement") {
 #endif
 }
 
+TEST_CASE("ggml_d3d12: SwiGLU placement accepts only contiguous split F32 operands") {
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({128 * 1024, nullptr, true}), ggml_free);
+    REQUIRE(ctx);
+    auto* gate = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 129, 2);
+    auto* up = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 129, 2);
+    auto* packed = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 258, 2);
+    auto* padded = ggml_view_2d(ctx.get(), packed, 129, 2, 258 * sizeof(float), 0);
+    CHECK(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), gate, up), nullptr));
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu(ctx.get(), packed), nullptr));
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), padded, up), nullptr));
+    auto* half = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, 129, 2);
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), half, half), nullptr));
+}
+
 TEST_CASE("ggml_d3d12: bias ADD rules") {
     // Qcur = ggml_add(Qcur, wq_b) in build_qkv: Qwen2.5-Coder-3B q_proj, decode.
     D3d12AddDesc d;
@@ -1670,7 +1685,7 @@ TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session 
     CHECK_FALSE(host.take("prefill").has_value());
 }
 
-TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked (#1024, #753)") {
+TEST_CASE("d3d12 backend options: read from the seven knob files, off unless asked (#1024, #753)") {
     using xllama::D3d12BackendOptions;
     std::vector<std::string> asked;
     const auto none = xllama::d3d12_backend_options_from([&](const char* name) {
@@ -1684,11 +1699,13 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK(none.prefill_columns == 1);
     CHECK_FALSE(none.segment);
     CHECK_FALSE(none.rms_norm);
+    CHECK_FALSE(none.swiglu);
     // The backend reads exactly these files, each once.
     std::sort(asked.begin(), asked.end());
     CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
                                             "d3d12-gpu-quant.txt", "d3d12-prefill-columns.txt",
-                                            "d3d12-rope.txt", "d3d12-segment.txt"});
+                                            "d3d12-rope.txt", "d3d12-segment.txt",
+                                            "d3d12-swiglu.txt"});
 
     const auto all = xllama::d3d12_backend_options_from([](const char* name) {
         return std::string(name) == "d3d12-prefill-columns.txt" ? std::string(" 4\n")
@@ -1701,6 +1718,7 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK(all.prefill_columns == 4);
     CHECK(all.segment);
     CHECK(all.rms_norm);
+    CHECK(all.swiglu);
 
     // One knob does not switch another on, and a value that is not the knob's
     // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).

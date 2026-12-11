@@ -174,6 +174,8 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
     case GGML_OP_MUL:
         return gpu().pipelines.pso_rms_norm &&
                d3d12_segment_elementwise_supported(op, &kWeightsBuft, &kHostBuft);
+    case GGML_OP_GLU:
+        return gpu().pipelines.pso_swiglu && d3d12_swiglu_supported(op, &kHostBuft);
     case GGML_OP_ADD:
         return gpu().options.bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft);
     default:

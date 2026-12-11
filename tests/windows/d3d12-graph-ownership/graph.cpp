@@ -261,20 +261,25 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
             run(true, false, Intermediate::Hidden, 1, true)); // CPU ADD, GPU norm
 }
 
-void check_norm_quant_submission(ggml_backend_t backend, int columns, ggml_type weight_type,
-                                 bool gpu_quant) {
+void check_pointwise_quant_submission(ggml_backend_t backend, int columns, ggml_type weight_type,
+                                      bool gpu_quant, bool swiglu = false) {
     constexpr int width = 256;
     constexpr int rows = 2;
     const ggml_init_params params{128 * 1024, nullptr, true};
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
     using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
     Context weights(ggml_init(params), ggml_free), ctx(ggml_init(params), ggml_free);
-    require(weights && ctx, "norm to quant contexts");
+    require(weights && ctx, "pointwise to quant contexts");
     auto* scale = ggml_new_tensor_1d(weights.get(), GGML_TYPE_F32, width);
     auto* matrix = ggml_new_tensor_2d(weights.get(), weight_type, width, rows);
     auto* input = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, width, columns);
-    auto* norm = ggml_rms_norm(ctx.get(), input, 1e-5f);
-    auto* scaled = ggml_mul(ctx.get(), norm, scale);
+    auto* gate_weights =
+        swiglu ? ggml_new_tensor_2d(weights.get(), weight_type, width, width) : nullptr;
+    auto* gate = swiglu ? ggml_mul_mat(ctx.get(), gate_weights, input) : nullptr;
+    auto* up = swiglu ? ggml_mul_mat(ctx.get(), gate_weights, input) : nullptr;
+    auto* norm = swiglu ? nullptr : ggml_rms_norm(ctx.get(), input, 1e-5f);
+    auto* scaled =
+        swiglu ? ggml_swiglu_split(ctx.get(), gate, up) : ggml_mul(ctx.get(), norm, scale);
     auto* result = ggml_mul_mat(ctx.get(), matrix, scaled);
     auto* second = ggml_mul_mat(ctx.get(), matrix, scaled);
     ggml_set_output(result);
@@ -288,36 +293,102 @@ void check_norm_quant_submission(ggml_backend_t backend, int columns, ggml_type 
     Buffer graph_buffer(ggml_backend_alloc_ctx_tensors_from_buft(
                             ctx.get(), ggml_backend_get_default_buffer_type(backend)),
                         ggml_backend_buffer_free);
-    require(weights_buffer && graph_buffer, "norm to quant buffers");
+    require(weights_buffer && graph_buffer, "pointwise to quant buffers");
     const std::vector<float> scales(width, 2.0f);
-    const std::vector<float> source(width * columns, 1.0f);
+    const std::vector<float> source(width * columns, swiglu ? 1.0f / width : 1.0f);
     const std::vector<float> unpacked(width * rows, 1.0f);
     std::vector<std::uint8_t> packed(ggml_nbytes(matrix));
     require(ggml_quantize_chunk(weight_type, unpacked.data(), packed.data(), 0, rows, width,
                                 nullptr) == packed.size(),
             "pack reference projection");
     ggml_backend_tensor_set(scale, scales.data(), 0, scales.size() * sizeof(float));
+    if (gate_weights) {
+        const std::vector<float> gate_values(width * width, 1.0f);
+        std::vector<std::uint8_t> gate_packed(ggml_nbytes(gate_weights));
+        require(ggml_quantize_chunk(weight_type, gate_values.data(), gate_packed.data(), 0, width,
+                                    width, nullptr) == gate_packed.size(),
+                "pack reference gate and up projection");
+        ggml_backend_tensor_set(gate_weights, gate_packed.data(), 0, gate_packed.size());
+    }
     ggml_backend_tensor_set(input, source.data(), 0, source.size() * sizeof(float));
     ggml_backend_tensor_set(matrix, packed.data(), 0, packed.size());
-    require(ggml_backend_supports_op(backend, norm) && ggml_backend_supports_op(backend, scaled) &&
+    require((!norm || ggml_backend_supports_op(backend, norm)) &&
+                ggml_backend_supports_op(backend, scaled) &&
                 ggml_backend_supports_op(backend, result),
-            "norm to quant graph unsupported");
+            "pointwise to quant graph unsupported");
     xllama::ggml_d3d12_take_stats(nullptr);
     require(ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS,
-            "norm to quant graph execution");
+            "pointwise to quant graph execution");
+    const float expected = swiglu ? width / (1.0f + std::exp(-1.0f)) : 2.0f * width;
     std::vector<float> actual(rows * columns);
     for (auto* output : {result, second}) {
         ggml_backend_tensor_get(output, actual.data(), 0, actual.size() * sizeof(float));
         for (float v : actual)
-            require(std::abs(v - 2.0f * width) < 2.0f, "norm to quant projection differs");
+            require(std::abs(v - expected) < 2.0f, "pointwise to quant projection differs");
     }
     xllama::D3d12PhaseStats stats;
     xllama::ggml_d3d12_take_stats(&stats);
-    require(stats.rms_norm_mul_dispatches == 1 && stats.dispatches == (gpu_quant ? 4u : 3u),
-            "norm to quant graph did not share its activation across projections");
+    const unsigned upstream = swiglu ? (columns > 1 ? 3u : 2u) : 0u;
+    require(stats.rms_norm_mul_dispatches == (swiglu ? 0u : 1u) &&
+                stats.swiglu_dispatches == (swiglu ? 1u : 0u) &&
+                stats.dispatches == upstream + (gpu_quant ? 4u : 3u),
+            "pointwise to quant graph did not share its activation across projections");
     require(stats.submissions == (gpu_quant ? 1u : 2u) &&
                 stats.flush_input == (gpu_quant ? 0u : 1u),
-            "wrong submission boundary at the norm to quant transition");
+            "wrong submission boundary at the pointwise to quant transition");
+}
+
+void check_split_swiglu(ggml_backend_t gpu_backend) {
+    constexpr int width = 8960, columns = 2;
+    const ggml_init_params params{128 * 1024, nullptr, true};
+    using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
+    using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
+    using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
+    Backend cpu(ggml_backend_cpu_init(), ggml_backend_free);
+    require(cpu != nullptr, "SwiGLU CPU reference backend");
+
+    std::vector<float> gate(width * columns), up(width * columns);
+    for (std::size_t i = 0; i < gate.size(); ++i) {
+        gate[i] = static_cast<float>(static_cast<int>(i % 173) - 86) * 0.125f;
+        up[i] = static_cast<float>(static_cast<int>(i % 37) - 18) * 0.25f;
+    }
+    const auto run = [&](ggml_backend_t backend) {
+        Context ctx(ggml_init(params), ggml_free);
+        require(ctx != nullptr, "SwiGLU context");
+        auto* x = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, width, columns);
+        auto* g = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, width, columns);
+        auto* result = ggml_swiglu_split(ctx.get(), x, g);
+        ggml_set_output(result);
+        auto* graph = ggml_new_graph_custom(ctx.get(), 16, false);
+        ggml_build_forward_expand(graph, result);
+        Buffer alloc(ggml_backend_alloc_ctx_tensors_from_buft(
+                         ctx.get(), ggml_backend_get_default_buffer_type(backend)),
+                     ggml_backend_buffer_free);
+        require(alloc != nullptr, "SwiGLU graph buffers");
+        require(ggml_backend_supports_op(backend, result), "split SwiGLU placement unavailable");
+        ggml_backend_tensor_set(x, gate.data(), 0, gate.size() * sizeof(float));
+        ggml_backend_tensor_set(g, up.data(), 0, up.size() * sizeof(float));
+        xllama::ggml_d3d12_take_stats(nullptr);
+        require(ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS,
+                "SwiGLU graph execution");
+        std::vector<float> values(gate.size());
+        ggml_backend_tensor_get(result, values.data(), 0, values.size() * sizeof(float));
+        xllama::D3d12PhaseStats stats;
+        xllama::ggml_d3d12_take_stats(&stats);
+        require(stats.dispatches == (backend == gpu_backend ? 1u : 0u), "SwiGLU dispatch count");
+        return values;
+    };
+    const auto ref = run(cpu.get());
+    const auto actual = run(gpu_backend);
+    double error = 0.0, energy = 0.0;
+    for (std::size_t i = 0; i < ref.size(); ++i) {
+        const double delta = static_cast<double>(actual[i]) - ref[i];
+        require(std::isfinite(actual[i]) && std::abs(delta) <= 1e-6 + std::abs(ref[i]) * 5e-6,
+                "SwiGLU differs from pinned GGML CPU");
+        error += delta * delta;
+        energy += static_cast<double>(ref[i]) * ref[i];
+    }
+    require(error / energy <= 1e-7, "SwiGLU NMSE exceeded the reference tolerance");
 }
 
 void run_graph(bool dispatch_timing) {
@@ -339,6 +410,7 @@ void run_graph(bool dispatch_timing) {
     options.segment = true;
     options.rms_norm = true;
     options.gpu_quant = true;
+    options.swiglu = true;
     options.dispatch_timing = dispatch_timing;
     require(xllama::ggml_d3d12_set_options(options), "backend already initialised");
     require(!xllama::ggml_d3d12_set_device({nullptr, queue}),
@@ -358,9 +430,12 @@ void run_graph(bool dispatch_timing) {
         // Once the backend state exists the options are fixed.
         require(!xllama::ggml_d3d12_set_options({}), "options accepted after init");
     }
-    check_norm_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true);
-    check_norm_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true);
-    check_norm_quant_submission(backend.get(), 1, GGML_TYPE_Q4_0, false);
+    check_pointwise_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true);
+    check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true);
+    check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_0, false);
+    check_split_swiglu(backend.get());
+    check_pointwise_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true, true);
+    check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true, true);
     const ggml_init_params params{128 * 1024, nullptr, true};
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
     Context weights(ggml_init(params), ggml_free), host(ggml_init(params), ggml_free),

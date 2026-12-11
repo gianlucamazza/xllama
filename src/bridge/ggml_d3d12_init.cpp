@@ -38,6 +38,7 @@
         #include "ggml_d3d12_rms_norm_f32_dxil.h"
         #include "ggml_d3d12_rms_norm_mul_f32_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
+        #include "ggml_d3d12_swiglu_f32_dxil.h"
 
         #include <algorithm>
         #include <atomic>
@@ -142,12 +143,13 @@ bool init_gpu(Gpu& g) {
     if (stop_after(g, D3d12InitStage::list))
         return false;
     g.options.rope = options.rope;
-    g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), g.options.rope, &err);
-    if (!g.pipelines.root && g.options.rope) {
-        // The opt-in must not take the backend down: fall back to the
-        // four-parameter signature every other kernel was built against.
-        log_output("[xllama] d3d12: ROPE unavailable: " + err + "\n");
+    bool swiglu = options.segment && options.gpu_quant && options.swiglu;
+    const bool extended = g.options.rope || swiglu;
+    g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), extended, &err);
+    if (!g.pipelines.root && extended) {
+        log_output("[xllama] d3d12: extended activation root unavailable: " + err + "\n");
         g.options.rope = false;
+        swiglu = false;
         err.clear();
         g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), false, &err);
     }
@@ -322,6 +324,16 @@ bool init_gpu(Gpu& g) {
             log_output("[xllama] d3d12: RMS_NORM/MUL pipelines unavailable\n");
         }
     }
+    if (swiglu && g.options.gpu_quant) {
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+        pd.pRootSignature = g.pipelines.root.Get();
+        pd.CS = {kGgmlD3d12SwiGluF32Dxil, kGgmlD3d12SwiGluF32DxilSize};
+        hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pipelines.pso_swiglu));
+        if (FAILED(hr))
+            log_output("[xllama] d3d12: SwiGLU pipeline unavailable\n");
+    }
+    log_output(std::string("[xllama] d3d12: swiglu=") + (g.pipelines.pso_swiglu ? "1" : "0") +
+               "\n");
     log_output(std::string("[xllama] d3d12: segment=") + (g.options.segment ? "1" : "0") + "\n");
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;
