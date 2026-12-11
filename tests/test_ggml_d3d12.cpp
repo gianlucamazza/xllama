@@ -95,7 +95,7 @@ TEST_CASE("ggml_d3d12: weight types") {
     CHECK(d3d12_weight_type_supported(GGML_TYPE_Q5_K));
     CHECK(d3d12_weight_type_supported(GGML_TYPE_IQ4_XS));
     CHECK(d3d12_weight_type_supported(GGML_TYPE_IQ3_XXS));
-    CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_Q8_0));
+    CHECK(d3d12_weight_type_supported(GGML_TYPE_Q8_0));
     CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_IQ2_XXS));
     CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_F16));
     CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_F32));
@@ -107,6 +107,7 @@ TEST_CASE("ggml_d3d12: supports_op rules for MUL_MAT") {
     CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_Q5_K, 2048, 2048)));
     CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_IQ4_XS, 2048, 2048)));
     CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_IQ3_XXS, 2048, 2048)));
+    CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_Q8_0, 2048, 2048)));
 
     // The buft probe: a weight still in D3D12_Host is refused, so llama.cpp
     // moves on to D3D12_Weights.
@@ -122,7 +123,7 @@ TEST_CASE("ggml_d3d12: supports_op rules for MUL_MAT") {
     CHECK(d3d12_mm_supported(empty));
 
     D3d12MatmulDesc t = d;
-    t.src0_type = GGML_TYPE_Q8_0;
+    t.src0_type = GGML_TYPE_Q5_0; // a weight type the backend does not run
     CHECK_FALSE(d3d12_mm_supported(t));
     t = d;
     t.src1_type = GGML_TYPE_F16;
@@ -159,6 +160,7 @@ TEST_CASE("ggml_d3d12: optional MMV pipelines fall back per type") {
     D3d12MatmulDesc q5 = decode_desc(GGML_TYPE_Q5_K, 2048, 2048);
     D3d12MatmulDesc iq4 = decode_desc(GGML_TYPE_IQ4_XS, 2048, 2048);
     D3d12MatmulDesc iq3 = decode_desc(GGML_TYPE_IQ3_XXS, 2048, 2048);
+    D3d12MatmulDesc q8 = decode_desc(GGML_TYPE_Q8_0, 2048, 2048);
     CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q4_0) == 0);
     CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q4_K) == 0);
     CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q6_K) == 0);
@@ -175,6 +177,18 @@ TEST_CASE("ggml_d3d12: optional MMV pipelines fall back per type") {
     CHECK(d3d12_mm_supported(iq3, kD3d12OptionalMmvIq3Xxs));
     CHECK(d3d12_mm_supported(q5, kD3d12OptionalMmvAll));
     CHECK(d3d12_mm_supported(iq3)); // default: every optional pipeline present
+    // Q8_0's control (PR A0): its own optional bit gates it. Without the bit
+    // Q8_0 stays on the CPU and no other type's placement moves; with it, only
+    // Q8_0 joins. This is what keeps #753 C0's knob-off identity intact for
+    // non-Q8_0 models.
+    CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q8_0) == kD3d12OptionalMmvQ80);
+    CHECK_FALSE(d3d12_mm_supported(q8, 0));
+    CHECK_FALSE(d3d12_mm_supported(q8, kD3d12OptionalMmvQ5K));
+    CHECK(d3d12_mm_supported(q8, kD3d12OptionalMmvQ80));
+    CHECK(d3d12_mm_supported(q8, kD3d12OptionalMmvAll));
+    CHECK(d3d12_mm_supported(q8));
+    CHECK_FALSE(d3d12_optional_mmv_ready(GGML_TYPE_Q8_0, 0));
+    CHECK(d3d12_optional_mmv_ready(GGML_TYPE_Q8_0, kD3d12OptionalMmvQ80));
 }
 
 TEST_CASE("ggml_d3d12: 3x256 IQ3_XXS is correctness-only for the speed gate") {
@@ -309,6 +323,7 @@ TEST_CASE("ggml_d3d12: kernel emulation matches the CPU backend (q8 activations)
         {GGML_TYPE_Q5_K, 13, 1024},
         {GGML_TYPE_IQ4_XS, 13, 1024},
         {GGML_TYPE_IQ3_XXS, 13, 1024},
+        {GGML_TYPE_Q8_0, 13, 1024},
         // 9 super-blocks: 1890-byte rows, odd rows start 2-byte aligned.
         {GGML_TYPE_Q6_K, 6, 2304},
         // Coder-3B ffn_down width: 43 super-blocks, 9030-byte rows.
@@ -317,6 +332,10 @@ TEST_CASE("ggml_d3d12: kernel emulation matches the CPU backend (q8 activations)
         {GGML_TYPE_Q5_K, 5, 2304},
         // One IQ3_XXS super-block: 98-byte rows, 2-byte aligned.
         {GGML_TYPE_IQ3_XXS, 6, 256},
+        // Q8_0: 34-byte blocks put odd blocks on 2-byte boundaries inside every
+        // row (the ld128 funnel path); 2304 = 9 chunks, 256 = one chunk.
+        {GGML_TYPE_Q8_0, 5, 2304},
+        {GGML_TYPE_Q8_0, 6, 256},
     };
     for (const auto& c : cases) {
         CAPTURE(ggml_type_name(c.t));
@@ -326,6 +345,69 @@ TEST_CASE("ggml_d3d12: kernel emulation matches the CPU backend (q8 activations)
     }
     CHECK(ggml_row_size(GGML_TYPE_Q6_K, 11008) % 4 == 2); // the case the ld32 trick covers
     CHECK(ggml_row_size(GGML_TYPE_IQ3_XXS, 256) % 4 == 2);
+}
+
+TEST_CASE("ggml_d3d12: Q8_0 emulation matches the float64 dequantized product") {
+    // The check-matmul-reference.py pattern on the host: the reference is
+    // dequantize(W) @ dequantize(q8_0(x)) accumulated in float64 from the very
+    // blocks the emulation consumes, so only float summation order separates
+    // them. ADR 0010's declared kernel limit (NMSE 1e-7) is the gate; the
+    // integer dot itself is exact and is also checked block by block below.
+    CHECK(d3d12_activation_type(GGML_TYPE_Q8_0) == GGML_TYPE_Q8_0);
+    struct Case {
+        int n, k, ncols;
+    };
+    const Case cases[] = {{13, 1024, 1}, {5, 2304, 7}, {6, 256, 3}};
+    for (const auto& c : cases) {
+        CAPTURE(c.k);
+        std::mt19937 rng(7u + static_cast<unsigned>(c.n * 13 + c.k + c.ncols));
+        std::uniform_real_distribution<float> uni(-1.f, 1.f);
+        std::vector<float> wf(static_cast<std::size_t>(c.n) * c.k);
+        for (float& v : wf)
+            v = uni(rng);
+        const std::size_t row_bytes = ggml_row_size(GGML_TYPE_Q8_0, c.k);
+        std::vector<std::uint8_t> q(row_bytes * c.n + 8); // slack: 2-byte-aligned dword reads
+        ggml_quantize_chunk(GGML_TYPE_Q8_0, wf.data(), q.data(), 0, c.n, c.k, nullptr);
+        std::vector<float> x(static_cast<std::size_t>(c.k) * c.ncols);
+        for (float& v : x)
+            v = uni(rng);
+        std::vector<float> y(static_cast<std::size_t>(c.n) * c.ncols, -7.f);
+        d3d12_mmv_emulate(GGML_TYPE_Q8_0, q.data(), row_bytes, x.data(), c.k, y.data(), c.n, c.n,
+                          c.k, c.ncols);
+
+        ggml_cpu_init(); // fp16 tables
+        const auto* xt = ggml_get_type_traits_cpu(GGML_TYPE_Q8_0);
+        std::vector<std::uint8_t> xq(ggml_row_size(GGML_TYPE_Q8_0, c.k));
+        const int nblocks = c.k / 32;
+        double num = 0.0, den = 0.0;
+        for (int col = 0; col < c.ncols; ++col) {
+            xt->from_float(x.data() + static_cast<std::size_t>(col) * c.k, xq.data(), c.k);
+            for (int r = 0; r < c.n; ++r) {
+                const std::uint8_t* wrow = q.data() + static_cast<std::size_t>(r) * row_bytes;
+                double ref = 0.0;
+                for (int b = 0; b < nblocks; ++b) {
+                    const std::uint8_t* wb = wrow + b * 34;
+                    const std::uint8_t* xb = xq.data() + b * 34;
+                    ggml_fp16_t dw, dx;
+                    std::memcpy(&dw, wb, 2);
+                    std::memcpy(&dx, xb, 2);
+                    std::int32_t s = 0;
+                    for (int i = 0; i < 32; ++i)
+                        s += static_cast<std::int32_t>(static_cast<std::int8_t>(wb[2 + i])) *
+                             static_cast<std::int32_t>(static_cast<std::int8_t>(xb[2 + i]));
+                    ref += static_cast<double>(ggml_fp16_to_fp32(dw)) *
+                           static_cast<double>(ggml_fp16_to_fp32(dx)) * static_cast<double>(s);
+                }
+                const double diff =
+                    static_cast<double>(y[static_cast<std::size_t>(col) * c.n + r]) - ref;
+                num += diff * diff;
+                den += ref * ref;
+            }
+        }
+        const double nmse = den > 0.0 ? num / den : num;
+        CAPTURE(nmse);
+        CHECK(nmse <= 1e-7);
+    }
 }
 
 TEST_CASE("ggml_d3d12: selftest CSV and non-Windows behaviour") {
@@ -867,6 +949,9 @@ TEST_CASE("d3d12: phase counters never report missing GPU time as zero") {
           std::string::npos);
     s.ts_missing = 1; // one submission without a valid pair invalidates the sum
     CHECK_FALSE(s.gpu_time_valid());
+    s.tracked_bias_submissions = 2;
+    CHECK(format_d3d12_phase("decode", s).find(" tracked_bias_submissions=2\n") !=
+          std::string::npos);
     CHECK(format_d3d12_phase("decode", s).find("gpu_ms=unavailable") != std::string::npos);
 }
 

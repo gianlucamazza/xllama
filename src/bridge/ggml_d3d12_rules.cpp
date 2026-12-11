@@ -23,7 +23,8 @@ namespace xllama {
 
 bool d3d12_weight_type_supported(ggml_type t) {
     return t == GGML_TYPE_Q4_0 || t == GGML_TYPE_Q4_K || t == GGML_TYPE_Q6_K ||
-           t == GGML_TYPE_Q5_K || t == GGML_TYPE_IQ4_XS || t == GGML_TYPE_IQ3_XXS;
+           t == GGML_TYPE_Q5_K || t == GGML_TYPE_IQ4_XS || t == GGML_TYPE_IQ3_XXS ||
+           t == GGML_TYPE_Q8_0;
 }
 
 D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, std::int64_t ncols) {

@@ -100,6 +100,7 @@ add_executable(xllama-tests
     test_ggml_d3d12.cpp
     test_d3d12_barrier_ranges.cpp
     test_d3d12_fusion_ownership.cpp
+    test_d3d12_rms_norm.cpp
     test_d3d12_shader_model.cpp
     test_d3d12_submission.cpp
     test_d3d12_fault_probe.cpp

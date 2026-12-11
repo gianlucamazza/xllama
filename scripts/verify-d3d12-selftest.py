@@ -44,7 +44,7 @@ GPU_QUANT_LOG = "[xllama] d3d12: gpu_quant=1"
 # (release-readiness.md D1), so under App only the correctness gates apply.
 DESIGNATION_LINE = re.compile(r"^\[xllama\] d3d12be: app_memory_limit_mb=(\d+)$", re.M)
 DESIGNATIONS = {1024: "App", 5120: "Game"}
-UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs) "
+UNAVAILABLE = re.compile(r"^\[xllama\] d3d12: optional (q5_k|iq4_xs|iq3_xxs|q8_0) "
                          r"t(?:64|128) pipeline unavailable: .+ — type stays on CPU$", re.M)
 
 
@@ -76,11 +76,21 @@ def designation(log):
 
 
 def verify(stream, log="", bias=False, rope=False, allow_unavailable=False, hardware=None,
-           prefill_columns=False, throughput=True, gpu_quant=False):
+           prefill_columns=False, throughput=True, gpu_quant=False, require_q8_0=False):
     if hardware is not None and hardware not in HARDWARE:
         raise ValueError(f"invalid hardware declaration {hardware!r}")
     expected_host = hardware + "-declared" if hardware else None
-    unavailable = set(UNAVAILABLE.findall(log)) if allow_unavailable else set()
+    found_unavailable = set(UNAVAILABLE.findall(log))
+    if require_q8_0 and "q8_0" in found_unavailable:
+        # The WARP signing profile: a Q8_0 PSO that failed to create (e.g. a
+        # DXIL signing rejection) degrades silently to the CPU, so green
+        # checks alone never proved the blobs loaded. Console receipts keep
+        # accepting the unavailable state via allow_unavailable.
+        raise ValueError("q8_0 pipeline unavailable in this run: the WARP profile "
+                         "requires the Q8_0 DXIL to load and dispatch")
+    unavailable = found_unavailable if allow_unavailable else set()
+    if require_q8_0:
+        unavailable.discard("q8_0")
     expected = inventory(unavailable, bias, rope, prefill_columns, gpu_quant)
     if bias and CACHE_LOG in log.splitlines():
         expected.add(CACHE)
@@ -287,12 +297,15 @@ def main():
                         help="d3d12-gpu-quant.txt = 1: require the byte-exact GPU quantize rows")
     parser.add_argument("--allow-unavailable-mmv", action="store_true",
                         help="omit optional types whose pipeline initialization failed in this run")
+    parser.add_argument("--require-q8-0", action="store_true",
+                        help="WARP signing profile: the Q8_0 pipelines must have created and "
+                             "their selftest rows executed; q8_0 unavailable fails")
     args = parser.parse_args()
     args.require_bias_add |= args.require_activation_cache
     try:
         if (args.allow_unavailable_mmv or args.require_bias_add or args.require_rope
                 or args.require_prefill_columns or args.require_gpu_quant
-                or args.hardware) and not args.run_log:
+                or args.require_q8_0 or args.hardware) and not args.run_log:
             raise ValueError("profile requires --run-log")
         log = args.run_log.read_text(errors="replace") if args.run_log else ""
         run = designation(log)
@@ -304,7 +317,7 @@ def main():
             count = verify(stream, log, args.require_bias_add, args.require_rope,
                            args.allow_unavailable_mmv, args.hardware, args.require_prefill_columns,
                            throughput=run is None or run[0] == "Game",
-                           gpu_quant=args.require_gpu_quant)
+                           gpu_quant=args.require_gpu_quant, require_q8_0=args.require_q8_0)
         # A SKU-bound run must state its designation; older receipts replay without it.
         if args.hardware and run is None:
             raise ValueError("run log has no app_memory_limit_mb line; designation unknown")
