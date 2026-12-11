@@ -261,10 +261,10 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
             run(true, false, Intermediate::Hidden, 1, true)); // CPU ADD, GPU norm
 }
 
-void check_norm_quant_submission(ggml_backend_t backend, int columns) {
+void check_norm_quant_submission(ggml_backend_t backend, int columns, ggml_type weight_type,
+                                 bool gpu_quant) {
     constexpr int width = 256;
     constexpr int rows = 2;
-    constexpr ggml_type weight_type = GGML_TYPE_Q4_K;
     const ggml_init_params params{128 * 1024, nullptr, true};
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
     using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
@@ -295,7 +295,7 @@ void check_norm_quant_submission(ggml_backend_t backend, int columns) {
     std::vector<std::uint8_t> packed(ggml_nbytes(matrix));
     require(ggml_quantize_chunk(weight_type, unpacked.data(), packed.data(), 0, rows, width,
                                 nullptr) == packed.size(),
-            "pack Q4_K projection");
+            "pack reference projection");
     ggml_backend_tensor_set(scale, scales.data(), 0, scales.size() * sizeof(float));
     ggml_backend_tensor_set(input, source.data(), 0, source.size() * sizeof(float));
     ggml_backend_tensor_set(matrix, packed.data(), 0, packed.size());
@@ -313,10 +313,10 @@ void check_norm_quant_submission(ggml_backend_t backend, int columns) {
     }
     xllama::D3d12PhaseStats stats;
     xllama::ggml_d3d12_take_stats(&stats);
-    const bool prefill = columns > 1;
-    require(stats.rms_norm_mul_dispatches == 1 && stats.dispatches == (prefill ? 4u : 3u),
+    require(stats.rms_norm_mul_dispatches == 1 && stats.dispatches == (gpu_quant ? 4u : 3u),
             "norm to quant graph did not share its activation across projections");
-    require(stats.submissions == (prefill ? 1u : 2u) && stats.flush_input == (prefill ? 0u : 1u),
+    require(stats.submissions == (gpu_quant ? 1u : 2u) &&
+                stats.flush_input == (gpu_quant ? 0u : 1u),
             "wrong submission boundary at the norm to quant transition");
 }
 
@@ -358,8 +358,9 @@ void run_graph(bool dispatch_timing) {
         // Once the backend state exists the options are fixed.
         require(!xllama::ggml_d3d12_set_options({}), "options accepted after init");
     }
-    check_norm_quant_submission(backend.get(), 2);
-    check_norm_quant_submission(backend.get(), 1);
+    check_norm_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true);
+    check_norm_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true);
+    check_norm_quant_submission(backend.get(), 1, GGML_TYPE_Q8_0, false);
     const ggml_init_params params{128 * 1024, nullptr, true};
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
     Context weights(ggml_init(params), ggml_free), host(ggml_init(params), ggml_free),
