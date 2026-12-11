@@ -34,5 +34,7 @@ enable_testing()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-state/d3d12-bias-add.txt" "1\n")
 add_test(NAME d3d12-cache-graph COMMAND cache-graph-test)
-set_tests_properties(d3d12-cache-graph PROPERTIES TIMEOUT 120
+# The harness also runs the full selftest (the Q8_0 signing proof), so the
+# timeout covers software-rasterized matmuls, not just the cache graphs.
+set_tests_properties(d3d12-cache-graph PROPERTIES TIMEOUT 600
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-state")

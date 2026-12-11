@@ -76,7 +76,7 @@ class Parser(unittest.TestCase):
         self.assertEqual(c.mul_mat_cases, [("q4_0", 8192, 2048, 1), ("iq3_xxs", 1024, 1024, 7),
                                            ("iq3_xxs", 3, 256, 1)])
         self.assertEqual(c.get_rows_cases, [(151936, 2048), (65536, 1024)])
-        self.assertEqual(c.speed_ungated, ("iq3_xxs", 3, 256))
+        self.assertEqual(c.speed_ungated, (("iq3_xxs", 3, 256),))
         # CSV keys, in the order the selftest emits them: (type, n, k, ncols).
         self.assertEqual(c.rope_cases, [("rope_neox", 128, 16, 1), ("rope_neox_staged", 128, 16, 7),
                                         ("rope_norm", 128, 4, 3)])
