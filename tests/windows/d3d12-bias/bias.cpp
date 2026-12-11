@@ -6,6 +6,7 @@
 #include "ggml_d3d12_broadcast_mul_f32_dxil.h"
 #include "ggml_d3d12_rms_norm_f32_dxil.h"
 #include "ggml_d3d12_rms_norm_mul_f32_dxil.h"
+#include "ggml_d3d12_swiglu_f32_dxil.h"
 #include "xllama/d3d12_rms_norm_reference.h"
 
 #include <d3d12sdklayers.h>
@@ -76,15 +77,16 @@ void check_debug_messages(ID3D12InfoQueue* debug) {
     }
 }
 
-enum class Operator { Add, NormMul, Norm, Mul };
+enum class Operator { Add, NormMul, Norm, Mul, SwiGlu };
 
 template <UINT width>
 void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large = false) {
     const bool norm = op == Operator::Norm || op == Operator::NormMul;
+    const bool swiglu = op == Operator::SwiGlu;
     constexpr UINT columns = 2, pitch = width + 4, x_offset = 1, bias_offset = 2;
     constexpr float epsilon = 1e-5f;
     std::array<float, x_offset + columns * pitch> x;
-    std::array<float, bias_offset + width> bias;
+    std::array<float, bias_offset + columns * pitch> bias;
     x.fill(-333.25f);
     bias.fill(777.5f);
     for (UINT i = 0; i < width; ++i) {
@@ -104,8 +106,27 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
     }
     if (op == Operator::Norm)
         bias.fill(1.0f);
+    if (swiglu) {
+        for (UINT c = 0; c < columns; ++c) {
+            for (UINT i = 0; i < width; ++i)
+                bias[bias_offset + c * pitch + i] =
+                    (static_cast<int>((i * 3 + c) % 17) - 8) * 0.25f;
+            x[x_offset + c * pitch] = -100.0f;
+            x[x_offset + c * pitch + 1] = 100.0f;
+            x[x_offset + c * pitch + 2] = -0.0f;
+        }
+    }
     auto expected = x;
-    if (norm) {
+    if (swiglu) {
+        for (UINT c = 0; c < columns; ++c) {
+            for (UINT i = 0; i < width; ++i) {
+                const auto x_index = x_offset + c * pitch + i;
+                const float value = x[x_index];
+                expected[x_index] =
+                    (value / (1.0f + std::exp(-value))) * bias[bias_offset + c * pitch + i];
+            }
+        }
+    } else if (norm) {
         for (UINT c = 0; c < columns; ++c)
             xllama::d3d12_rms_norm_mul_reference(
                 x.data() + x_offset + c * pitch, bias.data() + bias_offset,
@@ -134,8 +155,10 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
     };
     auto upload = buffer(sizeof(x) + sizeof(bias), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE,
                          D3D12_RESOURCE_STATE_GENERIC_READ, "upload");
-    auto weights = buffer(sizeof(bias), D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE,
-                          D3D12_RESOURCE_STATE_COPY_DEST, "bias");
+    auto weights =
+        buffer(sizeof(bias), D3D12_HEAP_TYPE_DEFAULT,
+               swiglu ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE,
+               D3D12_RESOURCE_STATE_COPY_DEST, "second operand");
     auto values =
         buffer(sizeof(x), D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
                D3D12_RESOURCE_STATE_COPY_DEST, "in-place activation");
@@ -148,7 +171,10 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
     std::memcpy(static_cast<unsigned char*>(p) + sizeof(x), bias.data(), sizeof(bias));
     upload->Unmap(0, nullptr);
 
-    auto root = bias_root(device);
+    auto root =
+        swiglu ? xllama::d3d12c::create_backend_root_sig(device, true, &error) : bias_root(device);
+    if (!root)
+        fail(error.c_str());
     D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
     pd.pRootSignature = root.Get();
     switch (op) {
@@ -163,6 +189,9 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
         break;
     case Operator::Mul:
         pd.CS = {kGgmlD3d12BroadcastMulF32Dxil, kGgmlD3d12BroadcastMulF32DxilSize};
+        break;
+    case Operator::SwiGlu:
+        pd.CS = {kGgmlD3d12SwiGluF32Dxil, kGgmlD3d12SwiGluF32DxilSize};
         break;
     }
     ComPtr<ID3D12PipelineState> pipeline;
@@ -185,22 +214,30 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
         fail(error.c_str());
     list->CopyBufferRegion(values.Get(), 0, upload.Get(), 0, sizeof(x));
     list->CopyBufferRegion(weights.Get(), 0, upload.Get(), sizeof(x), sizeof(bias));
-    D3D12_RESOURCE_BARRIER ready[] = {transition(values.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
-                                                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-                                      transition(weights.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
-                                                 D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)};
+    D3D12_RESOURCE_BARRIER ready[] = {
+        transition(values.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                   D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+        transition(weights.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                   swiglu ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+                          : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)};
     list->ResourceBarrier(2, ready);
     list->SetComputeRootSignature(root.Get());
     UINT params[8] = {width, pitch, pitch};
-    if (norm)
+    if (swiglu)
+        params[3] = pitch;
+    else if (norm)
         std::memcpy(&params[3], &epsilon, sizeof(epsilon));
     list->SetComputeRoot32BitConstants(0, 8, params, 0);
-    list->SetComputeRootShaderResourceView(1, weights->GetGPUVirtualAddress() +
-                                                  bias_offset * sizeof(float));
+    const auto weight_address = weights->GetGPUVirtualAddress() + bias_offset * sizeof(float);
+    if (swiglu)
+        list->SetComputeRootUnorderedAccessView(4, weight_address);
+    else
+        list->SetComputeRootShaderResourceView(1, weight_address);
     const auto address = values->GetGPUVirtualAddress() + x_offset * sizeof(float);
     list->SetComputeRootUnorderedAccessView(2, address);
     list->SetComputeRootUnorderedAccessView(3, address);
-    list->Dispatch(op == Operator::Add ? (width + 255) / 256 : 1, columns, 1);
+    const UINT groups = swiglu ? (width + 63) / 64 : op == Operator::Add ? (width + 255) / 256 : 1;
+    list->Dispatch(groups, columns, 1);
     auto copied = transition(values.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_STATE_COPY_SOURCE);
     list->ResourceBarrier(1, &copied);
@@ -223,14 +260,18 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
         std::memcpy(&actual, static_cast<const unsigned char*>(p) + i * sizeof(actual),
                     sizeof(actual));
         std::memcpy(&reference, &expected[i], sizeof(reference));
-        if (norm && i >= x_offset && (i - x_offset) % pitch < width) {
+        if ((norm || swiglu) && i >= x_offset && (i - x_offset) % pitch < width) {
             const auto row = (i - x_offset) / pitch;
             float value;
             std::memcpy(&value, &actual, sizeof(value));
             if (!std::isfinite(value))
-                fail("Non-finite RMS_NORM output");
+                fail("Non-finite F32 operator output");
             const double wanted = expected[i];
             const double error_value = static_cast<double>(value) - wanted;
+            if (swiglu &&
+                (std::abs(error_value) > 1e-6 + std::abs(wanted) * 5e-6 ||
+                 (wanted == 0.0 && value == 0.0f && std::signbit(wanted) != std::signbit(value))))
+                fail("SwiGLU element differs from scalar reference");
             squared_error[row] += error_value * error_value;
             energy[row] += wanted * wanted;
         } else if (actual != reference) {
@@ -239,13 +280,16 @@ void run(ID3D12Device* device, ID3D12InfoQueue* debug, Operator op, bool large =
         }
     }
     readback->Unmap(0, &empty);
-    if (norm) {
+    if (norm || swiglu) {
         for (UINT row = 0; row < columns; ++row) {
             const double nmse = squared_error[row] / energy[row];
             std::printf("%s width=%u row=%u nmse=%.9g\n",
-                        op == Operator::Norm ? "RMS_NORM" : "RMS_NORM + MUL", width, row, nmse);
+                        swiglu                 ? "SWIGLU"
+                        : op == Operator::Norm ? "RMS_NORM"
+                                               : "RMS_NORM + MUL",
+                        width, row, nmse);
             if (!(nmse <= 1e-7))
-                fail("RMS_NORM + MUL reference tolerance exceeded");
+                fail("F32 operator NMSE exceeded the reference tolerance");
         }
     } else {
         std::printf("PASS: %u F32 values and %zu guard words match, debug layer on\n",
@@ -282,4 +326,6 @@ int main() {
     run<1536>(device.Get(), debug.Get(), Operator::NormMul, true);
     run<1536>(device.Get(), debug.Get(), Operator::Norm, true);
     run<1536>(device.Get(), debug.Get(), Operator::Mul);
+    run<129>(device.Get(), debug.Get(), Operator::SwiGlu);
+    run<8960>(device.Get(), debug.Get(), Operator::SwiGlu);
 }
