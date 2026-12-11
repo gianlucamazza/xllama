@@ -2202,6 +2202,14 @@ Qwen2.5-Coder-1.5B Q4_K_M. The
 record the model trace, byte comparisons, paired timing and client
 disconnect recovery. The segment switch remains opt-in.
 
+#### Series S RMS_NORM and broadcast MUL segment
+
+The opt-in RMS_NORM/MUL segment in #1215 passes the Series S numerical
+and disconnect gates on Qwen2.5-Coder-1.5B Q4_K_M. The
+[console receipts](../bench/results/2026-12-11-d3d12-rms-series-s/README.md)
+record the decode regression with CPU activation quantization and the
+additional input flushes. The segment remains disabled by default.
+
 #### Series S ROPE preregistration (proposal)
 
 Nothing here is agreed yet. The thresholds below reuse the bias ADD ones and

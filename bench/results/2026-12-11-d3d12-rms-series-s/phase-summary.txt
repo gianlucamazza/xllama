@@ -1,0 +1,4 @@
+gpu-off prefill {'calls': 4402, 'submissions': 4402, 'dispatches': 8742, 'flush_end': 4402, 'flush_input': 0, 'flush_scratch': 0, 'tracked_bias_submissions': 0, 'rms_norm_mul_dispatches': 0}
+gpu-off decode {'calls': 2272, 'submissions': 2272, 'dispatches': 4512, 'flush_end': 2272, 'flush_input': 0, 'flush_scratch': 0, 'tracked_bias_submissions': 0, 'rms_norm_mul_dispatches': 0}
+gpu-on prefill {'calls': 4402, 'submissions': 6169, 'dispatches': 11377, 'flush_end': 4402, 'flush_input': 1767, 'flush_scratch': 0, 'tracked_bias_submissions': 868, 'rms_norm_mul_dispatches': 899}
+gpu-on decode {'calls': 2272, 'submissions': 3184, 'dispatches': 5872, 'flush_end': 2272, 'flush_input': 912, 'flush_scratch': 0, 'tracked_bias_submissions': 448, 'rms_norm_mul_dispatches': 464}
