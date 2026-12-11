@@ -86,6 +86,15 @@ const SelftestCase kSelftestCases[] = {
     {GGML_TYPE_IQ4_XS, "iq4_xs", 1024, 1024, 512},
     {GGML_TYPE_IQ3_XXS, "iq3_xxs", 2048, 2048, 1},
     {GGML_TYPE_IQ3_XXS, "iq3_xxs", 1024, 1024, 7},
+    // Q8_0 (PR A0): 34-byte blocks put odd blocks on 2-byte boundaries inside
+    // every row (the ld128 funnel path); the 5-row case covers the row tail.
+    // Decode rows take the shared 100 GB/s floor until a Series S receipt
+    // measures Q8_0 on its own.
+    {GGML_TYPE_Q8_0, "q8_0", 8192, 2048, 1},
+    {GGML_TYPE_Q8_0, "q8_0", 2048, 8192, 1},
+    {GGML_TYPE_Q8_0, "q8_0", 1024, 1024, 7},
+    {GGML_TYPE_Q8_0, "q8_0", 1024, 1024, 512},
+    {GGML_TYPE_Q8_0, "q8_0", 5, 256, 1},
     // 98-byte rows, 2-byte aligned. Correctness only: packed GB/s is not
     // a throughput signal (d3d12_selftest_speed_gated).
     {GGML_TYPE_IQ3_XXS, "iq3_xxs", 3, 256, 1},

@@ -28,7 +28,8 @@ const char* dev_name(ggml_backend_dev_t) {
     return "D3D12";
 }
 const char* dev_description(ggml_backend_dev_t) {
-    return "xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS matmul, Q6_K get_rows, F32 "
+    return "xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS/Q8_0 matmul, Q6_K get_rows, "
+           "F32 "
            "bias add and ROPE)";
 }
 void dev_memory(ggml_backend_dev_t, size_t* free, size_t* total) {
