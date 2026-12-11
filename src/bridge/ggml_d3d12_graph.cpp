@@ -745,12 +745,17 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
         const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
         const bool direct = x->buffer->buft == &kHostBuft;
-        const bool gpu_quant = g.options.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols);
+        const bool can_gpu_quant = g.options.gpu_quant && qd.ok;
+        const bool prefill = d3d12_gpu_quant_applies(ncols);
         const bool pending = done.needs_flush(x);
-        const bool read_pending = pending && g.options.segment && direct && gpu_quant &&
+        // Keep ordinary single-column quantization on CPU. An exact fused
+        // Q8_K producer can use the GPU to avoid a whole submission boundary.
+        const bool read_pending = pending && g.options.segment && direct && can_gpu_quant &&
+                                  (prefill || (ncols == 1 && at == GGML_TYPE_Q8_K)) &&
                                   std::any_of(ops.begin(), ops.end(), [x](const Op& op) {
                                       return op.node == x && op.fused_norm;
                                   });
+        const bool gpu_quant = can_gpu_quant && (prefill || read_pending);
         // CPU packing and staging need a completed producer. A direct GPU
         // read of this fused result uses a UAV barrier in the same submission.
         if (pending && !read_pending && !flush(Flush::Input))
@@ -768,20 +773,24 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             const bool can_grow = read_pending && used == 0;
             if (used + qbytes + fbytes > g.scratch.xq_bytes && !can_grow && !flush(Flush::Scratch))
                 return GGML_STATUS_FAILED;
-            if (!ensure_xq(g, used + qbytes + fbytes))
-                return GGML_STATUS_FAILED;
-            Op qo{node, used, row, !direct};
-            qo.quant = at == GGML_TYPE_Q8_K ? 2 : 1;
-            qo.quant_reads_pending = read_pending && !ops.empty();
-            if (!direct) {
-                qo.x_off = used + qbytes;
-                for (int c = 0; c < ncols; ++c)
-                    std::memcpy(g.scratch.xq_ptr + qo.x_off + c * xrow,
-                                static_cast<const std::uint8_t*>(x->data) + c * x->nb[1], xrow);
+            // If scratch pressure already submitted the producer, decode
+            // can pack the now-complete activation on CPU.
+            if (prefill || !ops.empty()) {
+                if (!ensure_xq(g, used + qbytes + fbytes))
+                    return GGML_STATUS_FAILED;
+                Op qo{node, used, row, !direct};
+                qo.quant = at == GGML_TYPE_Q8_K ? 2 : 1;
+                qo.quant_reads_pending = read_pending && !ops.empty();
+                if (!direct) {
+                    qo.x_off = used + qbytes;
+                    for (int c = 0; c < ncols; ++c)
+                        std::memcpy(g.scratch.xq_ptr + qo.x_off + c * xrow,
+                                    static_cast<const std::uint8_t*>(x->data) + c * x->nb[1], xrow);
+                }
+                ops.push_back(qo);
+                q = done.insert(qk, used, ncols);
+                used += qbytes + fbytes;
             }
-            ops.push_back(qo);
-            q = done.insert(qk, used, ncols);
-            used += qbytes + fbytes;
         }
         if (!q) {
             const std::size_t bytes = static_cast<std::size_t>(row) * ncols;
