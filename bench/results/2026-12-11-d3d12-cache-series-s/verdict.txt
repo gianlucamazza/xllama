@@ -1,0 +1,43 @@
+GianlucaMazza.xllama_1.13.0.3860_x64__pj67f1fcj4n14 is not running.
+Uploading d3d12be.flag → LocalState\\d3d12be.flag ...
+Done.
+Fetched xllama.log -> scratch/before.log
+Started GianlucaMazza.xllama_1.13.0.3860_x64__pj67f1fcj4n14.
+Waiting for d3d12be-result.csv.done (timeout 600s) ...
+Fetched d3d12be-result.csv -> scratch/r.csv
+Fetched d3d12be-capabilities.json -> scratch/caps.json
+Fetched xllama.log -> scratch/full.log
+Wrote receipt/d3d12-selftest.csv
+type,n,k,ncols,rel_err,gpu_ms,packed_gbs,ok,d3d12_ran,host,date,error
+add_f32,129,0,2,0,0.0027,0.00,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,match=ftz
+q4_0,8192,2048,1,2.38e-07,0.0795,118.74,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q4_0,2048,8192,1,2.57e-07,0.0875,107.86,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q4_k,11008,2048,1,2.05e-07,0.0776,163.43,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q4_k,2048,11008,1,2.85e-07,0.0873,145.20,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q6_k,2048,11008,1,2.84e-07,0.1491,124.07,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q6_k,65536,1024,1,1.79e-07,0.4243,129.74,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q4_0,1024,1024,7,1.36e-07,0.0217,27.14,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q4_k,1024,1024,7,2.15e-07,0.0245,24.11,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q6_k,1024,1024,7,1.75e-07,0.0348,24.68,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q4_0,1024,1024,512,1.87e-07,1.0153,0.58,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q4_k,1024,1024,512,2.23e-07,1.5469,0.38,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q6_k,1024,1024,512,1.87e-07,1.9005,0.45,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q5_k,11008,2048,1,2e-07,0.0940,164.89,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q5_k,2048,11008,1,2.95e-07,0.1043,148.54,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q5_k,1024,1024,7,1.97e-07,0.0287,25.11,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+q5_k,1024,1024,512,2.23e-07,1.7893,0.40,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+iq4_xs,2048,2048,1,1.46e-07,0.0193,115.28,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+iq4_xs,1024,1024,7,8.83e-08,0.0272,20.46,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+iq4_xs,1024,1024,512,1.49e-07,1.6613,0.34,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+iq3_xxs,2048,2048,1,1.47e-07,0.0257,62.47,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+iq3_xxs,1024,1024,7,1.78e-07,0.0363,11.07,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+iq3_xxs,3,256,1,5.81e-08,0.0089,0.03,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+get_rows_q6_k,151936,2048,6,0,0.0033,0.00,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+get_rows_q6_k,65536,1024,6,0,0.0032,0.00,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+cache_add_q4_0,1,256,1,0,0.0000,0.00,1,1,xbox-series-s-declared,2026-12-11T13:19:48Z,-
+Wrote receipt/d3d12-selftest.log
+Wrote receipt/d3d12-selftest.capabilities.json
+Hardware declaration matched: xbox-series-s
+Designation: Game (app_memory_limit_mb=5120)
+Verified 26 distinct selftest cases
+GATE=PASS
