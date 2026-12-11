@@ -377,6 +377,11 @@ November 28 run
 recorded 24 graph evaluations, 34 submissions and 48 dispatches across all
 twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cache-warp.json).
 
+The [Series S cache regression receipt](../bench/results/2026-12-11-d3d12-cache-series-s/README.md)
+covers the existing dispatch path after #1207. The
+[Series S Q8_0 self-test receipt](../bench/results/2026-12-11-d3d12-q8-0-series-s/README.md)
+records the separate #1208 candidate and its throughput gate failure.
+
 The identity key from #534 keeps an allocator's new tensor from hitting the
 previous owner's quantized copy. An earlier write through a different owner
 can also change the existing input. The backend now compares its mapped byte
