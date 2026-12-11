@@ -139,7 +139,8 @@ static void capture(const std::string& model_path, const json& declaration, cons
             const bool available = xllama::ggml_d3d12_take_stats(&stats);
             if (warp && !available)
                 throw std::runtime_error("D3D12 counters unavailable");
-            if (segment && stats.tracked_bias_submissions == 0)
+            // The product callback splits the graph at each sampled MUL_MAT.
+            if (segment && !products && stats.tracked_bias_submissions == 0)
                 throw std::runtime_error(
                     "segment arm did not submit a tracked projection + bias ADD");
             calls = stats.calls;
