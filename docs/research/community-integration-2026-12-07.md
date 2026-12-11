@@ -113,7 +113,7 @@ Hardware acceptance for a promoted GPU change is a Series S run of the CI MSVC p
 
 ## Proposed ADR changes
 
-- **A new ADR, or an extension of ADR 0017, for elementwise and fused operators.** Ownership is by node and split membership, never by buffer type. It fixes the norm's arithmetic contract (P0-4).
+- **A new ADR, or an extension of ADR 0017, for elementwise and fused operators.** Ownership is by node and split membership, never by buffer type. The [proposed RMS_NORM arithmetic contract](../adr/0019-d3d12-rms-norm-arithmetic.md) covers P0-4.
 - **ADR 0013.** Record the pin under review; `docs/upstream.md` reviewed RPC at `d812350`.
 - **ADR 0014.** Decide between in-process client recovery and the disposable process.
 - **[ADR 0015](../adr/0015-distributed-experts-and-ssd.md).** Define logical and physical I/O, and require physical figures for an SSD claim.
