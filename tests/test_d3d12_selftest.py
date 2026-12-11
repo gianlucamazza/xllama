@@ -470,6 +470,45 @@ esac
                 with self.subTest(typ=typ, args=args), self.assertRaises(ValueError):
                     verify(candidate, **args)
 
+    def test_require_q8_0_warp_profile(self):
+        # The WARP signing profile: a Q8_0 PSO that failed to create degrades
+        # silently to the CPU, so the receipt must prove the rows executed.
+        # Console receipts keep accepting the unavailable state.
+        rows = receipt("off")
+        self.assertEqual(sum(r["type"] == "q8_0" for r in rows), 5)
+        sub = [r for r in rows if r["type"] != "q8_0"]
+        log = "[xllama] d3d12: optional q8_0 t64 pipeline unavailable: HRESULT — type stays on CPU\n"
+        self.assertEqual(verify(rows, log="", allow_unavailable=True, require_q8_0=True), len(rows))
+        self.assertEqual(verify(sub, log=log, allow_unavailable=True), len(sub))
+        with self.assertRaisesRegex(ValueError, "q8_0 pipeline unavailable"):
+            verify(sub, log=log, allow_unavailable=True, require_q8_0=True)
+        with self.assertRaisesRegex(ValueError, "missing cases"):
+            verify(sub, log="", allow_unavailable=True, require_q8_0=True)
+        bad = [dict(r, d3d12_ran="0") if r["type"] == "q8_0" else r for r in rows]
+        with self.assertRaisesRegex(ValueError, "requires"):
+            verify(bad, log="", require_q8_0=True)
+        with tempfile.TemporaryDirectory() as temp:
+            path, run_log = Path(temp) / "out.csv", Path(temp) / "run.log"
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(sub)
+            args = [sys.executable, SPEC.origin, path, "--require-q8-0", "--allow-unavailable-mmv"]
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertIn("profile requires --run-log", result.stderr)
+            run_log.write_text(log)
+            result = subprocess.run(args + ["--run-log", run_log], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("q8_0 pipeline unavailable", result.stderr)
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(rows)
+            run_log.write_text("")
+            result = subprocess.run(args + ["--run-log", run_log], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("GATE=PASS", result.stdout)
+
     def test_cli_status_with_rope_and_decode_floor_boundaries(self):
         rows = receipt("rope")
         # Every RoPE decode and the unaligned IQ3_XXS case are correctness-only.
