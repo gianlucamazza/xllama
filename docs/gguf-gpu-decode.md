@@ -446,7 +446,7 @@ check (NMSE 1e-7) on every weight product.
 
 The knob is `d3d12-segment.txt` = `1` (LocalState, read once per process, log
 line `d3d12: segment=`). It gathers the segment's kernels as they land, one PR
-each, and changes nothing until the first one does. The Windows model job runs
+each. The Windows model job runs
 two more arms of `capture.cpp` on this fixture: `windows-warp-segment` (the knob
 on) and `windows-warp-segment-products` (the knob on, every weight `MUL_MAT`
 and its operand captured on the first prompt through `tensor_capture_eval.h`,
@@ -456,6 +456,17 @@ the first with `control-parity.py distribution` (schema v5: `--cpu-host` is the
 knob-off arm) and the second with `check-matmul-reference.py`, at the
 declaration's limit. A capture adds synchronisation points, so the capture
 arm's logits and counters are not compared with anything.
+
+The RMS_NORM path accepts contiguous F32 rows and the standalone multiply
+accepts a broadcast F32 weight. With the segment flag enabled, the device
+claims each supported op when all of the corresponding pipelines are
+available. It can fuse an adjacent norm and multiply within one split if
+the norm intermediate has only that consumer and is not an output. The
+split keeps the parent graph's use counts. A visible intermediate or split
+boundary keeps the two operations separate. CPU packing of GPU-produced
+activations still waits for the producing submission. The model WARP arms
+exercise the projection and bias segment, and the graph-ownership harness
+explicitly enables RMS_NORM/MUL and exercises the fused and split schedules.
 
 ### Console fault probe (`d3d12fault.flag`)
 

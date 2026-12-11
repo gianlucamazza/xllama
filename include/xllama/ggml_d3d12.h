@@ -155,6 +155,7 @@ struct D3d12BackendOptions {
     // d3d12-segment.txt = 1 (#753): the GPU-resident layer segment. Its
     // kernels arrive one PR at a time; each one takes effect only with this on.
     bool segment = false;
+    bool rms_norm = false; // explicit harness control; LocalState enables it with segment
 };
 
 // The options a set of knob files asks for: `read(name)` returns the text of
@@ -270,6 +271,7 @@ bool d3d12_place_tied_embedding(ggml_type embd_type, bool has_output_weight);
 // the shader preserves denormals, so the GPU result matches the CPU bit for bit.
 
 inline constexpr int kD3d12AddThreads = 256; // threads per group of the ADD kernel
+inline constexpr int kD3d12RmsThreads = 64;
 
 struct D3d12AddDesc {
     ggml_type src0_type = GGML_TYPE_F32;
@@ -286,6 +288,9 @@ bool d3d12_add_supported(const D3d12AddDesc& d);
 // Also check the allocated owners of views, placement and the shader's F32 indices.
 bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
                          ggml_backend_buffer_type_t host_buft);
+bool d3d12_segment_elementwise_supported(const ggml_tensor* op,
+                                         ggml_backend_buffer_type_t weights_buft,
+                                         ggml_backend_buffer_type_t host_buft);
 
 // --- ROPE on an F32 activation ---
 // build_qkv rotates Q and K right after the bias ADD. On the CPU each ROPE cuts

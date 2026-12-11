@@ -1680,6 +1680,7 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK_FALSE(none.dispatch_timing);
     CHECK(none.prefill_columns == 1);
     CHECK_FALSE(none.segment);
+    CHECK_FALSE(none.rms_norm);
     // The backend reads exactly these files, each once.
     std::sort(asked.begin(), asked.end());
     CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
@@ -1696,6 +1697,7 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK(all.dispatch_timing);
     CHECK(all.prefill_columns == 4);
     CHECK(all.segment);
+    CHECK(all.rms_norm);
 
     // One knob does not switch another on, and a value that is not the knob's
     // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).

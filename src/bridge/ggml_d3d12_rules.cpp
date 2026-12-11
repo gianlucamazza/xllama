@@ -13,6 +13,7 @@
 
     #include <cmath>
     #include <cstdint>
+    #include <cstring>
     #include <limits>
     #include <string_view>
     #include <vector>
@@ -140,9 +141,10 @@ bool add_view_addressable(const ggml_tensor* t) {
 
 } // namespace
 
-bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
-                         ggml_backend_buffer_type_t host_buft) {
-    if (!op || op->op != GGML_OP_ADD || !op->src[0] || !op->src[1])
+static bool d3d12_weighted_row_supported(const ggml_tensor* op,
+                                         ggml_backend_buffer_type_t weights_buft,
+                                         ggml_backend_buffer_type_t host_buft) {
+    if (!op || !op->src[0] || !op->src[1])
         return false;
     const ggml_tensor* a = op->src[0];
     const ggml_tensor* b = op->src[1];
@@ -170,6 +172,35 @@ bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weigh
            (!ybuf || ggml_backend_buffer_get_type(ybuf) == host_buft) && add_view_addressable(a) &&
            add_view_addressable(b) && add_view_addressable(op) &&
            (op->ne[1] <= 1 || op->nb[1] >= std::size_t(op->ne[0]) * sizeof(float));
+}
+
+bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
+                         ggml_backend_buffer_type_t host_buft) {
+    return op && op->op == GGML_OP_ADD && d3d12_weighted_row_supported(op, weights_buft, host_buft);
+}
+
+bool d3d12_segment_elementwise_supported(const ggml_tensor* op,
+                                         ggml_backend_buffer_type_t weights_buft,
+                                         ggml_backend_buffer_type_t host_buft) {
+    if (!op)
+        return false;
+    if (op->op == GGML_OP_MUL)
+        return d3d12_weighted_row_supported(op, weights_buft, host_buft);
+    if (op->op != GGML_OP_RMS_NORM || !op->src[0])
+        return false;
+    const auto* input = op->src[0];
+    const auto src_buf = d3d12_tensor_owner(input)->buffer;
+    const auto dst_buf = d3d12_tensor_owner(op)->buffer;
+    float epsilon;
+    std::memcpy(&epsilon, op->op_params, sizeof(epsilon));
+    return std::isfinite(epsilon) && epsilon > 0.0f && input->type == GGML_TYPE_F32 &&
+           op->type == GGML_TYPE_F32 && ggml_are_same_shape(input, op) &&
+           ggml_is_contiguous(input) && ggml_is_contiguous(op) && op->ne[0] > 0 && op->ne[1] > 0 &&
+           op->ne[1] <= kD3d12MaxGroups && op->ne[2] == 1 && op->ne[3] == 1 &&
+           op->ne[0] <= std::numeric_limits<std::uint32_t>::max() / op->ne[1] &&
+           (!src_buf || ggml_backend_buffer_is_host(src_buf)) &&
+           (!dst_buf || ggml_backend_buffer_get_type(dst_buf) == host_buft) &&
+           add_view_addressable(input) && add_view_addressable(op);
 }
 
 bool d3d12_rope_supported(const D3d12RopeDesc& d) {
