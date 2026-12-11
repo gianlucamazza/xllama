@@ -1,0 +1,1 @@
+- Add split F32 SwiGLU to the opt-in D3D12 segment with GPU activation quantization.

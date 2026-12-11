@@ -736,6 +736,21 @@ TEST_CASE("ggml_d3d12: GET_ROWS rules and tied-embedding placement") {
 #endif
 }
 
+TEST_CASE("ggml_d3d12: SwiGLU placement accepts only contiguous split F32 operands") {
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({128 * 1024, nullptr, true}), ggml_free);
+    REQUIRE(ctx);
+    auto* gate = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 129, 2);
+    auto* up = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 129, 2);
+    auto* packed = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 258, 2);
+    auto* padded = ggml_view_2d(ctx.get(), packed, 129, 2, 258 * sizeof(float), 0);
+    CHECK(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), gate, up), nullptr));
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu(ctx.get(), packed), nullptr));
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), padded, up), nullptr));
+    auto* half = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, 129, 2);
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), half, half), nullptr));
+}
+
 TEST_CASE("ggml_d3d12: bias ADD rules") {
     // Qcur = ggml_add(Qcur, wq_b) in build_qkv: Qwen2.5-Coder-3B q_proj, decode.
     D3d12AddDesc d;

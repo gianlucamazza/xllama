@@ -272,6 +272,7 @@ bool d3d12_place_tied_embedding(ggml_type embd_type, bool has_output_weight);
 
 inline constexpr int kD3d12AddThreads = 256; // threads per group of the ADD kernel
 inline constexpr int kD3d12RmsThreads = 64;
+inline constexpr int kD3d12SwiGluThreads = 64;
 
 struct D3d12AddDesc {
     ggml_type src0_type = GGML_TYPE_F32;
@@ -291,6 +292,8 @@ bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weigh
 bool d3d12_segment_elementwise_supported(const ggml_tensor* op,
                                          ggml_backend_buffer_type_t weights_buft,
                                          ggml_backend_buffer_type_t host_buft);
+
+bool d3d12_swiglu_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft);
 
 // --- ROPE on an F32 activation ---
 // build_qkv rotates Q and K right after the bias ADD. On the CPU each ROPE cuts
@@ -527,6 +530,7 @@ struct D3d12PhaseStats {
     std::uint64_t flush_scratch = 0;            // the staging scratch could not hold the next op
     std::uint64_t tracked_bias_submissions = 0; // completed projection + bias ADD segments
     std::uint64_t rms_norm_mul_dispatches = 0;  // completed fused normalization dispatches
+    std::uint64_t swiglu_dispatches = 0;        // completed split SwiGLU dispatches
     bool gpu_time_valid() const {
         return submissions > 0 && ts_missing == 0;
     }
