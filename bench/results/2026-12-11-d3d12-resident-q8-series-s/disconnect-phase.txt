@@ -1,0 +1,8 @@
+[xllama] d3d12-phase phase=prefill calls=142 submissions=172 dispatches=505 wall_ms=165.718 quant_ms=0.280 record_ms=1.007 exec_wait_ms=162.700 gpu_ms=152.623 ts_valid=172 ts_missing=0 flush_end=142 flush_input=30 flush_scratch=0 rms_norm_mul_dispatches=29
+[xllama] d3d12-phase phase=decode calls=142 submissions=199 dispatches=367 wall_ms=22.007 quant_ms=1.755 record_ms=0.673 exec_wait_ms=18.775 gpu_ms=9.295 ts_valid=199 ts_missing=0 flush_end=142 flush_input=57 flush_scratch=0 tracked_bias_submissions=28 rms_norm_mul_dispatches=29
+[xllama] session generate: aborted (client disconnected)
+[xllama] d3d12-phase phase=prefill calls=142 submissions=172 dispatches=505 wall_ms=164.607 quant_ms=0.041 record_ms=0.950 exec_wait_ms=162.505 gpu_ms=152.477 ts_valid=172 ts_missing=0 flush_end=142 flush_input=30 flush_scratch=0 rms_norm_mul_dispatches=29
+[xllama] d3d12-phase phase=decode calls=142 submissions=199 dispatches=367 wall_ms=22.098 quant_ms=1.777 record_ms=0.683 exec_wait_ms=18.800 gpu_ms=9.254 ts_valid=199 ts_missing=0 flush_end=142 flush_input=57 flush_scratch=0 tracked_bias_submissions=28 rms_norm_mul_dispatches=29
+[xllama] session generate: aborted (client disconnected)
+[xllama] d3d12-phase phase=prefill calls=142 submissions=172 dispatches=505 wall_ms=164.950 quant_ms=0.041 record_ms=0.937 exec_wait_ms=162.684 gpu_ms=152.750 ts_valid=172 ts_missing=0 flush_end=142 flush_input=30 flush_scratch=0 rms_norm_mul_dispatches=29
+[xllama] d3d12-phase phase=decode calls=142 submissions=199 dispatches=367 wall_ms=22.003 quant_ms=1.756 record_ms=0.658 exec_wait_ms=18.687 gpu_ms=9.238 ts_valid=199 ts_missing=0 flush_end=142 flush_input=57 flush_scratch=0 tracked_bias_submissions=28 rms_norm_mul_dispatches=29

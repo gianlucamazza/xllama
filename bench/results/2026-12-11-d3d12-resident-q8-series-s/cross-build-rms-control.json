@@ -1,0 +1,9 @@
+{
+  "reference": "1.13.0.3890",
+  "candidate": "1.13.0.3903",
+  "prompts": 16,
+  "identical_files": {
+    "bin": 16,
+    "json": 16
+  }
+}
