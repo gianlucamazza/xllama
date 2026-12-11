@@ -2274,9 +2274,10 @@ Order of work, cheapest first:
    barrier before the matmuls that read it; an input outside the backend's host
    buffer is first copied into the staging buffer. With the segment switch
    enabled, a fused RMS_NORM/MUL result in the backend's host buffer can feed
-   the prefill quantizer in the same submission. A UAV barrier orders the
-   fused write before the quantizer reads it. CPU packing, staging and other
-   producers keep their existing input flush. `quant_ms` measures CPU
+   the quantizer in the same submission. This also applies to single-column
+   Q8_K activations when the direct producer is the fused pair. A UAV barrier
+   orders the fused write before the quantizer reads it. CPU packing, staging
+   and other producers keep their existing input flush. `quant_ms` measures CPU
    activation packing, the dispatch totals include the GPU quantizer, and
    `bench-d3d12-selftest.sh --require-gpu-quant` requires three selftest rows
    (q8_0, q8_K, q8_K staged) whose q8 bytes equal the twin. Off by default

@@ -360,7 +360,7 @@ void run_graph(bool dispatch_timing) {
     }
     check_norm_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true);
     check_norm_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true);
-    check_norm_quant_submission(backend.get(), 1, GGML_TYPE_Q8_0, false);
+    check_norm_quant_submission(backend.get(), 1, GGML_TYPE_Q4_0, false);
     const ggml_init_params params{128 * 1024, nullptr, true};
     using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
     Context weights(ggml_init(params), ggml_free), host(ggml_init(params), ggml_free),
