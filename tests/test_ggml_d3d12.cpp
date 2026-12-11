@@ -953,6 +953,9 @@ TEST_CASE("d3d12: phase counters never report missing GPU time as zero") {
     CHECK(format_d3d12_phase("decode", s).find(" tracked_bias_submissions=2\n") !=
           std::string::npos);
     CHECK(format_d3d12_phase("decode", s).find("gpu_ms=unavailable") != std::string::npos);
+    s.rms_norm_mul_dispatches = 3;
+    CHECK(format_d3d12_phase("decode", s).find(" rms_norm_mul_dispatches=3\n") !=
+          std::string::npos);
 }
 
 TEST_CASE("d3d12: counters are unavailable off Windows") {

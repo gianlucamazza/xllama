@@ -294,6 +294,8 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
     std::string line = buf;
     if (s.tracked_bias_submissions != 0)
         line += " tracked_bias_submissions=" + std::to_string(s.tracked_bias_submissions);
+    if (s.rms_norm_mul_dispatches != 0)
+        line += " rms_norm_mul_dispatches=" + std::to_string(s.rms_norm_mul_dispatches);
     return line + '\n';
 }
 

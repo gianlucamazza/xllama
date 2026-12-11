@@ -526,6 +526,7 @@ struct D3d12PhaseStats {
     std::uint64_t flush_input = 0;              // a matmul input written earlier in the same batch
     std::uint64_t flush_scratch = 0;            // the staging scratch could not hold the next op
     std::uint64_t tracked_bias_submissions = 0; // completed projection + bias ADD segments
+    std::uint64_t rms_norm_mul_dispatches = 0;  // completed fused normalization dispatches
     bool gpu_time_valid() const {
         return submissions > 0 && ts_missing == 0;
     }

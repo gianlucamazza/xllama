@@ -178,6 +178,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     // Charged with n_dispatches, only once the list has run.
     std::uint64_t c4_dispatches = 0;
     std::uint64_t quant_dispatches = 0;
+    std::uint64_t norm_mul_dispatches = 0;
     const bool ran = Transfer::run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -299,6 +300,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                                                        : g.pipelines.pso_broadcast_mul.Get());
                     cl->SetComputeRoot32BitConstants(0, 8, c, 0);
                     cl->Dispatch(1, static_cast<UINT>(node->ne[1]), 1);
+                    if (op.fused_norm)
+                        ++norm_mul_dispatches;
                     after_dispatch();
                     continue;
                 }
@@ -461,6 +464,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     g.stats.n_c4_dispatches += c4_dispatches;
     g.stats.n_quant_dispatches += quant_dispatches;
     g.stats.phase.dispatches += ops.size();
+    g.stats.phase.rms_norm_mul_dispatches += norm_mul_dispatches;
     if (tracked_bias && !dt)
         ++g.stats.phase.tracked_bias_submissions;
     return true;

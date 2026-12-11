@@ -161,6 +161,9 @@ void check_norm_mul_splits(ggml_backend_t gpu_backend, ggml_tensor* gpu_weight) 
         xllama::D3d12PhaseStats stats;
         xllama::ggml_d3d12_take_stats(&stats);
         require(stats.dispatches == dispatches, "unexpected norm graph dispatch count");
+        const bool fused = gpu_norm && gpu_mul && intermediate == Intermediate::Hidden;
+        require(stats.rms_norm_mul_dispatches == (fused ? 1u : 0u),
+                "unexpected fused RMS_NORM/MUL count");
         if (intermediate == Intermediate::Output) {
             std::vector<float> saved(values.size());
             ggml_backend_tensor_get(norm, saved.data(), 0, bytes);
