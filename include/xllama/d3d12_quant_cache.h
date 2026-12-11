@@ -59,6 +59,7 @@ class D3d12QuantCache {
 
     void note_write(const ggml_tensor* tensor) {
         writes_.push_back(region(tensor));
+        invalidate(tensor);
     }
 
     bool needs_flush(const ggml_tensor* input) const {
@@ -73,6 +74,26 @@ class D3d12QuantCache {
                 return true;
         }
         return false;
+    }
+
+    // #753 segment: a write that lands on a cached copy's source (no flush in
+    // between) makes the copy stale, so drop it. The hit predicate mirrors
+    // needs_flush above: same owner, or overlapping address ranges (the #766
+    // distinct-owner fix), so a segment that skips the flush cannot reuse a
+    // q8 copy whose source bytes changed.
+    void invalidate(const ggml_tensor* tensor) {
+        const Region w = region(tensor);
+        std::vector<Entry> keep;
+        for (const Entry& e : entries_) {
+            const auto a = reinterpret_cast<std::uintptr_t>(e.key.data);
+            const std::size_t n = e.key.stride * static_cast<std::size_t>(e.ncols);
+            const bool hit =
+                e.key.owner == w.owner ||
+                (w.bytes && n && (w.address <= a ? a - w.address < w.bytes : w.address - a < n));
+            if (!hit)
+                keep.push_back(e);
+        }
+        entries_.swap(keep);
     }
 
     void clear() {
