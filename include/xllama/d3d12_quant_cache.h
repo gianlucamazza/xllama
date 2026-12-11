@@ -10,6 +10,7 @@
 
 #include "ggml.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -59,6 +60,7 @@ class D3d12QuantCache {
 
     void note_write(const ggml_tensor* tensor) {
         writes_.push_back(region(tensor));
+        invalidate(tensor);
     }
 
     bool needs_flush(const ggml_tensor* input) const {
@@ -73,6 +75,24 @@ class D3d12QuantCache {
                 return true;
         }
         return false;
+    }
+
+    // #753 segment: a write that lands on a cached copy's source (no flush in
+    // between) makes the copy stale, so drop it. The hit predicate mirrors
+    // needs_flush above: same owner, or overlapping address ranges (the #766
+    // distinct-owner fix), so a segment that skips the flush cannot reuse a
+    // q8 copy whose source bytes changed.
+    void invalidate(const ggml_tensor* tensor) {
+        const Region w = region(tensor);
+        const auto stale = [&w](const Entry& entry) {
+            const auto address = reinterpret_cast<std::uintptr_t>(entry.key.data);
+            const auto bytes = entry.key.stride * static_cast<std::size_t>(entry.ncols);
+            return entry.key.owner == w.owner ||
+                   (w.bytes && bytes &&
+                    (w.address <= address ? address - w.address < w.bytes
+                                          : w.address - address < bytes));
+        };
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(), stale), entries_.end());
     }
 
     void clear() {
