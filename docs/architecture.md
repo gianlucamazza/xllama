@@ -396,6 +396,14 @@ prefill captures them in two kinds (#601):
 A conversation that is stripped to empty (thinking model truncated to no answer)
 takes no KV snapshot (#170b).
 
+On Xbox, `gguf_resident_flash_kv.txt=1` requests D3D12-hosted F16 KV for the
+qualified LFM2.5 chat shape. The request forms part of the shared session's load
+identity. The load plan sizes the preferred context before loading weights.
+Lazy context creation checks the current budget again and verifies the
+allocated D3D12 context bytes. A refused or unavailable resident context
+falls back to a newly admitted CPU KV context. The same hub owns the context
+through cancellation, prefix reuse and model switches.
+
 ### Cancel policy (`cancel_policy.h`)
 
 The UI has one Cancel affordance and three jobs that can be running behind it —

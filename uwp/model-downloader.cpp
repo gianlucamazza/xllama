@@ -966,6 +966,7 @@ SessionParams CatalogueSessionParams(const std::string& model) {
         resolve_session_params(model, c, resolve_model_path(model), bridge::gguf_gpu_layers_knob(),
                                bridge::gguf_n_threads_knob());
     sp.prefix_snapshots = prefix_snapshots_enabled(bridge::hybrid_prefix_snapshots_knob());
+    sp.resident_flash_kv = c.gguf && bridge::gguf_resident_flash_kv_enabled();
     return sp;
 }
 
