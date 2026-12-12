@@ -150,6 +150,10 @@ used all 128 threads during value accumulation. Three matched pairs on the
 same Series S then gained decode throughput with resident KV. The receipt
 also records the numerical smoke and the context-cap fallback.
 
+The [resident Flash Attention distribution control](evidence/2026-12-12-d3d12-resident-flash-distribution/README.md)
+passed the declared ADR 0010 thresholds against the Release CPU
+reference spread on the attested Series S build.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
