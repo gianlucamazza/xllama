@@ -1968,6 +1968,15 @@ of dispatch, sorted by GPU time, and a summary:
 [xllama] d3d12-dispatch phase=prefill summary kinds=6 timed=94 missing=0 gpu_ms=…
 ```
 
+The same opt-in logs `d3d12-attn-submission` for Flash decode and
+single-column attention output projections, including their activation
+quantization when it runs on the GPU. Match graph and submission numbers
+within a phase to check whether the operators run in the same command list.
+The binding names the KV owner for Flash decode and the weight tensor for a
+projection. The activation name, owning tensor, view offset, and byte count
+identify the logical activation range. The quantization record says whether
+it stages the input and whether it reads a producer in the same submission.
+
 A kind is the operation, the weight type, the kernel's columns per group
 (`cpg`), its thread width and a column class (`1`, `2-63`, `64-511`,
 `512+`). `missing` counts completed dispatches with unavailable or non-increasing
