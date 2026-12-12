@@ -739,11 +739,11 @@ void run_graph(bool dispatch_timing) {
     }
     if (dispatch_timing) {
         check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 0);
-        check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 193);
         check_flash_decode(device.Get(), queue.Get(), backend.get(), 1280, 1085);
         check_flash_decode(device.Get(), queue.Get(), backend.get(), 2048, 2048);
-        check_debug(messages.Get());
     }
+    check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 193);
+    check_debug(messages.Get());
     check_pointwise_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true);
     check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true);
     check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_0, false);
