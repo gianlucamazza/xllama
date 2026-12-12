@@ -111,6 +111,7 @@ struct Gpu : d3d12c::CommandContext {
         ComPtr<ID3D12PipelineState> pso_broadcast_mul;
         ComPtr<ID3D12PipelineState> pso_rms_norm_mul;
         ComPtr<ID3D12PipelineState> pso_swiglu;
+        ComPtr<ID3D12PipelineState> pso_flash_decode;
         ComPtr<ID3D12PipelineState> pso_rope;     // F32 ROPE
         ComPtr<ID3D12PipelineState> pso_quant[2]; // [0] q8_0, [1] q8_K (ADR 0017)
     } pipelines;
