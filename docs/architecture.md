@@ -1610,6 +1610,11 @@ with no row, a row with no header, and a shader source no row compiles;
 hash does not prove the blob is dxc's output for that source: `--rehash`
 restamps a header without compiling, for a change dxc provably ignores.
 
+Developer Mode UWP CI also runs `compile-shaders.py --check-msix` on the
+signed unified and llama.cpp packages. The check compares the generated DXIL bytes with the
+packaged `xllama.exe` before artifact upload. The MSVC object cache uses
+preprocessed inputs to account for generated-header changes.
+
 The table below is generated from `shaders/targets.json`
 (`scripts/compile-shaders.py --docs`); the check fails when they differ.
 
