@@ -1,0 +1,39 @@
+pair1-B-app.log
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =    24.00 MiB
+[xllama] resident Flash KV: D3D12_Host context_bytes=25329664
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3278.320 quant_ms=0.053 record_ms=3.450 exec_wait_ms=3270.674 gpu_ms=3253.658 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1935.234 quant_ms=15.157 record_ms=38.903 exec_wait_ms=1825.956 gpu_ms=1209.665 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =    24.00 MiB
+[xllama] resident Flash KV: D3D12_Host context_bytes=25329664
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3282.447 quant_ms=0.044 record_ms=3.414 exec_wait_ms=3274.884 gpu_ms=3252.791 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1953.679 quant_ms=15.591 record_ms=38.231 exec_wait_ms=1846.007 gpu_ms=1209.481 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+pair2-B-app.log
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =    24.00 MiB
+[xllama] resident Flash KV: D3D12_Host context_bytes=25329664
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3282.224 quant_ms=0.053 record_ms=3.565 exec_wait_ms=3274.285 gpu_ms=3257.276 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1961.827 quant_ms=15.370 record_ms=39.113 exec_wait_ms=1852.151 gpu_ms=1210.177 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =    24.00 MiB
+[xllama] resident Flash KV: D3D12_Host context_bytes=25329664
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3281.156 quant_ms=0.054 record_ms=3.375 exec_wait_ms=3273.754 gpu_ms=3256.705 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1956.983 quant_ms=15.326 record_ms=38.623 exec_wait_ms=1846.457 gpu_ms=1210.367 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+pair3-B-app.log
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =    24.00 MiB
+[xllama] resident Flash KV: D3D12_Host context_bytes=25329664
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3276.019 quant_ms=0.051 record_ms=3.209 exec_wait_ms=3268.862 gpu_ms=3250.482 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1933.575 quant_ms=15.310 record_ms=39.101 exec_wait_ms=1824.885 gpu_ms=1209.695 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =    24.00 MiB
+[xllama] resident Flash KV: D3D12_Host context_bytes=25329664
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3278.680 quant_ms=0.054 record_ms=3.454 exec_wait_ms=3271.144 gpu_ms=3253.507 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1954.763 quant_ms=15.243 record_ms=39.130 exec_wait_ms=1844.939 gpu_ms=1209.918 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
