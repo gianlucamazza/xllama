@@ -851,14 +851,22 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         const bool can_gpu_quant = g.options.gpu_quant && qd.ok;
         const bool prefill = d3d12_gpu_quant_applies(ncols);
         const bool pending = done.needs_flush(x);
-        // A direct Q8_K pointwise result can stay on GPU even for a single
-        // column when the quantizer avoids a submission boundary.
+        // A Flash output may feed the immediately following Q4_0 projection
+        // through a reshape. Match the entire producer range to exclude a
+        // different view or a later write that reused the same storage.
+        const auto* previous = ops.empty() ? nullptr : ops.back().node;
+        const bool flash_projection =
+            ncols == 1 && w->type == GGML_TYPE_Q4_0 && previous &&
+            previous->op == GGML_OP_FLASH_ATTN_EXT && d3d12_tensor_owner(x) == previous &&
+            x->data == previous->data && ggml_nbytes(x) == ggml_nbytes(previous) &&
+            ggml_is_contiguous(x);
         const bool read_pending =
             pending && g.options.segment && direct && can_gpu_quant &&
-            (prefill || (ncols == 1 && at == GGML_TYPE_Q8_K)) &&
-            std::any_of(ops.begin(), ops.end(), [x](const Op& op) {
-                return op.node == x && (op.fused_norm || op.node->op == GGML_OP_GLU);
-            });
+            (flash_projection || ((prefill || (ncols == 1 && at == GGML_TYPE_Q8_K)) &&
+                                  std::any_of(ops.begin(), ops.end(), [x](const Op& op) {
+                                      return op.node == x &&
+                                             (op.fused_norm || op.node->op == GGML_OP_GLU);
+                                  })));
         const bool gpu_quant = can_gpu_quant && (prefill || read_pending);
         // CPU packing and staging need a completed producer. A direct GPU
         // read of this fused result uses a UAV barrier in the same submission.

@@ -1633,6 +1633,13 @@ context limit, subject to memory admission. The logit probe accepts
 The headless path retries context creation with CPU KV if the D3D12 context
 fails to initialize or has no D3D12 context allocation.
 
+With the segment and GPU quantization opt-ins, a single-column Q4_0
+projection can quantize the immediately preceding Flash output to Q8_0 in
+the same list. Its contiguous F32 activation must cover the entire Flash
+output in the same Host buffer. Other producer sequences and partial views
+follow the existing submission and packing path. The graph must already put
+both operators in the same D3D12 split.
+
 To exercise budget refusal, set `bench_resident_kv_budget_cap_mb.txt` to a
 positive total budget below the measured DXGI usage plus the predicted context
 and compute charge. The admission check uses the lower of this cap and the

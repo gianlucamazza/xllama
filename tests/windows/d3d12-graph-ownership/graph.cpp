@@ -571,12 +571,35 @@ void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, ggml_ba
         ggml_flash_attn_ext(resident.get(), query_view(resident.get(), placed), resident_view(rk),
                             resident_view(rv), rm, scale, 0.0f, 0.0f);
     require(ggml_prec_set_acc(placed_next, GGML_PREC_F32), "Chained resident precision");
+    Context projection_weights(ggml_init({16 * 1024, nullptr, true}), ggml_free);
+    require(projection_weights != nullptr, "Flash projection weights context");
+    const int projection_width = width * heads;
+    auto* weights =
+        ggml_new_tensor_2d(projection_weights.get(), GGML_TYPE_Q4_0, projection_width, 1);
+    auto* activation = ggml_reshape_2d(resident.get(), placed_next, projection_width, 1);
+    auto* cpu_packed_input = ggml_dup_tensor(resident.get(), activation);
+    auto* projection = ggml_mul_mat(resident.get(), weights, activation);
+    auto* control = ggml_mul_mat(resident.get(), weights, cpu_packed_input);
+    auto* projection_graph = ggml_new_graph_custom(resident.get(), 32, false);
+    auto* control_graph = ggml_new_graph_custom(resident.get(), 16, false);
+    ggml_build_forward_expand(projection_graph, projection);
+    ggml_build_forward_expand(control_graph, control);
     auto* placed_graph = ggml_new_graph_custom(resident.get(), 32, false);
     ggml_build_forward_expand(placed_graph, placed_next);
     using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
     Buffer gpu_buffer(ggml_backend_alloc_ctx_tensors_from_buft(
                           resident.get(), ggml_backend_get_default_buffer_type(backend)),
                       ggml_backend_buffer_free);
+    Buffer projection_buffer(ggml_backend_alloc_ctx_tensors_from_buft(
+                                 projection_weights.get(), xllama::ggml_d3d12_weights_buft()),
+                             ggml_backend_buffer_free);
+    require(projection_buffer != nullptr, "Flash projection weights buffer");
+    const std::vector<float> projection_row(projection_width, 1.0f / projection_width);
+    std::vector<std::uint8_t> projection_bytes(ggml_nbytes(weights));
+    require(ggml_quantize_chunk(GGML_TYPE_Q4_0, projection_row.data(), projection_bytes.data(), 0,
+                                1, projection_width, nullptr) == projection_bytes.size(),
+            "Flash projection weight packing");
+    ggml_backend_tensor_set(weights, projection_bytes.data(), 0, projection_bytes.size());
     require(gpu_buffer != nullptr, "Flash Attention resident buffer");
     ggml_backend_tensor_set(rq, query, 0, q_size);
     ggml_backend_tensor_set(rk, key, 0, kv_size);
@@ -600,6 +623,24 @@ void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, ggml_ba
     for (int i = 0; i < width * heads; ++i)
         require(std::isfinite(chained[i]) && std::abs(chained[i] - cpu_next[i]) <= 0.02f,
                 "dependent Flash Attention CPU parity");
+
+    ggml_backend_tensor_set(cpu_packed_input, chained.data(), 0, ggml_nbytes(cpu_packed_input));
+    require(ggml_backend_graph_compute(backend, control_graph) == GGML_STATUS_SUCCESS,
+            "Flash projection CPU-packed control");
+    float control_output = 0.0f;
+    ggml_backend_tensor_get(control, &control_output, 0, sizeof(control_output));
+    xllama::ggml_d3d12_take_stats(nullptr);
+    require(ggml_backend_graph_compute(backend, projection_graph) == GGML_STATUS_SUCCESS,
+            "Direct Flash projection");
+    xllama::ggml_d3d12_take_stats(&phase);
+    require(phase.flash_decode_dispatches == 2 && phase.submissions == 1 && phase.dispatches == 4 &&
+                phase.flush_input == 0,
+            "expected Flash, Q8_0 quantization and projection in one submission");
+    float projection_output = 0.0f;
+    ggml_backend_tensor_get(projection, &projection_output, 0, sizeof(projection_output));
+    require(std::isfinite(projection_output) && std::isfinite(control_output) &&
+                std::abs(projection_output - control_output) < 0.0001f,
+            "direct Flash projection differs from CPU packing");
 
     const D3D12_RANGE read{0, static_cast<SIZE_T>(output_size)};
     check(readback->Map(0, &read, &mapped), "Map Flash Attention readback");
@@ -698,11 +739,11 @@ void run_graph(bool dispatch_timing) {
     }
     if (dispatch_timing) {
         check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 0);
-        check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 193);
         check_flash_decode(device.Get(), queue.Get(), backend.get(), 1280, 1085);
         check_flash_decode(device.Get(), queue.Get(), backend.get(), 2048, 2048);
-        check_debug(messages.Get());
     }
+    check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 193);
+    check_debug(messages.Get());
     check_pointwise_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true);
     check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true);
     check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_0, false);
