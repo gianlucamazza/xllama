@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """lfm25-1.2b-instruct n_ctx probe: /v1/models, then a 3-turn conversation over 2048 tokens.
 
-Usage: probe.py <base-url> <out.json>. Criteria: PLAN.md (written first)."""
+Usage: probe.py <base-url> <out.json>. Criteria: criteria.md (written first)."""
 
 import json
 import sys
