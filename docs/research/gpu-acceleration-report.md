@@ -158,6 +158,10 @@ The [resident KV budget receipt](../../bench/results/2026-12-12-d3d12-resident-k
 records the headless low-budget refusal, completed CPU-KV decode and
 uncapped recovery on Series S.
 
+The [persistent Flash KV receipt](../../bench/results/2026-12-12-d3d12-resident-session-series-s/README.md)
+records the Series S opt-in in the shared UI and LAN session, including snapshot
+restoration, reuse, context replacement and disconnect recovery.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
