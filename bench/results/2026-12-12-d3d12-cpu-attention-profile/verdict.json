@@ -1,0 +1,202 @@
+{
+  "timer-overhead": {
+    "A": {
+      "csv": {
+        "model": "lfm25-1.2b-instruct",
+        "quant": "Q4_0",
+        "backend": "d3d12",
+        "n_ctx": "2048",
+        "n_threads": "6",
+        "prompt_tok_s": "259.36",
+        "decode_tok_s": "59.48",
+        "peak_ws_mb": "862",
+        "load_ms": "1192",
+        "gpu_mem_mb": "678",
+        "gpu_budget_mb": "3801",
+        "n_prompt_tok": "957",
+        "n_gen_tok": "128",
+        "max_length": "0",
+        "host": "xbox-series-s-declared-t6-u512-fa1-g99-noeog-greedy-proto2",
+        "date": "2026-12-12T00:42:40Z",
+        "run_index": "2",
+        "prefill_ms": "3689.8",
+        "ttft_ms": "3690.7",
+        "itl_p50_ms": "16.46",
+        "itl_p95_ms": "17.85",
+        "itl_p99_ms": "18.39",
+        "d3d12_prefill_dispatches": "428",
+        "d3d12_prefill_submissions": "174",
+        "d3d12_decode_dispatches": "22272",
+        "d3d12_decode_submissions": "13312"
+      },
+      "measured": {
+        "prefill": {},
+        "decode": {}
+      }
+    },
+    "B": {
+      "csv": {
+        "model": "lfm25-1.2b-instruct",
+        "quant": "Q4_0",
+        "backend": "d3d12",
+        "n_ctx": "2048",
+        "n_threads": "6",
+        "prompt_tok_s": "265.29",
+        "decode_tok_s": "57.76",
+        "peak_ws_mb": "861",
+        "load_ms": "1206",
+        "gpu_mem_mb": "678",
+        "gpu_budget_mb": "3801",
+        "n_prompt_tok": "957",
+        "n_gen_tok": "128",
+        "max_length": "0",
+        "host": "xbox-series-s-declared-t6-u512-fa1-g99-noeog-greedy-proto2",
+        "date": "2026-12-12T00:43:35Z",
+        "run_index": "2",
+        "prefill_ms": "3607.4",
+        "ttft_ms": "3608.3",
+        "itl_p50_ms": "17.48",
+        "itl_p95_ms": "18.19",
+        "itl_p99_ms": "18.86",
+        "d3d12_prefill_dispatches": "428",
+        "d3d12_prefill_submissions": "174",
+        "d3d12_decode_dispatches": "22272",
+        "d3d12_decode_submissions": "13312"
+      },
+      "measured": {
+        "prefill": {
+          "fa_nodes": 12,
+          "fa_us": 217314,
+          "kv_nodes": 24,
+          "kv_us": 836,
+          "copies": 24,
+          "input_bytes": 6144,
+          "copy_us": 1353,
+          "boundary_waits": 198,
+          "boundary_wait_us": 43
+        },
+        "decode": {
+          "fa_nodes": 768,
+          "fa_us": 427831,
+          "kv_nodes": 1536,
+          "kv_us": 1317,
+          "copies": 0,
+          "input_bytes": 0,
+          "copy_us": 0,
+          "boundary_waits": 14080,
+          "boundary_wait_us": 640
+        }
+      }
+    }
+  },
+  "flash-validation": {
+    "A": {
+      "csv": {
+        "model": "lfm25-1.2b-instruct",
+        "quant": "Q4_0",
+        "backend": "d3d12",
+        "n_ctx": "2048",
+        "n_threads": "6",
+        "prompt_tok_s": "207.35",
+        "decode_tok_s": "53.32",
+        "peak_ws_mb": "968",
+        "load_ms": "1188",
+        "gpu_mem_mb": "678",
+        "gpu_budget_mb": "3801",
+        "n_prompt_tok": "957",
+        "n_gen_tok": "128",
+        "max_length": "0",
+        "host": "xbox-series-s-declared-t6-u512-fa0-g99-noeog-greedy-proto2",
+        "date": "2026-12-12T00:44:40Z",
+        "run_index": "2",
+        "prefill_ms": "4615.3",
+        "ttft_ms": "4616.2",
+        "itl_p50_ms": "18.75",
+        "itl_p95_ms": "19.54",
+        "itl_p99_ms": "20.07",
+        "d3d12_prefill_dispatches": "428",
+        "d3d12_prefill_submissions": "174",
+        "d3d12_decode_dispatches": "22272",
+        "d3d12_decode_submissions": "13312"
+      },
+      "measured": {
+        "prefill": {
+          "fa_nodes": 0,
+          "fa_us": 0,
+          "kv_nodes": 24,
+          "kv_us": 4049,
+          "copies": 24,
+          "input_bytes": 6144,
+          "copy_us": 1349,
+          "boundary_waits": 198,
+          "boundary_wait_us": 59
+        },
+        "decode": {
+          "fa_nodes": 0,
+          "fa_us": 0,
+          "kv_nodes": 1536,
+          "kv_us": 4854,
+          "copies": 0,
+          "input_bytes": 0,
+          "copy_us": 0,
+          "boundary_waits": 14080,
+          "boundary_wait_us": 821
+        }
+      }
+    },
+    "B": {
+      "csv": {
+        "model": "lfm25-1.2b-instruct",
+        "quant": "Q4_0",
+        "backend": "d3d12",
+        "n_ctx": "2048",
+        "n_threads": "6",
+        "prompt_tok_s": "265.40",
+        "decode_tok_s": "57.64",
+        "peak_ws_mb": "862",
+        "load_ms": "1198",
+        "gpu_mem_mb": "678",
+        "gpu_budget_mb": "3801",
+        "n_prompt_tok": "957",
+        "n_gen_tok": "128",
+        "max_length": "0",
+        "host": "xbox-series-s-declared-t6-u512-fa1-g99-noeog-greedy-proto2",
+        "date": "2026-12-12T00:45:41Z",
+        "run_index": "2",
+        "prefill_ms": "3605.9",
+        "ttft_ms": "3606.9",
+        "itl_p50_ms": "16.90",
+        "itl_p95_ms": "18.52",
+        "itl_p99_ms": "19.16",
+        "d3d12_prefill_dispatches": "428",
+        "d3d12_prefill_submissions": "174",
+        "d3d12_decode_dispatches": "22272",
+        "d3d12_decode_submissions": "13312"
+      },
+      "measured": {
+        "prefill": {
+          "fa_nodes": 12,
+          "fa_us": 217040,
+          "kv_nodes": 24,
+          "kv_us": 846,
+          "copies": 24,
+          "input_bytes": 6144,
+          "copy_us": 1334,
+          "boundary_waits": 198,
+          "boundary_wait_us": 42
+        },
+        "decode": {
+          "fa_nodes": 768,
+          "fa_us": 428981,
+          "kv_nodes": 1536,
+          "kv_us": 1286,
+          "copies": 0,
+          "input_bytes": 0,
+          "copy_us": 0,
+          "boundary_waits": 14080,
+          "boundary_wait_us": 601
+        }
+      }
+    }
+  }
+}
