@@ -144,6 +144,7 @@ struct CatalogEntryInfo {
     ResolvedSampling sampling;
     // The catalogue's recommended chat model (model_recommendation.h).
     bool recommended = false;
+    std::string suggested_for;
     // Catalogue `measured` figures, Series S; decode_tps 0 = not measured.
     double decode_tps = 0;
     double prefill_tps = 0;

@@ -169,6 +169,8 @@ saved ([privacy.md](./privacy.md)).
 
 ## Model tiers: chat, coding, thinking
 
+The picker highlights a starting model and alternatives for balanced chat, a larger chat model, and coding. The labels follow the [Series S benchmark guide](benchmarks.md).
+
 The catalogue is not one model in several sizes. Three kinds behave differently
 in ways you will notice, and the picker does not explain them:
 

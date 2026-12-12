@@ -938,7 +938,19 @@ winrt::fire_and_forget MainPageController::ShowSettings() {
     winrt::Windows::UI::Xaml::Controls::ContentDialog dlg;
     dlg.Title(winrt::box_value(L"Settings"));
     dlg.Content(sv);
-    dlg.PrimaryButtonText(L"Save");
+    const auto update_model_action = [&]() {
+        const int index = modelBox.SelectedIndex();
+        if (index < 0 || index >= static_cast<int>(model_keys.size()) || index == model_sel) {
+            dlg.PrimaryButtonText(L"Save");
+            return;
+        }
+        dlg.PrimaryButtonText(on_disk_of(model_keys[static_cast<size_t>(index)])
+                                  ? L"Save and use model"
+                                  : L"Save and download model");
+    };
+    update_model_action();
+    const auto model_action_changed = modelBox.SelectionChanged(
+        winrt::auto_revoke, [&](auto const&, auto const&) { update_model_action(); });
     dlg.CloseButtonText(L"Cancel");
     #ifndef XLLAMA_STORE_SKU
     dlg.SecondaryButtonText(L"Train on my feedback");
