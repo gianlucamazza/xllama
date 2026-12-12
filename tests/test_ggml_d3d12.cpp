@@ -751,6 +751,47 @@ TEST_CASE("ggml_d3d12: SwiGLU placement accepts only contiguous split F32 operan
     CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), half, half), nullptr));
 }
 
+TEST_CASE("ggml_d3d12: decode Flash Attention placement follows interleaved F16 KV") {
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({128 * 1024, nullptr, true}), ggml_free);
+    REQUIRE(ctx);
+    constexpr int width = 64;
+    constexpr int keys = 1280;
+    constexpr int kv_heads = 8;
+    auto* query = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, width, 1, 32);
+    auto* prefill = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, width, 2, 32);
+    auto* key_storage = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, width * kv_heads, keys);
+    auto* value_storage = ggml_dup_tensor(ctx.get(), key_storage);
+    const auto cache = [&](ggml_tensor* storage) {
+        return ggml_view_3d(ctx.get(), storage, width, keys, kv_heads, storage->nb[1],
+                            width * sizeof(ggml_fp16_t), 0);
+    };
+    auto* key = cache(key_storage);
+    auto* value = cache(value_storage);
+    auto* head_major = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F16, width, keys, kv_heads);
+    auto* mask = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, keys, 1);
+    auto* two_masks = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, keys, 2);
+    const auto flash = [&](ggml_tensor* q, ggml_tensor* k, ggml_tensor* m, float scale) {
+        return ggml_flash_attn_ext(ctx.get(), q, k, value, m, scale, 0.0f, 0.0f);
+    };
+    auto* valid = flash(query, key, mask, 0.125f);
+    CHECK(d3d12_flash_decode_supported(valid, nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(prefill, key, two_masks, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, head_major, mask, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, nullptr, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, two_masks, 0.125f), nullptr));
+    auto* mask_backing = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F16, keys + 8);
+    auto* unaligned_mask = ggml_view_1d(ctx.get(), mask_backing, keys, 4);
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, unaligned_mask, 0.125f), nullptr));
+    auto* key_backing = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, width * kv_heads, keys + 1);
+    auto* unaligned_key = ggml_view_3d(ctx.get(), key_backing, width, keys, kv_heads,
+                                       key_backing->nb[1], width * sizeof(ggml_fp16_t), 4);
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, unaligned_key, mask, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, mask, 0.25f), nullptr));
+    ggml_flash_attn_ext_set_n_kv_max(valid, keys - 1);
+    CHECK_FALSE(d3d12_flash_decode_supported(valid, nullptr));
+}
+
 TEST_CASE("ggml_d3d12: bias ADD rules") {
     // Qcur = ggml_add(Qcur, wq_b) in build_qkv: Qwen2.5-Coder-3B q_proj, decode.
     D3d12AddDesc d;
@@ -1685,7 +1726,7 @@ TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session 
     CHECK_FALSE(host.take("prefill").has_value());
 }
 
-TEST_CASE("d3d12 backend options: read from the seven knob files, off unless asked (#1024, #753)") {
+TEST_CASE("d3d12 backend options: read from the eight knob files, off unless asked (#1024, #753)") {
     using xllama::D3d12BackendOptions;
     std::vector<std::string> asked;
     const auto none = xllama::d3d12_backend_options_from([&](const char* name) {
@@ -1700,12 +1741,13 @@ TEST_CASE("d3d12 backend options: read from the seven knob files, off unless ask
     CHECK_FALSE(none.segment);
     CHECK_FALSE(none.rms_norm);
     CHECK_FALSE(none.swiglu);
+    CHECK_FALSE(none.flash_decode);
     // The backend reads exactly these files, each once.
     std::sort(asked.begin(), asked.end());
     CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
-                                            "d3d12-gpu-quant.txt", "d3d12-prefill-columns.txt",
-                                            "d3d12-rope.txt", "d3d12-segment.txt",
-                                            "d3d12-swiglu.txt"});
+                                            "d3d12-flash-decode.txt", "d3d12-gpu-quant.txt",
+                                            "d3d12-prefill-columns.txt", "d3d12-rope.txt",
+                                            "d3d12-segment.txt", "d3d12-swiglu.txt"});
 
     const auto all = xllama::d3d12_backend_options_from([](const char* name) {
         return std::string(name) == "d3d12-prefill-columns.txt" ? std::string(" 4\n")
@@ -1719,6 +1761,7 @@ TEST_CASE("d3d12 backend options: read from the seven knob files, off unless ask
     CHECK(all.segment);
     CHECK(all.rms_norm);
     CHECK(all.swiglu);
+    CHECK(all.flash_decode);
 
     // One knob does not switch another on, and a value that is not the knob's
     // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).
