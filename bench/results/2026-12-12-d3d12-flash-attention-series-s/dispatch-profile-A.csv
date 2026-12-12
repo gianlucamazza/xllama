@@ -1,0 +1,2 @@
+model,quant,backend,n_ctx,n_threads,prompt_tok_s,decode_tok_s,peak_ws_mb,load_ms,gpu_mem_mb,gpu_budget_mb,n_prompt_tok,n_gen_tok,max_length,host,date,run_index,prefill_ms,ttft_ms,itl_p50_ms,itl_p95_ms,itl_p99_ms,d3d12_prefill_dispatches,d3d12_prefill_submissions,d3d12_decode_dispatches,d3d12_decode_submissions
+lfm25-1.2b-instruct,Q4_0,d3d12,2048,6,265.56,58.40,863,1169,678,3801,957,128,0,xbox-series-s-declared-t6-u512-fa1-g99-noeog-proto2,2026-12-11T23:56:39Z,2,3603.7,3605.1,16.62,18.05,18.29,428,174,22272,13312
