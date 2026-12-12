@@ -1640,6 +1640,14 @@ output in the same Host buffer. Other producer sequences and partial views
 follow the existing submission and packing path. The graph must already put
 both operators in the same D3D12 split.
 
+Set `d3d12-lfm2-flash-order.txt` to `1` before restarting the app to test
+the single-token LFM2 graph order with resident F16 KV. The graph expands
+the Q4_0 output projection before the next recurrent block expands its
+state preparation. Its K and V writes still precede Flash Attention.
+Use the segment and GPU quantization opt-ins to exercise the contiguous
+Flash, Q8_0 and projection path. Compare the `d3d12-attn-submission` records
+with dispatch timing enabled, then disable timing for the paired benchmark.
+
 To exercise budget refusal, set `bench_resident_kv_budget_cap_mb.txt` to a
 positive total budget below the measured DXGI usage plus the predicted context
 and compute charge. The admission check uses the lower of this cap and the

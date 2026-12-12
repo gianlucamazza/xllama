@@ -9,3 +9,6 @@ LICENSES/*-ThirdPartyNotices.txt -text
 # (scripts/vendor_source.py). A CRLF conversion on a Windows checkout
 # (core.autocrlf=true on the hosted runners) makes them fail to apply.
 patches/onnxruntime-*.patch -text
+
+# Preserve unified-diff context bytes on Windows checkouts.
+patches/0009-lfm2-flash-projection-order.patch text eol=lf
