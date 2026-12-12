@@ -34,7 +34,11 @@ The console needs internet access for the download. After that, the app only
 goes online to download a model you choose and don't have yet. The optional LAN API, off
 by default, accepts connections only from your local network and needs no token unless one is set (in Settings or with `api-token.txt`). If the download
 fails, the status line says why; press **Run** to try again (your prompt is
-kept). Provisioning via Device Portal or USB
+kept). Each file gets three tries, 1 s and then 2 s apart. A connection that
+drops, a server that stops sending for 60 s, or a file whose SHA-256 does not
+match the catalogue counts as one failed try. So a stalled download ends
+within about 3 minutes with a message such as `Download stalled on
+model.gguf: no data for 60 s`, instead of waiting with the progress bar stuck. Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in
 [model-selection.md](./model-selection.md).
 
