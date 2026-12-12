@@ -1,1 +1,0 @@
-- **The Store build has no feedback buttons and no routing setting.** Chat history does not create Like, Dislike, or Correct, and Settings omits the EP routing box. Developer Mode is unchanged.
