@@ -161,6 +161,9 @@ uncapped recovery on Series S.
 The [persistent Flash KV receipt](../../bench/results/2026-12-12-d3d12-resident-session-series-s/README.md)
 records the Series S opt-in in the shared UI and LAN session, including snapshot
 restoration, reuse, context replacement and disconnect recovery.
+The [paired Series S UI and LAN pilot](../../bench/results/2026-12-12-d3d12-session-performance-series-s/README.md)
+records slower decode in both UI cells and the LAN short cell. It also measures
+the context and scratch allocations and working-set peaks.
 
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
