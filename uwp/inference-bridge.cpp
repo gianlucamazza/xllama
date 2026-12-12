@@ -291,7 +291,8 @@ void main_loop() {
     params.max_length_override = bench_maxlen;
     params.n_threads = bench_threads; // 0 = auto; set by bench-xbox-ort.sh
     params.n_ubatch = bench_ubatch;   // #172: 0 = llama default (512)
-    params.kv_q8 = bench_kvq8 != 0;   // #171: q8_0 KV + flash attention
+    params.resident_flash_kv = ::xllama::read_local_int("bench_resident_kv.txt", 0) == 1;
+    params.kv_q8 = bench_kvq8 != 0; // #171: q8_0 KV + flash attention
     params.flash_attn = (bench_flash_attn == 0 || bench_flash_attn == 1) ? bench_flash_attn : -1;
     params.prompt_lookup = bench_prompt_lookup != 0; // #210 W2
     params.n_gpu_layers = bench_gpu_layers;          // D2b: 0 = CPU
@@ -399,6 +400,8 @@ void run_logits() {
     // from the requested setting.
     params.n_gpu_layers = ::xllama::read_local_int("logits_gpu_layers.txt", 0);
     params.n_ubatch = ::xllama::read_local_int("logits_ubatch.txt", 0);
+    params.n_ctx = ::xllama::read_local_int("logits_ctx.txt", params.n_ctx);
+    params.resident_flash_kv = ::xllama::read_local_int("bench_resident_kv.txt", 0) == 1;
     params.dump_logits_path = resolve_local_path("logits.bin");
     // ADR 0010 part 2: logits_stride.txt = N also writes every Nth prompt
     // position to logits.bin.positions.bin. Absent = last token only.

@@ -274,6 +274,11 @@ bool ggml_d3d12_disabled() {
     return g && g->lifetime.disabled;
 }
 
+bool ggml_d3d12_flash_decode_ready() {
+    const Gpu* g = ready_gpu.load(std::memory_order_acquire);
+    return g && !g->lifetime.disabled && g->pipelines.pso_flash_decode;
+}
+
 D3d12BackendSnapshot ggml_d3d12_snapshot() {
     Gpu& g = gpu();
     std::lock_guard<std::mutex> lock(g.stats.mu);

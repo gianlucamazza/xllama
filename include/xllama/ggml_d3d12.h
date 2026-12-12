@@ -299,6 +299,8 @@ bool d3d12_segment_elementwise_supported(const ggml_tensor* op,
 
 bool d3d12_swiglu_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft);
 bool d3d12_flash_decode_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft);
+bool d3d12_flash_context_supported(std::string_view path, int n_ctx, bool flash, ggml_type key,
+                                   ggml_type value);
 
 // --- ROPE on an F32 activation ---
 // build_qkv rotates Q and K right after the bias ADD. On the CPU each ROPE cuts
@@ -559,6 +561,7 @@ bool ggml_d3d12_register();
 // True once a failed or timed-out submission has switched the backend off for
 // the process. Never creates the device; false on non-Windows.
 bool ggml_d3d12_disabled();
+bool ggml_d3d12_flash_decode_ready();
 
 // --- Console selftest (d3d12be.flag) ---
 
