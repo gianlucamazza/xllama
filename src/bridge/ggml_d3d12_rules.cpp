@@ -221,6 +221,13 @@ bool d3d12_swiglu_supported(const ggml_tensor* op, ggml_backend_buffer_type_t ho
     return true;
 }
 
+bool d3d12_flash_context_supported(std::string_view path, int n_ctx, bool flash, ggml_type key,
+                                   ggml_type value) {
+    const auto name = path.substr(path.find_last_of("/\\") + 1);
+    return name == "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf" && n_ctx > 0 && n_ctx <= 2048 && flash &&
+           key == GGML_TYPE_F16 && value == GGML_TYPE_F16;
+}
+
 bool d3d12_flash_decode_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft) {
     if (!op || op->op != GGML_OP_FLASH_ATTN_EXT || op->src[4] || op->op_params[4] != 0)
         return false;

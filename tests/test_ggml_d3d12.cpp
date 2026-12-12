@@ -1782,3 +1782,13 @@ TEST_CASE("d3d12 backend options: read from the eight knob files, off unless ask
     CHECK(one.prefill_columns == 1);
     CHECK_FALSE(one.segment);
 }
+
+TEST_CASE("ggml_d3d12: resident KV context accepts the bounded catalogue configuration") {
+    constexpr auto model = "models/LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf";
+    CHECK(d3d12_flash_context_supported(model, 2048, true, GGML_TYPE_F16, GGML_TYPE_F16));
+    CHECK_FALSE(d3d12_flash_context_supported(model, 2049, true, GGML_TYPE_F16, GGML_TYPE_F16));
+    CHECK_FALSE(d3d12_flash_context_supported(model, 2048, false, GGML_TYPE_F16, GGML_TYPE_F16));
+    CHECK_FALSE(d3d12_flash_context_supported(model, 2048, true, GGML_TYPE_Q8_0, GGML_TYPE_F16));
+    CHECK_FALSE(
+        d3d12_flash_context_supported("other.gguf", 2048, true, GGML_TYPE_F16, GGML_TYPE_F16));
+}

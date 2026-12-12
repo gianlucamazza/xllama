@@ -77,6 +77,7 @@ struct InferenceParams {
     /// where the backend supports it, the CPU included), 0 = off, 1 = on.
     /// kv_q8 forces it on. A bench knob (#582); sessions keep auto.
     int flash_attn = -1;
+    bool resident_flash_kv = false; // diagnostic inference and logits only
 
     /// GGUF layers whose weight matmuls run on the d3d12 backend (0 = CPU,
     /// docs/gguf-gpu-decode.md). Ignored where D3D12 is unavailable.
