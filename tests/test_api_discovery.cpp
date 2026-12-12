@@ -117,6 +117,7 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     chat.pullable = true;
     chat.reasoning = true;
     chat.recommended = true;
+    chat.suggested_for = "balanced_chat";
     chat.decode_tps = 36.74;
     chat.prefill_tps = 130.4;
     chat.peak_mib = 811;
@@ -146,6 +147,7 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(a["installed"] == true);
     CHECK(a["pullable"] == true);
     CHECK(a["recommended"] == true);
+    CHECK(a["suggested_for"] == "balanced_chat");
     CHECK(body.find("\"decode_tps\":36.7,") != std::string::npos);
     CHECK(a["measured"] == json({{"hardware", "xbox-series-s"},
                                  {"decode_tps", 36.7},
@@ -165,6 +167,7 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(b["installed"] == false);
     CHECK(b["pullable"] == false);
     CHECK(b["recommended"] == false);
+    CHECK_FALSE(b.contains("suggested_for"));
     CHECK_FALSE(b.contains("measured"));
     CHECK_FALSE(b.contains("sampling"));
     CHECK(b["capabilities"]["embedding"] == true);

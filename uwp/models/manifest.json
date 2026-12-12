@@ -307,6 +307,7 @@
     {
       "_comment": "D3 2026-10-02: GPU default (gpu_layers 99) after D2-r2 PASS (docs/gguf-gpu-decode.md). Phase 7 H1 PASS (2026-07-17) on Q4_K_M. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 6/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. Direct from LiquidAI so the LFM Open License accompanies the weights. sampling: the model card's values, paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/.",
       "name": "lfm25-1.2b-instruct",
+      "suggested_for": "balanced_chat",
       "display": "LFM2.5 1.2B Instruct (GGUF · GPU · balanced · QAD)",
       "model_name": "LFM2.5 1.2B Instruct",
       "maker": "Liquid AI",
@@ -337,6 +338,7 @@
     {
       "_comment": "Phase 7 H1 PASS (2026-07-17) on Series S, H9 7/8 (above Gemma-4-E2B). Measured figures: docs/benchmarks.md. Quality chat; direct from LiquidAI so the LFM Open License accompanies the weights. D3D12 offload (gpu_layers 99) from E12 on #704 (2026-12-09): ADR 0010 control and the preregistered paired speed rule passed (docs/research/evidence/2026-12-09-adr0010-control-lfm2-2.6b/).",
       "name": "lfm2-2.6b",
+      "suggested_for": "larger_chat",
       "display": "LFM2 2.6B (GGUF · GPU · quality)",
       "model_name": "LFM2 2.6B",
       "maker": "Liquid AI",
@@ -412,6 +414,7 @@
     {
       "_comment": "Qwen2.5-Coder-1.5B-Instruct Q4_K_M — the coding option (Apache-2.0), CPU. Console phase14 CPU PASS (phase14-console.csv); host Release quality PASS. Measured figures: docs/benchmarks.md.",
       "name": "qwen25-coder-1.5b",
+      "suggested_for": "coding",
       "display": "Qwen2.5 Coder 1.5B (GGUF · CPU · coding)",
       "model_name": "Qwen2.5 Coder 1.5B",
       "maker": "Alibaba Cloud",

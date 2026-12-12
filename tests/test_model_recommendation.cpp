@@ -100,11 +100,11 @@ TEST_CASE("model_recommendation: size and label") {
     CHECK(xllama::catalogue_entry_bytes(entries[0]) == 219312832);
 #ifdef XLLAMA_STORE_SKU
     CHECK(xllama::format_model_choice_label(entries[0], true) ==
-          L"M (GGUF) · ~219 MB · Recommended");
+          L"M (GGUF) · ~219 MB · Recommended to start");
     CHECK(xllama::format_model_choice_label(entries[0], false) == L"M (GGUF) · ~219 MB");
 #else
     CHECK(xllama::format_model_choice_label(entries[0], true) ==
-          L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · Recommended");
+          L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · Recommended to start");
     CHECK(xllama::format_model_choice_label(entries[0], false) ==
           L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S");
 #endif
@@ -147,7 +147,7 @@ TEST_CASE("model_recommendation: Store SKU model-choice label has no tok/s") {
     CHECK_FALSE(label_has_toks(plain));
     CHECK_FALSE(label_has_digit_toks(recommended));
     CHECK_FALSE(label_has_digit_toks(plain));
-    CHECK(recommended == L"M (GGUF) · ~219 MB · Recommended");
+    CHECK(recommended == L"M (GGUF) · ~219 MB · Recommended to start");
     CHECK(plain == L"M (GGUF) · ~219 MB");
 }
 #else
@@ -163,7 +163,7 @@ TEST_CASE("model_recommendation: Developer Mode model-choice label keeps measure
     CHECK(label_has_toks(plain));
     CHECK(label_has_digit_toks(recommended));
     CHECK(label_has_digit_toks(plain));
-    CHECK(recommended == L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · Recommended");
+    CHECK(recommended == L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S · Recommended to start");
     CHECK(plain == L"M (GGUF) · ~219 MB · 98.3 tok/s on Series S");
 }
 #endif
@@ -194,4 +194,20 @@ TEST_CASE("model_recommendation: the shipped catalogue recommends one Store chat
     CHECK(label_has_toks(store_label));
     CHECK(label_has_digit_toks(store_label));
 #endif
+}
+
+TEST_CASE("model_recommendation: use suggestions are optional and do not select a model") {
+    const auto entries = parse_catalogue(R"({"models":[
+        {"name":"balanced","suggested_for":"balanced_chat"},
+        {"name":"large","suggested_for":"larger_chat"},
+        {"name":"coder","suggested_for":"coding"},
+        {"name":"future","suggested_for":"unknown"},
+        {"name":"bad","suggested_for":true}]})");
+    REQUIRE(entries.size() == 5);
+    CHECK(xllama::recommended_chat_model(entries) == nullptr);
+    CHECK(xllama::format_model_choice_label(entries[0], false) == L"balanced · Balanced chat");
+    CHECK(xllama::format_model_choice_label(entries[1], false) == L"large · Larger chat model");
+    CHECK(xllama::format_model_choice_label(entries[2], false) == L"coder · Coding");
+    CHECK(entries[3].suggested_for.empty());
+    CHECK(entries[4].suggested_for.empty());
 }

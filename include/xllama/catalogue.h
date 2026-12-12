@@ -107,6 +107,7 @@ struct ManifestEntry {
     // it and preselects it. A recommendation only; nothing downloads it
     // without the user (model_recommendation.h). At most one entry sets it.
     bool recommended = false;
+    std::string suggested_for;
     // Set by whoever assembles the catalogue (LoadModelManifest), never read
     // from the JSON: a document cannot claim to be the signed catalogue.
     ModelOrigin origin = ModelOrigin::Catalogue;
