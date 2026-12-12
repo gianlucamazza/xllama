@@ -1623,6 +1623,16 @@ to CPU fails the probe. These diagnostic knobs do not change normal chat
 routing. They reproduce the #420 control comparison on the shipping
 single-column kernels; the four-column experiment stays on #414.
 
+For the resident KV experiment, set `bench_resident_kv.txt` and
+`d3d12-flash-decode.txt` to `1`. The headless bench and logit probe try
+D3D12-hosted F16 KV for LFM2.5-1.2B Instruct within the decode kernel's
+context limit, subject to memory admission. The logit probe accepts
+`logits_ctx.txt` to match the benchmark context. Check the
+`D3D12_Host KV buffer size` line and the decode phase's
+`flash_decode_dispatches` to verify placement and execution independently.
+The headless path retries context creation with CPU KV if the D3D12 context
+fails to initialize or has no D3D12 context allocation.
+
 For the preregistered UI-process gates, use an autopilot script containing
 `wait_idle`, then `gpu_selftest` or `dump_logits` with a raw `text` prompt.
 Give `gpu_selftest` a `"hardware": "xbox-series-s"` (or `xbox-series-x`)

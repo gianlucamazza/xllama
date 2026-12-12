@@ -20,6 +20,10 @@ bool ggml_d3d12_register() {
     return false;
 }
 
+bool ggml_d3d12_flash_decode_ready() {
+    return false;
+}
+
 bool ggml_d3d12_disabled() {
     return false;
 }
