@@ -1,0 +1,25 @@
+{
+  "overall": "PASS",
+  "source_sha": "f4787ac62ff8337b64295f45c48ead2d33ff54be",
+  "build_uwp_run": 48955839603,
+  "package_version": "1.14.0.3990",
+  "msix_sha256": "b2648fec15bab61abc5c89b2606b88cb455c7ece09c5b329d7e2743cd2599f69",
+  "device": {
+    "Platform": "Xbox Series S",
+    "OsVersion": "26100.9662.amd64fre.xb_flt_2610ge.261104-2200"
+  },
+  "gates": {
+    "console": "PASS",
+    "lan": "PASS",
+    "disconnect": "PASS",
+    "compat": "PASS",
+    "token": "PASS",
+    "settings-token": "PASS",
+    "api-start": "PASS",
+    "structured-output": "PASS",
+    "d3d12-selftest": "PASS",
+    "d3d12-fault": "PASS",
+    "remeasure": "PASS"
+  },
+  "localstate_listing": "preserved"
+}

@@ -19,7 +19,7 @@
   },
   "readme": {
     "description": "scripts/generate-readme-charts.py: the README charts and model matrix read the rows above plus these context-sweep campaigns (bench/results/<name>/cells.csv, build and console stated in the run notes). release_ref is the latest release tag; catalogue entries missing from its manifest are marked as main-only. The release pull request bumps it.",
-    "release_ref": "v1.13.0.0",
+    "release_ref": "v1.14.0.0",
     "context_sweeps": [
       "2026-11-25-nctx-train-bound",
       "2026-11-27-lfm25-8b-nctx",
@@ -30,7 +30,7 @@
     {
       "label": "LFM2.5-230M",
       "params": "230M",
-      "source": "2026-12-08-v1130-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv",
+      "source": "2026-12-12-v1140-remeasure/lfm25-230m-qad-q40-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm25-230m",
         "n_threads": "6"
@@ -38,7 +38,7 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "note": "remeasured on release package 1.14.0.3990, 3 runs, fixed-length decode (2026-12-12)",
       "protocol": {
         "model": "lfm25-230m",
         "ctx": 2048,
@@ -55,7 +55,7 @@
     {
       "label": "LFM2.5-350M",
       "params": "350M",
-      "source": "2026-12-08-v1130-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv",
+      "source": "2026-12-12-v1140-remeasure/lfm25-350m-qad-q40-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm25-350m",
         "n_threads": "6"
@@ -63,7 +63,7 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "note": "remeasured on release package 1.14.0.3990, 3 runs, fixed-length decode (2026-12-12)",
       "protocol": {
         "model": "lfm25-350m",
         "ctx": 2048,
@@ -168,7 +168,7 @@
     {
       "label": "LFM2.5-1.2B",
       "params": "1.2B",
-      "source": "2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv",
+      "source": "2026-12-12-v1140-remeasure/lfm25-1.2b-qad-q40-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm25-1.2b-instruct",
         "n_threads": "6"
@@ -176,7 +176,7 @@
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "note": "remeasured on release package 1.14.0.3990, 3 runs, fixed-length decode (2026-12-12)",
       "protocol": {
         "model": "lfm25-1.2b-instruct",
         "ctx": 2048,
@@ -193,7 +193,7 @@
     {
       "label": "LFM2.5-1.2B",
       "params": "1.2B",
-      "source": "2026-12-08-v1130-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv",
+      "source": "2026-12-12-v1140-remeasure/lfm25-1.2b-qad-q40-d3d12-g99-eog.csv",
       "selector": {
         "model": "lfm25-1.2b-instruct",
         "backend": "d3d12"
@@ -201,7 +201,7 @@
       "backend_key": "d3d12",
       "backend_label": "llama.cpp · d3d12 GPU (default, D3)",
       "quant_label": "QAD Q4_0",
-      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "note": "remeasured on release package 1.14.0.3990, 3 runs, fixed-length decode (2026-12-12)",
       "protocol": {
         "model": "lfm25-1.2b-instruct",
         "ctx": 2048,
@@ -231,7 +231,7 @@
     {
       "label": "Qwen2.5-Coder-1.5B",
       "params": "1.5B",
-      "source": "2026-12-08-v1130-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv",
+      "source": "2026-12-12-v1140-remeasure/qwen25-coder-1.5b-q4km-cpu-t6-ctx4096-eog.csv",
       "selector": {
         "model": "qwen25-coder-1.5b",
         "n_threads": "6"
@@ -240,7 +240,7 @@
       "backend_label": "llama.cpp CPU · t6",
       "quant_label": "Q4_K_M",
       "tag": "coding · n_ctx 4096",
-      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "note": "remeasured on release package 1.14.0.3990, 3 runs, fixed-length decode (2026-12-12)",
       "protocol": {
         "model": "qwen25-coder-1.5b",
         "ctx": 4096,
@@ -303,14 +303,14 @@
     {
       "label": "LFM2-2.6B",
       "params": "2.6B",
-      "source": "2026-12-08-v1130-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv",
+      "source": "2026-12-12-v1140-remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv",
       "selector": {
         "model": "lfm2-2.6b",
         "n_threads": "6"
       },
       "backend_key": "llama",
       "backend_label": "llama.cpp CPU · t6",
-      "note": "remeasured on the v1.12.0.2849 release package, 3 runs, fixed-length decode (2026-11-30)",
+      "note": "remeasured on release package 1.14.0.3990, 3 runs, fixed-length decode (2026-12-12)",
       "protocol": {
         "model": "lfm2-2.6b",
         "ctx": 2048,

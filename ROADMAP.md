@@ -2,7 +2,7 @@
 
 ## Current product state
 
-The current Developer Mode release is **1.13.0.0**. Its package uses the
+The current Developer Mode release is **1.14.0.0**. Its package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
