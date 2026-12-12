@@ -619,6 +619,7 @@ TEST_CASE("ggml_d3d12: GPU-layer request maps to llama params") {
     llama_context_params cp = llama_context_default_params();
     const bool kqv_default = cp.offload_kqv;
     REQUIRE(cp.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_AUTO);
+    CHECK_FALSE(cp.xllama_lfm2_attn_projection_first);
     apply_gguf_gpu_context(0, cp, gguf_gpu_outputs_max(false, false));
     CHECK(cp.offload_kqv == kqv_default);
     CHECK(cp.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_AUTO);

@@ -1,0 +1,56 @@
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -407,6 +407,7 @@
+         // Keep the booleans together and at the end of the struct to avoid misalignment during copy-by-value.
+         bool embeddings;  // if true, extract embeddings (together with logits, except for a pooling type other than NONE)
+         bool offload_kqv; // offload the KQV ops (including the KV cache) to GPU
++        bool xllama_lfm2_attn_projection_first; // xllama: group the single-token LFM2 attention projection
+         bool no_perf;     // measure performance timings
+         bool op_offload;  // offload host tensor operations to device
+         bool swa_full;    // use full-size SWA cache (https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
+--- a/src/llama-cparams.h
++++ b/src/llama-cparams.h
+@@ -37,6 +37,7 @@
+     bool embeddings_nextn_masked; // extract for only rows where batch.logits != 0
+     bool causal_attn;
+     bool offload_kqv;
++    bool xllama_lfm2_attn_projection_first;
+     bool flash_attn;
+     bool auto_fa;
+     bool fused_gdn_ar;       // use fused gated delta net (autoregressive)
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -211,6 +211,7 @@
+     cparams.embeddings_nextn        = false;
+     cparams.embeddings_nextn_masked = false;
+     cparams.offload_kqv             = params.offload_kqv;
++    cparams.xllama_lfm2_attn_projection_first = params.xllama_lfm2_attn_projection_first;
+     cparams.no_perf                 = params.no_perf;
+     cparams.warmup                  = false;
+
+@@ -4029,6 +4030,7 @@
+         /*.abort_callback_data         =*/ nullptr,
+         /*.embeddings                  =*/ false,
+         /*.offload_kqv                 =*/ true,
++        /*.xllama_lfm2_attn_projection_first =*/ false,
+         /*.no_perf                     =*/ true,
+         /*.op_offload                  =*/ true,
+         /*.swa_full                    =*/ true,
+--- a/src/models/lfm2.cpp
++++ b/src/models/lfm2.cpp
+@@ -213,6 +213,15 @@
+             cur = build_lfm_shortconv(model, mctx_recr, inp_hybrid->get_recr(), cur, il);
+         } else {
+             cur = build_attn_block(cur, inp_pos, inp_hybrid->get_attn(), il);
++            // Expand the projection before the next recurrent block expands
++            // its independent state preparation. KV writes were expanded by
++            // build_attn before the Flash Attention consumer.
++            if (cparams.xllama_lfm2_attn_projection_first && cparams.offload_kqv &&
++                cparams.flash_attn && n_tokens == 1 && n_head == 32 &&
++                hparams.n_head_kv(il) == 8 && hparams.n_embd_head_k(il) == 64 &&
++                model.layers[il].wo && model.layers[il].wo->type == GGML_TYPE_Q4_0) {
++                ggml_build_forward_expand(gf, cur);
++            }
+         }
+
+         if (il == n_layer - 1 && inp_out_ids) {
