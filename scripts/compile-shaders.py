@@ -9,6 +9,7 @@ This script is the only emitter of those headers.
 
   scripts/compile-shaders.py [TARGET…]           compile with dxc (default: all)
   scripts/compile-shaders.py --check             headers match sources (no dxc)
+  scripts/compile-shaders.py --check-msix PATH   packaged shaders match headers
   scripts/compile-shaders.py --rehash [TARGET…]  restamp a header, keep its blob
   scripts/compile-shaders.py --docs              rewrite the docs/architecture.md table
   scripts/compile-shaders.py --list              the targets
@@ -53,6 +54,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -404,10 +406,28 @@ def compile_targets(root: Path, patterns: list[str], dxc: str) -> int:
     return len(chosen)
 
 
+def check_msix_shaders(root: Path, path: Path) -> int:
+    """Verify the Developer Mode executable contains the current DXIL blobs."""
+    targets = load_targets(root)
+    with zipfile.ZipFile(path) as archive:
+        if archive.namelist().count("xllama.exe") != 1:
+            raise ShaderError(f"{path}: expected exactly one xllama.exe")
+        executable = archive.read("xllama.exe")
+    missing = []
+    for t in targets:
+        blob = header_blob((root / t["header"]).read_text(encoding="utf-8"))
+        if not blob or blob not in executable:
+            missing.append(t["name"])
+    if missing:
+        raise ShaderError(f"{path}: xllama.exe is missing current DXIL for {', '.join(missing)}")
+    return len(targets)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="headers match sources; needs no dxc")
+    mode.add_argument("--check-msix", type=Path, help="verify the packaged executable against the DXIL headers")
     mode.add_argument("--rehash", action="store_true", help="restamp headers, keep their blobs")
     mode.add_argument("--docs", action="store_true", help=f"rewrite the table in {DOC}")
     mode.add_argument("--list", action="store_true", help="print the targets")
@@ -422,7 +442,10 @@ def main() -> int:
             if not errors:
                 print(f"shader headers: {len(load_targets(ROOT))} match their sources")
             return 1 if errors else 0
-        if args.list:
+        if args.check_msix:
+            count = check_msix_shaders(ROOT, args.check_msix)
+            print(f"packaged shaders: {count} match their headers")
+        elif args.list:
             for t in select(load_targets(ROOT), args.targets):
                 print(f"{t['name']}\t{source_line(t)[len('// Source: ') :]}\t{t['header']}")
         elif args.docs:
@@ -431,7 +454,7 @@ def main() -> int:
             print(f"restamped {rehash(ROOT, args.targets)} headers (blobs unchanged)")
         else:
             compile_targets(ROOT, args.targets, args.dxc)
-    except (ShaderError, subprocess.CalledProcessError) as e:
+    except (ShaderError, OSError, zipfile.BadZipFile, subprocess.CalledProcessError) as e:
         print(f"compile-shaders: {e}", file=sys.stderr)
         return 2
     return 0
