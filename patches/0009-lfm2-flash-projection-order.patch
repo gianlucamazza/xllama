@@ -1,0 +1,40 @@
+diff --git a/include/llama.h b/include/llama.h
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -409,2 +409,3 @@
+         bool offload_kqv; // offload the KQV ops (including the KV cache) to GPU
++        bool xllama_lfm2_attn_projection_first; // xllama: group the single-token LFM2 attention projection
+         bool no_perf;     // measure performance timings
+diff --git a/src/llama-cparams.h b/src/llama-cparams.h
+--- a/src/llama-cparams.h
++++ b/src/llama-cparams.h
+@@ -39,2 +39,3 @@
+     bool offload_kqv;
++    bool xllama_lfm2_attn_projection_first;
+     bool flash_attn;
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -213,2 +213,3 @@
+     cparams.offload_kqv             = params.offload_kqv;
++    cparams.xllama_lfm2_attn_projection_first = params.xllama_lfm2_attn_projection_first;
+     cparams.no_perf                 = params.no_perf;
+@@ -4031,2 +4032,3 @@
+         /*.offload_kqv                 =*/ true,
++        /*.xllama_lfm2_attn_projection_first =*/ false,
+         /*.no_perf                     =*/ true,
+diff --git a/src/models/lfm2.cpp b/src/models/lfm2.cpp
+--- a/src/models/lfm2.cpp
++++ b/src/models/lfm2.cpp
+@@ -215,2 +215,11 @@
+             cur = build_attn_block(cur, inp_pos, inp_hybrid->get_attn(), il);
++            // Expand the projection before the next recurrent block expands
++            // its independent state preparation. KV writes were expanded by
++            // build_attn before the Flash Attention consumer.
++            if (cparams.xllama_lfm2_attn_projection_first && cparams.offload_kqv &&
++                cparams.flash_attn && n_tokens == 1 && n_head == 32 &&
++                hparams.n_head_kv(il) == 8 && hparams.n_embd_head_k(il) == 64 &&
++                model.layers[il].wo && model.layers[il].wo->type == GGML_TYPE_Q4_0) {
++                ggml_build_forward_expand(gf, cur);
++            }
+         }
