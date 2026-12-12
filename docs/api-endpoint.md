@@ -320,7 +320,8 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
       "0004-recurrent-state-fill-zero",
       "0005-required-tool-call-no-content-prefix",
       "0006-peg-escape-control-chars-in-tool-args",
-      "0007-lfm2-undeclared-tool-calls-in-auto"
+      "0007-lfm2-undeclared-tool-calls-in-auto",
+      "0008-headless-attention-profile"
     ]
   }
 }
