@@ -1,0 +1,230 @@
+{
+  "cpu": [
+    {
+      "prompt": "t01",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t02",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t03",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t04",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t05",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t06",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t07",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t08",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t09",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t10",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t11",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t12",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t13",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t14",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t15",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    },
+    {
+      "prompt": "t16",
+      "gpu_requested": 0,
+      "gpu_resolved": 0,
+      "gpu_weight_bytes": 0,
+      "prefill_dispatches": 0
+    }
+  ],
+  "gpu": [
+    {
+      "prompt": "t01",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t02",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t03",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t04",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t05",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t06",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t07",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t08",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t09",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t10",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t11",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t12",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t13",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t14",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t15",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    },
+    {
+      "prompt": "t16",
+      "gpu_requested": 99,
+      "gpu_resolved": 33,
+      "gpu_weight_bytes": 83566592,
+      "prefill_dispatches": 64
+    }
+  ]
+}

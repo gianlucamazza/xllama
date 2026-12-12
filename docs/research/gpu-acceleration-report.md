@@ -121,6 +121,58 @@ Each row is an experiment for an existing owner. Host means Linux or WARP; conso
 | E15 | D3D12 offload speeds up Qwen2.5-Coder-1.5B Q4_K_M, 100% d3d12-readable, the way it does Coder-3B               | CPU → `gpu_layers` 99 at the catalogue `n_ctx`                                           | as E11 ([declaration](evidence/2026-12-09-adr0010-control-qwen25-coder-1.5b/README.md))                           | Done 2026-12-10, no gain: decode ×1.43 [1.428, 1.437] ([result](evidence/2026-12-09-adr0010-control-qwen25-coder-1.5b/README.md#result)). Rule: as E11                                                                                                                 | console        | #422, #704         |
 | E16 | A Q4_K_M file makes Llama-3.2-3B d3d12-readable and D3D12 offload speeds it up the way it does Coder-3B        | catalogue Q3_K_S (21% readable) → Q4_K_M candidate, CPU → `gpu_layers` 99                | as E11, both arms on the candidate file ([declaration](evidence/2026-12-09-adr0010-control-llama32-3b/README.md)) | Done 2026-12-10, not passed: control and decode ×1.76 [1.749, 1.768] pass; working set + GPU 4304 MiB > 3584 ([result](evidence/2026-12-09-adr0010-control-llama32-3b/README.md#result)). Rule: as E11; a catalogue change also needs the candidate's H9 and CPU bench | console        | #422, #704         |
 
+The bounded #754 CPU reference uses distinct accumulation rules for F16 V.
+At the pinned GGML implementation, the short single-query path rounds each
+value update to FP16. The split single-query path at 512 keys accumulates each
+KV chunk in FP16 and combines the chunks in FP32. The 64-query tiled path
+accumulates values in FP32.
+The host fixture uses equal attention scores and a causal mask to isolate
+that distinction and checks the output's head/query order. A GPU parity
+campaign should record the applicable CPU path and compare both shapes.
+
+The [Series S Flash Attention diagnostic](../../bench/results/2026-12-12-d3d12-flash-attention-series-s/README.md)
+records the CPU FA off/on and automatic controls plus D3D12 dispatch
+attribution for LFM2.5-1.2B Instruct. Automatic and forced-on CPU FA
+tracked closely in the exploratory pair. The [direct CPU attention and KV
+profile](../../bench/results/2026-12-12-d3d12-cpu-attention-profile/README.md)
+then measured CPU Flash Attention through its worker barrier and timed
+the scheduler's existing copy and boundary wait calls. The decode
+result supports a bounded GPU operator experiment in #754. A GPU
+candidate still needs its own correctness and end-to-end gates.
+
+The [resident KV diagnostic](../../bench/results/2026-12-12-d3d12-resident-kv-series-s/README.md)
+verified D3D12-hosted F16 KV and Flash Attention decode dispatches on the
+signed Series S package. The matched pair lost decode throughput. The
+diagnostic remains opt-in while #754 retains the qualification gates.
+
+The [value-stripe follow-up](../../bench/results/2026-12-12-d3d12-flash-value-stripes-series-s/README.md)
+used all 128 threads during value accumulation. Three matched pairs on the
+same Series S then gained decode throughput with resident KV. The receipt
+also records the numerical smoke and the context-cap fallback.
+
+The [resident Flash Attention distribution control](evidence/2026-12-12-d3d12-resident-flash-distribution/README.md)
+passed the declared ADR 0010 thresholds against the Release CPU
+reference spread on the attested Series S build.
+
+The [resident KV budget receipt](../../bench/results/2026-12-12-d3d12-resident-kv-budget-series-s/README.md)
+records the headless low-budget refusal, completed CPU-KV decode and
+uncapped recovery on Series S.
+
+The [persistent Flash KV receipt](../../bench/results/2026-12-12-d3d12-resident-session-series-s/README.md)
+records the Series S opt-in in the shared UI and LAN session, including snapshot
+restoration, reuse, context replacement and disconnect recovery.
+The [paired Series S UI and LAN pilot](../../bench/results/2026-12-12-d3d12-session-performance-series-s/README.md)
+records slower decode in both UI cells and the LAN short cell. It also measures
+the context and scratch allocations and working-set peaks.
+
+The [Series S Flash projection order receipt](../../bench/results/2026-12-12-d3d12-lfm2-flash-order-series-s/README.md)
+records the submission reduction, 16-prompt logit parity and paired UI and LAN
+performance for the two resident-KV orders.
+
+The [paired CPU-KV comparison](../../bench/results/2026-12-12-d3d12-resident-kv-cpu-control-series-s/README.md)
+records the preregistered Series S UI and LAN verdict for the optimized resident
+configuration against CPU KV on the same signed package.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
@@ -133,7 +185,7 @@ Rollback for every row is the knob: each candidate is opt-in and off by default 
 | Bias ADD, ROPE on GPU                       | Implemented, not qualified as a default; the ROPE Series S preregistration is a proposal                                                                                                                                                                                                                                                                                                                                            | #753                                                                                          |
 | Four-column Q4_0 prefill                    | Implemented, opt-in; Gate A passed; control and campaign not run                                                                                                                                                                                                                                                                                                                                                                    | #778                                                                                          |
 | GPU quantize + elementwise segment          | Tracked; fork prior art; arithmetic contract decided (ADR 0017); E1 host twin next                                                                                                                                                                                                                                                                                                                                                  | #753, ADR 0017                                                                                |
-| FA and resident KV on GPU                   | Tracked; fork prior art                                                                                                                                                                                                                                                                                                                                                                                                             | #754                                                                                          |
+| FA and resident KV on GPU                   | One opt-in LFM2.5 GQA shape with F16 KV at context 2048 passed Series S placement, budget refusal and recovery, numerical parity, and paired UI and LAN performance gates. The Series X run for this configuration remains open.                                                                                                                                                                                                    | #754                                                                                          |
 | COPY queue overlap                          | Closed as determined for Game: the device hangs (`0x887A0006`) right after a COMPUTE queue is released on the backend's device after the selftest, in 4 of 6 launches, against 0 of 6 with the COMPUTE queue kept and 0 of 6 with DIRECT only. One console, one firmware, mechanism not known ([#995](https://github.com/gianlucamazza/xllama/pull/995)). The backend never releases a COMPUTE queue. App designation not measured. | #941 (closed)                                                                                 |
 | Memory held after a fallback                | Done: a buffer pinned by a stalled submission counts in the working set (512 MiB: +509 MB on upload, −512 MB on release; 128 MiB: +125/−128), so admission already charges it; the ADR 0007 amendment cites the receipts ([#986](https://github.com/gianlucamazza/xllama/pull/986))                                                                                                                                                 | #882 (closed)                                                                                 |
 | `MUL_MAT_ID` on GPU                         | Blocked by #522 and the CPU MoE sequence                                                                                                                                                                                                                                                                                                                                                                                            | #481, MoE M1                                                                                  |

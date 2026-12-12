@@ -28,7 +28,8 @@ const char* dev_name(ggml_backend_dev_t) {
     return "D3D12";
 }
 const char* dev_description(ggml_backend_dev_t) {
-    return "xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS matmul, Q6_K get_rows, F32 "
+    return "xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS/Q8_0 matmul, Q6_K get_rows, "
+           "F32 "
            "bias add and ROPE)";
 }
 void dev_memory(ggml_backend_dev_t, size_t* free, size_t* total) {
@@ -169,6 +170,14 @@ bool dev_supports_op(ggml_backend_dev_t, const ggml_tensor* op) {
         std::memcpy(&d.ext_factor, op->op_params + 7, sizeof(float));
         return d3d12_rope_supported(d);
     }
+    case GGML_OP_RMS_NORM:
+    case GGML_OP_MUL:
+        return gpu().pipelines.pso_rms_norm &&
+               d3d12_segment_elementwise_supported(op, &kWeightsBuft, &kHostBuft);
+    case GGML_OP_FLASH_ATTN_EXT:
+        return gpu().pipelines.pso_flash_decode && d3d12_flash_decode_supported(op, &kHostBuft);
+    case GGML_OP_GLU:
+        return gpu().pipelines.pso_swiglu && d3d12_swiglu_supported(op, &kHostBuft);
     case GGML_OP_ADD:
         return gpu().options.bias_add && d3d12_add_supported(op, &kWeightsBuft, &kHostBuft);
     default:
@@ -263,6 +272,11 @@ ggml_backend_dev_t device_ptr() {
 bool ggml_d3d12_disabled() {
     const Gpu* g = ready_gpu.load(std::memory_order_acquire);
     return g && g->lifetime.disabled;
+}
+
+bool ggml_d3d12_flash_decode_ready() {
+    const Gpu* g = ready_gpu.load(std::memory_order_acquire);
+    return g && !g->lifetime.disabled && g->pipelines.pso_flash_decode;
 }
 
 D3d12BackendSnapshot ggml_d3d12_snapshot() {

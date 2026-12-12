@@ -118,8 +118,8 @@ const std::uint32_t kIq3xxsGrid[256] = {
 
 // One thread's contribution for one row and one 256-element chunk. `xq` is
 // one activation column in the vec_dot type's ggml blocks (block_q8_0 for
-// Q4_0, block_q8_K for Q4_K / Q5_K / Q6_K / IQ4_XS / IQ3_XXS). Integer sums
-// are exact; the float terms follow ggml's vec_dot (#312).
+// Q4_0 / Q8_0, block_q8_K for Q4_K / Q5_K / Q6_K / IQ4_XS / IQ3_XXS). Integer
+// sums are exact; the float terms follow ggml's vec_dot (#312).
 float thread_chunk(ggml_type t, const std::uint8_t* w, std::uint32_t row_off, std::uint32_t blk,
                    std::uint32_t itid, const std::uint8_t* xq) {
     if (t == GGML_TYPE_Q4_0) {
@@ -135,6 +135,25 @@ float thread_chunk(ggml_type t, const std::uint8_t* w, std::uint32_t row_off, st
             const std::uint32_t lo = 8u * h + i, hi = 16u + 8u * h + i;
             sumi += (nib(q0, i, 0) - 8) * qx[lo] + (nib(q1, i, 0) - 8) * qx[lo + 4] +
                     (nib(q0, i, 4) - 8) * qx[hi] + (nib(q1, i, 4) - 8) * qx[hi + 4];
+        }
+        return (d * dx) * static_cast<float>(sumi);
+    }
+    if (t == GGML_TYPE_Q8_0) {
+        // block_q8_0 on both sides: thread itid takes block b = itid/2, half
+        // h = itid%2 (qs[16h..16h+15]), like ggml_d3d12_mmv_q8_0.hlsl. The
+        // weight qs go through ld32 (34-byte blocks sit on 2-byte boundaries);
+        // the activation qs are read directly, as in the Q4_0 branch.
+        const std::uint32_t b = itid >> 1, h = itid & 1u;
+        const std::uint8_t* xb = xq + (blk * 8u + b) * 34u; // block_q8_0
+        const float dx = h2f(ld16(xb, 0));
+        const auto* qx = reinterpret_cast<const std::int8_t*>(xb + 2 + 16u * h);
+        const std::uint32_t bb = row_off + (blk * 8u + b) * 34u;
+        const float d = h2f(ld16(w, bb));
+        std::int32_t sumi = 0;
+        for (std::uint32_t i = 0; i < 4; ++i) {
+            const std::uint32_t wv = ld32(w, bb + 2u + 16u * h + 4u * i);
+            sumi += sbyte(wv, 0) * qx[4 * i] + sbyte(wv, 1) * qx[4 * i + 1] +
+                    sbyte(wv, 2) * qx[4 * i + 2] + sbyte(wv, 3) * qx[4 * i + 3];
         }
         return (d * dx) * static_cast<float>(sumi);
     }
@@ -264,7 +283,7 @@ float thread_chunk(ggml_type t, const std::uint8_t* w, std::uint32_t row_off, st
 } // namespace
 
 ggml_type d3d12_activation_type(ggml_type weight) {
-    return weight == GGML_TYPE_Q4_0 ? GGML_TYPE_Q8_0 : GGML_TYPE_Q8_K;
+    return weight == GGML_TYPE_Q4_0 || weight == GGML_TYPE_Q8_0 ? GGML_TYPE_Q8_0 : GGML_TYPE_Q8_K;
 }
 
 void d3d12_quantize_activations(ggml_type weight, const float* x, std::size_t x_stride, int k,

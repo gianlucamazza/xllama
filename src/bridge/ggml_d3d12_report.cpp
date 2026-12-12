@@ -48,6 +48,9 @@ d3d12_backend_options_from(const std::function<std::string(const char* name)>& r
     options.dispatch_timing = d3d12_flag_enabled(read("d3d12-dispatch-timing.txt"));
     options.prefill_columns = d3d12_prefill_columns(read("d3d12-prefill-columns.txt"));
     options.segment = d3d12_flag_enabled(read("d3d12-segment.txt"));
+    options.rms_norm = options.segment;
+    options.swiglu = d3d12_flag_enabled(read("d3d12-swiglu.txt"));
+    options.flash_decode = d3d12_flag_enabled(read("d3d12-flash-decode.txt"));
     return options;
 }
 
@@ -281,7 +284,7 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
                   "[xllama] d3d12-phase phase=%s calls=%llu submissions=%llu dispatches=%llu "
                   "wall_ms=%.3f quant_ms=%.3f record_ms=%.3f exec_wait_ms=%.3f gpu_ms=%s "
                   "ts_valid=%llu ts_missing=%llu flush_end=%llu flush_input=%llu "
-                  "flush_scratch=%llu\n",
+                  "flush_scratch=%llu",
                   phase ? phase : "-", static_cast<unsigned long long>(s.calls),
                   static_cast<unsigned long long>(s.submissions),
                   static_cast<unsigned long long>(s.dispatches), s.wall_ms, s.quant_ms, s.record_ms,
@@ -290,7 +293,16 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
                   static_cast<unsigned long long>(s.flush_end),
                   static_cast<unsigned long long>(s.flush_input),
                   static_cast<unsigned long long>(s.flush_scratch));
-    return buf;
+    std::string line = buf;
+    if (s.tracked_bias_submissions != 0)
+        line += " tracked_bias_submissions=" + std::to_string(s.tracked_bias_submissions);
+    if (s.rms_norm_mul_dispatches != 0)
+        line += " rms_norm_mul_dispatches=" + std::to_string(s.rms_norm_mul_dispatches);
+    if (s.swiglu_dispatches != 0)
+        line += " swiglu_dispatches=" + std::to_string(s.swiglu_dispatches);
+    if (s.flash_decode_dispatches != 0)
+        line += " flash_decode_dispatches=" + std::to_string(s.flash_decode_dispatches);
+    return line + '\n';
 }
 
 float d3d12_add_f32_daz_ftz(float x, float y) {

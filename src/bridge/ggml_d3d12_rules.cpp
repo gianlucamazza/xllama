@@ -13,6 +13,7 @@
 
     #include <cmath>
     #include <cstdint>
+    #include <cstring>
     #include <limits>
     #include <string_view>
     #include <vector>
@@ -23,7 +24,8 @@ namespace xllama {
 
 bool d3d12_weight_type_supported(ggml_type t) {
     return t == GGML_TYPE_Q4_0 || t == GGML_TYPE_Q4_K || t == GGML_TYPE_Q6_K ||
-           t == GGML_TYPE_Q5_K || t == GGML_TYPE_IQ4_XS || t == GGML_TYPE_IQ3_XXS;
+           t == GGML_TYPE_Q5_K || t == GGML_TYPE_IQ4_XS || t == GGML_TYPE_IQ3_XXS ||
+           t == GGML_TYPE_Q8_0;
 }
 
 D3d12QuantDispatch d3d12_quant_dispatch(ggml_type activation, std::int64_t k, std::int64_t ncols) {
@@ -139,9 +141,10 @@ bool add_view_addressable(const ggml_tensor* t) {
 
 } // namespace
 
-bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
-                         ggml_backend_buffer_type_t host_buft) {
-    if (!op || op->op != GGML_OP_ADD || !op->src[0] || !op->src[1])
+static bool d3d12_weighted_row_supported(const ggml_tensor* op,
+                                         ggml_backend_buffer_type_t weights_buft,
+                                         ggml_backend_buffer_type_t host_buft) {
+    if (!op || !op->src[0] || !op->src[1])
         return false;
     const ggml_tensor* a = op->src[0];
     const ggml_tensor* b = op->src[1];
@@ -169,6 +172,114 @@ bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weigh
            (!ybuf || ggml_backend_buffer_get_type(ybuf) == host_buft) && add_view_addressable(a) &&
            add_view_addressable(b) && add_view_addressable(op) &&
            (op->ne[1] <= 1 || op->nb[1] >= std::size_t(op->ne[0]) * sizeof(float));
+}
+
+bool d3d12_add_supported(const ggml_tensor* op, ggml_backend_buffer_type_t weights_buft,
+                         ggml_backend_buffer_type_t host_buft) {
+    return op && op->op == GGML_OP_ADD && d3d12_weighted_row_supported(op, weights_buft, host_buft);
+}
+
+bool d3d12_segment_elementwise_supported(const ggml_tensor* op,
+                                         ggml_backend_buffer_type_t weights_buft,
+                                         ggml_backend_buffer_type_t host_buft) {
+    if (!op)
+        return false;
+    if (op->op == GGML_OP_MUL)
+        return d3d12_weighted_row_supported(op, weights_buft, host_buft);
+    if (op->op != GGML_OP_RMS_NORM || !op->src[0])
+        return false;
+    const auto* input = op->src[0];
+    const auto src_buf = d3d12_tensor_owner(input)->buffer;
+    const auto dst_buf = d3d12_tensor_owner(op)->buffer;
+    float epsilon;
+    std::memcpy(&epsilon, op->op_params, sizeof(epsilon));
+    return std::isfinite(epsilon) && epsilon > 0.0f && input->type == GGML_TYPE_F32 &&
+           op->type == GGML_TYPE_F32 && ggml_are_same_shape(input, op) &&
+           ggml_is_contiguous(input) && ggml_is_contiguous(op) && op->ne[0] > 0 && op->ne[1] > 0 &&
+           op->ne[1] <= kD3d12MaxGroups && op->ne[2] == 1 && op->ne[3] == 1 &&
+           op->ne[0] <= std::numeric_limits<std::uint32_t>::max() / op->ne[1] &&
+           (!src_buf || ggml_backend_buffer_is_host(src_buf)) &&
+           (!dst_buf || ggml_backend_buffer_get_type(dst_buf) == host_buft) &&
+           add_view_addressable(input) && add_view_addressable(op);
+}
+
+bool d3d12_swiglu_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft) {
+    if (!op || op->op != GGML_OP_GLU || ggml_get_glu_op(op) != GGML_GLU_OP_SWIGLU ||
+        op->op_params[1] != 0 || !op->src[0] || !op->src[1] || op->ne[0] <= 0 ||
+        op->ne[0] > std::int64_t{kD3d12MaxGroups} * kD3d12SwiGluThreads || op->ne[1] <= 0 ||
+        op->ne[1] > kD3d12MaxGroups || op->ne[2] != 1 || op->ne[3] != 1 ||
+        op->ne[0] > std::numeric_limits<std::uint32_t>::max() / op->ne[1])
+        return false;
+    const ggml_tensor* tensors[]{op, op->src[0], op->src[1]};
+    for (const auto* tensor : tensors) {
+        const auto buffer = d3d12_tensor_owner(tensor)->buffer;
+        if (tensor->type != GGML_TYPE_F32 || !ggml_are_same_shape(tensor, op) ||
+            !ggml_is_contiguous(tensor) || !add_view_addressable(tensor) ||
+            (buffer && ggml_backend_buffer_get_type(buffer) != host_buft))
+            return false;
+    }
+    return true;
+}
+
+bool d3d12_flash_context_supported(std::string_view path, int n_ctx, bool flash, ggml_type key,
+                                   ggml_type value) {
+    const auto name = path.substr(path.find_last_of("/\\") + 1);
+    return name == "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf" && n_ctx > 0 && n_ctx <= 2048 && flash &&
+           key == GGML_TYPE_F16 && value == GGML_TYPE_F16;
+}
+
+bool d3d12_flash_decode_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft) {
+    if (!op || op->op != GGML_OP_FLASH_ATTN_EXT || op->src[4] || op->op_params[4] != 0)
+        return false;
+    const auto* q = op->src[0];
+    const auto* k = op->src[1];
+    const auto* v = op->src[2];
+    const auto* mask = op->src[3];
+    if (!q || !k || !v || !mask)
+        return false;
+    float params[3];
+    std::memcpy(params, op->op_params, sizeof(params));
+    if (params[0] != 0.125f || params[1] != 0.0f || params[2] != 0.0f)
+        return false;
+    constexpr int width = 64;
+    constexpr int kv_heads = 8;
+    const auto keys = k->ne[1];
+    if (keys <= 0 || keys > 2048 || keys % 2 != 0)
+        return false;
+    const auto shape = [](const ggml_tensor* t, ggml_type type, int64_t x, int64_t y, int64_t z) {
+        return t->type == type && t->ne[0] == x && t->ne[1] == y && t->ne[2] == z && t->ne[3] == 1;
+    };
+    if (!shape(q, GGML_TYPE_F32, width, 1, kD3d12FlashDecodeHeads) || q->nb[0] != sizeof(float) ||
+        q->nb[2] != width * sizeof(float) || !shape(mask, GGML_TYPE_F16, keys, 1, 1) ||
+        !ggml_is_contiguous(mask) || !shape(op, GGML_TYPE_F32, width, kD3d12FlashDecodeHeads, 1) ||
+        !ggml_is_contiguous(op))
+        return false;
+    for (const auto* t : {k, v}) {
+        if (!shape(t, GGML_TYPE_F16, width, keys, kv_heads) || t->nb[0] != sizeof(ggml_fp16_t) ||
+            t->nb[1] != width * kv_heads * sizeof(ggml_fp16_t) ||
+            t->nb[2] != width * sizeof(ggml_fp16_t))
+            return false;
+    }
+    for (const auto* t : {op, q, k, v, mask}) {
+        const auto* owner = d3d12_tensor_owner(t);
+        const auto bytes = ggml_nbytes(owner);
+        // The F16 resources bind as raw UAV root descriptors. The host
+        // allocator provides an aligned base, but a view can move the address.
+        const std::size_t alignment = (t == k || t == v || t == mask) ? 16 : sizeof(float);
+        if (t->view_offs % alignment != 0 || t->view_offs > bytes ||
+            ggml_nbytes(t) > bytes - t->view_offs)
+            return false;
+        const auto buffer = owner->buffer;
+        // The small Q and mask inputs may be copied by the scheduler. K and V
+        // must already have the GPU-visible cache allocation during placement.
+        // A null buffer type selects shape-only validation on the host.
+        if (host_buft && (t == k || t == v) && !buffer)
+            return false;
+        if (buffer && ggml_backend_buffer_get_type(buffer) != host_buft &&
+            ((t != q && t != mask) || !ggml_backend_buffer_is_host(buffer)))
+            return false;
+    }
+    return true;
 }
 
 bool d3d12_rope_supported(const D3d12RopeDesc& d) {

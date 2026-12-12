@@ -93,10 +93,11 @@ ComPtr<ID3D12RootSignature> create_table_root_sig(ID3D12Device* device, UINT srv
 
 // Root signature of the d3d12 backend's kernels (ggml_d3d12_init.cpp), root
 // descriptors only: b0 eight 32-bit constants, t0 weights SRV, u0 output and
-// u1 activations UAVs, and with `with_rope` u2, the ROPE cos/sin table. Here so
-// the queue probe can build the backend's signature without the backend.
-ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool with_rope,
-                                                    std::string* err);
+// u1 activations UAVs. The optional u2 holds the RoPE table or SwiGLU up
+// operand. Flash decode adds u3 and u4 for V and mask. The queue probe builds
+// this signature without the backend.
+ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool with_aux_uav,
+                                                    std::string* err, bool with_flash_uavs = false);
 
 struct FenceEvent {
     HANDLE h = nullptr;

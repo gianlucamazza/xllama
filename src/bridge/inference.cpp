@@ -620,7 +620,35 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     const std::size_t host_in_use_before_context_mb = working_set_mb();
 
     GgufCpuThreadpools cpu_pools; // outlives ctx below (llama_gpu.h)
+    if (params.resident_flash_kv && gpu_layers > 0 && ggml_d3d12_flash_decode_ready() &&
+        d3d12_flash_context_supported(abs_model_path, n_ctx,
+                                      cparams.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_ENABLED,
+                                      cparams.type_k, cparams.type_v)) {
+        cparams.offload_kqv = true;
+        const auto need = estimate_session_memory(abs_model_path, mparams, cparams,
+                                                  /*weights_resident=*/true);
+        const auto gpu = gpu_mem_info();
+        const auto verdict = admit_resident_flash_kv(need, n_ctx, host_in_use_before_context_mb,
+                                                     app_memory_limit_mb(), gpu,
+                                                     params.resident_flash_budget_cap_mb);
+        cparams.offload_kqv = verdict.ok;
+        if (!verdict.ok)
+            log_output("[xllama] resident Flash KV: admission refused: " + verdict.message + "\n");
+    }
     llama_context* raw_ctx = llama_init_from_model(model.get(), cparams);
+    if (params.resident_flash_kv && gpu_layers > 0 && cparams.offload_kqv) {
+        const auto context_bytes = raw_ctx ? gguf_d3d12_context_memory(raw_ctx).context : 0;
+        if (context_bytes != 0) {
+            log_output("[xllama] resident Flash KV: D3D12_Host context_bytes=" +
+                       std::to_string(context_bytes) + "\n");
+        } else {
+            if (raw_ctx)
+                llama_free(raw_ctx);
+            cparams.offload_kqv = false;
+            log_output("[xllama] resident Flash KV: retrying with CPU cache\n");
+            raw_ctx = llama_init_from_model(model.get(), cparams);
+        }
+    }
     if (!raw_ctx && params.kv_q8) {
         log_output("[xllama] q8_0 KV context failed — falling back to default cache types\n");
         cparams.type_k = llama_context_default_params().type_k;

@@ -148,8 +148,10 @@ class LlamaSession final : public Session {
     std::vector<PrefixCheckpoint> m_checkpoints;
     bool m_needs_prefix_snapshot = false;
 
-    std::string m_model_path;       // the .gguf the session loaded, for the memory dry run
-    llama_model_params m_mparams;   // as loaded (GPU placement included)
+    std::string m_model_path;     // the .gguf the session loaded, for the memory dry run
+    llama_model_params m_mparams; // as loaded (GPU placement included)
+    bool m_resident_flash_kv = false;
+    bool m_context_has_resident_flash_kv = false;
     bool m_kv_q8 = false;           // #171: q8_0 KV + forced flash attention
     bool m_prompt_lookup = false;   // #210: draft-free speculative decoding
     bool m_prefix_snapshots = true; // hybrid prefix snapshots; false = opt out
@@ -171,12 +173,13 @@ class LlamaSession final : public Session {
     explicit LlamaSession(LlamaModelPtr model, LlamaAdapterLoraPtr adapter, float lora_scale,
                           int n_ctx, int n_threads, int n_batch, int n_ubatch, bool kv_q8,
                           bool prompt_lookup, bool prefix_snapshots, int gpu_layers,
-                          std::string model_path, const llama_model_params& mparams, bool rerank)
+                          std::string model_path, const llama_model_params& mparams, bool rerank,
+                          bool resident_flash_kv)
         : m_model(std::move(model)), m_adapter(std::move(adapter)), m_lora_scale(lora_scale),
           m_n_ctx(n_ctx), m_n_threads(n_threads), m_n_batch(n_batch), m_n_ubatch(n_ubatch),
-          m_model_path(std::move(model_path)), m_mparams(mparams), m_kv_q8(kv_q8),
-          m_prompt_lookup(prompt_lookup), m_prefix_snapshots(prefix_snapshots),
-          m_gpu_layers(gpu_layers),
+          m_model_path(std::move(model_path)), m_mparams(mparams),
+          m_resident_flash_kv(resident_flash_kv), m_kv_q8(kv_q8), m_prompt_lookup(prompt_lookup),
+          m_prefix_snapshots(prefix_snapshots), m_gpu_layers(gpu_layers),
           m_placed_layers(gguf_placed_gpu_layers(gpu_layers, m_model.get())), m_rerank(rerank) {}
 
     // Embedding and default-KV fallback can allocate a different context than
@@ -232,13 +235,39 @@ class LlamaSession final : public Session {
         }
         if (m_ctx)
             return true;
+        m_context_has_resident_flash_kv = false;
         {
             llama_context_params cparams =
                 make_context_params(m_n_ctx, m_n_threads, m_n_batch, m_n_ubatch, m_gpu_layers,
                                     m_kv_q8, m_prompt_lookup, for_embedding, m_rerank);
-            if (for_embedding && !admit_new_context(cparams, err))
+            if (m_resident_flash_kv && !for_embedding) {
+                cparams.offload_kqv = true;
+                const auto need = estimate_session_memory(m_model_path, m_mparams, cparams,
+                                                          /*weights_resident=*/true);
+                const auto verdict = admit_resident_flash_kv(
+                    need, m_n_ctx, working_set_mb(), app_memory_limit_mb(), gpu_mem_info(), 0);
+                if (verdict.ok)
+                    m_ctx.reset(llama_init_from_model(m_model.get(), cparams));
+                const auto bytes = m_ctx ? gguf_d3d12_context_memory(m_ctx.get()).context : 0;
+                if (bytes != 0) {
+                    m_context_has_resident_flash_kv = true;
+                    log_output("[xllama] session: resident Flash KV context_bytes=" +
+                               std::to_string(bytes) + "\n");
+                } else {
+                    m_ctx.reset();
+                    cparams.offload_kqv = false;
+                    log_output(
+                        "[xllama] session: resident Flash KV fallback: " +
+                        (verdict.ok ? std::string("D3D12 context unavailable") : verdict.message) +
+                        "\n");
+                    if (!admit_new_context(cparams, err))
+                        return false;
+                }
+            } else if (for_embedding && !admit_new_context(cparams, err)) {
                 return false;
-            m_ctx.reset(llama_init_from_model(m_model.get(), cparams));
+            }
+            if (!m_ctx)
+                m_ctx.reset(llama_init_from_model(m_model.get(), cparams));
             if (!m_ctx && m_kv_q8) {
                 log_output("[xllama] session: q8_0 KV context failed — falling back "
                            "to default cache types (#171)\n");
@@ -262,6 +291,16 @@ class LlamaSession final : public Session {
             if (m_gpu_layers > 0) {
                 m_d3d12_weight_bytes = gguf_d3d12_weight_bytes(m_ctx.get());
                 log_gguf_gpu_placement(m_placed_layers, m_gpu_layers, m_d3d12_weight_bytes);
+                const auto memory = gguf_d3d12_context_memory(m_ctx.get());
+                const auto gpu = gpu_mem_info();
+                char log_buf[256];
+                snprintf(log_buf, sizeof(log_buf),
+                         "[xllama] session D3D12 memory: n_ctx=%u context_bytes=%zu "
+                         "compute_bytes=%zu dxgi_available=%d dxgi_current_mb=%zu "
+                         "dxgi_budget_mb=%zu\n",
+                         llama_n_ctx(m_ctx.get()), memory.context, memory.compute, gpu.available,
+                         gpu.current_mb, gpu.budget_mb);
+                log_output(log_buf);
             }
             const bool is_hybrid = llama_model_is_hybrid(m_model.get());
             const bool is_recurrent = llama_model_is_recurrent(m_model.get());
@@ -315,6 +354,7 @@ class LlamaSession final : public Session {
             return res;
         res.gpu_weight_bytes = m_d3d12_weight_bytes;
         llama_context* ctx = m_ctx.get();
+        res.n_ctx = static_cast<int>(llama_n_ctx(ctx));
 
         // KV-cache reuse: a continuation turn (reuse_kv && !reset_kv) keeps the
         // existing cache and appends the delta; otherwise re-prefill the full
@@ -838,9 +878,10 @@ class LlamaSession final : public Session {
         char log_buf[320];
         snprintf(log_buf, sizeof(log_buf),
                  "[xllama] session generate: n=%d prefill=%.1fms (%d tok) reuse=%d "
-                 "drafted=%d spec_accept=%d\n",
+                 "drafted=%d spec_accept=%d ttft=%.1fms decode=%.1fms peak_ws_mb=%zu n_ctx=%d\n",
                  n_generated, res.t_p_eval_ms, res.n_p_eval, gp.reuse_kv && !gp.reset_kv,
-                 res.n_drafted, res.n_spec_accepted);
+                 res.n_drafted, res.n_spec_accepted, res.t_first_token_ms, res.t_eval_ms,
+                 res.peak_ws_mb, res.n_ctx);
         log_output(log_buf);
 
         return res;
@@ -1294,7 +1335,7 @@ class LlamaSession final : public Session {
         snprintf(buf, sizeof(buf), "v%d n_ctx=%d kv_q8=%d lora=%.4f params=%llu %s", kStateVersion,
                  m_n_ctx, m_kv_q8 ? 1 : 0, m_adapter ? m_lora_scale : 0.0f,
                  static_cast<unsigned long long>(llama_model_n_params(m_model.get())), desc);
-        return buf;
+        return std::string(buf) + (m_context_has_resident_flash_kv ? " resident_flash_kv=1" : "");
     }
 
     bool save_state(const std::string& path, std::string* err, std::size_t max_bytes) override {
@@ -1596,6 +1637,13 @@ std::optional<LlamaLoadPlan> plan_llama_load(const SessionParams& sp, std::strin
     plan.chat_cparams =
         make_context_params(plan.n_ctx, plan.n_threads, sp.n_batch, sp.n_ubatch, plan.gpu_layers,
                             sp.kv_q8, sp.prompt_lookup, /*for_embedding=*/false, sp.rerank);
+    plan.chat_cparams.offload_kqv |=
+        sp.resident_flash_kv && !sp.rerank && sp.lora_path.empty() && plan.gpu_layers > 0 &&
+        ggml_d3d12_flash_decode_ready() &&
+        d3d12_flash_context_supported(plan.path, plan.n_ctx,
+                                      plan.chat_cparams.flash_attn_type ==
+                                          LLAMA_FLASH_ATTN_TYPE_ENABLED,
+                                      plan.chat_cparams.type_k, plan.chat_cparams.type_v);
     return plan;
 }
 
@@ -1613,6 +1661,10 @@ std::unique_ptr<Session> create_llama(const SessionParams& sp, std::string* err)
         return nullptr;
     const std::string& abs_path = plan->path;
     llama_model_params mparams = plan->mparams;
+    auto chat_cparams = plan->chat_cparams;
+    const bool resident_requested =
+        sp.resident_flash_kv && plan->gpu_layers > 0 && chat_cparams.offload_kqv;
+    bool resident_admitted = false;
     const int gpu_layers = plan->gpu_layers;
     const int n_threads = plan->n_threads;
     int n_ctx = plan->n_ctx;
@@ -1623,8 +1675,17 @@ std::unique_ptr<Session> create_llama(const SessionParams& sp, std::string* err)
     // context this session will create, against the app's memory limit and
     // the GPU budget.
     {
-        const std::optional<SessionMemory> need =
-            estimate_session_memory(abs_path, mparams, plan->chat_cparams);
+        auto need = estimate_session_memory(abs_path, mparams, chat_cparams);
+        if (resident_requested) {
+            const auto v = admit_resident_flash_kv(need, n_ctx, working_set_mb(),
+                                                   app_memory_limit_mb(), gpu_mem_info(), 0);
+            resident_admitted = v.ok;
+            if (!v.ok) {
+                log_output("[xllama] session: resident Flash KV fallback: " + v.message + "\n");
+                chat_cparams.offload_kqv = false;
+                need = estimate_session_memory(abs_path, mparams, chat_cparams);
+            }
+        }
         if (need)
             log_output("[xllama] Session: memory estimate n_ctx=" + std::to_string(n_ctx) +
                        " (n_ctx_train " + std::to_string(plan->n_ctx_train) + ") host " +
@@ -1645,7 +1706,8 @@ std::unique_ptr<Session> create_llama(const SessionParams& sp, std::string* err)
                        "\n");
             n_ctx = bounded;
         }
-        const ::xllama::MemoryVerdict v = admit_memory(need, n_ctx);
+        const ::xllama::MemoryVerdict v =
+            resident_admitted ? MemoryVerdict{} : admit_memory(need, n_ctx);
         if (!v.ok) {
             log_output("[xllama] Session: " + v.message + "\n");
             if (err)
@@ -1675,10 +1737,10 @@ std::unique_ptr<Session> create_llama(const SessionParams& sp, std::string* err)
     }
 
     log_output("[xllama] Session: GGUF model loaded via llama.cpp (persistent)\n");
-    return std::make_unique<LlamaSession>(LlamaModelPtr(raw_model), std::move(adapter),
-                                          sp.lora_scale, n_ctx, n_threads, sp.n_batch, sp.n_ubatch,
-                                          sp.kv_q8, sp.prompt_lookup, sp.prefix_snapshots,
-                                          gpu_layers, abs_path, mparams, sp.rerank);
+    return std::make_unique<LlamaSession>(
+        LlamaModelPtr(raw_model), std::move(adapter), sp.lora_scale, n_ctx, n_threads, sp.n_batch,
+        sp.n_ubatch, sp.kv_q8, sp.prompt_lookup, sp.prefix_snapshots, gpu_layers, abs_path, mparams,
+        sp.rerank, resident_admitted);
 }
 } // namespace detail
 

@@ -396,6 +396,14 @@ prefill captures them in two kinds (#601):
 A conversation that is stripped to empty (thinking model truncated to no answer)
 takes no KV snapshot (#170b).
 
+On Xbox, `gguf_resident_flash_kv.txt=1` requests D3D12-hosted F16 KV for the
+qualified LFM2.5 chat shape. The request forms part of the shared session's load
+identity. The load plan sizes the preferred context before loading weights.
+Lazy context creation checks the current budget again and verifies the
+allocated D3D12 context bytes. A refused or unavailable resident context
+falls back to a newly admitted CPU KV context. The same hub owns the context
+through cancellation, prefix reuse and model switches.
+
 ### Cancel policy (`cancel_policy.h`)
 
 The UI has one Cancel affordance and three jobs that can be running behind it —
@@ -813,6 +821,14 @@ refusal. The session can retry after memory becomes available. Every
 load logs the estimate beside the `ws after model load / after context` lines,
 which is the console calibration of the margin. Not `common/fit.h`: it drops
 non-host CPU buffers (CPU_REPACK) and swaps the process-wide llama logger.
+
+The GGUF session generation log reports prefill tokens and time, generated
+tokens, time to the first token inside the engine, decode time, active context
+size and the process working-set peak in MiB. Compare working-set peaks across
+fresh processes. After creating a GPU context, the session also logs the actual
+context and compute buffer sizes for `D3D12_Host` and samples DXGI local usage and
+budget. The DXGI reading describes the instant after allocation. An unavailable
+reading is marked explicitly.
 
 The admission is the GGUF context's memory bound, so `n_ctx` has no fixed
 maximum on that backend (#570). `plan_llama_load` reads the model's trained
@@ -1334,6 +1350,10 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_d3d12_q8_quant.cpp`          | `d3d12_q8_quant.h` host twin: integer div/fp16, q8_0/q8_K byte identity with ggml-cpu, real RMSNorm rows, NaN/inf, preconditions                         |
 | `test_d3d12_queue_probe.cpp`       | `d3d12_queue_probe.h` sequence and init-stage tables, flags, receipt JSON, each campaign's truth table, unreadable receipt sets, the stub                |
 | `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                           |
+| `test_d3d12_barrier_ranges.cpp`    | `d3d12_barrier_ranges.h` (#753 segment barrier predicates: RAW/WAR/WAW, view and xq ranges, broadcast-operand overlaps)                                  |
+| `test_d3d12_fusion_ownership.cpp`  | `d3d12_fusion_ownership.h` (#753 split ownership, external consumers, and GGML allocator reuse)                                                          |
+| `test_d3d12_rms_norm.cpp`          | `d3d12_rms_norm_reference.h` (#753 CPU norm arithmetic and DAZ/FTZ reference)                                                                            |
+| `test_d3d12_flash_reference.cpp`   | #754 pinned CPU F16 KV reference, causal mask, output permutation and decode/prefill accumulation                                                        |
 | `test_gpubw.cpp`                   | `gpubw.h`                                                                                                                                                |
 | `test_gpugemv.cpp`                 | `gpugemv.h`                                                                                                                                              |
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                              |
@@ -1607,41 +1627,53 @@ with no row, a row with no header, and a shader source no row compiles;
 hash does not prove the blob is dxc's output for that source: `--rehash`
 restamps a header without compiling, for a change dxc provably ignores.
 
+Developer Mode UWP CI also runs `compile-shaders.py --check-msix` on the
+signed unified and llama.cpp packages. The check compares the generated DXIL bytes with the
+packaged `xllama.exe` before artifact upload. The MSVC object cache uses
+preprocessed inputs to account for generated-header changes.
+
 The table below is generated from `shaders/targets.json`
 (`scripts/compile-shaders.py --docs`); the check fails when they differ.
 
 <!-- shader-targets:begin (scripts/compile-shaders.py --docs) -->
 
-| Target             | Source                          | dxc                                 | Header                                         | Purpose                                                                     |
-| ------------------ | ------------------------------- | ----------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| `gpubw_stream`     | `gpubw_stream.hlsl`             | `cs_6_0`                            | `generated/gpubw_stream_dxil.h`                | GPU STREAM read probe (~1 GiB VRAM)                                         |
-| `gpugemv_naive`    | `gpugemv_q4k.hlsl`              | `cs_6_0`                            | `generated/gpugemv_q4k_dxil.h`                 | Naive Q4_K GEMV probe (H6.1)                                                |
-| `gpugemv_wave32`   | `gpugemv_q4k_wave32.hlsl`       | `cs_6_0`                            | `generated/gpugemv_q4k_wave32_dxil.h`          | Wave32 Q4_K GEMV probe (H6.2)                                               |
-| `gpugemv_rows`     | `gpugemv_q4k_rows.hlsl`         | `cs_6_0`                            | `generated/gpugemv_q4k_rows_dxil.h`            | Multi-row Q4_K GEMV probe (H6.3; also the gpustep kernel)                   |
-| `gpugemv_dot4`     | `gpugemv_q4k_dot4.hlsl`         | `cs_6_4`                            | `generated/gpugemv_q4k_dot4_dxil.h`            | Multi-row Q4_K × q8 GEMV probe (H6.3)                                       |
-| `mmv_q4_0_t64`     | `ggml_d3d12_mmv_q4_0.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_0_t64_dxil.h`     | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 64-thread groups              |
-| `mmv_q4_0_t128`    | `ggml_d3d12_mmv_q4_0.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_0_t128_dxil.h`    | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 128-thread groups             |
-| `mmv_q4_k_t64`     | `ggml_d3d12_mmv_q4_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 64-thread groups              |
-| `mmv_q4_k_t128`    | `ggml_d3d12_mmv_q4_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 128-thread groups             |
-| `mmv_q6_k_t64`     | `ggml_d3d12_mmv_q6_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q6_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 64-thread groups              |
-| `mmv_q6_k_t128`    | `ggml_d3d12_mmv_q6_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q6_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 128-thread groups             |
-| `mmv_q5_k_t64`     | `ggml_d3d12_mmv_q5_k.hlsl`      | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q5_k_t64_dxil.h`     | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 64-thread groups              |
-| `mmv_q5_k_t128`    | `ggml_d3d12_mmv_q5_k.hlsl`      | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q5_k_t128_dxil.h`    | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 128-thread groups             |
-| `mmv_iq4_xs_t64`   | `ggml_d3d12_mmv_iq4_xs.hlsl`    | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_iq4_xs_t64_dxil.h`   | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 64-thread groups            |
-| `mmv_iq4_xs_t128`  | `ggml_d3d12_mmv_iq4_xs.hlsl`    | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_iq4_xs_t128_dxil.h`  | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 128-thread groups           |
-| `mmv_iq3_xxs_t64`  | `ggml_d3d12_mmv_iq3_xxs.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_iq3_xxs_t64_dxil.h`  | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 64-thread groups           |
-| `mmv_iq3_xxs_t128` | `ggml_d3d12_mmv_iq3_xxs.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_iq3_xxs_t128_dxil.h` | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 128-thread groups          |
-| `get_rows_q6_k`    | `ggml_d3d12_get_rows_q6_k.hlsl` | `cs_6_4`                            | `generated/ggml_d3d12_get_rows_q6_k_dxil.h`    | d3d12 backend GET_ROWS (tied Q6_K embedding)                                |
-| `add_bias_f32`     | `ggml_d3d12_add_bias_f32.hlsl`  | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_add_bias_f32_dxil.h`     | d3d12 backend bias ADD, fp32 bit-exact with the CPU                         |
-| `rope_f32`         | `ggml_d3d12_rope_f32.hlsl`      | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_rope_f32_dxil.h`         | d3d12 backend ROPE (opt-in, CPU cos/sin table)                              |
-| `quantize_q8_0`    | `ggml_d3d12_quantize_q8.hlsl`   | `cs_6_4 -denorm preserve`           | `generated/ggml_d3d12_quantize_q8_0_dxil.h`    | d3d12 backend GPU q8_0 activation quantize (opt-in, ADR 0017)               |
-| `quantize_q8_k`    | `ggml_d3d12_quantize_q8.hlsl`   | `cs_6_4 -D Q8_K=1 -denorm preserve` | `generated/ggml_d3d12_quantize_q8_k_dxil.h`    | d3d12 backend GPU q8_K activation quantize (opt-in, ADR 0017)               |
-| `mmv_q4_0_c4_t64`  | `ggml_d3d12_mmv_q4_0_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_0_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 64-thread groups  |
-| `mmv_q4_0_c4_t128` | `ggml_d3d12_mmv_q4_0_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_0_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 128-thread groups |
-| `mmv_q4_k_c4_t64`  | `ggml_d3d12_mmv_q4_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q4_k_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 64-thread groups  |
-| `mmv_q4_k_c4_t128` | `ggml_d3d12_mmv_q4_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q4_k_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 128-thread groups |
-| `mmv_q6_k_c4_t64`  | `ggml_d3d12_mmv_q6_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=64`          | `generated/ggml_d3d12_mmv_q6_k_c4_t64_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 64-thread groups  |
-| `mmv_q6_k_c4_t128` | `ggml_d3d12_mmv_q6_k_c4.hlsl`   | `cs_6_4 -D NUM_THREADS=128`         | `generated/ggml_d3d12_mmv_q6_k_c4_t128_dxil.h` | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 128-thread groups |
+| Target              | Source                             | dxc                                      | Header                                          | Purpose                                                                     |
+| ------------------- | ---------------------------------- | ---------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------- |
+| `gpubw_stream`      | `gpubw_stream.hlsl`                | `cs_6_0`                                 | `generated/gpubw_stream_dxil.h`                 | GPU STREAM read probe (~1 GiB VRAM)                                         |
+| `gpugemv_naive`     | `gpugemv_q4k.hlsl`                 | `cs_6_0`                                 | `generated/gpugemv_q4k_dxil.h`                  | Naive Q4_K GEMV probe (H6.1)                                                |
+| `gpugemv_wave32`    | `gpugemv_q4k_wave32.hlsl`          | `cs_6_0`                                 | `generated/gpugemv_q4k_wave32_dxil.h`           | Wave32 Q4_K GEMV probe (H6.2)                                               |
+| `gpugemv_rows`      | `gpugemv_q4k_rows.hlsl`            | `cs_6_0`                                 | `generated/gpugemv_q4k_rows_dxil.h`             | Multi-row Q4_K GEMV probe (H6.3; also the gpustep kernel)                   |
+| `gpugemv_dot4`      | `gpugemv_q4k_dot4.hlsl`            | `cs_6_4`                                 | `generated/gpugemv_q4k_dot4_dxil.h`             | Multi-row Q4_K × q8 GEMV probe (H6.3)                                       |
+| `mmv_q4_0_t64`      | `ggml_d3d12_mmv_q4_0.hlsl`         | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q4_0_t64_dxil.h`      | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 64-thread groups              |
+| `mmv_q4_0_t128`     | `ggml_d3d12_mmv_q4_0.hlsl`         | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q4_0_t128_dxil.h`     | d3d12 backend MUL_MAT, Q4_0 × q8 integer dot, 128-thread groups             |
+| `mmv_q4_k_t64`      | `ggml_d3d12_mmv_q4_k.hlsl`         | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q4_k_t64_dxil.h`      | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 64-thread groups              |
+| `mmv_q4_k_t128`     | `ggml_d3d12_mmv_q4_k.hlsl`         | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q4_k_t128_dxil.h`     | d3d12 backend MUL_MAT, Q4_K × q8 integer dot, 128-thread groups             |
+| `mmv_q6_k_t64`      | `ggml_d3d12_mmv_q6_k.hlsl`         | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q6_k_t64_dxil.h`      | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 64-thread groups              |
+| `mmv_q6_k_t128`     | `ggml_d3d12_mmv_q6_k.hlsl`         | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q6_k_t128_dxil.h`     | d3d12 backend MUL_MAT, Q6_K × q8 integer dot, 128-thread groups             |
+| `mmv_q5_k_t64`      | `ggml_d3d12_mmv_q5_k.hlsl`         | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q5_k_t64_dxil.h`      | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 64-thread groups              |
+| `mmv_q5_k_t128`     | `ggml_d3d12_mmv_q5_k.hlsl`         | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q5_k_t128_dxil.h`     | d3d12 backend MUL_MAT, Q5_K × q8 integer dot, 128-thread groups             |
+| `mmv_iq4_xs_t64`    | `ggml_d3d12_mmv_iq4_xs.hlsl`       | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_iq4_xs_t64_dxil.h`    | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 64-thread groups            |
+| `mmv_iq4_xs_t128`   | `ggml_d3d12_mmv_iq4_xs.hlsl`       | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_iq4_xs_t128_dxil.h`   | d3d12 backend MUL_MAT, IQ4_XS × q8 integer dot, 128-thread groups           |
+| `mmv_iq3_xxs_t64`   | `ggml_d3d12_mmv_iq3_xxs.hlsl`      | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_iq3_xxs_t64_dxil.h`   | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 64-thread groups           |
+| `mmv_iq3_xxs_t128`  | `ggml_d3d12_mmv_iq3_xxs.hlsl`      | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_iq3_xxs_t128_dxil.h`  | d3d12 backend MUL_MAT, IQ3_XXS × q8 integer dot, 128-thread groups          |
+| `mmv_q8_0_t64`      | `ggml_d3d12_mmv_q8_0.hlsl`         | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q8_0_t64_dxil.h`      | d3d12 backend MUL_MAT, Q8_0 × q8_0 integer dot, 64-thread groups            |
+| `mmv_q8_0_t128`     | `ggml_d3d12_mmv_q8_0.hlsl`         | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q8_0_t128_dxil.h`     | d3d12 backend MUL_MAT, Q8_0 × q8_0 integer dot, 128-thread groups           |
+| `get_rows_q6_k`     | `ggml_d3d12_get_rows_q6_k.hlsl`    | `cs_6_4`                                 | `generated/ggml_d3d12_get_rows_q6_k_dxil.h`     | d3d12 backend GET_ROWS (tied Q6_K embedding)                                |
+| `add_bias_f32`      | `ggml_d3d12_add_bias_f32.hlsl`     | `cs_6_4 -denorm preserve`                | `generated/ggml_d3d12_add_bias_f32_dxil.h`      | d3d12 backend bias ADD, fp32 bit-exact with the CPU                         |
+| `rms_norm_mul_f32`  | `ggml_d3d12_rms_norm_mul_f32.hlsl` | `cs_6_4 -denorm preserve`                | `generated/ggml_d3d12_rms_norm_mul_f32_dxil.h`  | D3D12 RMS_NORM + MUL arithmetic qualification shader                        |
+| `rms_norm_f32`      | `ggml_d3d12_rms_norm_mul_f32.hlsl` | `cs_6_4 -D NORM_ONLY=1 -denorm preserve` | `generated/ggml_d3d12_rms_norm_f32_dxil.h`      | D3D12 standalone F32 RMS_NORM                                               |
+| `broadcast_mul_f32` | `ggml_d3d12_rms_norm_mul_f32.hlsl` | `cs_6_4 -D MUL_ONLY=1 -denorm preserve`  | `generated/ggml_d3d12_broadcast_mul_f32_dxil.h` | D3D12 standalone F32 broadcast MUL                                          |
+| `swiglu_f32`        | `ggml_d3d12_swiglu_f32.hlsl`       | `cs_6_4 -denorm preserve`                | `generated/ggml_d3d12_swiglu_f32_dxil.h`        | D3D12 split F32 SWIGLU arithmetic qualification shader                      |
+| `rope_f32`          | `ggml_d3d12_rope_f32.hlsl`         | `cs_6_4 -denorm preserve`                | `generated/ggml_d3d12_rope_f32_dxil.h`          | d3d12 backend ROPE (opt-in, CPU cos/sin table)                              |
+| `flash_decode`      | `ggml_d3d12_flash_decode.hlsl`     | `cs_6_4`                                 | `generated/ggml_d3d12_flash_decode_dxil.h`      | Single-query F16 KV grouped Flash Attention operator candidate (#754)       |
+| `quantize_q8_0`     | `ggml_d3d12_quantize_q8.hlsl`      | `cs_6_4 -denorm preserve`                | `generated/ggml_d3d12_quantize_q8_0_dxil.h`     | d3d12 backend GPU q8_0 activation quantize (opt-in, ADR 0017)               |
+| `quantize_q8_k`     | `ggml_d3d12_quantize_q8.hlsl`      | `cs_6_4 -D Q8_K=1 -denorm preserve`      | `generated/ggml_d3d12_quantize_q8_k_dxil.h`     | d3d12 backend GPU q8_K activation quantize (opt-in, ADR 0017)               |
+| `mmv_q4_0_c4_t64`   | `ggml_d3d12_mmv_q4_0_c4.hlsl`      | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q4_0_c4_t64_dxil.h`   | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 64-thread groups  |
+| `mmv_q4_0_c4_t128`  | `ggml_d3d12_mmv_q4_0_c4.hlsl`      | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q4_0_c4_t128_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_0, 128-thread groups |
+| `mmv_q4_k_c4_t64`   | `ggml_d3d12_mmv_q4_k_c4.hlsl`      | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q4_k_c4_t64_dxil.h`   | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 64-thread groups  |
+| `mmv_q4_k_c4_t128`  | `ggml_d3d12_mmv_q4_k_c4.hlsl`      | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q4_k_c4_t128_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q4_K, 128-thread groups |
+| `mmv_q6_k_c4_t64`   | `ggml_d3d12_mmv_q6_k_c4.hlsl`      | `cs_6_4 -D NUM_THREADS=64`               | `generated/ggml_d3d12_mmv_q6_k_c4_t64_dxil.h`   | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 64-thread groups  |
+| `mmv_q6_k_c4_t128`  | `ggml_d3d12_mmv_q6_k_c4.hlsl`      | `cs_6_4 -D NUM_THREADS=128`              | `generated/ggml_d3d12_mmv_q6_k_c4_t128_dxil.h`  | d3d12 backend four-column prefill MUL_MAT (opt-in), Q6_K, 128-thread groups |
 
 <!-- shader-targets:end -->
 

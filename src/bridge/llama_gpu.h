@@ -18,6 +18,7 @@
 #include "xllama/ggml_d3d12.h"
 #include "xllama/inference_params.h"
 #include "xllama/llama_raii.h"
+#include "xllama/local_knob.h"
 #include "xllama/memory_admission.h"
 #include "xllama/platform.h"
 #include "xllama/speculative.h"
@@ -28,6 +29,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace xllama {
 
@@ -252,6 +254,11 @@ inline void apply_gguf_gpu_context(int applied_layers, llama_context_params& cpa
                                    uint32_t outputs_max) {
     if (applied_layers > 0) {
         cparams.offload_kqv = false;
+#ifdef _WIN32
+        static const bool flash_projection_first =
+            read_local_int("d3d12-lfm2-flash-order.txt", 0) == 1;
+        cparams.xllama_lfm2_attn_projection_first = flash_projection_first;
+#endif
         if (cparams.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_AUTO)
             cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         if (outputs_max > 0)
@@ -380,6 +387,34 @@ inline std::optional<SessionMemory> estimate_session_memory(const std::string& p
                                mb.context, mb.compute);
     }
     return estimate.charges();
+}
+
+inline MemoryVerdict admit_resident_flash_kv(const std::optional<SessionMemory>& need, int n_ctx,
+                                             std::size_t working_mb, std::size_t app_limit_mb,
+                                             GpuMemInfo gpu, std::size_t budget_cap_mb) {
+    if (!need)
+        return {false, "memory dry run failed"};
+    if (!gpu.available || gpu.budget_mb == 0)
+        return {false, "DXGI local budget unavailable"};
+    const auto budget_mb =
+        budget_cap_mb == 0 ? gpu.budget_mb : std::min(gpu.budget_mb, budget_cap_mb);
+    return admit_session_memory(*need, n_ctx, working_mb, app_limit_mb, gpu.current_mb, budget_mb);
+}
+
+struct GgufD3d12ContextMemory {
+    std::size_t context = 0;
+    std::size_t compute = 0;
+};
+
+inline GgufD3d12ContextMemory gguf_d3d12_context_memory(const llama_context* ctx) {
+    GgufD3d12ContextMemory total;
+    for (const auto& [buft, memory] : llama_get_memory_breakdown(ctx)) {
+        if (std::string_view(ggml_backend_buft_name(buft)) == "D3D12_Host") {
+            total.context += memory.context;
+            total.compute += memory.compute;
+        }
+    }
+    return total;
 }
 
 inline MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx) {

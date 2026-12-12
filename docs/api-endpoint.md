@@ -111,6 +111,13 @@ live XAML chat UI.
   or an invalid value keeps auto-detect. Threads are a tuning knob, not load
   identity, so a change applies on the next session create.
 
+The shared GGUF chat session accepts the Series S operator opt-in
+`LocalState\gguf_resident_flash_kv.txt=1` for the qualified LFM2.5 context
+and F16 KV layout. It requires the Flash decode pipeline selected by
+`LocalState\d3d12-flash-decode.txt=1` and uses the same memory admission and
+CPU KV fallback for UI and LAN requests. A changed opt-in value changes the
+resident session's load identity.
+
 **Foreground only.** The endpoint dies when the app leaves the foreground (UWP Process
 Lifetime Management — no always-on system service). On Xbox this is stricter than on PC: if
 the package is game-classified (Device Portal _"Treat UWP apps as games by default"_) it is
@@ -320,7 +327,9 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
       "0004-recurrent-state-fill-zero",
       "0005-required-tool-call-no-content-prefix",
       "0006-peg-escape-control-chars-in-tool-args",
-      "0007-lfm2-undeclared-tool-calls-in-auto"
+      "0007-lfm2-undeclared-tool-calls-in-auto",
+      "0008-headless-attention-profile",
+      "0009-lfm2-flash-projection-order"
     ]
   }
 }
