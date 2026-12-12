@@ -169,6 +169,10 @@ The [Series S Flash projection order receipt](../../bench/results/2026-12-12-d3d
 records the submission reduction, 16-prompt logit parity and paired UI and LAN
 performance for the two resident-KV orders.
 
+The [paired CPU-KV comparison](../../bench/results/2026-12-12-d3d12-resident-kv-cpu-control-series-s/README.md)
+records the preregistered Series S UI and LAN verdict for the optimized resident
+configuration against CPU KV on the same signed package.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
