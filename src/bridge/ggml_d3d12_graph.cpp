@@ -425,6 +425,35 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
         &g.stats.phase);
     if (!ran)
         return false;
+    if (g.options.dispatch_timing) {
+        for (std::size_t i = 0; i < ops.size(); ++i) {
+            const auto* node = ops[i].node;
+            const bool flash = node->op == GGML_OP_FLASH_ATTN_EXT;
+            if (!flash && (node->op != GGML_OP_MUL_MAT || node->ne[1] != 1 ||
+                           !std::strstr(node->src[0]->name, ".attn_output.weight")))
+                continue;
+            const auto* activation = flash ? node : node->src[1];
+            const auto* owner = d3d12_tensor_owner(activation);
+            const auto* binding = flash ? d3d12_tensor_owner(node->src[1]) : node->src[0];
+            const auto offset = reinterpret_cast<std::uintptr_t>(activation->data) -
+                                reinterpret_cast<std::uintptr_t>(owner->data);
+            char line[384];
+            std::snprintf(
+                line, sizeof(line),
+                "[xllama] d3d12-attn-submission: graph=%llu submission=%llu "
+                "dispatch=%zu/%zu op=%s binding=%s activation=%s owner=%s "
+                "offset=%zu bytes=%zu staged=%d reads_pending=%d\n",
+                static_cast<unsigned long long>(g.stats.phase.calls + 1),
+                static_cast<unsigned long long>(g.stats.phase.submissions), i + 1, ops.size(),
+                flash          ? "flash_decode"
+                : ops[i].quant ? "quantize"
+                               : "out_proj",
+                binding->name, activation->name, owner->name, static_cast<std::size_t>(offset),
+                ggml_nbytes(activation), static_cast<int>(ops[i].staged),
+                static_cast<int>(ops[i].quant_reads_pending));
+            log_output(line);
+        }
+    }
     bool ts_ok = false;
     double submission_gpu_ms = 0.0;
     if (ts && g.timing.ts_freq > 0) {
