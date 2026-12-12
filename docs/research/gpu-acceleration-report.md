@@ -145,6 +145,11 @@ verified D3D12-hosted F16 KV and Flash Attention decode dispatches on the
 signed Series S package. The matched pair lost decode throughput. The
 diagnostic remains opt-in while #754 retains the qualification gates.
 
+The [value-stripe follow-up](../../bench/results/2026-12-12-d3d12-flash-value-stripes-series-s/README.md)
+used all 128 threads during value accumulation. Three matched pairs on the
+same Series S then gained decode throughput with resident KV. The receipt
+also records the numerical smoke and the context-cap fallback.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
