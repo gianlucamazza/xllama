@@ -1,0 +1,80 @@
+[xllama] d3d12: swiglu=1
+[xllama] d3d12: dispatch_timing=1
+[xllama] flash attention: on (#582)
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3285.988 quant_ms=0.044 record_ms=3.599 exec_wait_ms=3276.435 gpu_ms=3259.586 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=64 cols=512+ count=74 gpu_ms=1235.168 ms_per=16.6915 weight_mib=393.8 columns=37888
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=64 cols=64-511 count=74 gpu_ms=1071.093 ms_per=14.4742 weight_mib=393.8 columns=32930
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=128 cols=512+ count=15 gpu_ms=454.027 ms_per=30.2685 weight_mib=135.0 columns=7680
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=128 cols=64-511 count=15 gpu_ms=394.356 ms_per=26.2904 weight_mib=135.0 columns=6675
+[xllama] d3d12-dispatch phase=prefill op=quantize type=q8_0 cpg=1 threads=64 cols=512+ count=68 gpu_ms=33.580 ms_per=0.4938 weight_mib=452.0 columns=34816
+[xllama] d3d12-dispatch phase=prefill op=quantize type=q8_0 cpg=1 threads=64 cols=64-511 count=68 gpu_ms=29.181 ms_per=0.4291 weight_mib=392.9 columns=30260
+[xllama] d3d12-dispatch phase=prefill op=swiglu type=f32 cpg=1 threads=64 cols=512+ count=15 gpu_ms=13.214 ms_per=0.8809 weight_mib=480.0 columns=7680
+[xllama] d3d12-dispatch phase=prefill op=swiglu type=f32 cpg=1 threads=64 cols=64-511 count=15 gpu_ms=11.534 ms_per=0.7690 weight_mib=417.2 columns=6675
+[xllama] d3d12-dispatch phase=prefill op=rms_norm_mul type=f32 cpg=1 threads=64 cols=512+ count=25 gpu_ms=5.637 ms_per=0.2255 weight_mib=0.2 columns=12800
+[xllama] d3d12-dispatch phase=prefill op=rms_norm_mul type=f32 cpg=1 threads=64 cols=64-511 count=25 gpu_ms=4.995 ms_per=0.1998 weight_mib=0.2 columns=11125
+[xllama] d3d12-dispatch phase=prefill op=rms_norm type=f32 cpg=1 threads=64 cols=512+ count=6 gpu_ms=1.370 ms_per=0.2284 weight_mib=24.0 columns=3072
+[xllama] d3d12-dispatch phase=prefill op=rms_norm type=f32 cpg=1 threads=64 cols=64-511 count=6 gpu_ms=1.217 ms_per=0.2029 weight_mib=20.9 columns=2670
+[xllama] d3d12-dispatch phase=prefill op=mul type=f32 cpg=1 threads=64 cols=512+ count=6 gpu_ms=0.935 ms_per=0.1559 weight_mib=0.0 columns=3072
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q6_K cpg=1 threads=64 cols=1 count=1 gpu_ms=0.820 ms_per=0.8201 weight_mib=105.0 columns=1
+[xllama] d3d12-dispatch phase=prefill op=mul type=f32 cpg=1 threads=64 cols=64-511 count=6 gpu_ms=0.805 ms_per=0.1341 weight_mib=0.0 columns=2670
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=64 cols=1 count=2 gpu_ms=0.147 ms_per=0.0737 weight_mib=18.0 columns=2
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=128 cols=1 count=1 gpu_ms=0.090 ms_per=0.0902 weight_mib=9.0 columns=1
+[xllama] d3d12-dispatch phase=prefill op=get_rows type=q6_K cpg=1 threads=0 cols=512+ count=1 gpu_ms=0.058 ms_per=0.0577 weight_mib=0.8 columns=512
+[xllama] d3d12-dispatch phase=prefill op=rms_norm_mul type=f32 cpg=1 threads=64 cols=1 count=2 gpu_ms=0.053 ms_per=0.0263 weight_mib=0.0 columns=2
+[xllama] d3d12-dispatch phase=prefill op=get_rows type=q6_K cpg=1 threads=0 cols=64-511 count=1 gpu_ms=0.050 ms_per=0.0498 weight_mib=0.7 columns=445
+[xllama] d3d12-dispatch phase=prefill op=quantize type=q8_K cpg=1 threads=32 cols=1 count=1 gpu_ms=0.011 ms_per=0.0108 weight_mib=0.0 columns=1
+[xllama] d3d12-dispatch phase=prefill op=swiglu type=f32 cpg=1 threads=64 cols=1 count=1 gpu_ms=0.003 ms_per=0.0034 weight_mib=0.1 columns=1
+[xllama] d3d12-dispatch phase=prefill summary kinds=22 timed=428 missing=0 gpu_ms=3258.344
+[xllama] d3d12-phase phase=decode calls=7168 submissions=13312 dispatches=22272 wall_ms=1675.817 quant_ms=14.987 record_ms=50.279 exec_wait_ms=1507.295 gpu_ms=918.658 ts_valid=13312 ts_missing=0 flush_end=7168 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048
+[xllama] d3d12-dispatch phase=decode op=mul_mat type=q4_0 cpg=1 threads=64 cols=1 count=9728 gpu_ms=463.220 ms_per=0.0476 weight_mib=52704.0 columns=9728
+[xllama] d3d12-dispatch phase=decode op=mul_mat type=q4_0 cpg=1 threads=128 cols=1 count=2048 gpu_ms=183.947 ms_per=0.0898 weight_mib=18432.0 columns=2048
+[xllama] d3d12-dispatch phase=decode op=mul_mat type=q6_K cpg=1 threads=64 cols=1 count=128 gpu_ms=101.996 ms_per=0.7968 weight_mib=13440.0 columns=128
+[xllama] d3d12-dispatch phase=decode op=rms_norm_mul type=f32 cpg=1 threads=64 cols=1 count=3456 gpu_ms=91.304 ms_per=0.0264 weight_mib=27.0 columns=3456
+[xllama] d3d12-dispatch phase=decode op=rms_norm type=f32 cpg=1 threads=64 cols=1 count=768 gpu_ms=14.027 ms_per=0.0183 weight_mib=6.0 columns=768
+[xllama] d3d12-dispatch phase=decode op=mul type=f32 cpg=1 threads=64 cols=1 count=768 gpu_ms=10.126 ms_per=0.0132 weight_mib=6.0 columns=768
+[xllama] d3d12-dispatch phase=decode op=swiglu type=f32 cpg=1 threads=64 cols=1 count=2048 gpu_ms=6.128 ms_per=0.0030 weight_mib=128.0 columns=2048
+[xllama] d3d12-dispatch phase=decode op=rms_norm type=f32 cpg=1 threads=64 cols=2-63 count=1536 gpu_ms=4.580 ms_per=0.0030 weight_mib=7.5 columns=30720
+[xllama] d3d12-dispatch phase=decode op=mul type=f32 cpg=1 threads=64 cols=2-63 count=1536 gpu_ms=3.231 ms_per=0.0021 weight_mib=0.4 columns=30720
+[xllama] d3d12-dispatch phase=decode op=quantize type=q8_K cpg=1 threads=32 cols=1 count=128 gpu_ms=1.388 ms_per=0.0108 weight_mib=1.0 columns=128
+[xllama] d3d12-dispatch phase=decode op=get_rows type=q6_K cpg=1 threads=0 cols=1 count=128 gpu_ms=0.513 ms_per=0.0040 weight_mib=0.2 columns=128
+[xllama] d3d12-dispatch phase=decode summary kinds=11 timed=22272 missing=0 gpu_ms=880.458
+[xllama] d3d12: swiglu=1
+[xllama] d3d12: dispatch_timing=1
+[xllama] flash attention: on (#582)
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3284.333 quant_ms=0.048 record_ms=3.572 exec_wait_ms=3274.752 gpu_ms=3259.054 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=64 cols=512+ count=74 gpu_ms=1235.473 ms_per=16.6956 weight_mib=393.8 columns=37888
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=64 cols=64-511 count=74 gpu_ms=1071.098 ms_per=14.4743 weight_mib=393.8 columns=32930
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=128 cols=512+ count=15 gpu_ms=453.212 ms_per=30.2141 weight_mib=135.0 columns=7680
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=128 cols=64-511 count=15 gpu_ms=394.262 ms_per=26.2841 weight_mib=135.0 columns=6675
+[xllama] d3d12-dispatch phase=prefill op=quantize type=q8_0 cpg=1 threads=64 cols=512+ count=68 gpu_ms=33.556 ms_per=0.4935 weight_mib=452.0 columns=34816
+[xllama] d3d12-dispatch phase=prefill op=quantize type=q8_0 cpg=1 threads=64 cols=64-511 count=68 gpu_ms=29.194 ms_per=0.4293 weight_mib=392.9 columns=30260
+[xllama] d3d12-dispatch phase=prefill op=swiglu type=f32 cpg=1 threads=64 cols=512+ count=15 gpu_ms=13.264 ms_per=0.8843 weight_mib=480.0 columns=7680
+[xllama] d3d12-dispatch phase=prefill op=swiglu type=f32 cpg=1 threads=64 cols=64-511 count=15 gpu_ms=11.489 ms_per=0.7659 weight_mib=417.2 columns=6675
+[xllama] d3d12-dispatch phase=prefill op=rms_norm_mul type=f32 cpg=1 threads=64 cols=512+ count=25 gpu_ms=5.655 ms_per=0.2262 weight_mib=0.2 columns=12800
+[xllama] d3d12-dispatch phase=prefill op=rms_norm_mul type=f32 cpg=1 threads=64 cols=64-511 count=25 gpu_ms=5.012 ms_per=0.2005 weight_mib=0.2 columns=11125
+[xllama] d3d12-dispatch phase=prefill op=rms_norm type=f32 cpg=1 threads=64 cols=512+ count=6 gpu_ms=1.369 ms_per=0.2281 weight_mib=24.0 columns=3072
+[xllama] d3d12-dispatch phase=prefill op=rms_norm type=f32 cpg=1 threads=64 cols=64-511 count=6 gpu_ms=1.212 ms_per=0.2020 weight_mib=20.9 columns=2670
+[xllama] d3d12-dispatch phase=prefill op=mul type=f32 cpg=1 threads=64 cols=512+ count=6 gpu_ms=1.018 ms_per=0.1696 weight_mib=0.0 columns=3072
+[xllama] d3d12-dispatch phase=prefill op=mul type=f32 cpg=1 threads=64 cols=64-511 count=6 gpu_ms=0.790 ms_per=0.1316 weight_mib=0.0 columns=2670
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q6_K cpg=1 threads=64 cols=1 count=1 gpu_ms=0.788 ms_per=0.7884 weight_mib=105.0 columns=1
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=64 cols=1 count=2 gpu_ms=0.142 ms_per=0.0712 weight_mib=18.0 columns=2
+[xllama] d3d12-dispatch phase=prefill op=mul_mat type=q4_0 cpg=1 threads=128 cols=1 count=1 gpu_ms=0.089 ms_per=0.0889 weight_mib=9.0 columns=1
+[xllama] d3d12-dispatch phase=prefill op=get_rows type=q6_K cpg=1 threads=0 cols=512+ count=1 gpu_ms=0.060 ms_per=0.0595 weight_mib=0.8 columns=512
+[xllama] d3d12-dispatch phase=prefill op=rms_norm_mul type=f32 cpg=1 threads=64 cols=1 count=2 gpu_ms=0.053 ms_per=0.0263 weight_mib=0.0 columns=2
+[xllama] d3d12-dispatch phase=prefill op=get_rows type=q6_K cpg=1 threads=0 cols=64-511 count=1 gpu_ms=0.052 ms_per=0.0517 weight_mib=0.7 columns=445
+[xllama] d3d12-dispatch phase=prefill op=quantize type=q8_K cpg=1 threads=32 cols=1 count=1 gpu_ms=0.011 ms_per=0.0107 weight_mib=0.0 columns=1
+[xllama] d3d12-dispatch phase=prefill op=swiglu type=f32 cpg=1 threads=64 cols=1 count=1 gpu_ms=0.003 ms_per=0.0032 weight_mib=0.1 columns=1
+[xllama] d3d12-dispatch phase=prefill summary kinds=22 timed=428 missing=0 gpu_ms=3257.801
+[xllama] d3d12-phase phase=decode calls=7168 submissions=13312 dispatches=22272 wall_ms=1676.752 quant_ms=14.965 record_ms=48.343 exec_wait_ms=1510.906 gpu_ms=918.339 ts_valid=13312 ts_missing=0 flush_end=7168 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048
+[xllama] d3d12-dispatch phase=decode op=mul_mat type=q4_0 cpg=1 threads=64 cols=1 count=9728 gpu_ms=463.235 ms_per=0.0476 weight_mib=52704.0 columns=9728
+[xllama] d3d12-dispatch phase=decode op=mul_mat type=q4_0 cpg=1 threads=128 cols=1 count=2048 gpu_ms=183.762 ms_per=0.0897 weight_mib=18432.0 columns=2048
+[xllama] d3d12-dispatch phase=decode op=mul_mat type=q6_K cpg=1 threads=64 cols=1 count=128 gpu_ms=101.941 ms_per=0.7964 weight_mib=13440.0 columns=128
+[xllama] d3d12-dispatch phase=decode op=rms_norm_mul type=f32 cpg=1 threads=64 cols=1 count=3456 gpu_ms=91.217 ms_per=0.0264 weight_mib=27.0 columns=3456
+[xllama] d3d12-dispatch phase=decode op=rms_norm type=f32 cpg=1 threads=64 cols=1 count=768 gpu_ms=14.013 ms_per=0.0182 weight_mib=6.0 columns=768
+[xllama] d3d12-dispatch phase=decode op=mul type=f32 cpg=1 threads=64 cols=1 count=768 gpu_ms=10.106 ms_per=0.0132 weight_mib=6.0 columns=768
+[xllama] d3d12-dispatch phase=decode op=swiglu type=f32 cpg=1 threads=64 cols=1 count=2048 gpu_ms=6.138 ms_per=0.0030 weight_mib=128.0 columns=2048
+[xllama] d3d12-dispatch phase=decode op=rms_norm type=f32 cpg=1 threads=64 cols=2-63 count=1536 gpu_ms=4.586 ms_per=0.0030 weight_mib=7.5 columns=30720
+[xllama] d3d12-dispatch phase=decode op=mul type=f32 cpg=1 threads=64 cols=2-63 count=1536 gpu_ms=3.231 ms_per=0.0021 weight_mib=0.4 columns=30720
+[xllama] d3d12-dispatch phase=decode op=quantize type=q8_K cpg=1 threads=32 cols=1 count=128 gpu_ms=1.393 ms_per=0.0109 weight_mib=1.0 columns=128
+[xllama] d3d12-dispatch phase=decode op=get_rows type=q6_K cpg=1 threads=0 cols=1 count=128 gpu_ms=0.513 ms_per=0.0040 weight_mib=0.2 columns=128
+[xllama] d3d12-dispatch phase=decode summary kinds=11 timed=22272 missing=0 gpu_ms=880.136
