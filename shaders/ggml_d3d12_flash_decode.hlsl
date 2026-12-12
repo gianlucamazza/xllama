@@ -17,6 +17,7 @@ static const uint workers = 128;
 static const float floor_score = -3.402823466e+38f;
 groupshared float scores[2048];
 groupshared float reduce[workers];
+groupshared float value_partials[workers];
 
 float load_half(RWByteAddressBuffer source, uint index) {
     uint bits = source.Load((index >> 1) * 4);
@@ -71,17 +72,23 @@ void CSMain(uint3 group : SV_GroupID, uint worker : SV_GroupIndex) {
         GroupMemoryBarrierWithGroupSync();
     }
 
-    if (worker < width) {
-        float output = 0.0f;
-        const float denominator = reduce[0];
-        if (denominator > 0.0f) {
-            for (uint row = 0; row < keys; ++row) {
-                const float weight = scores[row];
-                if (weight != 0.0f)
-                    output += weight * load_half(V, row * width * kv_heads + kv_offset + worker);
-            }
-            output /= denominator;
+    // Two row stripes use the whole group during the value reduction.
+    // Neighbouring lanes still read adjacent F16 channels from each row.
+    const uint channel = worker % width;
+    const uint stripe = worker / width;
+    float output = 0.0f;
+    const float denominator = reduce[0];
+    if (denominator > 0.0f) {
+        for (uint row = stripe; row < keys; row += workers / width) {
+            const float weight = scores[row];
+            if (weight != 0.0f)
+                output += weight * load_half(V, row * width * kv_heads + kv_offset + channel);
         }
-        Y[q_offset + worker] = output;
     }
+    value_partials[worker] = output;
+    GroupMemoryBarrierWithGroupSync();
+    if (worker < width)
+        Y[q_offset + channel] = denominator > 0.0f
+            ? (output + value_partials[worker + width]) / denominator
+            : 0.0f;
 }
