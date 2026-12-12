@@ -140,6 +140,11 @@ the scheduler's existing copy and boundary wait calls. The decode
 result supports a bounded GPU operator experiment in #754. A GPU
 candidate still needs its own correctness and end-to-end gates.
 
+The [resident KV diagnostic](../../bench/results/2026-12-12-d3d12-resident-kv-series-s/README.md)
+verified D3D12-hosted F16 KV and Flash Attention decode dispatches on the
+signed Series S package. The matched pair lost decode throughput. The
+diagnostic remains opt-in while #754 retains the qualification gates.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
