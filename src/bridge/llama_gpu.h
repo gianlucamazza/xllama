@@ -395,13 +395,20 @@ inline MemoryVerdict admit_resident_flash_kv(const std::optional<SessionMemory>&
     return admit_session_memory(*need, n_ctx, working_mb, app_limit_mb, gpu.current_mb, budget_mb);
 }
 
-inline std::size_t gguf_d3d12_context_bytes(const llama_context* ctx) {
-    std::size_t bytes = 0;
+struct GgufD3d12ContextMemory {
+    std::size_t context = 0;
+    std::size_t compute = 0;
+};
+
+inline GgufD3d12ContextMemory gguf_d3d12_context_memory(const llama_context* ctx) {
+    GgufD3d12ContextMemory total;
     for (const auto& [buft, memory] : llama_get_memory_breakdown(ctx)) {
-        if (std::string_view(ggml_backend_buft_name(buft)) == "D3D12_Host")
-            bytes += memory.context;
+        if (std::string_view(ggml_backend_buft_name(buft)) == "D3D12_Host") {
+            total.context += memory.context;
+            total.compute += memory.compute;
+        }
     }
-    return bytes;
+    return total;
 }
 
 inline MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx) {

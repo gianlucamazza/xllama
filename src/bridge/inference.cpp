@@ -637,7 +637,7 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
     }
     llama_context* raw_ctx = llama_init_from_model(model.get(), cparams);
     if (params.resident_flash_kv && gpu_layers > 0 && cparams.offload_kqv) {
-        const auto context_bytes = raw_ctx ? gguf_d3d12_context_bytes(raw_ctx) : 0;
+        const auto context_bytes = raw_ctx ? gguf_d3d12_context_memory(raw_ctx).context : 0;
         if (context_bytes != 0) {
             log_output("[xllama] resident Flash KV: D3D12_Host context_bytes=" +
                        std::to_string(context_bytes) + "\n");
