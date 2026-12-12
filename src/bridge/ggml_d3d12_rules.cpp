@@ -221,6 +221,60 @@ bool d3d12_swiglu_supported(const ggml_tensor* op, ggml_backend_buffer_type_t ho
     return true;
 }
 
+bool d3d12_flash_decode_supported(const ggml_tensor* op, ggml_backend_buffer_type_t host_buft) {
+    if (!op || op->op != GGML_OP_FLASH_ATTN_EXT || op->src[4] || op->op_params[4] != 0)
+        return false;
+    const auto* q = op->src[0];
+    const auto* k = op->src[1];
+    const auto* v = op->src[2];
+    const auto* mask = op->src[3];
+    if (!q || !k || !v || !mask)
+        return false;
+    float params[3];
+    std::memcpy(params, op->op_params, sizeof(params));
+    if (params[0] != 0.125f || params[1] != 0.0f || params[2] != 0.0f)
+        return false;
+    constexpr int width = 64;
+    constexpr int kv_heads = 8;
+    const auto keys = k->ne[1];
+    if (keys <= 0 || keys > 2048 || keys % 2 != 0)
+        return false;
+    const auto shape = [](const ggml_tensor* t, ggml_type type, int64_t x, int64_t y, int64_t z) {
+        return t->type == type && t->ne[0] == x && t->ne[1] == y && t->ne[2] == z && t->ne[3] == 1;
+    };
+    if (!shape(q, GGML_TYPE_F32, width, 1, kD3d12FlashDecodeHeads) || q->nb[0] != sizeof(float) ||
+        q->nb[2] != width * sizeof(float) || !shape(mask, GGML_TYPE_F16, keys, 1, 1) ||
+        !ggml_is_contiguous(mask) || !shape(op, GGML_TYPE_F32, width, kD3d12FlashDecodeHeads, 1) ||
+        !ggml_is_contiguous(op))
+        return false;
+    for (const auto* t : {k, v}) {
+        if (!shape(t, GGML_TYPE_F16, width, keys, kv_heads) || t->nb[0] != sizeof(ggml_fp16_t) ||
+            t->nb[1] != width * kv_heads * sizeof(ggml_fp16_t) ||
+            t->nb[2] != width * sizeof(ggml_fp16_t))
+            return false;
+    }
+    for (const auto* t : {op, q, k, v, mask}) {
+        const auto* owner = d3d12_tensor_owner(t);
+        const auto bytes = ggml_nbytes(owner);
+        // The F16 resources bind as raw UAV root descriptors. The host
+        // allocator provides an aligned base, but a view can move the address.
+        const std::size_t alignment = (t == k || t == v || t == mask) ? 16 : sizeof(float);
+        if (t->view_offs % alignment != 0 || t->view_offs > bytes ||
+            ggml_nbytes(t) > bytes - t->view_offs)
+            return false;
+        const auto buffer = owner->buffer;
+        // The small Q and mask inputs may be copied by the scheduler. K and V
+        // must already have the GPU-visible cache allocation during placement.
+        // A null buffer type selects shape-only validation on the host.
+        if (host_buft && (t == k || t == v) && !buffer)
+            return false;
+        if (buffer && ggml_backend_buffer_get_type(buffer) != host_buft &&
+            ((t != q && t != mask) || !ggml_backend_buffer_is_host(buffer)))
+            return false;
+    }
+    return true;
+}
+
 bool d3d12_rope_supported(const D3d12RopeDesc& d) {
     // Same span as the dispatch in submit_ops.
     const std::int64_t span = d3d12_rope_span(d.n_dims, d.ne0);

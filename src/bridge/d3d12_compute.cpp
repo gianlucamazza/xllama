@@ -192,8 +192,8 @@ ComPtr<ID3D12RootSignature> create_table_root_sig(ID3D12Device* device, UINT srv
 // `with_aux_uav` adds u2 (the ROPE cos/sin table). Without the knob the signature
 // is the four-parameter one every other kernel was built against.
 ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool with_aux_uav,
-                                                    std::string* err) {
-    D3D12_ROOT_PARAMETER p[5] = {};
+                                                    std::string* err, bool with_flash_uavs) {
+    D3D12_ROOT_PARAMETER p[7] = {};
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     p[0].Constants.ShaderRegister = 0;
     p[0].Constants.Num32BitValues = 8;
@@ -205,10 +205,14 @@ ComPtr<ID3D12RootSignature> create_backend_root_sig(ID3D12Device* device, bool w
     p[3].Descriptor.ShaderRegister = 1;
     p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; // u2 auxiliary activation input
     p[4].Descriptor.ShaderRegister = 2;
+    for (UINT i = 5; i < 7; ++i) {
+        p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        p[i].Descriptor.ShaderRegister = i - 2;
+    }
     for (auto& q : p)
         q.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     D3D12_ROOT_SIGNATURE_DESC desc = {};
-    desc.NumParameters = with_aux_uav ? 5 : 4;
+    desc.NumParameters = with_flash_uavs ? 7 : with_aux_uav ? 5 : 4;
     desc.pParameters = p;
     auto serialize = d3d12_dyn::SerializeRootSignature();
     if (!serialize) {

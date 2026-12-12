@@ -393,7 +393,8 @@ void check_split_swiglu(ggml_backend_t gpu_backend) {
     require(error / energy <= 1e-7, "SwiGLU NMSE exceeded the reference tolerance");
 }
 
-void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, int keys, int visible) {
+void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, ggml_backend_t backend,
+                        int keys, int visible) {
     constexpr int width = 64;
     constexpr int heads = 32;
     constexpr int kv_heads = 8;
@@ -436,6 +437,15 @@ void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, int key
     require(ggml_prec_set_acc(expected, GGML_PREC_F32), "Flash Attention CPU precision");
     auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
     ggml_build_forward_expand(graph, expected);
+    const auto query_view = [&](ggml_context* graph_ctx, ggml_tensor* tensor) {
+        return ggml_view_3d(graph_ctx, tensor, width, 1, heads, width * sizeof(float),
+                            width * sizeof(float), 0);
+    };
+    auto* expected_next =
+        ggml_flash_attn_ext(ctx.get(), query_view(ctx.get(), expected), cache_view(k_storage),
+                            cache_view(v_storage), mask, scale, 0.0f, 0.0f);
+    require(ggml_prec_set_acc(expected_next, GGML_PREC_F32), "Chained Flash Attention precision");
+    ggml_build_forward_expand(graph, expected_next);
     require(ggml_graph_compute_with_ctx(ctx.get(), graph, 6) == GGML_STATUS_SUCCESS,
             "Flash Attention CPU graph compute");
 
@@ -541,10 +551,61 @@ void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, int key
                     xllama::d3d12c::FenceResult::complete,
             "Flash Attention WARP fence");
     check(device->GetDeviceRemovedReason(), "Flash Attention device status");
+    // Compare the standalone dispatch with the backend's ordinary submission,
+    // where mapped Host buffers and their views own the persistent K and V.
+    Context resident(ggml_init({64 * 1024, nullptr, true}), ggml_free);
+    require(resident != nullptr, "Flash Attention resident context");
+    auto* rq = ggml_dup_tensor(resident.get(), q);
+    auto* rk = ggml_dup_tensor(resident.get(), k_storage);
+    auto* rv = ggml_dup_tensor(resident.get(), v_storage);
+    auto* rm = ggml_dup_tensor(resident.get(), mask);
+    const auto resident_view = [&](ggml_tensor* storage) {
+        return ggml_view_3d(resident.get(), storage, width, keys, kv_heads, storage->nb[1],
+                            width * sizeof(ggml_fp16_t), 0);
+    };
+    auto* placed = ggml_flash_attn_ext(resident.get(), rq, resident_view(rk), resident_view(rv), rm,
+                                       scale, 0.0f, 0.0f);
+    require(ggml_prec_set_acc(placed, GGML_PREC_F32), "Flash Attention resident precision");
+    require(!ggml_backend_supports_op(backend, placed), "Unallocated KV must stay on CPU");
+    auto* placed_next =
+        ggml_flash_attn_ext(resident.get(), query_view(resident.get(), placed), resident_view(rk),
+                            resident_view(rv), rm, scale, 0.0f, 0.0f);
+    require(ggml_prec_set_acc(placed_next, GGML_PREC_F32), "Chained resident precision");
+    auto* placed_graph = ggml_new_graph_custom(resident.get(), 32, false);
+    ggml_build_forward_expand(placed_graph, placed_next);
+    using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
+    Buffer gpu_buffer(ggml_backend_alloc_ctx_tensors_from_buft(
+                          resident.get(), ggml_backend_get_default_buffer_type(backend)),
+                      ggml_backend_buffer_free);
+    require(gpu_buffer != nullptr, "Flash Attention resident buffer");
+    ggml_backend_tensor_set(rq, query, 0, q_size);
+    ggml_backend_tensor_set(rk, key, 0, kv_size);
+    ggml_backend_tensor_set(rv, value, 0, kv_size);
+    ggml_backend_tensor_set(rm, mask_data, 0, mask_size);
+    require(ggml_backend_supports_op(backend, placed) &&
+                ggml_backend_supports_op(backend, placed_next),
+            "Flash Attention backend placement");
+    xllama::ggml_d3d12_take_stats(nullptr);
+    require(ggml_backend_graph_compute(backend, placed_graph) == GGML_STATUS_SUCCESS,
+            "Flash Attention backend execution");
+    xllama::D3d12PhaseStats phase;
+    xllama::ggml_d3d12_take_stats(&phase);
+    require(phase.flash_decode_dispatches == 2 && phase.submissions == 1,
+            "expected two dependent Flash Attention dispatches in one submission");
+    std::vector<float> graph_output(width * heads);
+    ggml_backend_tensor_get(placed, graph_output.data(), 0, ggml_nbytes(placed));
+    std::vector<float> chained(width * heads);
+    ggml_backend_tensor_get(placed_next, chained.data(), 0, ggml_nbytes(placed_next));
+    const auto* cpu_next = ggml_get_data_f32(expected_next);
+    for (int i = 0; i < width * heads; ++i)
+        require(std::isfinite(chained[i]) && std::abs(chained[i] - cpu_next[i]) <= 0.02f,
+                "dependent Flash Attention CPU parity");
+
     const D3D12_RANGE read{0, static_cast<SIZE_T>(output_size)};
     check(readback->Map(0, &read, &mapped), "Map Flash Attention readback");
     const auto* raw = static_cast<const float*>(mapped);
     const float* cpu = ggml_get_data_f32(expected);
+    const bool graph_matches = std::equal(graph_output.begin(), graph_output.end(), raw + guard);
     double error = 0.0, energy = 0.0;
     float max_error = 0.0f;
     bool finite = true;
@@ -589,6 +650,7 @@ void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, int key
     std::fprintf(stderr,
                  "WARP FlashDecode keys=%d visible=%d max_error=%.6g nmse=%.6g fp64_nmse=%.6g\n",
                  keys, visible, double(max_error), nmse, fp64_nmse);
+    require(graph_matches, "Flash Attention backend and standalone readbacks differ");
     require(guards && finite, "Flash Attention wrote a guard or a nonfinite value");
     require(max_error <= 0.02f && nmse <= 1e-4, "Flash Attention CPU parity");
     require(fp64_nmse <= 1e-8, "Flash Attention FP64 parity");
@@ -614,6 +676,7 @@ void run_graph(bool dispatch_timing) {
     options.rms_norm = true;
     options.gpu_quant = true;
     options.swiglu = true;
+    options.flash_decode = true;
     options.dispatch_timing = dispatch_timing;
     require(xllama::ggml_d3d12_set_options(options), "backend already initialised");
     require(!xllama::ggml_d3d12_set_device({nullptr, queue}),
@@ -624,13 +687,6 @@ void run_graph(bool dispatch_timing) {
     require(!xllama::ggml_d3d12_disabled(), "healthy backend reported disabled");
     ComPtr<ID3D12InfoQueue> messages;
     check(device.As(&messages), "ID3D12InfoQueue");
-    if (dispatch_timing) {
-        check_flash_decode(device.Get(), queue.Get(), 256, 0);
-        check_flash_decode(device.Get(), queue.Get(), 256, 193);
-        check_flash_decode(device.Get(), queue.Get(), 1280, 1085);
-        check_flash_decode(device.Get(), queue.Get(), 2048, 2048);
-        check_debug(messages.Get());
-    }
     using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
     Backend backend(ggml_backend_init_by_name("D3D12", nullptr), ggml_backend_free);
     {
@@ -639,6 +695,13 @@ void run_graph(bool dispatch_timing) {
                 "D3D12 graph knobs unavailable");
         // Once the backend state exists the options are fixed.
         require(!xllama::ggml_d3d12_set_options({}), "options accepted after init");
+    }
+    if (dispatch_timing) {
+        check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 0);
+        check_flash_decode(device.Get(), queue.Get(), backend.get(), 256, 193);
+        check_flash_decode(device.Get(), queue.Get(), backend.get(), 1280, 1085);
+        check_flash_decode(device.Get(), queue.Get(), backend.get(), 2048, 2048);
+        check_debug(messages.Get());
     }
     check_pointwise_quant_submission(backend.get(), 2, GGML_TYPE_Q4_K, true);
     check_pointwise_quant_submission(backend.get(), 1, GGML_TYPE_Q4_K, true);

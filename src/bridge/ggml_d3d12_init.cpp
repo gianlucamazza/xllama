@@ -10,6 +10,7 @@
 
         #include "ggml_d3d12_add_bias_f32_dxil.h"
         #include "ggml_d3d12_broadcast_mul_f32_dxil.h"
+        #include "ggml_d3d12_flash_decode_dxil.h"
         #include "ggml_d3d12_get_rows_q6_k_dxil.h"
         #include "ggml_d3d12_gpu.h"
         #include "ggml_d3d12_internal.h"
@@ -144,8 +145,16 @@ bool init_gpu(Gpu& g) {
         return false;
     g.options.rope = options.rope;
     bool swiglu = options.segment && options.gpu_quant && options.swiglu;
+    bool flash_decode = options.flash_decode;
     const bool extended = g.options.rope || swiglu;
-    g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), extended, &err);
+    g.pipelines.root =
+        d3d12c::create_backend_root_sig(g.device.Get(), extended, &err, flash_decode);
+    if (!g.pipelines.root && flash_decode) {
+        log_output("[xllama] d3d12: Flash Attention root unavailable: " + err + "\n");
+        flash_decode = false;
+        err.clear();
+        g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), extended, &err);
+    }
     if (!g.pipelines.root && extended) {
         log_output("[xllama] d3d12: extended activation root unavailable: " + err + "\n");
         g.options.rope = false;
@@ -324,6 +333,16 @@ bool init_gpu(Gpu& g) {
             log_output("[xllama] d3d12: RMS_NORM/MUL pipelines unavailable\n");
         }
     }
+    if (flash_decode) {
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+        pd.pRootSignature = g.pipelines.root.Get();
+        pd.CS = {kGgmlD3d12FlashDecodeDxil, kGgmlD3d12FlashDecodeDxilSize};
+        hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pipelines.pso_flash_decode));
+        if (FAILED(hr))
+            log_output("[xllama] d3d12: Flash Attention pipeline unavailable\n");
+    }
+    log_output(std::string("[xllama] d3d12: flash_decode=") +
+               (g.pipelines.pso_flash_decode ? "1" : "0") + "\n");
     if (swiglu && g.options.gpu_quant) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
         pd.pRootSignature = g.pipelines.root.Get();

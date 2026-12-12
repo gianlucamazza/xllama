@@ -50,6 +50,7 @@ d3d12_backend_options_from(const std::function<std::string(const char* name)>& r
     options.segment = d3d12_flag_enabled(read("d3d12-segment.txt"));
     options.rms_norm = options.segment;
     options.swiglu = d3d12_flag_enabled(read("d3d12-swiglu.txt"));
+    options.flash_decode = d3d12_flag_enabled(read("d3d12-flash-decode.txt"));
     return options;
 }
 
@@ -299,6 +300,8 @@ std::string format_d3d12_phase(const char* phase, const D3d12PhaseStats& s) {
         line += " rms_norm_mul_dispatches=" + std::to_string(s.rms_norm_mul_dispatches);
     if (s.swiglu_dispatches != 0)
         line += " swiglu_dispatches=" + std::to_string(s.swiglu_dispatches);
+    if (s.flash_decode_dispatches != 0)
+        line += " flash_decode_dispatches=" + std::to_string(s.flash_decode_dispatches);
     return line + '\n';
 }
 

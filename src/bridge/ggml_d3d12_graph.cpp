@@ -115,6 +115,8 @@ const char* dispatch_op_name(const ggml_tensor* node) {
         return "mul";
     case GGML_OP_GLU:
         return "swiglu";
+    case GGML_OP_FLASH_ATTN_EXT:
+        return "flash_decode";
     case GGML_OP_ROPE:
         return "rope";
     default:
@@ -125,6 +127,8 @@ const char* dispatch_op_name(const ggml_tensor* node) {
 // Columns of a dispatch for the profile: tokens. A ROPE node is [head_dim,
 // heads, tokens], so its ne[1] is the head count.
 std::int64_t dispatch_columns(const ggml_tensor* node) {
+    if (node->op == GGML_OP_FLASH_ATTN_EXT)
+        return 1;
     return node->op == GGML_OP_ROPE ? node->ne[2] : node->ne[1];
 }
 
@@ -140,6 +144,9 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
     } else if (node->op == GGML_OP_GLU) {
         k.op = "swiglu";
         k.threads = kD3d12SwiGluThreads;
+    } else if (node->op == GGML_OP_FLASH_ATTN_EXT) {
+        k.op = "flash_decode";
+        k.threads = kD3d12FlashDecodeThreads;
     } else if (node->op == GGML_OP_ROPE) {
         k.op = "rope";
         k.threads = kD3d12RopeThreads;
@@ -185,6 +192,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     std::uint64_t quant_dispatches = 0;
     std::uint64_t norm_mul_dispatches = 0;
     std::uint64_t swiglu_dispatches = 0;
+    std::uint64_t flash_decode_dispatches = 0;
     const bool ran = Transfer::run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -254,7 +262,8 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 const bool is_norm = node->op == GGML_OP_RMS_NORM;
                 const bool is_mul = node->op == GGML_OP_MUL;
                 const bool is_swiglu = node->op == GGML_OP_GLU;
-                const bool fenced = is_add || is_rope || is_norm || is_mul || is_swiglu;
+                const bool is_flash = node->op == GGML_OP_FLASH_ATTN_EXT;
+                const bool fenced = is_add || is_rope || is_norm || is_mul || is_swiglu || is_flash;
                 if (tracked_bias && !dt) {
                     const auto input = is_add
                                            ? d3d12_tensor_byte_range(node->src[0])
@@ -267,6 +276,19 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 }
                 prev = true;
                 prev_add = fenced;
+                if (is_flash) {
+                    const UINT keys = static_cast<UINT>(node->src[1]->ne[1]);
+                    cl->SetPipelineState(g.pipelines.pso_flash_decode.Get());
+                    cl->SetComputeRoot32BitConstant(0, keys, 0);
+                    cl->SetComputeRootUnorderedAccessView(2, Transfer::bind_tensor(g, node));
+                    for (UINT src = 0; src < 4; ++src)
+                        cl->SetComputeRootUnorderedAccessView(
+                            3 + src, Transfer::bind_tensor(g, node->src[src]));
+                    cl->Dispatch(kD3d12FlashDecodeHeads, 1, 1);
+                    ++flash_decode_dispatches;
+                    after_dispatch();
+                    continue;
+                }
                 Transfer::bind_dispatch(g, cl, op, xq_va);
                 if (is_swiglu) {
                     const std::uint32_t c[8] = {
@@ -467,7 +489,10 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
             }
             const ggml_tensor* w = Transfer::dispatch_weight(node);
             const double bytes =
-                node->op == GGML_OP_GLU
+                node->op == GGML_OP_FLASH_ATTN_EXT
+                    ? static_cast<double>(ggml_nbytes(w) + ggml_nbytes(node->src[1]) +
+                                          ggml_nbytes(node->src[2]) + ggml_nbytes(node->src[3]))
+                : node->op == GGML_OP_GLU
                     ? static_cast<double>(ggml_nbytes(w) + ggml_nbytes(node->src[1]))
                 : node->op == GGML_OP_ADD || node->op == GGML_OP_ROPE ||
                         node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_MUL
@@ -489,6 +514,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     g.stats.phase.dispatches += ops.size();
     g.stats.phase.rms_norm_mul_dispatches += norm_mul_dispatches;
     g.stats.phase.swiglu_dispatches += swiglu_dispatches;
+    g.stats.phase.flash_decode_dispatches += flash_decode_dispatches;
     if (tracked_bias && !dt)
         ++g.stats.phase.tracked_bias_submissions;
     return true;
@@ -543,6 +569,7 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         case GGML_OP_MUL:
         case GGML_OP_RMS_NORM:
         case GGML_OP_GLU:
+        case GGML_OP_FLASH_ATTN_EXT:
             mm.push_back({node, 0, 0});
             break;
         case GGML_OP_NONE:
@@ -705,6 +732,21 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             }
             o.tab_off = tab->off;
             ops.push_back(o);
+            done.note_write(node);
+            continue;
+        }
+        if (node->op == GGML_OP_FLASH_ATTN_EXT) {
+            if (!g.pipelines.pso_flash_decode || !d3d12_flash_decode_supported(node, &kHostBuft))
+                return GGML_STATUS_FAILED;
+            for (const auto* t : {node, static_cast<const ggml_tensor*>(node->src[0]),
+                                  static_cast<const ggml_tensor*>(node->src[1]),
+                                  static_cast<const ggml_tensor*>(node->src[2]),
+                                  static_cast<const ggml_tensor*>(node->src[3])}) {
+                if (!t->buffer || t->buffer->buft != &kHostBuft)
+                    return GGML_STATUS_FAILED;
+            }
+            candidate.staged = false;
+            ops.push_back(candidate);
             done.note_write(node);
             continue;
         }
