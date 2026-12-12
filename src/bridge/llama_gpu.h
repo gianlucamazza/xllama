@@ -28,6 +28,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace xllama {
 
@@ -392,6 +393,15 @@ inline MemoryVerdict admit_resident_flash_kv(const std::optional<SessionMemory>&
     const auto budget_mb =
         budget_cap_mb == 0 ? gpu.budget_mb : std::min(gpu.budget_mb, budget_cap_mb);
     return admit_session_memory(*need, n_ctx, working_mb, app_limit_mb, gpu.current_mb, budget_mb);
+}
+
+inline std::size_t gguf_d3d12_context_bytes(const llama_context* ctx) {
+    std::size_t bytes = 0;
+    for (const auto& [buft, memory] : llama_get_memory_breakdown(ctx)) {
+        if (std::string_view(ggml_backend_buft_name(buft)) == "D3D12_Host")
+            bytes += memory.context;
+    }
+    return bytes;
 }
 
 inline MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx) {
