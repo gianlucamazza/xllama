@@ -154,6 +154,10 @@ The [resident Flash Attention distribution control](evidence/2026-12-12-d3d12-re
 passed the declared ADR 0010 thresholds against the Release CPU
 reference spread on the attested Series S build.
 
+The [resident KV budget receipt](../../bench/results/2026-12-12-d3d12-resident-kv-budget-series-s/README.md)
+records the headless low-budget refusal, completed CPU-KV decode and
+uncapped recovery on Series S.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
