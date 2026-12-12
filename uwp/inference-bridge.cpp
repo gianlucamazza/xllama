@@ -159,6 +159,10 @@ int gguf_gpu_layers_knob() {
     return ::xllama::read_local_int("gguf_gpu_layers.txt", ::xllama::kGgufGpuLayersKnobAbsent);
 }
 
+bool gguf_resident_flash_kv_enabled() {
+    return ::xllama::read_local_int("gguf_resident_flash_kv.txt", 0) == 1;
+}
+
 int hybrid_prefix_snapshots_knob() {
     return ::xllama::read_local_int("hybrid-prefix-snapshots.txt",
                                     ::xllama::kPrefixSnapshotsKnobAbsent);

@@ -238,3 +238,13 @@ TEST_CASE("SessionHub reloads a session whose backend was disabled") {
     CHECK(hub.generation > generation);
     CHECK_FALSE(err.empty());
 }
+
+TEST_CASE("same_load: switching resident Flash KV invalidates the session") {
+    xllama::SessionParams cpu_kv;
+    auto resident_kv = cpu_kv;
+    CHECK_FALSE(cpu_kv.resident_flash_kv);
+    resident_kv.resident_flash_kv = true;
+    CHECK_FALSE(same_load(cpu_kv, resident_kv));
+    CHECK_FALSE(same_load(resident_kv, cpu_kv));
+    CHECK(same_load(resident_kv, resident_kv));
+}

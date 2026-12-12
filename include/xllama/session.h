@@ -72,6 +72,9 @@ struct SessionParams {
     // LocalState\hybrid-prefix-snapshots.txt = 0) to opt out.
     bool prefix_snapshots = true;
 
+    // Operator opt-in to bounded D3D12-hosted F16 KV for GGUF chat.
+    bool resident_flash_kv = false;
+
     // #558: open the GGUF context with rank pooling, for a cross-encoder
     // reranker served by rerank(). The GGUFs of these models do not always
     // declare a pooling type, and llama.cpp opens them with none, so the
