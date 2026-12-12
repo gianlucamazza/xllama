@@ -8,6 +8,7 @@
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
 #include "ggml.h"
+#include "ggml_d3d12_flash_decode_dxil.h"
 #include "ggml_d3d12_internal.h"
 #include "ggml_transfer.h"
 #include "warp_device.h"
@@ -20,6 +21,7 @@
 #include <cstdio>
 #include <cstring>
 #include <d3d12sdklayers.h>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -391,6 +393,207 @@ void check_split_swiglu(ggml_backend_t gpu_backend) {
     require(error / energy <= 1e-7, "SwiGLU NMSE exceeded the reference tolerance");
 }
 
+void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, int keys, int visible) {
+    constexpr int width = 64;
+    constexpr int heads = 32;
+    constexpr int kv_heads = 8;
+    constexpr int guard = 4;
+    constexpr float scale = 0.125f;
+    using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
+    Context ctx(ggml_init({8 * 1024 * 1024, nullptr, false}), ggml_free);
+    require(ctx != nullptr, "Flash Attention CPU reference context");
+    auto* q = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, width, 1, heads);
+    auto* k_storage = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, width * kv_heads, keys);
+    auto* v_storage = ggml_dup_tensor(ctx.get(), k_storage);
+    auto* mask = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, keys, 1);
+    auto* query = ggml_get_data_f32(q);
+    auto* key = static_cast<ggml_fp16_t*>(ggml_get_data(k_storage));
+    auto* value = static_cast<ggml_fp16_t*>(ggml_get_data(v_storage));
+    auto* mask_data = static_cast<ggml_fp16_t*>(ggml_get_data(mask));
+    for (int h = 0; h < heads; ++h) {
+        for (int lane = 0; lane < width; ++lane)
+            query[h * width + lane] =
+                ((3 * h + 5 * lane) % 31 - 15) * 0.0625f + ((h + lane) % 7 - 3) * 0.000123f;
+    }
+    for (int row = 0; row < keys; ++row) {
+        mask_data[row] = ggml_fp32_to_fp16(row < visible ? -0.125f * (row % 3)
+                                                         : -std::numeric_limits<float>::infinity());
+        for (int h = 0; h < kv_heads; ++h) {
+            for (int lane = 0; lane < width; ++lane) {
+                const int i = (row * kv_heads + h) * width + lane;
+                key[i] = ggml_fp32_to_fp16(((11 * h + 3 * row + 7 * lane) % 29 - 14) * 0.0625f);
+                value[i] = ggml_fp32_to_fp16(0.25f + h * 0.125f +
+                                             ((5 * row + 3 * lane) % 19 - 9) * 0.03125f);
+            }
+        }
+    }
+    const auto cache_view = [&](ggml_tensor* storage) {
+        return ggml_view_3d(ctx.get(), storage, width, keys, kv_heads, storage->nb[1],
+                            width * sizeof(ggml_fp16_t), 0);
+    };
+    auto* expected = ggml_flash_attn_ext(ctx.get(), q, cache_view(k_storage), cache_view(v_storage),
+                                         mask, scale, 0.0f, 0.0f);
+    require(ggml_prec_set_acc(expected, GGML_PREC_F32), "Flash Attention CPU precision");
+    auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
+    ggml_build_forward_expand(graph, expected);
+    require(ggml_graph_compute_with_ctx(ctx.get(), graph, 6) == GGML_STATUS_SUCCESS,
+            "Flash Attention CPU graph compute");
+
+    std::string err;
+    const auto make_buffer = [&](UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_FLAGS flags,
+                                 D3D12_RESOURCE_STATES state) {
+        auto buffer =
+            xllama::d3d12c::create_buffer(device, bytes, heap, flags, state, "flash decode", &err);
+        require(buffer != nullptr, err.c_str());
+        return buffer;
+    };
+    constexpr float sentinel = 12345.0f;
+    const std::vector<float> initial(width * heads + 2 * guard, sentinel);
+    const UINT64 output_size = initial.size() * sizeof(float);
+    const UINT64 q_size = ggml_nbytes(q);
+    const UINT64 kv_size = ggml_nbytes(k_storage);
+    const UINT64 mask_size = ggml_nbytes(mask);
+    const UINT64 output_offset = q_size + 2 * kv_size + mask_size;
+    auto upload = make_buffer(output_offset + output_size, D3D12_HEAP_TYPE_UPLOAD,
+                              D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+    auto input =
+        make_buffer(output_offset, D3D12_HEAP_TYPE_DEFAULT,
+                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
+    auto output =
+        make_buffer(output_size, D3D12_HEAP_TYPE_DEFAULT,
+                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
+    auto readback = make_buffer(output_size, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE,
+                                D3D12_RESOURCE_STATE_COPY_DEST);
+    const D3D12_RANGE no_read{0, 0};
+    void* mapped = nullptr;
+    check(upload->Map(0, &no_read, &mapped), "Map Flash Attention upload");
+    auto* bytes = static_cast<unsigned char*>(mapped);
+    std::memcpy(bytes, query, q_size);
+    std::memcpy(bytes + q_size, key, kv_size);
+    std::memcpy(bytes + q_size + kv_size, value, kv_size);
+    std::memcpy(bytes + q_size + 2 * kv_size, mask_data, mask_size);
+    std::memcpy(bytes + output_offset, initial.data(), output_size);
+    upload->Unmap(0, nullptr);
+
+    D3D12_ROOT_PARAMETER params[6] = {};
+    params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.Num32BitValues = 1;
+    for (UINT i = 0; i < 4; ++i) {
+        params[i + 1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        params[i + 1].Descriptor.ShaderRegister = i + 1;
+    }
+    params[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    D3D12_ROOT_SIGNATURE_DESC signature{};
+    signature.NumParameters = 6;
+    signature.pParameters = params;
+    ComPtr<ID3DBlob> blob;
+    check(D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr),
+          "Serialize Flash Attention root signature");
+    ComPtr<ID3D12RootSignature> root;
+    check(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                      IID_PPV_ARGS(&root)),
+          "Create Flash Attention root signature");
+    D3D12_COMPUTE_PIPELINE_STATE_DESC pipeline_desc{};
+    pipeline_desc.pRootSignature = root.Get();
+    pipeline_desc.CS = {kGgmlD3d12FlashDecodeDxil, kGgmlD3d12FlashDecodeDxilSize};
+    ComPtr<ID3D12PipelineState> pipeline;
+    check(device->CreateComputePipelineState(&pipeline_desc, IID_PPV_ARGS(&pipeline)),
+          "Create Flash Attention PSO");
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> list;
+    check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)),
+          "Create Flash Attention allocator");
+    check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(),
+                                    pipeline.Get(), IID_PPV_ARGS(&list)),
+          "Create Flash Attention command list");
+    const auto transition = [&](ID3D12Resource* resource, D3D12_RESOURCE_STATES from,
+                                D3D12_RESOURCE_STATES to) {
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = {resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to};
+        list->ResourceBarrier(1, &barrier);
+    };
+    list->CopyBufferRegion(input.Get(), 0, upload.Get(), 0, output_offset);
+    list->CopyBufferRegion(output.Get(), 0, upload.Get(), output_offset, output_size);
+    transition(input.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    transition(output.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    list->SetComputeRootSignature(root.Get());
+    list->SetComputeRoot32BitConstant(0, static_cast<UINT>(keys), 0);
+    const auto address = input->GetGPUVirtualAddress();
+    list->SetComputeRootUnorderedAccessView(1, address);
+    list->SetComputeRootUnorderedAccessView(2, address + q_size);
+    list->SetComputeRootUnorderedAccessView(3, address + q_size + kv_size);
+    list->SetComputeRootUnorderedAccessView(4, address + q_size + 2 * kv_size);
+    list->SetComputeRootUnorderedAccessView(5,
+                                            output->GetGPUVirtualAddress() + guard * sizeof(float));
+    list->Dispatch(heads, 1, 1);
+    transition(output.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+               D3D12_RESOURCE_STATE_COPY_SOURCE);
+    list->CopyBufferRegion(readback.Get(), 0, output.Get(), 0, output_size);
+    check(list->Close(), "Close Flash Attention list");
+    xllama::d3d12c::QueueFence fence;
+    require(fence.init(device, &err), err.c_str());
+    ID3D12CommandList* batch[] = {list.Get()};
+    xllama::d3d12c::Submission submission;
+    auto native = fence.native(queue);
+    require(submission.submit([&] { queue->ExecuteCommandLists(1, batch); }) &&
+                submission.wait(native, xllama::d3d12c::WaitPolicy::event) ==
+                    xllama::d3d12c::FenceResult::complete,
+            "Flash Attention WARP fence");
+    check(device->GetDeviceRemovedReason(), "Flash Attention device status");
+    const D3D12_RANGE read{0, static_cast<SIZE_T>(output_size)};
+    check(readback->Map(0, &read, &mapped), "Map Flash Attention readback");
+    const auto* raw = static_cast<const float*>(mapped);
+    const float* cpu = ggml_get_data_f32(expected);
+    double error = 0.0, energy = 0.0;
+    float max_error = 0.0f;
+    bool finite = true;
+    for (int i = 0; i < width * heads; ++i) {
+        const float got = raw[i + guard];
+        finite &= std::isfinite(got);
+        const float delta = got - cpu[i];
+        max_error = std::max(max_error, std::abs(delta));
+        error += double(delta) * delta;
+        energy += double(cpu[i]) * cpu[i];
+    }
+    double fp64_error = 0.0, fp64_energy = 0.0;
+    for (int h = 0; h < heads; ++h) {
+        const int group = h / (heads / kv_heads);
+        const auto base = [&](int row) { return (row * kv_heads + group) * width; };
+        std::vector<double> weights(visible);
+        double total = 0.0;
+        for (int row = 0; row < visible; ++row) {
+            double dot = 0.0;
+            for (int lane = 0; lane < width; ++lane)
+                dot += double(query[h * width + lane]) * ggml_fp16_to_fp32(key[base(row) + lane]);
+            weights[row] = std::exp(dot * scale + ggml_fp16_to_fp32(mask_data[row]));
+            total += weights[row];
+        }
+        for (int lane = 0; lane < width; ++lane) {
+            double ref = 0.0;
+            for (int row = 0; row < visible; ++row)
+                ref += weights[row] * ggml_fp16_to_fp32(value[base(row) + lane]);
+            if (total)
+                ref /= total;
+            const double delta = raw[guard + h * width + lane] - ref;
+            fp64_error += delta * delta;
+            fp64_energy += ref * ref;
+        }
+    }
+    const bool guards = std::all_of(raw, raw + guard, [](float x) { return x == sentinel; }) &&
+                        std::all_of(raw + guard + width * heads, raw + initial.size(),
+                                    [](float x) { return x == sentinel; });
+    readback->Unmap(0, &no_read);
+    const double nmse = energy == 0 ? error : error / energy;
+    const double fp64_nmse = fp64_energy == 0 ? fp64_error : fp64_error / fp64_energy;
+    std::fprintf(stderr,
+                 "WARP FlashDecode keys=%d visible=%d max_error=%.6g nmse=%.6g fp64_nmse=%.6g\n",
+                 keys, visible, double(max_error), nmse, fp64_nmse);
+    require(guards && finite, "Flash Attention wrote a guard or a nonfinite value");
+    require(max_error <= 0.02f && nmse <= 1e-4, "Flash Attention CPU parity");
+    require(fp64_nmse <= 1e-8, "Flash Attention FP64 parity");
+}
+
 void run_graph(bool dispatch_timing) {
     using clock = std::chrono::steady_clock;
     ComPtr<ID3D12Debug> debug;
@@ -421,6 +624,13 @@ void run_graph(bool dispatch_timing) {
     require(!xllama::ggml_d3d12_disabled(), "healthy backend reported disabled");
     ComPtr<ID3D12InfoQueue> messages;
     check(device.As(&messages), "ID3D12InfoQueue");
+    if (dispatch_timing) {
+        check_flash_decode(device.Get(), queue.Get(), 256, 0);
+        check_flash_decode(device.Get(), queue.Get(), 256, 193);
+        check_flash_decode(device.Get(), queue.Get(), 1280, 1085);
+        check_flash_decode(device.Get(), queue.Get(), 2048, 2048);
+        check_debug(messages.Get());
+    }
     using Backend = std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)>;
     Backend backend(ggml_backend_init_by_name("D3D12", nullptr), ggml_backend_free);
     {
