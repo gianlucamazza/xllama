@@ -581,9 +581,8 @@ void check_flash_decode(ID3D12Device* device, ID3D12CommandQueue* queue, int key
         }
     }
     const bool guards =
-        std::all_of(raw, raw + guard, [sentinel](float x) { return x == sentinel; }) &&
-        std::all_of(raw + guard + width * heads, raw + initial.size(),
-                    [sentinel](float x) { return x == sentinel; });
+        std::equal(raw, raw + guard, initial.begin()) &&
+        std::equal(raw + guard + width * heads, raw + initial.size(), initial.end() - guard);
     readback->Unmap(0, &no_read);
     const double nmse = energy == 0 ? error : error / energy;
     const double fp64_nmse = fp64_energy == 0 ? fp64_error : fp64_error / fp64_energy;
