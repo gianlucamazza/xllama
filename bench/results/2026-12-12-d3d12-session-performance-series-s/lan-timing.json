@@ -1,0 +1,782 @@
+[
+  {
+    "case": "lan-1-off-long",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:21:51.521429+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 5280,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 13.913,
+        "headers_ms": 45.867,
+        "first_byte_ms": 46.679,
+        "first_content_ms": 3807.504,
+        "done_ms": 6097.461,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 677,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 13.913,
+      "headers_ms": 45.867,
+      "first_byte_ms": 46.679,
+      "first_content_ms": 3807.504,
+      "done_ms": 6097.461
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 13.913,
+          "p95": 13.913,
+          "p99": 13.913
+        },
+        "headers_ms": {
+          "p50": 45.867,
+          "p95": 45.867,
+          "p99": 45.867
+        },
+        "first_byte_ms": {
+          "p50": 46.679,
+          "p95": 46.679,
+          "p99": 46.679
+        },
+        "first_content_ms": {
+          "p50": 3807.504,
+          "p95": 3807.504,
+          "p99": 3807.504
+        },
+        "done_ms": {
+          "p50": 6097.461,
+          "p95": 6097.461,
+          "p99": 6097.461
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-1-off-short",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:21:45.031077+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 130,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 20.696,
+        "headers_ms": 4232.081,
+        "first_byte_ms": 4234.911,
+        "first_content_ms": 4460.738,
+        "done_ms": 6311.996,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 663,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 20.696,
+      "headers_ms": 4232.081,
+      "first_byte_ms": 4234.911,
+      "first_content_ms": 4460.738,
+      "done_ms": 6311.996
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 20.696,
+          "p95": 20.696,
+          "p99": 20.696
+        },
+        "headers_ms": {
+          "p50": 4232.081,
+          "p95": 4232.081,
+          "p99": 4232.081
+        },
+        "first_byte_ms": {
+          "p50": 4234.911,
+          "p95": 4234.911,
+          "p99": 4234.911
+        },
+        "first_content_ms": {
+          "p50": 4460.738,
+          "p95": 4460.738,
+          "p99": 4460.738
+        },
+        "done_ms": {
+          "p50": 6311.996,
+          "p95": 6311.996,
+          "p99": 6311.996
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-1-on-long",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:22:12.607111+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 5280,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 17.595,
+        "headers_ms": 37.716,
+        "first_byte_ms": 38.293,
+        "first_content_ms": 3804.688,
+        "done_ms": 6010.037,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 740,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 17.595,
+      "headers_ms": 37.716,
+      "first_byte_ms": 38.293,
+      "first_content_ms": 3804.688,
+      "done_ms": 6010.037
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 17.595,
+          "p95": 17.595,
+          "p99": 17.595
+        },
+        "headers_ms": {
+          "p50": 37.716,
+          "p95": 37.716,
+          "p99": 37.716
+        },
+        "first_byte_ms": {
+          "p50": 38.293,
+          "p95": 38.293,
+          "p99": 38.293
+        },
+        "first_content_ms": {
+          "p50": 3804.688,
+          "p95": 3804.688,
+          "p99": 3804.688
+        },
+        "done_ms": {
+          "p50": 6010.037,
+          "p95": 6010.037,
+          "p99": 6010.037
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-1-on-short",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:22:06.348342+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 130,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 24.382,
+        "headers_ms": 4307.38,
+        "first_byte_ms": 4312.143,
+        "first_content_ms": 4629.435,
+        "done_ms": 6579.901,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 663,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 24.382,
+      "headers_ms": 4307.38,
+      "first_byte_ms": 4312.143,
+      "first_content_ms": 4629.435,
+      "done_ms": 6579.901
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 24.382,
+          "p95": 24.382,
+          "p99": 24.382
+        },
+        "headers_ms": {
+          "p50": 4307.38,
+          "p95": 4307.38,
+          "p99": 4307.38
+        },
+        "first_byte_ms": {
+          "p50": 4312.143,
+          "p95": 4312.143,
+          "p99": 4312.143
+        },
+        "first_content_ms": {
+          "p50": 4629.435,
+          "p95": 4629.435,
+          "p99": 4629.435
+        },
+        "done_ms": {
+          "p50": 6579.901,
+          "p95": 6579.901,
+          "p99": 6579.901
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-2-off-long",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:22:53.993867+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 5280,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 8.928,
+        "headers_ms": 25.733,
+        "first_byte_ms": 27.507,
+        "first_content_ms": 3807.331,
+        "done_ms": 6111.655,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 677,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 8.928,
+      "headers_ms": 25.733,
+      "first_byte_ms": 27.507,
+      "first_content_ms": 3807.331,
+      "done_ms": 6111.655
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 8.928,
+          "p95": 8.928,
+          "p99": 8.928
+        },
+        "headers_ms": {
+          "p50": 25.733,
+          "p95": 25.733,
+          "p99": 25.733
+        },
+        "first_byte_ms": {
+          "p50": 27.507,
+          "p95": 27.507,
+          "p99": 27.507
+        },
+        "first_content_ms": {
+          "p50": 3807.331,
+          "p95": 3807.331,
+          "p99": 3807.331
+        },
+        "done_ms": {
+          "p50": 6111.655,
+          "p95": 6111.655,
+          "p99": 6111.655
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-2-off-short",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:22:47.300831+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 130,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 15.397,
+        "headers_ms": 4412.713,
+        "first_byte_ms": 4413.272,
+        "first_content_ms": 4632.628,
+        "done_ms": 6501.115,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 663,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 15.397,
+      "headers_ms": 4412.713,
+      "first_byte_ms": 4413.272,
+      "first_content_ms": 4632.628,
+      "done_ms": 6501.115
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 15.397,
+          "p95": 15.397,
+          "p99": 15.397
+        },
+        "headers_ms": {
+          "p50": 4412.713,
+          "p95": 4412.713,
+          "p99": 4412.713
+        },
+        "first_byte_ms": {
+          "p50": 4413.272,
+          "p95": 4413.272,
+          "p99": 4413.272
+        },
+        "first_content_ms": {
+          "p50": 4632.628,
+          "p95": 4632.628,
+          "p99": 4632.628
+        },
+        "done_ms": {
+          "p50": 6501.115,
+          "p95": 6501.115,
+          "p99": 6501.115
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-2-on-long",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:22:33.706264+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 5280,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 11.879,
+        "headers_ms": 31.131,
+        "first_byte_ms": 32.02,
+        "first_content_ms": 3799.982,
+        "done_ms": 6105.243,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 740,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 11.879,
+      "headers_ms": 31.131,
+      "first_byte_ms": 32.02,
+      "first_content_ms": 3799.982,
+      "done_ms": 6105.243
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 11.879,
+          "p95": 11.879,
+          "p99": 11.879
+        },
+        "headers_ms": {
+          "p50": 31.131,
+          "p95": 31.131,
+          "p99": 31.131
+        },
+        "first_byte_ms": {
+          "p50": 32.02,
+          "p95": 32.02,
+          "p99": 32.02
+        },
+        "first_content_ms": {
+          "p50": 3799.982,
+          "p95": 3799.982,
+          "p99": 3799.982
+        },
+        "done_ms": {
+          "p50": 6105.243,
+          "p95": 6105.243,
+          "p99": 6105.243
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-2-on-short",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:22:27.261566+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 130,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 17.758,
+        "headers_ms": 4224.784,
+        "first_byte_ms": 4225.587,
+        "first_content_ms": 4551.076,
+        "done_ms": 6595.432,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 663,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 17.758,
+      "headers_ms": 4224.784,
+      "first_byte_ms": 4225.587,
+      "first_content_ms": 4551.076,
+      "done_ms": 6595.432
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 17.758,
+          "p95": 17.758,
+          "p99": 17.758
+        },
+        "headers_ms": {
+          "p50": 4224.784,
+          "p95": 4224.784,
+          "p99": 4224.784
+        },
+        "first_byte_ms": {
+          "p50": 4225.587,
+          "p95": 4225.587,
+          "p99": 4225.587
+        },
+        "first_content_ms": {
+          "p50": 4551.076,
+          "p95": 4551.076,
+          "p99": 4551.076
+        },
+        "done_ms": {
+          "p50": 6595.432,
+          "p95": 6595.432,
+          "p99": 6595.432
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-3-off-long",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:23:15.481120+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 5280,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 10.065,
+        "headers_ms": 27.754,
+        "first_byte_ms": 33.609,
+        "first_content_ms": 3793.747,
+        "done_ms": 6064.855,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 677,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 10.065,
+      "headers_ms": 27.754,
+      "first_byte_ms": 33.609,
+      "first_content_ms": 3793.747,
+      "done_ms": 6064.855
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 10.065,
+          "p95": 10.065,
+          "p99": 10.065
+        },
+        "headers_ms": {
+          "p50": 27.754,
+          "p95": 27.754,
+          "p99": 27.754
+        },
+        "first_byte_ms": {
+          "p50": 33.609,
+          "p95": 33.609,
+          "p99": 33.609
+        },
+        "first_content_ms": {
+          "p50": 3793.747,
+          "p95": 3793.747,
+          "p99": 3793.747
+        },
+        "done_ms": {
+          "p50": 6064.855,
+          "p95": 6064.855,
+          "p99": 6064.855
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-3-off-short",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:23:09.085550+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 130,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 12.864,
+        "headers_ms": 4223.492,
+        "first_byte_ms": 4224.227,
+        "first_content_ms": 4439.898,
+        "done_ms": 6277.594,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 663,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 12.864,
+      "headers_ms": 4223.492,
+      "first_byte_ms": 4224.227,
+      "first_content_ms": 4439.898,
+      "done_ms": 6277.594
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 12.864,
+          "p95": 12.864,
+          "p99": 12.864
+        },
+        "headers_ms": {
+          "p50": 4223.492,
+          "p95": 4223.492,
+          "p99": 4223.492
+        },
+        "first_byte_ms": {
+          "p50": 4224.227,
+          "p95": 4224.227,
+          "p99": 4224.227
+        },
+        "first_content_ms": {
+          "p50": 4439.898,
+          "p95": 4439.898,
+          "p99": 4439.898
+        },
+        "done_ms": {
+          "p50": 6277.594,
+          "p95": 6277.594,
+          "p99": 6277.594
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-3-on-long",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:23:36.468560+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 5280,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 24.65,
+        "headers_ms": 44.892,
+        "first_byte_ms": 45.229,
+        "first_content_ms": 3827.1,
+        "done_ms": 6101.212,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 740,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 24.65,
+      "headers_ms": 44.892,
+      "first_byte_ms": 45.229,
+      "first_content_ms": 3827.1,
+      "done_ms": 6101.212
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 24.65,
+          "p95": 24.65,
+          "p99": 24.65
+        },
+        "headers_ms": {
+          "p50": 44.892,
+          "p95": 44.892,
+          "p99": 44.892
+        },
+        "first_byte_ms": {
+          "p50": 45.229,
+          "p95": 45.229,
+          "p99": 45.229
+        },
+        "first_content_ms": {
+          "p50": 3827.1,
+          "p95": 3827.1,
+          "p99": 3827.1
+        },
+        "done_ms": {
+          "p50": 6101.212,
+          "p95": 6101.212,
+          "p99": 6101.212
+        }
+      }
+    }
+  },
+  {
+    "case": "lan-3-on-short",
+    "schema": "xllama-api-ttfb/1",
+    "utc": "2026-12-12T05:23:30.132733+00:00",
+    "model": "lfm25-1.2b-instruct",
+    "prompt_chars": 130,
+    "max_tokens": 128,
+    "hardware_declared": "xbox-series-s",
+    "scope": "client-observed LAN timing incl. network, HTTP and any model load; not the in-app ttft_ms and not a throughput result",
+    "attempts": [
+      {
+        "connect_ms": 59.489,
+        "headers_ms": 4282.662,
+        "first_byte_ms": 4285.728,
+        "first_content_ms": 4604.468,
+        "done_ms": 6597.782,
+        "status": 200,
+        "content_chunks": 128,
+        "error": null,
+        "text_chars": 663,
+        "attempt": 0
+      }
+    ],
+    "complete": 1,
+    "failed": 0,
+    "error_rate": 0.0,
+    "median_ms": {
+      "connect_ms": 59.489,
+      "headers_ms": 4282.662,
+      "first_byte_ms": 4285.728,
+      "first_content_ms": 4604.468,
+      "done_ms": 6597.782
+    },
+    "latency_distribution": {
+      "completed_requests": 1,
+      "method": "linear (R-7)",
+      "percentiles_ms": {
+        "connect_ms": {
+          "p50": 59.489,
+          "p95": 59.489,
+          "p99": 59.489
+        },
+        "headers_ms": {
+          "p50": 4282.662,
+          "p95": 4282.662,
+          "p99": 4282.662
+        },
+        "first_byte_ms": {
+          "p50": 4285.728,
+          "p95": 4285.728,
+          "p99": 4285.728
+        },
+        "first_content_ms": {
+          "p50": 4604.468,
+          "p95": 4604.468,
+          "p99": 4604.468
+        },
+        "done_ms": {
+          "p50": 6597.782,
+          "p95": 6597.782,
+          "p99": 6597.782
+        }
+      }
+    }
+  }
+]

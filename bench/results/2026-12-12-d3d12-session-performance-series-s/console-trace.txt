@@ -1,0 +1,205 @@
+=== lan-1-off-app ===
+05:21:34.132 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 101 MB in use
+[xllama] ws after model load: 318 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 802 MB, 135 MB in use
+[xllama] ws after model load: 799 MB
+[xllama] ws after context: 894 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=0 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=756 dxgi_budget_mb=3801
+[xllama] session generate: n=128 prefill=211.5ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=212.4ms decode=1851.0ms peak_ws_mb=909 n_ctx=2048
+[xllama] session generate: n=128 prefill=3761.1ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=3761.4ms decode=2263.5ms peak_ws_mb=909 n_ctx=2048
+
+=== lan-1-on-app ===
+05:21:55.480 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 320 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 130 MB in use
+[xllama] ws after model load: 799 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 907 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=780 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1692.293 quant_ms=16.662 record_ms=41.312 exec_wait_ms=1578.593 gpu_ms=900.383 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=199.6ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=200.1ms decode=1942.5ms peak_ws_mb=909 n_ctx=2048
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=2010.049 quant_ms=15.422 record_ms=41.773 exec_wait_ms=1894.647 gpu_ms=1222.537 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=3759.2ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=3759.4ms decode=2205.6ms peak_ws_mb=909 n_ctx=2048
+
+=== lan-2-off-app ===
+05:22:36.584 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 103 MB in use
+[xllama] ws after model load: 319 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 802 MB, 148 MB in use
+[xllama] ws after model load: 798 MB
+[xllama] ws after context: 894 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=0 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=756 dxgi_budget_mb=3801
+[xllama] session generate: n=128 prefill=199.5ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=200.1ms decode=1867.6ms peak_ws_mb=901 n_ctx=2048
+[xllama] session generate: n=128 prefill=3772.2ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=3772.5ms decode=2303.0ms peak_ws_mb=901 n_ctx=2048
+
+=== lan-2-on-app ===
+05:22:16.305 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 103 MB in use
+[xllama] ws after model load: 317 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 149 MB in use
+[xllama] ws after model load: 798 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 907 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=780 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1679.700 quant_ms=16.733 record_ms=40.906 exec_wait_ms=1566.307 gpu_ms=899.586 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=205.9ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=206.5ms decode=2037.8ms peak_ws_mb=909 n_ctx=2048
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=2003.159 quant_ms=15.341 record_ms=41.627 exec_wait_ms=1886.996 gpu_ms=1221.808 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=3759.9ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=3760.2ms decode=2308.2ms peak_ws_mb=909 n_ctx=2048
+
+=== lan-3-off-app ===
+05:22:58.185 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 104 MB in use
+[xllama] ws after model load: 320 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 802 MB, 134 MB in use
+[xllama] ws after model load: 799 MB
+[xllama] ws after context: 894 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=0 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=756 dxgi_budget_mb=3801
+[xllama] session generate: n=128 prefill=201.0ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=202.1ms decode=1837.0ms peak_ws_mb=907 n_ctx=2048
+[xllama] session generate: n=128 prefill=3757.9ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=3758.1ms decode=2269.6ms peak_ws_mb=907 n_ctx=2048
+
+=== lan-3-on-app ===
+05:23:18.731 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 103 MB in use
+[xllama] ws after model load: 316 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 140 MB in use
+[xllama] ws after model load: 799 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 903 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=780 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1703.120 quant_ms=16.724 record_ms=42.186 exec_wait_ms=1587.866 gpu_ms=900.489 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=199.8ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=200.7ms decode=1985.1ms peak_ws_mb=913 n_ctx=2048
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=2014.015 quant_ms=15.382 record_ms=42.776 exec_wait_ms=1896.611 gpu_ms=1222.546 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=3770.4ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=3770.7ms decode=2278.9ms peak_ws_mb=913 n_ctx=2048
+
+=== lan-resize-app ===
+[llama] ~llama_context: D3D12_Host compute buffer size is  70.0181 MiB, matches expectation of  70.0181 MiB
+[llama] ~llama_context: D3D12_Host compute buffer size is   0.0000 MiB, matches expectation of   0.0000 MiB
+[xllama] Session: memory estimate n_ctx=1024 (n_ctx_train 128000) host 814 MB (weights 662, context 13, compute 139), device 812 MB, 131 MB in use
+[xllama] ws after model load: 800 MB
+[xllama] session: resident Flash KV context_bytes=12746752
+[xllama] ws after context: 896 MB
+[xllama] session D3D12 memory: n_ctx=1024 context_bytes=12746752 compute_bytes=72370688 dxgi_available=1 dxgi_current_mb=772 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=496 submissions=880 dispatches=1440 wall_ms=103.124 quant_ms=1.045 record_ms=2.573 exec_wait_ms=95.875 gpu_ms=54.900 ts_valid=880 ts_missing=0 flush_end=496 flush_input=384 flush_scratch=0 rms_norm_mul_dispatches=216 swiglu_dispatches=128 flash_decode_dispatches=48
+[xllama] session generate: n=8 prefill=127.0ms (29 tok) reuse=0 drafted=0 spec_accept=0 ttft=127.3ms decode=114.0ms peak_ws_mb=913 n_ctx=1024
+[llama] ~llama_context: D3D12_Host compute buffer size is  69.0181 MiB, matches expectation of  69.0181 MiB
+[llama] ~llama_context: D3D12_Host compute buffer size is   0.0000 MiB, matches expectation of   0.0000 MiB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 134 MB in use
+[xllama] ws after model load: 802 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 911 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=785 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=496 submissions=880 dispatches=1440 wall_ms=103.209 quant_ms=1.051 record_ms=2.531 exec_wait_ms=96.109 gpu_ms=54.911 ts_valid=880 ts_missing=0 flush_end=496 flush_input=384 flush_scratch=0 rms_norm_mul_dispatches=216 swiglu_dispatches=128 flash_decode_dispatches=48
+[xllama] session generate: n=8 prefill=127.7ms (29 tok) reuse=0 drafted=0 spec_accept=0 ttft=128.0ms decode=113.5ms peak_ws_mb=923 n_ctx=2048
+
+=== ui-1-off-app ===
+05:16:49.149 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 100 MB in use
+[xllama] ws after model load: 323 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 802 MB, 147 MB in use
+[xllama] ws after model load: 796 MB
+[xllama] ws after context: 893 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=0 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=758 dxgi_budget_mb=3801
+[xllama] session generate: n=128 prefill=201.4ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=202.0ms decode=1923.1ms peak_ws_mb=898 n_ctx=2048
+[xllama] session generate: n=128 prefill=4262.6ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=4262.9ms decode=2304.7ms peak_ws_mb=900 n_ctx=2048
+
+=== ui-1-on-app ===
+05:17:27.288 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 102 MB in use
+[xllama] ws after model load: 318 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 147 MB in use
+[xllama] ws after model load: 798 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 904 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=782 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1786.159 quant_ms=18.264 record_ms=45.987 exec_wait_ms=1657.831 gpu_ms=898.170 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=202.6ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=203.6ms decode=2116.7ms peak_ws_mb=918 n_ctx=2048
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=2036.295 quant_ms=15.144 record_ms=42.779 exec_wait_ms=1917.136 gpu_ms=1222.703 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=4266.4ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=4266.7ms decode=2563.2ms peak_ws_mb=918 n_ctx=2048
+
+=== ui-2-off-app ===
+05:19:12.320 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 103 MB in use
+[xllama] ws after model load: 315 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 802 MB, 146 MB in use
+[xllama] ws after model load: 796 MB
+[xllama] ws after context: 893 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=0 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=756 dxgi_budget_mb=3801
+[xllama] session generate: n=128 prefill=223.0ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=223.7ms decode=1938.3ms peak_ws_mb=898 n_ctx=2048
+[xllama] session generate: n=128 prefill=4269.8ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=4270.0ms decode=2338.0ms peak_ws_mb=902 n_ctx=2048
+
+=== ui-2-on-app ===
+05:18:19.575 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 103 MB in use
+[xllama] ws after model load: 318 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 128 MB in use
+[xllama] ws after model load: 797 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 907 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=782 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1747.381 quant_ms=23.090 record_ms=42.475 exec_wait_ms=1621.789 gpu_ms=899.072 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=202.3ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=203.2ms decode=2081.3ms peak_ws_mb=909 n_ctx=2048
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=2014.377 quant_ms=15.300 record_ms=42.197 exec_wait_ms=1898.882 gpu_ms=1222.890 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=4290.5ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=4290.8ms decode=2524.3ms peak_ws_mb=909 n_ctx=2048
+
+=== ui-3-off-app ===
+05:19:58.169 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 100 MB in use
+[xllama] ws after model load: 316 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 802 MB, 147 MB in use
+[xllama] ws after model load: 796 MB
+[xllama] ws after context: 893 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=0 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=756 dxgi_budget_mb=3801
+[xllama] session generate: n=128 prefill=208.4ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=209.2ms decode=1939.0ms peak_ws_mb=898 n_ctx=2048
+[xllama] session generate: n=128 prefill=4275.1ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=4275.3ms decode=2328.4ms peak_ws_mb=900 n_ctx=2048
+
+=== ui-3-on-app ===
+05:20:50.844 [resources] expanded=0 exclusive_cpus=6 logical_cpus=8 app_memory_limit_mb=5120
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 100 MB in use
+[xllama] ws after model load: 318 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 146 MB in use
+[xllama] ws after model load: 796 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 906 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=782 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1740.689 quant_ms=18.432 record_ms=42.297 exec_wait_ms=1622.589 gpu_ms=898.915 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=200.6ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=201.5ms decode=2045.2ms peak_ws_mb=908 n_ctx=2048
+[xllama] d3d12-phase phase=decode calls=7936 submissions=14080 dispatches=23040 wall_ms=1990.442 quant_ms=15.581 record_ms=42.021 exec_wait_ms=1872.594 gpu_ms=1222.845 ts_valid=14080 ts_missing=0 flush_end=7936 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048 flash_decode_dispatches=768
+[xllama] session generate: n=128 prefill=4264.0ms (984 tok) reuse=0 drafted=0 spec_accept=0 ttft=4264.3ms decode=2518.7ms peak_ws_mb=908 n_ctx=2048
+
+=== lan-model-switch serialized replay ===
+[xllama] ws after model load: 321 MB
+[xllama] d3d12: dispatch_timing=0
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 147 MB in use
+[xllama] ws after model load: 798 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 907 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=780 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=95232 submissions=168960 dispatches=276480 wall_ms=23231.463 quant_ms=193.453 record_ms=520.163 exec_wait_ms=21785.704 gpu_ms=13704.203 ts_valid=168960 ts_missing=0 flush_end=95232 flush_input=73728 flush_scratch=0 rms_norm_mul_dispatches=41472 swiglu_dispatches=24576 flash_decode_dispatches=9216
+[xllama] session generate: n=1536 prefill=206.1ms (48 tok) reuse=0 drafted=0 spec_accept=0 ttft=206.8ms decode=28802.2ms peak_ws_mb=909 n_ctx=2048
+[llama] ~llama_context: D3D12_Host compute buffer size is  70.0181 MiB, matches expectation of  70.0181 MiB
+[llama] ~llama_context: D3D12_Host compute buffer size is   0.0000 MiB, matches expectation of   0.0000 MiB
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 373 MB (weights 207, context 25, compute 141), device 0 MB, 129 MB in use
+[xllama] ws after model load: 345 MB
+[xllama] ws after context: 370 MB
+[xllama] session generate: n=16 prefill=90.8ms (29 tok) reuse=0 drafted=0 spec_accept=0 ttft=91.0ms decode=144.0ms peak_ws_mb=909 n_ctx=2048
+[xllama] Session: memory estimate n_ctx=2048 (n_ctx_train 128000) host 828 MB (weights 662, context 25, compute 141), device 826 MB, 138 MB in use
+[xllama] ws after model load: 800 MB
+[xllama] session: resident Flash KV context_bytes=25329664
+[xllama] ws after context: 908 MB
+[xllama] session D3D12 memory: n_ctx=2048 context_bytes=25329664 compute_bytes=73419264 dxgi_available=1 dxgi_current_mb=781 dxgi_budget_mb=3801
+[xllama] d3d12-phase phase=decode calls=992 submissions=1760 dispatches=2880 wall_ms=205.752 quant_ms=2.132 record_ms=5.034 exec_wait_ms=191.525 gpu_ms=109.870 ts_valid=1760 ts_missing=0 flush_end=992 flush_input=768 flush_scratch=0 rms_norm_mul_dispatches=432 swiglu_dispatches=256 flash_decode_dispatches=96
+[xllama] session generate: n=16 prefill=135.4ms (29 tok) reuse=0 drafted=0 spec_accept=0 ttft=135.7ms decode=233.1ms peak_ws_mb=909 n_ctx=2048
