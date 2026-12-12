@@ -822,6 +822,14 @@ load logs the estimate beside the `ws after model load / after context` lines,
 which is the console calibration of the margin. Not `common/fit.h`: it drops
 non-host CPU buffers (CPU_REPACK) and swaps the process-wide llama logger.
 
+The GGUF session generation log reports prefill tokens and time, generated
+tokens, time to the first token inside the engine, decode time, active context
+size and the process working-set peak in MiB. Compare working-set peaks across
+fresh processes. After creating a GPU context, the session also logs the actual
+context and compute buffer sizes for `D3D12_Host` and samples DXGI local usage and
+budget. The DXGI reading describes the instant after allocation. An unavailable
+reading is marked explicitly.
+
 The admission is the GGUF context's memory bound, so `n_ctx` has no fixed
 maximum on that backend (#570). `plan_llama_load` reads the model's trained
 context from the GGUF header and caps the request there (`bound_gguf_n_ctx`).

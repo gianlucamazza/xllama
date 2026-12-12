@@ -585,5 +585,11 @@ TEST_CASE("failed generation invalidates Session state and fails run_inference (
         CHECK(partial.abort_reason == AbortReason::ClientDisconnect);
         CHECK(has(log, "[xllama] session generate: aborted (client disconnected)\n"));
         CHECK(has(log, "[xllama] session generate: n=1 "));
+        CHECK(partial.n_ctx >= sp.n_ctx);
+        char metrics[192];
+        std::snprintf(metrics, sizeof(metrics), "ttft=%.1fms decode=%.1fms peak_ws_mb=%zu n_ctx=%d",
+                      partial.t_first_token_ms, partial.t_eval_ms, partial.peak_ws_mb,
+                      partial.n_ctx);
+        CHECK(has(log, metrics));
     }
 }

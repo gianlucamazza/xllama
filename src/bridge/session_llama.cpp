@@ -248,7 +248,7 @@ class LlamaSession final : public Session {
                     need, m_n_ctx, working_set_mb(), app_memory_limit_mb(), gpu_mem_info(), 0);
                 if (verdict.ok)
                     m_ctx.reset(llama_init_from_model(m_model.get(), cparams));
-                const auto bytes = m_ctx ? gguf_d3d12_context_bytes(m_ctx.get()) : 0;
+                const auto bytes = m_ctx ? gguf_d3d12_context_memory(m_ctx.get()).context : 0;
                 if (bytes != 0) {
                     m_context_has_resident_flash_kv = true;
                     log_output("[xllama] session: resident Flash KV context_bytes=" +
@@ -291,6 +291,16 @@ class LlamaSession final : public Session {
             if (m_gpu_layers > 0) {
                 m_d3d12_weight_bytes = gguf_d3d12_weight_bytes(m_ctx.get());
                 log_gguf_gpu_placement(m_placed_layers, m_gpu_layers, m_d3d12_weight_bytes);
+                const auto memory = gguf_d3d12_context_memory(m_ctx.get());
+                const auto gpu = gpu_mem_info();
+                char log_buf[256];
+                snprintf(log_buf, sizeof(log_buf),
+                         "[xllama] session D3D12 memory: n_ctx=%u context_bytes=%zu "
+                         "compute_bytes=%zu dxgi_available=%d dxgi_current_mb=%zu "
+                         "dxgi_budget_mb=%zu\n",
+                         llama_n_ctx(m_ctx.get()), memory.context, memory.compute, gpu.available,
+                         gpu.current_mb, gpu.budget_mb);
+                log_output(log_buf);
             }
             const bool is_hybrid = llama_model_is_hybrid(m_model.get());
             const bool is_recurrent = llama_model_is_recurrent(m_model.get());
@@ -344,6 +354,7 @@ class LlamaSession final : public Session {
             return res;
         res.gpu_weight_bytes = m_d3d12_weight_bytes;
         llama_context* ctx = m_ctx.get();
+        res.n_ctx = static_cast<int>(llama_n_ctx(ctx));
 
         // KV-cache reuse: a continuation turn (reuse_kv && !reset_kv) keeps the
         // existing cache and appends the delta; otherwise re-prefill the full
@@ -867,9 +878,10 @@ class LlamaSession final : public Session {
         char log_buf[320];
         snprintf(log_buf, sizeof(log_buf),
                  "[xllama] session generate: n=%d prefill=%.1fms (%d tok) reuse=%d "
-                 "drafted=%d spec_accept=%d\n",
+                 "drafted=%d spec_accept=%d ttft=%.1fms decode=%.1fms peak_ws_mb=%zu n_ctx=%d\n",
                  n_generated, res.t_p_eval_ms, res.n_p_eval, gp.reuse_kv && !gp.reset_kv,
-                 res.n_drafted, res.n_spec_accepted);
+                 res.n_drafted, res.n_spec_accepted, res.t_first_token_ms, res.t_eval_ms,
+                 res.peak_ws_mb, res.n_ctx);
         log_output(log_buf);
 
         return res;
