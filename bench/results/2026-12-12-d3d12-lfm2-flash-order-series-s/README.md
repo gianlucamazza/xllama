@@ -41,5 +41,5 @@ and [LAN stream records](lan-timing.json) retain the observations.
 The table shows medians of paired ratios and differences. The submission
 reduction held for every pair. This pilot compares two resident-KV graph
 orders. The [older CPU-KV pilot](../2026-12-12-d3d12-session-performance-series-s/README.md)
-used a different candidate. A matched comparison of this order against CPU
-KV and a Series X receipt remain open.
+used a different candidate. The [matched Series S CPU-KV comparison](../2026-12-12-d3d12-resident-kv-cpu-control-series-s/README.md)
+uses this order on the same package. A Series X receipt remains open.
