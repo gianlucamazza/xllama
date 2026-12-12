@@ -1,0 +1,12 @@
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[xllama] resident Flash KV: admission refused: insufficient memory: this model's GPU layers at n_ctx 2048: they need 165 MB with 678 MB in use, over the 1 MB GPU budget — use fewer GPU layers
+[llama] llama_kv_cache:        CPU KV buffer size =    24.00 MiB
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3285.148 quant_ms=0.034 record_ms=3.212 exec_wait_ms=3277.513 gpu_ms=3256.456 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7168 submissions=13312 dispatches=22272 wall_ms=1574.287 quant_ms=15.137 record_ms=39.304 exec_wait_ms=1463.291 gpu_ms=851.611 ts_valid=13312 ts_missing=0 flush_end=7168 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048
+[llama] llama_kv_cache:        CPU KV buffer size =     0.00 MiB
+[llama] llama_kv_cache: D3D12_Host KV buffer size =     0.00 MiB
+[xllama] resident Flash KV: admission refused: insufficient memory: this model's GPU layers at n_ctx 2048: they need 165 MB with 678 MB in use, over the 1 MB GPU budget — use fewer GPU layers
+[llama] llama_kv_cache:        CPU KV buffer size =    24.00 MiB
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3276.673 quant_ms=0.045 record_ms=3.181 exec_wait_ms=3269.534 gpu_ms=3252.900 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[xllama] d3d12-phase phase=decode calls=7168 submissions=13312 dispatches=22272 wall_ms=1559.388 quant_ms=15.051 record_ms=38.755 exec_wait_ms=1451.529 gpu_ms=852.132 ts_valid=13312 ts_missing=0 flush_end=7168 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048
+[llama] llama_kv_cache:        CPU KV buffer size =     0.00 MiB
