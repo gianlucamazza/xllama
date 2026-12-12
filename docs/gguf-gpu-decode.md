@@ -1633,6 +1633,14 @@ context limit, subject to memory admission. The logit probe accepts
 The headless path retries context creation with CPU KV if the D3D12 context
 fails to initialize or has no D3D12 context allocation.
 
+To exercise budget refusal, set `bench_resident_kv_budget_cap_mb.txt` to a
+positive total budget below the measured DXGI usage plus the predicted context
+and compute charge. The admission check uses the lower of this cap and the
+reported DXGI budget. A refusal logs the reason and the headless request
+continues with CPU KV. Remove the cap to use the reported budget on a second
+request. Require completed output in both arms and Flash Attention GPU
+dispatches in the uncapped resident arm.
+
 For the preregistered UI-process gates, use an autopilot script containing
 `wait_idle`, then `gpu_selftest` or `dump_logits` with a raw `text` prompt.
 Give `gpu_selftest` a `"hardware": "xbox-series-s"` (or `xbox-series-x`)

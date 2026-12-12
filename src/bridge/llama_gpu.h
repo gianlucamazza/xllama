@@ -382,6 +382,18 @@ inline std::optional<SessionMemory> estimate_session_memory(const std::string& p
     return estimate.charges();
 }
 
+inline MemoryVerdict admit_resident_flash_kv(const std::optional<SessionMemory>& need, int n_ctx,
+                                             std::size_t working_mb, std::size_t app_limit_mb,
+                                             GpuMemInfo gpu, std::size_t budget_cap_mb) {
+    if (!need)
+        return {false, "memory dry run failed"};
+    if (!gpu.available || gpu.budget_mb == 0)
+        return {false, "DXGI local budget unavailable"};
+    const auto budget_mb =
+        budget_cap_mb == 0 ? gpu.budget_mb : std::min(gpu.budget_mb, budget_cap_mb);
+    return admit_session_memory(*need, n_ctx, working_mb, app_limit_mb, gpu.current_mb, budget_mb);
+}
+
 inline MemoryVerdict admit_memory(const std::optional<SessionMemory>& need, int n_ctx) {
     if (!need)
         return {};
