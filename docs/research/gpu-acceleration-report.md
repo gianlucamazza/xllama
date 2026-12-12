@@ -130,6 +130,12 @@ The host fixture uses equal attention scores and a causal mask to isolate
 that distinction and checks the output's head/query order. A GPU parity
 campaign should record the applicable CPU path and compare both shapes.
 
+The [Series S Flash Attention diagnostic](../../bench/results/2026-12-12-d3d12-flash-attention-series-s/README.md)
+records the CPU FA off/on and automatic controls plus D3D12 dispatch
+attribution for LFM2.5-1.2B Instruct. Automatic and forced-on CPU FA
+tracked closely in the exploratory pair. Direct CPU attention and KV
+timing remains a prerequisite for the GPU candidate in #754.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
