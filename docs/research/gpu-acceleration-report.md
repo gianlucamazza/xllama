@@ -165,6 +165,10 @@ The [paired Series S UI and LAN pilot](../../bench/results/2026-12-12-d3d12-sess
 records slower decode in both UI cells and the LAN short cell. It also measures
 the context and scratch allocations and working-set peaks.
 
+The [Series S Flash projection order receipt](../../bench/results/2026-12-12-d3d12-lfm2-flash-order-series-s/README.md)
+records the submission reduction, 16-prompt logit parity and paired UI and LAN
+performance for the two resident-KV orders.
+
 Rollback for every row is the knob: each candidate is opt-in and off by default until its gates pass.
 
 ### Reconciliation
