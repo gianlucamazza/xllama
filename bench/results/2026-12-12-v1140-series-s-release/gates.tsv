@@ -1,0 +1,11 @@
+console	PASS
+lan	PASS
+disconnect	PASS
+compat	PASS
+token	PASS
+settings-token	PASS
+api-start	PASS
+structured-output	PASS
+d3d12-selftest	PASS
+d3d12-fault	PASS
+remeasure	PASS
