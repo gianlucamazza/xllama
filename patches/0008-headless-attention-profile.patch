@@ -4,7 +4,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 @@ -3145,6 +3145,11 @@
      GGML_PRINT_DEBUG("thread #%d compute-start cplan %p last-graph %d\n", state->ith, (const void *)cplan, state->last_graph);
  #endif
-
+ 
 +    const bool measure = state->ith == 0 && ggml_backend_attention_profile_enabled();
 +    int64_t attn_us = 0, kv_us = 0, last_start = 0;
 +    int attn_nodes = 0, kv_nodes = 0;
@@ -12,7 +12,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 +
      for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
          struct ggml_tensor * node = cgraph->nodes[node_n];
-
+ 
 @@ -3156,6 +3161,17 @@
          if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
              continue;
@@ -28,7 +28,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 +        const bool measure_kv = measure && node->op == GGML_OP_SET_ROWS &&
 +            strncmp(base->name, "cache_", 6) == 0;
 +        const int64_t start = (measure_attn || measure_kv) ? ggml_time_us() : 0;
-
+ 
          // TODO: move fused-op detection into ggml_graph_plan so fusion decisions are made once at planning time
          // Try fused ops, fall back to normal compute
 @@ -3175,6 +3191,18 @@
@@ -48,11 +48,11 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 +            kv_nodes += measure_kv;
 +        }
      }
-
+ 
  #ifdef GGML_USE_OPENMP
 @@ -3184,6 +3212,17 @@
  #endif
-
+ 
      ggml_barrier(state->threadpool);
 +    if (attn_nodes || kv_nodes) {
 +        if (last_start) {
@@ -65,7 +65,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 +        GGML_LOG_WARN("cpu-attn-clock: fa_nodes=%d fa_us=%lld kv_nodes=%d kv_us=%lld\n",
 +            attn_nodes, (long long)attn_us, kv_nodes, (long long)kv_us);
 +    }
-
+ 
  #ifdef GGML_USE_CPU_RISCV64_SPACEMIT
      ggml_backend_cpu_riscv64_spacemit_clear_numa_thread_affinity_threaded(state->ith);
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
@@ -78,11 +78,11 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 +#include <atomic>
  #include <unordered_map>
  #include <vector>
-
+ 
 @@ -28,6 +29,16 @@
  #include <sys/sysctl.h>
  #endif
-
+ 
 +
 +static std::atomic<bool> attention_profile{false};
 +
@@ -93,13 +93,13 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 +bool ggml_backend_attention_profile_enabled(void) {
 +    return attention_profile.load(std::memory_order_relaxed);
 +}
-
+ 
  // backend buffer type
-
+ 
 @@ -1866,6 +1877,19 @@
      GGML_ASSERT(sched);
      struct ggml_backend_sched_split * splits = sched->splits;
-
+ 
 +    const bool profile = ggml_backend_attention_profile_enabled();
 +    int64_t copy_us = 0, boundary_wait_us = 0;
 +    size_t input_bytes = 0;
@@ -114,7 +114,7 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 +        }
 +    };
      int prev_backend_id = -1;
-
+ 
      for (int split_id = 0; split_id < sched->n_splits; split_id++) {
 @@ -1876,23 +1900,28 @@
          // ensure the previous split's async work has completed before we start
@@ -131,7 +131,7 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 +                ++boundary_waits;
 +            }
          }
-
+ 
          // copy the input tensors to the split backend
          // the weights in host memory are copied last, so that the copy callback can read the other inputs of the split
          for (int input_id = 0; input_id < split->n_inputs; input_id++) {
@@ -146,10 +146,10 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 +                copy_input(split, split->inputs[input_id]);
              }
          }
-
+ 
 @@ -1941,6 +1970,11 @@
          }
-
+ 
          prev_backend_id = split_backend_id;
 +    }
 +
@@ -157,7 +157,7 @@ diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 +        GGML_LOG_WARN("attention-profile-sched: copies=%d input_bytes=%zu copy_us=%lld boundary_waits=%d boundary_wait_us=%lld\n",
 +            copies, input_bytes, (long long) copy_us, boundary_waits, (long long) boundary_wait_us);
      }
-
+ 
      return GGML_STATUS_SUCCESS;
 diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
 --- a/ggml/include/ggml-backend.h
@@ -171,6 +171,6 @@ diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
 +    GGML_API void ggml_backend_set_attention_profile(bool enabled);
 +    GGML_API bool ggml_backend_attention_profile_enabled(void);
 +
-
+ 
      typedef struct ggml_backend_buffer_type * ggml_backend_buffer_type_t;
      typedef struct ggml_backend_buffer * ggml_backend_buffer_t;
