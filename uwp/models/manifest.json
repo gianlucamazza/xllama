@@ -305,13 +305,14 @@
       ]
     },
     {
-      "_comment": "D3 2026-10-02: GPU default (gpu_layers 99) after D2-r2 PASS (docs/gguf-gpu-decode.md). Phase 7 H1 PASS (2026-07-17) on Q4_K_M. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 6/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. Direct from LiquidAI so the LFM Open License accompanies the weights. sampling: the model card's values, paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/.",
+      "_comment": "D3 2026-10-02: GPU default (gpu_layers 99) after D2-r2 PASS (docs/gguf-gpu-decode.md). Phase 7 H1 PASS (2026-07-17) on Q4_K_M. 2026-09-30 QAD Q4_0 regression PASS on Series S (#270), H9 6/8 as Q4_K_M — bench/results/2026-09-30-catalogue-gates.csv. Measured figures: docs/benchmarks.md. Direct from LiquidAI so the LFM Open License accompanies the weights. sampling: the model card's values, paired eval on Series S 2026-11-27 (no regression, no measured gain) — bench/results/2026-11-27-lfm25-card-sampling/. n_ctx 4096 (2026-12-12): at the default 2048 a tool client had about 750 prompt tokens left after the schemas and dropped its history; 4096 was probed on Series S by LocalState override on 1.14.0.3993 (peak 925 MiB, a 2850-token 3-turn conversation kept its history) — bench/results/2026-12-12-lfm25-1.2b-ctx4096-series-s/.",
       "name": "lfm25-1.2b-instruct",
       "display": "LFM2.5 1.2B Instruct (GGUF · GPU · balanced · QAD)",
       "model_name": "LFM2.5 1.2B Instruct",
       "maker": "Liquid AI",
       "kind": "gguf",
       "gpu_layers": 99,
+      "n_ctx": 4096,
       "sampling": { "temperature": 0.1, "top_k": 50, "repetition_penalty": 1.05 },
       "measured": {
         "decode_tps": 75.7,

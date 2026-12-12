@@ -73,7 +73,7 @@ validated the row on the console.
 | SmolLM2-360M          |    `smollm2-360m-cpu-int4` |               360M | int4     | ORT CPU   | —       | ChatML                                | —    |  2048 | —     | `2026-12-02-ort-external-data-893` · external data (#893)                                                                                            |
 | SmolLM2-360M          |              (same family) |               360M | Q4_K_M   | llama.cpp | —       | ChatML                                | —    |  2048 | —     | `phase35-llamacpp-scaling`                                                                                                                           |
 | SmolLM2-360M DML v2   | `smollm2-360m-dml-fp16-v2` |               360M | fp16     | ORT DML   | —       | ChatML                                | —    |  2048 | —     | `2026-10-11-remeasure-1163` · #91 parity OK                                                                                                          |
-| LFM2.5-1.2B Instruct  |      `lfm25-1.2b-instruct` |               1.2B | Q4_0 QAD | llama.cpp | **6/8** | ChatML                                | —    |  2048 | —     | `2026-09-30-catalogue-gates` · H1 PASS balanced · **GPU default (D3)**                                                                               |
+| LFM2.5-1.2B Instruct  |      `lfm25-1.2b-instruct` |               1.2B | Q4_0 QAD | llama.cpp | **6/8** | ChatML                                | —    |  4096 | —     | `2026-09-30-catalogue-gates` · H1 PASS balanced · **GPU default (D3)**                                                                               |
 | Qwen3.5-0.8B          |              `qwen35-0.8b` |               0.8B | Q4_K_M   | llama.cpp | —       | ChatML + no-think                     | —    |  2048 | —     | `2026-11-15-remeasure-1533`                                                                                                                          |
 | SmolLM2-1.7B          |    `smollm2-1.7b-cpu-int4` |               1.7B | int4     | ORT CPU   | —       | ChatML                                | —    |  2048 | —     | `2026-11-15-remeasure-1533`                                                                                                                          |
 | LFM2-2.6B             |                `lfm2-2.6b` |               2.6B | Q4_K_M   | llama.cpp | **7/8** | ChatML                                | —    |  2048 | —     | `2026-10-11-remeasure-1163` · H1 PASS quality (`-rerun` CSV) · **GPU default (E12)**                                                                 |
@@ -138,6 +138,15 @@ found no regression and no measured gain against the global defaults: +0.002 [�
 messages such as "ok" or "thanks" (21 → 13 and 13 → 9 of 24)
 ([`2026-12-08-lfm25-small-card-sampling/`](../bench/results/2026-12-08-lfm25-small-card-sampling/)).
 Other entries keep the global defaults until they are measured.
+
+**Context (2026-12-12).** `lfm25-1.2b-instruct` opens at `n_ctx` 4096. At the default 2048
+the LAN API leaves about 1536 prompt tokens after its 512-token reply reserve, and a tool
+client spends about half of that on the tool schemas: an xlr `-t all` session dropped its
+older turns by the fourth. Probed on Series S by LocalState override on 1.14.0.3993 against
+criteria written first, a 3-turn conversation of 2685–2850 prompt tokens kept its history,
+turns 2 and 3 reused the cached prefix (1.9 s and 1.2 s to the answer), and the peak
+WorkingSet was 925 MiB
+([`2026-12-12-lfm25-1.2b-ctx4096-series-s/`](../bench/results/2026-12-12-lfm25-1.2b-ctx4096-series-s/README.md)).
 
 ### A2. Phase 14 — console-validated (Series S, 2026-07-27)
 
