@@ -104,3 +104,74 @@ TEST_CASE("d3d12 flash reference separates F16 decode and tiled prefill accumula
             CHECK(max_fp32_difference > 1e-4);
     }
 }
+
+TEST_CASE("d3d12 flash decode maps the catalogue's grouped query heads to interleaved F16 KV") {
+    constexpr int width = 64;
+    constexpr int query_heads = 32;
+    constexpr int kv_heads = 8;
+    constexpr int keys = 1280;
+    constexpr int visible_keys = 1085;
+    constexpr int group = query_heads / kv_heads;
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({24 * 1024 * 1024, nullptr, false}), ggml_free);
+    REQUIRE(ctx);
+
+    auto* q = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, width, 1, query_heads);
+    auto* mask = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, keys, 1);
+    auto* queries = ggml_get_data_f32(q);
+    auto* mask_data = static_cast<ggml_fp16_t*>(ggml_get_data(mask));
+    for (int h = 0; h < query_heads; ++h) {
+        for (int lane = 0; lane < width; ++lane)
+            queries[h * width + lane] = ((h + lane) % 17 - 8) * 0.03125f;
+    }
+    for (int row = 0; row < keys; ++row)
+        mask_data[row] =
+            ggml_fp32_to_fp16(row < visible_keys ? 0.0f : -std::numeric_limits<float>::infinity());
+
+    // Cache rows interleave heads. Expand each KV head into its four query
+    // heads in a contiguous, head-major control.
+    const auto cache = [&](int heads, bool values) {
+        const bool interleaved = heads == kv_heads;
+        auto* storage = interleaved
+                            ? ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, width * heads, keys)
+                            : ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F16, width, keys, heads);
+        auto* data = static_cast<ggml_fp16_t*>(ggml_get_data(storage));
+        for (int row = 0; row < keys; ++row) {
+            for (int h = 0; h < heads; ++h) {
+                const int kv = heads == kv_heads ? h : h / group;
+                for (int lane = 0; lane < width; ++lane) {
+                    const float x = values ? kv * 0.125f + ((row + lane) % 19) * 0.00390625f
+                                           : ((kv + row + lane) % 23 - 11) * 0.03125f;
+                    const int index = interleaved ? row * heads + h : h * keys + row;
+                    data[index * width + lane] = ggml_fp32_to_fp16(x);
+                }
+            }
+        }
+        if (interleaved)
+            return ggml_view_3d(ctx.get(), storage, width, keys, heads, storage->nb[1],
+                                width * sizeof(ggml_fp16_t), 0);
+        return storage;
+    };
+
+    auto* grouped = ggml_flash_attn_ext(ctx.get(), q, cache(kv_heads, false), cache(kv_heads, true),
+                                        mask, 0.125f, 0.0f, 0.0f);
+    auto* expanded = ggml_flash_attn_ext(ctx.get(), q, cache(query_heads, false),
+                                         cache(query_heads, true), mask, 0.125f, 0.0f, 0.0f);
+    REQUIRE(ggml_prec_set_acc(grouped, GGML_PREC_F32));
+    REQUIRE(ggml_prec_set_acc(expanded, GGML_PREC_F32));
+    auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
+    ggml_build_forward_expand(graph, grouped);
+    ggml_build_forward_expand(graph, expanded);
+    REQUIRE(ggml_graph_compute_with_ctx(ctx.get(), graph, 6) == GGML_STATUS_SUCCESS);
+    REQUIRE(grouped->ne[0] == width);
+    REQUIRE(grouped->ne[1] == query_heads);
+    REQUIRE(grouped->ne[2] == 1);
+
+    const float* actual = ggml_get_data_f32(grouped);
+    const float* expected = ggml_get_data_f32(expanded);
+    for (int i = 0; i < width * query_heads; ++i) {
+        REQUIRE(std::isfinite(actual[i]));
+        CHECK(actual[i] == expected[i]);
+    }
+    CHECK(actual[(query_heads - 1) * width] - actual[0] > 0.5f);
+}
