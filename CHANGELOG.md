@@ -9,6 +9,123 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries for the next release are in [`changelog.d/`](changelog.d/README.md), one file per change.
 
+## [1.14.0]
+
+User-facing notes: [docs/releases/v1.14.0.md](docs/releases/v1.14.0.md).
+
+- **Heavier strokes on the tile and Store logos.** The mark's strokes and dots
+  now grow with the size they are drawn at, so the 150 px tile at the Xbox
+  200 % scale no longer reads as hairlines on the dashboard. Small icons keep
+  the pixel-snapped panel; Wide and Splash are unchanged (#1052).
+- **A muted headset microphone is not called missing.** When a capture device
+  is listed but does not open, dictation says the microphone is not available
+  and to unmute the headset, instead of "No microphone found" (#1139).
+- **Settings lists an incomplete downloaded-model leftover so you can retry
+  deleting it.** A catalogue-style directory under `LocalState\models\`
+  without a `.complete` marker (an interrupted delete, or a download that did
+  not finish) shows as incomplete in the delete box, with the same
+  confirmation. It is not marked downloaded in Choose a model. Removal uses
+  the same `.removing` marker as `DELETE /api/delete`, finished on the next
+  removal or at start (#1165).
+- **`/api/chat` accepts a tool result without `tool_name` (#1166).** Ollama's
+  API makes `tool_name` optional, so a client that sent only `content`, or an
+  OpenAI-style `tool_call_id`, got a 400 on its first tool result. A result now
+  binds by `tool_name`, else by `tool_call_id`, else to the oldest open call,
+  and is still rendered in the order the assistant made the calls. xllama is
+  not affiliated with Ollama.
+- **The LAN API serves `GET /api/version` and `POST /api/show` (#1167).** Some
+  Ollama-mode clients probe them before a request, and their connection check
+  failed with "no such endpoint". `/api/version` reports xllama's package
+  version, never an Ollama version. `/api/show` reports a listed model's
+  capabilities, its format, its architecture and trained context from the GGUF
+  header, and its `num_ctx`; an unlisted id is 404. `/health` adds
+  `ollama_show`. xllama is not affiliated with Ollama.
+- **A LAN API request waits for a busy console instead of failing at once.**
+  A request that finds another job running (another request, a chat turn on
+  the console, image generation or training) waits up to 15 seconds for it,
+  and up to three requests wait at a time. A `busy` 503 now carries a
+  `Retry-After` header. Chat on the console still does not wait. (#1168)
+- **Structured output on the LAN API.** `/v1/chat/completions` accepts
+  `response_format` `{"type":"json_object"}` and `{"type":"json_schema",…}`,
+  and the native Ollama routes accept `format` `"json"` or a schema object. A
+  GGUF chat model's reply is held to a grammar that llama.cpp derives from the
+  schema; reasoning is off for such a request. Tools with a JSON format, a
+  model that always reasons, and ONNX models are refused with 400. `/health`
+  lists the three response formats and `/v1/models` reports
+  `capabilities.response_format` (#1169).
+- **A re-download after an interrupted delete is kept.** Settings delete
+  writes a `.removing` marker; if that delete fails, a later download, USB
+  import or rollback of the same id used to leave the marker in place, and
+  the next launch deleted the new copy. Starting a write now drops
+  `.removing` with `.complete`. Start-up recovery still finishes any
+  directory that has `.removing`, including the window that has both
+  markers (#1170).
+- **`scripts/console-install-adapter.sh` puts a LoRA adapter on the console as a trained model, or takes it off (#1173).** `install <dir>` takes the `trained/<id>/` folder a host tool-samples job stages: `adapter.gguf` and a schema-2 provenance. It installs only when the base on the console matches its catalogue pin (exact size, and the sha256 when one is pinned), never over a trained model already there, and with `.complete` written last. `remove <id>` takes `.complete` off first. The `lora-rt` gate now installs and removes its adapter through this script.
+- **Host LoRA on tool-calling samples.** A host job with `"dataset_format": "tool_samples"` renders its samples with `--render-train-samples` on the GGUF the console serves (`SERVED_GGUF`), then trains with the loss on the assistant turn only (`train_lora.py --rendered`). It trains on `lora.target_modules`, can read a held-out loss with early stopping and a learning gate, and exports a runtime adapter, `trained/<name>/adapter.gguf`, for its catalogue base (`base_id`). Its `result.json` carries the held-out readings, with no merged model or marker check. The base weights are pinned by `base_revision` and `base_subfolder`. A run saves a resumable checkpoint every `lora.checkpoint_steps` optimizer steps and after each held-out reading. `RESUME=1` continues it from the last complete checkpoint, and is refused if the data or the settings differ. Job `training/jobs/lfm25-1.2b-tools-it.json` is the first job of this kind (#1173).
+- **`xllama-cli --render-train-samples` renders tool-calling training samples
+  the way a tool proposal renders its request (#1173).** Each sample is one
+  JSON object per line: OpenAI `messages` with `tool_calls` and tool results,
+  plus `tools`, ending on the assistant turn to learn. It goes through the
+  GGUF's own chat template, on the same path as `/v1/chat/completions` with
+  tools, and is tokenized as a Session tokenizes a prompt. Each output line
+  holds the request prompt, the target turn, the token ids and how many of
+  them are the prompt's. A host trainer can then mask the prompt exactly and
+  learn on the ids the console serves. A sample whose request is not a
+  prefix of the whole render, or whose prompt tokens are not a prefix of its
+  tokens, fails with its line number. `parse_tool_sample` (`tool_request.h`)
+  and `render_tool_train_sample` (`tool_template.h`) are the library entry
+  points.
+- **Make, show and remove the LAN API token from Settings.** Settings → LAN
+  API says whether the token is on, off or invalid, and has **Make a token**
+  (**New token** once one is set), **Show token** and **Remove token**. A made
+  token is 160 random bits from the system's random source, in 32 characters
+  grouped by four (`7K3Q-M0XA-…`) without letters that read alike across a
+  room. A change applies to the next request without restarting the endpoint
+  (#1195).
+- **LFM2 2.6B and LFM3 1.7B run on the GPU by default in Developer Mode.**
+  Both catalogue entries now offload every layer to the d3d12 backend
+  (`gpu_layers` 99), after their ADR 0010 controls and the paired Series S
+  speed rule preregistered on #704 passed (rows E12 and E14 of the GPU
+  acceleration report). The Store edition does not list GPU entries and is
+  unchanged. Granite 4.2 3B, Qwen3 1.7B and Qwen2.5 Coder 1.5B stay on the CPU.
+- **Q8_0 models can run their matmuls on the GPU.** The D3D12 backend gains a
+  Q8_0 MMV kernel (from raze-raptor's community segment work), gated by its
+  own optional pipeline bit like Q5_K and the IQ types: if its pipelines fail
+  to create, Q8_0 stays on the CPU and nothing else changes. Q8_0 models are
+  judged against the CPU under the ADR 0010 parity rules; the #753 segment
+  knob-off baseline is unchanged for other models (#753).
+- Add opt-in D3D12 RMS_NORM and broadcast MUL for supported GGML layouts. Adjacent operations can fuse when the split owns the pair and the norm intermediate has no other consumer.
+- **The D3D12 segment knob and its WARP gate (#753).** `d3d12-segment.txt` = `1` is the knob the GPU-resident layer segment's kernels will land behind; it changes nothing yet and logs `d3d12: segment=`. The WARP model job runs the Qwen2-shaped segment fixture with the knob on and judges it against the knob-off arm as declaration v5 requires: `control-parity.py distribution` accepts schema v5 (its `segment` section, every declared prompt, and top-token agreement not below the floor), and every knob-on weight product is checked against the exact reference with `check-matmul-reference.py`. The tensor-capture eval callback moves from `inference.cpp` to `src/bridge/tensor_capture_eval.cpp` so the WARP harness can use it.
+- Add split F32 SwiGLU to the opt-in D3D12 segment with GPU activation quantization via `d3d12-swiglu.txt`.
+- **An optional token for the LAN API.** With a token in
+  `LocalState\api-token.txt`, every route except discovery (`/health`,
+  `/v1/models`, `/api/tags`, `/api/version`) needs
+  `Authorization: Bearer <token>`, the header OpenAI-compatible clients send
+  for an API key, and answers 401 without it. A file without a valid token
+  refuses those routes rather than leaving the API open. Without the file
+  nothing changes. `/health` reports `token_required` (#968).
+- **A downloaded model can be deleted from Settings.** Both editions list
+  catalogue-style model directories under `LocalState\models\` that have a
+  `.complete` marker, with the space each one uses and the free space on that
+  volume. Pick one, press **Delete downloaded model...**, and confirm. A model
+  that is loaded cannot be deleted. Chat, training and image generation must
+  be idle. If you delete the model you had selected, the app asks you to
+  choose a model again. If you delete a model that was not selected, Settings
+  reopens. The LAN API still refuses catalogue ids on `DELETE /api/delete`;
+  trained models keep their own Settings control (#971).
+- **The Store build has no feedback buttons and no routing setting.** Chat history does not create Like, Dislike, or Correct, and Settings omits the EP routing box. Developer Mode is unchanged.
+- **Licence notices in the package.** The MSIX now also carries the root
+  `NOTICE` (`licenses/NOTICE`) and xllama's own licence
+  (`licenses/xllama-LICENSE`). `NOTICE` names the LFM2.5 Store models and
+  Whisper. A host test fails when a `store: true` catalogue entry's licence
+  text is not packaged.
+- **Store model choice shows no speed figure.** Choose a model lists the
+  catalogue name and download size. It does not show a tok/s number: every
+  published speed figure was measured in Developer Mode, and Store (App-mode)
+  speeds are not measured.
+- **`validate-api.sh` fails closed when it cannot snapshot preference samples.** If the listing or fetch of `training\samples.jsonl` fails, the `prefs`, `framing` and `all` modes stop before any probe that would append a sample, and the exit message no longer claims a saved copy when none was taken. A failed delete of a file that is still present is now a restore failure, so a probe-created file cannot stay while the driver exits 0; deleting a file that is already gone (Device Portal 404) still counts as restored. Host tests cover the EXIT trap, the unknown snapshot, the failed delete, and the already-absent 404.
+- **`validate-api.sh` puts back the owner's preference samples.** Its `prefs` probe posts a `dislike` through `POST /v1/preferences`, and the route appends it to the owner's `training\samples.jsonl`, where it stayed after every run: the v1.13.0 release validation on Series S found one such line after `validate-api.sh all`, and one from an earlier run. The script now saves the file before `prefs`, `framing` and `all`, puts it back on every exit through `scripts/console-localstate-restore.sh`, and fails the run when it cannot. A host test fails on a driver that posts preferences without saving and restoring that file.
+
 ## [1.13.0]
 
 User-facing notes: [docs/releases/v1.13.0.md](docs/releases/v1.13.0.md).

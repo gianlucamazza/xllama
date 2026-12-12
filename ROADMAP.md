@@ -6,7 +6,7 @@ The current Developer Mode release is **1.13.0.0**. Its package uses the
 `GianlucaMazza.xllama` identity. It supports Xbox Series S and Series X.
 The project measures on Series S, with independent Series X results scoped
 in the [positioning guide](docs/positioning.md#series-x).
-See the [release notes](docs/releases/v1.13.0.md),
+See the [release notes](docs/releases/v1.14.0.md),
 [installation guide](docs/install-release.md), and [changelog](CHANGELOG.md)
 for released and unreleased changes.
 
@@ -24,7 +24,7 @@ a gamepad UI and an opt-in LAN integration surface. The
    (`lfm3-1.7b`), Granite, EmbeddingGemma 2 and a reranker, and the llama.cpp
    v0.8.0 pin qualified in
    [#741](https://github.com/gianlucamazza/xllama/issues/741); the
-   [release notes](docs/releases/v1.13.0.md) list them. Keep the
+   [release notes](docs/releases/v1.14.0.md) list them. Keep the
    reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
    the speech-to-text console gates
