@@ -134,3 +134,20 @@ TEST_CASE(
     CHECK_FALSE(overflow.ok);
     CHECK(xllama::is_memory_refusal(overflow.message));
 }
+
+TEST_CASE("resident Flash KV admission caps the reported budget and fails closed") {
+    SessionMemory need;
+    need.device_mb = 25;
+    const xllama::GpuMemInfo gpu{700, 3800, true};
+    auto admit = [&](xllama::GpuMemInfo reading, std::size_t cap) {
+        return xllama::admit_resident_flash_kv(need, 2048, 900, 5120, reading, cap);
+    };
+    CHECK(admit(gpu, 0).ok);
+    CHECK(admit(gpu, 725).ok);
+    CHECK_FALSE(admit(gpu, 724).ok);
+    CHECK_FALSE(admit(gpu, 1).ok);
+    CHECK_FALSE(admit({700, 724, true}, 3800).ok);
+    CHECK_FALSE(admit({700, 0, true}, 0).ok);
+    CHECK_FALSE(admit({700, 3800, false}, 3800).ok);
+    CHECK_FALSE(xllama::admit_resident_flash_kv(std::nullopt, 2048, 900, 5120, gpu, 0).ok);
+}

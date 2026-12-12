@@ -627,9 +627,13 @@ InferenceResult run_inference_llama(const InferenceParams& params) {
         cparams.offload_kqv = true;
         const auto need = estimate_session_memory(abs_model_path, mparams, cparams,
                                                   /*weights_resident=*/true);
-        cparams.offload_kqv = need && gpu_mem_info().available && admit_memory(need, n_ctx).ok;
-        if (!cparams.offload_kqv)
-            log_output("[xllama] resident Flash KV: admission refused\n");
+        const auto gpu = gpu_mem_info();
+        const auto verdict = admit_resident_flash_kv(need, n_ctx, host_in_use_before_context_mb,
+                                                     app_memory_limit_mb(), gpu,
+                                                     params.resident_flash_budget_cap_mb);
+        cparams.offload_kqv = verdict.ok;
+        if (!verdict.ok)
+            log_output("[xllama] resident Flash KV: admission refused: " + verdict.message + "\n");
     }
     llama_context* raw_ctx = llama_init_from_model(model.get(), cparams);
     if (params.resident_flash_kv && gpu_layers > 0 && cparams.offload_kqv) {
