@@ -28,6 +28,7 @@ tests/test_catalogue_recommendation.py       research
 tests/test_changelog.py                      console-drivers
 tests/test_check_matmul_reference.py         numeric
 tests/test_check_msix_runtime_dlls.py        research
+tests/test_check_private_details.py          privacy
 tests/test_check_sanitizer_build.py          sanitizer-audit
 tests/test_ci_change_scope.py                ci-scope
 tests/test_cmake_presets.py                  dependencies
