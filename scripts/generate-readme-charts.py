@@ -160,6 +160,27 @@ def finish_svg(fig, title: str, desc: str) -> str:
     return svg
 
 
+# Matplotlib writes SVG coordinates with six decimals. A layout value that sits
+# exactly on a rounding tie (20.7984375) can come out as ...437 on one run and
+# ...438 on another, from float error far below anything visible (#1258). Two
+# SVGs that differ only there are the same chart: every token outside numbers
+# must match, and every number within SVG_TOLERANCE.
+SVG_TOLERANCE = 1e-5
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:e[-+]?\d+)?")
+
+
+def same_output(rel: str, on_disk: str, text: str) -> bool:
+    if on_disk == text:
+        return True
+    if not rel.endswith(".svg"):
+        return False
+    a, b = _NUMBER.split(on_disk), _NUMBER.split(text)
+    na, nb = _NUMBER.findall(on_disk), _NUMBER.findall(text)
+    if a != b or len(na) != len(nb):
+        return False
+    return all(x == y or abs(float(x) - float(y)) <= SVG_TOLERANCE for x, y in zip(na, nb))
+
+
 def footer(fig, lines: list[str]):
     fig.text(0.0, -0.02, "\n".join(lines), ha="left", va="top", fontsize=7.5, color=MUTED, wrap=True)
 
@@ -583,7 +604,7 @@ def main() -> int:
         p = repo / rel
         if a.check:
             on_disk = p.read_text(encoding="utf-8") if p.exists() else ""
-            if on_disk != text:
+            if not p.exists() or not same_output(rel, on_disk, text):
                 stale.append(rel)
                 # Show what differs, so a stale file in CI can be read from the log (#1258).
                 diff = difflib.unified_diff(
@@ -595,8 +616,8 @@ def main() -> int:
                         break
                     print(line, file=sys.stderr)
             continue
-        if p.exists() and p.read_text(encoding="utf-8") == text:
-            continue
+        if p.exists() and same_output(rel, p.read_text(encoding="utf-8"), text):
+            continue  # an equivalent SVG is not rewritten for a float tie
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
         print(f"updated {rel}")
