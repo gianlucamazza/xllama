@@ -9,6 +9,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries for the next release are in [`changelog.d/`](changelog.d/README.md), one file per change.
 
+## [1.15.0]
+
+User-facing notes: [docs/releases/v1.15.0.md](docs/releases/v1.15.0.md).
+
+- **A stalled model download no longer waits forever.** When no headers or
+  body bytes arrive for 60 s, the download cancels that try and retries; after
+  three tries it fails with `Download stalled on <file>: no data for 60 s`. A
+  slow download that keeps receiving data is not cut. A file whose SHA-256
+  does not match the catalogue now uses the tries left before it fails,
+  since a body corrupted in transit is as transient as a dropped connection.
+  A file is complete once its pinned size has arrived, so a server that keeps
+  the connection open after the last byte no longer turns a complete
+  download into a stall.
+  This covers the first-run model choice, the catalogue and `POST /api/pull`
+  (#1192).
+- **LFM2.5 1.2B Instruct opens at a 4096-token context.** At the default 2048, a LAN API client that offers tools had about 750 prompt tokens left after the tool schemas, so older turns and search results were dropped within a few turns. Probed on Series S, a 3-turn conversation of up to 2850 prompt tokens kept its history with a peak of 925 MiB ([receipt](bench/results/2026-12-12-lfm25-1.2b-ctx4096-series-s/README.md)).
+- **Model pickers show catalogue suggestions by use.** The app labels the starting model and alternatives for balanced chat, a larger chat model, and coding. LAN clients can read the same suggestions from `/api/catalog`.
+
 ## [1.14.0]
 
 User-facing notes: [docs/releases/v1.14.0.md](docs/releases/v1.14.0.md).
