@@ -42,7 +42,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_FILES: dict[str, str] = {
     "scripts/check-private-details.py": "this check: its docstring and patterns",
     "tests/test_check_private_details.py": "this check's unit test: synthetic samples",
-    "tests/test_api_origin.cpp": "test fixture: origin allowlist samples",
     "tests/test_lan_api_defaults.py": "test fixture: sample addresses",
     "docs/audit/excellence/execution-2026-11-07/peft-candidate/candidate-report.json":
         "third-party package documentation captured verbatim (sample output, not ours)",
