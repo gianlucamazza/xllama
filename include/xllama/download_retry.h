@@ -32,6 +32,17 @@ constexpr bool download_stalled(std::int64_t ms_since_progress) {
     return ms_since_progress >= static_cast<std::int64_t>(kDownloadStallSeconds) * 1000;
 }
 
+// The catalogue pins every file's exact size and SHA-256 (model_file_plan.h).
+// Once that many bytes are written the body is complete: stop reading and let
+// the hash decide, instead of waiting for an end of stream that a server which
+// keeps the connection open never sends. Without this, such a body would sit
+// in the stall watchdog and fail a complete download on every attempt. With no
+// size or no hash pinned, only the end of the stream completes the body.
+constexpr bool download_body_complete(std::uint64_t written, std::uint64_t pinned_bytes,
+                                      bool hash_pinned) {
+    return hash_pinned && pinned_bytes > 0 && written >= pinned_bytes;
+}
+
 enum class DownloadFault {
     Network,      // the request failed before any response
     Stall,        // no progress for kDownloadStallSeconds (headers or body)

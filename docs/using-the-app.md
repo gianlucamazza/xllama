@@ -38,7 +38,7 @@ kept). Each file gets three tries, 1 s and then 2 s apart. A connection that
 drops, a server that stops sending for 60 s, or a file whose SHA-256 does not
 match the catalogue counts as one failed try. So a stalled download ends
 within about 3 minutes with a message such as `Download stalled on
-model.gguf: no data for 60 s`, instead of waiting with the progress bar stuck. Provisioning via Device Portal or USB
+model.gguf: no data for 60 s`, instead of waiting with the progress bar stuck. A file is complete once the size the catalogue pins has arrived, even if the server keeps the connection open; its SHA-256 then decides. Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in
 [model-selection.md](./model-selection.md).
 

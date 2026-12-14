@@ -94,6 +94,21 @@ TEST_CASE("download retry: a hash mismatch uses the attempts left (#1192)") {
           "SHA-256 mismatch for model.gguf");
 }
 
+TEST_CASE("download body: complete once the pinned size is written (#1192)") {
+    using xllama::download_body_complete;
+    constexpr std::uint64_t pin = 400u * 1024u * 1024u;
+    // A server that keeps the connection open after the last byte: the body is
+    // complete at the pin and the hash decides, rather than a stall.
+    CHECK(download_body_complete(pin, pin, true));
+    CHECK_FALSE(download_body_complete(pin - 1, pin, true));
+    // More than the pin is complete too; the hash check then rejects it.
+    CHECK(download_body_complete(pin + 4096, pin, true));
+    // Without a size or a hash pinned, only the end of the stream completes it.
+    CHECK_FALSE(download_body_complete(pin, 0, true));
+    CHECK_FALSE(download_body_complete(pin, pin, false));
+    CHECK_FALSE(download_body_complete(0, 0, false));
+}
+
 TEST_CASE("download retry: which faults retry (#1192)") {
     for (const auto f : {DownloadFault::Network, DownloadFault::Read, DownloadFault::Stall,
                          DownloadFault::HashMismatch})

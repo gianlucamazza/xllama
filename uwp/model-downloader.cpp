@@ -590,6 +590,7 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                 Buffer buf(kBufSize);
 
                 const uint64_t bytes_before = bytes_done;
+                uint64_t file_bytes = 0;
                 bool read_failed = false;
                 bool read_stalled = false;
                 bool write_failed = false;
@@ -644,6 +645,7 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                         break;
 
                     bytes_done += read_buf.Length();
+                    file_bytes += read_buf.Length();
 
                     if (bytes_done % (512 * 1024) < kBufSize) {
                         auto snap_done = bytes_done;
@@ -653,6 +655,12 @@ IAsyncAction ModelDownloader::DownloadAsync(std::wstring hf_repo_url, std::wstri
                         on_progress(snap_done, snap_total);
                         co_await resume_background();
                     }
+
+                    // Every pinned byte is here: the SHA-256 check below
+                    // decides, whether or not the server ever ends the body.
+                    if (::xllama::download_body_complete(file_bytes, f.approx_bytes,
+                                                         !f.sha256.empty()))
+                        break;
                 }
 
                 if (read_failed || write_failed) {
