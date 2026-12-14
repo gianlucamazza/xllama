@@ -1369,6 +1369,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_json_utils.cpp`              | `json_utils.h`                                                                                                                                           |
 | `test_kv_store.cpp`                | `kv_store.h`                                                                                                                                             |
 | `test_atomic_file.cpp`             | `atomic_file.h`: replace, failure stages, `durable_rename`, parent-directory flush through a test hook                                                   |
+| `test_download_retry.cpp`          | `download_retry.h` (#1192): stall cut, which download faults retry and their backoff, error text                                                         |
 | `test_logit_parity.cpp`            | `logit_dump.h` (opt-in model)                                                                                                                            |
 | `test_tensor_capture.cpp`          | `tensor_capture.h`                                                                                                                                       |
 | `test_manifest_merge.cpp`          | `manifest_merge.h`, `withdrawn_models.h`                                                                                                                 |
