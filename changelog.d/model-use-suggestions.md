@@ -1,1 +1,0 @@
-- **Model pickers show catalogue suggestions by use.** The app labels the starting model and alternatives for balanced chat, a larger chat model, and coding. LAN clients can read the same suggestions from `/api/catalog`.
