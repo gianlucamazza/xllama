@@ -5,7 +5,7 @@ Started GianlucaMazza.xllama_1.11.1.2552_x64__pj67f1fcj4n14.
 Waiting for d3d12be-result.csv.done (timeout 600s) ...
 Fetched d3d12be-result.csv.done -> /tmp/tmp.Vvuzv0A6o4/done
 Fetched d3d12be-result.csv -> /tmp/tmp.Vvuzv0A6o4/r.csv
-Wrote /home/gianluca/.cache/claude-code/tmp/claude-1000/-srv-data--projects-github-gianlucamazza-xllama/ec0bdc65-daf2-45ab-b811-633b6079b613/scratchpad/rel1111-receipts/d3d12-selftest-661997c0.csv
+Wrote <tmp>/rel1111-receipts/d3d12-selftest-661997c0.csv
 type,n,k,ncols,rel_err,gpu_ms,packed_gbs,ok,d3d12_ran,host,date,error
 q4_0,8192,2048,1,2.38e-07,0.0754,125.11,1,1,xbox-series-s,2026-11-29T12:03:26Z,-
 q4_0,2048,8192,1,2.57e-07,0.0881,107.17,1,1,xbox-series-s,2026-11-29T12:03:26Z,-

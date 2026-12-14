@@ -38,4 +38,4 @@ pair 19/20 order AB arm A
 pair 19/20 order AB arm B
 pair 20/20 order BA arm B
 pair 20/20 order BA arm A
-done: 20 pairs in /home/gianluca/.cache/xllama-c4perf/lfm25-1.2b-instruct/standard-512
+done: 20 pairs in <home>/.cache/xllama-c4perf/lfm25-1.2b-instruct/standard-512

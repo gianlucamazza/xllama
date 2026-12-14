@@ -10,7 +10,7 @@ bundle is referenced at the end, as offered in #434.
 
 ## Fixed conditions (identical to the morning study)
 
-Console: Xbox Series X in Dev Mode, 192.168.4.54, Game designation
+Console: Xbox Series X in Dev Mode, <console-ip>, Game designation
 (`[resources] app_memory_limit_mb=5120` in the app log on every launch).
 Package: xllama 1.7.0.1626, PFN
 `GianlucaMazza.xllama_1.7.0.1626_x64__pj67f1fcj4n14`. Model:

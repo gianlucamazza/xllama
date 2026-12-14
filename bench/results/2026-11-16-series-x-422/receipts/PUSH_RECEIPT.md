@@ -31,7 +31,7 @@ catalogue models live at LocalState\models\<catalogue-name>\<file>).
   hashed there: 88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a,
   an exact match with the pin. The console-side copy is byte-for-byte the
   verified file. (The download-back temp copy was deleted after hashing.)
-- API: GET http://192.168.4.54:11434/v1/models now lists phi4-mini alongside
+- API: GET http://<console-ip>:11434/v1/models now lists phi4-mini alongside
   lfm25-1.2b-instruct, lfm25-350m, and personalized (active). The running app
   picked the model up on its own; NO restart, stop, designation change, or
   package change was made, and nothing was posted anywhere.

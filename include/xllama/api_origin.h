@@ -22,7 +22,7 @@ inline constexpr std::string_view kApiOriginsFile = "api-origins.txt";
 
 struct ApiOriginPolicy {
     bool any = false;                 // "*": every origin (the behaviour before #968)
-    std::vector<std::string> exact;   // "http://192.168.1.20:8080", lower-case
+    std::vector<std::string> exact;   // "http://<lan-host>:8080", lower-case
     std::vector<std::string> schemes; // "vscode-webview" from "vscode-webview://*"
 };
 

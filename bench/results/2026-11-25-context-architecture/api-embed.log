@@ -4,15 +4,15 @@
   GET / -> {"status":"ok","service":"xllama"}
 spike: PASS
 Traceback (most recent call last):
-  File "/home/gianluca/.cache/xllama-wt/ctx-tip/scripts/validate-embedding.py", line 140, in <module>
+  File "<home>/.cache/xllama-wt/ctx-tip/scripts/validate-embedding.py", line 140, in <module>
     main()
     ~~~~^^
-  File "/home/gianluca/.cache/xllama-wt/ctx-tip/scripts/validate-embedding.py", line 65, in main
+  File "<home>/.cache/xllama-wt/ctx-tip/scripts/validate-embedding.py", line 65, in main
     batch = request(
         "/api/embed",
         {"input": [text, "search_document: a red car"], "dimensions": 0},
     )
-  File "/home/gianluca/.cache/xllama-wt/ctx-tip/scripts/validate-embedding.py", line 48, in request
+  File "<home>/.cache/xllama-wt/ctx-tip/scripts/validate-embedding.py", line 48, in request
     assert status == expected, (route, status, body)
            ^^^^^^^^^^^^^^^^^^
 AssertionError: ('/api/embed', 404, {'error': "model 'embed-nomic-v2-moe' is not on this console; see GET /v1/models"})

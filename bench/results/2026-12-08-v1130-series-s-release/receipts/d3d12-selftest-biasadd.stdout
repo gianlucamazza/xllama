@@ -7,7 +7,7 @@ Waiting for d3d12be-result.csv.done (timeout 600s) ...
 Fetched d3d12be-result.csv -> /tmp/tmp.94dg2yjHAM/r.csv
 Fetched d3d12be-capabilities.json -> /tmp/tmp.94dg2yjHAM/caps.json
 Fetched xllama.log -> /tmp/tmp.94dg2yjHAM/full.log
-Wrote /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/d3d12-selftest-biasadd-690cdb40.csv
+Wrote <home>/.cache/xllama-runs/2026-12-08-v1130-release/receipts/d3d12-selftest-biasadd-690cdb40.csv
 type,n,k,ncols,rel_err,gpu_ms,packed_gbs,ok,d3d12_ran,host,date,error
 add_f32,129,0,2,0,0.0032,0.00,1,1,xbox-series-s-declared,2026-12-08T09:44:32Z,match=ftz
 q4_0,8192,2048,1,2.38e-07,0.0747,126.32,1,1,xbox-series-s-declared,2026-12-08T09:44:32Z,-
@@ -35,8 +35,8 @@ iq3_xxs,3,256,1,5.81e-08,0.0088,0.03,1,1,xbox-series-s-declared,2026-12-08T09:44
 get_rows_q6_k,151936,2048,6,0,0.0033,0.00,1,1,xbox-series-s-declared,2026-12-08T09:44:32Z,-
 get_rows_q6_k,65536,1024,6,0,0.0033,0.00,1,1,xbox-series-s-declared,2026-12-08T09:44:32Z,-
 cache_add_q4_0,1,256,1,0,0.0000,0.00,1,1,xbox-series-s-declared,2026-12-08T09:44:32Z,-
-Wrote /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/d3d12-selftest-biasadd-690cdb40.log
-Wrote /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/d3d12-selftest-biasadd-690cdb40.capabilities.json
+Wrote <home>/.cache/xllama-runs/2026-12-08-v1130-release/receipts/d3d12-selftest-biasadd-690cdb40.log
+Wrote <home>/.cache/xllama-runs/2026-12-08-v1130-release/receipts/d3d12-selftest-biasadd-690cdb40.capabilities.json
 Hardware declaration matched: xbox-series-s
 Designation: Game (app_memory_limit_mb=5120)
 Verified 26 distinct selftest cases

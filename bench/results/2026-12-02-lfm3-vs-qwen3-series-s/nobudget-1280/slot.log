@@ -1,7 +1,7 @@
 [02:28:56] === slot start 2026-12-03T01:28:56Z ===
 [02:28:57] installed GianlucaMazza.xllama_1.12.0.3610_x64__pj67f1fcj4n14 (rev 3610)
 [02:28:57] local GGUF sha256 ...
-/home/gianluca/.cache/xllama-host-models/522/LFM3-1.7B-QAD-Q4_0.gguf: OK
+<home>/.cache/xllama-host-models/522/LFM3-1.7B-QAD-Q4_0.gguf: OK
 [02:29:08] owner files: 43
 [02:29:13] uploading the GGUF (1.05 GB) ...
 {"status": 200, "time_to_answer_s": 5.374, "decode_tok_s": 27.61, "finish_reason": "stop"}
