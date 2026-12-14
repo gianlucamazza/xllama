@@ -115,3 +115,21 @@ class OutputTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SameOutputTest(unittest.TestCase):
+    SVG = '<path d="M 82.8 297.998438 \nL 82.8 20.798437 \n" style="stroke-width: 0.8"/>'
+
+    def test_a_float_tie_in_the_sixth_decimal_is_the_same_svg(self):
+        # The #1258 case: one layout wrote ...437, another ...438.
+        other = self.SVG.replace("20.798437", "20.798438")
+        self.assertTrue(CHARTS.same_output("docs/media/x.svg", self.SVG, other))
+
+    def test_a_real_change_is_not(self):
+        self.assertFalse(CHARTS.same_output("docs/media/x.svg", self.SVG, self.SVG.replace("20.798437", "20.8")))
+        self.assertFalse(CHARTS.same_output("docs/media/x.svg", self.SVG, self.SVG.replace("0.8", "1.8")))
+        self.assertFalse(CHARTS.same_output("docs/media/x.svg", self.SVG, self.SVG.replace("stroke", "fill")))
+        self.assertFalse(CHARTS.same_output("docs/media/x.svg", self.SVG, self.SVG + "<g/>"))
+
+    def test_markdown_must_match_exactly(self):
+        self.assertFalse(CHARTS.same_output("README.md", "| 20.798437 |", "| 20.798438 |"))
