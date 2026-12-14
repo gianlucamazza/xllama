@@ -23,6 +23,7 @@ option(XLLAMA_WARNINGS_AS_ERRORS "Treat compiler warnings in xllama's own source
 option(XLLAMA_ENABLE_ORT "Also build the ONNX Runtime GenAI backend (CPU), as the unified UWP package does" OFF)
 set(XLLAMA_ORT_GENAI_ROOT "" CACHE PATH "ONNX Runtime GenAI prefix with include/ort_genai_c.h and lib/libonnxruntime-genai.so (scripts/fetch-ort-genai.py)")
 option(XLLAMA_BUILD_PROBES   "Build benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)" ON)
+option(XLLAMA_ENABLE_MOE_STREAMING "Experimental: stream routed MoE experts from the GGUF on the CPU (#480; needs scripts/apply-moe-patches.sh)" OFF)
 
 # ------------------------------------------------------------------
 # Target selection
@@ -78,6 +79,27 @@ if(NOT XLLAMA_PATCH_CHECK EQUAL 0)
                         "llama.cpp patches are not applied. Run: scripts/apply-llama-patches.sh")
 endif()
 message(STATUS "${XLLAMA_PATCH_CHECK_OUT}")
+
+# The optional MoE patches (patches/moe/) change ggml's CPU MUL_MAT_ID and the
+# llama loader. Their presence must match the option both ways, so an ordinary
+# build never compiles them and a streaming build never silently lacks them.
+file(GLOB XLLAMA_MOE_PATCHES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/patches/moe/*.patch")
+if(XLLAMA_ENABLE_MOE_STREAMING)
+    set(XLLAMA_MOE_PATCH_MODE --check)
+    set(XLLAMA_MOE_PATCH_HINT "XLLAMA_ENABLE_MOE_STREAMING=ON needs the MoE patches. Run: scripts/apply-moe-patches.sh")
+else()
+    set(XLLAMA_MOE_PATCH_MODE --check-absent)
+    set(XLLAMA_MOE_PATCH_HINT "llama.cpp carries the optional MoE patches. Configure with -DXLLAMA_ENABLE_MOE_STREAMING=ON, or run: scripts/apply-moe-patches.sh --revert")
+endif()
+execute_process(
+    COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/apply-moe-patches.sh" ${XLLAMA_MOE_PATCH_MODE}
+    RESULT_VARIABLE XLLAMA_MOE_PATCH_CHECK
+    OUTPUT_VARIABLE XLLAMA_MOE_PATCH_CHECK_OUT
+    ERROR_VARIABLE XLLAMA_MOE_PATCH_CHECK_OUT)
+if(NOT XLLAMA_MOE_PATCH_CHECK EQUAL 0)
+    message(FATAL_ERROR "${XLLAMA_MOE_PATCH_CHECK_OUT}" "${XLLAMA_MOE_PATCH_HINT}")
+endif()
+message(STATUS "${XLLAMA_MOE_PATCH_CHECK_OUT}")
 
 # Set directory options before creating targets so llama-common, llama and the
 # ggml C/C++ backends receive the same instrumentation as their callers.
@@ -184,6 +206,11 @@ set_source_files_properties(src/bridge/d3d12_q8_quant.cpp PROPERTIES
     COMPILE_OPTIONS "-ffp-contract=off")
 
 # Optional benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)
+if(XLLAMA_ENABLE_MOE_STREAMING)
+    target_compile_definitions(xllama PUBLIC XLLAMA_MOE_STREAMING=1)
+    target_sources(xllama PRIVATE src/bridge/moe_expert_stream.cpp)
+endif()
+
 if(XLLAMA_BUILD_PROBES)
     target_compile_definitions(xllama PUBLIC XLLAMA_BUILD_PROBES=1)
     target_sources(xllama PRIVATE

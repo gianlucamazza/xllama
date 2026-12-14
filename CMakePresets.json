@@ -53,6 +53,14 @@
       }
     },
     {
+      "name": "linux-moe",
+      "inherits": "linux-test",
+      "displayName": "Linux with tests and the optional CPU MoE expert streaming (#480; scripts/apply-moe-patches.sh)",
+      "cacheVariables": {
+        "XLLAMA_ENABLE_MOE_STREAMING": "ON"
+      }
+    },
+    {
       "name": "linux-ort",
       "inherits": "linux-test",
       "displayName": "Linux with tests, llama.cpp and ORT GenAI (CPU)",
@@ -78,6 +86,10 @@
     {
       "name": "linux-asan",
       "configurePreset": "linux-asan"
+    },
+    {
+      "name": "linux-moe",
+      "configurePreset": "linux-moe"
     },
     {
       "name": "linux-ort",

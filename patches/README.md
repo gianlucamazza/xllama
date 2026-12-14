@@ -33,6 +33,14 @@ upstream `ggml/src/ggml-cpu/ops.h` now uses fixed cache-line sizes and no longer
 references `std::hardware_destructive_interference_size`; there is no matching
 code left to patch. The CPU backend remains statically linked on UWP.
 
+## Optional MoE patches
+
+`patches/moe/` holds the optional CPU expert-streaming series for the SSD MoE contribution ([#480](https://github.com/gianlucamazza/xllama/issues/480)). It is not part of the series above: no ordinary build and no UWP variant applies it. `scripts/apply-moe-patches.sh` applies it on top of the ordinary series, refuses any other base (a submodule commit other than the pin, or a missing ordinary patch) and removes it with `--revert`. CMake checks both directions: `XLLAMA_ENABLE_MOE_STREAMING=ON` (preset `linux-moe`) stops when a MoE patch is missing, and an ordinary configure stops while one is applied, so the resident build always compiles stock kernels.
+
+| File                                      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `moe/0001-cpu-expert-stream-buffer.patch` | Adds a CPU expert-stream buffer type to `ggml-cpu.h` with a provider (`init_tensor`, `acquire`, `release`). Its buffers hold no data. CPU `MUL_MAT_ID` on such a weight leases one expert at a time on thread 0, between two barriers, and passes the slice to the same per-expert kernels (tiled or `vec_dot`) as a resident weight; the tiled entry takes the expert pointer instead of its index. A failed acquire fails the graph with `GGML_STATUS_FAILED` and no later node runs. The llama loader skips the tensors of such a buffer. Not upstream; a candidate to offer after #480 review. |
+
 ## Applying
 
 ```bash

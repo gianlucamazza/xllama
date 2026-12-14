@@ -1785,6 +1785,9 @@ def check_bridge_sources(err, good, root: Path = ROOT):
     # here rather than in someone's memory.
     host_only = {
         "cli.cpp",  # xllama-cli argument parsing; the app has no command line
+        # Optional CPU expert streaming (#480): needs patches/moe/, which no UWP
+        # variant applies; the console stage is #481.
+        "moe_expert_stream.cpp",
     }
     cmake_srcs = set(
         re.findall(

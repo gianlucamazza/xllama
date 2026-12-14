@@ -17,6 +17,8 @@ MSBUILD = "{http://schemas.microsoft.com/developer/msbuild/2003}"
 # Sources that one build deliberately omits, with the reason.
 NOT_IN_UWP = {
     "cli.cpp": "Linux CLI argument parsing; the UWP app has no command line",
+    "moe_expert_stream.cpp": "optional host CPU expert streaming (#480); needs patches/moe/, "
+    "which no UWP variant applies; the console stage is #481",
 }
 NOT_IN_CMAKE = {}
 

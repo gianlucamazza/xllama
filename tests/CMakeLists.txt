@@ -158,6 +158,10 @@ add_executable(xllama-tests
     test_content_filter.cpp
 )
 
+if(XLLAMA_ENABLE_MOE_STREAMING)
+    target_sources(xllama-tests PRIVATE test_moe_expert_stream.cpp)
+endif()
+
 if(XLLAMA_BUILD_PROBES)
     target_sources(xllama-tests PRIVATE
         test_membw.cpp
