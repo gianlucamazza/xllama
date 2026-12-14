@@ -13,28 +13,99 @@
 
 namespace xllama {
 
-// The only explicit chat response_format both backends satisfy. /health lists
-// it under "response_formats".
+// The chat response formats (#1169). "text" is the only one every backend
+// satisfies; the JSON formats constrain a GGUF reply with a grammar derived
+// from a JSON schema (response_format.h). /health lists them under
+// "response_formats".
 inline constexpr char kTextResponseFormat[] = "text";
+inline constexpr char kJsonObjectResponseFormat[] = "json_object";
+inline constexpr char kJsonSchemaResponseFormat[] = "json_schema";
+// The schema a {"type":"json_object"} request is held to: any JSON object.
+inline constexpr char kJsonObjectSchema[] = R"({"type":"object"})";
 
 // A chat request's `response_format`, as the JSON parser saw it.
 struct ApiResponseFormat {
     enum class Kind { Absent, Null, Object, Other };
+    // A member of an object: absent (or null), an object, or another type.
+    enum class Member { Absent, Object, Other };
     Kind kind = Kind::Absent;
     std::size_t members = 0;     // keys of the object
     bool type_is_string = false; // `type` present and a string
     std::string type;
+    // json_schema only.
+    Member json_schema = Member::Absent; // response_format.json_schema
+    Member schema = Member::Absent;      // response_format.json_schema.schema
+    std::string schema_text;             // the schema object, serialized
+    bool name_not_string = false;        // json_schema.name present, not a string
+    bool strict_not_bool = false;        // json_schema.strict present, not a boolean
 };
 
-// Absent or null (OpenAI's "not given") is plain text. An object must be
-// exactly {"type":"text"}: an extra key such as a JSON schema would be a
-// constraint this server silently drops, so it is refused instead.
-inline bool api_response_format_supported(const ApiResponseFormat& f) {
+// What a request's response_format asks for, or why it is refused (400).
+struct ResponseFormatDecision {
+    enum class Kind { Text, JsonObject, JsonSchema };
+    Kind kind = Kind::Text;
+    std::string schema; // JSON text the reply is held to (JSON kinds only)
+    std::string error;  // non-empty: 400 with this message
+    const char* code = "";
+    const char* param = "";
+    bool json() const {
+        return kind != Kind::Text;
+    }
+};
+
+// Absent, null or exactly {"type":"text"} is plain text. {"type":"json_object"}
+// holds the reply to any JSON object; {"type":"json_schema","json_schema":
+// {"schema":{…}}} to that schema, with `name` (a string) and `strict` (a
+// boolean, which does not change enforcement) optional and other keys of
+// json_schema ignored. Any other type, a non-object, or an extra top-level key
+// next to the type (a constraint this server would silently drop) is refused.
+inline ResponseFormatDecision decide_response_format(const ApiResponseFormat& f) {
     using Kind = ApiResponseFormat::Kind;
+    using Member = ApiResponseFormat::Member;
+    ResponseFormatDecision d;
+    const auto refuse = [&d](std::string message, const char* code, const char* param) {
+        d.kind = ResponseFormatDecision::Kind::Text;
+        d.error = std::move(message);
+        d.code = code;
+        d.param = param;
+        return d;
+    };
     if (f.kind == Kind::Absent || f.kind == Kind::Null)
-        return true;
-    return f.kind == Kind::Object && f.members == 1 && f.type_is_string &&
-           f.type == kTextResponseFormat;
+        return d;
+    const char* unsupported = "unsupported_response_format";
+    if (f.kind != Kind::Object || !f.type_is_string)
+        return refuse("response_format must be an object whose type is 'text', 'json_object' or "
+                      "'json_schema'",
+                      unsupported, "response_format");
+    if (f.type == kTextResponseFormat || f.type == kJsonObjectResponseFormat) {
+        if (f.members != 1)
+            return refuse("response_format type '" + f.type + "' takes no other member",
+                          unsupported, "response_format");
+        if (f.type == kJsonObjectResponseFormat) {
+            d.kind = ResponseFormatDecision::Kind::JsonObject;
+            d.schema = kJsonObjectSchema;
+        }
+        return d;
+    }
+    if (f.type != kJsonSchemaResponseFormat)
+        return refuse("response_format type must be 'text', 'json_object' or 'json_schema'",
+                      unsupported, "response_format");
+    if (f.members != 2 || f.json_schema != Member::Object)
+        return refuse("response_format type 'json_schema' needs a json_schema object and no "
+                      "other member",
+                      "invalid_value", "response_format.json_schema");
+    if (f.schema != Member::Object)
+        return refuse("response_format.json_schema.schema must be a JSON schema object",
+                      "invalid_value", "response_format.json_schema.schema");
+    if (f.name_not_string)
+        return refuse("response_format.json_schema.name must be a string", "invalid_value",
+                      "response_format.json_schema.name");
+    if (f.strict_not_bool)
+        return refuse("response_format.json_schema.strict must be a boolean", "invalid_value",
+                      "response_format.json_schema.strict");
+    d.kind = ResponseFormatDecision::Kind::JsonSchema;
+    d.schema = f.schema_text;
+    return d;
 }
 
 // Values of OpenAI generation fields. Absent and JSON null both map to nullptr.
@@ -138,6 +209,21 @@ inline ApiToolClass classify_api_tools(const ApiToolFields& fields) {
     if (tools)
         out.disposition = ApiToolDisposition::Proposal;
     return out;
+}
+
+// A JSON response format is a full grammar over the whole reply; a tool
+// proposal has its template's own grammar (ADR 0005). The two are never mixed.
+inline constexpr char kResponseFormatToolsError[] =
+    "response_format json_object/json_schema cannot be combined with tools";
+
+// The 400 message for a request that asks for both, or "" when it does not.
+// `tool_choice: none` and an empty tool list are plain chat (disposition
+// None), so the JSON format applies there.
+inline const char* response_format_tools_conflict(const ResponseFormatDecision& format,
+                                                  ApiToolDisposition disposition) {
+    const bool proposal =
+        disposition == ApiToolDisposition::Proposal || disposition == ApiToolDisposition::Legacy;
+    return format.json() && proposal ? kResponseFormatToolsError : "";
 }
 
 // max_tokens / max_completion_tokens as the JSON parser hands them over (a

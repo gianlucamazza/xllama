@@ -12,6 +12,7 @@ import os
 import stat
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +142,25 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(errors), 1, errors)
         for needle in needles:
             self.assertIn(needle, errors[0])
+
+
+class PackageTests(Tree):
+    def package(self, stale=False):
+        path = self.root / "xllama.msix"
+        blobs = [cs.header_blob(self.read(t["header"])) for t in self.targets]
+        if stale:
+            blobs[1] = b"old bytecode"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("xllama.exe", b"MZ" + b"\x00".join(blobs))
+            archive.writestr("other.dll", cs.header_blob(self.read(self.targets[1]["header"])))
+        return path
+
+    def test_shaders_must_match_the_bytes_in_the_packaged_executable(self):
+        cs.check_msix_shaders(self.root, self.package())
+
+    def test_stale_shader_fails_even_if_current_bytes_are_in_another_package_member(self):
+        with self.assertRaisesRegex(cs.ShaderError, "main_t128"):
+            cs.check_msix_shaders(self.root, self.package(stale=True))
 
 
 class HashTests(Tree):

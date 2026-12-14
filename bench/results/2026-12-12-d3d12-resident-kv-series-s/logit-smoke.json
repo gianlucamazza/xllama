@@ -1,0 +1,18 @@
+{
+  "short-32": {
+    "positions": 3,
+    "vocab_size": 65536,
+    "max_abs": 0.37651705741882324,
+    "max_position_nmse": 0.0012754205766618112,
+    "top1_matches": 3,
+    "min_top10_overlap": 9
+  },
+  "standard-512": {
+    "positions": 33,
+    "vocab_size": 65536,
+    "max_abs": 0.328016996383667,
+    "max_position_nmse": 0.0008096183574262368,
+    "top1_matches": 33,
+    "min_top10_overlap": 8
+  }
+}

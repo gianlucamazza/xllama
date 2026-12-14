@@ -35,6 +35,10 @@ struct HttpHead {
     // sent; repeats must agree. Absent for curl, SDK and daemon clients.
     bool has_origin = false;
     std::string origin;
+    // The Authorization header as sent (#968: the LAN API token); repeats
+    // must agree.
+    bool has_authorization = false;
+    std::string authorization;
 };
 
 // Offset just past "\r\n\r\n", or npos while the head is incomplete.
@@ -58,6 +62,10 @@ std::string http_json_response(std::string_view status, std::string_view json);
 // (#1168). Other replies carry no Retry-After.
 std::string http_json_response(std::string_view status, std::string_view json,
                                int retry_after_seconds);
+
+// "401 Unauthorized" with `WWW-Authenticate: Bearer` (RFC 6750), for a request
+// the LAN API token refuses (#968).
+std::string http_unauthorized_response(std::string_view json);
 
 // The same reply with any media type, for a route that can answer in plain
 // text (POST /v1/audio/transcriptions with response_format=text).

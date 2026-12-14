@@ -5,7 +5,7 @@
 #
 # Usage:
 #   source ~/.config/xllama/xbox-env
-#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>
+#   ./scripts/validate-api.sh <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|token|settings-token|compat|all>
 #
 #   spike  bind gate only: GET / -> HTTP 200 (proves the StreamSocketListener
 #          survives the Series S firewall/PLM). No inference.
@@ -83,6 +83,18 @@
 #          and all; console-localstate-restore.sh). An unreadable snapshot
 #          stops before the probe.
 #   train  GET /v1/training/status -> JSON with state + usable_samples (#118).
+#   token  LocalState\api-token.txt (#968): writes a random token, restarts the
+#          app, checks discovery stays open, 401 with WWW-Authenticate without
+#          or with a wrong token, 200 with it, then removes the file and
+#          restarts. Refuses to run when api-token.txt already exists. Not
+#          part of `all`.
+#   settings-token  the Settings token buttons (#1195), through the autopilot
+#          api_token op that runs their code: make a token (401 without it,
+#          200 with the token read back from api-token.txt), make a new one
+#          (the old one 401), Settings on screen (a screenshot when
+#          SETTINGS_TOKEN_SHOT names a .png), remove it (open again). No
+#          restart between steps: each change applies to the running listener.
+#          Refuses to run when api-token.txt already exists. Not part of `all`.
 #   compat native Ollama /api/chat and /api/generate (validate-api-compat.py):
 #          NDJSON and JSON framing, refused options and fields, think,
 #          load-only requests, a tool proposal and its replay, and busy while a
@@ -164,6 +176,18 @@ on_exit() {
 }
 trap 'on_exit "$?"' EXIT
 case "${1:-}" in
+token | settings-token)
+	# The token modes write api-token.txt; it runs only on a console without
+	# one, so the exit trap's restore is a delete (#968).
+	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'api-token.txt' || {
+		echo "Error: could not read api-token.txt before the run" >&2
+		exit 1
+	}
+	if [[ "${LOCALSTATE_ORIGINAL[api-token.txt]:-}" != absent ]]; then
+		echo "Error: api-token.txt already exists or could not be read; not probing" >&2
+		exit 1
+	fi
+	;;
 prefs | framing | all)
 	localstate_remember "$DEPLOY" "$PFN" "$TMPDIR_LOCAL" 'training\samples.jsonl' || {
 		echo "Error: could not save training\\samples.jsonl before the run" >&2
@@ -252,6 +276,232 @@ wait_endpoint() {
 
 # --- spike gate ------------------------------------------------------------
 
+# --- token gate (#968) -----------------------------------------------------
+
+# api-token.txt, read when the listener starts: with a token, discovery stays
+# open and every other route answers 401 without the right Bearer token. The
+# file is removed and the app restarted afterwards, so the API is open again.
+validate_token() {
+	echo '=== token: LocalState api-token.txt (#968) ==='
+	local token verdict=0 code
+	token=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+	printf '# validate-api.sh token\n%s\n' "$token" >"${TMPDIR_LOCAL}/api-token.txt"
+	upload_file "${TMPDIR_LOCAL}/api-token.txt"
+	restart_app
+	wait_endpoint 120 || return 1
+	status_of() { curl -sS -m 15 -o "${TMPDIR_LOCAL}/token-body.json" -D "${TMPDIR_LOCAL}/token-head.txt" -w '%{http_code}' "$@" || echo 000; }
+	expect() {
+		local want="$1" label="$2"
+		shift 2
+		code=$(status_of "$@")
+		if [[ "$code" == "$want" ]]; then
+			echo "  ok: ${label} -> ${code}"
+		else
+			echo "  FAIL: ${label} -> ${code}, expected ${want}: $(head -c 300 "${TMPDIR_LOCAL}/token-body.json")"
+			verdict=1
+		fi
+	}
+	expect 200 "GET /health without a token" "${API_URL}/health"
+	if ! python3 -c 'import json,sys; h=json.load(open(sys.argv[1])); sys.exit(0 if h.get("token_required") is True and h["capabilities"].get("api_token") is True else 1)' "${TMPDIR_LOCAL}/token-body.json"; then
+		echo "  FAIL: /health does not report token_required true"
+		verdict=1
+	fi
+	expect 200 "GET /v1/models without a token" "${API_URL}/v1/models"
+	# The protected probe is /api/catalog: it reads the manifest and never waits
+	# on the session, which the app's start-up pre-load holds (/api/ps is busy then).
+	expect 401 "GET /api/catalog without a token" "${API_URL}/api/catalog"
+	if ! grep -qi '^WWW-Authenticate: Bearer' "${TMPDIR_LOCAL}/token-head.txt"; then
+		echo "  FAIL: the 401 has no WWW-Authenticate: Bearer"
+		verdict=1
+	fi
+	expect 401 "GET /api/catalog with a wrong token" -H "Authorization: Bearer ${token%?}0" "${API_URL}/api/catalog"
+	expect 200 "GET /api/catalog with the token" -H "Authorization: Bearer ${token}" "${API_URL}/api/catalog"
+	expect 401 "POST /v1/chat/completions without a token" -H 'Content-Type: application/json' \
+		-d "{\"model\":\"${MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":8}" \
+		"${API_URL}/v1/chat/completions"
+	expect 200 "POST /v1/chat/completions with the token" -H 'Content-Type: application/json' \
+		-H "Authorization: Bearer ${token}" \
+		-d "{\"model\":\"${MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":8}" \
+		"${API_URL}/v1/chat/completions"
+	# Back to an open API: no file, and a listener that has re-read it.
+	delete_file "api-token.txt"
+	restart_app
+	wait_endpoint 120 || return 1
+	expect 200 "GET /api/catalog after the file is removed" "${API_URL}/api/catalog"
+	[[ $verdict -eq 0 ]] && echo "  PASS" || echo "  FAIL"
+	return $verdict
+}
+
+# --- settings-token gate (#1195) --------------------------------------------
+
+# A LocalState file only on a real 200: the portal answers a missing file with
+# an error body, which must not read as a token or a marker.
+fetch_local_200() {
+	local code
+	code=$(curl "${CURL_AUTH[@]}" "${WDP_CURL_TIME_LIMIT[@]}" -o "$2" -w '%{http_code}' \
+		"${BASE_URL}/api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState&filename=$1" \
+		2>/dev/null || echo 000)
+	[[ "$code" == 200 ]]
+}
+
+# Block until the autopilot parks on mark $1 (the label is read back and must
+# match), or fail when the run ends or the time runs out.
+wait_token_mark() {
+	local want="$1" deadline=$((SECONDS + ${2:-240})) out="${TMPDIR_LOCAL}/mark.txt"
+	while ((SECONDS < deadline)); do
+		if fetch_local_200 "autopilot-mark.txt" "$out"; then
+			local label
+			label=$(tr -d '\r\n' <"$out")
+			if [[ "$label" == "$want" ]]; then return 0; fi
+			[[ -n "$label" ]] && {
+				echo "  FAIL: expected mark '${want}', the console says '${label}'"
+				return 1
+			}
+		fi
+		if fetch_local_200 "autopilot-done.txt" "${TMPDIR_LOCAL}/done.txt"; then
+			echo "  FAIL: the autopilot ended before mark '${want}': $(head -c 300 "${TMPDIR_LOCAL}/done.txt")"
+			return 1
+		fi
+		sleep 2
+	done
+	echo "  FAIL: no mark '${want}' within the time allowed"
+	return 1
+}
+
+# 0 when the LocalState listing has no entry $1, 1 when it has, 2 when the
+# portal gave no listing: a failed fetch of the file is not proof it is gone.
+local_entry_absent() {
+	local listing="${TMPDIR_LOCAL}/localstate-list.json" code
+	code=$(curl "${CURL_AUTH[@]}" "${WDP_CURL_TIME_LIMIT[@]}" -o "$listing" -w '%{http_code}' \
+		"${BASE_URL}/api/filesystem/apps/files?knownfolderid=LocalAppData&packagefullname=${PFN}&path=%5CLocalState" \
+		2>/dev/null) || return 2
+	[[ "$code" == 200 ]] || return 2
+	python3 -c '
+import json, sys
+try:
+    items = json.load(open(sys.argv[1]))["Items"]
+except Exception:
+    raise SystemExit(2)
+raise SystemExit(1 if any((i.get("Name") or i.get("Id")) == sys.argv[2] for i in items) else 0)
+' "$listing" "$1"
+}
+
+# The token in api-token.txt now; never printed. Empty when absent.
+read_console_token() {
+	: >"${TMPDIR_LOCAL}/console-token.txt"
+	fetch_local_200 "api-token.txt" "${TMPDIR_LOCAL}/console-token.txt" || return 0
+	grep -v '^#' "${TMPDIR_LOCAL}/console-token.txt" | tr -d '\r' | grep -v '^[[:space:]]*$' | head -1
+}
+
+validate_settings_token() {
+	echo '=== settings-token: Settings make, new token and remove (#1195) ==='
+	local verdict=0 code first second
+	status_of() { curl -sS -m 15 -o "${TMPDIR_LOCAL}/token-body.json" -w '%{http_code}' "$@" || echo 000; }
+	expect() {
+		local want="$1" label="$2"
+		shift 2
+		code=$(status_of "$@")
+		if [[ "$code" == "$want" ]]; then
+			echo "  ok: ${label} -> ${code}"
+		else
+			echo "  FAIL: ${label} -> ${code}, expected ${want}: $(head -c 300 "${TMPDIR_LOCAL}/token-body.json")"
+			verdict=1
+		fi
+	}
+	token_required_is() {
+		curl -sS -m 10 -o "${TMPDIR_LOCAL}/token-body.json" "${API_URL}/health" || true
+		if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("token_required") is (sys.argv[2] == "true") else 1)' \
+			"${TMPDIR_LOCAL}/token-body.json" "$1"; then
+			echo "  ok: /health token_required ${1}"
+		else
+			echo "  FAIL: /health token_required is not ${1}"
+			verdict=1
+		fi
+	}
+	# 160 bits as 32 Crockford base32 characters in 8 groups of 4 (api_auth.h).
+	well_formed() { [[ "$1" =~ ^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$ ]]; }
+	cat >"${TMPDIR_LOCAL}/autopilot.json" <<'JSON'
+{"total_timeout_s": 900, "actions": [
+  {"op": "api_token", "name": "make"},
+  {"op": "mark", "label": "token-made", "timeout_s": 240},
+  {"op": "api_token", "name": "make"},
+  {"op": "mark", "label": "token-new", "timeout_s": 240},
+  {"op": "show_pane", "name": "settings", "label": "token-settings", "timeout_s": 120},
+  {"op": "api_token", "name": "remove"},
+  {"op": "mark", "label": "token-removed", "timeout_s": 240}
+]}
+JSON
+	printf 'go' >"${TMPDIR_LOCAL}/autopilot.flag"
+	delete_file "autopilot-done.txt"
+	delete_file "autopilot-mark.txt"
+	upload_file "${TMPDIR_LOCAL}/autopilot.json"
+	upload_file "${TMPDIR_LOCAL}/autopilot.flag"
+	restart_app
+	wait_endpoint 120 || return 1
+
+	wait_token_mark token-made || return 1
+	first=$(read_console_token)
+	if well_formed "$first"; then echo "  ok: the made token is 8 groups of 4 Crockford characters"; else
+		echo "  FAIL: the made token is not 8 groups of 4 Crockford characters"
+		verdict=1
+	fi
+	token_required_is true
+	expect 401 "GET /api/catalog without a token" "${API_URL}/api/catalog"
+	expect 200 "GET /api/catalog with the made token" -H "Authorization: Bearer ${first}" "${API_URL}/api/catalog"
+	delete_file "autopilot-mark.txt"
+
+	wait_token_mark token-new || return 1
+	second=$(read_console_token)
+	if well_formed "$second" && [[ "$second" != "$first" ]]; then echo "  ok: the new token differs from the first"; else
+		echo "  FAIL: the new token is malformed or the same as the first"
+		verdict=1
+	fi
+	expect 401 "GET /api/catalog with the old token" -H "Authorization: Bearer ${first}" "${API_URL}/api/catalog"
+	expect 200 "GET /api/catalog with the new token" -H "Authorization: Bearer ${second}" "${API_URL}/api/catalog"
+	delete_file "autopilot-mark.txt"
+
+	wait_token_mark token-settings || return 1
+	if [[ -n "${SETTINGS_TOKEN_SHOT:-}" ]]; then
+		if curl "${CURL_AUTH[@]}" "${WDP_CURL_TIME_LIMIT[@]}" -o "$SETTINGS_TOKEN_SHOT" --fail "${BASE_URL}/ext/screenshot" >/dev/null 2>&1; then
+			echo "  Settings screenshot: ${SETTINGS_TOKEN_SHOT}"
+		else
+			echo "  WARN: no Settings screenshot"
+		fi
+	fi
+	delete_file "autopilot-mark.txt"
+
+	wait_token_mark token-removed || return 1
+	local absent=0
+	local_entry_absent "api-token.txt" || absent=$?
+	case $absent in
+	0) echo "  ok: the LocalState listing has no api-token.txt" ;;
+	1)
+		echo "  FAIL: api-token.txt is still in LocalState"
+		verdict=1
+		;;
+	*)
+		echo "  FAIL: no LocalState listing to confirm api-token.txt is gone"
+		verdict=1
+		;;
+	esac
+	token_required_is false
+	expect 200 "GET /api/catalog without a token after Remove" "${API_URL}/api/catalog"
+	expect 200 "GET /api/catalog with the old token after Remove" -H "Authorization: Bearer ${second}" "${API_URL}/api/catalog"
+	delete_file "autopilot-mark.txt"
+
+	local deadline=$((SECONDS + 120))
+	while ((SECONDS < deadline)); do
+		fetch_local_200 "autopilot-done.txt" "${TMPDIR_LOCAL}/done.txt" && break
+		sleep 2
+	done
+	if grep -q '^ok' "${TMPDIR_LOCAL}/done.txt" 2>/dev/null; then echo "  ok: autopilot-done.txt ok"; else
+		echo "  FAIL: autopilot did not finish ok: $(head -c 300 "${TMPDIR_LOCAL}/done.txt" 2>/dev/null)"
+		verdict=1
+	fi
+	[[ $verdict -eq 0 ]] && echo "  PASS" || echo "  FAIL"
+	return $verdict
+}
+
 validate_spike() {
 	echo "=== spike: LAN bind + HTTP 200 ==="
 	start_endpoint
@@ -289,7 +539,8 @@ h = json.loads(sys.argv[1])
 assert h["status"] == "ok" and h["service"] == "xllama", h
 assert isinstance(h["version"], str) and h["version"].count(".") == 3, h["version"]
 assert isinstance(h["api"], int) and h["api"] >= 1, h["api"]
-assert h["response_formats"] == ["text"], h.get("response_formats")
+assert h["response_formats"][0] == "text", h.get("response_formats")
+assert set(h["response_formats"]) <= {"text", "json_object", "json_schema"}, h["response_formats"]
 caps = h["capabilities"]
 for key in ("tools", "tools_stream", "embeddings", "images", "pull", "preferences",
             "training_status", "reasoning_content", "reasoning_tokens", "cached_tokens"):
@@ -522,12 +773,14 @@ print(m[0].get("kind", "") if m else "")
 		verdict=1
 	fi
 
-	# A structured-output request must fail before a missing model is looked up,
+	# A malformed response_format must fail before a missing model is looked up,
 	# even when the client asked for SSE. The error is one HTTP JSON response.
+	# (json_object and json_schema are accepted since #1169; a type the server
+	# does not know stays unsupported_response_format.)
 	local format_status
 	format_status=$(curl -sS -m 15 -o "${TMPDIR_LOCAL}/format-error.json" -w '%{http_code}' \
 		-H 'Content-Type: application/json' \
-		-d '{"model":"xllama-missing-format-test-model","messages":[{"role":"user","content":"Hi"}],"stream":true,"response_format":{"type":"json_object"}}' \
+		-d '{"model":"xllama-missing-format-test-model","messages":[{"role":"user","content":"Hi"}],"stream":true,"response_format":{"type":"xml"}}' \
 		"${API_URL}/v1/chat/completions" || true)
 	if [[ "$format_status" != 400 ]] || ! python3 -c '
 import json, sys
@@ -1701,6 +1954,14 @@ transcribe)
 	validate_spike || exit 1
 	validate_transcribe
 	;;
+token)
+	validate_spike || exit 1
+	validate_token
+	;;
+settings-token)
+	validate_spike || exit 1
+	validate_settings_token
+	;;
 compat)
 	validate_spike || exit 1
 	compat_args=(--tool-model "${TOOLS_MODEL:-$MODEL}" --ort-model "${ORT_MODEL:-}")
@@ -1733,7 +1994,7 @@ all)
 	exit $rc
 	;;
 *)
-	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|compat|all>" >&2
+	echo "Usage: $0 <spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|transcribe|pull|delete|prefs|train|token|settings-token|compat|all>" >&2
 	exit 1
 	;;
 esac

@@ -1,0 +1,54 @@
+{
+  "original_shader": [
+    {
+      "cpu_tok_s": 59.39,
+      "gpu_tok_s": 56.84,
+      "change_percent": -4.293652129988212
+    },
+    {
+      "cpu_tok_s": 59.9,
+      "gpu_tok_s": 57.66,
+      "change_percent": -3.739565943238732
+    },
+    {
+      "cpu_tok_s": 59.8,
+      "gpu_tok_s": 57.41,
+      "change_percent": -3.996655518394654
+    }
+  ],
+  "striped_shader": [
+    {
+      "cpu_tok_s": 59.23,
+      "gpu_tok_s": 61.01,
+      "change_percent": 3.005233834205634
+    },
+    {
+      "cpu_tok_s": 59.88,
+      "gpu_tok_s": 60.98,
+      "change_percent": 1.8370073480293847
+    },
+    {
+      "cpu_tok_s": 59.82,
+      "gpu_tok_s": 61.04,
+      "change_percent": 2.039451688398519
+    }
+  ],
+  "stripe_vs_original_logits": {
+    "short-32": {
+      "positions": 3,
+      "max_abs": 0.0,
+      "max_position_nmse": 0.0,
+      "top1_matches": 3,
+      "min_top10_overlap": 10
+    },
+    "standard-512": {
+      "positions": 33,
+      "max_abs": 0.36113548278808594,
+      "max_position_nmse": 0.0006432773773969063,
+      "top1_matches": 33,
+      "min_top10_overlap": 8
+    }
+  },
+  "original_shader_median_change_percent": -3.996655518394654,
+  "striped_shader_median_change_percent": 2.039451688398519
+}

@@ -128,7 +128,9 @@ TEST_CASE("Ollama: requests xllama cannot honour are refused before admission") 
     CHECK(error(R"({"model":"chat","options":{"stop":[1]}})") ==
           "options.stop must be a string or an array of strings");
     CHECK(error(R"({"model":"chat","options":[]})") == "options must be an object");
-    CHECK(error(R"({"model":"chat","format":"json"})") == "format is unsupported");
+    CHECK(error(R"({"model":"chat","format":"xml"})") == xllama::kOllamaFormatInvalid);
+    CHECK(error(R"({"model":"chat","format":["json"]})") ==
+          "format must be \"json\" or a JSON schema object");
     CHECK(error(R"({"model":"chat","prompt":"x","raw":true})", OllamaRoute::Generate) ==
           "raw is unsupported");
     CHECK(error(R"({"model":"chat","prompt":"x","images":["AA=="]})", OllamaRoute::Generate) ==
@@ -144,6 +146,37 @@ TEST_CASE("Ollama: requests xllama cannot honour are refused before admission") 
     CHECK(error(R"({"model":"chat","format":"","raw":false,"images":[],"logprobs":false,)"
                 R"("top_logprobs":0,"messages":[{"role":"user","content":"x"}]})")
               .empty());
+}
+
+TEST_CASE("Ollama: format becomes the chat body's response_format (#1169)") {
+    for (const auto route : {OllamaRoute::Chat, OllamaRoute::Generate}) {
+        CAPTURE(static_cast<int>(route));
+        const auto body = [route](const char* input) {
+            const auto request = parse_ollama_request(input, route);
+            REQUIRE_MESSAGE(request.error.empty(), request.error);
+            return json::parse(request.body);
+        };
+        const char* user = route == OllamaRoute::Chat
+                               ? R"("messages":[{"role":"user","content":"x"}])"
+                               : R"("prompt":"x")";
+        const std::string as_json = std::string(R"({"model":"chat","format":"json",)") + user + "}";
+        CHECK(body(as_json.c_str())["response_format"] == json{{"type", "json_object"}});
+
+        const std::string as_schema =
+            std::string(R"({"model":"chat","format":{"type":"object","required":["city"]},)") +
+            user + "}";
+        CHECK(body(as_schema.c_str())["response_format"] ==
+              json::parse(R"({"type":"json_schema","json_schema":{"name":"ollama_format",)"
+                          R"("schema":{"type":"object","required":["city"]}}})"));
+
+        // "" and null are absent, as before.
+        for (const char* absent : {R"("format":"",)", R"("format":null,)"}) {
+            const std::string input = std::string(R"({"model":"chat",)") + absent + user + "}";
+            CHECK_FALSE(body(input.c_str()).contains("response_format"));
+        }
+        CHECK(parse_ollama_request(R"({"model":"chat","format":1})", route).error ==
+              xllama::kOllamaFormatInvalid);
+    }
 }
 
 TEST_CASE("Ollama: think maps onto the shared reasoning decision (#648)") {

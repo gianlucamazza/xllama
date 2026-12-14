@@ -87,6 +87,7 @@ void run_d3d12_queues(const std::string& hardware, const std::string& sequence);
 // kGgufGpuLayersKnobAbsent when there is no file. Callers combine it with the
 // catalogue entry through resolve_gguf_gpu_layers (routing_policy.h, D3).
 int gguf_gpu_layers_knob();
+bool gguf_resident_flash_kv_enabled();
 
 // Operator opt-out for hybrid prefix snapshots (GUI and LAN API): the value
 // in LocalState\hybrid-prefix-snapshots.txt, or kPrefixSnapshotsKnobAbsent

@@ -105,3 +105,23 @@ generation prompt, the call marker accepted) on LFM2.5 and Qwen2.5-Coder. The
 patch is xllama's own until upstream carries an equivalent change; the
 alternative, returning an error when a required call is missing, would leave
 the model free to waste the budget and is not chosen.
+
+## Amendment (2026-12-09): response-format grammars
+
+#1169 adds a second grammar source on the same sampler path: a chat request
+with `response_format` `json_object` or `json_schema` (Ollama `format`) is held
+to a grammar that llama.cpp's `json_schema_to_grammar` derives from the schema.
+The converter is used as is, as the template's grammar is here; xllama writes no
+GBNF of its own.
+
+- That grammar is full (not lazy) and constrains plain chat from the reply's
+  first token. It has no triggers and no generation prompt.
+- It is never mixed with a tool grammar: a tool proposal with a JSON response
+  format is refused with 400. `tool_choice: "none"` and `tools: []` are plain
+  chat, so the JSON format applies there.
+- Reasoning is off for such a request (a `<think>` block is outside the
+  grammar). A model that always reasons first is refused.
+- The failure text is now `grammar did not parse` for both sources, with the
+  same 500 and SSE-error mapping.
+
+Contract: [api-endpoint.md](../api-endpoint.md#chat-response-format).

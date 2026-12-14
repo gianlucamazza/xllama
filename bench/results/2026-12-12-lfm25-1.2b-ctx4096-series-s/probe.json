@@ -1,0 +1,100 @@
+{
+  "base": "<console>",
+  "model": "lfm25-1.2b-instruct",
+  "turns": [
+    {
+      "turn": 1,
+      "status": 200,
+      "seconds": 16.0,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 2685,
+        "completion_tokens": 60,
+        "total_tokens": 2745,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "reply": "Il rapporto trimestrale del progetto GIRASOLE-42 analizza le performance commerciali, includendo vendite regionali, costi logistici e ritardi dei fornitori, basandosi su dati raccolti da tre stabilimenti e due magazzini esterni.",
+      "error": null
+    },
+    {
+      "turn": 2,
+      "status": 200,
+      "seconds": 1.88,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 2771,
+        "completion_tokens": 46,
+        "total_tokens": 2817,
+        "prompt_tokens_details": {
+          "cached_tokens": 2745
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "reply": "I temi principali riguardano l'analisi delle vendite, le spese logistiche e i ritardi dei fornitori, con dati raccolti da tre stabilimenti e due magazzini esterni.",
+      "error": null
+    },
+    {
+      "turn": 3,
+      "status": 200,
+      "seconds": 1.22,
+      "finish_reason": "stop",
+      "usage": {
+        "prompt_tokens": 2850,
+        "completion_tokens": 7,
+        "total_tokens": 2857,
+        "prompt_tokens_details": {
+          "cached_tokens": 2817
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "reply": "GIRASOLE-42",
+      "error": null
+    }
+  ],
+  "models_status": 200,
+  "models_entry": {
+    "id": "lfm25-1.2b-instruct",
+    "object": "model",
+    "created": 1797073645,
+    "owned_by": "xllama",
+    "display": "LFM2.5 1.2B Instruct (GGUF · GPU · balanced · QAD)",
+    "model_name": "LFM2.5 1.2B Instruct",
+    "maker": "Liquid AI",
+    "kind": "gguf",
+    "role": "",
+    "n_ctx": 4096,
+    "sampling": {
+      "temperature": 0.1,
+      "top_p": 0.9,
+      "top_k": 50,
+      "repetition_penalty": 1.05,
+      "source": {
+        "temperature": "model",
+        "top_p": "default",
+        "top_k": "model",
+        "repetition_penalty": "model"
+      }
+    },
+    "origin": "override",
+    "capabilities": {
+      "tools": true,
+      "reasoning": false,
+      "reasoning_control": false,
+      "reasoning_budget": false,
+      "embedding": false,
+      "rerank": false,
+      "ollama_chat": true,
+      "response_format": true
+    }
+  },
+  "code_in_turn3": true
+}

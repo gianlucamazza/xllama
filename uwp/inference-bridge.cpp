@@ -19,6 +19,7 @@
 #include "xllama/gpugemv.h"
 #include "xllama/gpustep.h"
 #ifdef XLLAMA_USE_LLAMA
+    #include "ggml-backend.h"
     #include "xllama/d3d12_fault_probe.h"
     #include "xllama/d3d12_queue_probe.h"
     #include "xllama/ggml_d3d12.h"
@@ -158,6 +159,10 @@ int gguf_gpu_layers_knob() {
     return ::xllama::read_local_int("gguf_gpu_layers.txt", ::xllama::kGgufGpuLayersKnobAbsent);
 }
 
+bool gguf_resident_flash_kv_enabled() {
+    return ::xllama::read_local_int("gguf_resident_flash_kv.txt", 0) == 1;
+}
+
 int hybrid_prefix_snapshots_knob() {
     return ::xllama::read_local_int("hybrid-prefix-snapshots.txt",
                                     ::xllama::kPrefixSnapshotsKnobAbsent);
@@ -290,7 +295,10 @@ void main_loop() {
     params.max_length_override = bench_maxlen;
     params.n_threads = bench_threads; // 0 = auto; set by bench-xbox-ort.sh
     params.n_ubatch = bench_ubatch;   // #172: 0 = llama default (512)
-    params.kv_q8 = bench_kvq8 != 0;   // #171: q8_0 KV + flash attention
+    params.resident_flash_kv = ::xllama::read_local_int("bench_resident_kv.txt", 0) == 1;
+    params.resident_flash_budget_cap_mb =
+        std::max(0, ::xllama::read_local_int("bench_resident_kv_budget_cap_mb.txt", 0));
+    params.kv_q8 = bench_kvq8 != 0; // #171: q8_0 KV + flash attention
     params.flash_attn = (bench_flash_attn == 0 || bench_flash_attn == 1) ? bench_flash_attn : -1;
     params.prompt_lookup = bench_prompt_lookup != 0; // #210 W2
     params.n_gpu_layers = bench_gpu_layers;          // D2b: 0 = CPU
@@ -339,7 +347,14 @@ void main_loop() {
     if (bench_prompt_lookup != 0)
         snprintf(host_buf + host_len, sizeof(host_buf) - host_len, "-plookup");
 
+    #ifdef XLLAMA_USE_LLAMA
+    const bool attention_profile = ::xllama::read_local_int("bench_attention_profile.txt", 0) == 1;
+    ggml_backend_set_attention_profile(attention_profile);
+    #endif
     InferenceResult res = ::xllama::run_inference(params);
+    #ifdef XLLAMA_USE_LLAMA
+    ggml_backend_set_attention_profile(false);
+    #endif
     if (params.prompt_lookup) {
         char spec_buf[192];
         snprintf(spec_buf, sizeof(spec_buf),
@@ -391,6 +406,10 @@ void run_logits() {
     // from the requested setting.
     params.n_gpu_layers = ::xllama::read_local_int("logits_gpu_layers.txt", 0);
     params.n_ubatch = ::xllama::read_local_int("logits_ubatch.txt", 0);
+    params.n_ctx = ::xllama::read_local_int("logits_ctx.txt", params.n_ctx);
+    params.resident_flash_kv = ::xllama::read_local_int("bench_resident_kv.txt", 0) == 1;
+    params.resident_flash_budget_cap_mb =
+        std::max(0, ::xllama::read_local_int("bench_resident_kv_budget_cap_mb.txt", 0));
     params.dump_logits_path = resolve_local_path("logits.bin");
     // ADR 0010 part 2: logits_stride.txt = N also writes every Nth prompt
     // position to logits.bin.positions.bin. Absent = last token only.

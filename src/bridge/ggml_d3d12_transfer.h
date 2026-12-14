@@ -343,11 +343,17 @@ template <class B> struct D3d12Transfer {
         int mode = 0;            // ROPE
         int quant = 0;           // GPU quantize of node's input: 1 q8_0, 2 q8_K (ADR 0017)
         std::size_t x_off = 0;   // quantize: the staged F32 input in g.scratch.xq when `staged`
+        const ggml_tensor* fused_norm = nullptr;
+
+        const ggml_tensor* input() const {
+            return fused_norm ? fused_norm->src[0] : node->src[0];
+        }
+        bool quant_reads_pending = false; // direct activation from a GPU producer in this list
     };
 
     // The weight a dispatch reads: src[0] for MUL_MAT / GET_ROWS, the bias for ADD.
     static const ggml_tensor* dispatch_weight(const ggml_tensor* node) {
-        return node->op == GGML_OP_ADD ? node->src[1] : node->src[0];
+        return node->op == GGML_OP_ADD || node->op == GGML_OP_MUL ? node->src[1] : node->src[0];
     }
 
     // Root descriptors hold GPU addresses. Retain each tensor's underlying COM
@@ -355,13 +361,15 @@ template <class B> struct D3d12Transfer {
     // The singleton already owns the scratch used for staged inputs and ROPE tables.
     static void bind_dispatch(Gpu& g, CommandList* cl, const Op& op, GpuAddress xq) {
         const ggml_tensor* node = op.node;
-        if (node->op != GGML_OP_ROPE)
+        if (node->op != GGML_OP_ROPE && node->op != GGML_OP_RMS_NORM && node->op != GGML_OP_GLU)
             cl->SetComputeRootShaderResourceView(1, bind_tensor(g, dispatch_weight(node)));
         cl->SetComputeRootUnorderedAccessView(2, bind_tensor(g, node));
         cl->SetComputeRootUnorderedAccessView(3, op.staged ? xq + op.xq_off
-                                                           : bind_tensor(g, node->src[0]));
+                                                           : bind_tensor(g, op.input()));
         if (node->op == GGML_OP_ROPE)
             cl->SetComputeRootUnorderedAccessView(4, xq + op.tab_off);
+        else if (node->op == GGML_OP_GLU)
+            cl->SetComputeRootUnorderedAccessView(4, bind_tensor(g, node->src[1]));
     }
 
     static void poll_submission_retirement() {

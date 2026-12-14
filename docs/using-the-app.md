@@ -32,9 +32,13 @@ model list in **Settings** works too.
 
 The console needs internet access for the download. After that, the app only
 goes online to download a model you choose and don't have yet. The optional LAN API, off
-by default, accepts connections only from your local network and has no authentication. If the download
+by default, accepts connections only from your local network and needs no token unless one is set (in Settings or with `api-token.txt`). If the download
 fails, the status line says why; press **Run** to try again (your prompt is
-kept). Provisioning via Device Portal or USB
+kept). Each file gets three tries, 1 s and then 2 s apart. A connection that
+drops, a server that stops sending for 60 s, or a file whose SHA-256 does not
+match the catalogue counts as one failed try. So a stalled download ends
+within about 3 minutes with a message such as `Download stalled on
+model.gguf: no data for 60 s`, instead of waiting with the progress bar stuck. A file is complete once the size the catalogue pins has arrived, even if the server keeps the connection open; its SHA-256 then decides. Provisioning via Device Portal or USB
 (`E:\xllama\models\<name>`) is described in
 [model-selection.md](./model-selection.md).
 
@@ -56,7 +60,7 @@ at the end of its text, so what you type is appended.
 
 Video: [`xllama-chat-multiturn.mp4`](media/xllama-chat-multiturn.mp4).
 
-Replies are shown formatted, not as raw Markdown (#851), as they stream and in
+Replies are shown formatted, not as raw Markdown (#851; [console check](../bench/results/2026-12-09-api-dictation-markdown-series-s/README.md)), as they stream and in
 History:
 
 - **bold**, _italic_, ~~strikethrough~~ and `inline code` (in amber);
@@ -156,7 +160,9 @@ model and the microphone (**System default**, or a microphone you pick; when a
 picked one is not connected, dictation uses the default and says so).
 
 The status line names every state: listening, transcribing, **No speech
-heard**, **No microphone found**, **Microphone access was denied** (in
+heard**, **No microphone found**, **The microphone is not available** (a
+microphone is connected but does not open; a muted headset microphone does
+this, so unmute it), **Microphone access was denied** (in
 Developer Mode the console's App privacy cannot change it; reinstalling the app
 asks again), and **Busy** when a reply, an image or a training run is using the
 console. Transcribing takes the console like an image does: a large chat model
@@ -166,6 +172,8 @@ The audio stays in memory and is discarded after the transcription; it is never
 saved ([privacy.md](./privacy.md)).
 
 ## Model tiers: chat, coding, thinking
+
+The picker highlights a starting model and alternatives for balanced chat, a larger chat model, and coding. The labels follow the [Series S benchmark guide](benchmarks.md).
 
 The catalogue is not one model in several sizes. Three kinds behave differently
 in ways you will notice, and the picker does not explain them:
@@ -405,8 +413,18 @@ but n_ctx is C`), and the message goes back into the prompt box so you can
   model under your conversation (the next pad turn transparently re-reads the
   full context). An Ollama client's `keep_alive` never expires or unloads a
   model you are using in the app
-  ([model residency](api-endpoint.md#model-residency-keep_alive-apips)). It is unauthenticated: enable it only on a
-  trusted LAN; see [api-endpoint.md](api-endpoint.md). Open WebUI: see
+  ([model residency](api-endpoint.md#model-residency-keep_alive-apips)). Without a token it is open
+  to every device on your network: enable it only on a trusted LAN; see [api-endpoint.md](api-endpoint.md).
+  Under the address, the **API token** line says whether a token is on, off, or
+  invalid, and names an `api-token.txt` uploaded since the API read it, which
+  **Save** applies. The panel reads the file when Settings opens: after an
+  upload, open Settings again to see it. **Make a token** writes a random token and puts it in force at once;
+  once one is set the button reads **New token (the old one stops working)**.
+  **Show token** / **Hide token** displays it in large characters, hidden again
+  after 30 seconds, when the focus leaves the button, or when Settings closes.
+  Type it in your client as the API key, hyphens included. **Remove token**
+  turns the token off. These buttons act at once; **Save** and **Cancel** do not
+  change them ([API token](api-endpoint.md#api-token-api-tokentxt)). Open WebUI: see
   [api-endpoint.md § Open WebUI](api-endpoint.md#open-webui). Embedding models are API-only
   and do not appear in the chat picker. If another GUI/API download is writing,
   provisioning reports a busy error; retry after that download completes.

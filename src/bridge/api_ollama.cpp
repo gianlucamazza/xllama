@@ -284,7 +284,7 @@ OllamaRequest parse_ollama_request(std::string_view body, OllamaRoute route) {
         if (requested(key, nullptr))
             return fail(std::string(key) + " is unsupported");
     }
-    for (const char* key : {"format", "suffix", "template"}) {
+    for (const char* key : {"suffix", "template"}) {
         if (requested(key, ""))
             return fail(std::string(key) + " is unsupported");
     }
@@ -311,6 +311,20 @@ OllamaRequest parse_ollama_request(std::string_view body, OllamaRoute route) {
             normalized["reasoning_effort"] = think;
         else
             return fail(kOllamaThinkInvalid);
+    }
+    // `format` (#1169): "json" is OpenAI's json_object and a schema object its
+    // json_schema; the chat handler converts either into a grammar. "" and
+    // null are absent.
+    if (requested("format", "")) {
+        const Json& format = input["format"];
+        if (format == "json")
+            normalized["response_format"] = {{"type", "json_object"}};
+        else if (format.is_object())
+            normalized["response_format"] = {
+                {"type", "json_schema"},
+                {"json_schema", {{"name", "ollama_format"}, {"schema", format}}}};
+        else
+            return fail(kOllamaFormatInvalid);
     }
     if (input.contains("options") && !input["options"].is_null()) {
         if (const auto error = normalize_options(input["options"], normalized); !error.empty())

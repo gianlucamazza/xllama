@@ -95,7 +95,7 @@ TEST_CASE("ggml_d3d12: weight types") {
     CHECK(d3d12_weight_type_supported(GGML_TYPE_Q5_K));
     CHECK(d3d12_weight_type_supported(GGML_TYPE_IQ4_XS));
     CHECK(d3d12_weight_type_supported(GGML_TYPE_IQ3_XXS));
-    CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_Q8_0));
+    CHECK(d3d12_weight_type_supported(GGML_TYPE_Q8_0));
     CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_IQ2_XXS));
     CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_F16));
     CHECK_FALSE(d3d12_weight_type_supported(GGML_TYPE_F32));
@@ -107,6 +107,7 @@ TEST_CASE("ggml_d3d12: supports_op rules for MUL_MAT") {
     CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_Q5_K, 2048, 2048)));
     CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_IQ4_XS, 2048, 2048)));
     CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_IQ3_XXS, 2048, 2048)));
+    CHECK(d3d12_mm_supported(decode_desc(GGML_TYPE_Q8_0, 2048, 2048)));
 
     // The buft probe: a weight still in D3D12_Host is refused, so llama.cpp
     // moves on to D3D12_Weights.
@@ -122,7 +123,7 @@ TEST_CASE("ggml_d3d12: supports_op rules for MUL_MAT") {
     CHECK(d3d12_mm_supported(empty));
 
     D3d12MatmulDesc t = d;
-    t.src0_type = GGML_TYPE_Q8_0;
+    t.src0_type = GGML_TYPE_Q5_0; // a weight type the backend does not run
     CHECK_FALSE(d3d12_mm_supported(t));
     t = d;
     t.src1_type = GGML_TYPE_F16;
@@ -159,6 +160,7 @@ TEST_CASE("ggml_d3d12: optional MMV pipelines fall back per type") {
     D3d12MatmulDesc q5 = decode_desc(GGML_TYPE_Q5_K, 2048, 2048);
     D3d12MatmulDesc iq4 = decode_desc(GGML_TYPE_IQ4_XS, 2048, 2048);
     D3d12MatmulDesc iq3 = decode_desc(GGML_TYPE_IQ3_XXS, 2048, 2048);
+    D3d12MatmulDesc q8 = decode_desc(GGML_TYPE_Q8_0, 2048, 2048);
     CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q4_0) == 0);
     CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q4_K) == 0);
     CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q6_K) == 0);
@@ -175,6 +177,18 @@ TEST_CASE("ggml_d3d12: optional MMV pipelines fall back per type") {
     CHECK(d3d12_mm_supported(iq3, kD3d12OptionalMmvIq3Xxs));
     CHECK(d3d12_mm_supported(q5, kD3d12OptionalMmvAll));
     CHECK(d3d12_mm_supported(iq3)); // default: every optional pipeline present
+    // Q8_0's control (PR A0): its own optional bit gates it. Without the bit
+    // Q8_0 stays on the CPU and no other type's placement moves; with it, only
+    // Q8_0 joins. This is what keeps #753 C0's knob-off identity intact for
+    // non-Q8_0 models.
+    CHECK(d3d12_optional_mmv_bit(GGML_TYPE_Q8_0) == kD3d12OptionalMmvQ80);
+    CHECK_FALSE(d3d12_mm_supported(q8, 0));
+    CHECK_FALSE(d3d12_mm_supported(q8, kD3d12OptionalMmvQ5K));
+    CHECK(d3d12_mm_supported(q8, kD3d12OptionalMmvQ80));
+    CHECK(d3d12_mm_supported(q8, kD3d12OptionalMmvAll));
+    CHECK(d3d12_mm_supported(q8));
+    CHECK_FALSE(d3d12_optional_mmv_ready(GGML_TYPE_Q8_0, 0));
+    CHECK(d3d12_optional_mmv_ready(GGML_TYPE_Q8_0, kD3d12OptionalMmvQ80));
 }
 
 TEST_CASE("ggml_d3d12: 3x256 IQ3_XXS is correctness-only for the speed gate") {
@@ -309,6 +323,7 @@ TEST_CASE("ggml_d3d12: kernel emulation matches the CPU backend (q8 activations)
         {GGML_TYPE_Q5_K, 13, 1024},
         {GGML_TYPE_IQ4_XS, 13, 1024},
         {GGML_TYPE_IQ3_XXS, 13, 1024},
+        {GGML_TYPE_Q8_0, 13, 1024},
         // 9 super-blocks: 1890-byte rows, odd rows start 2-byte aligned.
         {GGML_TYPE_Q6_K, 6, 2304},
         // Coder-3B ffn_down width: 43 super-blocks, 9030-byte rows.
@@ -317,6 +332,10 @@ TEST_CASE("ggml_d3d12: kernel emulation matches the CPU backend (q8 activations)
         {GGML_TYPE_Q5_K, 5, 2304},
         // One IQ3_XXS super-block: 98-byte rows, 2-byte aligned.
         {GGML_TYPE_IQ3_XXS, 6, 256},
+        // Q8_0: 34-byte blocks put odd blocks on 2-byte boundaries inside every
+        // row (the ld128 funnel path); 2304 = 9 chunks, 256 = one chunk.
+        {GGML_TYPE_Q8_0, 5, 2304},
+        {GGML_TYPE_Q8_0, 6, 256},
     };
     for (const auto& c : cases) {
         CAPTURE(ggml_type_name(c.t));
@@ -326,6 +345,69 @@ TEST_CASE("ggml_d3d12: kernel emulation matches the CPU backend (q8 activations)
     }
     CHECK(ggml_row_size(GGML_TYPE_Q6_K, 11008) % 4 == 2); // the case the ld32 trick covers
     CHECK(ggml_row_size(GGML_TYPE_IQ3_XXS, 256) % 4 == 2);
+}
+
+TEST_CASE("ggml_d3d12: Q8_0 emulation matches the float64 dequantized product") {
+    // The check-matmul-reference.py pattern on the host: the reference is
+    // dequantize(W) @ dequantize(q8_0(x)) accumulated in float64 from the very
+    // blocks the emulation consumes, so only float summation order separates
+    // them. ADR 0010's declared kernel limit (NMSE 1e-7) is the gate; the
+    // integer dot itself is exact and is also checked block by block below.
+    CHECK(d3d12_activation_type(GGML_TYPE_Q8_0) == GGML_TYPE_Q8_0);
+    struct Case {
+        int n, k, ncols;
+    };
+    const Case cases[] = {{13, 1024, 1}, {5, 2304, 7}, {6, 256, 3}};
+    for (const auto& c : cases) {
+        CAPTURE(c.k);
+        std::mt19937 rng(7u + static_cast<unsigned>(c.n * 13 + c.k + c.ncols));
+        std::uniform_real_distribution<float> uni(-1.f, 1.f);
+        std::vector<float> wf(static_cast<std::size_t>(c.n) * c.k);
+        for (float& v : wf)
+            v = uni(rng);
+        const std::size_t row_bytes = ggml_row_size(GGML_TYPE_Q8_0, c.k);
+        std::vector<std::uint8_t> q(row_bytes * c.n + 8); // slack: 2-byte-aligned dword reads
+        ggml_quantize_chunk(GGML_TYPE_Q8_0, wf.data(), q.data(), 0, c.n, c.k, nullptr);
+        std::vector<float> x(static_cast<std::size_t>(c.k) * c.ncols);
+        for (float& v : x)
+            v = uni(rng);
+        std::vector<float> y(static_cast<std::size_t>(c.n) * c.ncols, -7.f);
+        d3d12_mmv_emulate(GGML_TYPE_Q8_0, q.data(), row_bytes, x.data(), c.k, y.data(), c.n, c.n,
+                          c.k, c.ncols);
+
+        ggml_cpu_init(); // fp16 tables
+        const auto* xt = ggml_get_type_traits_cpu(GGML_TYPE_Q8_0);
+        std::vector<std::uint8_t> xq(ggml_row_size(GGML_TYPE_Q8_0, c.k));
+        const int nblocks = c.k / 32;
+        double num = 0.0, den = 0.0;
+        for (int col = 0; col < c.ncols; ++col) {
+            xt->from_float(x.data() + static_cast<std::size_t>(col) * c.k, xq.data(), c.k);
+            for (int r = 0; r < c.n; ++r) {
+                const std::uint8_t* wrow = q.data() + static_cast<std::size_t>(r) * row_bytes;
+                double ref = 0.0;
+                for (int b = 0; b < nblocks; ++b) {
+                    const std::uint8_t* wb = wrow + b * 34;
+                    const std::uint8_t* xb = xq.data() + b * 34;
+                    ggml_fp16_t dw, dx;
+                    std::memcpy(&dw, wb, 2);
+                    std::memcpy(&dx, xb, 2);
+                    std::int32_t s = 0;
+                    for (int i = 0; i < 32; ++i)
+                        s += static_cast<std::int32_t>(static_cast<std::int8_t>(wb[2 + i])) *
+                             static_cast<std::int32_t>(static_cast<std::int8_t>(xb[2 + i]));
+                    ref += static_cast<double>(ggml_fp16_to_fp32(dw)) *
+                           static_cast<double>(ggml_fp16_to_fp32(dx)) * static_cast<double>(s);
+                }
+                const double diff =
+                    static_cast<double>(y[static_cast<std::size_t>(col) * c.n + r]) - ref;
+                num += diff * diff;
+                den += ref * ref;
+            }
+        }
+        const double nmse = den > 0.0 ? num / den : num;
+        CAPTURE(nmse);
+        CHECK(nmse <= 1e-7);
+    }
 }
 
 TEST_CASE("ggml_d3d12: selftest CSV and non-Windows behaviour") {
@@ -537,6 +619,7 @@ TEST_CASE("ggml_d3d12: GPU-layer request maps to llama params") {
     llama_context_params cp = llama_context_default_params();
     const bool kqv_default = cp.offload_kqv;
     REQUIRE(cp.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_AUTO);
+    CHECK_FALSE(cp.xllama_lfm2_attn_projection_first);
     apply_gguf_gpu_context(0, cp, gguf_gpu_outputs_max(false, false));
     CHECK(cp.offload_kqv == kqv_default);
     CHECK(cp.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_AUTO);
@@ -652,6 +735,62 @@ TEST_CASE("ggml_d3d12: GET_ROWS rules and tied-embedding placement") {
 #if !defined(_WIN32)
     CHECK(ggml_d3d12_weights_buft() == nullptr);
 #endif
+}
+
+TEST_CASE("ggml_d3d12: SwiGLU placement accepts only contiguous split F32 operands") {
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({128 * 1024, nullptr, true}), ggml_free);
+    REQUIRE(ctx);
+    auto* gate = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 129, 2);
+    auto* up = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 129, 2);
+    auto* packed = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 258, 2);
+    auto* padded = ggml_view_2d(ctx.get(), packed, 129, 2, 258 * sizeof(float), 0);
+    CHECK(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), gate, up), nullptr));
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu(ctx.get(), packed), nullptr));
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), padded, up), nullptr));
+    auto* half = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, 129, 2);
+    CHECK_FALSE(d3d12_swiglu_supported(ggml_swiglu_split(ctx.get(), half, half), nullptr));
+}
+
+TEST_CASE("ggml_d3d12: decode Flash Attention placement follows interleaved F16 KV") {
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({128 * 1024, nullptr, true}), ggml_free);
+    REQUIRE(ctx);
+    constexpr int width = 64;
+    constexpr int keys = 1280;
+    constexpr int kv_heads = 8;
+    auto* query = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, width, 1, 32);
+    auto* prefill = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, width, 2, 32);
+    auto* key_storage = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, width * kv_heads, keys);
+    auto* value_storage = ggml_dup_tensor(ctx.get(), key_storage);
+    const auto cache = [&](ggml_tensor* storage) {
+        return ggml_view_3d(ctx.get(), storage, width, keys, kv_heads, storage->nb[1],
+                            width * sizeof(ggml_fp16_t), 0);
+    };
+    auto* key = cache(key_storage);
+    auto* value = cache(value_storage);
+    auto* head_major = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F16, width, keys, kv_heads);
+    auto* mask = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, keys, 1);
+    auto* two_masks = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, keys, 2);
+    const auto flash = [&](ggml_tensor* q, ggml_tensor* k, ggml_tensor* m, float scale) {
+        return ggml_flash_attn_ext(ctx.get(), q, k, value, m, scale, 0.0f, 0.0f);
+    };
+    auto* valid = flash(query, key, mask, 0.125f);
+    CHECK(d3d12_flash_decode_supported(valid, nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(prefill, key, two_masks, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, head_major, mask, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, nullptr, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, two_masks, 0.125f), nullptr));
+    auto* mask_backing = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F16, keys + 8);
+    auto* unaligned_mask = ggml_view_1d(ctx.get(), mask_backing, keys, 4);
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, unaligned_mask, 0.125f), nullptr));
+    auto* key_backing = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F16, width * kv_heads, keys + 1);
+    auto* unaligned_key = ggml_view_3d(ctx.get(), key_backing, width, keys, kv_heads,
+                                       key_backing->nb[1], width * sizeof(ggml_fp16_t), 4);
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, unaligned_key, mask, 0.125f), nullptr));
+    CHECK_FALSE(d3d12_flash_decode_supported(flash(query, key, mask, 0.25f), nullptr));
+    ggml_flash_attn_ext_set_n_kv_max(valid, keys - 1);
+    CHECK_FALSE(d3d12_flash_decode_supported(valid, nullptr));
 }
 
 TEST_CASE("ggml_d3d12: bias ADD rules") {
@@ -867,7 +1006,13 @@ TEST_CASE("d3d12: phase counters never report missing GPU time as zero") {
           std::string::npos);
     s.ts_missing = 1; // one submission without a valid pair invalidates the sum
     CHECK_FALSE(s.gpu_time_valid());
+    s.tracked_bias_submissions = 2;
+    CHECK(format_d3d12_phase("decode", s).find(" tracked_bias_submissions=2\n") !=
+          std::string::npos);
     CHECK(format_d3d12_phase("decode", s).find("gpu_ms=unavailable") != std::string::npos);
+    s.rms_norm_mul_dispatches = 3;
+    CHECK(format_d3d12_phase("decode", s).find(" rms_norm_mul_dispatches=3\n") !=
+          std::string::npos);
 }
 
 TEST_CASE("d3d12: counters are unavailable off Windows") {
@@ -1409,6 +1554,121 @@ TEST_CASE("d3d12 quant cache: ggml allocator reuses a projected tensor for anoth
 }
 
 namespace {
+
+// One arena of F32 storage with tensors bound at chosen float offsets, so a
+// cached q8 copy's source range and a later write's range can be placed
+// exactly. The cached entry covers 256 floats at offset 256 (1024 bytes).
+struct InvalidateFixture {
+    using Context = std::unique_ptr<ggml_context, decltype(&ggml_free)>;
+    using Buffer = std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>;
+
+    static constexpr int kCount = 1024; // floats in the arena
+    static constexpr int kRow = 256;    // floats per cached source
+
+    Context ctx{ggml_init({16 * ggml_tensor_overhead(), nullptr, true}), ggml_free};
+    Buffer arena{
+        ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), kCount * sizeof(float)),
+        ggml_backend_buffer_free};
+    ggml_tensor* storage = nullptr;
+    ggml_tensor* x = nullptr; // the cached copy's source: floats [256, 512)
+
+    InvalidateFixture() {
+        REQUIRE(ctx);
+        REQUIRE(arena);
+        storage = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, kCount);
+        REQUIRE(ggml_backend_tensor_alloc(arena.get(), storage,
+                                          ggml_backend_buffer_get_base(arena.get())) ==
+                GGML_STATUS_SUCCESS);
+        x = ggml_view_1d(ctx.get(), storage, kRow, kRow * sizeof(float));
+    }
+
+    // A distinct owner bound at a float offset in the same arena.
+    ggml_tensor* bound_owner(int offset) {
+        auto* t = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, kRow);
+        auto* base = static_cast<float*>(ggml_backend_buffer_get_base(arena.get()));
+        REQUIRE(ggml_backend_tensor_alloc(arena.get(), t, base + offset) == GGML_STATUS_SUCCESS);
+        return t;
+    }
+
+    // A view of the fixture storage (same owner as x) at a float offset.
+    ggml_tensor* view(int offset) {
+        return ggml_view_1d(ctx.get(), storage, kRow, offset * sizeof(float));
+    }
+
+    static D3d12QuantKey key(const ggml_tensor* t) {
+        return {d3d12_tensor_owner(t), t->data, t->nb[1], GGML_TYPE_Q8_0,
+                static_cast<std::uint32_t>(ggml_row_size(GGML_TYPE_Q8_0, t->ne[0]))};
+    }
+
+    D3d12QuantCache cache_with_x() {
+        D3d12QuantCache cache;
+        cache.insert(key(x), 0, 1);
+        REQUIRE(cache.find(key(x), 1).has_value());
+        return cache;
+    }
+};
+
+} // namespace
+
+TEST_CASE("d3d12 quant cache: invalidate drops a copy whose source is rewritten") {
+    InvalidateFixture f;
+
+    SUBCASE("exact overlap: the same source written again") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.view(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("partial overlap: a distinct owner covering the second half") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.bound_owner(InvalidateFixture::kRow + InvalidateFixture::kRow / 2));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("disjoint: a distinct owner elsewhere in the arena keeps the copy") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.bound_owner(3 * InvalidateFixture::kRow));
+        CHECK(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("distinct-owner address reuse: same address, new owner") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.bound_owner(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("in-place mutation through a view of the same owner") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.view(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("same owner, disjoint view: the owner rule drops conservatively") {
+        // Mirrors needs_flush: views of one owner share a producer boundary,
+        // so any same-owner write invalidates, overlap or not.
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.note_write(f.view(3 * InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+    SUBCASE("invalidate() called directly, without note_write") {
+        D3d12QuantCache cache = f.cache_with_x();
+        cache.invalidate(f.bound_owner(InvalidateFixture::kRow));
+        CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    }
+}
+
+TEST_CASE("d3d12 quant cache: invalidate drops only the entries a write touches") {
+    InvalidateFixture f;
+    auto* other = f.bound_owner(3 * InvalidateFixture::kRow);
+    D3d12QuantCache cache;
+    cache.insert(InvalidateFixture::key(f.x), 0, 1);
+    cache.insert(InvalidateFixture::key(other), 512, 1);
+    REQUIRE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    REQUIRE(cache.find(InvalidateFixture::key(other), 1).has_value());
+
+    cache.note_write(f.bound_owner(InvalidateFixture::kRow + InvalidateFixture::kRow / 2));
+    CHECK_FALSE(cache.find(InvalidateFixture::key(f.x), 1).has_value());
+    const auto kept = cache.find(InvalidateFixture::key(other), 1);
+    REQUIRE(kept.has_value());
+    CHECK(kept->off == 512);
+}
+
+namespace {
 struct FakeD3d12Counters {
     static inline int resets = 0;
     static inline int takes = 0;
@@ -1467,7 +1727,7 @@ TEST_CASE("D3d12PhaseMeter: one phase bracket for run_inference and the session 
     CHECK_FALSE(host.take("prefill").has_value());
 }
 
-TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked (#1024, #753)") {
+TEST_CASE("d3d12 backend options: read from the eight knob files, off unless asked (#1024, #753)") {
     using xllama::D3d12BackendOptions;
     std::vector<std::string> asked;
     const auto none = xllama::d3d12_backend_options_from([&](const char* name) {
@@ -1480,11 +1740,15 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK_FALSE(none.dispatch_timing);
     CHECK(none.prefill_columns == 1);
     CHECK_FALSE(none.segment);
+    CHECK_FALSE(none.rms_norm);
+    CHECK_FALSE(none.swiglu);
+    CHECK_FALSE(none.flash_decode);
     // The backend reads exactly these files, each once.
     std::sort(asked.begin(), asked.end());
     CHECK(asked == std::vector<std::string>{"d3d12-bias-add.txt", "d3d12-dispatch-timing.txt",
-                                            "d3d12-gpu-quant.txt", "d3d12-prefill-columns.txt",
-                                            "d3d12-rope.txt", "d3d12-segment.txt"});
+                                            "d3d12-flash-decode.txt", "d3d12-gpu-quant.txt",
+                                            "d3d12-prefill-columns.txt", "d3d12-rope.txt",
+                                            "d3d12-segment.txt", "d3d12-swiglu.txt"});
 
     const auto all = xllama::d3d12_backend_options_from([](const char* name) {
         return std::string(name) == "d3d12-prefill-columns.txt" ? std::string(" 4\n")
@@ -1496,6 +1760,9 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK(all.dispatch_timing);
     CHECK(all.prefill_columns == 4);
     CHECK(all.segment);
+    CHECK(all.rms_norm);
+    CHECK(all.swiglu);
+    CHECK(all.flash_decode);
 
     // One knob does not switch another on, and a value that is not the knob's
     // "on" stays off (the parsers of d3d12_flag_enabled / d3d12_prefill_columns).
@@ -1515,4 +1782,14 @@ TEST_CASE("d3d12 backend options: read from the six knob files, off unless asked
     CHECK_FALSE(one.dispatch_timing);
     CHECK(one.prefill_columns == 1);
     CHECK_FALSE(one.segment);
+}
+
+TEST_CASE("ggml_d3d12: resident KV context accepts the bounded catalogue configuration") {
+    constexpr auto model = "models/LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf";
+    CHECK(d3d12_flash_context_supported(model, 2048, true, GGML_TYPE_F16, GGML_TYPE_F16));
+    CHECK_FALSE(d3d12_flash_context_supported(model, 2049, true, GGML_TYPE_F16, GGML_TYPE_F16));
+    CHECK_FALSE(d3d12_flash_context_supported(model, 2048, false, GGML_TYPE_F16, GGML_TYPE_F16));
+    CHECK_FALSE(d3d12_flash_context_supported(model, 2048, true, GGML_TYPE_Q8_0, GGML_TYPE_F16));
+    CHECK_FALSE(
+        d3d12_flash_context_supported("other.gguf", 2048, true, GGML_TYPE_F16, GGML_TYPE_F16));
 }

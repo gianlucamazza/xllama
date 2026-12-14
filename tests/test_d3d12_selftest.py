@@ -51,7 +51,19 @@ CAPS_V4 = dict(CAPS_V3, schema_version=4, shader_model_highest="6.7")
 
 def receipt(profile):
     with (RECEIPTS / f"d3d12-selftest-b47fe34-{profile}.csv").open() as stream:
-        return list(csv.DictReader(stream))
+        rows = list(csv.DictReader(stream))
+    # The 2026-11-24 receipts predate the Q8_0 selftest cases (PR A0), so the
+    # contract inventory expects rows no recorded receipt carries yet.
+    # Synthesize them from a recorded row: these fixtures test the verifier's
+    # inventory, floor and tolerance logic, not Q8_0 hardware numbers, which
+    # stay pending a Series S receipt.
+    seen = {(r["type"], int(r["n"]), int(r["k"]), int(r["ncols"])) for r in rows}
+    template = next(r for r in rows if r["type"] == "q4_0")
+    for typ, n, k, ncols in gate.CONTRACT.mul_mat_cases:
+        if (typ, n, k, ncols) not in seen:
+            rows.append(dict(template, type=typ, n=str(n), k=str(k), ncols=str(ncols),
+                             rel_err="1e-07", gpu_ms="0.1", packed_gbs="150"))
+    return rows
 
 
 def verify(rows, fields=None, **profile):
@@ -162,13 +174,22 @@ esac
             caps_file.write_text(json.dumps(CAPS))
             marker = "[xllama] d3d12be.flag detected -> headless d3d12 backend selftest\n"
             run_log.write_text(marker + GAME_LOG + ROPE_LOG)
+            # The fake console returns this CSV as the fresh receipt; write the
+            # augmented fixture (see receipt()) instead of the recorded file,
+            # which predates the Q8_0 cases.
+            receipt_file = work / "receipt.csv"
+            rows = receipt("rope")
+            with receipt_file.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(rows)
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", XBOX_ENV="/dev/null",
                        XLLAMA_SOURCE_ROOT=str(ROOT),
                        XBOX_IP="fake", STARTED=str(started), STOPPED=str(work / "stopped"),
                        LOG_FETCHED=str(work / "log-fetched"),
                        RUN_LOG=str(run_log), CAPS_FILE=str(caps_file), XLLAMA_EXPECTED_PFN="",
                        SENT=str(work / "sent"), PENDING=str(work / "pending"), XLLAMA_BENCH_HARDWARE="",
-                       RECEIPT=str(RECEIPTS / "d3d12-selftest-b47fe34-rope.csv"))
+                       RECEIPT=str(receipt_file))
             def run(listing, *options, **changes):
                 return subprocess.run([driver, "--out", work / "out.csv", "--force",
                                        "--require-rope", *options],
@@ -440,7 +461,7 @@ esac
 
     def test_optional_pipeline_diagnostic(self):
         rows = receipt("off")
-        for typ in ("q5_k", "iq4_xs", "iq3_xxs"):
+        for typ in ("q5_k", "iq4_xs", "iq3_xxs", "q8_0"):
             sub = [r for r in rows if r["type"] != typ]
             log = f"[xllama] d3d12: optional {typ} t64 pipeline unavailable: HRESULT — type stays on CPU\n"
             self.assertEqual(verify(sub, log=log, allow_unavailable=True), len(sub))
@@ -448,6 +469,45 @@ esac
                                     (sub, dict(allow_unavailable=True))]:
                 with self.subTest(typ=typ, args=args), self.assertRaises(ValueError):
                     verify(candidate, **args)
+
+    def test_require_q8_0_warp_profile(self):
+        # The WARP signing profile: a Q8_0 PSO that failed to create degrades
+        # silently to the CPU, so the receipt must prove the rows executed.
+        # Console receipts keep accepting the unavailable state.
+        rows = receipt("off")
+        self.assertEqual(sum(r["type"] == "q8_0" for r in rows), 5)
+        sub = [r for r in rows if r["type"] != "q8_0"]
+        log = "[xllama] d3d12: optional q8_0 t64 pipeline unavailable: HRESULT — type stays on CPU\n"
+        self.assertEqual(verify(rows, log="", allow_unavailable=True, require_q8_0=True), len(rows))
+        self.assertEqual(verify(sub, log=log, allow_unavailable=True), len(sub))
+        with self.assertRaisesRegex(ValueError, "q8_0 pipeline unavailable"):
+            verify(sub, log=log, allow_unavailable=True, require_q8_0=True)
+        with self.assertRaisesRegex(ValueError, "missing cases"):
+            verify(sub, log="", allow_unavailable=True, require_q8_0=True)
+        bad = [dict(r, d3d12_ran="0") if r["type"] == "q8_0" else r for r in rows]
+        with self.assertRaisesRegex(ValueError, "requires"):
+            verify(bad, log="", require_q8_0=True)
+        with tempfile.TemporaryDirectory() as temp:
+            path, run_log = Path(temp) / "out.csv", Path(temp) / "run.log"
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(sub)
+            args = [sys.executable, SPEC.origin, path, "--require-q8-0", "--allow-unavailable-mmv"]
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertIn("profile requires --run-log", result.stderr)
+            run_log.write_text(log)
+            result = subprocess.run(args + ["--run-log", run_log], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("q8_0 pipeline unavailable", result.stderr)
+            with path.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+                writer.writeheader()
+                writer.writerows(rows)
+            run_log.write_text("")
+            result = subprocess.run(args + ["--run-log", run_log], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("GATE=PASS", result.stdout)
 
     def test_cli_status_with_rope_and_decode_floor_boundaries(self):
         rows = receipt("rope")
@@ -558,9 +618,19 @@ esac
                     self.assertEqual(result.returncode, code, result.stderr)
                     self.assertIn(verdict, result.stdout + result.stderr)
 
+    def test_q8_tail_checks_correctness_without_throughput(self):
+        rows = receipt("off")
+        tail = next(r for r in rows if r["type"] == "q8_0" and r["n"] == "5")
+        tail["packed_gbs"] = "0.25"
+        self.assertEqual(verify(rows), len(rows))
+        tail["rel_err"] = "0.1"
+        with self.assertRaisesRegex(ValueError, "rel_err"):
+            verify(rows)
+
     def test_numeric_floors_and_tolerance(self):
         rows = receipt("off")
-        for typ, key, value in (("q4_0", "packed_gbs", "99.99"), ("iq3_xxs", "packed_gbs", "54.99"),
+        for typ, key, value in (("q4_0", "packed_gbs", "99.99"), ("q8_0", "packed_gbs", "99.99"),
+                                ("iq3_xxs", "packed_gbs", "54.99"),
                                 ("q6_k", "rel_err", "0.000011"), ("get_rows_q6_k", "rel_err", "1e-9")):
             corrupted = [r.copy() for r in rows]
             next(r for r in corrupted if r["type"] == typ)[key] = value

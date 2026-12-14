@@ -1,0 +1,3 @@
+{"overlap_requested_model": "lfm25-350m", "http": 503, "active_stream_completed": true, "retry_after_s": 15, "contender_wait_s": 28.83}
+{"model": "lfm25-350m", "context": 2048, "tokens": 16}
+{"model": "lfm25-1.2b-instruct", "context": 2048, "tokens": 16}

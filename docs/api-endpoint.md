@@ -111,6 +111,13 @@ live XAML chat UI.
   or an invalid value keeps auto-detect. Threads are a tuning knob, not load
   identity, so a change applies on the next session create.
 
+The shared GGUF chat session accepts the Series S operator opt-in
+`LocalState\gguf_resident_flash_kv.txt=1` for the qualified LFM2.5 context
+and F16 KV layout. It requires the Flash decode pipeline selected by
+`LocalState\d3d12-flash-decode.txt=1` and uses the same memory admission and
+CPU KV fallback for UI and LAN requests. A changed opt-in value changes the
+resident session's load identity.
+
 **Foreground only.** The endpoint dies when the app leaves the foreground (UWP Process
 Lifetime Management — no always-on system service). On Xbox this is stricter than on PC: if
 the package is game-classified (Device Portal _"Treat UWP apps as games by default"_) it is
@@ -138,7 +145,32 @@ Browsers always send `Origin` on such a request, and a page cannot set it. So th
 
 The file is read when the listener starts. Turn the endpoint off and on in **Settings → LAN API** to apply a change. The log records the policy in force (`api: browser origins …`) and every refusal (`api: refused origin …`).
 
-This blocks web pages. It does not protect the traffic itself. The endpoint is plain HTTP, and a UWP app cannot serve TLS ([`UpgradeToSslAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.upgradetosslasync) is client-only), so anyone who can watch the LAN can read prompts and replies. An access token for the routes that change the console is [#968](https://github.com/gianlucamazza/xllama/issues/968)'s next step.
+This blocks web pages. It does not protect the traffic itself. The endpoint is plain HTTP, and a UWP app cannot serve TLS ([`UpgradeToSslAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.upgradetosslasync) is client-only), so anyone who can watch the LAN can read prompts and replies.
+
+### API token (`api-token.txt`)
+
+Other hosts on the LAN can call every route unless a token is set ([#968](https://github.com/gianlucamazza/xllama/issues/968)). Put one in `LocalState\api-token.txt` and every route except discovery needs `Authorization: Bearer <token>`. That is the header OpenAI-compatible clients send for an API key: in Open WebUI, the OpenAI SDK or Continue.dev, set the token as the API key.
+
+**From the pad:** **Settings → LAN API** shows whether a token is on, off or invalid, and has three buttons ([#1195](https://github.com/gianlucamazza/xllama/issues/1195)). **Make a token** (**New token** once one is set) writes a random one and applies it at once; the old token stops working with the next request. **Show token** displays it large enough to read from a couch and hides it again after 30 seconds, when the focus leaves the button, or when Settings closes. **Remove token** deletes the file and opens the API again. A made token is 160 random bits in 32 characters from `0-9 A-Z` without `I L O U`, in groups of four joined by `-` (`7K3Q-M0XA-…`). The hyphens are part of the token: send it as shown.
+
+Making, replacing and removing a token were checked on Series S through the autopilot `api_token` op, which calls the functions behind the buttons (`validate-api.sh settings-token`; not a pad press), in [`2026-12-10-settings-token-series-s`](../bench/results/2026-12-10-settings-token-series-s/README.md).
+
+Checked on Series S (`validate-api.sh token`) in [`2026-12-09-api-dictation-markdown-series-s`](../bench/results/2026-12-09-api-dictation-markdown-series-s/README.md).
+
+| `LocalState\api-token.txt`         | Effect                                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| absent (default)                   | No token: every route is served, as before                                                                             |
+| one token                          | Routes other than discovery answer **`401`** with `WWW-Authenticate: Bearer` unless the request sends `Bearer <token>` |
+| no token, two, or an invalid token | Fail closed: every route except discovery answers `401` until the file is fixed, and the log says why                  |
+
+- The token is one line of at least 16 characters from `A-Z a-z 0-9 - . _ ~ + /`, optionally ending in `=` (RFC 6750). Lines starting with `#` and blank lines are ignored. Use a random one, for example `openssl rand -hex 32` or `python3 -c "import secrets; print(secrets.token_hex(32))"`.
+- **Discovery stays open:** `GET /health` (and `/`), `GET /v1/models`, `GET /api/tags`, `GET /api/version`, and the CORS preflight. A client can find the console and read `token_required` in `/health`. Every other route needs the token, including an unknown path, so a route added later is protected too.
+- The `401` body has the route family's shape: OpenAI `{"error":{…,"code":"invalid_api_key"}}`, or Ollama `{"error":"…"}` under `/api/`. The browser-origin check above runs first.
+- The buttons in Settings apply a change at once. A file uploaded with Device Portal is read when the listener starts, and again when **Save** in Settings leaves the LAN API on; until then Settings says the file has changed. The log records the policy as `api: token on (64-character token)`, giving the length and never the token, and records each refusal as `api: refused <method> <path> (no token|wrong token|invalid token file)`.
+- The token travels in the clear, like the rest of the traffic. It keeps other hosts and pages on the LAN from using the console, not someone who can watch the network.
+- The token is compared in constant time for a given length.
+
+Check it from another host with `scripts/validate-api.sh token`. It refuses to run if a token is already set.
 
 ### Open WebUI
 
@@ -154,9 +186,10 @@ model-management routes xllama does not have.
    after a short window, when you press **Hide**, or when focus leaves the
    button.
 2. In Open WebUI, go to **Admin Settings → Connections → OpenAI API** and add a
-   connection. URL `http://<console IP>:<port>/v1`, API key empty: the endpoint
-   has no authentication, so use a trusted LAN only. If Open WebUI runs in
-   Docker, use the console's LAN address, not localhost.
+   connection. URL `http://<console IP>:<port>/v1`. Set the API key to the
+   console's token if `LocalState\api-token.txt` has one
+   ([API token](#api-token-api-tokentxt)); leave it empty otherwise. If Open
+   WebUI runs in Docker, use the console's LAN address, not localhost.
 3. Select a tool-capable GGUF such as `lfm25-350m` for native function
    calling. For plain chat on ONNX, edit the model under **Admin → Models →
    Capabilities** and turn off **Builtin Tools**. Remove any tools attached to
@@ -281,10 +314,12 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
     "transcriptions": true,
     "delete": true,
     "rerank": true,
-    "ollama_show": true
+    "ollama_show": true,
+    "api_token": true
   },
   "sampling": ["temperature", "top_p", "top_k", "repetition_penalty", "seed"],
-  "response_formats": ["text"],
+  "response_formats": ["text", "json_object", "json_schema"],
+  "token_required": false,
   "runtime": {
     "llama_cpp": "8642541",
     "patches": [
@@ -292,7 +327,9 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
       "0004-recurrent-state-fill-zero",
       "0005-required-tool-call-no-content-prefix",
       "0006-peg-escape-control-chars-in-tool-args",
-      "0007-lfm2-undeclared-tool-calls-in-auto"
+      "0007-lfm2-undeclared-tool-calls-in-auto",
+      "0008-headless-attention-profile",
+      "0009-lfm2-flash-projection-order"
     ]
   }
 }
@@ -324,7 +361,13 @@ llama.cpp-only bench lane reports `false`. `delete` means the build serves
 [Model removal](#model-removal-delete-apidelete). `rerank` means the build
 serves [Rerank](#rerank-post-v1rerank); it needs llama.cpp. `ollama_show`
 means the build serves `GET /api/version` and `POST /api/show`
-([Ollama connection checks](#ollama-connection-checks-apiversion-apishow)). `runtime`
+([Ollama connection checks](#ollama-connection-checks-apiversion-apishow)).
+`response_formats` lists the chat `response_format` types the build accepts:
+`text`, and `json_object` and `json_schema` in a build with llama.cpp
+([Chat response format](#chat-response-format)).
+`api_token` means the build enforces `LocalState\api-token.txt`, and
+`token_required` says whether one is set now, so routes other than discovery
+need `Authorization: Bearer <token>` ([API token](#api-token-api-tokentxt)). `runtime`
 names the llama.cpp commit the build compiles (llama.cpp's own build info; the
 commit only, since its build number counts the submodule history and reads 1 in
 a shallow checkout) and the patches applied to it
@@ -344,7 +387,7 @@ and adds non-standard fields that clients may ignore:
 | `kind`         | `gguf`, `ort-genai` or `diffusion`                                                                                                                                                                                                                                                                                    |
 | `role`         | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (a cross-encoder reranker, not a chat model; #558)                                                                                                                                             |
 | `n_ctx`        | Context the session uses: the resident session's for the active model, else what a session of that entry opens with (`catalogue_n_ctx`: 512 floor, ONNX capped at 8192)                                                                                                                                               |
-| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `rerank` (`/v1/rerank` serves it), `ollama_chat` (see below)                                                                                         |
+| `capabilities` | `tools` (the GGUF chat template renders a tool schema, the same check a tool proposal makes), `reasoning`, `reasoning_control`, `reasoning_budget`, `embedding`, `rerank` (`/v1/rerank` serves it), `ollama_chat` (see below), `response_format` (see below)                                                          |
 | `sampling`     | Chat models only: the `temperature`, `top_p`, `top_k` and `repetition_penalty` a request that sets none of them gets, and a `source` per field (`default` or `model`)                                                                                                                                                 |
 | `origin`       | Where the model comes from: `catalogue` (downloaded from the signed catalogue), `override` (the operator's LocalState `manifest.json`), `trained` (trained on this console, kept in `LocalState\trained\`), or `custom` (files the catalogue does not describe)                                                       |
 | `trained`      | Trained models only: `base` (the catalogue id it was trained from, or `null` for an uploaded base file), `base_source`, `method`, `created` (UTC), `samples` and `adapter` (`true` for a LoRA adapter applied at load to its `base`, which must be downloaded for the model to be listed), from its `provenance.json` |
@@ -360,6 +403,9 @@ change that ([Reasoning control](#reasoning-control-reasoning_effort-enable_thin
 `reasoning_budget` is whether a request may cap that reasoning: a GGUF chat model
 that reasons in `<think>` tags, by default or on request
 ([Reasoning budget](#reasoning-budget-reasoning_budget_tokens)).
+`response_format` is whether a `json_object` or `json_schema` response format
+can constrain the model's replies: a GGUF chat model that does not always reason
+first ([Chat response format](#chat-response-format)).
 
 `sampling` comes from one rule (`include/xllama/model_sampling.h`): the global
 defaults, then the model's catalogue values, then the request. A model entry in
@@ -453,22 +499,23 @@ speeds are not measured ([editions.md](editions.md)).
 }
 ```
 
-| Field          | Meaning                                                                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                                             |
-| `display`      | Catalogue display name                                                                                                                                                |
-| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                          |
-| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                     |
-| `kind`         | `gguf` or `ort-genai`                                                                                                                                                 |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (#558)                                         |
-| `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                                           |
-| `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                                             |
-| `installed`    | `true` when `/v1/models` lists the id                                                                                                                                 |
-| `pullable`     | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat, embedding, transcription or rerank, Store signature, no override  |
-| `recommended`  | `true` on the one chat model the catalogue recommends (`recommended` in the manifest); the app preselects it in the model choice, and nothing downloads it on its own |
-| `measured`     | Series S figures copied from the entry's row in `docs/benchmarks.md` (`decode_tps`, `prefill_tps`, `peak_mib`); absent when the catalogue has none                    |
-| `sampling`     | Chat models only (absent for `embedding`): the `/v1/models` `sampling` object, from the bundled entry                                                                 |
-| `capabilities` | What is known without the file: `reasoning` and `embedding`. `tools` is not here: it reads the GGUF's chat template, so only `/v1/models` has it                      |
+| Field           | Meaning                                                                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                                             |
+| `display`       | Catalogue display name                                                                                                                                                |
+| `model_name`    | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                          |
+| `maker`         | Who trained the model, from its card; absent when the catalogue does not state it                                                                                     |
+| `kind`          | `gguf` or `ort-genai`                                                                                                                                                 |
+| `role`          | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (#558)                                         |
+| `n_ctx`         | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                                           |
+| `size_bytes`    | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                                             |
+| `installed`     | `true` when `/v1/models` lists the id                                                                                                                                 |
+| `pullable`      | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat, embedding, transcription or rerank, Store signature, no override  |
+| `recommended`   | `true` on the one chat model the catalogue recommends (`recommended` in the manifest); the app preselects it in the model choice, and nothing downloads it on its own |
+| `suggested_for` | Optional picker suggestion. Values are `balanced_chat`, `larger_chat` and `coding`. Unknown values are ignored.                                                       |
+| `measured`      | Series S figures copied from the entry's row in `docs/benchmarks.md` (`decode_tps`, `prefill_tps`, `peak_mib`); absent when the catalogue has none                    |
+| `sampling`      | Chat models only (absent for `embedding`): the `/v1/models` `sampling` object, from the bundled entry                                                                 |
+| `capabilities`  | What is known without the file: `reasoning` and `embedding`. `tools` is not here: it reads the GGUF's chat template, so only `/v1/models` has it                      |
 
 `pullable` comes from the same descriptor and admission `POST /api/pull` builds
 (`api_pull_model_allowed` in `include/xllama/api_pull_policy.h`), so it is
@@ -557,7 +604,12 @@ same ones; only the reply is written as native Ollama objects.
 - An empty `messages` (or none) on `/api/chat`, or an empty or missing
   `prompt` on `/api/generate`, loads the model and answers one JSON object
   with `done_reason: "load"`.
-- Refused with 400 before admission: `format` (structured output), `images`,
+- `format` is `"json"` or a JSON schema object, read as `response_format`
+  `{"type":"json_object"}` or `{"type":"json_schema","json_schema":{"name":"ollama_format","schema":<object>}}`,
+  so the [Chat response format](#chat-response-format) rules and errors apply;
+  `""` and `null` mean absent, and anything else is 400
+  `format must be "json" or a JSON schema object`.
+- Refused with 400 before admission: `images`,
   `raw`, `suffix`, `template`, `context`, `logprobs`, `top_logprobs`, and a
   message's `images`, when set to anything but their empty default; a `model`
   that is not a plain id. An ONNX or embedding model is 400 naming
@@ -742,7 +794,11 @@ Streaming returns chunked `application/x-ndjson`: status records report download
 model loading, followed by `{"status":"success"}`. A failure after streaming starts is an
 NDJSON `{"error":"..."}` record. When the files to fetch do not fit on the LocalState
 volume, that record is `Not enough storage for this model: needs N MB, M MB available`
-and no bytes are downloaded. With `stream:false`, the endpoint waits and returns one
+and no bytes are downloaded. Each file gets three tries
+(`download_retry.h`, #1192): a network error, a 429 or 5xx status, a SHA-256
+mismatch, or no data for 60 s fetches it again after a 1 s, then 2 s, pause. The
+record after the last try names the cause, for example
+`Download stalled on <file>: no data for 60 s`. With `stream:false`, the endpoint waits and returns one
 JSON result. The API pull gate spans transfer and model loading. A simultaneous
 API pull receives HTTP 409 when its handler overlaps; the WinRT listener may
 otherwise dispatch the handlers sequentially. GUI downloads, USB import and explicit
@@ -1105,23 +1161,57 @@ Series S (2026-10-16, `lfm25-1.2b-instruct`, 52-token reply): first byte at 11 m
 
 ### Chat response format
 
-When `GET /health` contains `"response_formats":["text"]`, omit
-`response_format`, send `null` (OpenAI's "not given") or send `{"type":"text"}`
-for ordinary chat. All other values, including `json_object`, `json_schema`
-and extra object members, receive HTTP 400 with `error.code` equal to
-`unsupported_response_format` and `error.param` equal to `response_format`.
-This validation precedes compute admission, model lookup and the SSE response
-head, as does the check that the body is JSON (`invalid JSON body`).
-The decision is `api_response_format_supported` in `include/xllama/api_policy.h`. Tool proposals keep their own grammar and execution boundary.
-Earlier packages omitted the discovery field and could silently ignore an
-explicit format. A client requiring structured output must verify support
-before sending a request.
+`GET /health` lists the accepted types in `response_formats`. A build with
+llama.cpp lists `["text","json_object","json_schema"]`; one without lists
+`["text"]`. Earlier packages accept only text.
+Checked on Series S in [`2026-12-09-api-dictation-markdown-series-s`](../bench/results/2026-12-09-api-dictation-markdown-series-s/README.md).
+
+- **Text:** omit `response_format`, send `null` (OpenAI's "not given") or send
+  `{"type":"text"}`.
+- **`{"type":"json_object"}`:** the reply is one JSON object.
+- **`{"type":"json_schema","json_schema":{"name":…,"schema":{…},"strict":…}}`:**
+  the reply follows `schema`, which is required and must be an object. `name`
+  (a string) and `strict` (a boolean) are optional, and `strict` does not change
+  enforcement. Other keys of `json_schema` are ignored.
+
+The output is constrained by a grammar derived from the schema: llama.cpp's
+`json_schema_to_grammar` at the pin, used as is
+([grammar notes](https://github.com/ggml-org/llama.cpp/blob/8642541/grammars/README.md)),
+applied from the first token of the reply. Keywords the converter does not
+support are not enforced; an unsupported `pattern`, for example, accepts any
+string. The schema is not put into the prompt, so say in the messages what the
+JSON should contain. The reply is the JSON text in `content`, streamed or not.
+With a `max_tokens` cap the reply can end with `finish_reason: "length"` and
+incomplete JSON, and a client `stop` can cut it too. Check `finish_reason` before
+parsing.
+
+Errors, all HTTP 400 before compute admission, model lookup and the SSE response
+head, except the backend check, which comes before the model loads:
+
+| Case                                                                                                                   | `error.code`                            | `error.param`                                                     |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------- |
+| Another `type`, a non-object, or an extra member next to `type` (`text`, `json_object`)                                | `unsupported_response_format`           | `response_format`                                                 |
+| `json_schema` without a `json_schema` object or without a `schema` object; `name` not a string; `strict` not a boolean | `invalid_value`                         | `response_format.json_schema`, `….schema`, `….name` or `….strict` |
+| A schema the converter refuses (the message is the converter's)                                                        | `invalid_json_schema`                   | `response_format`                                                 |
+| Combined with a tool proposal (`response_format json_object/json_schema cannot be combined with tools`)                | `unsupported_response_format`           | `response_format`                                                 |
+| The request turns reasoning on, or sets a reasoning budget (`structured output needs reasoning off`)                   | `unsupported_response_format`           | `response_format`                                                 |
+| A model that always reasons first (`model '<id>' always reasons first; structured output is not available for it`)     | `unsupported_response_format`           | `response_format`                                                 |
+| An ONNX model: no grammar sampler                                                                                      | `response_format_unsupported_for_model` | `model`                                                           |
+
+`tool_choice: "none"` and `tools: []` are plain chat, so a JSON format applies
+there. A model whose reasoning a request can switch is answered with reasoning
+off. `/v1/models` reports `capabilities.response_format` per model. The decision
+is `decide_response_format` (`include/xllama/api_policy.h`); the conversion and
+the reasoning rule are in `include/xllama/response_format.h`. The JSON body is
+checked first (`invalid JSON body`).
 
 For a live response-format check, keep the app in the foreground, install
 `openai==3.60.0` in a host Python environment and run
 `python scripts/validate-api-response-format.py http://<console-ip>:11434/v1 lfm25-350m`.
-The SDK checks successful default and explicit-text chat and inspects the HTTP
-400 code and parameter for malformed formats and unsupported generation fields, including streaming requests.
+The SDK checks default and explicit-text chat, `json_object` and `json_schema`
+replies (non-streamed and streamed: `finish_reason` `stop`, the content parses,
+the schema's required keys are present), and the HTTP 400 code and parameter for
+malformed formats, an unconvertible schema and unsupported generation fields.
 
 ### Embeddings (`/api/embed`, `/api/embeddings`, `/v1/embeddings`)
 
@@ -1500,14 +1590,14 @@ curl -sS -o /tmp/xllama-gui-busy.json -w '%{http_code}\n' \
 - No `internetClientServer` / public inbound — `privateNetworkClientServer` (already in the
   manifest) covers LAN only.
 - No `llama.cpp/tools/server` or cpp-httplib imported into the MSIX.
-- The endpoint is **unauthenticated** — only expose it on a trusted LAN. Browser pages on foreign origins are refused ([Browser origins](#browser-origins-api-originstxt)); other clients are not.
+- The endpoint has no accounts and no TLS. Use it on a trusted LAN. Browser pages on foreign origins are refused ([Browser origins](#browser-origins-api-originstxt)), and an optional token limits the other clients ([API token](#api-token-api-tokentxt)).
 - ~~Memory note: the server's `Session` is independent of the UI's…~~ **Done
   (PR #161/#164)**: server and UI share the one `session_hub()` Session behind
   the same mutex — two loaded copies can no longer happen.
 
 ## Validation
 
-See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|compat|all`; `all` runs every mode except `disconnect`, `delete` and `compat`). Run it **from another host on the LAN**,
+See `scripts/validate-api.sh` (`spike|discovery|chat|stream|admission|disconnect|budget|tools|framing|embed|pull|delete|prefs|train|token|settings-token|compat|all`; `all` runs every mode except `disconnect`, `delete`, `token`, `settings-token` and `compat`). Run it **from another host on the LAN**,
 not from a client on the console itself — cross-device inbound needs no loopback exemption,
 but a same-host localhost client would (`CheckNetIsolation`). Spike gate first (`GET /` → 200
 proves the bind survives the Series S firewall/PLM), then chat / prefs / train as needed. `discovery` checks the `/health` and `/v1/models` fields and, when `/health` reports `capabilities.catalog`, the `/api/catalog` shape: every entry's fields, `sampling` with a `source` per field on chat entries, and each `installed` id present in `/v1/models`. `delete` checks [Model removal](#model-removal-delete-apidelete): it uploads a placeholder trained model (`DELETE_TRAINED_ID`, default `xllama-delete-gate`), or uses a real one already on the console with `DELETE_TRAINED_EXISTING=1`, sees it in `/v1/models` with `origin: "trained"`, gets 403 for the catalogue id `MODEL`, 400 for a path and for a body without `model`, 409 while `model.txt` selects it (the gate writes `model.txt` for its run anyway; it skips this check when `settings.json` names a model, because it does not change the owner's choice), deletes the model (200), and then finds it gone from `/v1/models` and `/api/tags` and gets 404 for a second delete. With `DELETE_TRAINED_EXISTING=1` it first loads the model with a one-token chat and expects 409 while it is resident; a placeholder is never loaded. `tools` checks the tool-proposal contract:

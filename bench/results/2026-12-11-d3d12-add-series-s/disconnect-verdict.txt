@@ -1,0 +1,5 @@
+  plain stream: probe after the disconnect: HTTP 200 in 7s (limit 30s)
+  plain stream: log names the abort: client disconnected
+  tool proposal stream: probe after the disconnect: HTTP 200 in 8s (limit 30s)
+  tool proposal stream: log names the abort: client disconnected
+disconnect: PASS

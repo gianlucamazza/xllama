@@ -11,7 +11,7 @@ literal to forget (scripts/lan_api_defaults.py does the same for the LAN API):
   rope_nmse_tol           kD3d12SelftestRopeNmseTol
   decode_min_gbs          kD3d12SelftestDecodeMinGbs
   iq3_xxs_decode_min_gbs  kD3d12SelftestIq3XxsDecodeMinGbs
-  speed_ungated           the case d3d12_selftest_speed_gated excludes
+  speed_ungated           the cases d3d12_selftest_speed_gated excludes
   mul_mat_cases           kSelftestCases[]          src/bridge/ggml_d3d12_selftest.cpp
   get_rows_cases          kSelftestGetRowsCases[]
   rope_cases              kSelftestRopeCases[]       (d3d12-rope.txt)
@@ -44,7 +44,7 @@ class Contract(NamedTuple):
     rope_nmse_tol: float
     decode_min_gbs: float
     iq3_xxs_decode_min_gbs: float
-    speed_ungated: tuple  # (type, n, k): single-column, correctness only
+    speed_ungated: tuple  # tuples of (type, n, k): single-column, correctness only
     mul_mat_cases: list  # (type name, n, k, ncols), in the order the selftest runs them
     get_rows_cases: list  # (n, k)
     rope_cases: list  # (type, head_dim, heads, tokens)
@@ -52,8 +52,8 @@ class Contract(NamedTuple):
     gpu_quant_cases: list  # (type, n, k, ncols)
 
     def speed_gated(self, typ, n, k, ncols):
-        """d3d12_selftest_speed_gated: single-column rows, minus the one exception."""
-        return ncols == 1 and (typ, n, k) != self.speed_ungated
+        """d3d12_selftest_speed_gated: single-column rows, minus the correctness fixtures."""
+        return ncols == 1 and (typ, n, k) not in self.speed_ungated
 
     def min_gbs(self, typ):
         """d3d12_selftest_decode_min_gbs."""
@@ -80,10 +80,13 @@ def _table(text, name, path):
 
 def load(header=HEADER, source=SOURCE):
     h, s = Path(header).read_text(encoding="utf-8"), Path(source).read_text(encoding="utf-8")
+    term = r'type == "(\w+)" && n == (\d+) && k == (\d+)'
     gate = re.search(
         r"d3d12_selftest_speed_gated\([^)]*\)\s*\{\s*if \(ncols != 1\)\s*return false;\s*"
-        r'return !\(type == "(\w+)" && n == (\d+) && k == (\d+)\);\s*\}', h)
-    if not gate:
+        r"return !\((.*?)\);\s*\}", h, re.DOTALL)
+    parts = re.split(r"\s*\|\|\s*", gate.group(1).strip()) if gate else []
+    matches = [re.fullmatch(term, part.removeprefix("(").removesuffix(")")) for part in parts]
+    if not matches or not all(matches):
         raise RuntimeError(f"{header}: d3d12_selftest_speed_gated is not the rule this parser knows")
     cases = []
     for row in _table(s, "kSelftestCases", source):
@@ -123,7 +126,7 @@ def load(header=HEADER, source=SOURCE):
         rope_nmse_tol=_constant(h, "kD3d12SelftestRopeNmseTol", header),
         decode_min_gbs=_constant(h, "kD3d12SelftestDecodeMinGbs", header),
         iq3_xxs_decode_min_gbs=_constant(h, "kD3d12SelftestIq3XxsDecodeMinGbs", header),
-        speed_ungated=(gate.group(1), int(gate.group(2)), int(gate.group(3))),
+        speed_ungated=tuple((m.group(1), int(m.group(2)), int(m.group(3))) for m in matches),
         mul_mat_cases=cases,
         get_rows_cases=get_rows,
         rope_cases=rope,

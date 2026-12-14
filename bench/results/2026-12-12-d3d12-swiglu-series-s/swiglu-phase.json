@@ -1,0 +1,393 @@
+{
+  "by_prompt": {
+    "t01": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      },
+      "off": {
+        "prefill": {
+          "calls": 284,
+          "submissions": 340,
+          "dispatches": 1016,
+          "flush_input": 56,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 58
+        },
+        "decode": {
+          "calls": 142,
+          "submissions": 170,
+          "dispatches": 396,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29
+        }
+      }
+    },
+    "t02": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      },
+      "off": {
+        "prefill": {
+          "calls": 284,
+          "submissions": 340,
+          "dispatches": 1016,
+          "flush_input": 56,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 58
+        },
+        "decode": {
+          "calls": 142,
+          "submissions": 170,
+          "dispatches": 396,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29
+        }
+      }
+    },
+    "t03": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t04": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 988,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t05": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t06": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t07": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t08": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t09": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t10": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t11": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t12": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t13": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t14": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t15": {
+      "on": {
+        "prefill": {
+          "calls": 114,
+          "submissions": 169,
+          "dispatches": 536,
+          "flush_input": 28,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    },
+    "t16": {
+      "on": {
+        "prefill": {
+          "calls": 228,
+          "submissions": 311,
+          "dispatches": 1072,
+          "flush_input": 56,
+          "flush_scratch": 27,
+          "rms_norm_mul_dispatches": 58,
+          "swiglu_dispatches": 56
+        },
+        "decode": {
+          "calls": 114,
+          "submissions": 142,
+          "dispatches": 452,
+          "flush_input": 28,
+          "flush_scratch": 0,
+          "rms_norm_mul_dispatches": 29,
+          "swiglu_dispatches": 28
+        }
+      }
+    }
+  },
+  "positions": 5024
+}

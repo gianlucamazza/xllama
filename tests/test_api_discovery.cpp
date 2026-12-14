@@ -40,7 +40,8 @@ TEST_CASE("health_json keeps the original fields first and adds version, api, ca
     CHECK(j["capabilities"]["delete"] == false);
     CHECK(j["capabilities"]["rerank"] == false);
     CHECK(j["capabilities"]["ollama_show"] == false);
-    CHECK(j["capabilities"].size() == 21);
+    CHECK(j["capabilities"]["api_token"] == false);
+    CHECK(j["capabilities"].size() == 22);
     // The accepted sampling fields, from the same table the request is checked against.
     CHECK(j["sampling"] ==
           json::array({"temperature", "top_p", "top_k", "repetition_penalty", "seed"}));
@@ -85,12 +86,15 @@ TEST_CASE("build_api_capabilities follows the compiled backends") {
     CHECK(caps.ollama_chat);
     CHECK(caps.ollama_keep_alive);
     CHECK(caps.rerank);
+    CHECK(caps.structured_output);
 #else
     CHECK_FALSE(caps.rerank);
+    CHECK_FALSE(caps.structured_output);
 #endif
     CHECK(caps.catalog);
     CHECK(caps.delete_trained);
     CHECK(caps.ollama_show);
+    CHECK(caps.api_token);
 }
 
 TEST_CASE("catalog_lists_entry leaves out withdrawn ids and diffusion assets") {
@@ -113,6 +117,7 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     chat.pullable = true;
     chat.reasoning = true;
     chat.recommended = true;
+    chat.suggested_for = "balanced_chat";
     chat.decode_tps = 36.74;
     chat.prefill_tps = 130.4;
     chat.peak_mib = 811;
@@ -142,6 +147,7 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(a["installed"] == true);
     CHECK(a["pullable"] == true);
     CHECK(a["recommended"] == true);
+    CHECK(a["suggested_for"] == "balanced_chat");
     CHECK(body.find("\"decode_tps\":36.7,") != std::string::npos);
     CHECK(a["measured"] == json({{"hardware", "xbox-series-s"},
                                  {"decode_tps", 36.7},
@@ -161,6 +167,7 @@ TEST_CASE("catalog_json lists downloadable entries with size, install and pull s
     CHECK(b["installed"] == false);
     CHECK(b["pullable"] == false);
     CHECK(b["recommended"] == false);
+    CHECK_FALSE(b.contains("suggested_for"));
     CHECK_FALSE(b.contains("measured"));
     CHECK_FALSE(b.contains("sampling"));
     CHECK(b["capabilities"]["embedding"] == true);
@@ -287,11 +294,34 @@ TEST_CASE("models_list_json reports capabilities.reasoning_control from the poli
     CHECK(caps(1)["reasoning_control"] == false);
     CHECK(caps(2)["reasoning"] == false);
     CHECK(caps(2)["reasoning_control"] == false);
-    CHECK(caps(0).size() == 7);
+    CHECK(caps(0).size() == 8);
     // #680: a budget where the model reasons in <think>, switchable or not.
     CHECK(caps(0)["reasoning_budget"] == true);
     CHECK(caps(1)["reasoning_budget"] == true);
     CHECK(caps(2)["reasoning_budget"] == false);
+    CHECK(caps(0)["response_format"] == false); // not set by this fixture
+}
+
+// #1169: the three response formats when the build constrains replies with a
+// grammar, "text" alone otherwise; per model, capabilities.response_format.
+TEST_CASE("health_json and models_list_json report structured output") {
+    xllama::ApiCapabilities caps;
+    CHECK(json::parse(xllama::health_json("1", caps, ""))["response_formats"] ==
+          json::array({"text"}));
+    caps.structured_output = true;
+    CHECK(json::parse(xllama::health_json("1", caps, ""))["response_formats"] ==
+          json::array({"text", "json_object", "json_schema"}));
+    // It is a response format list, not a new capability key.
+    CHECK(json::parse(xllama::health_json("1", caps, ""))["capabilities"].size() ==
+          json::parse(xllama::health_json("1", xllama::ApiCapabilities{}, ""))["capabilities"]
+              .size());
+
+    xllama::ModelInfo m;
+    m.id = "lfm25-350m";
+    m.kind = "gguf";
+    m.response_format = true;
+    const json j = json::parse(xllama::models_list_json({m}, 0));
+    CHECK(j["data"][0]["capabilities"]["response_format"] == true);
 }
 
 TEST_CASE("discovery reports a model's bare name and maker beside display, when known") {

@@ -52,6 +52,7 @@ static void capture(const std::string& model_path, const json& declaration, cons
         // Explicit options: the run never depends on knob files in the working directory.
         xllama::D3d12BackendOptions options;
         options.segment = segment;
+        options.bias_add = segment;
         if (!xllama::ggml_d3d12_set_options(options))
             throw std::runtime_error("D3D12 options: backend already initialised");
         std::string error;
@@ -138,6 +139,10 @@ static void capture(const std::string& model_path, const json& declaration, cons
             const bool available = xllama::ggml_d3d12_take_stats(&stats);
             if (warp && !available)
                 throw std::runtime_error("D3D12 counters unavailable");
+            // The product callback splits the graph at each sampled MUL_MAT.
+            if (segment && !products && stats.tracked_bias_submissions == 0)
+                throw std::runtime_error(
+                    "segment arm did not submit a tracked projection + bias ADD");
             calls = stats.calls;
             submissions = stats.submissions;
             dispatches = stats.dispatches;
@@ -149,10 +154,11 @@ static void capture(const std::string& model_path, const json& declaration, cons
             phases << id << ',' << phase << ',' << start << ',' << n << ',' << calls << ','
                    << submissions << ',' << dispatches << ',' << flush_end << ',' << flush_input
                    << ',' << flush_scratch << std::endl;
-            // The declared count is the knob-off arm's. Keep == until C2a-2; a
-            // segment kernel that adds dispatches will need this check widened.
+            // The declared count is the knob-off arm's. The segment arm adds
+            // GPU dispatches for the small ops it moves off the CPU, so it may
+            // exceed the declared count but never fall below it (#753).
             const auto want = static_cast<std::uint64_t>(expected_dispatches);
-            const bool dispatch_ok = dispatches == want;
+            const bool dispatch_ok = segment ? dispatches >= want : dispatches == want;
             if (warp ? (!dispatch_ok || !calls || !submissions)
                      : (calls || submissions || dispatches))
                 throw std::runtime_error(arm + " " + id + " " + phase + " position " +

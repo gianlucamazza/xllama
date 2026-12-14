@@ -9,6 +9,8 @@
     #if defined(_WIN32)
 
         #include "ggml_d3d12_add_bias_f32_dxil.h"
+        #include "ggml_d3d12_broadcast_mul_f32_dxil.h"
+        #include "ggml_d3d12_flash_decode_dxil.h"
         #include "ggml_d3d12_get_rows_q6_k_dxil.h"
         #include "ggml_d3d12_gpu.h"
         #include "ggml_d3d12_internal.h"
@@ -30,9 +32,14 @@
         #include "ggml_d3d12_mmv_q6_k_c4_t64_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t128_dxil.h"
         #include "ggml_d3d12_mmv_q6_k_t64_dxil.h"
+        #include "ggml_d3d12_mmv_q8_0_t128_dxil.h"
+        #include "ggml_d3d12_mmv_q8_0_t64_dxil.h"
         #include "ggml_d3d12_quantize_q8_0_dxil.h"
         #include "ggml_d3d12_quantize_q8_k_dxil.h"
+        #include "ggml_d3d12_rms_norm_f32_dxil.h"
+        #include "ggml_d3d12_rms_norm_mul_f32_dxil.h"
         #include "ggml_d3d12_rope_f32_dxil.h"
+        #include "ggml_d3d12_swiglu_f32_dxil.h"
 
         #include <algorithm>
         #include <atomic>
@@ -137,12 +144,21 @@ bool init_gpu(Gpu& g) {
     if (stop_after(g, D3d12InitStage::list))
         return false;
     g.options.rope = options.rope;
-    g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), g.options.rope, &err);
-    if (!g.pipelines.root && g.options.rope) {
-        // The opt-in must not take the backend down: fall back to the
-        // four-parameter signature every other kernel was built against.
-        log_output("[xllama] d3d12: ROPE unavailable: " + err + "\n");
+    bool swiglu = options.segment && options.gpu_quant && options.swiglu;
+    bool flash_decode = options.flash_decode;
+    const bool extended = g.options.rope || swiglu;
+    g.pipelines.root =
+        d3d12c::create_backend_root_sig(g.device.Get(), extended, &err, flash_decode);
+    if (!g.pipelines.root && flash_decode) {
+        log_output("[xllama] d3d12: Flash Attention root unavailable: " + err + "\n");
+        flash_decode = false;
+        err.clear();
+        g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), extended, &err);
+    }
+    if (!g.pipelines.root && extended) {
+        log_output("[xllama] d3d12: extended activation root unavailable: " + err + "\n");
         g.options.rope = false;
+        swiglu = false;
         err.clear();
         g.pipelines.root = d3d12c::create_backend_root_sig(g.device.Get(), false, &err);
     }
@@ -155,15 +171,18 @@ bool init_gpu(Gpu& g) {
                                        {kGgmlD3d12MmvQ6KT64Dxil, kGgmlD3d12MmvQ6KT128Dxil},
                                        {kGgmlD3d12MmvQ5KT64Dxil, kGgmlD3d12MmvQ5KT128Dxil},
                                        {kGgmlD3d12MmvIq4XsT64Dxil, kGgmlD3d12MmvIq4XsT128Dxil},
-                                       {kGgmlD3d12MmvIq3XxsT64Dxil, kGgmlD3d12MmvIq3XxsT128Dxil}};
+                                       {kGgmlD3d12MmvIq3XxsT64Dxil, kGgmlD3d12MmvIq3XxsT128Dxil},
+                                       {kGgmlD3d12MmvQ80T64Dxil, kGgmlD3d12MmvQ80T128Dxil}};
     const size_t sizes[kPsoCount][2] = {
         {kGgmlD3d12MmvQ40T64DxilSize, kGgmlD3d12MmvQ40T128DxilSize},
         {kGgmlD3d12MmvQ4KT64DxilSize, kGgmlD3d12MmvQ4KT128DxilSize},
         {kGgmlD3d12MmvQ6KT64DxilSize, kGgmlD3d12MmvQ6KT128DxilSize},
         {kGgmlD3d12MmvQ5KT64DxilSize, kGgmlD3d12MmvQ5KT128DxilSize},
         {kGgmlD3d12MmvIq4XsT64DxilSize, kGgmlD3d12MmvIq4XsT128DxilSize},
-        {kGgmlD3d12MmvIq3XxsT64DxilSize, kGgmlD3d12MmvIq3XxsT128DxilSize}};
-    const char* pso_names[kPsoCount] = {"q4_0", "q4_k", "q6_k", "q5_k", "iq4_xs", "iq3_xxs"};
+        {kGgmlD3d12MmvIq3XxsT64DxilSize, kGgmlD3d12MmvIq3XxsT128DxilSize},
+        {kGgmlD3d12MmvQ80T64DxilSize, kGgmlD3d12MmvQ80T128DxilSize}};
+    const char* pso_names[kPsoCount] = {"q4_0",   "q4_k",    "q6_k", "q5_k",
+                                        "iq4_xs", "iq3_xxs", "q8_0"};
     g.pipelines.optional_mmv = 0;
     for (int i = 0; i < kPsoCount; ++i) {
         bool both = true;
@@ -294,8 +313,46 @@ bool init_gpu(Gpu& g) {
     }
     log_output(std::string("[xllama] d3d12: gpu_quant=") + (g.options.gpu_quant ? "1" : "0") +
                "\n");
-    // #753: no segment kernel exists yet, so the knob changes nothing but this line.
     g.options.segment = options.segment;
+    if (g.options.segment && options.rms_norm) {
+        const auto create = [&](D3D12_SHADER_BYTECODE code, ComPtr<ID3D12PipelineState>& pipeline) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+            pd.pRootSignature = g.pipelines.root.Get();
+            pd.CS = code;
+            return SUCCEEDED(g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&pipeline)));
+        };
+        if (!create({kGgmlD3d12RmsNormF32Dxil, kGgmlD3d12RmsNormF32DxilSize},
+                    g.pipelines.pso_rms_norm) ||
+            !create({kGgmlD3d12BroadcastMulF32Dxil, kGgmlD3d12BroadcastMulF32DxilSize},
+                    g.pipelines.pso_broadcast_mul) ||
+            !create({kGgmlD3d12RmsNormMulF32Dxil, kGgmlD3d12RmsNormMulF32DxilSize},
+                    g.pipelines.pso_rms_norm_mul)) {
+            g.pipelines.pso_rms_norm.Reset();
+            g.pipelines.pso_broadcast_mul.Reset();
+            g.pipelines.pso_rms_norm_mul.Reset();
+            log_output("[xllama] d3d12: RMS_NORM/MUL pipelines unavailable\n");
+        }
+    }
+    if (flash_decode) {
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+        pd.pRootSignature = g.pipelines.root.Get();
+        pd.CS = {kGgmlD3d12FlashDecodeDxil, kGgmlD3d12FlashDecodeDxilSize};
+        hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pipelines.pso_flash_decode));
+        if (FAILED(hr))
+            log_output("[xllama] d3d12: Flash Attention pipeline unavailable\n");
+    }
+    log_output(std::string("[xllama] d3d12: flash_decode=") +
+               (g.pipelines.pso_flash_decode ? "1" : "0") + "\n");
+    if (swiglu && g.options.gpu_quant) {
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pd = {};
+        pd.pRootSignature = g.pipelines.root.Get();
+        pd.CS = {kGgmlD3d12SwiGluF32Dxil, kGgmlD3d12SwiGluF32DxilSize};
+        hr = g.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g.pipelines.pso_swiglu));
+        if (FAILED(hr))
+            log_output("[xllama] d3d12: SwiGLU pipeline unavailable\n");
+    }
+    log_output(std::string("[xllama] d3d12: swiglu=") + (g.pipelines.pso_swiglu ? "1" : "0") +
+               "\n");
     log_output(std::string("[xllama] d3d12: segment=") + (g.options.segment ? "1" : "0") + "\n");
     if (stop_after(g, D3d12InitStage::pipelines_other))
         return false;

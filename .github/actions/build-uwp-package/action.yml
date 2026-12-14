@@ -91,6 +91,8 @@ runs:
     # MSVC object cache (ccache, MSVC officially supported since 4.13; setup
     # per the ccache wiki page "MS-Visual-Studio"). LTCG stays on (#775): a hit
     # skips the front end of a /GL compile, the link-time codegen still runs.
+    # Use preprocessed keys: MSVC direct hits returned stale generated DXIL
+    # after header-only shader changes. The new prefix excludes those entries.
     # Every run restores the newest cache for this variant, llama.cpp pin,
     # patch set and MSVC toolset; only main pushes and manual runs save one,
     # like the Linux job (#774).
@@ -127,10 +129,11 @@ runs:
         $dir = Join-Path $env:RUNNER_TEMP "ccache"
         "CCACHE_DIR=$dir" >> $env:GITHUB_ENV
         "CCACHE_MAXSIZE=2G" >> $env:GITHUB_ENV
+        "CCACHE_NODIRECT=true" >> $env:GITHUB_ENV
         "CCACHE_EXE=$exe" >> $env:GITHUB_ENV
         "dir=$dir" >> $env:GITHUB_OUTPUT
         "shim=$shim" >> $env:GITHUB_OUTPUT
-        "prefix=ccache-uwp-${{ inputs.variant }}-store${{ inputs.store_sku }}-co${{ inputs.compile_only }}-$pin-${{ hashFiles('patches/**') }}-msvc$msvc-" >> $env:GITHUB_OUTPUT
+        "prefix=ccache-uwp-v2-${{ inputs.variant }}-store${{ inputs.store_sku }}-co${{ inputs.compile_only }}-$pin-${{ hashFiles('patches/**') }}-msvc$msvc-" >> $env:GITHUB_OUTPUT
         Write-Host "MSVC toolset $msvc, llama.cpp $pin"
 
     - name: Restore the compiler cache
@@ -171,6 +174,14 @@ runs:
         $buildArgs.CompilerCache = '${{ steps.ccache.outputs.shim }}'
         ./scripts/build-uwp.ps1 @buildArgs
 
+    - name: Verify the Developer Mode MSIX shader payload
+      if: inputs.store_sku == 'false' && inputs.compile_only != 'true' && (inputs.variant == 'unified' || inputs.variant == 'llamacpp')
+      shell: pwsh
+      run: |
+        $packages = @(Get-ChildItem uwp/AppPackages -Filter *.msix -File -Recurse)
+        if ($packages.Count -ne 1) { throw "Expected exactly one signed Developer Mode MSIX." }
+        python scripts/compile-shaders.py --check-msix ($packages[0].FullName)
+
     - name: Inventory the signed Developer Mode MSIX
       if: inputs.variant == 'unified' && inputs.store_sku == 'false' && inputs.compile_only != 'true'
       shell: pwsh
@@ -204,4 +215,3 @@ runs:
           uwp/AppPackages/**/*.msix.spdx.json
           uwp/AppPackages/**/*.appx
           uwp/xllama-test.cer
-        retention-days: 14

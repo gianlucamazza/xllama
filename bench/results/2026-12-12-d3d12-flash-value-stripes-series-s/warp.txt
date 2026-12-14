@@ -1,0 +1,5 @@
+2026-12-12T02:02:49.5545856Z 1: WARP FlashDecode keys=256 visible=0 max_error=0 nmse=0 fp64_nmse=0
+2026-12-12T02:02:49.6785294Z 1: WARP FlashDecode keys=256 visible=193 max_error=0.00585049 nmse=3.45237e-06 fp64_nmse=1.19642e-14
+2026-12-12T02:02:49.8065799Z 1: WARP FlashDecode keys=1280 visible=1085 max_error=0.00270879 nmse=5.86316e-07 fp64_nmse=7.5224e-14
+2026-12-12T02:02:49.9885017Z 1: WARP FlashDecode keys=2048 visible=2048 max_error=0.00240231 nmse=6.88055e-07 fp64_nmse=1.53201e-13
+2026-12-12T02:03:00.2187468Z 100% tests passed out of 2

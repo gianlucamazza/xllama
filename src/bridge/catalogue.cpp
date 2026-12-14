@@ -116,6 +116,12 @@ ManifestEntry parse_entry(const json& obj) {
         e.measured.peak_mib = static_cast<int>(count(*measured, "peak_mib", INT_MAX));
         e.measured.source = text(*measured, "source");
     }
+    if (const json* suggestion = member(obj, "suggested_for");
+        suggestion && suggestion->is_string()) {
+        const auto value = suggestion->get<std::string>();
+        if (value == "balanced_chat" || value == "larger_chat" || value == "coding")
+            e.suggested_for = value;
+    }
     if (const json* recommended = member(obj, "recommended")) {
         if (!recommended->is_boolean())
             throw EntryError{"recommended must be a boolean"};

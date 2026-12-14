@@ -88,14 +88,17 @@ placement is `gpu_weight_bytes`, the bytes in `D3D12_Weights` (log line
 [placement rules](../src/bridge/ggml_d3d12_rules.cpp), the dispatch loop in the
 [backend](../src/bridge/ggml_d3d12_graph.cpp) and the HLSL in [shaders](../shaders).
 
-| ggml node                                         | When it can run on D3D12                                                                                                                                                                                                                                                                                               | Work performed                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `MUL_MAT`                                         | Contiguous 2-D weight in `D3D12_Weights`, contiguous F32 activations with matching inner dimension K, F32 output. K is positive and divisible by 256. Nonempty dispatches must fit the group limits. Q4_0, Q4_K and Q6_K pipelines are required. Q5_K, IQ4_XS and IQ3_XXS each need both thread widths for their type. | The CPU packs Q8_0 activations for Q4_0 weights and Q8_K for the other five types. One GPU group handles up to four output rows for one activation column. Zero output columns require no dispatch. Q8_0 **weights** and batched 3-D matmuls stay on CPU.                                  |
-| `GET_ROWS`                                        | Contiguous 2-D Q6_K weight in `D3D12_Weights`, a contiguous vector of I32 row IDs, F32 output, row width divisible by 256 and within dispatch limits. The loader places a tied Q6_K `token_embd` there when the GGUF has no separate output weight.                                                                    | The CPU stages and checks row IDs. The GPU dequantizes just the selected rows.                                                                                                                                                                                                             |
-| `ADD`                                             | The bias knob is on, its pipeline initialized and the operands match a 2-D F32 activation with contiguous elements within each row plus one contiguous, matching-width F32 bias vector in `D3D12_Weights`.                                                                                                             | The GPU adds the shared bias to each column. Residual adds stay on CPU. [Bias ADD contract](#bias-add-on-the-gpu-opt-in-experimental)                                                                                                                                                      |
-| `ROPE`                                            | Its own knob is on and the pipeline initialized. Contiguous F32 inputs/outputs with equal shape, one I32 position per token, NORMAL or NEOX mode and an even rotation width that fits the head. Host visibility, shape, scaling and dispatch limits are checked.                                                       | The CPU constructs the sin/cos table. The GPU rotates each head and copies the unrotated tail. [RoPE contract](#rope-on-d3d12-opt-in-step-1-of-the-cuts-below)                                                                                                                             |
-| `NONE`, `RESHAPE`, `VIEW`, `PERMUTE`, `TRANSPOSE` | The backend accepts these metadata nodes.                                                                                                                                                                                                                                                                              | No shader dispatch. A view can still give a later arithmetic node an unsupported layout.                                                                                                                                                                                                   |
-| Remaining graph operations                        | The scheduler uses another backend. In the product GGUF graph this is CPU.                                                                                                                                                                                                                                             | Includes `RMS_NORM`, elementwise `MUL`, SwiGLU, `SET_ROWS` KV writes, `FLASH_ATTN_EXT`, short convolution and `MUL_MAT_ID` expert projections. With GPU layers enabled, the context keeps the KV cache and attention on CPU and preserves CPU Flash Attention when requested through AUTO. |
+| ggml node                                         | When it can run on D3D12                                                                                                                                                                                                                                                                                               | Work performed                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MUL_MAT`                                         | Contiguous 2-D weight in `D3D12_Weights`, contiguous F32 activations with matching inner dimension K, F32 output. K is positive and divisible by 256. Nonempty dispatches must fit the group limits. Q4_0, Q4_K and Q6_K pipelines are required. Q5_K, IQ4_XS and IQ3_XXS each need both thread widths for their type. | The CPU packs Q8_0 activations for Q4_0 weights and Q8_K for the other five types. One GPU group handles up to four output rows for one activation column. Zero output columns require no dispatch. Q8_0 **weights** and batched 3-D matmuls stay on CPU.                         |
+| `GET_ROWS`                                        | Contiguous 2-D Q6_K weight in `D3D12_Weights`, a contiguous vector of I32 row IDs, F32 output, row width divisible by 256 and within dispatch limits. The loader places a tied Q6_K `token_embd` there when the GGUF has no separate output weight.                                                                    | The CPU stages and checks row IDs. The GPU dequantizes just the selected rows.                                                                                                                                                                                                    |
+| `ADD`                                             | The bias knob is on, its pipeline initialized and the operands match a 2-D F32 activation with contiguous elements within each row plus one contiguous, matching-width F32 bias vector in `D3D12_Weights`.                                                                                                             | The GPU adds the shared bias to each column. Residual adds stay on CPU. [Bias ADD contract](#bias-add-on-the-gpu-opt-in-experimental)                                                                                                                                             |
+| `ROPE`                                            | Its own knob is on and the pipeline initialized. Contiguous F32 inputs/outputs with equal shape, one I32 position per token, NORMAL or NEOX mode and an even rotation width that fits the head. Host visibility, shape, scaling and dispatch limits are checked.                                                       | The CPU constructs the sin/cos table. The GPU rotates each head and copies the unrotated tail. [RoPE contract](#rope-on-d3d12-opt-in-step-1-of-the-cuts-below)                                                                                                                    |
+| `NONE`, `RESHAPE`, `VIEW`, `PERMUTE`, `TRANSPOSE` | The backend accepts these metadata nodes.                                                                                                                                                                                                                                                                              | No shader dispatch. A view can still give a later arithmetic node an unsupported layout.                                                                                                                                                                                          |
+| `RMS_NORM` and broadcast `MUL`                    | With the segment switch and the required pipelines. Supported rows are contiguous F32, with a matching read-only weight vector for MUL. An adjacent pair fuses when it belongs to one GGML backend split and the norm intermediate has no other consumer.                                                              | Unsupported layouts keep the CPU path. The next CPU activation quantization waits for the GPU producer.                                                                                                                                                                           |
+| Split `SWIGLU`                                    | With `d3d12-swiglu.txt` = `1`, the segment and GPU activation quantization. The gate and up activations and output are contiguous, equal F32 shapes in backend host buffers.                                                                                                                                           | The quantizer can consume the SwiGLU result in the same submission, including single-column Q8_K.                                                                                                                                                                                 |
+| Single-query `FLASH_ATTN_EXT`                     | With `d3d12-flash-decode.txt` = `1` and the optional pipeline ready. One F32 query, width 64, 32 query heads, eight interleaved F16 KV heads, one stream, and a packed F16 mask over at most 2,048 even-padded keys. The cache and output require `D3D12_Host`.                                                        | The scheduler uses the CPU for other attention layouts, prefill, and CPU-owned KV.                                                                                                                                                                                                |
+| Remaining graph operations                        | The scheduler uses another backend. In the product GGUF graph this is CPU.                                                                                                                                                                                                                                             | Includes other elementwise operations, `SET_ROWS` KV writes, `FLASH_ATTN_EXT`, short convolution and `MUL_MAT_ID` expert projections. With GPU layers enabled, the context keeps the KV cache and attention on CPU and preserves CPU Flash Attention when requested through AUTO. |
 
 The [Linux tests](../tests/test_ggml_d3d12.cpp) exercise placement rules and
 CPU emulations. A device receipt comes from `d3d12be.flag` and records
@@ -377,6 +380,13 @@ November 28 run
 recorded 24 graph evaluations, 34 submissions and 48 dispatches across all
 twelve layouts. [WARP receipt](../bench/results/2026-11-28-d3d12-activation-cache-warp.json).
 
+The [Series S cache regression receipt](../bench/results/2026-12-11-d3d12-cache-series-s/README.md)
+covers the existing dispatch path after #1207. The
+[Series S Q8_0 self-test receipt](../bench/results/2026-12-11-d3d12-q8-0-series-s/README.md)
+records the separate #1208 candidate and its throughput gate failure. The
+[Q8_0 model control](../bench/results/2026-12-11-d3d12-q8-0-model-control/README.md)
+records its separate ADR 0010 distribution result.
+
 The identity key from #534 keeps an allocator's new tensor from hitting the
 previous owner's quantized copy. An earlier write through a different owner
 can also change the existing input. The backend now compares its mapped byte
@@ -439,7 +449,7 @@ check (NMSE 1e-7) on every weight product.
 
 The knob is `d3d12-segment.txt` = `1` (LocalState, read once per process, log
 line `d3d12: segment=`). It gathers the segment's kernels as they land, one PR
-each, and changes nothing until the first one does. The Windows model job runs
+each. The Windows model job runs
 two more arms of `capture.cpp` on this fixture: `windows-warp-segment` (the knob
 on) and `windows-warp-segment-products` (the knob on, every weight `MUL_MAT`
 and its operand captured on the first prompt through `tensor_capture_eval.h`,
@@ -449,6 +459,17 @@ the first with `control-parity.py distribution` (schema v5: `--cpu-host` is the
 knob-off arm) and the second with `check-matmul-reference.py`, at the
 declaration's limit. A capture adds synchronisation points, so the capture
 arm's logits and counters are not compared with anything.
+
+The RMS_NORM path accepts contiguous F32 rows and the standalone multiply
+accepts a broadcast F32 weight. With the segment flag enabled, the device
+claims each supported op when all of the corresponding pipelines are
+available. It can fuse an adjacent norm and multiply within one split if
+the norm intermediate has only that consumer and is not an output. The
+split keeps the parent graph's use counts. A visible intermediate or split
+boundary keeps the two operations separate. CPU packing of GPU-produced
+activations still waits for the producing submission. The model WARP arms
+exercise the projection and bias segment, and the graph-ownership harness
+explicitly enables RMS_NORM/MUL and exercises the fused and split schedules.
 
 ### Console fault probe (`d3d12fault.flag`)
 
@@ -460,8 +481,8 @@ It is a headless diagnostic: it replaces the UI process, is absent from the
 Store SKU, and adds no switch to the chat or LAN process. It needs no knob of its own. The backend's
 opt-in knob files (`d3d12-bias-add.txt`, `d3d12-rope.txt`,
 `d3d12-prefill-columns.txt`, `d3d12-gpu-quant.txt`, `d3d12-dispatch-timing.txt`,
-`d3d12-segment.txt`) still apply if they
-are present, as for any process that registers the backend, so a receipt is
+`d3d12-segment.txt`, `d3d12-swiglu.txt`) still apply if present, as for
+any process that registers the backend, so a receipt is
 comparable with another only when none of them, or the same ones, were set.
 The fixture stalls the opt-in bias ADD, and the probe stalls the operator that
 ships, one `MUL_MAT` of a 256×256 Q4_0 weight in `D3D12_Weights` with one F32
@@ -1602,6 +1623,39 @@ to CPU fails the probe. These diagnostic knobs do not change normal chat
 routing. They reproduce the #420 control comparison on the shipping
 single-column kernels; the four-column experiment stays on #414.
 
+For the resident KV experiment, set `bench_resident_kv.txt` and
+`d3d12-flash-decode.txt` to `1`. The headless bench and logit probe try
+D3D12-hosted F16 KV for LFM2.5-1.2B Instruct within the decode kernel's
+context limit, subject to memory admission. The logit probe accepts
+`logits_ctx.txt` to match the benchmark context. Check the
+`D3D12_Host KV buffer size` line and the decode phase's
+`flash_decode_dispatches` to verify placement and execution independently.
+The headless path retries context creation with CPU KV if the D3D12 context
+fails to initialize or has no D3D12 context allocation.
+
+With the segment and GPU quantization opt-ins, a single-column Q4_0
+projection can quantize the immediately preceding Flash output to Q8_0 in
+the same list. Its contiguous F32 activation must cover the entire Flash
+output in the same Host buffer. Other producer sequences and partial views
+follow the existing submission and packing path. The graph must already put
+both operators in the same D3D12 split.
+
+Set `d3d12-lfm2-flash-order.txt` to `1` before restarting the app to test
+the single-token LFM2 graph order with resident F16 KV. The graph expands
+the Q4_0 output projection before the next recurrent block expands its
+state preparation. Its K and V writes still precede Flash Attention.
+Use the segment and GPU quantization opt-ins to exercise the contiguous
+Flash, Q8_0 and projection path. Compare the `d3d12-attn-submission` records
+with dispatch timing enabled, then disable timing for the paired benchmark.
+
+To exercise budget refusal, set `bench_resident_kv_budget_cap_mb.txt` to a
+positive total budget below the measured DXGI usage plus the predicted context
+and compute charge. The admission check uses the lower of this cap and the
+reported DXGI budget. A refusal logs the reason and the headless request
+continues with CPU KV. Remove the cap to use the reported budget on a second
+request. Require completed output in both arms and Flash Attention GPU
+dispatches in the uncapped resident arm.
+
 For the preregistered UI-process gates, use an autopilot script containing
 `wait_idle`, then `gpu_selftest` or `dump_logits` with a raw `text` prompt.
 Give `gpu_selftest` a `"hardware": "xbox-series-s"` (or `xbox-series-x`)
@@ -1929,6 +1983,15 @@ of dispatch, sorted by GPU time, and a summary:
 [xllama] d3d12-dispatch phase=prefill summary kinds=6 timed=94 missing=0 gpu_ms=…
 ```
 
+The same opt-in logs `d3d12-attn-submission` for Flash decode and
+single-column attention output projections, including their activation
+quantization when it runs on the GPU. Match graph and submission numbers
+within a phase to check whether the operators run in the same command list.
+The binding names the KV owner for Flash decode and the weight tensor for a
+projection. The activation name, owning tensor, view offset, and byte count
+identify the logical activation range. The quantization record says whether
+it stages the input and whether it reads a producer in the same submission.
+
 A kind is the operation, the weight type, the kernel's columns per group
 (`cpg`), its thread width and a column class (`1`, `2-63`, `64-511`,
 `512+`). `missing` counts completed dispatches with unavailable or non-increasing
@@ -2175,6 +2238,43 @@ reported in #511 (operator-declared; `logits.flag`, every 16th prompt position
 of `long-1k`, ubatch 512 and 1, all three models, A = bias ADD on, B = bias ADD
 and ROPE on) matched logits byte for byte between the arms.
 
+#### Series S projection and bias ADD segment
+
+The opt-in projection/bias segment in #1211 was qualified on Series S for
+Qwen2.5-Coder-1.5B Q4_K_M. The
+[console and WARP receipts](../bench/results/2026-12-11-d3d12-add-series-s/README.md)
+record the model trace, byte comparisons, paired timing and client
+disconnect recovery. The segment switch remains opt-in.
+
+#### Series S RMS_NORM and broadcast MUL segment
+
+The opt-in RMS_NORM/MUL segment in #1215 passes the Series S numerical
+and disconnect gates on Qwen2.5-Coder-1.5B Q4_K_M. The
+[console receipts](../bench/results/2026-12-11-d3d12-rms-series-s/README.md)
+record the decode regression with CPU activation quantization and the
+additional input flushes. The segment remains disabled by default.
+
+#### Series S direct prefill Q8 activation quantization
+
+The [Series S receipts](../bench/results/2026-12-11-d3d12-resident-q8-series-s/README.md)
+for #1217 record fewer input flushes for the direct RMS_NORM/MUL
+activation, the matched prefill timing and the client disconnect tests.
+The path uses the existing opt-ins.
+
+#### Series S direct decode Q8_K activation quantization
+
+The [Series S receipts](../bench/results/2026-12-11-d3d12-resident-q8-decode-series-s/README.md)
+for #1219 record single-column logit parity, fewer decode input flushes,
+paired timings and recovery from plain and tool-proposal disconnects.
+The path uses the existing opt-ins.
+
+#### Series S resident split SwiGLU
+
+The [Series S receipts](../bench/results/2026-12-12-d3d12-swiglu-series-s/README.md)
+for #1221 record ADR 0010 qualification, split SwiGLU dispatches,
+paired timings and recovery from plain and tool-proposal disconnects.
+The dedicated SwiGLU switch remains opt-in.
+
 #### Series S ROPE preregistration (proposal)
 
 Nothing here is agreed yet. The thresholds below reuse the bias ADD ones and
@@ -2245,10 +2345,13 @@ Order of work, cheapest first:
    ([selftest receipts](../bench/results/2026-12-01-d3d12-gpu-quant-selftest/README.md)).
    The dispatch is followed by one UAV
    barrier before the matmuls that read it; an input outside the backend's host
-   buffer is first copied into the staging buffer. The flush before a matmul
-   whose input this batch wrote is unchanged, so the knob alone moves the
-   quantize off the CPU but does not merge splits. `quant_ms` then stays at
-   zero, the submission and dispatch totals count the quantize dispatches, and
+   buffer is first copied into the staging buffer. With the segment switch
+   enabled, a fused RMS_NORM/MUL result in the backend's host buffer can feed
+   the quantizer in the same submission. This also applies to single-column
+   Q8_K activations when the direct producer is the fused pair. A UAV barrier
+   orders the fused write before the quantizer reads it. CPU packing, staging
+   and other producers keep their existing input flush. `quant_ms` measures CPU
+   activation packing, the dispatch totals include the GPU quantizer, and
    `bench-d3d12-selftest.sh --require-gpu-quant` requires three selftest rows
    (q8_0, q8_K, q8_K staged) whose q8 bytes equal the twin. Off by default
    until a Series S selftest and a paired run pass.

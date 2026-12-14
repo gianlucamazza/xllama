@@ -1148,6 +1148,15 @@ Host smoke uses the same number as its host gate for embedding and chat
 candidates. It sits under the §14a ceiling on purpose; it is not a platform
 limit (`include/xllama/ramceil.h` header comment).
 
+**On the d3d12 path the working set already holds the GPU weights (2026-12-10, #1204).** On the Series S
+the `D3D12_Weights` DEFAULT heap is counted in the process working set: a 512 MiB weight buffer raised the
+working set by 509 MB and DXGI local usage by 513 MB ([#882 receipts](../bench/results/2026-12-01-d3d12-fault-large/README.md)), and a catalogue load
+(`lfm2-2.6b`, `gpu_layers` 99) keeps a 1 MiB CPU weight buffer while its working set grows by the 1488 MiB
+`D3D12_Weights` buffer ([E12 load log](research/evidence/2026-12-09-adr0010-control-lfm2-2.6b/README.md#load-memory-added-2026-12-10-1204)). The gate
+for a GPU entry is therefore the peak working set alone, as for a CPU entry; adding the GPU current
+(`gpu_mem_mb`, DXGI local usage) counts the weights twice. The E11–E16 rule on #704 used that sum and was
+judged as written; a later rule uses the working set.
+
 ### §14c — App versus Game designation: GPU budget and available memory (2026-08-21)
 
 **Measured**, Series S, package 1.5.5.922, `lfm25-350m`, same package switched

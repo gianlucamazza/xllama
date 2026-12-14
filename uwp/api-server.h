@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "xllama/api_auth.h"
 #include "xllama/api_port.h"
 
 #include <string>
@@ -35,6 +36,16 @@ void start_server(int port = 0);
 // Stop accepting connections and release the API-owned inference Session after
 // any active request leaves the single-slot mutex.
 void stop_server();
+
+// Read LocalState\api-token.txt again and apply it to the next request, with
+// the listener left running (#1195: Settings writes or removes the token, then
+// calls this). Requests already admitted finish under the token they passed.
+void reload_token();
+
+// The token policy the listener enforces now (Off before the first start).
+// Settings shows it rather than the file, which Device Portal may have changed
+// since the listener read it.
+::xllama::ApiTokenPolicy token_policy();
 
 // Thread-safe snapshot for the Settings UI.
 ServerStatus server_status();

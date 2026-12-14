@@ -1,0 +1,12 @@
+=== spike: LAN bind + HTTP 200 ===
+  Waiting for http://192.168.1.44:11434/ (timeout 120s)...
+  Endpoint up after 0s.
+  GET / -> {"status":"ok","service":"xllama","version":"1.13.0.3820","api":1,"capabilities":{"tools":true,"tools_stream":true,"embeddings":true,"images":true,"pull":true,"preferences":true,"training_status":true,"reasoning_content":true,"reasoning_tokens":true,"cached_tokens":true,"model_sampling":true,"ollama_chat":true,"ollama_keep_alive":true,"chat_context":true,"reasoning_control":true,"reasoning_budget":true,"catalog":true,"transcriptions":true,"delete":true,"rerank":true,"ollama_show":true,"api_token":true},"sampling":["temperature","top_p","top_k","repetition_penalty","seed"],"response_formats":["text","json_object","json_schema"],"token_required":false,"runtime":{"llama_cpp":"8642541","patches":["0001-uwp-appcontainer-guards","0004-recurrent-state-fill-zero","0005-required-tool-call-no-content-prefix","0006-peg-escape-control-chars-in-tool-args","0007-lfm2-undeclared-tool-calls-in-auto"]}}
+spike: PASS
+MSIX 1.13.0.3820
+Ollama NDJSON and JSON framing passed
+Ollama format passed
+Refused fields and think passed
+Ollama load and bounded busy wait passed with lfm25-350m
+Ollama tool proposal and replay passed with lfm25-1.2b-instruct
+keep_alive, /api/ps and options.num_ctx passed with lfm25-350m

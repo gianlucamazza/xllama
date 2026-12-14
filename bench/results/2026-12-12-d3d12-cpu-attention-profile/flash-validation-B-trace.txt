@@ -1,0 +1,1832 @@
+[xllama] flash attention: on (#582)
+[xllama] prefill starting: 957 tokens
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=12492 kv_nodes=2 kv_us=68
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11608 kv_nodes=2 kv_us=75
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11551 kv_nodes=2 kv_us=76
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11552 kv_nodes=2 kv_us=86
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11594 kv_nodes=2 kv_us=75
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11660 kv_nodes=2 kv_us=83
+[llama] attention-profile-sched: copies=12 input_bytes=3072 copy_us=718 boundary_waits=100 boundary_wait_us=24
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24358 kv_nodes=2 kv_us=60
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24615 kv_nodes=2 kv_us=61
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24660 kv_nodes=2 kv_us=63
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24195 kv_nodes=2 kv_us=66
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24586 kv_nodes=2 kv_us=65
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24479 kv_nodes=2 kv_us=62
+[llama] attention-profile-sched: copies=12 input_bytes=3072 copy_us=670 boundary_waits=98 boundary_wait_us=23
+[xllama] prefill done: 957 tokens in 3601 ms
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3275.924 quant_ms=0.046 record_ms=3.221 exec_wait_ms=3268.681 gpu_ms=3251.765 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=531 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=473 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=472 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=476 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=476 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=471 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=474 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=472 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=475 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=478 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=477 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=478 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=476 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=475 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=469 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=471 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=476 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=470 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=10
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=478 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=11
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=440 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=476 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=442 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=439 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=442 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=470 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=3
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=467 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=472 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=4
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=657 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=657 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=659 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=654 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=658 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=657 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=659 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=652 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=658 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=657 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=658 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=659 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=656 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=654 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=656 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=659 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=658 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=679 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=658 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=695 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=660 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=707 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=657 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=682 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=660 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=695 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=678 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=659 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=657 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=695 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=656 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=659 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=3
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=648 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=678 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=676 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=684 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=685 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=660 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=679 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=722 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=683 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=689 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=678 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=689 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=688 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=678 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=679 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=679 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=676 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=725 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=681 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=717 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=676 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=681 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=687 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=693 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=694 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=676 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=682 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=685 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=687 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=685 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=688 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=676 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=679 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=686 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=649 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=704 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=669 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=10
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=648 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=660 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=667 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=664 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=657 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=660 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=660 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=672 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=655 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=659 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=666 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=658 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=655 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=656 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=660 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=0
+[xllama] d3d12-phase phase=decode calls=7168 submissions=13312 dispatches=22272 wall_ms=1587.990 quant_ms=15.201 record_ms=40.994 exec_wait_ms=1475.893 gpu_ms=851.187 ts_valid=13312 ts_missing=0 flush_end=7168 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048
+[xllama] done: load=1194ms prompt=265.7 tok/s decode=57.8 tok/s peak=862MB drafted=0 spec_accept=0
+[xllama] flash attention: on (#582)
+[xllama] prefill starting: 957 tokens
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=12533 kv_nodes=2 kv_us=66
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11622 kv_nodes=2 kv_us=90
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11596 kv_nodes=2 kv_us=76
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11649 kv_nodes=2 kv_us=76
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11678 kv_nodes=2 kv_us=76
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=11604 kv_nodes=2 kv_us=76
+[llama] attention-profile-sched: copies=12 input_bytes=3072 copy_us=673 boundary_waits=100 boundary_wait_us=18
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24250 kv_nodes=2 kv_us=67
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24237 kv_nodes=2 kv_us=59
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24504 kv_nodes=2 kv_us=62
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24758 kv_nodes=2 kv_us=68
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24308 kv_nodes=2 kv_us=64
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=24301 kv_nodes=2 kv_us=66
+[llama] attention-profile-sched: copies=12 input_bytes=3072 copy_us=661 boundary_waits=98 boundary_wait_us=24
+[xllama] prefill done: 957 tokens in 3606 ms
+[xllama] d3d12-phase phase=prefill calls=113 submissions=174 dispatches=428 wall_ms=3277.070 quant_ms=0.046 record_ms=3.205 exec_wait_ms=3269.867 gpu_ms=3252.905 ts_valid=174 ts_missing=0 flush_end=110 flush_input=34 flush_scratch=30 rms_norm_mul_dispatches=52 swiglu_dispatches=31
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=522 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=467 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=476 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=473 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=471 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=471 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=467 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=472 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=471 kv_nodes=2 kv_us=3
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=482 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=467 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=467 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=475 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=467 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=473 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=468 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=472 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=3
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=467 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=462 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=465 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=10
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=464 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=466 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=469 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=443 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=458 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=445 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=455 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=460 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=450 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=463 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=446 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=448 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=444 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=461 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=456 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=454 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=453 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=459 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=457 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=449 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=452 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=447 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=451 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=590 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=575 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=572 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=586 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=577 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=574 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=581 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=582 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=572 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=576 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=577 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=574 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=585 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=581 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=577 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=580 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=575 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=576 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=592 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=583 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=572 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=572 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=576 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=580 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=589 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=576 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=580 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=576 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=588 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=574 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=575 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=577 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=579 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=574 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=572 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=573 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=591 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=575 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=574 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=578 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=571 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=589 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=580 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=575 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=573 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=581 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=577 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=596 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=576 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=583 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=581 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=583 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=576 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=608 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=577 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=591 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=575 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=583 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=583 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=594 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=581 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=584 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=581 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=584 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=592 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=603 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=579 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=583 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=590 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=582 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=591 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=614 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=600 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=598 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=581 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=586 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=593 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=613 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=595 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=596 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=599 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=592 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=591 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=609 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=602 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=596 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=599 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=607 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=607 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=720 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=663 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=722 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=728 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=717 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=688 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=720 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=718 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=709 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=699 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=709 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=704 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=723 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=687 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=692 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=739 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=668 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=680 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=718 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=707 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=721 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=688 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=3
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=730 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=707 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=720 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=707 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=704 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=710 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=728 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=689 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=692 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=721 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=704 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=685 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=709 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=682 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=733 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=689 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=707 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=726 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=722 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=694 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=689 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=726 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=707 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=17
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=732 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=717 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=710 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=671 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=727 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=722 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=686 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=740 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=661 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=730 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=677 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=718 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=729 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=735 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=685 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=731 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=707 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=682 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=730 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=709 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=720 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=714 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=720 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=732 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=726 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=699 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=710 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=682 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=734 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=683 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=730 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=718 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=731 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=720 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=690 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=7
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=726 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=719 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=723 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=727 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=723 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=717 kv_nodes=2 kv_us=3
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=716 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=724 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=679 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=711 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=9
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=675 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=8
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=721 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=688 kv_nodes=2 kv_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=686 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=673 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=699 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=681 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=709 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=699 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=692 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=715 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=690 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=1
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=6
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=0
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=689 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=692 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=699 kv_nodes=2 kv_us=0
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=695 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=697 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=691 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=689 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=670 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=706 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=674 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=701 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=700 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=698 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=3
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=712 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=708 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=703 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=713 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=697 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=685 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=5
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=702 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=704 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=709 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=699 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=694 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=705 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=696 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=709 kv_nodes=2 kv_us=1
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=665 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=690 kv_nodes=2 kv_us=2
+[llama] cpu-attn-clock: fa_nodes=1 fa_us=662 kv_nodes=2 kv_us=2
+[llama] attention-profile-sched: copies=0 input_bytes=0 copy_us=0 boundary_waits=110 boundary_wait_us=4
+[xllama] d3d12-phase phase=decode calls=7168 submissions=13312 dispatches=22272 wall_ms=1593.179 quant_ms=15.193 record_ms=41.208 exec_wait_ms=1478.897 gpu_ms=851.093 ts_valid=13312 ts_missing=0 flush_end=7168 flush_input=6144 flush_scratch=0 rms_norm_mul_dispatches=3456 swiglu_dispatches=2048
+[xllama] done: load=1198ms prompt=265.4 tok/s decode=57.6 tok/s peak=862MB drafted=0 spec_accept=0

@@ -72,6 +72,9 @@ struct SessionParams {
     // LocalState\hybrid-prefix-snapshots.txt = 0) to opt out.
     bool prefix_snapshots = true;
 
+    // Operator opt-in to bounded D3D12-hosted F16 KV for GGUF chat.
+    bool resident_flash_kv = false;
+
     // #558: open the GGUF context with rank pooling, for a cross-encoder
     // reranker served by rerank(). The GGUFs of these models do not always
     // declare a pooling type, and llama.cpp opens them with none, so the
@@ -110,7 +113,8 @@ struct GenerateParams {
     // ignored, as llama-server does. Empty = no special token reaches the text.
     std::vector<std::string> preserved_tokens;
 
-    // A tool template's own grammar (ADR 0005). Empty `gbnf` = unconstrained.
+    // A tool template's own grammar (ADR 0005) or a JSON response format's (#1169).
+    // Empty `gbnf` = unconstrained.
     GrammarSpec grammar;
 
     // Continuous decoding / KV-cache reuse. Honored by BOTH backends now: the

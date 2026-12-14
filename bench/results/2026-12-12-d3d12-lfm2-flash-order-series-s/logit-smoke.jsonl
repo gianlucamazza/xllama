@@ -1,0 +1,2 @@
+{"prompt": "short-32", "positions": 3, "vocab": 65536, "identical_rows": 3, "max_abs": 0.0, "top1_matches": 3}
+{"prompt": "long-1k", "positions": 120, "vocab": 65536, "identical_rows": 120, "max_abs": 0.0, "top1_matches": 120}

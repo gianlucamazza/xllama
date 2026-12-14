@@ -1,0 +1,89 @@
+{
+  "scope": "D3D12 backend graph_compute calls",
+  "phases": [
+    {
+      "log_line": 4,
+      "phase": "prefill",
+      "graph_calls": 113,
+      "submissions": 174,
+      "dispatches": 428,
+      "graph_wall_ms": 3285.988,
+      "cpu_quant_ms": 0.044,
+      "cpu_record_ms": 3.599,
+      "execute_through_fence_ms": 3276.435,
+      "submission_ts_valid": 174,
+      "submission_ts_missing": 0,
+      "submission_gpu_ms": 3259.586,
+      "fence_residual_ms": 16.849,
+      "dispatch_profile": {
+        "kinds": 22,
+        "timed": 428,
+        "missing": 0,
+        "timed_dispatch_gpu_ms": 3258.344
+      }
+    },
+    {
+      "log_line": 28,
+      "phase": "decode",
+      "graph_calls": 7168,
+      "submissions": 13312,
+      "dispatches": 22272,
+      "graph_wall_ms": 1675.817,
+      "cpu_quant_ms": 14.987,
+      "cpu_record_ms": 50.279,
+      "execute_through_fence_ms": 1507.295,
+      "submission_ts_valid": 13312,
+      "submission_ts_missing": 0,
+      "submission_gpu_ms": 918.658,
+      "fence_residual_ms": 588.637,
+      "dispatch_profile": {
+        "kinds": 11,
+        "timed": 22272,
+        "missing": 0,
+        "timed_dispatch_gpu_ms": 880.458
+      }
+    },
+    {
+      "log_line": 44,
+      "phase": "prefill",
+      "graph_calls": 113,
+      "submissions": 174,
+      "dispatches": 428,
+      "graph_wall_ms": 3284.333,
+      "cpu_quant_ms": 0.048,
+      "cpu_record_ms": 3.572,
+      "execute_through_fence_ms": 3274.752,
+      "submission_ts_valid": 174,
+      "submission_ts_missing": 0,
+      "submission_gpu_ms": 3259.054,
+      "fence_residual_ms": 15.698,
+      "dispatch_profile": {
+        "kinds": 22,
+        "timed": 428,
+        "missing": 0,
+        "timed_dispatch_gpu_ms": 3257.801
+      }
+    },
+    {
+      "log_line": 68,
+      "phase": "decode",
+      "graph_calls": 7168,
+      "submissions": 13312,
+      "dispatches": 22272,
+      "graph_wall_ms": 1676.752,
+      "cpu_quant_ms": 14.965,
+      "cpu_record_ms": 48.343,
+      "execute_through_fence_ms": 1510.906,
+      "submission_ts_valid": 13312,
+      "submission_ts_missing": 0,
+      "submission_gpu_ms": 918.339,
+      "fence_residual_ms": 592.567,
+      "dispatch_profile": {
+        "kinds": 11,
+        "timed": 22272,
+        "missing": 0,
+        "timed_dispatch_gpu_ms": 880.136
+      }
+    }
+  ]
+}

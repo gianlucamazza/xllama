@@ -68,6 +68,7 @@ add_executable(xllama-tests
     test_session.cpp
     test_kv_store.cpp
     test_atomic_file.cpp
+    test_download_retry.cpp
     ../uwp/chat-history.cpp
     test_chat_history.cpp
     test_diffusion.cpp
@@ -89,6 +90,7 @@ add_executable(xllama-tests
     test_api_policy.cpp
     test_api_sampling.cpp
     test_http_framing.cpp
+    test_api_auth.cpp
     test_api_origin.cpp
     test_api_route.cpp
     test_sse.cpp
@@ -97,6 +99,10 @@ add_executable(xllama-tests
     test_tool_budget.cpp
     test_manifest_merge.cpp
     test_ggml_d3d12.cpp
+    test_d3d12_barrier_ranges.cpp
+    test_d3d12_fusion_ownership.cpp
+    test_d3d12_rms_norm.cpp
+    test_d3d12_flash_reference.cpp
     test_d3d12_shader_model.cpp
     test_d3d12_submission.cpp
     test_d3d12_fault_probe.cpp
@@ -133,6 +139,7 @@ add_executable(xllama-tests
     test_api_request_fields.cpp
     test_reasoning_budget.cpp
     test_reasoning_control.cpp
+    test_response_format.cpp
     test_session_residency.cpp
     test_llama_patches.cpp
     test_thinking_split.cpp

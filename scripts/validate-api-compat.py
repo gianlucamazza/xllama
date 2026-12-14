@@ -113,8 +113,23 @@ def validate_native(base, model, tool_model, ort_model):
     for options, text in (({"num_gpu": 1}, "num_gpu"), ({"temperature": 3}, "temperature"),
                           ({"stop": [1]}, "stop"), ({"num_predict": 0}, "num_predict")):
         expect_error(base, "/api/chat", {**chat, "options": options}, 400, text)
-    for field, value in (("format", "json"), ("images", ["AA=="]), ("raw", True)):
+    for field, value in (("format", "xml"), ("images", ["AA=="]), ("raw", True)):
         expect_error(base, "/api/generate", {**prompt, field: value}, 400, field)
+    # #1169: format "json" and a schema object hold the reply to JSON.
+    capital = [{"role": "user", "content": "Name the capital of Italy and its country."}]
+    schema = {"type": "object", "properties": {"city": {"type": "string"}},
+              "required": ["city"]}
+    for fmt in ("json", schema):
+        reply = read_json(base, "/api/chat", {
+            "model": model, "messages": capital, "stream": False, "format": fmt,
+            "options": {"temperature": 0, "num_predict": 96},
+        })
+        assert reply["done_reason"] == "stop", reply
+        parsed = json.loads(reply["message"]["content"])
+        assert isinstance(parsed, dict), reply
+        if fmt is schema:
+            assert "city" in parsed, reply
+    print("Ollama format passed")
     expect_error(base, "/api/chat", {**chat, "model": "xllama-nonexistent-model"}, 404)
     thinking = models[model]["capabilities"]["reasoning"]
     read_json(base, "/api/chat", {**chat, "stream": False, "options": short, "think": thinking})
@@ -134,18 +149,27 @@ def validate_native(base, model, tool_model, ort_model):
         loaded = read_json(base, route, body)
         assert loaded["done"] is True and loaded["done_reason"] == "load", loaded
 
-    # The first NDJSON line is written once the request owns the permit; a
-    # second compute request is busy until the stream ends.
+    # The first NDJSON line is written once the request owns the permit. A
+    # second compute request waits for it, bounded (#1184): a 200 once the
+    # stream ends, or 503 "busy" with Retry-After when the stream outlasts the
+    # wait. validate-api.sh admission measures which one; here either is right.
     long_chat = {"model": model, "messages": [
         {"role": "user", "content": "Write 100 numbered sentences about planets."}
     ], "options": {"temperature": 0, "num_predict": 128}}
     with call(base, "/api/chat", long_chat) as reply:
         assert json.loads(reply.readline())["done"] is False
-        expect_error(base, "/api/chat", {**chat, "options": short}, 503, "busy")
+        try:
+            waited = read_json(base, "/api/chat", {**chat, "options": short, "stream": False})
+            assert waited["done"] is True, waited
+        except HTTPError as exc:
+            with exc:
+                error = json.load(exc).get("error")
+                assert exc.code == 503 and error == "busy", (exc.code, error)
+                assert exc.headers.get("Retry-After"), "busy without Retry-After"
     # Closing the stream above ends the job; the next request is served once
     # the server has seen the socket close, not necessarily at once.
     read_json_after_release(base, "/api/chat", {**chat, "options": short, "stream": False})
-    print(f"Ollama load and busy passed with {model}")
+    print(f"Ollama load and bounded busy wait passed with {model}")
 
     assert models[tool_model]["capabilities"]["tools"] is True, tool_model
     tool = {"type": "function", "function": {

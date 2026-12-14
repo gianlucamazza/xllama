@@ -141,6 +141,12 @@ That job's adapter was measured on the console against the bare
 calls, and abstention broken with no tools
 ([receipts](../bench/results/2026-12-09-lfm25-tools-it-lora/README.md)).
 
+A second run, `training/jobs/lfm25-1.2b-tools-it2.json`, added replies after a
+tool result and plain-chat abstention. It fixed both weak points and gained
+beyond noise on every suite, but it was not adopted: it pulls requests toward the
+tools its gold calls used, and eight cases broke systematically
+([receipts](../bench/results/2026-12-09-lfm25-tools-it2-lora/README.md)).
+
 ## Stages
 
 | Stage          | Host status                                                                                 |

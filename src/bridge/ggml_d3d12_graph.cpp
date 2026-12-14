@@ -8,7 +8,9 @@
 
     #if defined(_WIN32)
 
+        #include "ggml-impl.h"
         #include "ggml_d3d12_gpu.h"
+        #include "xllama/d3d12_barrier_ranges.h"
         #include "xllama/d3d12_quant_cache.h"
 
         #include <algorithm>
@@ -107,6 +109,14 @@ const char* dispatch_op_name(const ggml_tensor* node) {
         return "get_rows";
     case GGML_OP_ADD:
         return "add";
+    case GGML_OP_RMS_NORM:
+        return "rms_norm";
+    case GGML_OP_MUL:
+        return "mul";
+    case GGML_OP_GLU:
+        return "swiglu";
+    case GGML_OP_FLASH_ATTN_EXT:
+        return "flash_decode";
     case GGML_OP_ROPE:
         return "rope";
     default:
@@ -117,6 +127,8 @@ const char* dispatch_op_name(const ggml_tensor* node) {
 // Columns of a dispatch for the profile: tokens. A ROPE node is [head_dim,
 // heads, tokens], so its ne[1] is the head count.
 std::int64_t dispatch_columns(const ggml_tensor* node) {
+    if (node->op == GGML_OP_FLASH_ATTN_EXT)
+        return 1;
     return node->op == GGML_OP_ROPE ? node->ne[2] : node->ne[1];
 }
 
@@ -126,9 +138,15 @@ D3d12DispatchKind dispatch_kind(const ggml_tensor* node) {
     D3d12DispatchKind k;
     k.type = ggml_type_name(w->type);
     k.cols = d3d12_cols_class(dispatch_columns(node));
-    if (node->op == GGML_OP_ADD) {
-        k.op = "add";
-        k.threads = kD3d12AddThreads;
+    if (node->op == GGML_OP_ADD || node->op == GGML_OP_MUL || node->op == GGML_OP_RMS_NORM) {
+        k.op = dispatch_op_name(node);
+        k.threads = node->op == GGML_OP_ADD ? kD3d12AddThreads : kD3d12RmsThreads;
+    } else if (node->op == GGML_OP_GLU) {
+        k.op = "swiglu";
+        k.threads = kD3d12SwiGluThreads;
+    } else if (node->op == GGML_OP_FLASH_ATTN_EXT) {
+        k.op = "flash_decode";
+        k.threads = kD3d12FlashDecodeThreads;
     } else if (node->op == GGML_OP_ROPE) {
         k.op = "rope";
         k.threads = kD3d12RopeThreads;
@@ -162,10 +180,19 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     D3D12_RESOURCE_BARRIER uav = {};
     uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     uav.UAV.pResource = nullptr;
+    // The qualified segment is a complete submission. Mixed submissions keep
+    // their existing barriers, including GPU quantization and RoPE.
+    const bool tracked_bias = g.options.segment && ops.size() == 2 && !ops[0].quant &&
+                              !ops[1].quant && ops[0].node->op == GGML_OP_MUL_MAT &&
+                              ops[1].node->op == GGML_OP_ADD && !ops[1].staged &&
+                              ops[1].node->src[0] == ops[0].node;
     const double exec_before = g.stats.phase.exec_wait_ms;
     // Charged with n_dispatches, only once the list has run.
     std::uint64_t c4_dispatches = 0;
     std::uint64_t quant_dispatches = 0;
+    std::uint64_t norm_mul_dispatches = 0;
+    std::uint64_t swiglu_dispatches = 0;
+    std::uint64_t flash_decode_dispatches = 0;
     const bool ran = Transfer::run_now(
         g,
         [&](ID3D12GraphicsCommandList* cl) {
@@ -189,6 +216,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
             // barrier on both sides (dt already puts one after each dispatch).
             // A GPU quantize writes the q8 copy that later matmuls of this list
             // read, so one UAV barrier separates a run of quantizes from them.
+            D3d12BarrierTracker tracker;
             bool prev = false, prev_add = false, quant_pending = false;
             for (const Op& op : ops) {
                 const ggml_tensor* node = op.node;
@@ -206,7 +234,7 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                         0,
                         0,
                         0};
-                    if (prev && !dt && prev_add)
+                    if (prev && !dt && (prev_add || op.quant_reads_pending))
                         cl->ResourceBarrier(1, &uav);
                     prev = true;
                     prev_add = false;
@@ -231,12 +259,51 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 }
                 const bool is_rope = node->op == GGML_OP_ROPE;
                 const bool is_add = node->op == GGML_OP_ADD;
-                const bool fenced = is_add || is_rope;
-                if (prev && !dt && (fenced || prev_add))
+                const bool is_norm = node->op == GGML_OP_RMS_NORM;
+                const bool is_mul = node->op == GGML_OP_MUL;
+                const bool is_swiglu = node->op == GGML_OP_GLU;
+                const bool is_flash = node->op == GGML_OP_FLASH_ATTN_EXT;
+                const bool fenced = is_add || is_rope || is_norm || is_mul || is_swiglu || is_flash;
+                if (tracked_bias && !dt) {
+                    const auto input = is_add
+                                           ? d3d12_tensor_byte_range(node->src[0])
+                                           : d3d12_byte_range(g.scratch.xq_ptr + op.xq_off,
+                                                              op.xq_row * std::size_t(node->ne[1]));
+                    if (tracker.needs_barrier({input}, {d3d12_tensor_byte_range(node)}))
+                        cl->ResourceBarrier(1, &uav);
+                } else if (prev && !dt && (fenced || prev_add)) {
                     cl->ResourceBarrier(1, &uav);
+                }
                 prev = true;
                 prev_add = fenced;
+                if (is_flash) {
+                    const UINT keys = static_cast<UINT>(node->src[1]->ne[1]);
+                    cl->SetPipelineState(g.pipelines.pso_flash_decode.Get());
+                    cl->SetComputeRoot32BitConstant(0, keys, 0);
+                    cl->SetComputeRootUnorderedAccessView(2, Transfer::bind_tensor(g, node));
+                    for (UINT src = 0; src < 4; ++src)
+                        cl->SetComputeRootUnorderedAccessView(
+                            3 + src, Transfer::bind_tensor(g, node->src[src]));
+                    cl->Dispatch(kD3d12FlashDecodeHeads, 1, 1);
+                    ++flash_decode_dispatches;
+                    after_dispatch();
+                    continue;
+                }
                 Transfer::bind_dispatch(g, cl, op, xq_va);
+                if (is_swiglu) {
+                    const std::uint32_t c[8] = {
+                        static_cast<std::uint32_t>(node->ne[0]),
+                        static_cast<std::uint32_t>(node->src[0]->nb[1] / sizeof(float)),
+                        static_cast<std::uint32_t>(node->nb[1] / sizeof(float)),
+                        static_cast<std::uint32_t>(node->src[1]->nb[1] / sizeof(float))};
+                    cl->SetPipelineState(g.pipelines.pso_swiglu.Get());
+                    cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                    cl->Dispatch((c[0] + kD3d12SwiGluThreads - 1) / kD3d12SwiGluThreads,
+                                 static_cast<UINT>(node->ne[1]), 1);
+                    ++swiglu_dispatches;
+                    after_dispatch();
+                    continue;
+                }
                 if (is_rope) {
                     const ggml_tensor* x = node->src[0];
                     const std::uint32_t nd = static_cast<std::uint32_t>(op.n_dims);
@@ -258,6 +325,26 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                     cl->Dispatch(
                         static_cast<UINT>((span + kD3d12RopeThreads - 1) / kD3d12RopeThreads),
                         static_cast<UINT>(node->ne[1]), static_cast<UINT>(node->ne[2]));
+                    after_dispatch();
+                    continue;
+                }
+                if (is_norm || is_mul) {
+                    const auto* norm = op.fused_norm ? op.fused_norm : is_norm ? node : nullptr;
+                    std::uint32_t epsilon = 0;
+                    if (norm)
+                        std::memcpy(&epsilon, norm->op_params, sizeof(epsilon));
+                    const std::uint32_t c[8] = {
+                        static_cast<std::uint32_t>(node->ne[0]),
+                        static_cast<std::uint32_t>(op.staged ? node->ne[0]
+                                                             : op.input()->nb[1] / sizeof(float)),
+                        static_cast<std::uint32_t>(node->nb[1] / sizeof(float)), epsilon};
+                    cl->SetPipelineState(op.fused_norm ? g.pipelines.pso_rms_norm_mul.Get()
+                                         : is_norm     ? g.pipelines.pso_rms_norm.Get()
+                                                       : g.pipelines.pso_broadcast_mul.Get());
+                    cl->SetComputeRoot32BitConstants(0, 8, c, 0);
+                    cl->Dispatch(1, static_cast<UINT>(node->ne[1]), 1);
+                    if (op.fused_norm)
+                        ++norm_mul_dispatches;
                     after_dispatch();
                     continue;
                 }
@@ -338,6 +425,35 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
         &g.stats.phase);
     if (!ran)
         return false;
+    if (g.options.dispatch_timing) {
+        for (std::size_t i = 0; i < ops.size(); ++i) {
+            const auto* node = ops[i].node;
+            const bool flash = node->op == GGML_OP_FLASH_ATTN_EXT;
+            if (!flash && (node->op != GGML_OP_MUL_MAT || node->ne[1] != 1 ||
+                           !std::strstr(node->src[0]->name, ".attn_output.weight")))
+                continue;
+            const auto* activation = flash ? node : node->src[1];
+            const auto* owner = d3d12_tensor_owner(activation);
+            const auto* binding = flash ? d3d12_tensor_owner(node->src[1]) : node->src[0];
+            const auto offset = reinterpret_cast<std::uintptr_t>(activation->data) -
+                                reinterpret_cast<std::uintptr_t>(owner->data);
+            char line[384];
+            std::snprintf(
+                line, sizeof(line),
+                "[xllama] d3d12-attn-submission: graph=%llu submission=%llu "
+                "dispatch=%zu/%zu op=%s binding=%s activation=%s owner=%s "
+                "offset=%zu bytes=%zu staged=%d reads_pending=%d\n",
+                static_cast<unsigned long long>(g.stats.phase.calls + 1),
+                static_cast<unsigned long long>(g.stats.phase.submissions), i + 1, ops.size(),
+                flash          ? "flash_decode"
+                : ops[i].quant ? "quantize"
+                               : "out_proj",
+                binding->name, activation->name, owner->name, static_cast<std::size_t>(offset),
+                ggml_nbytes(activation), static_cast<int>(ops[i].staged),
+                static_cast<int>(ops[i].quant_reads_pending));
+            log_output(line);
+        }
+    }
     bool ts_ok = false;
     double submission_gpu_ms = 0.0;
     if (ts && g.timing.ts_freq > 0) {
@@ -392,18 +508,30 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
                 g.stats.phase.dispatch.add(k, *ms, static_cast<double>(ggml_nbytes(x)), x->ne[1]);
                 return;
             }
-            g.stats.phase.layer.add(dispatch_layer_key(node), ms, wait_share);
+            auto layer = dispatch_layer_key(node);
+            if (ops[i].fused_norm)
+                layer.op = "rms_norm_mul";
+            g.stats.phase.layer.add(layer, ms, wait_share);
             if (!ms) {
                 g.stats.phase.dispatch.note_missing();
                 return;
             }
             const ggml_tensor* w = Transfer::dispatch_weight(node);
-            const double bytes = node->op == GGML_OP_ADD || node->op == GGML_OP_ROPE
-                                     ? static_cast<double>(ggml_nbytes(w))
-                                 : node->op == GGML_OP_GET_ROWS
-                                     ? static_cast<double>(w->nb[1]) * node->ne[1]
-                                     : static_cast<double>(w->nb[1]) * w->ne[1];
-            g.stats.phase.dispatch.add(dispatch_kind(node), *ms, bytes, dispatch_columns(node));
+            const double bytes =
+                node->op == GGML_OP_FLASH_ATTN_EXT
+                    ? static_cast<double>(ggml_nbytes(w) + ggml_nbytes(node->src[1]) +
+                                          ggml_nbytes(node->src[2]) + ggml_nbytes(node->src[3]))
+                : node->op == GGML_OP_GLU
+                    ? static_cast<double>(ggml_nbytes(w) + ggml_nbytes(node->src[1]))
+                : node->op == GGML_OP_ADD || node->op == GGML_OP_ROPE ||
+                        node->op == GGML_OP_RMS_NORM || node->op == GGML_OP_MUL
+                    ? static_cast<double>(ggml_nbytes(w))
+                : node->op == GGML_OP_GET_ROWS ? static_cast<double>(w->nb[1]) * node->ne[1]
+                                               : static_cast<double>(w->nb[1]) * w->ne[1];
+            auto kind = dispatch_kind(node);
+            if (ops[i].fused_norm)
+                kind.op = "rms_norm_mul";
+            g.stats.phase.dispatch.add(kind, *ms, bytes, dispatch_columns(node));
         });
     if (mapped) {
         const D3D12_RANGE none = {0, 0};
@@ -413,24 +541,65 @@ bool submit_ops(Gpu& g, const std::vector<Op>& ops) {
     g.stats.n_c4_dispatches += c4_dispatches;
     g.stats.n_quant_dispatches += quant_dispatches;
     g.stats.phase.dispatches += ops.size();
+    g.stats.phase.rms_norm_mul_dispatches += norm_mul_dispatches;
+    g.stats.phase.swiglu_dispatches += swiglu_dispatches;
+    g.stats.phase.flash_decode_dispatches += flash_decode_dispatches;
+    if (tracked_bias && !dt)
+        ++g.stats.phase.tracked_bias_submissions;
     return true;
+}
+
+// The split view retains the full graph's use counts. Never drop an
+// intermediate across an eval callback, CPU split or additional consumer.
+bool can_fuse_norm_mul(const ggml_cgraph* graph, int index, const ggml_tensor* norm) {
+    if (!ggml_can_fuse(graph, index, {GGML_OP_RMS_NORM, GGML_OP_MUL}))
+        return false;
+    const auto* mul = graph->nodes[index + 1];
+    if (mul->src[0] != norm)
+        return false;
+
+    const auto in = d3d12_tensor_byte_range(norm->src[0]);
+    const auto out = d3d12_tensor_byte_range(mul);
+    if (in.overlaps(out) && (in.lo != out.lo || in.hi != out.hi))
+        return false;
+    if (in.lo == out.lo && norm->src[0]->nb[1] != mul->nb[1])
+        return false;
+
+    int local_uses = 0;
+    for (int i = index + 2; i < graph->n_nodes; ++i) {
+        const auto* consumer = graph->nodes[i];
+        local_uses +=
+            static_cast<int>(std::count(std::begin(consumer->src), std::end(consumer->src), mul));
+    }
+    return local_uses == ggml_node_get_use_count(graph, index + 1);
 }
 
 ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     Gpu& g = gpu();
     if (g.lifetime.disabled)
         return GGML_STATUS_FAILED;
-    std::vector<const ggml_tensor*> mm;
+    std::vector<Op> mm;
     for (int i = 0; i < ggml_graph_n_nodes(cgraph); ++i) {
         const ggml_tensor* node = ggml_graph_node(cgraph, i);
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0)
             continue;
+        if (node->op == GGML_OP_RMS_NORM && g.pipelines.pso_rms_norm_mul &&
+            can_fuse_norm_mul(cgraph, i, node)) {
+            Op fused{ggml_graph_node(cgraph, ++i), 0, 0};
+            fused.fused_norm = node;
+            mm.push_back(fused);
+            continue;
+        }
         switch (node->op) {
         case GGML_OP_MUL_MAT:
         case GGML_OP_GET_ROWS:
         case GGML_OP_ADD:
         case GGML_OP_ROPE:
-            mm.push_back(node);
+        case GGML_OP_MUL:
+        case GGML_OP_RMS_NORM:
+        case GGML_OP_GLU:
+        case GGML_OP_FLASH_ATTN_EXT:
+            mm.push_back({node, 0, 0});
             break;
         case GGML_OP_NONE:
         case GGML_OP_RESHAPE:
@@ -465,9 +634,55 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     std::vector<RopeTable> tables;
     std::size_t used = 0;
     enum class Flush { End, Input, Scratch };
+    // Capture the first Q projection and its bias in the same submission.
+    // Log offsets relative to their GGML owners instead of process addresses.
+    const auto trace_q_bias = [&](const char* boundary) {
+        if (!g.options.segment || !g.options.dispatch_timing)
+            return;
+        for (std::size_t i = 1; i < ops.size(); ++i) {
+            const Op& projection = ops[i - 1];
+            const Op& add = ops[i];
+            if (projection.quant || projection.node->op != GGML_OP_MUL_MAT ||
+                add.node->op != GGML_OP_ADD || add.node->src[0] != projection.node ||
+                std::strcmp(projection.node->src[0]->name, "blk.0.attn_q.weight") != 0)
+                continue;
+            const auto trace_tensor = [](const char* role, const ggml_tensor* tensor) {
+                const auto* owner = d3d12_tensor_owner(tensor);
+                const auto offset = reinterpret_cast<std::uintptr_t>(tensor->data) -
+                                    reinterpret_cast<std::uintptr_t>(owner->data);
+                char line[512];
+                std::snprintf(line, sizeof(line),
+                              "[xllama] d3d12-segment-trace role=%s tensor=%s owner=%s "
+                              "offset=%zu bytes=%zu ne=%lld,%lld,%lld,%lld nb=%zu,%zu,%zu,%zu\n",
+                              role, tensor->name, owner->name, static_cast<std::size_t>(offset),
+                              ggml_nbytes(tensor), static_cast<long long>(tensor->ne[0]),
+                              static_cast<long long>(tensor->ne[1]),
+                              static_cast<long long>(tensor->ne[2]),
+                              static_cast<long long>(tensor->ne[3]), tensor->nb[0], tensor->nb[1],
+                              tensor->nb[2], tensor->nb[3]);
+                log_output(line);
+            };
+            char line[256];
+            std::snprintf(line, sizeof(line),
+                          "[xllama] d3d12-segment-trace projection=%zu add=%zu dispatches=%zu "
+                          "boundary=%s q8_offset=%zu q8_row=%u add_staged=%d\n",
+                          i - 1, i, ops.size(), boundary, projection.xq_off, projection.xq_row,
+                          static_cast<int>(add.staged));
+            log_output(line);
+            trace_tensor("activation", projection.node->src[1]);
+            trace_tensor("weight", projection.node->src[0]);
+            trace_tensor("projection", projection.node);
+            trace_tensor("bias", add.node->src[1]);
+            trace_tensor("output", add.node);
+            return;
+        }
+    };
     auto flush = [&](Flush why) -> bool {
         if (ops.empty())
             return true;
+        trace_q_bias(why == Flush::End     ? "split_end"
+                     : why == Flush::Input ? "cpu_input"
+                                           : "scratch");
         const bool ok = submit_ops(g, ops);
         if (ok)
             ++(why == Flush::End     ? g.stats.phase.flush_end
@@ -479,7 +694,8 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
         used = 0;
         return ok;
     };
-    for (const ggml_tensor* node : mm) {
+    for (Op candidate : mm) {
+        const auto* node = candidate.node;
         if (node->op == GGML_OP_ROPE) {
             const ggml_tensor* a = node->src[0];
             const ggml_tensor* pos = node->src[1];
@@ -548,15 +764,40 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             done.note_write(node);
             continue;
         }
-        if (node->op == GGML_OP_ADD) {
-            const ggml_tensor* a = node->src[0];
-            const ggml_tensor* b = node->src[1];
-            GGML_ASSERT(b->buffer && b->buffer->buft == &kWeightsBuft);
+        if (node->op == GGML_OP_FLASH_ATTN_EXT) {
+            if (!g.pipelines.pso_flash_decode || !d3d12_flash_decode_supported(node, &kHostBuft))
+                return GGML_STATUS_FAILED;
+            for (const auto* t : {node, static_cast<const ggml_tensor*>(node->src[0]),
+                                  static_cast<const ggml_tensor*>(node->src[1]),
+                                  static_cast<const ggml_tensor*>(node->src[2]),
+                                  static_cast<const ggml_tensor*>(node->src[3])}) {
+                if (!t->buffer || t->buffer->buft != &kHostBuft)
+                    return GGML_STATUS_FAILED;
+            }
+            candidate.staged = false;
+            ops.push_back(candidate);
+            done.note_write(node);
+            continue;
+        }
+        if (node->op == GGML_OP_GLU) {
+            GGML_ASSERT(d3d12_swiglu_supported(node, &kHostBuft));
+            candidate.staged = false;
+            ops.push_back(candidate);
+            done.note_write(node);
+            continue;
+        }
+        if (node->op == GGML_OP_ADD || node->op == GGML_OP_MUL || node->op == GGML_OP_RMS_NORM) {
+            const ggml_tensor* a = candidate.input();
+            if (node->op != GGML_OP_RMS_NORM) {
+                const auto* weight = node->src[1];
+                GGML_ASSERT(weight->buffer && weight->buffer->buft == &kWeightsBuft);
+            }
             GGML_ASSERT(a->buffer && node->buffer && node->buffer->buft == &kHostBuft);
             if (ggml_nelements(node) == 0)
                 continue;
             if (a->buffer->buft == &kHostBuft) {
-                ops.push_back({node, 0, 0, false});
+                candidate.staged = false;
+                ops.push_back(candidate);
             } else {
                 // Another host buffer: stage a dense copy. Not produced by this
                 // batch (its outputs are all ours), so it is already computed.
@@ -570,7 +811,8 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
                 for (std::int64_t c = 0; c < a->ne[1]; ++c)
                     std::memcpy(g.scratch.xq_ptr + used + c * row,
                                 static_cast<const std::uint8_t*>(a->data) + c * a->nb[1], row);
-                ops.push_back({node, used, 0, true});
+                candidate.xq_off = used;
+                ops.push_back(candidate);
                 used += (bytes + 255) & ~std::size_t(255);
             }
             done.note_write(node);
@@ -600,43 +842,67 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             used += (bytes + 255) & ~std::size_t(255);
             continue;
         }
-        // The CPU must see every earlier GPU write to the activation before it
-        // can reuse or regenerate the q8 copy. flush waits and drops all staged copies.
-        if (done.needs_flush(x) && !flush(Flush::Input))
-            return GGML_STATUS_FAILED;
         const ggml_type at = d3d12_activation_type(w->type);
         const int k = static_cast<int>(x->ne[0]);
         const int ncols = static_cast<int>(x->ne[1]);
         const std::uint32_t row = static_cast<std::uint32_t>(ggml_row_size(at, k));
+        const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
+        const bool direct = x->buffer->buft == &kHostBuft;
+        const bool can_gpu_quant = g.options.gpu_quant && qd.ok;
+        const bool prefill = d3d12_gpu_quant_applies(ncols);
+        const bool pending = done.needs_flush(x);
+        // A Flash output may feed the immediately following Q4_0 projection
+        // through a reshape. Match the entire producer range to exclude a
+        // different view or a later write that reused the same storage.
+        const auto* previous = ops.empty() ? nullptr : ops.back().node;
+        const bool flash_projection =
+            ncols == 1 && w->type == GGML_TYPE_Q4_0 && previous &&
+            previous->op == GGML_OP_FLASH_ATTN_EXT && d3d12_tensor_owner(x) == previous &&
+            x->data == previous->data && ggml_nbytes(x) == ggml_nbytes(previous) &&
+            ggml_is_contiguous(x);
+        const bool read_pending =
+            pending && g.options.segment && direct && can_gpu_quant &&
+            (flash_projection || ((prefill || (ncols == 1 && at == GGML_TYPE_Q8_K)) &&
+                                  std::any_of(ops.begin(), ops.end(), [x](const Op& op) {
+                                      return op.node == x &&
+                                             (op.fused_norm || op.node->op == GGML_OP_GLU);
+                                  })));
+        const bool gpu_quant = can_gpu_quant && (prefill || read_pending);
+        // CPU packing and staging need a completed producer. A direct GPU
+        // read of this fused result uses a UAV barrier in the same submission.
+        if (pending && !read_pending && !flush(Flush::Input))
+            return GGML_STATUS_FAILED;
         const D3d12QuantKey qk{d3d12_tensor_owner(x), x->data, x->nb[1], at, row};
         std::optional<D3d12QuantHit> q = done.find(qk, ncols);
-        // GPU quantize (d3d12-gpu-quant.txt): a dispatch writes the q8 copy
-        // instead of the CPU. The input was not written in this batch (the
-        // needs_flush check above), so the dispatch reads finished data; an
-        // input outside the backend's host buffer is copied dense into xq.
-        const D3d12QuantDispatch qd = d3d12_quant_dispatch(at, k, ncols);
-        if (!q && g.options.gpu_quant && qd.ok && d3d12_gpu_quant_applies(ncols)) {
-            const bool direct = x->buffer->buft == &kHostBuft;
+        if (!q && gpu_quant) {
             const std::size_t qbytes =
                 (static_cast<std::size_t>(row) * ncols + 255) & ~std::size_t(255);
             const std::size_t xrow = static_cast<std::size_t>(k) * sizeof(float);
             const std::size_t fbytes =
                 direct ? 0 : (xrow * static_cast<std::size_t>(ncols) + 255) & ~std::size_t(255);
-            if (used + qbytes + fbytes > g.scratch.xq_bytes && !flush(Flush::Scratch))
+            // Pending direct ops hold no scratch if nothing has been reserved.
+            // In that case the buffer can grow without splitting the producer.
+            const bool can_grow = read_pending && used == 0;
+            if (used + qbytes + fbytes > g.scratch.xq_bytes && !can_grow && !flush(Flush::Scratch))
                 return GGML_STATUS_FAILED;
-            if (!ensure_xq(g, used + qbytes + fbytes))
-                return GGML_STATUS_FAILED;
-            Op qo{node, used, row, !direct};
-            qo.quant = at == GGML_TYPE_Q8_K ? 2 : 1;
-            if (!direct) {
-                qo.x_off = used + qbytes;
-                for (int c = 0; c < ncols; ++c)
-                    std::memcpy(g.scratch.xq_ptr + qo.x_off + c * xrow,
-                                static_cast<const std::uint8_t*>(x->data) + c * x->nb[1], xrow);
+            // If scratch pressure already submitted the producer, decode
+            // can pack the now-complete activation on CPU.
+            if (prefill || !ops.empty()) {
+                if (!ensure_xq(g, used + qbytes + fbytes))
+                    return GGML_STATUS_FAILED;
+                Op qo{node, used, row, !direct};
+                qo.quant = at == GGML_TYPE_Q8_K ? 2 : 1;
+                qo.quant_reads_pending = read_pending && !ops.empty();
+                if (!direct) {
+                    qo.x_off = used + qbytes;
+                    for (int c = 0; c < ncols; ++c)
+                        std::memcpy(g.scratch.xq_ptr + qo.x_off + c * xrow,
+                                    static_cast<const std::uint8_t*>(x->data) + c * x->nb[1], xrow);
+                }
+                ops.push_back(qo);
+                q = done.insert(qk, used, ncols);
+                used += qbytes + fbytes;
             }
-            ops.push_back(qo);
-            q = done.insert(qk, used, ncols);
-            used += qbytes + fbytes;
         }
         if (!q) {
             const std::size_t bytes = static_cast<std::size_t>(row) * ncols;
