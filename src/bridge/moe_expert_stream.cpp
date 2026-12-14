@@ -207,6 +207,8 @@ std::unique_ptr<MoeExpertStream> MoeExpertStream::open(const std::string& gguf_p
     const auto arch_key = gguf_find_key(gguf.get(), "general.architecture");
     if (arch_key < 0)
         throw std::runtime_error("the GGUF has no general.architecture");
+    if (gguf_get_kv_type(gguf.get(), arch_key) != GGUF_TYPE_STRING)
+        throw std::runtime_error("the GGUF general.architecture is not a string");
     const std::string arch = gguf_get_val_str(gguf.get(), arch_key);
     const MoeArch* table = moe_arch(arch);
     if (!table)
