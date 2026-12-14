@@ -1,0 +1,19 @@
+{
+  "_comment": "LocalState/manifest.json override for the Series S T3 of Nanbeige4.3-3B (#1263). Not a catalogue entry; removed after the slot.",
+  "models": [
+    {
+      "name": "nanbeige43-3b",
+      "display": "Nanbeige4.3 3B (T3 override)",
+      "kind": "gguf",
+      "n_ctx": 4096,
+      "hf_base_url": "https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF/resolve/fe50591c889c2beeb957f0bc39a9bec23783846f",
+      "files": [
+        {
+          "filename": "Nanbeige4.3-3B-Q4_K_M.gguf",
+          "approx_bytes": 2793675360,
+          "sha256": "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8"
+        }
+      ]
+    }
+  ]
+}
