@@ -499,22 +499,23 @@ speeds are not measured ([editions.md](editions.md)).
 }
 ```
 
-| Field          | Meaning                                                                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                                             |
-| `display`      | Catalogue display name                                                                                                                                                |
-| `model_name`   | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                          |
-| `maker`        | Who trained the model, from its card; absent when the catalogue does not state it                                                                                     |
-| `kind`         | `gguf` or `ort-genai`                                                                                                                                                 |
-| `role`         | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (#558)                                         |
-| `n_ctx`        | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                                           |
-| `size_bytes`   | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                                             |
-| `installed`    | `true` when `/v1/models` lists the id                                                                                                                                 |
-| `pullable`     | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat, embedding, transcription or rerank, Store signature, no override  |
-| `recommended`  | `true` on the one chat model the catalogue recommends (`recommended` in the manifest); the app preselects it in the model choice, and nothing downloads it on its own |
-| `measured`     | Series S figures copied from the entry's row in `docs/benchmarks.md` (`decode_tps`, `prefill_tps`, `peak_mib`); absent when the catalogue has none                    |
-| `sampling`     | Chat models only (absent for `embedding`): the `/v1/models` `sampling` object, from the bundled entry                                                                 |
-| `capabilities` | What is known without the file: `reasoning` and `embedding`. `tools` is not here: it reads the GGUF's chat template, so only `/v1/models` has it                      |
+| Field           | Meaning                                                                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Catalogue id: the `model` of `POST /api/pull`, and of chat once installed                                                                                             |
+| `display`       | Catalogue display name                                                                                                                                                |
+| `model_name`    | The model as its card names it, without the packaging details `display` carries; absent when the catalogue does not state it                                          |
+| `maker`         | Who trained the model, from its card; absent when the catalogue does not state it                                                                                     |
+| `kind`          | `gguf` or `ort-genai`                                                                                                                                                 |
+| `role`          | Catalogue role: `""`, `coding`, `embedding`, `transcription` (speech-to-text, not a chat model; ADR 0016), or `rerank` (#558)                                         |
+| `n_ctx`         | Context a session of this entry opens with (`catalogue_n_ctx`, the rule `/v1/models` uses for a model that is not resident)                                           |
+| `size_bytes`    | Sum of the entry's `files[].approx_bytes`: the approximate download, `0` when the catalogue gives no size                                                             |
+| `installed`     | `true` when `/v1/models` lists the id                                                                                                                                 |
+| `pullable`      | `true` when `POST /api/pull` would pass its catalogue checks now: HTTPS source, SHA-256 pins, chat, embedding, transcription or rerank, Store signature, no override  |
+| `recommended`   | `true` on the one chat model the catalogue recommends (`recommended` in the manifest); the app preselects it in the model choice, and nothing downloads it on its own |
+| `suggested_for` | Optional picker suggestion. Values are `balanced_chat`, `larger_chat` and `coding`. Unknown values are ignored.                                                       |
+| `measured`      | Series S figures copied from the entry's row in `docs/benchmarks.md` (`decode_tps`, `prefill_tps`, `peak_mib`); absent when the catalogue has none                    |
+| `sampling`      | Chat models only (absent for `embedding`): the `/v1/models` `sampling` object, from the bundled entry                                                                 |
+| `capabilities`  | What is known without the file: `reasoning` and `embedding`. `tools` is not here: it reads the GGUF's chat template, so only `/v1/models` has it                      |
 
 `pullable` comes from the same descriptor and admission `POST /api/pull` builds
 (`api_pull_model_allowed` in `include/xllama/api_pull_policy.h`), so it is

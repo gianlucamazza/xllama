@@ -64,7 +64,13 @@ std::wstring format_model_choice_label(const ManifestEntry& e, bool recommended,
         out += sep + (e.base.empty() ? std::wstring(L"trained on this console")
                                      : L"trained from " + e.base);
     if (recommended)
-        out += sep + L"Recommended";
+        out += sep + L"Recommended to start";
+    else if (e.suggested_for == "balanced_chat")
+        out += sep + L"Balanced chat";
+    else if (e.suggested_for == "larger_chat")
+        out += sep + L"Larger chat model";
+    else if (e.suggested_for == "coding")
+        out += sep + L"Coding";
     return out;
 }
 
