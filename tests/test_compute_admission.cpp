@@ -182,11 +182,17 @@ TEST_CASE("claim_session_preload is exclusive and only the owner may advertise")
 TEST_CASE("opposite-order threads cannot both hold the process slot") {
     ComputeJobAdmission admission;
     std::atomic<int> winners{0};
+    std::atomic<int> tried{0};
+    // Each thread keeps what it got until both have tried. A fixed sleep let a
+    // thread that started late on a loaded host find the slot free again, so
+    // both won one after the other (2 of 10 runs at load average 32).
     auto race = [&] {
-        if (auto permit = admission.try_acquire()) {
+        auto permit = admission.try_acquire();
+        if (permit)
             ++winners;
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
+        ++tried;
+        while (tried.load() < 2)
+            std::this_thread::yield();
     };
     std::thread gui(race);
     std::thread api(race);
