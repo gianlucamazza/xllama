@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import difflib
 import importlib.util
 import io
 import json
@@ -581,8 +582,18 @@ def main() -> int:
     for rel, text in outputs.items():
         p = repo / rel
         if a.check:
-            if not p.exists() or p.read_text(encoding="utf-8") != text:
+            on_disk = p.read_text(encoding="utf-8") if p.exists() else ""
+            if on_disk != text:
                 stale.append(rel)
+                # Show what differs, so a stale file in CI can be read from the log (#1258).
+                diff = difflib.unified_diff(
+                    on_disk.splitlines(), text.splitlines(), f"a/{rel}", f"b/{rel}", lineterm=""
+                )
+                for i, line in enumerate(diff):
+                    if i == 80:
+                        print("... (diff truncated)", file=sys.stderr)
+                        break
+                    print(line, file=sys.stderr)
             continue
         if p.exists() and p.read_text(encoding="utf-8") == text:
             continue
