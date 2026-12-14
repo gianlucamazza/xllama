@@ -12,6 +12,7 @@ on:
       - ".github/tool-versions.conf"
       - "scripts/check-win-syntax.sh"
       - "scripts/check-win-link.sh"
+      - "scripts/check-bridge-sources.py"
       - "cmake/xwin-clang-cl.cmake"
       - "src/bridge/**"
       - "include/xllama/**"
