@@ -91,6 +91,7 @@ tests/test_replay_moe_cache.py               moe-cache
 tests/test_research_package.py               research release
 tests/test_run_python_tests.py               dependencies
 tests/test_score_asr_probe.py                research
+tests/test_scout_desk.py                     research
 tests/test_sdk_reference.py                  readme-sdk
 tests/test_split_onnx_external_data.py       onnx-tools
 tests/test_store_edition_facts.py            research

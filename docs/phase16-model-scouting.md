@@ -60,6 +60,13 @@ not restated here. Two campaign-specific additions:
 Cheapest and most-lethal filter first. A candidate enters T1 only with five
 explicit passes recorded in its funnel row.
 
+`scripts/scout-desk.py <org/repo> …` drafts the row from the Hub API, with no
+model download: F0, F1, F2 and F4 mechanically, F3 as the closest renderer
+family (always REVIEW), F5 left to the reviewer. It reads the gate from §14b,
+the load factor from F1 below and the architectures from the checked-out pin,
+so it holds no copy of them. Its output is a desk draft; the reviewer writes
+the row.
+
 ### F0 — dedup
 
 ```bash
@@ -90,6 +97,11 @@ GGUF load overhead already on record (Coder-3B 1840 → 2116, LFM2-2.6B
 - ONNX only: merged `model.onnx` < 2 GB ([uwp-constraints.md](uwp-constraints.md)
   §8). This does **not** apply to GGUF (`gemma4-e2b` is 2.45 GB and loads).
 - Disk is not binding (90 GB Developer Mode).
+- The factor covers the weights only. The KV cache grows with `n_ctx`, so a
+  dense 3B can pass F1 and still land near the gate: Nanbeige4.3-3B Q4_K_M
+  estimates 2984 MiB here and measured 3148 MiB at `n_ctx` 2048 and 3500 MiB
+  at 4096 on Series S (#1266). `scout-desk.py` reports the F16 KV term at the
+  declared `n_ctx` (`--n-ctx`) beside the F1 verdict, from `config.json`.
 
 ### F2 — architecture supported by the current pin
 
@@ -99,19 +111,24 @@ ls llama.cpp/src/models/ | wc -l   # 139 at b10094
 curl -s "https://huggingface.co/<repo>/raw/main/config.json" | python3 -m json.tool | grep model_type
 ```
 
-PASS = the arch string is in `LLM_ARCH_NAMES` **and** `src/models/<arch>.cpp`
-exists; UWP compilation is then automatic, because `uwp/ggml-uwp.vcxproj`
-includes `src\models\*.cpp` as a wildcard. **A FAIL here is the only legitimate
+PASS = the arch string is in `LLM_ARCH_NAMES` **and** its enum has a `case`
+in `llama_model_mapping` (`src/llama-model.cpp`), the factory that builds the
+model. A file named `src/models/<arch>.cpp` is not the test: at `8642541b`,
+twenty built architectures have no file of that name, `granitehybrid` among
+them (`granite-hybrid.cpp`). UWP compilation is then automatic, because
+`uwp/ggml-uwp.vcxproj` includes `src\models\*.cpp` as a wildcard. **A FAIL here is the only legitimate
 trigger for WS-B.**
 
-### F3 — chat template vs the four renderers
+### F3 — chat template vs the renderers
 
 `chat_format_for()` (`src/bridge/chat_prompt.cpp`) dispatches on a **substring of
 the model-id basename**: `gemma` → Gemma, `llama` → Llama-3, `phi` → Phi-3,
 otherwise ChatML; plus `qwen3` (empty-`<think>` prefill) and `thinking` / `a1b`
-(reasoning stripped from display). Three checks:
+(reasoning stripped from display). The renderers it has are the
+`ChatFormatKind` values in `include/xllama/chat_prompt.h`; the first four were
+ChatML, Gemma, Llama-3 and Phi-3. Three checks:
 
-1. Does the upstream `chat_template` reduce to one of the four? If not, it is a
+1. Does the upstream `chat_template` reduce to one of them? If not, it is a
    **new renderer** — cost it in the card, never disguise it with a rename.
 2. Does the intended catalogue id accidentally match a predicate? Any id
    containing `llama` gets Llama-3 tokens.
