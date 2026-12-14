@@ -55,14 +55,33 @@ if ((${#patches[@]} == 0)); then
 fi
 
 cd "$ROOT/llama.cpp"
-is_applied() { git apply --reverse --check "$1" 2>/dev/null; }
+# A patch is applied (it reverses cleanly), absent (it applies cleanly), or in
+# neither state: partly applied or edited after applying. The last is never
+# read as absent, so an ordinary configure cannot compile edited MoE sources.
+state_of() {
+	if git apply --reverse --check "$1" 2>/dev/null; then
+		echo applied
+	elif git apply --check "$1" 2>/dev/null; then
+		echo absent
+	else
+		echo unknown
+	fi
+}
+require_known() {
+	if [[ "$2" == unknown ]]; then
+		echo "apply-moe-patches: $(basename "$1") is neither applied nor absent (edited or partly applied llama.cpp sources); restore them with git -C llama.cpp checkout -- . and scripts/apply-llama-patches.sh" >&2
+		exit 1
+	fi
+}
 
 case "$mode" in
 check | check-absent)
 	applied=()
 	missing=()
 	for patch in "${patches[@]}"; do
-		if is_applied "$patch"; then
+		state="$(state_of "$patch")"
+		require_known "$patch" "$state"
+		if [[ "$state" == applied ]]; then
 			applied+=("$(basename "$patch")")
 		else
 			missing+=("$(basename "$patch")")
@@ -81,8 +100,9 @@ check | check-absent)
 apply)
 	count=0
 	for patch in "${patches[@]}"; do
-		is_applied "$patch" && continue
-		git apply --check "$patch"
+		state="$(state_of "$patch")"
+		require_known "$patch" "$state"
+		[[ "$state" == applied ]] && continue
 		git apply "$patch"
 		echo "apply-moe-patches: applied $(basename "$patch")."
 		count=$((count + 1))
@@ -93,7 +113,9 @@ revert)
 	count=0
 	for ((i = ${#patches[@]} - 1; i >= 0; i--)); do
 		patch="${patches[$i]}"
-		is_applied "$patch" || continue
+		state="$(state_of "$patch")"
+		require_known "$patch" "$state"
+		[[ "$state" == absent ]] && continue
 		git apply --reverse "$patch"
 		echo "apply-moe-patches: reverted $(basename "$patch")."
 		count=$((count + 1))

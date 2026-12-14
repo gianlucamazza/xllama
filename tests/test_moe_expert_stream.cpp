@@ -362,8 +362,24 @@ TEST_CASE("moe expert stream: only the routed tensors leave the resident load") 
     CHECK(plan.slot_bytes == uint64_t{4} * kEmbd * kFfnExp);
     CHECK(plan.cache_bytes == xllama::MoeExpertCache::required_bytes(6, 2, plan.slot_bytes));
 
-    auto model = load(path, stream.get());
+    // The loader skips the routed tensors but still counts them, so it finalizes
+    // and reports completion.
+    float progress = 0.0f;
+    auto mparams = llama_model_default_params();
+    mparams.n_gpu_layers = 0;
+    mparams.load_mode = LLAMA_LOAD_MODE_NONE;
+    mparams.lazy_mode = LLAMA_LAZY_MODE_OFF;
+    mparams.use_extra_bufts = false;
+    mparams.tensor_buft_overrides = stream->tensor_overrides();
+    mparams.progress_callback = [](float p, void* ud) {
+        *static_cast<float*>(ud) = p;
+        return true;
+    };
+    mparams.progress_callback_user_data = &progress;
+    quiet_logs();
+    ModelPtr model(llama_model_load_from_file(path.c_str(), mparams));
     REQUIRE(model != nullptr);
+    CHECK(progress == 1.0f);
     stream->check_bound();
     // Loading read no expert: only decode reads them, through the cache.
     CHECK(stream->counters().logical_read_bytes == 0);
@@ -386,7 +402,18 @@ TEST_CASE("moe expert stream: a failed or cancelled read fails the decode, then 
         stream->set_stop(&stop);
         auto ctx = context(model.get(), 4);
         Rows rows;
-        CHECK(run(ctx.get(), rows) != 0);
+        SUBCASE("alone") {}
+        SUBCASE("with the context's abort callback") {
+            // A cancellation that fires on the failed node must not turn the
+            // failure into an abort (status 2).
+            llama_set_abort_callback(
+                ctx.get(),
+                [](void* ud) {
+                    return !static_cast<xllama::MoeExpertStream*>(ud)->error().empty();
+                },
+                stream.get());
+        }
+        CHECK(run(ctx.get(), rows) == -3);
         CHECK(stream->error().find("cancelled") != std::string::npos);
         CHECK(rows.empty());
 
@@ -404,7 +431,7 @@ TEST_CASE("moe expert stream: a failed or cancelled read fails the decode, then 
         std::filesystem::resize_file(path, bytes - uint64_t{4} * kFfnExp * kEmbd * kExperts);
         auto ctx = context(model.get(), 4);
         Rows rows;
-        CHECK(run(ctx.get(), rows) != 0);
+        CHECK(run(ctx.get(), rows) == -3);
         CHECK(stream->error().find("incomplete") != std::string::npos);
     }
 }
@@ -431,6 +458,15 @@ TEST_CASE("moe expert stream: refusals happen at open, before any allocation") {
         o.budget_bytes = 1024;
         CHECK_THROWS_WITH_AS(xllama::MoeExpertStream::open(path.string(), o),
                              doctest::Contains("above the budget"), std::runtime_error);
+    }
+    SUBCASE("architecture of the wrong type") {
+        const auto path = dir.path / "arch-u32.gguf";
+        gguf_context* g = gguf_init_empty();
+        gguf_set_val_u32(g, "general.architecture", 7);
+        REQUIRE(gguf_write_to_file(g, path.string().c_str(), true));
+        gguf_free(g);
+        CHECK_THROWS_WITH_AS(xllama::MoeExpertStream::open(path.string(), slots(2)),
+                             doctest::Contains("not a string"), std::runtime_error);
     }
     SUBCASE("missing file") {
         CHECK_THROWS_AS(xllama::MoeExpertStream::open((dir.path / "none.gguf").string(), slots(2)),
