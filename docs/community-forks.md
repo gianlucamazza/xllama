@@ -6,7 +6,7 @@ names its evidence and what would reopen it. Two independent agent reviews
 (Codex, Grok) challenged the first draft; their corrections are folded in below.
 vetax-by and EgbertJiang were reviewed on 2026-11-15 against `main` `289b51b`
 by reading their diffs; nothing from either fork was built or run.
-The [2026-11-28 review](#pinned-branch-review-2026-11-28) covers every advertised public branch and records the current dispositions. All 19 fork repositories declare the MIT licence. The [2026-11-29 addendum](#inventory-addendum-2026-11-29) adds a 20th, Sco-a.
+The [2026-11-28 review](#pinned-branch-review-2026-11-28) covers every advertised public branch and records the current dispositions. All 19 fork repositories declare the MIT licence. The [2026-11-29 addendum](#inventory-addendum-2026-11-29) adds a 20th, Sco-a. The [2026-12-14 addendum](#inventory-addendum-2026-12-14) counts 23 direct forks and one fork of a fork.
 
 | Fork                                                                | Taken                                                                                                                                                                                                    | Not taken                                                                                                 |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -972,3 +972,88 @@ A new branch, four commits after `jarvis-fast` (`6b55903`), dated 2026-12-08. It
 ### raze-raptor `claude/practical-babbage-zl46xq`
 
 Two more commits (`ce4c4ec9`, `7b1c68ae`): notes, a tool-calling evaluation and result files under `bastion/` for a third-party Tiger Lake machine and cloud hosts. The verdict of 2026-12-07 stands: NOT-TAKEN, third-party hardware. The fork's other three `claude/*` branches are unchanged, so the RESEARCH-INPUT dispositions for [#690](https://github.com/gianlucamazza/xllama/issues/690) and #968 stand.
+
+## Inventory addendum, 2026-12-14
+
+Compared against upstream [223d02d](https://github.com/gianlucamazza/xllama/commit/223d02d00cade21e34a5e00d307ad9287c9eceb0). Only Git objects were read; nothing from a fork was built or run (`NOT_RUN`). The dispositions below are proposals. GitHub now counts 24 forks: 23 direct forks and one fork of a fork, `Edd13Mora/xAIstudio`, found by listing the forks of every direct fork; the other 22 have none. Every branch of the forks not named here is at a tip already reviewed. Two branches carry a new tip that needs no verdict: ChristopheCONIGLIO's `work/xai-studio-*` branches are ancestors of the fork's own `main`, and vetax-by's `sign/operand-diagnostics-v3-7ce27624` adds one signing commit on top of the reviewed `build/operand-diagnostics-v3`.
+
+| Fork / branch                                          | SHA                                        | Ahead / behind |
+| ------------------------------------------------------ | ------------------------------------------ | -------------- |
+| `johnsonzachary247-commits/xllama` / `nyx-wrapper`     | `f34804f2c0cef1dae4eadc4266e1b65325c7a4df` | 6 / 0          |
+| `Edd13Mora/xAIstudio` / `main`                         | `7ae04ad1a20be47dcab87d146a13139b3e7a0566` | 153 / 207      |
+| `raze-raptor/xllama` / `feat/d3d12-segment-kernels`    | `b6857c886e8c391f34cf7a2001f40322b1ef8519` | 3 / 48         |
+| `raze-raptor/xllama` / `xboxai/upstream-merge-2026-1…` | `612c5fc74b3b1a85752827665a3aa731b5c39168` | 83 / 48        |
+| `raze-raptor/xllama` / `research/upstream-performan…`  | `a066e43b3e071747572b334baf1e0b93f51d426c` | 1 / 99         |
+| `Sco-a/xllama` / `perf/mmv-rows8`                      | `35e66f7dd27827cfc166f57b227d38a745427dae` | 320 / 396      |
+| `Sco-a/xllama` / `perf/gpu-decode-prefill`             | `a266088db1f9b7ba5fe4566cd86951af3a7b2981` | 485 / 396      |
+| `bjoern2088/xllama` / `jarvis-bigmodel`                | `540b0e60f7f31e9c161c0943de6f2bfdb4334d88` | 32 / 695       |
+
+### raze-raptor: segment kernels, two of them already ported
+
+`feat/d3d12-segment-kernels` (`f071cd41`, `49a4c1c5`, `b6857c88`) puts RMS_NORM, ADD/MUL with row broadcast, SwiGLU/GEGLU, SET_ROWS F32→F16, split-KV flash attention for up to 32 query tokens and a Q8_0 matmul behind the existing segment knob of [#1144](https://github.com/gianlucamazza/xllama/pull/1144). In segment mode a range check replaces the fixed ADD, ROPE and quantize barriers, and an input written earlier in the batch is quantized on the GPU instead of forcing a flush. The branch adds no file under `tests/`; its message says the WARP gate and a native run were not done. Its shader headers come from an older SDK dxc, not the pinned compiler.
+
+**Two parts are already on `main`, as ports with a `Co-authored-by` trailer**, not clean-room rewrites:
+
+- [#1207](https://github.com/gianlucamazza/xllama/pull/1207) (`03e84aa5`) carries `D3d12QuantCache::invalidate()` and its `note_write` wiring from `f071cd41` ("ported verbatim apart from an expanded comment"), and turns the fork's `track()` into `d3d12_barrier_ranges.h`.
+- [#1208](https://github.com/gianlucamazza/xllama/pull/1208) (`094596a8`) carries the Q8_0 MMV kernel and the 16-byte load helpers from `f071cd41` and `b6857c88`. It adds host emulation and tests, and fixes two defects of the branch: Q8_0 went to the GPU with the knob off, and the emulation had no Q8_0 case.
+
+Upstream wrote its own RMS_NORM and MUL ([#1215](https://github.com/gianlucamazza/xllama/pull/1215)), SwiGLU ([#1220](https://github.com/gianlucamazza/xllama/pull/1220), [#1221](https://github.com/gianlucamazza/xllama/pull/1221)), bounded decode flash attention ([#1231](https://github.com/gianlucamazza/xllama/pull/1231), [#1232](https://github.com/gianlucamazza/xllama/pull/1232)) and resident Flash KV ([#1239](https://github.com/gianlucamazza/xllama/pull/1239)–[#1242](https://github.com/gianlucamazza/xllama/pull/1242)).
+
+**Evidence.** Every speed figure for these kernels was taken through the fork's RPC worker (llama-server on a PC, the console as a UWP worker), not in native xllama. The campaign logs under `docs/research/distributed/evidence/2026-12-11-campaign/` hold harness summary lines with a warm-up, three runs and the median, but no model hash, build SHA, package version or device identifier, and no `bench/results/` row or receipt. The greedy-parity logs it cites are empty, and `correct-seg.log` records the tool-call check as false where a commit message says the outputs match (VERIFIED). The divergence steps and the per-token budget are commit-message CLAIMs.
+
+`xboxai/upstream-merge-2026-12-11` merges upstream `8457e8a5` and adds 83 commits, 606 files and most of the bytes as evidence: a UWP ggml RPC worker on the console, failover, IQ3_S and IQ2_S kernels with a per-(token, expert) `MUL_MAT_ID` expansion for LFM2.5-8B-A1B, a 35B expert routing trace with an LRU simulation, SSD read rates during decode, sigmoid and BF16/F16→Q8_0 requantization. A list of upstream candidates (`e77dc1cc`) mostly targets llama.cpp. The evidence names a homelab and its private addresses, which an import would have to remove. `research/upstream-performance-2026-12-10` is one page summarising upstream's own PRs; the page itself calls it a handover, not reproduced evidence.
+
+**Verdict.**
+
+- TAKEN: `invalidate()` and the barrier ranges (#1207), and the Q8_0 MMV with its 16-byte loads (#1208), both credited in [CONTRIBUTORS.md](../CONTRIBUTORS.md).
+- RESEARCH-INPUT for [#753](https://github.com/gianlucamazza/xllama/issues/753): GEGLU, which `main` does not have yet, and the chain quantize.
+- RESEARCH-INPUT for [#754](https://github.com/gianlucamazza/xllama/issues/754): split-KV flash attention up to 32 query tokens and SET_ROWS F16, as prior art only.
+- RESEARCH-INPUT for [#481](https://github.com/gianlucamazza/xllama/issues/481) (and [#480](https://github.com/gianlucamazza/xllama/issues/480) for the SSD and expert-cache figures): the IQ3_S/IQ2_S kernels, the `MUL_MAT_ID` expansion, the routing trace and the read rates.
+- RESEARCH-INPUT for [#690](https://github.com/gianlucamazza/xllama/issues/690): `-ctxcp 0` over RPC and the graph-cache cap.
+- NOT-TAKEN: the fork-native worker, under [ADR 0014](adr/0014-distributed-transport-and-failure.md); sigmoid and requantization, which have no owner issue and no file-backed parity; the evidence tree as it stands.
+
+### Sco-a: `perf/gpu-decode-prefill`
+
+`perf/mmv-rows8` moved by three housekeeping commits, one of which fails the MSIX build if a model is inside it. `perf/gpu-decode-prefill` forks from that tip and adds 165 commits (260 paths, +5,536/−3,436):
+
+- **Removals.** It deletes the diffusion flow and its tests.
+- **CI and catalogue.** It pins CI actions by SHA and makes the Ministral GGUF the catalogue fallback.
+- **Sampler.** It adds a llama.cpp patch that applies repetition penalties sparsely (`2ec81f7d`).
+- **D3D12.** About thirty kernel variants, each behind a knob and measured one at a time. Most were reverted. Kept:
+  - q8 scratch grown ahead to its previous peak (`0453c3ad`);
+  - flash attention that skips PV work for dead query rows (`0edd49c4`);
+  - PV accumulators remapped per output (`82a72a90`);
+  - a decode-only GQA flash-attention shader (`0d486df0`);
+  - support checks that accept the device KV heap (`b3f78bfb`, which ships off).
+
+**Evidence.** For the first time the fork stores device rows: about 140 `r7-*` and `vpsy2-*` files under `bench/results/` with ABAB runs and selftest counts, summarised in `docs/research/evidence/one-s-ministral-performance.md`. The hardware label is operator-declared (Xbox One S). Six of the greedy-output JSONs are empty, so the "bit-identical" statement rests on the selftests and the greedy text (VERIFIED). The DXIL `cs_6_0` and wave-intrinsic trials were reverted: on the One S, DXIL was no faster than FXC, and the driver rejected the wave version (CLAIM).
+
+**Verdict — NOT-TAKEN as a branch, unchanged. RESEARCH-INPUT per theme:**
+
+- [#753](https://github.com/gianlucamazza/xllama/issues/753), the RAW/WAR/WAW range tracking of `fed01df0`. It held greedy identity three times but gained 0.45 %, and was reverted (`45f7a92a`) for race risk. It is prior art for the disjoint, partly overlapping and exactly overlapping cases.
+- #753, the knob defaults. `55c1a8f3` and `cedd9603` show a knob that defaulted on when its file was absent: one hung the selftest, the other made an A/B measure nothing. An experimental knob defaults off, and the active variant is logged.
+- [#754](https://github.com/gianlucamazza/xllama/issues/754), the dead-row guard and its interaction with tail tiles (`82a72a90`), the GQA decode shader and the KV-heap support checks: test cases for N not a multiple of 16, N = 1 and tail tiles.
+
+The rejected trials are negative results for One S with FXC, and are no evidence for or against a Series S. The removals, the `models.tsv` fallback and the Pithos documents stay NOT-TAKEN. `main` pins actions by tag; pinning by SHA is a separate CI decision. The sparse-penalty patch has no number on a Series S, so it stays a sampler idea with no owner.
+
+### johnsonzachary247-commits: a new fork with one original branch
+
+Created 2026-12-13, MIT. `main` equals upstream `223d02d`. Fifteen of its sixteen branches are mirrors of upstream branches at the same tips, with upstream-authored commits. The one original branch is `nyx-wrapper`, six commits in `uwp/`: a "Nyx" companion overlay with a persona chat, spoken replies through `MediaPlayer`, and spoken input through the Whisper dictation with an automatic turn loop (`uwp/mainpage-nyx.cpp`, +388), plus a downloader fix.
+
+**Verdict.**
+
+- NOT-TAKEN: the companion overlay and its persona. It is a product surface with a fixed persona prompt, which the app does not ship.
+- RESEARCH-INPUT for [#1192](https://github.com/gianlucamazza/xllama/issues/1192): `54069f41`. It reports that the whisper-base download froze twice at its full size because the CDN kept the connection open after the last byte (CLAIM), and it stops reading once the pinned size has arrived and lets the SHA-256 check decide. Open [#1206](https://github.com/gianlucamazza/xllama/pull/1206) cuts a 60 s stall and retries. On its own that would turn this case into three stalled attempts and a failure instead of a hang. The case to cover is a body that has delivered every pinned byte and never ends.
+
+### Edd13Mora/xAIstudio: Xbox One build of a derived product
+
+A fork of [ChristopheCONIGLIO/xAIstudio](#christopheconiglioxaistudio-100), created 2026-12-12, MIT. Two commits on its parent:
+
+- `5ba1c830` makes the C++ architecture a property that defaults to `/arch:AVX` for Xbox One (Jaguar has no AVX2 or FMA), gives the package its own identity, and makes a 0.8B model the starter.
+- `7ae04ad1` publishes the package to an orphan `pkg` branch.
+
+**Verdict — NOT-TAKEN**, like the other Xbox One ports: the default changes the Series S/X CPU reference.
+
+### bjoern2088 `jarvis-bigmodel`
+
+Four more commits on 2026-12-09 bundle Qwen3-4B and Qwen2.5-7B, both Q4_0, in the package. The model is still inside the MSIX, so the verdict of 2026-12-08 stands.
