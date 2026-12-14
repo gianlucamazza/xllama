@@ -5,8 +5,8 @@
   "initial_harness_source": "18d0eca8fd048d365246769b00d5afd8adb520cc",
   "corrected_harness_source": "cb93ae364422dad796800dcd87c12814836c522c",
   "harness_pr": 418,
-  "initial_log_capture_sha256": "b72b186c8f6bd1901ba7c57a08b4894f62257da55db661c6d27abd7993ee7785",
-  "corrected_log_capture_sha256": "52fd81825146a59aa155f125e8d8ee52bfd5500df71ff00abbce243039df9b5b",
+  "initial_log_capture_sha256": "15fc5e0acb47071829e8943e3c543d955b7ecc9189f59931f5163760c61d6eb4",
+  "corrected_log_capture_sha256": "33c90a9069eb76864afd70c333931d85963628cc98057539d17efafd4f96d554",
   "disposition": "the old harness truncated a valid 143-byte training-status reply to 120 bytes before parsing; fixed before repeating, with red/green regressions; no MSIX change or dropped failure",
   "gates": [
     "spike",

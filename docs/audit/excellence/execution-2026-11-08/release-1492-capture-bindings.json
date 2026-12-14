@@ -5,18 +5,18 @@
     "normalization": "CRLF to LF only"
   },
   "release-1492-api-initial-failure.txt": {
-    "capture_sha256": "b72b186c8f6bd1901ba7c57a08b4894f62257da55db661c6d27abd7993ee7785",
-    "repository_sha256": "b72b186c8f6bd1901ba7c57a08b4894f62257da55db661c6d27abd7993ee7785",
+    "capture_sha256": "15fc5e0acb47071829e8943e3c543d955b7ecc9189f59931f5163760c61d6eb4",
+    "repository_sha256": "15fc5e0acb47071829e8943e3c543d955b7ecc9189f59931f5163760c61d6eb4",
     "normalization": "CRLF to LF only"
   },
   "release-1492-api-corrected.txt": {
-    "capture_sha256": "52fd81825146a59aa155f125e8d8ee52bfd5500df71ff00abbce243039df9b5b",
-    "repository_sha256": "52fd81825146a59aa155f125e8d8ee52bfd5500df71ff00abbce243039df9b5b",
+    "capture_sha256": "33c90a9069eb76864afd70c333931d85963628cc98057539d17efafd4f96d554",
+    "repository_sha256": "33c90a9069eb76864afd70c333931d85963628cc98057539d17efafd4f96d554",
     "normalization": "CRLF to LF only"
   },
   "release-1492-framing-corrected.txt": {
-    "capture_sha256": "842765ffb641a8a9d8db1d1812b8c1249a6926a02536436e600f41ee69b63d8c",
-    "repository_sha256": "842765ffb641a8a9d8db1d1812b8c1249a6926a02536436e600f41ee69b63d8c",
+    "capture_sha256": "bf6f3ea3c341730c231e4e5669b55f36c9810e4d2f124a64dda8a98c245e5e28",
+    "repository_sha256": "bf6f3ea3c341730c231e4e5669b55f36c9810e4d2f124a64dda8a98c245e5e28",
     "normalization": "CRLF to LF only"
   },
   "release-1492-training-all.txt": {

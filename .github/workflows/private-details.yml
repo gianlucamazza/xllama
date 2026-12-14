@@ -1,0 +1,33 @@
+name: private-details
+
+# Keeps private LAN addresses (RFC 1918) and user-home paths out of the tracked
+# tree: receipts and logs are committed as measured, so one can slip in. Forward
+# check only; history is not rewritten. The allowlist lives in
+# scripts/check-private-details.py, each entry with its reason. Not a required
+# check unless branch protection says so.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: scan (private details)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the check
+        run: python3 scripts/run-python-tests.py privacy
+
+      - name: Scan tracked files for private addresses and home paths
+        run: python3 scripts/check-private-details.py
