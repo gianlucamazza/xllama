@@ -204,7 +204,16 @@ winrt::fire_and_forget MainPageController::ShowModelChoiceAsync() {
     winrt::Windows::UI::Xaml::Controls::ContentDialog dlg;
     dlg.Title(winrt::box_value(L"Choose a model"));
     dlg.Content(body);
-    dlg.PrimaryButtonText(L"Download");
+    const auto update_action = [&](int index) {
+        const bool valid = index >= 0 && index < static_cast<int>(ids.size());
+        dlg.IsPrimaryButtonEnabled(valid);
+        dlg.PrimaryButtonText(valid && on_disk_of(ids[static_cast<size_t>(index)])
+                                  ? L"Use model"
+                                  : L"Download model");
+    };
+    update_action(list.SelectedIndex());
+    const auto selection_changed = list.SelectionChanged(
+        winrt::auto_revoke, [&](auto const&, auto const&) { update_action(list.SelectedIndex()); });
     dlg.CloseButtonText(L"Later");
     dlg.DefaultButton(winrt::Windows::UI::Xaml::Controls::ContentDialogButton::Primary);
     dlg.XamlRoot(m_root.XamlRoot());

@@ -208,6 +208,8 @@ std::string catalog_json(const std::vector<CatalogEntryInfo>& entries) {
                ",\"size_bytes\":" + std::to_string(e.size_bytes) +
                ",\"installed\":" + boolean(e.installed) + ",\"pullable\":" + boolean(e.pullable) +
                ",\"recommended\":" + boolean(e.recommended);
+        if (!e.suggested_for.empty())
+            out += ",\"suggested_for\":" + quoted(e.suggested_for);
         if (e.has_sampling)
             out += ",\"sampling\":" + sampling_json(e.sampling);
         if (e.decode_tps > 0) {

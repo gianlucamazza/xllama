@@ -2457,6 +2457,7 @@ std::string catalog_list_json() {
         e.n_ctx = ::xllama::catalogue_n_ctx(entry.n_ctx, entry.kind == L"gguf");
         e.size_bytes = ::xllama::catalogue_entry_bytes(entry);
         e.recommended = &entry == recommended;
+        e.suggested_for = entry.suggested_for;
         e.decode_tps = entry.measured.decode_tps;
         e.prefill_tps = entry.measured.prefill_tps;
         e.peak_mib = entry.measured.peak_mib;
