@@ -1,0 +1,65 @@
+[xllama] d3d12: 0 graph_compute calls, 0 dispatches, 0.0 ms wall (0.0 ms GPU), 0 c4 dispatches
+[xllama] Session: memory estimate n_ctx=4096 (n_ctx_train 128000) host 856 MB (weights 662, context 49, compute 145), device 805 MB, 129 MB in use
+[llama] llama_model_loader: mmap is not supported on this platform
+[llama] llama_prepare_model_devices: using device D3D12 (xllama D3D12 compute (Q4_0/Q4_K/Q6_K/Q5_K/IQ4_XS/IQ3_XXS/Q8_0 matmul, Q6_K get_rows, F32 bias add and ROPE)) (unknown id) - 3776 MiB free
+[llama] load_tensors: layer   0 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   1 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   2 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   3 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   4 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   5 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   6 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   7 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   8 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer   9 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  10 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  11 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  12 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  13 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  14 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  15 assigned to device D3D12, is_swa = 0
+[llama] load_tensors: layer  16 assigned to device D3D12, is_swa = 0
+[llama] tensor token_embd.weight (105 MiB q6_K) buffer type overridden to D3D12_Weights
+[llama] tensor token_embd.weight (105 MiB q6_K) buffer type overridden to D3D12_Weights
+[llama] done_getting_tensors: tensor 'token_embd.weight' (q6_K) (and 148 others) cannot be used with preferred buffer type CPU_REPACK, using D3D12_Weights instead
+[xllama] d3d12: D3D12_Weights buffer 660.8 MiB
+[llama] load_tensors: offloading output layer to GPU
+[llama] load_tensors: offloading 15 repeating layers to GPU
+[llama] load_tensors: offloaded 17/17 layers to GPU
+[llama] load_tensors:          CPU model buffer size =     0.50 MiB
+[llama] load_tensors: D3D12_Weights model buffer size =   660.77 MiB
+[llama] load_all_data: buffer type D3D12_Weights is not the default buffer type for device D3D12 for async uploads
+[xllama] ws after model load: 797 MB
+[xllama] Session: GGUF model loaded via llama.cpp (persistent)
+[llama] llama_context: D3D12_Host  output buffer size =     0.25 MiB
+[llama] llama_kv_cache:        CPU KV buffer size =    48.00 MiB
+[llama] llama_memory_recurrent:        CPU RS buffer size =     0.16 MiB
+[xllama] d3d12: D3D12_Host buffer 72.0 MiB
+[llama] sched_reserve: D3D12_Host compute buffer size =    72.02 MiB
+[xllama] ws after context: 918 MB
+[xllama] gguf gpu layers placed: 17 (requested 99), 692870400 bytes in D3D12_Weights
+[xllama] session D3D12 memory: n_ctx=4096 context_bytes=0 compute_bytes=75516416 dxgi_available=1 dxgi_current_mb=758 dxgi_budget_mb=3801
+[xllama] session: can_shift=1 (memory_can_shift=1 n_swa=0) prefix_snapshot=1
+[xllama] prefill starting: 2685 tokens
+[xllama] session: prefix checkpoints captured to 2677 of 2685 tokens (hybrid, 5 held, 801 KiB partial state)
+[xllama] prefill done: 2685 tokens in 11900 ms
+[xllama] d3d12-phase phase=prefill calls=504 submissions=501 dispatches=654 wall_ms=9253.135 quant_ms=264.384 record_ms=9.251 exec_wait_ms=8968.838 gpu_ms=8883.091 ts_valid=501 ts_missing=0 flush_end=501 flush_input=0 flush_scratch=0
+[xllama] EOG after 60 tokens
+[xllama] d3d12-phase phase=decode calls=4320 submissions=4320 dispatches=5640 wall_ms=615.509 quant_ms=5.840 record_ms=17.675 exec_wait_ms=568.853 gpu_ms=339.883 ts_valid=4320 ts_missing=0 flush_end=4320 flush_input=0 flush_scratch=0
+[xllama] session generate: n=60 prefill=11899.5ms (2685 tok) reuse=0 drafted=0 spec_accept=0 ttft=11900.7ms decode=1345.0ms peak_ws_mb=925 n_ctx=4096
+[xllama] session: KV prefix reuse — kept 2745 of 2771 tokens (#170)
+[xllama] prefill starting: 26 tokens
+[xllama] session: prefix checkpoints captured to 2763 of 2771 tokens (hybrid, 5 held, 801 KiB partial state)
+[xllama] prefill done: 26 tokens in 770 ms
+[xllama] d3d12-phase phase=prefill calls=144 submissions=144 dispatches=188 wall_ms=106.367 quant_ms=2.087 record_ms=0.827 exec_wait_ms=102.467 gpu_ms=90.682 ts_valid=144 ts_missing=0 flush_end=144 flush_input=0 flush_scratch=0
+[xllama] EOG after 46 tokens
+[xllama] d3d12-phase phase=decode calls=3312 submissions=3312 dispatches=4324 wall_ms=472.893 quant_ms=4.467 record_ms=13.616 exec_wait_ms=436.933 gpu_ms=260.469 ts_valid=3312 ts_missing=0 flush_end=3312 flush_input=0 flush_scratch=0
+[xllama] session generate: n=46 prefill=770.3ms (26 tok) reuse=0 drafted=0 spec_accept=0 ttft=770.9ms decode=1054.8ms peak_ws_mb=925 n_ctx=4096
+[xllama] session: KV prefix reuse — kept 2817 of 2850 tokens (#170)
+[xllama] prefill starting: 33 tokens
+[xllama] session: prefix checkpoints captured to 2842 of 2850 tokens (hybrid, 5 held, 801 KiB partial state)
+[xllama] prefill done: 33 tokens in 1007 ms
+[xllama] d3d12-phase phase=prefill calls=144 submissions=144 dispatches=188 wall_ms=127.423 quant_ms=2.624 record_ms=0.877 exec_wait_ms=122.850 gpu_ms=113.685 ts_valid=144 ts_missing=0 flush_end=144 flush_input=0 flush_scratch=0
+[xllama] EOG after 7 tokens
+[xllama] d3d12-phase phase=decode calls=504 submissions=504 dispatches=658 wall_ms=71.646 quant_ms=0.674 record_ms=2.086 exec_wait_ms=66.129 gpu_ms=39.518 ts_valid=504 ts_missing=0 flush_end=504 flush_input=0 flush_scratch=0
+[xllama] session generate: n=7 prefill=1006.8ms (33 tok) reuse=0 drafted=0 spec_accept=0 ttft=1007.5ms decode=166.4ms peak_ws_mb=925 n_ctx=4096
