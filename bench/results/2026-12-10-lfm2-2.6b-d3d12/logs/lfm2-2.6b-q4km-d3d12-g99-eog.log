@@ -8,7 +8,7 @@ GianlucaMazza.xllama_1.13.0.3833_x64__pj67f1fcj4n14 is not running.
   max_length: derived
   Runs:    4 (run 1 warmup, dropped from median)
   timeout: 300s (harness wait)
-  Xbox:    192.168.1.44
+  Xbox:    <console-ip>
   PFN: GianlucaMazza.xllama_1.13.0.3833_x64__pj67f1fcj4n14
 
 --- Skipping genai_config (GGUF model; threads via bench_threads.txt) ---

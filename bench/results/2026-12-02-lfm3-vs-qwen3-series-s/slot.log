@@ -1,7 +1,7 @@
 [23:20:27] === slot start 2026-12-02T22:20:27Z ===
 [23:20:28] installed GianlucaMazza.xllama_1.12.0.3592_x64__pj67f1fcj4n14 (rev 3592)
 [23:20:28] local GGUF sha256 ...
-/home/gianluca/.cache/xllama-host-models/522/LFM3-1.7B-QAD-Q4_0.gguf: OK
+<home>/.cache/xllama-host-models/522/LFM3-1.7B-QAD-Q4_0.gguf: OK
 [23:20:39] owner files: 43
 [23:20:43] uploading the GGUF (1.05 GB) ...
 [23:21:35] qwen3-1.7b not installed: pulling it (removed again at the end)

@@ -101,9 +101,9 @@ GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14 is not running.
   appended: lfm2-2.6b,Q4_K_M,cpu,2048,6,59.87,17.97,1626,3161,0,0,277,512,0,xbox-series-s-declared-t6-noeog-proto2,2026-12-08T10:00:55Z,2,4626.6,4627.6,55.55,56.88,57.49,,,,
   appended: lfm2-2.6b,Q4_K_M,cpu,2048,6,59.92,18.00,1626,3165,0,0,277,512,0,xbox-series-s-declared-t6-noeog-proto2,2026-12-08T10:01:43Z,3,4623.2,4624.1,55.50,56.89,57.52,,,,
   appended: lfm2-2.6b,Q4_K_M,cpu,2048,6,59.91,18.02,1626,3125,0,0,277,512,0,xbox-series-s-declared-t6-noeog-proto2,2026-12-08T10:02:31Z,4,4624.0,4624.9,55.44,56.89,57.50,,,,
-Appended 3 run(s) to /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv
+Appended 3 run(s) to <home>/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv
 ok measured=3 expected=3
 
-Done. /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv updated.
+Done. <home>/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv updated.
   Restoring model.txt, prompt.txt and the bench knobs on the device...
-OK schema=v4 file=/home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv
+OK schema=v4 file=<home>/.cache/xllama-runs/2026-12-08-v1130-release/remeasure/lfm2-2.6b-q4km-cpu-t6-eog.csv

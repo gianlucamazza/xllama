@@ -7,7 +7,7 @@ hint: if you need to wait for this pull request to be reviewed, merged, or close
   - See `gh event listen --help` for other event types.
   - Event subscriptions are in preview and may not be enabled for your account.
 [03:39:25] PR head=f6d2fe18b37e8db85798b49cd4d4ca5ad5a6964f run=47019830454 number=3634 installed=GianlucaMazza.xllama_1.12.0.3615_x64__pj67f1fcj4n14 (rev 3615)
-[03:39:45] install in place: /home/gianluca/.cache/xllama-runs/2026-12-03-manifest-pulls/lfm3-final/pkg/AppPackages/xllama/xllama_1.12.0.3634_x64_Test/xllama_1.12.0.3634_x64.msix
+[03:39:45] install in place: <home>/.cache/xllama-runs/2026-12-03-manifest-pulls/lfm3-final/pkg/AppPackages/xllama/xllama_1.12.0.3634_x64_Test/xllama_1.12.0.3634_x64.msix
   [1] code=0 reason='Success' success=true
 Installation succeeded.
 [03:39:52] package: installed run 3634 in place; pfn=GianlucaMazza.xllama_1.12.0.3634_x64__pj67f1fcj4n14

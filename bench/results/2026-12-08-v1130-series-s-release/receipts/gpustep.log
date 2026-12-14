@@ -13,7 +13,7 @@ Started GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
 Waiting for gpustep-inproc-result.csv.done (timeout 600s) ...
 Fetched gpustep-inproc-result.csv -> /tmp/tmp.pjw2nRBVPM/gpustep-inproc-result.csv
 Stopped GianlucaMazza.xllama_1.13.0.3683_x64__pj67f1fcj4n14.
-Wrote /home/gianluca/.cache/xllama-runs/2026-12-08-v1130-release/receipts/gpustep.csv
+Wrote <home>/.cache/xllama-runs/2026-12-08-v1130-release/receipts/gpustep.csv
 kind,variant,process,iterations,median,p90,unit,bytes,ok,d3d12_ran,uma,cc_uma,host,date,error
 caps,-,headless,0,0.000,0.000,-,0,1,1,1,1,xbox-series-s-declared,2026-12-08T09:44:59Z,-
 heap,default,headless,5,137.867,140.104,gbs,37748736,1,1,1,1,xbox-series-s-declared,2026-12-08T09:44:59Z,-

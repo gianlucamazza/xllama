@@ -5,8 +5,8 @@
     "normalization": "CRLF to LF only"
   },
   "release-1495-api-all.txt": {
-    "capture_sha256": "904cd3317f4b0d9a3a7ec11f7e8f02b59d0aa38461c4ad62640b4ba64e3b5131",
-    "repository_sha256": "904cd3317f4b0d9a3a7ec11f7e8f02b59d0aa38461c4ad62640b4ba64e3b5131",
+    "capture_sha256": "7f2ed8652078ed03bf5d0bd63308350d41fb33a4351038a72d66b8dd99ac7d28",
+    "repository_sha256": "7f2ed8652078ed03bf5d0bd63308350d41fb33a4351038a72d66b8dd99ac7d28",
     "normalization": "CRLF to LF only"
   },
   "release-1495-training-all.txt": {

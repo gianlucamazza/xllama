@@ -1,5 +1,5 @@
 [21:45:02] PR head=49ac08f53a143dd5c888f88fb0ebf16d033d9788 run=46963980296 number=3583 sha=49ac08f53a143dd5c888f88fb0ebf16d033d9788 installed=GianlucaMazza.xllama_1.12.0.3582_x64__pj67f1fcj4n14 (rev 3582)
-[21:45:22] install in place: /home/gianluca/.cache/xllama-runs/2026-12-03-rerank-1111/pkg/AppPackages/xllama/xllama_1.12.0.3583_x64_Test/xllama_1.12.0.3583_x64.msix
+[21:45:22] install in place: <home>/.cache/xllama-runs/2026-12-03-rerank-1111/pkg/AppPackages/xllama/xllama_1.12.0.3583_x64_Test/xllama_1.12.0.3583_x64.msix
   [1] code=0 reason='Success' success=true
 Installation succeeded.
 [21:45:29] after pfn=GianlucaMazza.xllama_1.12.0.3583_x64__pj67f1fcj4n14
