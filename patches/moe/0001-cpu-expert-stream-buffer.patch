@@ -1,0 +1,642 @@
+diff --git a/ggml/include/ggml-cpu.h b/ggml/include/ggml-cpu.h
+index dc6453c..fb50472 100644
+--- a/ggml/include/ggml-cpu.h
++++ b/ggml/include/ggml-cpu.h
+@@ -140,6 +140,36 @@ extern "C" {
+ 
+     GGML_BACKEND_API ggml_backend_reg_t ggml_backend_cpu_reg(void);
+ 
++    //
++    // Expert-stream buffer type: per-expert matrices of MUL_MAT_ID weights that
++    // stay on storage. A buffer of this type holds no tensor data. When the CPU
++    // backend runs MUL_MAT_ID on such a weight, the coordinating compute thread
++    // (ith 0) asks the provider for one expert slice at a time, every compute
++    // thread uses it between two barriers, and the coordinator then releases it.
++    //
++    // Callbacks run on the coordinating thread only, never concurrently.
++    //   init_tensor: a tensor is being allocated in a buffer of this type; return
++    //                false to refuse it (the allocation then fails).
++    //   acquire:     return the packed bytes of one expert (tensor->nb[2] bytes,
++    //                aligned for the CPU buffer type) or NULL on failure. They must
++    //                stay valid and unchanged until the matching release.
++    //   release:     the slice returned by the last acquire is no longer used.
++    // A NULL acquire fails the graph: ggml_graph_compute returns GGML_STATUS_FAILED
++    // and no later node runs.
++    //
++    struct ggml_cpu_expert_provider {
++        void * context;
++        bool         (*init_tensor)(void * context, const struct ggml_tensor * tensor);
++        const void * (*acquire)    (void * context, const struct ggml_tensor * tensor, int64_t expert);
++        void         (*release)    (void * context, const struct ggml_tensor * tensor, int64_t expert);
++    };
++
++    // The provider is copied; its context must outlive every buffer of the type.
++    GGML_BACKEND_API ggml_backend_buffer_type_t ggml_backend_cpu_expert_stream_buffer_type_new (const struct ggml_cpu_expert_provider * provider);
++    // Free only after every buffer of the type has been freed.
++    GGML_BACKEND_API void                       ggml_backend_cpu_expert_stream_buffer_type_free(ggml_backend_buffer_type_t buft);
++    GGML_BACKEND_API bool                       ggml_backend_buft_is_cpu_expert_stream         (ggml_backend_buffer_type_t buft);
++
+     GGML_BACKEND_API void ggml_cpu_fp32_to_fp32(const float *,       float *, int64_t);
+     GGML_BACKEND_API void ggml_cpu_fp32_to_i32 (const float *,     int32_t *, int64_t);
+     GGML_BACKEND_API void ggml_cpu_fp32_to_fp16(const float *, ggml_fp16_t *, int64_t);
+diff --git a/ggml/src/ggml-cpu/ggml-cpu-impl.h b/ggml/src/ggml-cpu/ggml-cpu-impl.h
+index 0d48c9a..ff36339 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu-impl.h
++++ b/ggml/src/ggml-cpu/ggml-cpu-impl.h
+@@ -535,6 +535,10 @@ void ggml_barrier(struct ggml_threadpool * tp);
+ void ggml_threadpool_chunk_set(struct ggml_threadpool * tp, int value);
+ int  ggml_threadpool_chunk_add(struct ggml_threadpool * tp, int value);
+ 
++// provider of a weight held in an expert-stream buffer, NULL for any other tensor
++struct ggml_cpu_expert_provider;
++const struct ggml_cpu_expert_provider * ggml_cpu_expert_stream_provider(const struct ggml_tensor * tensor);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index 642f3b4..92fadfa 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -4,6 +4,7 @@
+ #include "ggml-backend-impl.h"
+ #include "ggml-backend.h"
+ #include "traits.h"
++#include "ggml-cpu.h"
+ #include "ggml-cpu-impl.h"
+ #include "ggml-impl.h"
+ #include "quants.h"
+@@ -1551,6 +1552,91 @@ static void * incr_ptr_aligned(void ** p, size_t size, size_t align) {
+     return ptr;
+ }
+ 
++// one expert of MUL_MAT_ID, src0_cur is its matrix
++static void ggml_compute_forward_mul_mat_id_expert(
++        const struct ggml_compute_params * params,
++              struct ggml_tensor * dst,
++        const int cur_a,
++        const int64_t cne1,
++        const char * src0_cur,
++        const struct mmid_row_mapping * matrix_rows,
++        atomic_int * current_chunk_ctr,
++        char * tiled_scratch) {
++
++    const struct ggml_tensor * src0 = dst->src[0];
++    const struct ggml_tensor * src1 = dst->src[1];
++    const struct ggml_tensor * ids = dst->src[2];
++
++    GGML_TENSOR_BINARY_OP_LOCALS
++
++    const int ith = params->ith;
++    const int nth = params->nth;
++
++    const bool src1_cont = ggml_is_contiguous(src1);
++
++    enum ggml_type const vec_dot_type = type_traits_cpu[src0->type].vec_dot_type;
++
++    // tiled takes over if profitable for this expert (see tiled.h)
++    if (ggml_compute_forward_mul_mat_id_tiled(params, dst, src0_cur, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
++        return;
++    }
++
++    const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
++    const size_t row_size = ggml_row_size(vec_dot_type, ne10);
++
++    const int64_t nr0 = ne01;
++    const int64_t nr1 = cne1;
++
++    int chunk_size = 16;
++    if (nr0 == 1 || nr1 == 1) {
++        chunk_size = 64;
++    }
++
++    // disable for NUMA
++    const bool disable_chunking = ggml_is_numa();
++
++    int64_t nchunk0 = (nr0 + chunk_size - 1) / chunk_size;
++    int64_t nchunk1 = (nr1 + chunk_size - 1) / chunk_size;
++
++    if (nchunk0 * nchunk1 < nth * 4 || disable_chunking) {
++        nchunk0 = nr0 > nr1 ? nth : 1;
++        nchunk1 = nr0 > nr1 ? 1 : nth;
++    }
++
++    const int64_t dr0 = (nr0 + nchunk0 - 1) / nchunk0;
++    const int64_t dr1 = (nr1 + nchunk1 - 1) / nchunk1;
++
++    int current_chunk = ith;
++
++    while (current_chunk < nchunk0 * nchunk1) {
++        const int64_t ith0 = current_chunk % nchunk0;
++        const int64_t ith1 = current_chunk / nchunk0;
++
++        const int64_t ir0_start = dr0 * ith0;
++        const int64_t ir0_end = MIN(ir0_start + dr0, nr0);
++
++        const int64_t ir1_start = dr1 * ith1;
++        const int64_t ir1_end = MIN(ir1_start + dr1, nr1);
++
++        ggml_compute_forward_mul_mat_id_one_chunk(
++            dst, src0, src1, ids, cur_a,
++            ir0_start, ir0_end, ir1_start, ir1_end,
++            src0_cur, matrix_rows, row_size, src1_cont, wdata
++        );
++
++        if (nth >= nchunk0 * nchunk1) {
++            break;
++        }
++
++        current_chunk = atomic_fetch_add_explicit(current_chunk_ctr, 1, memory_order_relaxed);
++    }
++}
++
++// shared by the compute threads of one MUL_MAT_ID on an expert-stream weight
++struct mmid_expert_stream {
++    const char * slice; // the leased expert, NULL after a failed acquire
++};
++
+ static void ggml_compute_forward_mul_mat_id(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor * dst) {
+@@ -1566,8 +1652,6 @@ static void ggml_compute_forward_mul_mat_id(
+ 
+     const enum ggml_type type = src0->type;
+ 
+-    const bool src1_cont = ggml_is_contiguous(src1);
+-
+     enum ggml_type    const vec_dot_type    = type_traits_cpu[type].vec_dot_type;
+     ggml_from_float_t const from_float      = type_traits_cpu[vec_dot_type].from_float;
+ 
+@@ -1604,6 +1688,11 @@ static void ggml_compute_forward_mul_mat_id(
+     // reservation is unconditional, the per expert eligibility is decided at dispatch time
+     char * tiled_scratch = incr_ptr_aligned(&wdata_cur, ggml_tiled_wdata_size(nth, dst), 64);
+ 
++    // an expert-stream weight is leased one expert at a time (see ggml-cpu.h)
++    const struct ggml_cpu_expert_provider * provider = ggml_cpu_expert_stream_provider(src0);
++    struct mmid_expert_stream * stream = provider ?
++        incr_ptr_aligned(&wdata_cur, sizeof(struct mmid_expert_stream), CACHE_LINE_SIZE) : NULL;
++
+     GGML_ASSERT(params->wsize >= (size_t)((char *) wdata_cur - (char *) params->wdata));
+ 
+     if (src1->type != vec_dot_type) {
+@@ -1680,62 +1769,33 @@ static void ggml_compute_forward_mul_mat_id(
+             continue;
+         }
+ 
+-        // tiled takes over if profitable for this expert (see tiled.h)
+-        if (ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
+-            continue;
+-        }
+-
+-        const char * src0_cur = (const char *) src0->data + cur_a * nb02;
+-        const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+-        const size_t row_size = ggml_row_size(vec_dot_type, ne10);
+-
+-        const int64_t nr0 = ne01;
+-        const int64_t nr1 = cne1;
+-
+-        int chunk_size = 16;
+-        if (nr0 == 1 || nr1 == 1) {
+-            chunk_size = 64;
+-        }
+-
+-        // disable for NUMA
+-        const bool disable_chunking = ggml_is_numa();
+-
+-        int64_t nchunk0 = (nr0 + chunk_size - 1) / chunk_size;
+-        int64_t nchunk1 = (nr1 + chunk_size - 1) / chunk_size;
+-
+-        if (nchunk0 * nchunk1 < nth * 4 || disable_chunking) {
+-            nchunk0 = nr0 > nr1 ? nth : 1;
+-            nchunk1 = nr0 > nr1 ? 1 : nth;
++        const char * src0_cur;
++        if (provider) {
++            if (ith == 0) {
++                stream->slice = (const char *) provider->acquire(provider->context, src0, cur_a);
++            }
++            ggml_barrier(params->threadpool);
++            src0_cur = stream->slice;
++            if (src0_cur == NULL) {
++                // every thread read the same NULL; fail the graph after this node
++                if (ith == 0) {
++                    params->threadpool->ec = GGML_STATUS_FAILED;
++                }
++                break;
++            }
++        } else {
++            src0_cur = (const char *) src0->data + cur_a * nb02;
+         }
+ 
+-        const int64_t dr0 = (nr0 + nchunk0 - 1) / nchunk0;
+-        const int64_t dr1 = (nr1 + nchunk1 - 1) / nchunk1;
+-
+-        int current_chunk = ith;
+-
+-        atomic_int * current_chunk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);
+-
+-        while (current_chunk < nchunk0 * nchunk1) {
+-            const int64_t ith0 = current_chunk % nchunk0;
+-            const int64_t ith1 = current_chunk / nchunk0;
+-
+-            const int64_t ir0_start = dr0 * ith0;
+-            const int64_t ir0_end = MIN(ir0_start + dr0, nr0);
++        ggml_compute_forward_mul_mat_id_expert(params, dst, cur_a, cne1, src0_cur, matrix_rows,
++                (atomic_int *)(atomic_current_chunk + cur_a), tiled_scratch);
+ 
+-            const int64_t ir1_start = dr1 * ith1;
+-            const int64_t ir1_end = MIN(ir1_start + dr1, nr1);
+-
+-            ggml_compute_forward_mul_mat_id_one_chunk(
+-                dst, src0, src1, ids, cur_a,
+-                ir0_start, ir0_end, ir1_start, ir1_end,
+-                src0_cur, matrix_rows, row_size, src1_cont, wdata
+-            );
+-
+-            if (nth >= nchunk0 * nchunk1) {
+-                break;
++        if (provider) {
++            // no thread reads the slice after this barrier
++            ggml_barrier(params->threadpool);
++            if (ith == 0) {
++                provider->release(provider->context, src0, cur_a);
+             }
+-
+-            current_chunk = atomic_fetch_add_explicit(current_chunk_ctr, 1, memory_order_relaxed);
+         }
+     }
+ }
+@@ -2930,6 +2990,10 @@ struct ggml_cplan ggml_graph_plan(
+                         // Workspace for tiled (see tiled.h)
+                         cur = GGML_PAD(cur, 64);
+                         cur += ggml_tiled_wdata_size(n_tasks, node);
++                        // expert-stream lease, shared by the threads
++                        if (ggml_cpu_expert_stream_provider(src0)) {
++                            cur += sizeof(struct mmid_expert_stream) + CACHE_LINE_SIZE;
++                        }
+                     } break;
+                 case GGML_OP_OUT_PROD:
+                     {
+@@ -3188,6 +3252,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
+             tp->ec    = GGML_STATUS_ABORTED;
+         }
+ 
++        // an op failed (an expert-stream acquire): run no later node
++        if (state->ith == 0 && tp->ec == GGML_STATUS_FAILED) {
++            atomic_store_explicit(&tp->abort, node_n + 1, memory_order_relaxed);
++        }
++
+         if (node_n + 1 < cgraph->n_nodes) {
+             ggml_barrier(state->threadpool);
+         }
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.cpp b/ggml/src/ggml-cpu/ggml-cpu.cpp
+index 992437f..3e3647b 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.cpp
++++ b/ggml/src/ggml-cpu/ggml-cpu.cpp
+@@ -29,6 +29,7 @@
+ #    endif
+ #    include <windows.h>
+ #else
++#    include <sys/mman.h>
+ #    include <unistd.h>
+ #endif
+ 
+@@ -421,6 +422,155 @@ static ggml_backend_buffer_t ggml_backend_cpu_device_buffer_from_host_ptr(ggml_b
+     GGML_UNUSED(max_tensor_size);
+ }
+ 
++// expert-stream buffer type (see ggml-cpu.h)
++
++namespace {
++struct cpu_expert_stream_buft {
++    ggml_backend_buffer_type    buft;
++    ggml_cpu_expert_provider    provider;
++};
++} // namespace
++
++static const char * ggml_backend_cpu_expert_stream_buft_get_name(ggml_backend_buffer_type_t buft) {
++    return "CPU_EXPERT_STREAM";
++
++    GGML_UNUSED(buft);
++}
++
++static size_t ggml_backend_cpu_expert_stream_buft_get_alignment(ggml_backend_buffer_type_t buft) {
++    return TENSOR_ALIGNMENT;
++
++    GGML_UNUSED(buft);
++}
++
++// The buffer reserves address space for its tensors and commits none: their
++// data stays on storage, and an access through tensor->data faults.
++static void * ggml_cpu_expert_stream_reserve(size_t size) {
++#if defined(_WIN32)
++#    if defined(WINAPI_FAMILY_PARTITION) && !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
++    return VirtualAllocFromApp(NULL, size, MEM_RESERVE, PAGE_NOACCESS);
++#    else
++    return VirtualAlloc(NULL, size, MEM_RESERVE, PAGE_NOACCESS);
++#    endif
++#else
++    void * addr = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++    return addr == MAP_FAILED ? NULL : addr;
++#endif
++}
++
++static void ggml_backend_cpu_expert_stream_buffer_free(ggml_backend_buffer_t buffer) {
++#if defined(_WIN32)
++    VirtualFree(buffer->context, 0, MEM_RELEASE);
++#else
++    munmap(buffer->context, buffer->size);
++#endif
++}
++
++static void * ggml_backend_cpu_expert_stream_buffer_get_base(ggml_backend_buffer_t buffer) {
++    return buffer->context;
++}
++
++static enum ggml_status ggml_backend_cpu_expert_stream_buffer_init_tensor(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor) {
++    const auto * ctx = (const cpu_expert_stream_buft *) buffer->buft->context;
++    if (tensor->view_src != NULL || !ggml_is_contiguous(tensor) || tensor->ne[3] != 1) {
++        GGML_LOG_ERROR("%s: %s: only whole contiguous 3D expert tensors can be streamed\n", __func__, tensor->name);
++        return GGML_STATUS_FAILED;
++    }
++    if (!ctx->provider.init_tensor(ctx->provider.context, tensor)) {
++        return GGML_STATUS_FAILED;
++    }
++    return GGML_STATUS_SUCCESS;
++}
++
++static void ggml_backend_cpu_expert_stream_buffer_set_tensor(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
++    GGML_ABORT("%s: tensor %s is streamed from storage and cannot be written", __func__, tensor->name);
++
++    GGML_UNUSED(buffer);
++    GGML_UNUSED(data);
++    GGML_UNUSED(offset);
++    GGML_UNUSED(size);
++}
++
++static void ggml_backend_cpu_expert_stream_buffer_get_tensor(ggml_backend_buffer_t buffer, const struct ggml_tensor * tensor, void * data, size_t offset, size_t size) {
++    GGML_ABORT("%s: tensor %s is streamed from storage and cannot be read back", __func__, tensor->name);
++
++    GGML_UNUSED(buffer);
++    GGML_UNUSED(data);
++    GGML_UNUSED(offset);
++    GGML_UNUSED(size);
++}
++
++static void ggml_backend_cpu_expert_stream_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
++    // nothing is resident
++    GGML_UNUSED(buffer);
++    GGML_UNUSED(value);
++}
++
++static const struct ggml_backend_buffer_i ggml_backend_cpu_expert_stream_buffer_i = {
++    /* .free_buffer     = */ ggml_backend_cpu_expert_stream_buffer_free,
++    /* .get_base        = */ ggml_backend_cpu_expert_stream_buffer_get_base,
++    /* .init_tensor     = */ ggml_backend_cpu_expert_stream_buffer_init_tensor,
++    /* .memset_tensor   = */ NULL,
++    /* .set_tensor      = */ ggml_backend_cpu_expert_stream_buffer_set_tensor,
++    /* .get_tensor      = */ ggml_backend_cpu_expert_stream_buffer_get_tensor,
++    /* .set_tensor_2d   = */ NULL,
++    /* .get_tensor_2d   = */ NULL,
++    /* .cpy_tensor      = */ NULL,
++    /* .clear           = */ ggml_backend_cpu_expert_stream_buffer_clear,
++    /* .reset           = */ NULL,
++};
++
++static ggml_backend_buffer_t ggml_backend_cpu_expert_stream_buft_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
++    // a zero-size buffer still gets a valid base
++    const size_t alloc = size > 0 ? size : TENSOR_ALIGNMENT;
++    void * data = ggml_cpu_expert_stream_reserve(alloc);
++    if (data == NULL) {
++        GGML_LOG_ERROR("%s: failed to reserve %zu bytes of address space\n", __func__, alloc);
++        return NULL;
++    }
++    return ggml_backend_buffer_init(buft, ggml_backend_cpu_expert_stream_buffer_i, data, alloc);
++}
++
++ggml_backend_buffer_type_t ggml_backend_cpu_expert_stream_buffer_type_new(const struct ggml_cpu_expert_provider * provider) {
++    GGML_ASSERT(provider != NULL && provider->init_tensor != NULL && provider->acquire != NULL && provider->release != NULL);
++    auto * ctx = new cpu_expert_stream_buft;
++    ctx->provider = *provider;
++    ctx->buft = {
++        /* .iface   = */ {
++            /* .get_name         = */ ggml_backend_cpu_expert_stream_buft_get_name,
++            /* .alloc_buffer     = */ ggml_backend_cpu_expert_stream_buft_alloc_buffer,
++            /* .alloc_buffer_n   = */ NULL,
++            /* .get_alignment    = */ ggml_backend_cpu_expert_stream_buft_get_alignment,
++            /* .get_max_size     = */ NULL,
++            /* .get_alloc_size   = */ NULL,
++            /* .get_alloc_size_n = */ NULL,
++            /* .is_host          = */ NULL,
++        },
++        /* .device  = */ ggml_backend_reg_dev_get(ggml_backend_cpu_reg(), 0),
++        /* .context = */ ctx,
++    };
++    return &ctx->buft;
++}
++
++bool ggml_backend_buft_is_cpu_expert_stream(ggml_backend_buffer_type_t buft) {
++    return buft != NULL && buft->iface.get_name == ggml_backend_cpu_expert_stream_buft_get_name;
++}
++
++void ggml_backend_cpu_expert_stream_buffer_type_free(ggml_backend_buffer_type_t buft) {
++    if (buft == NULL) {
++        return;
++    }
++    GGML_ASSERT(ggml_backend_buft_is_cpu_expert_stream(buft));
++    delete (cpu_expert_stream_buft *) buft->context;
++}
++
++const struct ggml_cpu_expert_provider * ggml_cpu_expert_stream_provider(const struct ggml_tensor * tensor) {
++    if (tensor->buffer == NULL || !ggml_backend_buft_is_cpu_expert_stream(tensor->buffer->buft)) {
++        return NULL;
++    }
++    return &((const cpu_expert_stream_buft *) tensor->buffer->buft->context)->provider;
++}
++
+ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op) {
+     const struct ggml_tensor * src0 = op->src[0];
+     const struct ggml_tensor * src1 = op->src[1];
+@@ -429,6 +579,15 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
+         return true;
+     }
+ 
++    // a streamed expert weight is only read by MUL_MAT_ID, as its own src0
++    for (int i = 0; i < GGML_MAX_SRC; i++) {
++        if (op->src[i] && op->src[i]->buffer && ggml_backend_buft_is_cpu_expert_stream(op->src[i]->buffer->buft)) {
++            if (i != 0 || op->op != GGML_OP_MUL_MAT_ID || src0->view_src != NULL) {
++                return false;
++            }
++        }
++    }
++
+     // check extra buffer types
+     // note: only the first sources are checked for extra buffer types to reduce overhead, increase if necessary
+     for (int i = 0; i < 4; i++) {
+@@ -487,7 +646,8 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
+ }
+ 
+ static bool ggml_backend_cpu_device_supports_buft(ggml_backend_dev_t dev, ggml_backend_buffer_type_t buft) {
+-    return ggml_backend_buft_is_host(buft) || ggml_backend_cpu_is_extra_buffer_type(buft);
++    return ggml_backend_buft_is_host(buft) || ggml_backend_cpu_is_extra_buffer_type(buft) ||
++           ggml_backend_buft_is_cpu_expert_stream(buft);
+     GGML_UNUSED(dev);
+ }
+ 
+@@ -679,6 +839,9 @@ static void * ggml_backend_cpu_get_proc_address(ggml_backend_reg_t reg, const ch
+     if (strcmp(name, "ggml_backend_cpu_set_use_ref") == 0) {
+         return (void *)ggml_backend_cpu_set_use_ref;
+     }
++    if (strcmp(name, "ggml_backend_buft_is_cpu_expert_stream") == 0) {
++        return (void *)ggml_backend_buft_is_cpu_expert_stream;
++    }
+ 
+     // threadpool - TODO:  move to ggml-base
+     if (strcmp(name, "ggml_threadpool_new") == 0) {
+diff --git a/ggml/src/ggml-cpu/tiled/tiled.cpp b/ggml/src/ggml-cpu/tiled/tiled.cpp
+index 77e1a99..a735ee6 100644
+--- a/ggml/src/ggml-cpu/tiled/tiled.cpp
++++ b/ggml/src/ggml-cpu/tiled/tiled.cpp
+@@ -838,7 +838,7 @@ template <typename B, int SUBBLK, bool HAS_MIN, int BIAS, bool ACTBIAS>
+ static void ggml_compute_forward_mul_mat_id_tiled_one_expert(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor *         dst,
+-        int64_t                            cur_a,
++        const char *                       src0_cur,
+         int64_t                            cne1,
+         const int32_t *                    expert_rows,
+         char *                             scratch) {
+@@ -856,7 +856,6 @@ static void ggml_compute_forward_mul_mat_id_tiled_one_expert(
+     const size_t nbw1 = (src1->type == vec_dot_type) ? nb11 : ggml_row_size(vec_dot_type, ne10);
+     const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+ 
+-    const char * src0_cur = (const char *) src0->data + cur_a * nb02;
+ 
+     // this thread's workspace
+     tiled_ws * ws = (tiled_ws *) (scratch + (size_t) ith * ggml_tiled_ws_size());
+@@ -1149,13 +1148,13 @@ template <typename B, int SUBBLK, bool HAS_MIN, int BIAS, bool ACTBIAS>
+ static bool tiled_matmul_dispatch(const struct ggml_compute_params * params,
+                                   struct ggml_tensor * dst,
+                                   const int32_t * expert_rows,
+-                                  int64_t cur_a,
++                                  const char * src0_cur,
+                                   int64_t cne1,
+                                   char * scratch) {
+     if (expert_rows == NULL) {
+         ggml_compute_forward_mul_mat_tiled_driver<B, SUBBLK, HAS_MIN, BIAS, ACTBIAS>(params, dst);
+     } else {
+-        ggml_compute_forward_mul_mat_id_tiled_one_expert<B, SUBBLK, HAS_MIN, BIAS, ACTBIAS>(params, dst, cur_a, cne1, expert_rows, scratch);
++        ggml_compute_forward_mul_mat_id_tiled_one_expert<B, SUBBLK, HAS_MIN, BIAS, ACTBIAS>(params, dst, src0_cur, cne1, expert_rows, scratch);
+     }
+     return true;
+ }
+@@ -1164,36 +1163,36 @@ static bool tiled_matmul_dispatch(const struct ggml_compute_params * params,
+ static bool ggml_tiled_matmul_type_dispatch(const struct ggml_compute_params * params,
+                                             struct ggml_tensor * dst,
+                                             const int32_t * expert_rows = NULL,
+-                                            int64_t cur_a = 0,
++                                            const char * src0_cur = NULL,
+                                             int64_t cne1 = 0,
+                                             char * scratch = NULL) {
+     switch (dst->src[0]->type) {
+         case GGML_TYPE_Q6_K:
+-            return tiled_matmul_dispatch<block_q6_K, 16, false, 32, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_q6_K, 16, false, 32, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_Q5_K:
+-            return tiled_matmul_dispatch<block_q5_K, 32, true,  0, false>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_q5_K, 32, true,  0, false>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_Q4_K:
+-            return tiled_matmul_dispatch<block_q4_K, 32, true,  0, false>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_q4_K, 32, true,  0, false>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_Q3_K:
+-            return tiled_matmul_dispatch<block_q3_K, 16, false,  4, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_q3_K, 16, false,  4, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_Q2_K:
+-            return tiled_matmul_dispatch<block_q2_K, 16, true,  0, false>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_q2_K, 16, true,  0, false>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ4_XS:
+-            return tiled_matmul_dispatch<block_iq4_xs, 32, false, 128, false>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq4_xs, 32, false, 128, false>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ2_XXS:
+-            return tiled_matmul_dispatch<block_iq2_xxs, 32, false, 128, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq2_xxs, 32, false, 128, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ2_XS:
+-            return tiled_matmul_dispatch<block_iq2_xs, 16, false, 128, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq2_xs, 16, false, 128, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ2_S:
+-            return tiled_matmul_dispatch<block_iq2_s, 16, false, 128, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq2_s, 16, false, 128, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ3_XXS:
+-            return tiled_matmul_dispatch<block_iq3_xxs, 32, false, 128, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq3_xxs, 32, false, 128, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ3_S:
+-            return tiled_matmul_dispatch<block_iq3_s, 32, false, 128, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq3_s, 32, false, 128, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ1_S:
+-            return tiled_matmul_dispatch<block_iq1_s, 32, false, 128, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq1_s, 32, false, 128, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         case GGML_TYPE_IQ1_M:
+-            return tiled_matmul_dispatch<block_iq1_m, 16, false, 128, true>(params, dst, expert_rows, cur_a, cne1, scratch);
++            return tiled_matmul_dispatch<block_iq1_m, 16, false, 128, true>(params, dst, expert_rows, src0_cur, cne1, scratch);
+         default:
+             return false;
+     }
+@@ -1227,7 +1226,7 @@ bool ggml_compute_forward_mul_mat_tiled(
+ bool ggml_compute_forward_mul_mat_id_tiled(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor *         dst,
+-        int64_t                            cur_a,
++        const char *                       src0_cur,
+         int64_t                            cne1,
+         const int32_t *                    expert_rows,
+         char *                             scratch) {
+@@ -1241,5 +1240,5 @@ bool ggml_compute_forward_mul_mat_id_tiled(
+     if (!ggml_tiled_min_batch(cne1)) {
+         return false;
+     }
+-    return ggml_tiled_matmul_type_dispatch(params, dst, expert_rows, cur_a, cne1, scratch);
++    return ggml_tiled_matmul_type_dispatch(params, dst, expert_rows, src0_cur, cne1, scratch);
+ }
+diff --git a/ggml/src/ggml-cpu/tiled/tiled.h b/ggml/src/ggml-cpu/tiled/tiled.h
+index 6f3e8dc..f7aa2c9 100644
+--- a/ggml/src/ggml-cpu/tiled/tiled.h
++++ b/ggml/src/ggml-cpu/tiled/tiled.h
+@@ -16,12 +16,13 @@ bool ggml_compute_forward_mul_mat_tiled(const struct ggml_compute_params * param
+                                         struct ggml_tensor * dst);
+ 
+ // MUL_MAT_ID (MoE) path, one expert; returns true if the expert was computed here, per expert
+-// eligibility (type gate, batch floor) is decided inside. expert_rows points at the expert's
++// eligibility (type gate, batch floor) is decided inside. src0_cur points at the expert's
++// matrix (src0->data + cur_a*nb02 when resident, a leased slice when streamed). expert_rows points at the expert's
+ // row of the matrix_rows table of (expert slot, batch row) int32 pairs; scratch is the
+ // per-thread tiled_ws region reserved in wdata, n_tasks of ggml_tiled_ws_size() bytes
+ bool ggml_compute_forward_mul_mat_id_tiled(const struct ggml_compute_params * params,
+                                            struct ggml_tensor *               dst,
+-                                           int64_t                            cur_a,
++                                           const char *                       src0_cur,
+                                            int64_t                            cne1,
+                                            const int32_t *                    expert_rows,
+                                            char *                             scratch);
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 81af890..e03d399 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -2049,8 +2049,19 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+         });
+     }
+ 
++    // tensors of a CPU expert-stream buffer stay on storage: their provider reads them on demand (ggml-cpu.h)
++    typedef bool (*buft_is_expert_stream_t)(ggml_backend_buffer_type_t);
++    buft_is_expert_stream_t buft_is_expert_stream = nullptr;
++    if (ggml_backend_dev_t cpu_dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
++        buft_is_expert_stream = (buft_is_expert_stream_t)
++            ggml_backend_reg_get_proc_address(ggml_backend_dev_backend_reg(cpu_dev), "ggml_backend_buft_is_cpu_expert_stream");
++    }
++
+     // load tensor data
+     for (auto & [ctx, bufs] : ctx_bufs) {
++        if (buft_is_expert_stream && !bufs.empty() && buft_is_expert_stream(ggml_backend_buffer_get_type(bufs[0]))) {
++            continue;
++        }
+         if (!ml.load_all_data(ctx, bufs, use_mlock ? &pimpl->mlock_mmaps : NULL, params.progress_callback, params.progress_callback_user_data)) {
+             return false;
+         }

@@ -1,0 +1,75 @@
+name: moe-stream
+
+# The optional CPU MoE expert streaming build (#480, M2.2): llama.cpp with the
+# ordinary patches plus patches/moe/, the linux-moe preset, and the MoE cases
+# of xllama-tests (resident vs streamed logit parity on generated fixtures,
+# read failure and cancellation). The shipping builds never apply patches/moe/,
+# so this job is where a pin bump or an ordinary-patch change that breaks the
+# MoE patch shows up. It is not a required check.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/moe-stream.yml"
+      - "patches/**"
+      - "llama.cpp"
+      - "scripts/apply-llama-patches.sh"
+      - "scripts/apply-moe-patches.sh"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - "include/xllama/moe_expert_stream.h"
+      - "include/xllama/moe_expert_cache.h"
+      - "src/bridge/moe_expert_stream.cpp"
+      - "include/xllama/moe_streaming.h"
+      - "src/bridge/moe_streaming.cpp"
+      - "tests/test_moe_expert_stream.cpp"
+      - "tests/CMakeLists.txt"
+  push:
+    branches: [main]
+    paths:
+      - "patches/**"
+      - "llama.cpp"
+      - "scripts/apply-moe-patches.sh"
+      - "src/bridge/moe_expert_stream.cpp"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-moe:
+    name: build (linux-moe)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential libcurl4-openssl-dev
+
+      - name: Apply llama.cpp patches, then the MoE patches
+        run: |
+          bash scripts/apply-llama-patches.sh
+          bash scripts/apply-moe-patches.sh
+          bash scripts/apply-moe-patches.sh --check
+
+      - name: Configure linux-moe
+        run: cmake --preset linux-moe
+
+      - name: Build xllama-tests
+        run: cmake --build build/linux-moe --target xllama-tests -j"$(nproc)"
+
+      # Fails if no MoE case runs, so the job cannot pass by matching nothing.
+      - name: MoE cases
+        run: |
+          set -euo pipefail
+          ./build/linux-moe/tests/xllama-tests --test-case='*moe*' | tee moe.txt
+          grep -Eq 'test cases: +[1-9][0-9]* \| +[1-9][0-9]* passed \| 0 failed' moe.txt
