@@ -24,7 +24,7 @@ a gamepad UI and an opt-in LAN integration surface. The
    (`lfm3-1.7b`), Granite, EmbeddingGemma 2 and a reranker, and the llama.cpp
    v0.8.0 pin qualified in
    [#741](https://github.com/gianlucamazza/xllama/issues/741); the
-   [release notes](docs/releases/v1.14.0.md) list them. Keep the
+   [release notes](docs/releases/v1.15.0.md) list them. Keep the
    reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
    the speech-to-text console gates
