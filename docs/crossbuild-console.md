@@ -1,14 +1,14 @@
 # Building and deploying xllama onto the console
 
-Two source paths: a **Windows host** with the UWP workload (shipping /
-measured), and a **Linux crossbuild** using uwp-crossbuild + openappx (no
+Two source paths: a **Windows host** with the UWP workload (the usual shipping
+and measurement path), and a **Linux crossbuild** using uwp-crossbuild + openappx (no
 Windows VM). Companion notes: [uwp-constraints.md](uwp-constraints.md),
 [windows-dev-vm.md](windows-dev-vm.md), campaign notes in
 [phase15-re-opt.md](phase15-re-opt.md).
 
 ## Windows host (MSVC)
 
-This is the shipping and measurement path. Needs a Windows host with the UWP
+This is the usual shipping and measurement path. Needs a Windows host with the UWP
 workload (SDK 22621). Setup: [windows-dev-vm.md](windows-dev-vm.md).
 
 ```powershell
@@ -23,15 +23,15 @@ Sideload the resulting MSIX with `scripts/deploy.sh` (command-line path in
 
 End-to-end path using **uwp-crossbuild** + **openappx** (no Windows VM).
 
-**Currency:** Linux launch observations date from 2026-08-08.
+**Currency:** last run on a Series S on 2026-12-22, as release [v1.16.0.0](https://github.com/gianlucamazza/xllama/releases/tag/v1.16.0.0).
 
 ### One-page launch decision
 
-| Goal                               | Path                                                      | Status on Series S                                                                                                                                                                                           |
-| ---------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Ship / measure product tok/s       | CI MSVC `build-uwp` → `xllama-appx` → deploy              | **Launches.** See the latest app tag (`v*`) on the [releases page](https://github.com/gianlucamazza/xllama/releases) for package-bound validation.                                                           |
-| Compile + package from Linux       | uwp-crossbuild ≥ **0.5.4** + store `/MD` + dual-CRT stage | **Launches** (observed 2026-08-08 after 0.5.1's ntdll reroutes: window activated, GGUF model loaded). Unproven: ORT/GenAI backends, first-boot provisioning, long uptime — product measurement stays CI MSVC |
-| hello-uwp / non-filesystem samples | uwp-crossbuild `/MT` or store `/MD`                       | Launches                                                                                                                                                                                                     |
+| Goal                               | Path                                                      | Status on Series S                                                                                                                                                                                                                                                           |
+| ---------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ship / measure product tok/s       | CI MSVC `build-uwp` → `xllama-appx` → deploy              | **Launches.** See the latest app tag (`v*`) on the [releases page](https://github.com/gianlucamazza/xllama/releases) for package-bound validation.                                                                                                                           |
+| Compile + package from Linux       | uwp-crossbuild > **0.5.4** + store `/MD` + dual-CRT stage | **Launches and passes the release gates** (2026-12-22, [v1.16.0.0](https://github.com/gianlucamazza/xllama/releases/tag/v1.16.0.0): GGUF, ORT CPU and DirectML, d3d12, LAN API). Not covered: a fresh install (first boot), long uptime, the Store SKU. No build attestation |
+| hello-uwp / non-filesystem samples | uwp-crossbuild `/MT` or store `/MD`                       | Launches                                                                                                                                                                                                                                                                     |
 
 ## Prerequisites
 
@@ -46,6 +46,8 @@ End-to-end path using **uwp-crossbuild** + **openappx** (no Windows VM).
   of those files. The 0.5.1 ntdll reroutes remain the launch condition
   (0.5.0 compiles a PE that fails activation as `0x80040904`).
 - `openappx` ≥ 0.6.3 (`pipx install 'openappx>=0.6.3'`)
+  Up to 0.7.0 it gives a file without an extension (`NOTICE`, `LICENSE`) no
+  content type; the v1.16.0 package was packed with a local fix for that.
 - xwin splat at the SDK the projects target, version in full, then
   `fetch-sdk.sh`, `fetch-vclibs.sh` and `gen-msvcprt-app-static.sh`: see the
   uwp-crossbuild README. `uwp-check-deps` reports a splat at another SDK
@@ -98,16 +100,16 @@ shape** documented in `scripts/build-uwp.ps1` and `uwp/xllama.vcxproj`.
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-| Layer                   | CI MSVC (`build-uwp.ps1`)                                  | Linux crossbuild today                                                      |
-| ----------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------- |
-| EXE RuntimeLibrary      | `/MD` → **APP CRT** (UWP toolset)                          | `/MD` + `UWP_STORE_CRT=1` → **APP CRT** imports                             |
-| EXE family              | `WINAPI_FAMILY=APP` (VS)                                   | `--uwp` → `WINAPI_FAMILY=APP`                                               |
-| Static ggml             | same solution, APP family                                  | `--static-lib --uwp` when `AppContainerApplication`                         |
-| Forbidden Win32         | not in PE                                                  | `pe-import-audit` + partition guards                                        |
-| ORT/GenAI DLLs          | NuGet + **vendor patched** pins                            | The same vendor patched pins                                                |
-| **Desktop CRT for ORT** | **Copied into package** (MSVCP140*.dll, VCRUNTIME140*.dll) | Staged by `stage-ort-desktop-crt.sh`                                        |
-| CppWinRT                | NuGet **2.0.240405.15**                                    | xwin projection **2.0.250303.1** (version skew)                             |
-| Measured launch         | **OK**                                                     | **OK** (2026-08-08, uwp-crossbuild ≥ 0.5.1; GGUF path — ORT/GenAI unproven) |
+| Layer                   | CI MSVC (`build-uwp.ps1`)                                  | Linux crossbuild today                              |
+| ----------------------- | ---------------------------------------------------------- | --------------------------------------------------- |
+| EXE RuntimeLibrary      | `/MD` → **APP CRT** (UWP toolset)                          | `/MD` + `UWP_STORE_CRT=1` → **APP CRT** imports     |
+| EXE family              | `WINAPI_FAMILY=APP` (VS)                                   | `--uwp` → `WINAPI_FAMILY=APP`                       |
+| Static ggml             | same solution, APP family                                  | `--static-lib --uwp` when `AppContainerApplication` |
+| Forbidden Win32         | not in PE                                                  | `pe-import-audit` + partition guards                |
+| ORT/GenAI DLLs          | NuGet + **vendor patched** pins                            | The same vendor patched pins                        |
+| **Desktop CRT for ORT** | **Copied into package** (MSVCP140*.dll, VCRUNTIME140*.dll) | Staged by `stage-ort-desktop-crt.sh`                |
+| CppWinRT                | NuGet **2.0.240405.15**                                    | xwin projection **2.0.250303.1** (version skew)     |
+| Measured launch         | **OK**                                                     | **OK** (2026-12-22, v1.16.0.0; GGUF, ORT and d3d12) |
 
 ### Hybrid experiments (evidence, pre-0.5.1)
 
@@ -192,8 +194,8 @@ was not compiler/link: the PE imported the unwinder's `Rtl*` family through
 `api-ms-win-core-rtlsupport-l1-1-0`, an apiset absent on this console.
 uwp-crossbuild 0.5.1 (`appcontainer-ntdll.def`) reroutes it to `ntdll.dll`,
 and the crossbuild PE **launches** — window activated, GGUF model loaded
-(device log, 2026-08-08). Still unproven on this path: ORT/GenAI backends,
-first-boot provisioning, long uptime — measurement and shipping stay CI MSVC.
+(device log, 2026-08-08). The ORT and GenAI backends ran on this path on
+2026-12-22 (v1.16.0.0); first boot and long uptime are still not covered.
 
 ```bash
 # C++/WinRT pin (optional but recommended for CI parity of generated code)
