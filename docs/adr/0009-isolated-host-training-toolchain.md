@@ -117,4 +117,5 @@ one set. Torch did not change.
 The full recipe, the FP32 merge check and the GGUF marker A/B pass at the bounds
 of 2026-11-08, on an installed graph with no known advisory. The
 [receipt](../../training/host/qualification-2026-12-22.json) has the versions,
-hashes and results.
+hashes and results. An adapter trained with this lock also passes the `lora-rt`
+gate on a Series S.

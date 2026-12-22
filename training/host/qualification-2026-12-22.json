@@ -169,6 +169,16 @@
       }
     }
   },
-  "device": "NOT_RUN",
+  "device": {
+    "status": "PASS",
+    "gate": "scripts/validate-console-training.sh lora-rt",
+    "hardware": "Xbox Series S, Developer Mode",
+    "package": "GianlucaMazza.xllama 1.15.0.4014, already installed",
+    "job": "training/jobs/qwen25-coder-0.5b-marker.json",
+    "base": "qwen25-coder-0.5b Q4_K_M, matches its catalogue pin",
+    "adapter_sha256": "ec1bb74cb9840d2b130a30ed27e15a3a53668297103f4575754b4325d7edb539",
+    "result": "the app loads the adapter on its base and the chat has XLLAMA-LORA-OK",
+    "restore": "temporary model and chat removed; owner files identical before and after; app left stopped, as found"
+  },
   "scope": "Known-advisory and compatibility checks on one host. GPU profiles stay unqualified."
 }
