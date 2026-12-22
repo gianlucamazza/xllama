@@ -6,7 +6,7 @@ names its evidence and what would reopen it. Two independent agent reviews
 (Codex, Grok) challenged the first draft; their corrections are folded in below.
 vetax-by and EgbertJiang were reviewed on 2026-11-15 against `main` `289b51b`
 by reading their diffs; nothing from either fork was built or run.
-The [2026-11-28 review](#pinned-branch-review-2026-11-28) covers every advertised public branch and records the current dispositions. All 19 fork repositories declare the MIT licence. The [2026-11-29 addendum](#inventory-addendum-2026-11-29) adds a 20th, Sco-a. The [2026-12-14 addendum](#inventory-addendum-2026-12-14) counts 23 direct forks and one fork of a fork.
+The [2026-11-28 review](#pinned-branch-review-2026-11-28) covers every advertised public branch and records the current dispositions. All 19 fork repositories declare the MIT licence. The [2026-11-29 addendum](#inventory-addendum-2026-11-29) adds a 20th, Sco-a. The [2026-12-14 addendum](#inventory-addendum-2026-12-14) counts 23 direct forks and one fork of a fork. The [2026-12-20 addendum](#inventory-addendum-2026-12-20) records that Sco-a left the fork network.
 
 | Fork                                                                                        | Taken                                                                                                                                                                                                    | Not taken                                                                                                 |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -1065,3 +1065,91 @@ Two Sco-a fixes on `perf/mmv-rows8` were checked against `main` in the unmerged 
 ### bjoern2088 `jarvis-bigmodel`
 
 Four more commits on 2026-12-09 bundle Qwen3-4B and Qwen2.5-7B, both Q4_0, in the package. The model is still inside the MSIX, so the verdict of 2026-12-08 stands.
+
+## Inventory addendum, 2026-12-20
+
+Compared against upstream [60fe416](https://github.com/gianlucamazza/xllama/commit/60fe416f). Only Git objects and committed files were read; nothing from a fork was built or run (`NOT_RUN`). The dispositions below are proposals. GitHub counts 23 forks: 22 direct forks and `Edd13Mora/xAIstudio`, a fork of a fork. Of those, only `johnsonzachary247-commits/xllama` was pushed after the [2026-12-14 addendum](#inventory-addendum-2026-12-14); every other branch is at a tip already reviewed.
+
+`Sco-a/xllama` is no longer in the fork list. The old name now redirects to `Sco-a/ministral-xbox`, which the API reports as a repository that is not a fork (`fork: false`, created 2026-12-17, MIT). Its branches keep the tips reviewed before (`perf/mmv-rows8` at `35e66f7`, `perf/gpu-decode-prefill` at `a266088`). A second standalone repository, `Sco-a/visionpsy2-xbox` (created 2026-12-13, MIT), carries the vision product. Neither shows up when forks are listed, so a fork pass also lists the contributor's own repositories. Because neither repository shares the fork network, GitHub's compare API cannot give ahead/behind counts against upstream. The table counts commits since the tip reviewed last.
+
+| Repository / branch                                | SHA                                        | Since the reviewed tip       |
+| -------------------------------------------------- | ------------------------------------------ | ---------------------------- |
+| `Sco-a/ministral-xbox` / `main`                    | `f250e53aa4257808a62b3702537c4f508712a8ec` | 49 after `a266088`           |
+| `Sco-a/visionpsy2-xbox` / `perf/draft-spec`        | `f68ab2c2176a69aaab04d24c350fee6c4b6f6d02` | 3 after its `main` `2a363b0` |
+| `johnsonzachary247-commits/xllama` / `nyx-wrapper` | `ec419ea719f61ca1b5cfdef6eb474087ddb6e79e` | 24 after `f34804f`           |
+
+The `main` of `visionpsy2-xbox` up to `2a363b0` (the vision product with its GDN and SSM work) is not reviewed in this pass. On 2026-12-21 it moved to [`4f7c5557`](https://github.com/Sco-a/visionpsy2-xbox/commit/4f7c5557d9a6), and those two commits were read on 2026-12-22 (VERIFIED in the diff, `NOT_RUN`):
+
+- [`d901f00b`](https://github.com/Sco-a/visionpsy2-xbox/commit/d901f00ba9) replaces the Ministral Reasoning system prompt with one that asks for `<think>` tags, and makes F32X the default on Shader Model 5.1 with the knob still overriding it. Both are the changes already described for `perf/draft-spec` and `abb68e6d` below.
+- `4f7c5557` updates two GitHub Actions.
+
+Neither changes a verdict below: NOT-TAKEN. The F32X default applies to Shader Model 5.1 only, and the Series S receipts report 6.4 ([baseline](research/gpu-acceleration-baseline.md)). The prompt is the fork's own persona.
+
+### Sco-a: ministral-xbox
+
+The 49 commits are dated 2026-12-17 and 2026-12-18.
+
+- **Product.** The identity becomes `Pithos.Xllama`, the training tree is removed, and the documentation is rewritten for a Ministral 3 product on the Xbox One S.
+- **LAN API.** The fork hardens its API. An empty key now fails closed (`bc8408f2`), and the Bearer check answers `401` before the body is read (`afc2ed9e`). [`43c16fad`](https://github.com/Sco-a/ministral-xbox/commit/43c16fad) refuses, with `403` from the request head, a `Host` header that names a DNS name. Only an absent `Host`, an IP literal, `localhost`, a single-label name and `*.local` pass, so a DNS-rebinding page on an ordinary DNS name cannot reach the console. Single-label and `.local` names stay trusted: a page served under one, on a network whose resolver the attacker controls, still passes. The check is a pure helper in `api_policy.h` with host tests.
+- **D3D12 port.** [`c283fff9`](https://github.com/Sco-a/ministral-xbox/commit/c283fff9) ports the vision product's backend stack in one commit (`ggml_d3d12.cpp` +1,782/−978). It includes an async submit ring (default on), tile-128 Q4_K GEMM, GET_ROWS for Q4_K and for F32 rows from the KV heap, a fast Q8_0 GEMM and SIGMOID.
+- **GET_ROWS from the KV heap.** [`705f2e7d`](https://github.com/Sco-a/ministral-xbox/commit/705f2e7d) turns that path from opt-out into opt-in (`d3d12-getrows-kv.txt`). It also skips its selftest case unless the knob is set. The message says the case `get_rows_kv:2048:1024:6` did not finish within the 1,200 s console timeout (CLAIM: no log is committed). The path reads the recurrent cache state (`cache_r`/`cache_s`) on the GPU, and it is opt-out in the vision product it came from. The commit contains the hang and does not find its cause.
+- **F32X default.** [`abb68e6d`](https://github.com/Sco-a/ministral-xbox/commit/abb68e6d) makes the F32X GEMM the default on Shader Model 5.1. Its message says the 78–92 tok/s receipt had run with `d3d12-f32x.txt` set. A fresh LocalState fell back to the per-column MMV and measured 14.78 tok/s prefill, and setting the knob brought it back to 72.79. This restores the earlier figure; it is not a new speed-up.
+- **Archived arms.** [`f250e53a`](https://github.com/Sco-a/ministral-xbox/commit/f250e53a) adds a table to `docs/research/one-s-hardware-ceiling.md`. It lists seven arms, each measured and left off:
+  - wave-intrinsics GEMM: the driver refused the PSO, so it never ran;
+  - persistent MMV: −1.1 % on k/v against a +3 % gate;
+  - FA decode v2: 22 % slower;
+  - MMV in-graph: never engaged in the LM graph;
+  - FA decode v3: −1.2 % against a +5 % gate;
+  - GEMM with b128 LDS: 68–115 % slower;
+  - graph double-buffering (below).
+
+  Each arm names its CSV under `bench/results/`. The table names speculative decoding and weight reduction as the directions not yet tried.
+
+- **Double-buffering.** [`b7162b39`](https://github.com/Sco-a/ministral-xbox/commit/b7162b39) submits graph N+1 before waiting on the fence of N (`d3d12-double-buffer.txt`, which requires the async ring). The six CSVs of [`005424b4`](https://github.com/Sco-a/ministral-xbox/commit/005424b4) and [`e70d7a74`](https://github.com/Sco-a/ministral-xbox/commit/e70d7a74) give three off/on pairs, and their rows match the commit message (VERIFIED):
+
+  | Pair | Decode off / on (tok/s) | Prefill off / on (tok/s) |
+  | ---- | ----------------------- | ------------------------ |
+  | 1    | 6.59 / 6.81             | 72.33 / 72.80            |
+  | 2    | 6.64 / 6.74             | 72.57 / 72.91            |
+  | 3    | 6.81 / 6.70             | 72.64 / 72.68            |
+
+  The decode medians are 6.64 and 6.74 (+1.5 %), and pair 3 is slower with the knob on. Working set (2,649 MB), GPU memory (2,073 MB) and TTFT (about 29.3 s on a 2,131-token prompt) do not move. The runs used Ministral 3 3B Reasoning Q4_K_M, context 4096, six threads and 16 generated tokens. The host column reads `xbox-unknown-u256-g99-noeog`; the One S is the repository's own statement.
+
+**Verdict — NOT-TAKEN as a repository, unchanged. RESEARCH-INPUT per theme:**
+
+- [#753](https://github.com/gianlucamazza/xllama/issues/753) and [#754](https://github.com/gianlucamazza/xllama/issues/754): the KV-heap GET_ROWS hang is a negative case. `main` has GET_ROWS on weights only (the Q6_K embedding of [#309](https://github.com/gianlucamazza/xllama/issues/309), `ggml_d3d12.h`). It has no path that reads the KV heap, so there is nothing to disable. A future one needs a bounded selftest, a stated owner and lifetime for the recurrent-state buffer, and the fence rules of [#714](https://github.com/gianlucamazza/xllama/issues/714) before it runs on a console.
+- #753, knob defaults: `abb68e6d` is a third case after `55c1a8f3` and `cedd9603`. A receipt has to record which knob files were set, or a fresh LocalState measures a different path.
+- GPU-first program ([GPU acceleration report](research/gpu-acceleration-report.md)): the seven archived arms and double-buffering are negative results for the One S with FXC. They count neither for nor against the same ideas on a Series S. Before any of them is tried again on a Series S, there has to be a reason specific to that GPU.
+- LAN API: `43c16fad` is prior art for a `Host` check. `main` refuses disallowed browser origins (`api-origins.txt`, [#968](https://github.com/gianlucamazza/xllama/issues/968)) and has an optional token. It has no `Host` check. A rebinding page is same-origin, so its GET requests carry no `Origin`. [#1273](https://github.com/gianlucamazza/xllama/issues/1273) owns that gap.
+
+### Sco-a: visionpsy2-xbox `perf/draft-spec`
+
+[`f68ab2c2`](https://github.com/Sco-a/visionpsy2-xbox/commit/f68ab2c2) adds speculative decoding with a draft model (22 files, opt-in through `draft-model.txt` and `draft-k.txt`). The two commits before it add think tags to the Ministral system prompt and the F32X default above. Read in the diff (VERIFIED):
+
+- A second, smaller model runs in its own CPU-only context and proposes `k` tokens greedily: 4 by default, at most 8. `k` is capped by the tokens left in `n_predict` and by `n_batch`, so a round cannot overshoot the budget.
+- The draft's first token is compared with the main model's next token before any more is drafted. On a mismatch the main token is committed and nothing speculative is decoded.
+- The main model verifies the draft in one batched decode and keeps the longest matching prefix. The bonus token after that prefix is then decoded as a separate single-token step, so a full round costs `k` draft decodes, one `k`-token verify and one more main decode.
+- It runs under greedy sampling only. It turns off with a grammar or a forced reasoning token. The main and draft models must map every token id to the same piece, and both are charged into one memory admission that fails closed.
+- When the main cache refuses to rewind its tail, generation ends with `RewindFailure`, the same rule `main` applies to prompt lookup. Hybrid and recurrent models therefore cannot use it. A draft cache that refuses to rewind only turns drafting off.
+- Counters: `n_drafted` is not incremented when the first draft token is rejected, and `n_accepted` adds the whole accepted prefix even when EOG or a stop sequence ends emission inside it. An acceptance rate computed from these counters reads high.
+- There is a host test for the accept/rollback helper, a Session test for greedy byte identity, and an A/B script in the fork (`bench-draft-spec.sh`). No device row or receipt was added.
+
+**Verdict — NOT-TAKEN; RESEARCH-INPUT with no owner.** [#210](https://github.com/gianlucamazza/xllama/issues/210) shipped draft-free prompt lookup and is closed. A draft model is a second resident model, and the one-resident-session invariant ([AGENTS.md](../AGENTS.md#invariants), `SessionHub`) says two models do not fit the console budget, so taking it would first need a decision record. What would reopen it: corrected counters, and a paired Series S comparison of draft model, prompt lookup and plain decode on the same main model, prompt and context, including the draft's memory.
+
+### johnsonzachary247-commits: `nyx-wrapper` becomes Roxy
+
+Twenty-four commits on 2026-12-19 and 2026-12-20, by "Roxie". The companion is renamed Roxy and gets the following:
+
+- a WebView 3D renderer with an animation library and custom GLB upload;
+- a Kokoro voice frontend;
+- LAN routes for hot updates and a chunked model upload;
+- Whisper base and LFM2.5-1.2B bundled in the MSIX (`ca27ae8c`, `7acee83c`).
+
+Under `include/xllama/` it adds six `nyx_*` headers.
+
+[`ac01edfe`](https://github.com/johnsonzachary247-commits/xllama/commit/ac01edfe) releases the dictation compute permit in the worker before posting the result to the UI. In the fork, `FinishDictation` sends the transcript straight into `StartInference`, which needs the same permit, so every spoken turn failed with "Busy right now". On `main`, `FinishDictation` writes into the prompt box and never sends (`uwp/mainpage-dictation.cpp`), so the bug does not reach `main`.
+
+**Verdict.**
+
+- NOT-TAKEN: models inside the MSIX (`main` ships none, and `check-coherence.py` and the MSIX inventory refuse one), the persona overlay and renderer, and LAN routes that write models or code onto the console.
+- RESEARCH-INPUT for any future voice turn that sends without a press: the dictation permit has to be released before the UI callback starts inference.
