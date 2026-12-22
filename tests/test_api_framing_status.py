@@ -54,10 +54,11 @@ def status_reply(count):
 
 
 class ApiFramingStatusTests(unittest.TestCase):
-    def run_gate(self, before, after, before_status=200):
+    def run_gate(self, before, after, before_status=200, host_codes=(200, 403, 403, 400, 400, 400)):
         replies = (
             [(before_status, before)]
             + [(code, b"{}") for code in (400, 400, 413, 411, 400, 408, 200)]
+            + [(code, b"{}") for code in host_codes]
             + [(200, after)]
         )
         output = io.StringIO()
@@ -66,13 +67,19 @@ class ApiFramingStatusTests(unittest.TestCase):
         ) as connect, contextlib.redirect_stdout(output):
             with self.assertRaises(SystemExit) as exit_result:
                 exec(compile(SOURCE, "validate-api.sh:PYFRAME", "exec"), {})
-        self.assertEqual(connect.call_count, 9)
+        self.assertEqual(connect.call_count, len(replies))
         return exit_result.exception.code, output.getvalue()
 
     def test_long_status_body_is_parsed_before_display_truncation(self):
         code, output = self.run_gate(status_reply(17), status_reply(17))
         self.assertEqual(code, 0, output)
         self.assertIn("samples.lan unchanged (17)", output)
+
+    def test_a_served_dns_name_fails(self):
+        # A console without the Host check (#1273) answers example.com with 200.
+        code, output = self.run_gate(status_reply(17), status_reply(17), host_codes=(200,) * 6)
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAIL: Host: example.com -> 200", output)
 
     def test_changed_counter_fails(self):
         code, output = self.run_gate(status_reply(17), status_reply(18))
