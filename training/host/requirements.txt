@@ -3,10 +3,10 @@
 # GPU profiles require separate qualification; do not inherit system Torch.
 # Declare the base release for advisory monitoring; the lock selects its CPU wheel.
 torch==2.13.0
-transformers==5.10.1
-peft==0.21.2
-datasets==5.0.1
-accelerate==1.15.0
+transformers==5.27.1
+peft==0.22.0
+datasets==5.2.0
+accelerate==1.16.0
 fsspec==2026.6.0
 safetensors==0.8.0
 sentencepiece==0.2.3
