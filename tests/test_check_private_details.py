@@ -126,7 +126,8 @@ class TrackedTreeTests(unittest.TestCase):
         path = self.root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data.encode() if isinstance(data, str) else data)
-        self._git("add", rel)
+        # -f: a developer's global gitignore may list *.log.
+        self._git("add", "-f", rel)
 
     def _run(self) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
