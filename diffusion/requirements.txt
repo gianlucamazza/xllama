@@ -10,23 +10,27 @@
 # this set moves as plain pins. Bump as one coherent set and re-run
 # compare_onnx_exports.py against a reference export before merging.
 #
-# SECURITY NOTE (2026-10-31, bumped from torch 2.9.1 / optimum-onnx 0.1.0 /
-# transformers 4.57.6 / diffusers 0.39.0): torch 2.13.0 fixes the
-# `torch.jit.script` memory corruption (< 2.13.0, GHSA-rrmf-rvhw-rf47) and
-# transformers 5.10.1 fixes the save_pretrained chat-template path traversal
-# (< 5.10.0, GHSA-xrqw-3rrv-vx5w) and the LightGlue loading RCE (< 5.5.0,
-# GHSA-fgcw-684q-jj6r / CVE-2026-5241); 5.10.0 was withdrawn, so 5.10.1 is the
-# floor. Earlier fixes stay covered
-# (torch CVE-2025-32434 >= 2.6.0; diffusers CVE-2026-44513 / CVE-2026-45804
-# >= 0.38.0). Do not install the optional `kernels` package (CVE-2026-4372).
+# SECURITY NOTE (2026-12-22, bumped from transformers 5.10.1 / diffusers 0.40.0 /
+# accelerate 1.15.0 / huggingface_hub 1.33.0): transformers 5.25.0 fixes the
+# `transformers serve` model-pin bypass (GHSA-p9cj-vqc4-6qf6 /
+# CVE-2026-145808); this toolchain does not run that server. transformers >= 5.25
+# needs huggingface_hub 2.x, which diffusers 0.40.0 refuses, so these four move
+# together. It also makes `kernels` mandatory. CVE-2026-4372 (transformers < 5.3.0
+# running Hub kernels named by a config.json) is fixed, and export_sd_turbo.sh
+# sets USE_HUB_KERNELS=NO because the export needs no Hub code.
+# Earlier fixes stay covered: torch GHSA-rrmf-rvhw-rf47 (>= 2.13.0) and
+# CVE-2025-32434 (>= 2.6.0); transformers GHSA-xrqw-3rrv-vx5w (>= 5.10.0) and
+# CVE-2026-5241 (>= 5.5.0); diffusers CVE-2026-44513 / CVE-2026-45804 (>= 0.38.0).
+# Known and unfixed upstream: pillow GHSA-rr9w-vmjp-9cg9 (<= 13.0.0), an ImageMath
+# division crash; nothing here uses ImageMath.
 # Offline, host-only toolchain fed only first-party checkpoints
 # (stabilityai/sd-turbo). Not shipped in the MSIX.
 torch==2.13.0             # dynamo exporter (torch.export); CPU wheel via --extra-index-url .../whl/cpu
-transformers==5.10.1
-diffusers==0.40.0
+transformers==5.27.1
+diffusers==0.43.0
 onnx==1.23.2
 onnxscript==0.7.2         # backend of the dynamo ONNX exporter
 onnxruntime==1.31.1       # export verification, fp16 pass (convert_fp16.py), validate_pipeline.py
-accelerate==1.15.0
-huggingface_hub==1.33.0
+accelerate==1.16.0
+huggingface_hub==2.8.0
 onnx-ir==1.1.0           # graph API used by export_sd_turbo.py (transitive via onnxscript)
