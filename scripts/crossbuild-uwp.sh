@@ -6,7 +6,8 @@
 # 1) apply UWP patches on llama.cpp; generate ggml-version.h and build-info.cpp
 # 2) build-project with store /MD (UWP_STORE_CRT=1) when possible
 # 3) pe-import-audit runs inside uwp-crossbuild ≥ 0.5.0 after link
-# 4) stage app-local desktop CRT for ORT (stage-ort-desktop-crt.sh)
+# 4) stage the pinned patched ORT and GenAI DLLs (download-vendor-pin.sh)
+# 5) stage app-local desktop CRT for ORT (stage-ort-desktop-crt.sh)
 #
 # Requires: uwp-crossbuild ≥ 0.5.4 on PATH (or UWP_CROSSBUILD_ROOT): one SDK
 # version with its own UCRT, and per-source ClCompile metadata.
@@ -86,6 +87,20 @@ echo "==> build-project ($backend) → $out"
 		--out "$out" \
 		--property "XllamaBackend=$backend"
 )
+
+if [[ -f "$out/onnxruntime.dll" ]]; then
+	echo "==> stage the pinned patched ORT and GenAI DLLs"
+	# build-project copies the NuGet DLLs. The product ships the patched ones,
+	# as the build-uwp-package action installs them.
+	for pin in onnxruntime onnxruntime-genai; do
+		vendor="$repo/vendor/$pin-patched"
+		if ! (cd "$vendor/win-x64" 2>/dev/null && sha256sum --check --quiet --strict ../SHA256SUMS) 2>/dev/null; then
+			bash "$here/download-vendor-pin.sh" "$pin.dll" "$vendor/win-x64" "$vendor/SHA256SUMS"
+		fi
+		cp -f "$vendor/win-x64/$pin.dll" "$out/$pin.dll"
+		(cd "$out" && sha256sum --check --strict "$vendor/SHA256SUMS")
+	done
+fi
 
 echo "==> stage desktop CRT for ORT (dual-CRT package contract)"
 "$here/stage-ort-desktop-crt.sh" --layout "$out"
