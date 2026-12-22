@@ -35,7 +35,10 @@ End-to-end path using **uwp-crossbuild** + **openappx** (no Windows VM).
 
 ## Prerequisites
 
-- `uwp-crossbuild` ≥ **0.5.4** installed or checkout with `scripts/` on `PATH`.
+- `uwp-crossbuild` newer than **0.5.4**, installed or checkout with `scripts/` on
+  `PATH`. Until the next release that is its `main`: 0.5.4 refuses the
+  per-source `WarningLevel` of two vendored C files
+  ([uwp-crossbuild#16](https://github.com/gianlucamazza/uwp-crossbuild/pull/16)).
   0.5.4 compiles against one SDK version with that SDK's own UCRT, and honours
   per-source `ClCompile` metadata (the `ggml/src` include path of the d3d12
   backend's `ggml_d3d12_{init,buffers,graph,device,selftest}.cpp`); earlier
@@ -101,8 +104,8 @@ shape** documented in `scripts/build-uwp.ps1` and `uwp/xllama.vcxproj`.
 | EXE family              | `WINAPI_FAMILY=APP` (VS)                                   | `--uwp` → `WINAPI_FAMILY=APP`                                               |
 | Static ggml             | same solution, APP family                                  | `--static-lib --uwp` when `AppContainerApplication`                         |
 | Forbidden Win32         | not in PE                                                  | `pe-import-audit` + partition guards                                        |
-| ORT/GenAI DLLs          | NuGet + optional **vendor patched** pins                   | NuGet paths from `packages/` (may differ binary/size)                       |
-| **Desktop CRT for ORT** | **Copied into package** (MSVCP140*.dll, VCRUNTIME140*.dll) | **Missing** unless files already exist under `uwp/` (`Exists()` gate)       |
+| ORT/GenAI DLLs          | NuGet + **vendor patched** pins                            | The same vendor patched pins                                                |
+| **Desktop CRT for ORT** | **Copied into package** (MSVCP140*.dll, VCRUNTIME140*.dll) | Staged by `stage-ort-desktop-crt.sh`                                        |
 | CppWinRT                | NuGet **2.0.240405.15**                                    | xwin projection **2.0.250303.1** (version skew)                             |
 | Measured launch         | **OK**                                                     | **OK** (2026-08-08, uwp-crossbuild ≥ 0.5.1; GGUF path — ORT/GenAI unproven) |
 
@@ -172,7 +175,8 @@ mkdir -p ~/.cache/xllama/desktop-crt
   MSVCP140.dll MSVCP140_1.dll VCRUNTIME140.dll VCRUNTIME140_1.dll
 
 # crossbuild-uwp.sh sets UWP_STORE_CRT=1, builds, and runs
-# stage-ort-desktop-crt.sh on the layout as its last step.
+# stage-ort-desktop-crt.sh on the layout. It also puts the pinned patched ORT and
+# GenAI DLLs in the layout (needs gh, for the vendor release).
 ./scripts/crossbuild-uwp.sh --out /tmp/xllama-layout
 ```
 
@@ -213,8 +217,10 @@ uwp-pe-import-audit /tmp/xllama-layout/xllama.exe
 directly. Before it, the script applies the llama.cpp patches, pins C++/WinRT
 to `packages.config`, and writes `uwp/generated/ggml-version.h` and
 `build-info.cpp`: the two actions `uwp/generated-sources.targets` runs under
-MSBuild, which uwp-crossbuild lists and does not evaluate. After it, it stages
-the desktop CRT for ORT. (`build-project` and `uwp-pe-import-audit` come from the
+MSBuild, which uwp-crossbuild lists and does not evaluate. After it, it replaces
+the NuGet ORT and GenAI DLLs with the pinned patched ones, checked against
+`vendor/*/SHA256SUMS`, and stages the desktop CRT for ORT. It fails if
+`xllama.exe` contains a path of the build machine. (`build-project` and `uwp-pe-import-audit` come from the
 **uwp-crossbuild** tooling tree, not from a script under this repository.)
 
 For **product-shaped** packages (ORT linked), use store `/MD` for the EXE

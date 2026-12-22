@@ -9,8 +9,9 @@
 # 4) stage the pinned patched ORT and GenAI DLLs (download-vendor-pin.sh)
 # 5) stage app-local desktop CRT for ORT (stage-ort-desktop-crt.sh)
 #
-# Requires: uwp-crossbuild ≥ 0.5.4 on PATH (or UWP_CROSSBUILD_ROOT): one SDK
-# version with its own UCRT, and per-source ClCompile metadata.
+# Requires: uwp-crossbuild > 0.5.4 (main until the next release) on PATH, or
+# UWP_CROSSBUILD_ROOT: one SDK version with its own UCRT, and per-source
+# ClCompile metadata.
 set -euo pipefail
 
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -37,16 +38,15 @@ elif command -v uwp-build-project >/dev/null; then
 elif [[ -x "$HOME/.local/lib/uwp-crossbuild/scripts/build-project.sh" ]]; then
 	build_project="$HOME/.local/lib/uwp-crossbuild/scripts/build-project.sh"
 else
-	echo "error: uwp-build-project not found (need uwp-crossbuild ≥ 0.5.4)" >&2
+	echo "error: uwp-build-project not found (need uwp-crossbuild > 0.5.4)" >&2
 	exit 1
 fi
-# uwp-crossbuild prints no version, so ask for the capability instead: before
-# 0.5.4 the per-source include path of the d3d12 backend's files
-# (ggml_d3d12_{init,buffers,graph,device,selftest}.cpp) is dropped and the build
-# stops ten minutes in, on a header it should have found.
+# uwp-crossbuild prints no version, so ask for the capability instead: 0.5.4
+# refuses the per-source WarningLevel of the vendored C files (md4c.c, sha256.c),
+# and older versions drop the per-source include path of the d3d12 backend.
 build_sh="$(dirname "$(readlink -f "$build_project")")/build.sh"
-if ! "$build_sh" --help 2>/dev/null | grep -q -- --source-include; then
-	echo "error: $build_sh predates uwp-crossbuild 0.5.4 (no --source-include);
+if ! "$build_sh" --help 2>/dev/null | grep -q -- --source-option; then
+	echo "error: $build_sh is uwp-crossbuild 0.5.4 or older (no --source-option);
   upgrade it, then re-splat xwin with --sdk-version 10.0.22621 and re-run
   fetch-sdk.sh (docs/crossbuild-console.md, Prerequisites)" >&2
 	exit 1
