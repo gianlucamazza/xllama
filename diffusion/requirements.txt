@@ -22,7 +22,7 @@
 # Offline, host-only toolchain fed only first-party checkpoints
 # (stabilityai/sd-turbo). Not shipped in the MSIX.
 torch==2.13.0             # dynamo exporter (torch.export); CPU wheel via --extra-index-url .../whl/cpu
-transformers==5.10.1
+transformers==5.25.0
 diffusers==0.40.0
 onnx==1.23.2
 onnxscript==0.7.2         # backend of the dynamo ONNX exporter
