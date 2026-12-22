@@ -1,0 +1,13 @@
+api-start	PASS
+catalog-suggestions	PASS
+compat	PASS
+console	PASS
+d3d12-fault	PASS
+d3d12-selftest	PASS
+disconnect	PASS
+host-framing	PASS
+lan	PASS
+remeasure	PASS
+settings-token	PASS
+structured-output	PASS
+token	PASS

@@ -1,0 +1,36 @@
+{
+  "overall": "PASS",
+  "source_sha": "b9197194bb0189f05b8f14ffae90853a6b12f76b",
+  "package_version": "1.16.0.1",
+  "msix_sha256": "45a3f495b05af26e5631d428390a7e33a724e921ad5078bb900b748aecefc851",
+  "build": {
+    "path": "local cross-build on Linux, no CI run and no attestation",
+    "script": "scripts/crossbuild-uwp.sh --backend unified",
+    "script_commit": "264e049d (gianlucamazza/xllama#1283)",
+    "compiler": "clang-cl",
+    "uwp_crossbuild": "0.5.4 plus gianlucamazza/uwp-crossbuild#16",
+    "openappx": "0.7.0 plus a content type for files without an extension",
+    "onnxruntime_and_genai_dlls": "vendor-dlls-v2, equal to vendor/*/SHA256SUMS"
+  },
+  "device": {
+    "Platform": "Xbox Series S",
+    "OsVersion": "26100.9691.amd64fre.xb_flt_2610ge.261201-2200"
+  },
+  "gates": {
+    "api-start": "PASS",
+    "catalog-suggestions": "PASS",
+    "compat": "PASS",
+    "console": "PASS",
+    "d3d12-fault": "PASS",
+    "d3d12-selftest": "PASS",
+    "disconnect": "PASS",
+    "host-framing": "PASS",
+    "lan": "PASS",
+    "remeasure": "PASS",
+    "settings-token": "PASS",
+    "structured-output": "PASS",
+    "token": "PASS"
+  },
+  "localstate_listing": "preserved",
+  "owner_files": "identical"
+}
