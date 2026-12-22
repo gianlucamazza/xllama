@@ -74,6 +74,7 @@ tests/test_make_shape_gguf.py                research
 tests/test_measure_api_ttfb.py               research
 tests/test_merge_onnx_external_data.py       onnx-tools
 tests/test_moe_cache_policies.py             moe-cache
+tests/test_moe_parity_campaign.py            numeric
 tests/test_msix_sbom.py                      research
 tests/test_ort_profile.py                    ort-profile
 tests/test_package_identity.py               research

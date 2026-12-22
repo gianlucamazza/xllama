@@ -66,7 +66,7 @@ void run_case(llama_model* model, const common_chat_templates* templates, const 
     message.role = "user";
     message.content.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
     chat.messages.push_back(std::move(message));
-    const std::string rendered = common_chat_templates_apply(templates, chat).prompt;
+    const std::string rendered = common_chat_templates_apply(templates, chat).prompt.str();
     const auto* vocab = llama_model_get_vocab(model);
     auto tokens = common_tokenize(vocab, rendered, true, true);
     const llama_token bos = llama_vocab_bos(vocab);
