@@ -136,7 +136,7 @@ TEST_CASE("the 401 reply and the Authorization header (#968)") {
     CHECK(head.has_authorization);
     CHECK(head.authorization == "Bearer abc");
     CHECK_FALSE(xllama::parse_http_head("GET / HTTP/1.1\r\nHost: x\r\n\r\n").has_authorization);
-    CHECK(xllama::parse_http_head("GET / HTTP/1.1\r\nAuthorization: Bearer a\r\n"
+    CHECK(xllama::parse_http_head("GET / HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer a\r\n"
                                   "Authorization: Bearer b\r\n\r\n")
               .status == 400);
 

@@ -39,15 +39,17 @@ Out of scope:
 ## Notes for reporters
 
 The LAN endpoint is opt-in and default OFF, binds to the local network only,
-and requires the app in the foreground (UWP PLM). It carries no authentication
-by design — it is a single-operator research tool, not a multi-user service.
+and requires the app in the foreground (UWP PLM). It has no accounts, and no
+authentication unless the optional token is set — it is a single-operator
+research tool, not a multi-user service.
 Reports demonstrating impact beyond "anyone on the LAN can call a documented
 endpoint" are especially valuable.
 
-The LAN API's safeguards (off by default, and a `403` for requests from
-browser origins not listed in `api-origins.txt`) apply to builds published
-from this repository. An access token for the routes that change the console
-is planned, not shipped
+The LAN API's safeguards (off by default, a `403` for requests from
+browser origins not listed in `api-origins.txt`, and a `403` for a `Host` that
+is a DNS name not listed in `api-hosts.txt`) apply to builds published
+from this repository. An optional access token (`api-token.txt`, or **Settings →
+LAN API**) then protects every route except discovery
 ([#968](https://github.com/gianlucamazza/xllama/issues/968)). Forks and other
 redistributed builds may not include them, so check before you turn on LAN
 access.

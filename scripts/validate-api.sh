@@ -42,6 +42,8 @@
 #   framing exact HTTP framing (ADR 0006): negative/conflicting/oversized
 #          Content-Length, chunked, a short body and a stalled body are refused
 #          (400/400/413/411/400/408) and a refused POST appends no sample.
+#          Host (#1273): the console's address is 200, a DNS name 403 (the
+#          preflight too), a malformed, missing or repeated Host 400.
 #   embed  Ollama native + legacy and OpenAI float/base64 embeddings. Requires
 #          EMBED_MODEL to identify an embedding GGUF already on the console.
 #   transcribe  POST /v1/audio/transcriptions (ADR 0016,
@@ -1506,13 +1508,21 @@ def samples():
 
 pref = b'{"label":"like","messages":[{"role":"user","content":"framing probe"},{"role":"assistant","content":"ok"}]}'
 cases = [
-    ("negative Content-Length", b"POST /v1/preferences HTTP/1.1\r\nContent-Length: -1\r\n\r\n" + pref, True, "400"),
-    ("conflicting Content-Length", b"POST /v1/preferences HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello", True, "400"),
-    ("oversized Content-Length", b"POST /v1/preferences HTTP/1.1\r\nContent-Length: 9000000\r\n\r\n", True, "413"),
-    ("chunked", b"POST /v1/preferences HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", True, "411"),
-    ("short body", b"POST /v1/preferences HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % (len(pref) + 100) + pref, True, "400"),
-    ("stalled body", b"POST /v1/preferences HTTP/1.1\r\nContent-Length: 10\r\n\r\nabc", False, "408"),
+    ("negative Content-Length", b"POST /v1/preferences HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n" + pref, True, "400"),
+    ("conflicting Content-Length", b"POST /v1/preferences HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello", True, "400"),
+    ("oversized Content-Length", b"POST /v1/preferences HTTP/1.1\r\nHost: x\r\nContent-Length: 9000000\r\n\r\n", True, "413"),
+    ("chunked", b"POST /v1/preferences HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", True, "411"),
+    ("short body", b"POST /v1/preferences HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % (len(pref) + 100) + pref, True, "400"),
+    ("stalled body", b"POST /v1/preferences HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc", False, "408"),
     ("valid request", b"GET / HTTP/1.1\r\nHost: x\r\n\r\n", True, "200"),
+    # Host (#1273): the console's address is served, a DNS name is not, and
+    # HTTP/1.1 needs exactly one.
+    ("Host: console address", b"GET /health HTTP/1.1\r\nHost: %s:%d\r\n\r\n" % (host.encode(), port), True, "200"),
+    ("Host: example.com", b"GET /health HTTP/1.1\r\nHost: example.com\r\n\r\n", True, "403"),
+    ("Host: example.com, preflight", b"OPTIONS /health HTTP/1.1\r\nHost: example.com\r\n\r\n", True, "403"),
+    ("Host: malformed", b"GET /health HTTP/1.1\r\nHost: x:y\r\n\r\n", True, "400"),
+    ("no Host", b"GET /health HTTP/1.1\r\n\r\n", True, "400"),
+    ("two Hosts", b"GET /health HTTP/1.1\r\nHost: x\r\nHost: x\r\n\r\n", True, "400"),
 ]
 before = samples()
 fail = 0

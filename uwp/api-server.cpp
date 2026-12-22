@@ -29,6 +29,7 @@
     #include "xllama/api_delete.h"
     #include "xllama/api_discovery.h"
     #include "xllama/api_failure.h"
+    #include "xllama/api_host.h"
     #include "xllama/api_ollama.h"
     #include "xllama/api_origin.h"
     #include "xllama/api_policy.h"
@@ -149,6 +150,9 @@ StreamSocketListener g_listener{nullptr};
 // Browser origins this listener serves (#968, xllama/api_origin.h): read from
 // api-origins.txt when the listener starts, under g_state_mtx.
 ::xllama::ApiOriginPolicy g_origin_policy = ::xllama::api_origin_policy_default();
+// Host names this listener answers to (#1273, xllama/api_host.h): read from
+// api-hosts.txt when the listener starts, under g_state_mtx.
+::xllama::ApiHostPolicy g_host_policy;
 // The LAN API token (#968, xllama/api_auth.h): read from api-token.txt when the
 // listener starts, under g_state_mtx.
 ::xllama::ApiTokenPolicy g_token_policy;
@@ -244,6 +248,20 @@ HttpRequest read_request(StreamSocket const& socket) {
     req.has_authorization = head.has_authorization;
     req.authorization = head.authorization;
     req.content_type = head.content_type;
+
+    // #1273: refuse a DNS name the console does not know (DNS rebinding) from
+    // the head, before the body, the origin and token checks and any route.
+    ::xllama::ApiHostVerdict host;
+    {
+        std::lock_guard<std::mutex> lock(g_state_mtx);
+        host = ::xllama::check_api_host(g_host_policy, head.has_host, head.host);
+    }
+    if (host.status != 0) {
+        ::xllama::log_output("[xllama] api: refused host: " + host.log + "\n");
+        req.status = host.status;
+        req.error = host.error;
+        return req;
+    }
 
     const auto body_deadline = clock::now() + ::xllama::kHttpBodyDeadline;
     while (data.size() - head.body_start < head.content_length) {
@@ -3379,6 +3397,9 @@ void start_server(int requested_port) {
         const bool origins_file = origins_text.has_value();
         const ::xllama::ApiOriginPolicy origins =
             ::xllama::api_origin_policy(origins_file, origins_text.value_or(std::string{}));
+        const ::xllama::ApiHostPolicy hosts = ::xllama::parse_api_hosts(
+            ::xllama::read_local_file(std::string(::xllama::kApiHostsFile))
+                .value_or(std::string{}));
         listener.BindServiceNameAsync(winrt::to_hstring(std::to_string(port))).get();
         // An absent file keeps the API open as before; an invalid or unreadable
         // one refuses every route but discovery. Read after the bind, under the
@@ -3390,6 +3411,7 @@ void start_server(int requested_port) {
             g_listener = listener;
             g_status = {ServerState::Running, port, {}};
             g_origin_policy = origins;
+            g_host_policy = hosts;
             g_token_policy = ::xllama::read_api_token_policy();
             token = g_token_policy;
         }
@@ -3397,6 +3419,8 @@ void start_server(int requested_port) {
                              "\n");
         ::xllama::log_output("[xllama] api: browser origins " +
                              ::xllama::describe_api_origin_policy(origins, origins_file) + "\n");
+        ::xllama::log_output("[xllama] api: hosts " + ::xllama::describe_api_host_policy(hosts) +
+                             "\n");
         ::xllama::log_output("[xllama] api: listening on 0.0.0.0:" + std::to_string(port) +
                              " (OpenAI-compat /v1/chat/completions)\n");
     } catch (winrt::hresult_error const& e) {
