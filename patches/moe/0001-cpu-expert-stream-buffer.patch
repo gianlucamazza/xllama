@@ -55,7 +55,7 @@ index 0d48c9a..ff36339 100644
  }
  #endif
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
-index 642f3b4..92fadfa 100644
+index 642f3b4..a55997f 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/ggml/src/ggml-cpu/ggml-cpu.c
 @@ -4,6 +4,7 @@
@@ -231,7 +231,9 @@ index 642f3b4..92fadfa 100644
 -        const int64_t dr1 = (nr1 + nchunk1 - 1) / nchunk1;
 -
 -        int current_chunk = ith;
--
++        ggml_compute_forward_mul_mat_id_expert(params, dst, cur_a, cne1, src0_cur, matrix_rows,
++                (atomic_int *)(atomic_current_chunk + cur_a), tiled_scratch);
+ 
 -        atomic_int * current_chunk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);
 -
 -        while (current_chunk < nchunk0 * nchunk1) {
@@ -240,9 +242,7 @@ index 642f3b4..92fadfa 100644
 -
 -            const int64_t ir0_start = dr0 * ith0;
 -            const int64_t ir0_end = MIN(ir0_start + dr0, nr0);
-+        ggml_compute_forward_mul_mat_id_expert(params, dst, cur_a, cne1, src0_cur, matrix_rows,
-+                (atomic_int *)(atomic_current_chunk + cur_a), tiled_scratch);
- 
+-
 -            const int64_t ir1_start = dr1 * ith1;
 -            const int64_t ir1_end = MIN(ir1_start + dr1, nr1);
 -
@@ -276,18 +276,19 @@ index 642f3b4..92fadfa 100644
                      } break;
                  case GGML_OP_OUT_PROD:
                      {
-@@ -3188,6 +3252,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
-             tp->ec    = GGML_STATUS_ABORTED;
+@@ -3182,7 +3246,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
+             ggml_compute_forward(&params, node);
          }
  
-+        // an op failed (an expert-stream acquire): run no later node
+-        if (state->ith == 0 && cplan->abort_callback &&
++        // an op failed (an expert-stream acquire): run no later node, and keep
++        // FAILED rather than let a cancellation report it as ABORTED
 +        if (state->ith == 0 && tp->ec == GGML_STATUS_FAILED) {
 +            atomic_store_explicit(&tp->abort, node_n + 1, memory_order_relaxed);
-+        }
-+
-         if (node_n + 1 < cgraph->n_nodes) {
-             ggml_barrier(state->threadpool);
-         }
++        } else if (state->ith == 0 && cplan->abort_callback &&
+                 cplan->abort_callback(cplan->abort_callback_data)) {
+             atomic_store_explicit(&tp->abort, node_n + 1, memory_order_relaxed);
+             tp->ec    = GGML_STATUS_ABORTED;
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.cpp b/ggml/src/ggml-cpu/ggml-cpu.cpp
 index 992437f..3e3647b 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.cpp
@@ -616,13 +617,13 @@ index 6f3e8dc..f7aa2c9 100644
                                             int64_t                            cne1,
                                             const int32_t *                    expert_rows,
                                             char *                             scratch);
-diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 81af890..e03d399 100644
---- a/src/llama-model.cpp
-+++ b/src/llama-model.cpp
-@@ -2049,8 +2049,19 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
-         });
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index a963f24..5f3d77a 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1573,6 +1573,14 @@ bool llama_model_loader::load_all_data(
      }
+     GGML_ASSERT(size_data != 0 && "call init_mappings() first");
  
 +    // tensors of a CPU expert-stream buffer stay on storage: their provider reads them on demand (ggml-cpu.h)
 +    typedef bool (*buft_is_expert_stream_t)(ggml_backend_buffer_type_t);
@@ -632,11 +633,19 @@ index 81af890..e03d399 100644
 +            ggml_backend_reg_get_proc_address(ggml_backend_dev_backend_reg(cpu_dev), "ggml_backend_buft_is_cpu_expert_stream");
 +    }
 +
-     // load tensor data
-     for (auto & [ctx, bufs] : ctx_bufs) {
-+        if (buft_is_expert_stream && !bufs.empty() && buft_is_expert_stream(ggml_backend_buffer_get_type(bufs[0]))) {
+     std::vector<std::future<std::pair<ggml_tensor *, bool>>> validation_result;
+ 
+     // 4 staging buffers for async uploads, each sized 1MB seems to be a good default for single NVMe drives.
+@@ -1705,6 +1713,12 @@ bool llama_model_loader::load_all_data(
+ 
+         size_t n_size = ggml_nbytes(cur);
+ 
++        // read nothing, but count the bytes so the last call still finalizes
++        if (buft_is_expert_stream && cur->buffer && buft_is_expert_stream(ggml_backend_buffer_get_type(cur->buffer))) {
++            size_done += n_size;
 +            continue;
 +        }
-         if (!ml.load_all_data(ctx, bufs, use_mlock ? &pimpl->mlock_mmaps : NULL, params.progress_callback, params.progress_callback_user_data)) {
-             return false;
-         }
++
+         const bool from_mapping = use_mmap || lazy.has(cur);
+ 
+         if (from_mapping) {
