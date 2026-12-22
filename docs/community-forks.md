@@ -1078,14 +1078,19 @@ Compared against upstream [60fe416](https://github.com/gianlucamazza/xllama/comm
 | `Sco-a/visionpsy2-xbox` / `perf/draft-spec`        | `f68ab2c2176a69aaab04d24c350fee6c4b6f6d02` | 3 after its `main` `2a363b0` |
 | `johnsonzachary247-commits/xllama` / `nyx-wrapper` | `ec419ea719f61ca1b5cfdef6eb474087ddb6e79e` | 24 after `f34804f`           |
 
-The `main` of `visionpsy2-xbox` (`2a363b0`, the vision product with its GDN and SSM work) is not reviewed in this pass.
+The `main` of `visionpsy2-xbox` up to `2a363b0` (the vision product with its GDN and SSM work) is not reviewed in this pass. On 2026-12-21 it moved to [`4f7c5557`](https://github.com/Sco-a/visionpsy2-xbox/commit/4f7c5557d9a6), and those two commits were read on 2026-12-22 (VERIFIED in the diff, `NOT_RUN`):
+
+- [`d901f00b`](https://github.com/Sco-a/visionpsy2-xbox/commit/d901f00ba9) replaces the Ministral Reasoning system prompt with one that asks for `<think>` tags, and makes F32X the default on Shader Model 5.1 with the knob still overriding it. Both are the changes already described for `perf/draft-spec` and `abb68e6d` below.
+- `4f7c5557` updates two GitHub Actions.
+
+Neither changes a verdict below: NOT-TAKEN. The F32X default applies to Shader Model 5.1 only, and the Series S receipts report 6.4 ([baseline](research/gpu-acceleration-baseline.md)). The prompt is the fork's own persona.
 
 ### Sco-a: ministral-xbox
 
 The 49 commits are dated 2026-12-17 and 2026-12-18.
 
 - **Product.** The identity becomes `Pithos.Xllama`, the training tree is removed, and the documentation is rewritten for a Ministral 3 product on the Xbox One S.
-- **LAN API.** The fork hardens its API. An empty key now fails closed (`bc8408f2`), and the Bearer check answers `401` before the body is read (`afc2ed9e`). [`43c16fad`](https://github.com/Sco-a/ministral-xbox/commit/43c16fad) refuses, with `403` from the request head, a `Host` header that names a DNS name. Only an absent `Host`, an IP literal, `localhost`, a single-label name and `*.local` pass, so a DNS-rebinding page cannot reach the console under its own name. The check is a pure helper in `api_policy.h` with host tests.
+- **LAN API.** The fork hardens its API. An empty key now fails closed (`bc8408f2`), and the Bearer check answers `401` before the body is read (`afc2ed9e`). [`43c16fad`](https://github.com/Sco-a/ministral-xbox/commit/43c16fad) refuses, with `403` from the request head, a `Host` header that names a DNS name. Only an absent `Host`, an IP literal, `localhost`, a single-label name and `*.local` pass, so a DNS-rebinding page on an ordinary DNS name cannot reach the console. Single-label and `.local` names stay trusted: a page served under one, on a network whose resolver the attacker controls, still passes. The check is a pure helper in `api_policy.h` with host tests.
 - **D3D12 port.** [`c283fff9`](https://github.com/Sco-a/ministral-xbox/commit/c283fff9) ports the vision product's backend stack in one commit (`ggml_d3d12.cpp` +1,782/−978). It includes an async submit ring (default on), tile-128 Q4_K GEMM, GET_ROWS for Q4_K and for F32 rows from the KV heap, a fast Q8_0 GEMM and SIGMOID.
 - **GET_ROWS from the KV heap.** [`705f2e7d`](https://github.com/Sco-a/ministral-xbox/commit/705f2e7d) turns that path from opt-out into opt-in (`d3d12-getrows-kv.txt`). It also skips its selftest case unless the knob is set. The message says the case `get_rows_kv:2048:1024:6` did not finish within the 1,200 s console timeout (CLAIM: no log is committed). The path reads the recurrent cache state (`cache_r`/`cache_s`) on the GPU, and it is opt-out in the vision product it came from. The commit contains the hang and does not find its cause.
 - **F32X default.** [`abb68e6d`](https://github.com/Sco-a/ministral-xbox/commit/abb68e6d) makes the F32X GEMM the default on Shader Model 5.1. Its message says the 78–92 tok/s receipt had run with `d3d12-f32x.txt` set. A fresh LocalState fell back to the per-column MMV and measured 14.78 tok/s prefill, and setting the knob brought it back to 72.79. This restores the earlier figure; it is not a new speed-up.
