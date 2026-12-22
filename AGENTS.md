@@ -378,9 +378,9 @@ UWP CI is `.github/workflows/build-uwp.yml` on `windows-2022`:
 | `xllama-appx-llamacpp` | Bench-only llama.cpp lane, not the pad chat build         |
 | `xllama-appx-store`    | Store SKU, only `workflow_dispatch` with `store_sku=true` |
 
-That CI MSVC package is the shipping and measurement path on Series S. A
-Linux `scripts/crossbuild-uwp.sh` package can launch; ORT/GenAI, first boot,
-and uptime are not the product claim. See
+That CI MSVC package is the usual shipping and measurement path on Series S.
+v1.16.0 shipped a Linux `scripts/crossbuild-uwp.sh` package instead, after it
+passed every release gate; it has no build attestation. See
 [docs/crossbuild-console.md](docs/crossbuild-console.md).
 
 Local UWP package:
