@@ -69,6 +69,13 @@ commit to the separate base-release advisory query. The scanner's raw skip of
 the local `+cpu` version remains recorded; this is bounded known-advisory
 coverage, not whole-binary security certification.
 
+The current lock is the one of
+[`host/qualification-2026-12-22.json`](host/qualification-2026-12-22.json):
+transformers 5.27, PEFT 0.22 and huggingface-hub 2.x, with the same Torch wheel.
+transformers now requires the `kernels` package, which can fetch and run code
+from the Hub. `run_job.sh` sets `USE_HUB_KERNELS=NO`; set it too when you run
+`train_lora.py` directly.
+
 From the **repo root**:
 
 ```bash

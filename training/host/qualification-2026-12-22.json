@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "profile": "Linux x86_64 CPU / Python 3.12",
+  "date": "2026-12-22",
+  "supersedes": "qualification-2026-11-08.json",
+  "qualified_lock_sha256": "829abeb1b398fc8f711d12828910b3ced2f15b612132118ffe3db4e8d2675d5b",
+  "runtime_graph_distributions": 49,
+  "changed": {
+    "accelerate": [
+      "1.15.0",
+      "1.16.0"
+    ],
+    "aiohappyeyeballs": [
+      "2.7.1",
+      null
+    ],
+    "aiohttp": [
+      "3.14.5",
+      null
+    ],
+    "aiosignal": [
+      "1.4.0",
+      null
+    ],
+    "attrs": [
+      "26.1.0",
+      null
+    ],
+    "certifi": [
+      "2026.10.23",
+      null
+    ],
+    "charset-normalizer": [
+      "3.5.2",
+      null
+    ],
+    "datasets": [
+      "5.0.1",
+      "5.2.0"
+    ],
+    "filelock": [
+      "4.2.9",
+      "4.7.0"
+    ],
+    "frozenlist": [
+      "1.8.0",
+      null
+    ],
+    "httpcore": [
+      "1.0.9",
+      null
+    ],
+    "httpcore2": [
+      null,
+      "2.18.1"
+    ],
+    "httpx": [
+      "0.28.1",
+      null
+    ],
+    "httpx2": [
+      null,
+      "2.18.1"
+    ],
+    "huggingface-hub": [
+      "1.33.0",
+      "2.8.0"
+    ],
+    "kernels": [
+      null,
+      "0.19.3"
+    ],
+    "multidict": [
+      "7.2.1",
+      null
+    ],
+    "peft": [
+      "0.21.2",
+      "0.22.0"
+    ],
+    "propcache": [
+      "0.5.4",
+      null
+    ],
+    "requests": [
+      "2.34.2",
+      null
+    ],
+    "tokenizers": [
+      "0.22.2",
+      "0.23.3"
+    ],
+    "tomlkit": [
+      null,
+      "0.15.3"
+    ],
+    "transformers": [
+      "5.10.1",
+      "5.27.1"
+    ],
+    "truststore": [
+      null,
+      "0.10.5"
+    ],
+    "urllib3": [
+      "2.8.0",
+      null
+    ],
+    "yarl": [
+      "1.25.1",
+      null
+    ]
+  },
+  "acceptance": {
+    "registered": "2026-12-22T11:09:44+01:00",
+    "marker": "merged GGUF greedy output contains XLLAMA-LORA-OK, base output does not",
+    "adapter_vs_merged_fp32": "fixed-input logits allclose rtol=1e-4 atol=1e-4; same greedy completion",
+    "gguf": "base and adapter conversion and merge succeed"
+  },
+  "torch_wheel": "unchanged: the lock holds the same torch 2.13.0+cpu hashes as the superseded receipt, which verified the wheel and its payload",
+  "security": {
+    "tool": "pip-audit, installed graph, torch queried as its base release 2.13.0",
+    "known_findings": 0,
+    "superseded_lock": "filelock 4.2.9 in the previous lock has 30 known advisories on this date; 4.7.0 has none",
+    "kernels": "now a mandatory dependency of transformers; run_job.sh sets USE_HUB_KERNELS=NO"
+  },
+  "host_recipe": {
+    "job": "training/jobs/smollm2-360m-marker.json",
+    "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+    "revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+    "inputs_sha256": {
+      "training/host/train_lora.py": "fec24b3518abaa2d0c62d73a1ec246e8f62fdaea1e1bdfea67540d14a6e8c7cb",
+      "training/datasets/toy_marker.jsonl": "4dae4995c77a415dad80a26f67626c80d12c5d60acdc73e07a49cb1e770788ec",
+      "training/jobs/smollm2-360m-marker.json": "d0e016b71e6e408c549697b25a31bf92012e54643bae302e533c852401e9d2ab"
+    },
+    "base_weights_sha256": "e6bffe7435d7ddc10fd3b9a9efd429dafbacb1cb17015fb5562664e7532bf86e",
+    "result": {
+      "success": true,
+      "stages_completed": [
+        "prepare",
+        "train",
+        "export_adapter",
+        "merge",
+        "evaluate"
+      ],
+      "eval": {
+        "marker": "XLLAMA-LORA-OK",
+        "base_hit": false,
+        "merged_hit": true
+      }
+    },
+    "fp32_merge_parity": {
+      "revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+      "adapter_reload": true,
+      "fp32_logits_max_abs": 0.00010204315185546875,
+      "fp32_logits_allclose": true,
+      "greedy_tokens_identical": true,
+      "completion": "XLLAMA-LORA-OK.",
+      "marker_pass": true
+    },
+    "artifacts": {
+      "adapter-lora.gguf": {
+        "sha256": "a3721362526b663f9cafb3fc5a6430a6283047f7e3b835f4a89798381c41dfe6",
+        "bytes": 3295136
+      },
+      "merged-f16.gguf": {
+        "sha256": "2ebe4bb23473e9cd1dda530b1a78473109f41ced85d739cb3b6c40dea21cbd1b",
+        "bytes": 725553696
+      }
+    }
+  },
+  "device": "NOT_RUN",
+  "scope": "Known-advisory and compatibility checks on one host. GPU profiles stay unqualified."
+}

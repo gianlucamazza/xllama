@@ -105,3 +105,16 @@ identity; the base-release advisory query covers its declared source release.
 The scanner's raw local-version skip remains visible in the receipt. These are
 bounded known-advisory and compatibility checks, not general model-quality or
 whole-binary security certification.
+
+## Requalification — 2026-12-22
+
+transformers 5.10.1 has a known advisory (GHSA-p9cj-vqc4-6qf6, in
+`transformers serve`, which this recipe does not run), and the lock's filelock
+4.2.9 has 30. transformers 5.25 and later need huggingface-hub 2.x, which
+datasets 5.0.1 refuses, so transformers, PEFT, Datasets and Accelerate moved as
+one set. Torch did not change.
+
+The full recipe, the FP32 merge check and the GGUF marker A/B pass at the bounds
+of 2026-11-08, on an installed graph with no known advisory. The
+[receipt](../../training/host/qualification-2026-12-22.json) has the versions,
+hashes and results.

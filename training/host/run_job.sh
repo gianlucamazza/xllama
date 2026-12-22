@@ -16,6 +16,10 @@
 #      run's adapter/ directory is removed.
 set -euo pipefail
 
+# transformers >= 5.25 requires the `kernels` package, which can fetch and run
+# code from the Hub. The recipe uses none: keep it off.
+export USE_HUB_KERNELS=NO
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JOB_JSON="${1:-}"
