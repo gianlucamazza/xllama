@@ -160,6 +160,14 @@ add_executable(xllama-tests
 
 if(XLLAMA_ENABLE_MOE_STREAMING)
     target_sources(xllama-tests PRIVATE test_moe_expert_stream.cpp)
+    # The two arms of the full-checkpoint parity campaign (bench/moe-streaming).
+    foreach(arm resident-reference streamed-capture)
+        add_executable(moe-${arm} "${PROJECT_SOURCE_DIR}/bench/moe-streaming/${arm}.cpp")
+        target_include_directories(moe-${arm} SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/llama.cpp/vendor")
+        target_link_libraries(moe-${arm} PRIVATE xllama llama-common)
+        set_target_properties(moe-${arm} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    endforeach()
 endif()
 
 if(XLLAMA_BUILD_PROBES)
