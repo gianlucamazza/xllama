@@ -20,6 +20,9 @@ OUT_FP16="${OUT_FP16:-sd-turbo-onnx-fp16}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 export HF_HUB_DISABLE_TELEMETRY=1
+# transformers >= 5.25 requires the `kernels` package, which can fetch and run
+# code from the Hub. The export uses none: keep it off.
+export USE_HUB_KERNELS=NO
 
 # fp32 export on CPU: text_encoder, unet, vae_decoder with the console I/O
 # contract (checked after each component), each verified on ORT CPU against

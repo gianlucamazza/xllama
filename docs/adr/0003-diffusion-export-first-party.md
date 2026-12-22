@@ -93,3 +93,14 @@ failed comparison leaves the current pins in place with the alerts documented.
   produces an unsupported graph.
 - Dismiss the alerts on the host-only argument. That is a mitigation claim,
   not a remediation.
+
+## Pin update — 2026-12-22
+
+transformers 5.27.1, diffusers 0.43.0, accelerate 1.16.0 and huggingface_hub
+2.8.0 move as one set. A fresh export with the previous pins gives the hashes
+recorded on 2026-11-08. With the new pins the UNet and the VAE decoder are
+byte-identical, and the text encoder differs only in internal names. Component
+outputs and the three reference images are identical, and fp16 passes at the
+unchanged bounds. The console was not run, because no published model changes.
+The [receipt](../../diffusion/qualification-2026-12-22.json) has the versions,
+hashes and results.
