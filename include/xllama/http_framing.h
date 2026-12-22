@@ -31,6 +31,10 @@ struct HttpHead {
     size_t content_length = 0;
     size_t body_start = 0;    // offset of the body in the bytes parsed
     std::string content_type; // the Content-Type value as sent; empty when absent
+    // The Host header as sent (#1273). HTTP/1.1 needs exactly one (RFC 9112
+    // section 3.2); only an HTTP/1.0 request may have none.
+    bool has_host = false;
+    std::string host;
     // The Origin header a browser adds to a cross-origin request (#968), as
     // sent; repeats must agree. Absent for curl, SDK and daemon clients.
     bool has_origin = false;
@@ -46,12 +50,12 @@ size_t http_head_end(std::string_view data);
 
 // Parses the request line and headers of `data`, which must contain the whole
 // head. Exact framing: complete header names (case-insensitive), one decimal
-// Content-Length (repeats must agree), no Transfer-Encoding, and a body no
-// larger than `max_body`.
+// Content-Length (repeats must agree), one Host, no Transfer-Encoding, and a
+// body no larger than `max_body`.
 HttpHead parse_http_head(std::string_view data, size_t max_body = kHttpMaxBody);
 
-// Status line text for a refusal from parse_http_head or from the transport's
-// deadlines (408). Any other code is "400 Bad Request".
+// Status line text for a refusal from parse_http_head, from check_api_host
+// (403) or from the transport's deadlines (408). Any other code is "400 Bad Request".
 const char* http_framing_status(int code);
 
 // A complete JSON reply: head and body. `status` is the code and reason, for

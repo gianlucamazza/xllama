@@ -326,6 +326,7 @@ Load-bearing headers agents usually touch:
 | `withdrawn_models.h`                 | Catalogue ids that must not be downloadable                                                  |
 | `model_write.h`                      | Shared writer ownership before model mutation                                                |
 | `api_policy.h`                       | Classifies a tool proposal (no executor); `response_format`, numeric and `num_ctx` checks    |
+| `api_host.h`                         | LAN API Host check against DNS rebinding: addresses, local names, `api-hosts.txt`            |
 | `response_format.h`                  | JSON response formats (#1169): schema to llama.cpp grammar, reasoning off, ONNX refusal      |
 | `training.h` / `device_train.h`      | Job validation and Lane B device train                                                       |
 | `personalize.h`                      | In-app personalize helpers                                                                   |

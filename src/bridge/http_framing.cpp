@@ -120,6 +120,12 @@ HttpHead parse_http_head(std::string_view data, size_t max_body) {
         } else if (key == "content-type") {
             head.content_type = std::string(value);
         }
+        if (key == "host") {
+            if (head.has_host) // equal repeats too: RFC 9112 section 3.2
+                return fail(400, "more than one Host header");
+            head.has_host = true;
+            head.host = std::string(value);
+        }
         if (key == "origin") {
             if (head.has_origin && value != head.origin)
                 return fail(400, "conflicting Origin");
@@ -133,6 +139,8 @@ HttpHead parse_http_head(std::string_view data, size_t max_body) {
             head.authorization = std::string(value);
         }
     }
+    if (!head.has_host && line.substr(sp2 + 1) != "HTTP/1.0")
+        return fail(400, "missing Host header");
     if (head.content_length > max_body)
         return fail(413, "request body too large");
     return head;
@@ -140,6 +148,8 @@ HttpHead parse_http_head(std::string_view data, size_t max_body) {
 
 const char* http_framing_status(int code) {
     switch (code) {
+    case 403:
+        return "403 Forbidden";
     case 408:
         return "408 Request Timeout";
     case 411:

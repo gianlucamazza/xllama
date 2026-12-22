@@ -1360,6 +1360,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_gpustep.cpp`                 | `gpustep.h`                                                                                                                                                           |
 | `test_http_framing.cpp`            | `http_framing.h`                                                                                                                                                      |
 | `test_api_auth.cpp`                | `api_auth.h` LAN API token (#968): api-token.txt and fail closed, open discovery routes, Bearer check, 401 reply                                                      |
+| `test_api_host.cpp`                | `api_host.h` Host names the LAN API answers to (#1273): addresses, local names, DNS names refused, malformed values, api-hosts.txt                                    |
 | `test_api_origin.cpp`              | `api_origin.h` browser origins the LAN API serves (#968): default schemes, api-origins.txt entries, `*`, no Origin                                                    |
 | `test_multipart.cpp`               | `multipart.h`: boundary parameter, part headers, quoted names, limits, malformed bodies                                                                               |
 | `test_api_transcription.cpp`       | `api_transcription.h`: form fields, each refusal with its status, code and param, json and text replies                                                               |
