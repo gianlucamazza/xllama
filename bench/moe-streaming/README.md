@@ -121,7 +121,7 @@ Existing comparator tests and synthetic equal/different-row controls were run du
 
 ## Reproducing the 8B resident reference
 
-The [8B declaration](parity-preparation-8b.json) records a resident-only CPU export from the complete checkpoint. It binds the input and output hashes, frozen token IDs, model settings and build receipt. Candidate identity and both streamed exports are pending.
+The [8B declaration](parity-preparation-8b.json) records a resident-only CPU export from the complete checkpoint. It binds the input and output hashes, frozen token IDs, model settings and build receipt. Its candidate identity stays empty: it is the reference that later declarations are checked against.
 
 From the repository root, use the pinned llama.cpp submodule and a host with enough RAM for the full GGUF and inference workspace. Download the exact [checkpoint revision](https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/tree/49c14831707011e64d70b2ebd8462ba08d608434), then verify the size and SHA-256 against the declaration before running.
 
@@ -143,6 +143,30 @@ GGML_CPU_DISABLE_FUSION=1 "$moe_output/resident-reference" \
 ```
 
 Use a fresh output directory for each run and retain it only after a successful exit. Each case contains the rendered text, token IDs and one complete little-endian float32 vocabulary row per declared step on the x86-64 host. Step zero is the end of prefill. Later steps count continuation IDs already fed to the context. The raw files stay outside version control. For each case, compare the token IDs and SHA-256 hashes with the declaration before using a regenerated reference for candidate evaluation. Bind streamed rows to the tokenizer and vocabulary using the hash rules in the declaration.
+
+## Running the 8B campaign
+
+A new llama.cpp pin or candidate needs its own declaration. Commit it before any streamed run. The [declaration for the v0.8.0 pin](parity-preparation-8b-v080.json) and its [result](../../docs/research/evidence/2026-12-22-moe-8b-host-parity/README.md) were made this way:
+
+```bash
+scripts/apply-moe-patches.sh
+cmake --preset linux-moe
+cmake --build build/linux-moe --target moe-resident-reference moe-streamed-capture -j4
+export GGML_CPU_DISABLE_FUSION=1
+build/linux-moe/bin/moe-resident-reference MODEL.gguf OUT/resident \
+  bench/moe-streaming/prompts/{greeting-ru,arithmetic-it,code-en,prose-it}.txt
+python3 scripts/moe-parity-campaign.py declare bench/moe-streaming/parity-preparation-8b.json \
+  --resident OUT/resident --build build/linux-moe --output NEW-DECLARATION.json
+git add NEW-DECLARATION.json && git commit
+build/linux-moe/bin/moe-streamed-capture MODEL.gguf OUT/resident OUT/cache-2 2
+build/linux-moe/bin/moe-streamed-capture MODEL.gguf OUT/resident OUT/cache-512 512
+python3 scripts/moe-parity-campaign.py seal NEW-DECLARATION.json \
+  --resident OUT/resident --build build/linux-moe --checkpoint MODEL.gguf \
+  --streamed-2 OUT/cache-2 --streamed-512 OUT/cache-512 \
+  --kernel-review "reference to the kernel review" --output OUT/sealed
+```
+
+`declare` refuses a prompt or token that differs from the earlier declaration. `seal` writes the sidecars from what each capture recorded, not from the declaration, so the verifier below still compares two independent sources.
 
 ## Verifying the 8B reference and streamed parity
 

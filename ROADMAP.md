@@ -132,9 +132,10 @@ through [#481](https://github.com/gianlucamazza/xllama/issues/481). The
 [readiness report](docs/research/moe-upstream-readiness.md) holds the
 revision-specific evidence and prerequisites. The portable Reader, cache and lease
 candidate for #479 merged in
-[#668](https://github.com/gianlucamazza/xllama/pull/668). The next
-contribution gate is native CPU integration and numerical parity in
-[#480](https://github.com/gianlucamazza/xllama/issues/480). Upstream Xbox CPU
+[#668](https://github.com/gianlucamazza/xllama/pull/668). The
+native CPU path of [#480](https://github.com/gianlucamazza/xllama/issues/480)
+passed
+[full-checkpoint 8B parity on the host](docs/research/evidence/2026-12-22-moe-8b-host-parity/README.md). Upstream Xbox CPU
 and GPU acceptance remain separate stages in #481. Catalogue admission keeps
 its own gate in [#273](https://github.com/gianlucamazza/xllama/issues/273).
 The out-of-core plan in [#536](https://github.com/gianlucamazza/xllama/issues/536)
