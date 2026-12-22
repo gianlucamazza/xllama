@@ -136,10 +136,8 @@ def declare(args):
 
 
 def seal(args):
-    declaration = read_json(args.declaration)
     identity = gguf_hashes(args.checkpoint)
     settings = build_settings(args.build)
-    execution = declaration["execution"]
     args.output.mkdir(parents=True, exist_ok=True)
     build_receipt = {
         "schema": "xllama-moe-parity-build-v1",
@@ -187,7 +185,7 @@ def seal(args):
         },
         "streamed_build_sha256": {"2": build_hash, "512": build_hash},
     })
-    print(f"sealed; {execution['cache_slots']} slots, build {build_hash}")
+    print(f"sealed, build {build_hash}")
 
 
 def commit_id(value):
