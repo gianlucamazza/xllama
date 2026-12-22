@@ -59,6 +59,11 @@ echo "==> C++/WinRT pin (packages.config)"
 # shellcheck source=scripts/ensure-cppwinrt-pin.sh
 source "$repo/scripts/ensure-cppwinrt-pin.sh"
 
+# assert() and __FILE__ put source paths in the executable: keep the build
+# machine's directories out of it. clang-cl puts CL before every command line, so
+# the options stay ahead of -link.
+export CL="${CL:+$CL }/clang:-ffile-prefix-map=$repo/= /clang:-ffile-prefix-map=$UWP_CPPWINRT_INCLUDE/=cppwinrt/"
+
 export UWP_STORE_CRT="${UWP_STORE_CRT:-1}"
 export UWP_VCLIBS_ROOT="${UWP_VCLIBS_ROOT:-$HOME/.cache/uwp-crossbuild/vclibs}"
 
@@ -112,6 +117,11 @@ if [[ -f "$out/onnxruntime.dll" ]]; then
 			exit 1
 		}
 	done
+fi
+
+if grep -qaF -e "$repo/" -e "$HOME/" "$out/xllama.exe"; then
+	echo "error: $out/xllama.exe contains a path of this machine" >&2
+	exit 1
 fi
 
 echo "==> layout ready: $out"
