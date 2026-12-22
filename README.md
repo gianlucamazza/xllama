@@ -13,7 +13,7 @@ xllama is a free, MIT-licensed open-source project for running local language mo
 <!-- XLLAMA_DOI_END -->
 
 Supported on Series S and Series X. The project's own figures are measured on a Series S. Repairs and Series X results contributed by Eidon Labs Inc (Joshua Henne and Aletheia).
-On a Series S, the recommended model LFM2.5-350M generates text at **99.4 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
+On a Series S, the recommended model LFM2.5-350M generates text at **103.9 tok/s** (decode speed, llama.cpp on CPU, 6 threads, median of 3 runs; [benchmarks](docs/benchmarks.md)).
 
 xllama is an independent project, not affiliated with or endorsed by Microsoft.
 
