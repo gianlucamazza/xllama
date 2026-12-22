@@ -117,7 +117,7 @@ std::string resolve_model_path(const std::string& filename) {
         const std::filesystem::path local(ApplicationData::Current().LocalFolder().Path().c_str());
         const std::filesystem::path dir = local_model_dir(local, filename);
         if (dir.parent_path().filename() == kTrainedRootDir)
-            return dir.u8string();
+            return wstring_to_utf8(dir.wstring());
     }
 
     // Primary: LocalFolder\models\<filename>  (user-placed or WDP-uploaded or catalogue download)
