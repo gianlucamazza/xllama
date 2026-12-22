@@ -27,8 +27,8 @@ TEST_CASE("http head: a well-formed request parses exactly") {
     CHECK(parse_http_head(head("content-length:   7  \r\nCONTENT-LENGTH: 7\r\n")).content_length ==
           7);
     // No Content-Length: an empty body (GET, or a POST with nothing to send).
-    CHECK(parse_http_head("GET / HTTP/1.1\r\n\r\n").status == 0);
-    CHECK(parse_http_head("GET / HTTP/1.1\r\n\r\n").content_length == 0);
+    CHECK(parse_http_head("GET / HTTP/1.1\r\nHost: x\r\n\r\n").status == 0);
+    CHECK(parse_http_head("GET / HTTP/1.1\r\nHost: x\r\n\r\n").content_length == 0);
 }
 
 TEST_CASE("http head: Content-Length is one exact decimal (F02)") {
@@ -50,16 +50,18 @@ TEST_CASE("http head: limits are refusals, not clamps") {
     CHECK(parse_http_head(head("Content-Length: 5\r\n"), 4).status == 413);
     CHECK(parse_http_head(head("Transfer-Encoding: chunked\r\n")).status == 411);
     CHECK(parse_http_head(head("Transfer-Encoding: gzip\r\n")).status == 411);
-    const std::string huge = "GET / HTTP/1.1\r\nX: " + std::string(xllama::kHttpMaxHead, 'a');
+    const std::string huge =
+        "GET / HTTP/1.1\r\nHost: x\r\nX: " + std::string(xllama::kHttpMaxHead, 'a');
     CHECK(parse_http_head(huge).status == 431);
 }
 
 TEST_CASE("http head: malformed request lines and fields are 400") {
     for (const char* bad :
-         {"GET /\r\n\r\n", "GET  / HTTP/1.1\r\n\r\n", "GET / HTTP/1.1 x\r\n\r\n",
-          " GET / HTTP/1.1\r\n\r\n", "GET / FTP/1.1\r\n\r\n", "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
-          "GET / HTTP/1.1\r\nContent-Length : 3\r\n\r\n", "GET / HTTP/1.1\r\n folded: x\r\n\r\n",
-          "GET / HTTP/1.1\r\n"})
+         {"GET /\r\n\r\n", "GET  / HTTP/1.1\r\nHost: x\r\n\r\n",
+          "GET / HTTP/1.1 x\r\nHost: x\r\n\r\n", " GET / HTTP/1.1\r\nHost: x\r\n\r\n",
+          "GET / FTP/1.1\r\n\r\n", "GET / HTTP/1.1\r\nHost: x\r\nNoColon\r\n\r\n",
+          "GET / HTTP/1.1\r\nHost: x\r\nContent-Length : 3\r\n\r\n",
+          "GET / HTTP/1.1\r\nHost: x\r\n folded: x\r\n\r\n", "GET / HTTP/1.1\r\nHost: x\r\n"})
         CHECK_MESSAGE(parse_http_head(bad).status == 400, bad);
 }
 
@@ -81,7 +83,8 @@ TEST_CASE("http reply: a framing refusal's status line carries the code it was r
     CHECK(std::string(xllama::http_framing_status(0)) == "400 Bad Request");
     CHECK(std::string(xllama::http_framing_status(500)) == "400 Bad Request");
 
-    const std::string req = "POST /v1/preferences HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+    const std::string req =
+        "POST /v1/preferences HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n";
     CHECK(std::string(xllama::http_framing_status(parse_http_head(req).status)) ==
           "411 Length Required");
 }
@@ -141,32 +144,33 @@ TEST_CASE("http reply: the CORS preflight is a complete bodyless 204") {
 }
 
 TEST_CASE("parse_http_head: Origin is kept for the origin check (#968)") {
-    const std::string none = "POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+    const std::string none =
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n";
     xllama::HttpHead h = parse_http_head(none);
     REQUIRE(h.status == 0);
     CHECK_FALSE(h.has_origin);
-    h = parse_http_head("POST /api/pull HTTP/1.1\r\norigin:  https://evil.example \r\n"
+    h = parse_http_head("POST /api/pull HTTP/1.1\r\nHost: x\r\norigin:  https://evil.example \r\n"
                         "Content-Type: text/plain\r\nContent-Length: 0\r\n\r\n");
     REQUIRE(h.status == 0);
     CHECK(h.has_origin);
     CHECK(h.origin == "https://evil.example");
     // A repeat must agree, like Content-Length: two origins are not one request.
-    h = parse_http_head("POST / HTTP/1.1\r\nOrigin: app://a\r\nOrigin: app://a\r\n\r\n");
+    h = parse_http_head("POST / HTTP/1.1\r\nHost: x\r\nOrigin: app://a\r\nOrigin: app://a\r\n\r\n");
     CHECK(h.status == 0);
-    h = parse_http_head(
-        "POST / HTTP/1.1\r\nOrigin: vscode-webview://a\r\nOrigin: https://evil.example\r\n\r\n");
+    h = parse_http_head("POST / HTTP/1.1\r\nHost: x\r\nOrigin: vscode-webview://a\r\nOrigin: "
+                        "https://evil.example\r\n\r\n");
     CHECK(h.status == 400);
     CHECK(h.error == "conflicting Origin");
 }
 
 TEST_CASE("http head: Content-Type is kept as sent, for multipart routes") {
-    const std::string req = "POST /v1/audio/transcriptions HTTP/1.1\r\n"
+    const std::string req = "POST /v1/audio/transcriptions HTTP/1.1\r\nHost: x\r\n"
                             "content-type: multipart/form-data; boundary=\"x;y\"\r\n"
                             "Content-Length: 4\r\n\r\nbody";
     const xllama::HttpHead head = xllama::parse_http_head(req);
     CHECK(head.status == 0);
     CHECK(head.content_type == "multipart/form-data; boundary=\"x;y\"");
-    CHECK(xllama::parse_http_head("GET / HTTP/1.1\r\n\r\n").content_type.empty());
+    CHECK(xllama::parse_http_head("GET / HTTP/1.1\r\nHost: x\r\n\r\n").content_type.empty());
 }
 
 TEST_CASE("http reply: any media type, same framing as JSON") {
@@ -175,4 +179,30 @@ TEST_CASE("http reply: any media type, same framing as JSON") {
           "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\nCiao");
     CHECK(xllama::http_json_response("200 OK", "{}") ==
           xllama::http_response("200 OK", "application/json", "{}"));
+}
+
+TEST_CASE("http head: HTTP/1.1 needs exactly one Host (RFC 9112 section 3.2)") {
+    auto h = parse_http_head("GET / HTTP/1.1\r\nHOST:  xbox:11434 \r\n\r\n");
+    CHECK(h.status == 0);
+    CHECK(h.has_host);
+    CHECK(h.host == "xbox:11434");
+    h = parse_http_head("GET / HTTP/1.1\r\n\r\n");
+    CHECK(h.status == 400);
+    CHECK(h.error == "missing Host header");
+    h = parse_http_head("GET / HTTP/1.0\r\n\r\n");
+    CHECK(h.status == 0);
+    CHECK_FALSE(h.has_host);
+    // A second Host is refused even when it agrees, in either version.
+    for (const char* second : {"xbox", "attacker.example"})
+        for (const char* version : {"1.0", "1.1"}) {
+            h = parse_http_head(std::string("GET / HTTP/") + version +
+                                "\r\nHost: xbox\r\nhost: " + second + "\r\n\r\n");
+            CHECK(h.status == 400);
+            CHECK(h.error == "more than one Host header");
+        }
+    // An empty value is present; check_api_host refuses it.
+    h = parse_http_head("GET / HTTP/1.1\r\nHost:\r\n\r\n");
+    CHECK(h.status == 0);
+    CHECK(h.has_host);
+    CHECK(h.host.empty());
 }

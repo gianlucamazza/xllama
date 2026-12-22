@@ -147,6 +147,23 @@ The file is read when the listener starts. Turn the endpoint off and on in **Set
 
 This blocks web pages. It does not protect the traffic itself. The endpoint is plain HTTP, and a UWP app cannot serve TLS ([`UpgradeToSslAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.upgradetosslasync) is client-only), so anyone who can watch the LAN can read prompts and replies.
 
+### Host names (`api-hosts.txt`)
+
+The origin check does not see DNS rebinding. A page on `http://attacker.example` can have its name repointed at the console's address. Its `fetch` calls are then same-origin, a browser sends no `Origin` on a same-origin GET ([Fetch standard](https://fetch.spec.whatwg.org/#origin-header)), and the page could read every GET route. The request still carries `Host: attacker.example`, which a page cannot change. So the server checks `Host` on every request, the preflight included, before it reads the body and before the origin and token checks ([#1273](https://github.com/gianlucamazza/xllama/issues/1273)).
+
+| `Host` (port optional)                                                                                                              | Reply     |
+| ----------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| an IPv4 address, or an IPv6 address in brackets                                                                                     | served    |
+| `localhost`, any other name without a dot (`xbox`), or a name ending in `.local`                                                    | served    |
+| a name listed in `LocalState\api-hosts.txt`                                                                                         | served    |
+| any other DNS name                                                                                                                  | **`403`** |
+| malformed: empty, a bad port, `user@`, a list, an IPv6 zone, a number that is not a dotted quad (`192.0.2`, `0xc000020a`)           | **`400`** |
+| missing in HTTP/1.1, or sent twice ([RFC 9112 §3.2](https://www.rfc-editor.org/rfc/rfc9112#section-3.2)); HTTP/1.0 may leave it out | **`400`** |
+
+If you reach the console through a DNS name, such as `xbox.lan` or `xbox.home.arpa` from your router, put that name in `LocalState\api-hosts.txt`: one name per line, without scheme or port, `#` for a comment. The names add to the rule above and match exactly, with no wildcards or subdomains. Case and one trailing dot do not matter. A line that is not a DNS name is ignored, and the log counts it. The file is read when the listener starts, like `api-origins.txt`. The log records the names in force (`api: hosts …`) and each refusal (`api: refused host: …`, without the text of a malformed value).
+
+The server does not resolve names, and the port is checked for syntax only. The check is defence in depth, not authentication. A client that is not a browser can send any `Host`, and names without a dot and `.local` names are trusted because the local network resolves them. Set an [API token](#api-token-api-tokentxt) to limit which hosts can call the API.
+
 ### API token (`api-token.txt`)
 
 Other hosts on the LAN can call every route unless a token is set ([#968](https://github.com/gianlucamazza/xllama/issues/968)). Put one in `LocalState\api-token.txt` and every route except discovery needs `Authorization: Bearer <token>`. That is the header OpenAI-compatible clients send for an API key: in Open WebUI, the OpenAI SDK or Continue.dev, set the token as the API key.
@@ -165,7 +182,7 @@ Checked on Series S (`validate-api.sh token`) in [`2026-12-09-api-dictation-mark
 
 - The token is one line of at least 16 characters from `A-Z a-z 0-9 - . _ ~ + /`, optionally ending in `=` (RFC 6750). Lines starting with `#` and blank lines are ignored. Use a random one, for example `openssl rand -hex 32` or `python3 -c "import secrets; print(secrets.token_hex(32))"`.
 - **Discovery stays open:** `GET /health` (and `/`), `GET /v1/models`, `GET /api/tags`, `GET /api/version`, and the CORS preflight. A client can find the console and read `token_required` in `/health`. Every other route needs the token, including an unknown path, so a route added later is protected too.
-- The `401` body has the route family's shape: OpenAI `{"error":{…,"code":"invalid_api_key"}}`, or Ollama `{"error":"…"}` under `/api/`. The browser-origin check above runs first.
+- The `401` body has the route family's shape: OpenAI `{"error":{…,"code":"invalid_api_key"}}`, or Ollama `{"error":"…"}` under `/api/`. The host and browser-origin checks above run first.
 - The buttons in Settings apply a change at once. A file uploaded with Device Portal is read when the listener starts, and again when **Save** in Settings leaves the LAN API on; until then Settings says the file has changed. The log records the policy as `api: token on (64-character token)`, giving the length and never the token, and records each refusal as `api: refused <method> <path> (no token|wrong token|invalid token file)`.
 - The token travels in the clear, like the rest of the traffic. It keeps other hosts and pages on the LAN from using the console, not someone who can watch the network.
 - The token is compared in constant time for a given length.
