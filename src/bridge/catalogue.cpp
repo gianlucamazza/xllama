@@ -106,6 +106,11 @@ ManifestEntry parse_entry(const json& obj) {
             throw EntryError{"store must be a boolean"};
         e.store = store->get<bool>();
     }
+    if (const json* kv_q8 = member(obj, "kv_q8")) {
+        if (!kv_q8->is_boolean())
+            throw EntryError{"kv_q8 must be a boolean"};
+        e.kv_q8 = kv_q8->get<bool>();
+    }
     if (const json* measured = member(obj, "measured")) {
         if (!measured->is_object())
             throw EntryError{"measured must be an object"};
