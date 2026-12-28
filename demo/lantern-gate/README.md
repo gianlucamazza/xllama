@@ -58,3 +58,12 @@ For a repeatable keyboard check, tap and release each key. From spawn,
 press W seven times, D once, E twice and Esc. Press A, W, E and Esc to check
 the lock. Press S four times, A twice and E to pick up the key. Press D twice,
 W four times, E and W to leave. Press Enter to verify the reset.
+
+## Local checks
+
+With the Linux test preset, run `ctest --test-dir build/linux-test -R lantern-route`
+for two scripted playthroughs. To review a local model, run
+`build/linux-test/tests/lantern-review /path/to/model.gguf`. This prints the
+quest state, question, authored line and actual reply for manual comparison.
+A failed checkpoint or model fallback exits with a nonzero status. A successful
+exit verifies progression only. Review the words separately.

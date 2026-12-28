@@ -46,6 +46,16 @@ struct Scene {
     static constexpr std::string_view questions[] = {"Where is the key?", "What lies beyond?",
                                                      "Let me through."};
 
+    bool generating() const {
+        return turn_ != 0;
+    }
+    bool has_generated_reply() const {
+        return !turn_ && !generated_.empty();
+    }
+    bool draining() const {
+        return draining_ != 0;
+    }
+
     std::string_view source() const {
         if (!worker_)
             return "SCRIPTED DIALOGUE";
@@ -164,8 +174,10 @@ struct Scene {
     }
 
     void dismiss() {
-        if (turn_)
+        if (turn_) {
+            draining_ = turn_;
             worker_->cancel(turn_);
+        }
         turn_ = 0;
         generated_.clear();
         partial_.clear();
@@ -179,6 +191,8 @@ struct Scene {
         }
         // Poll while walking too. A cancelled turn owns the worker until drained.
         auto update = worker_->poll();
+        if (update && update->turn == draining_ && update->state != DialogueState::Streaming)
+            draining_ = 0;
         if (!update || update->turn != turn_)
             return;
         if (update->state == DialogueState::Streaming) {
@@ -202,6 +216,7 @@ struct Scene {
 
     Dialogue* worker_;
     uint64_t turn_ = 0;
+    uint64_t draining_ = 0;
     Clock::time_point deadline_{};
     std::string generated_, partial_;
     Input previous_;

@@ -3,6 +3,7 @@
 #include "../demo/lantern-gate/scene.h"
 
 #include <doctest/doctest.h>
+#include <sstream>
 
 namespace {
 using namespace xllama::lantern_gate;
@@ -196,6 +197,7 @@ using namespace std::chrono_literals;
 
 struct SlowGuard : xllama::Session {
     std::atomic<int> stage{0};
+    std::atomic<bool> delay_ack{false};
     std::vector<std::string> prompts;
     int count_tokens(const std::string&) override {
         return 64;
@@ -213,6 +215,9 @@ struct SlowGuard : xllama::Session {
                 std::this_thread::sleep_for(1ms);
             request.on_token("\x80\x94 west");
             while (stage == 2 && !*request.abort_flag)
+                std::this_thread::sleep_for(1ms);
+            const auto deadline = Scene::Clock::now() + 5s;
+            while (delay_ack && Scene::Clock::now() < deadline)
                 std::this_thread::sleep_for(1ms);
             request.on_token("late");
         }
@@ -328,4 +333,49 @@ TEST_CASE_FIXTURE(Conversation, "lantern gate: blank completion uses the clue") 
     wait_for("I left it on the stones by the west well. Look for the blue lantern.");
     CHECK(scene.source() == "SCRIPTED FALLBACK");
 }
+
+TEST_CASE_FIXTURE(Conversation,
+                  "lantern gate: busy fallback while cancellation drains, then retry") {
+    guard->delay_ack = true;
+    confirm();
+    wait_for("Key ");
+    scene.tick({Direction::West});
+    REQUIRE(scene.draining());
+    SUBCASE("return immediately") {
+        scene.tick({Direction::East});
+        confirm();
+    }
+    SUBCASE("finish and replay before acknowledgement") {
+        walk(scene.world, Direction::South, 3);
+        walk(scene.world, Direction::West, 2);
+        confirm();
+        walk(scene.world, Direction::East, 2);
+        walk(scene.world, Direction::North, 4);
+        confirm();
+        scene.tick({Direction::North});
+        REQUIRE(scene.world.quest() == Quest::Finished);
+        confirm();
+        approach();
+    }
+    confirm();
+    REQUIRE(scene.source() == "SCRIPTED FALLBACK");
+    const auto fallback = scene.reply();
+    guard->delay_ack = false;
+    const auto deadline = Scene::Clock::now() + 5s;
+    while (scene.draining() && Scene::Clock::now() < deadline) {
+        scene.tick({});
+        std::this_thread::sleep_for(1ms);
+    }
+    REQUIRE_FALSE(scene.draining());
+    CHECK(scene.reply() == fallback);
+    CHECK(guard->prompts.size() == 1);
+    guard->stage = 3;
+    confirm();
+    confirm();
+    wait_for("Gate unlocked");
+    REQUIRE(guard->prompts.size() == 2);
+    CHECK(guard->prompts.back().find("Gate unlocked") == std::string::npos);
+    CHECK_FALSE(scene.world.gate_open());
+}
+
 } // namespace

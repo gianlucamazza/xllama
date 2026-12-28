@@ -3,6 +3,10 @@ add_executable(test-sdk-consumer test_sdk_consumer.cpp)
 target_link_libraries(test-sdk-consumer PRIVATE xllama)
 add_test(NAME test-sdk-consumer COMMAND test-sdk-consumer)
 
+add_executable(lantern-review ../demo/lantern-gate/review.cpp)
+target_link_libraries(lantern-review PRIVATE xllama)
+add_test(NAME lantern-route COMMAND lantern-review)
+
 # The ```cpp example blocks of docs/sdk/ compile and link against the same
 # target (scripts/sdk-doc-examples.py). A whole program is its own executable;
 # runs of statements share one, built but not run: they need models on disk.
