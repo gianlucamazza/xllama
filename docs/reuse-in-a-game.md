@@ -100,6 +100,12 @@ and runs two fresh processes per mode. The [Windows CI job](../.github/workflows
 uses the verified synthetic CPU fixture with `--core-only`. Only the default
 validation command also requires Gaming Services.
 
+## Playable scene
+
+The separate [Lantern Gate target](../demo/lantern-gate/README.md) uses
+the same GDK PC configuration. It runs with authored dialogue. The worker
+below is exercised independently by the smoke executable.
+
 ## Asynchronous dialogue
 
 The experimental [Dialogue](../include/xllama/dialogue.h) worker owns one
@@ -143,6 +149,8 @@ Native Windows execution with Gaming Services remains unverified.
 The smoke covers neither GDKX on Xbox nor a game engine. There is no packaged
 engine library, published game integration, GPU validation or ORT build in
 this target.
+
+See the [native validation and NPC demo plan](superpowers/plans/2026-12-28-gdk-pc-npc.md) for the next steps.
 
 ## Caveats a studio owns
 

@@ -8,6 +8,7 @@ on:
       - ".python-version"
       - "CMakeLists.txt"
       - "tests/gdk-pc/**"
+      - "demo/lantern-gate/**"
       - "include/xllama/**"
       - "src/bridge/**"
       - "scripts/apply-*-patches.sh"
@@ -48,6 +49,6 @@ jobs:
           $env:Path = "$env:ProgramFiles\Git\bin;$env:Path"
           $kit = Resolve-Path "build/gdk-sdk/Microsoft.GDK.PC.$env:GDK_PC_VERSION/native/*/GRDK/GameKit"
           cmake -S . -B build/gdk-pc -G "Visual Studio 17 2022" -A x64 -DXLLAMA_TARGET=gdk-pc "-DXLLAMA_GDK_GAMEKIT=$kit"
-      - run: cmake --build build/gdk-pc --config Release --target xllama-gdk-smoke --parallel 3
+      - run: cmake --build build/gdk-pc --config Release --target xllama-gdk-smoke xllama-lantern-gate --parallel 3
       - name: Exercise GGUF without Gaming Services
         run: python tests/gdk-pc/validate.py build/gdk-pc/Release/xllama-gdk-smoke.exe build/model.gguf --core-only
