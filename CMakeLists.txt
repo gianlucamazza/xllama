@@ -13,8 +13,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # ------------------------------------------------------------------
 # Options
 # ------------------------------------------------------------------
-set(XLLAMA_TARGET "linux" CACHE STRING "Build target: linux or uwp")
-set_property(CACHE XLLAMA_TARGET PROPERTY STRINGS linux uwp)
+set(XLLAMA_TARGET "linux" CACHE STRING "Build target: linux, gdk-pc or uwp")
+set_property(CACHE XLLAMA_TARGET PROPERTY STRINGS linux gdk-pc uwp)
 
 option(XLLAMA_BUILD_TESTS    "Build unit tests" OFF)
 option(XLLAMA_ENABLE_ASAN    "Enable AddressSanitizer" OFF)
@@ -36,11 +36,32 @@ if(XLLAMA_TARGET STREQUAL "uwp")
         "See docs/uwp-constraints.md for details.")
 endif()
 
-if(NOT XLLAMA_TARGET STREQUAL "linux")
-    message(FATAL_ERROR "Unknown XLLAMA_TARGET '${XLLAMA_TARGET}'. Valid values: linux, uwp.")
+if(XLLAMA_TARGET STREQUAL "gdk-pc")
+    if(NOT WIN32 OR NOT MSVC OR NOT MSVC_CXX_ARCHITECTURE_ID STREQUAL "x64")
+        message(FATAL_ERROR "gdk-pc requires a Windows x64 MSVC-compatible toolchain")
+    endif()
+    set(XLLAMA_GDK_GAMEKIT "" CACHE PATH "Microsoft.GDK.PC GRDK/GameKit directory")
+    if(NOT EXISTS "${XLLAMA_GDK_GAMEKIT}/Include/grdk.h" OR
+       NOT EXISTS "${XLLAMA_GDK_GAMEKIT}/Include/XGameRuntimeInit.h" OR
+       NOT EXISTS "${XLLAMA_GDK_GAMEKIT}/Lib/amd64/xgameruntime.lib")
+        message(FATAL_ERROR "Set XLLAMA_GDK_GAMEKIT to GRDK/GameKit from Microsoft.GDK.PC")
+    endif()
+    if(XLLAMA_ENABLE_ORT OR XLLAMA_ENABLE_MOE_STREAMING OR XLLAMA_BUILD_TESTS OR
+       XLLAMA_ENABLE_ASAN OR XLLAMA_ENABLE_UBSAN)
+        message(FATAL_ERROR "gdk-pc supports the GGUF core and smoke")
+    endif()
+    set(XLLAMA_BUILD_PROBES OFF)
+    set(XLLAMA_HOST_TOOLS OFF)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+    add_compile_options(/utf-8 /bigobj)
+elseif(NOT XLLAMA_TARGET STREQUAL "linux")
+    message(FATAL_ERROR "Unknown XLLAMA_TARGET '${XLLAMA_TARGET}'. Valid values: linux, gdk-pc, uwp.")
+else()
+    set(XLLAMA_HOST_TOOLS ON)
 endif()
 
-message(STATUS "xllama: building for target=linux")
+message(STATUS "xllama: building for target=${XLLAMA_TARGET}")
 
 # ------------------------------------------------------------------
 # llama.cpp sub-project
@@ -58,12 +79,12 @@ else()
     set(GGML_FMA          ON  CACHE BOOL "" FORCE)
 endif()
 set(LLAMA_BUILD_TESTS     OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_EXAMPLES  ON  CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES  ${XLLAMA_HOST_TOOLS} CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER    OFF CACHE BOOL "" FORCE)
 # Host tooling (LoRA merge, quantize, …). Subdirectory mode defaults these OFF
 # (LLAMA_STANDALONE=OFF); force ON so scripts/lora-spike can build llama-export-lora.
 set(LLAMA_BUILD_COMMON    ON  CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_TOOLS     ON  CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS     ${XLLAMA_HOST_TOOLS} CACHE BOOL "" FORCE)
 
 # Every build compiles the patched pin (patches/README.md): host tests must run
 # the llama.cpp source the console ships. Configure checks, never applies, so
@@ -175,7 +196,6 @@ add_library(xllama STATIC
     src/bridge/tool_request.cpp
     src/bridge/tool_template.cpp
     src/bridge/train_render.cpp
-    src/bridge/cli.cpp
     src/bridge/training.cpp
     src/bridge/device_train.cpp
     src/bridge/preference_capture.cpp
@@ -204,8 +224,11 @@ add_library(xllama STATIC
 
 # q8_K nearest_int is a separate fp32 product plus ggml's magic add. Contracting
 # that into an FMA is a different value; keep the two operations distinct.
-set_source_files_properties(src/bridge/d3d12_q8_quant.cpp PROPERTIES
-    COMPILE_OPTIONS "-ffp-contract=off")
+if(MSVC)
+    set_source_files_properties(src/bridge/d3d12_q8_quant.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
+else()
+    set_source_files_properties(src/bridge/d3d12_q8_quant.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 
 # Optional benchmarking probes (membw, diskbw, gpubw, gpugemv, gpustep, ramceil)
 if(XLLAMA_ENABLE_MOE_STREAMING)
@@ -229,9 +252,13 @@ target_compile_features(xllama PUBLIC cxx_std_17)
 
 # Warnings for xllama's own sources only: llama.cpp and ggml keep their flags.
 # The linux-test preset (required CI) sets XLLAMA_WARNINGS_AS_ERRORS=ON.
-set(XLLAMA_WARNING_FLAGS -Wall -Wextra)
+if(MSVC)
+    set(XLLAMA_WARNING_FLAGS /W3)
+else()
+    set(XLLAMA_WARNING_FLAGS -Wall -Wextra)
+endif()
 if(XLLAMA_WARNINGS_AS_ERRORS)
-    list(APPEND XLLAMA_WARNING_FLAGS -Werror)
+    list(APPEND XLLAMA_WARNING_FLAGS "$<IF:$<BOOL:${MSVC}>,/WX,-Werror>")
 endif()
 target_compile_options(xllama PRIVATE ${XLLAMA_WARNING_FLAGS})
 # Upstream headers (llama, ggml, llama-common's jinja) are included as system
@@ -248,7 +275,7 @@ target_include_directories(xllama PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(xllama PRIVATE md4c)
 # The d3d12 ggml backend implements ggml-backend-impl.h, which ggml keeps internal.
 if(WIN32)
-    target_include_directories(xllama PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/ggml/src)
+    target_include_directories(xllama SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/ggml/src)
 endif()
 # AOT DXIL blobs for Phase 15 gpubw (#211) / gpugemv (#228); host builds do not link D3D12.
 target_include_directories(xllama PRIVATE
@@ -261,6 +288,30 @@ target_include_directories(xllama PRIVATE
 # vendor::hash (llama.cpp/vendor/hash): SHA-256 of a training dataset.
 target_link_libraries(xllama PRIVATE llama-common vendor::hash PUBLIC llama)
 
+if(XLLAMA_TARGET STREQUAL "gdk-pc")
+    target_compile_definitions(xllama PUBLIC XLLAMA_USE_LLAMA=1 _GAMING_DESKTOP=1)
+    target_compile_definitions(xllama PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_include_directories(xllama SYSTEM PUBLIC "${XLLAMA_GDK_GAMEKIT}/Include")
+    target_link_libraries(xllama PRIVATE d3d12 dxgi dxguid)
+    add_executable(xllama-gdk-smoke tests/gdk-pc/smoke.cpp)
+    target_compile_definitions(xllama-gdk-smoke PRIVATE _CRT_SECURE_NO_WARNINGS)
+    function(xllama_gdk_app target directory)
+        target_link_libraries(${target} PRIVATE xllama
+            "${XLLAMA_GDK_GAMEKIT}/Lib/amd64/xgameruntime.lib")
+        set(assets "${CMAKE_CURRENT_SOURCE_DIR}/${directory}/MicrosoftGame.config"
+            "${CMAKE_CURRENT_SOURCE_DIR}/uwp/Assets/StoreLogo.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/uwp/Assets/Square150x150Logo.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/uwp/Assets/Square44x44Logo.png")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${assets})
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${assets}
+                "$<TARGET_FILE_DIR:${target}>" VERBATIM)
+    endfunction()
+    xllama_gdk_app(xllama-gdk-smoke tests/gdk-pc)
+    return()
+endif()
+
+target_sources(xllama PRIVATE src/bridge/cli.cpp)
 target_compile_definitions(xllama PUBLIC
     XLLAMA_LINUX=1
     XLLAMA_USE_LLAMA=1

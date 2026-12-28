@@ -23,6 +23,7 @@ flow **training → disk → inference load** (same GGUF path as catalogue model
 The shared core is platform-agnostic C++17; front-ends are thin:
 
 - **Core library** (`src/bridge/`, headers in `include/xllama/`) — Linux + UWP.
+  The experimental [GDK PC smoke](reuse-in-a-game.md#gdk-pc-smoke) links the same core into a Windows test executable.
   No WinRT in the headers.
 - **Host front-ends** — `xllama-cli` (inference + `--validate-train-job` /
   `--train-job`), doctest suite, `training/host/` PEFT runner.
