@@ -3,6 +3,7 @@
 
 #include "chat.h"
 #include "common.h"
+#include "file-identity.h"
 #include "ggml-backend.h"
 #include "xllama/llama_raii.h"
 
@@ -13,6 +14,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -131,6 +133,12 @@ int main(int argc, char** argv) {
         const char* disable_fusion = std::getenv("GGML_CPU_DISABLE_FUSION");
         if (!disable_fusion || std::string_view(disable_fusion) != "1")
             throw std::runtime_error("set GGML_CPU_DISABLE_FUSION=1 before launching");
+        // What this run read, for the campaign script to compare with the
+        // declaration: the model file and, below, each prompt file.
+        const auto model_file = moe_parity::file_identity(argv[1]);
+        std::ostringstream inputs;
+        inputs << "{\n  \"model\": {\"bytes\": " << model_file.bytes << ", \"sha256\": \""
+               << model_file.sha256 << "\"},\n  \"prompts\": {";
         ggml_backend_load_all();
         auto params = llama_model_default_params();
         ggml_backend_dev_t devices[] = {nullptr};
@@ -155,7 +163,13 @@ int main(int argc, char** argv) {
             if (fs::exists(case_output))
                 throw std::runtime_error("duplicate prompt stem: " + prompt.stem().string());
             run_case(model.get(), templates.get(), prompt, case_output);
+            inputs << (i > 3 ? "," : "") << "\n    \"" << prompt.stem().string() << "\": \""
+                   << moe_parity::file_identity(prompt).sha256 << '"';
         }
+        inputs << "\n  }\n}\n";
+        const std::string recorded = inputs.str();
+        write_bytes(output / "inputs.json", recorded.data(),
+                    static_cast<std::streamsize>(recorded.size()));
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "resident reference: " << error.what() << '\n';

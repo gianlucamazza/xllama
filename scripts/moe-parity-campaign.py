@@ -109,8 +109,33 @@ def gguf_hashes(checkpoint):
     }
 
 
+def check_model_file(recorded, checkpoint, what):
+    """Stop unless a tool's own record of the model file it loaded matches the declaration."""
+    if not isinstance(recorded, dict):
+        raise SystemExit(f"{what} does not record the model file it loaded; "
+                         "capture it again with the tools of this tree")
+    if (recorded.get("sha256") != checkpoint["sha256"] or
+            ("bytes" in checkpoint and recorded.get("bytes") != checkpoint["bytes"])):
+        raise SystemExit(f"{what} was made from another model file")
+
+
+def check_export_inputs(resident, declaration):
+    """Compare what moe-resident-reference recorded about its inputs with the declaration."""
+    path = resident / "inputs.json"
+    if not path.is_file():
+        raise SystemExit("the resident export has no inputs.json; "
+                         "capture it again with the tools of this tree")
+    inputs = read_json(path)
+    check_model_file(inputs.get("model"), declaration["checkpoint"], "the resident export")
+    prompts = inputs.get("prompts", {})
+    for case in declaration["cases"]:
+        if prompts.get(case["id"]) != case["prompt_sha256"]:
+            raise SystemExit(f"{case['id']}: the resident export was made from another prompt file")
+
+
 def declare(args):
     declaration = copy.deepcopy(read_json(args.declaration))
+    check_export_inputs(args.resident, declaration)
     commit = llama_commit()
     declaration["source"] = {
         "llama_commit": commit,
@@ -193,6 +218,7 @@ def freeze_reference(args):
         raise SystemExit("checkpoint template SHA-256 differs from the preparation")
     if {path.name for path in args.resident.iterdir() if path.is_dir()} != expected_cases:
         raise SystemExit("resident export must contain exactly the four declared case directories")
+    check_export_inputs(args.resident, declaration)
 
     commit = llama_commit()
     declaration["source"] = {
@@ -276,6 +302,17 @@ def freeze_reference(args):
 
 def seal(args):
     identity = gguf_hashes(args.checkpoint)
+    declaration = read_json(args.declaration)
+    if identity["checkpoint_sha256"] != declaration["checkpoint"]["sha256"]:
+        raise SystemExit("checkpoint SHA-256 differs from the declaration")
+    check_export_inputs(args.resident, declaration)
+    captures = ((2, args.streamed_2), (512, args.streamed_512))
+    for slots, capture in captures:
+        stream = read_json(capture / "stream.json")
+        if stream["cache_slots"] != slots:
+            raise SystemExit(f"{capture} is not the {slots}-slot capture")
+        check_model_file(stream.get("model"), declaration["checkpoint"],
+                         f"the {slots}-slot capture")
     settings = build_settings(args.build)
     args.output.mkdir(parents=True, exist_ok=True)
     build_receipt = {
@@ -292,9 +329,7 @@ def seal(args):
     write_json(args.output / "build.json", build_receipt)
     build_hash = digest_file(args.output / "build.json")
 
-    for slots, capture in ((2, args.streamed_2), (512, args.streamed_512)):
-        if read_json(capture / "stream.json")["cache_slots"] != slots:
-            raise SystemExit(f"{capture} is not the {slots}-slot capture")
+    for slots, capture in captures:
         for directory in sorted(path for path in capture.iterdir() if path.is_dir()):
             fed = read_json(directory / "fed.json")
             prompt = (args.resident / directory.name / "rendered.txt").read_bytes().decode("utf-8")

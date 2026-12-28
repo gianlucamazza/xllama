@@ -6,6 +6,7 @@
 // full vocabulary rows. Nothing is sampled, so a divergence cannot change what
 // is fed. scripts/moe-parity-campaign.py turns the output into verifier input.
 
+#include "file-identity.h"
 #include "ggml-backend.h"
 #include "xllama/llama_raii.h"
 #include "xllama/moe_expert_stream.h"
@@ -131,6 +132,7 @@ int main(int argc, char** argv) {
         if (cases.empty())
             throw std::runtime_error("no case in the resident export");
 
+        const auto model_file = moe_parity::file_identity(argv[1]);
         ggml_backend_load_all();
         xllama::MoeExpertStreamOptions options;
         options.slots = std::stoul(argv[4]);
@@ -153,10 +155,14 @@ int main(int argc, char** argv) {
             run_case(model.get(), *stream, input, output / input.filename());
         const auto& plan = stream->plan();
         const std::string summary =
-            json{{"cache_slots", options.slots},          {"arch", plan.arch},
-                 {"routed_tensors", plan.routed_tensors}, {"routed_bytes", plan.routed_bytes},
-                 {"slot_bytes", plan.slot_bytes},         {"cache_bytes", plan.cache_bytes},
-                 {"cache", counters(stream->counters())}}
+            json{{"cache_slots", options.slots},
+                 {"arch", plan.arch},
+                 {"routed_tensors", plan.routed_tensors},
+                 {"routed_bytes", plan.routed_bytes},
+                 {"slot_bytes", plan.slot_bytes},
+                 {"cache_bytes", plan.cache_bytes},
+                 {"cache", counters(stream->counters())},
+                 {"model", {{"bytes", model_file.bytes}, {"sha256", model_file.sha256}}}}
                 .dump(2) +
             "\n";
         write_bytes(output / "stream.json", summary.data(),
