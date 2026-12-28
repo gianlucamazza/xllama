@@ -101,8 +101,7 @@ inline bool prefill_chunked(llama_context* ctx, const llama_token* tokens, int n
         if (wd && wd->aborted())
             return false;
         const int chunk = std::min(n_batch, n_tokens - off);
-        llama_batch batch = llama_batch_get_one(const_cast<llama_token*>(tokens) + off, chunk);
-        if (const int rc = gguf_decode_checked(ctx, batch)) {
+        if (const int rc = gguf_decode_tokens(ctx, tokens + off, chunk)) {
             if (decode_rc)
                 *decode_rc = rc;
             return false;
@@ -393,8 +392,7 @@ inline bool stops_at_eog(const DecodeLoopParams& p, llama_token token) {
 
 // Decode one already-sampled token (classic path).
 inline int decode_one(llama_context* ctx, llama_token token) {
-    llama_batch next = llama_batch_get_one(&token, 1);
-    return gguf_decode_checked(ctx, next);
+    return gguf_decode_tokens(ctx, &token, 1);
 }
 
 // Multi-token verify batch: the lead is already committed. All draft positions request logits
@@ -404,20 +402,12 @@ inline int decode_one(llama_context* ctx, llama_token token) {
 inline int decode_verify_batch(llama_context* ctx, const std::vector<llama_token>& feed) {
     if (feed.empty())
         return 0;
-    llama_batch batch = llama_batch_init(static_cast<int32_t>(feed.size()), 0, 1);
-    llama_memory_t mem = llama_get_memory(ctx);
-    const llama_pos pos0 = llama_memory_seq_pos_max(mem, 0) + 1;
-    for (size_t i = 0; i < feed.size(); ++i) {
-        batch.token[i] = feed[i];
-        batch.pos[i] = pos0 + static_cast<llama_pos>(i);
-        batch.n_seq_id[i] = 1;
-        batch.seq_id[i][0] = 0;
-        batch.logits[i] = 1; // need a logit row per position for verification
-    }
-    batch.n_tokens = static_cast<int32_t>(feed.size());
-    const int rc = gguf_decode_checked(ctx, batch);
-    llama_batch_free(batch);
-    return rc;
+    LlamaBatchExtPtr batch(llama_batch_ext_init(ctx));
+    // A logit row per position, for verification.
+    if (!batch || !batch_add_tokens(batch.get(), feed.data(), static_cast<int>(feed.size()),
+                                    next_batch_pos(ctx), [](int) { return true; }))
+        return -1;
+    return gguf_decode_checked(ctx, batch.get());
 }
 
 // Drop KV cells past the first |n_keep| tokens of a verify batch that began

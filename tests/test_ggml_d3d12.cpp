@@ -8,6 +8,7 @@
 #include "../src/bridge/d3d12_cache_selftest.h"
 #include "xllama/d3d12_quant_cache.h"
 #include "xllama/ggml_d3d12.h"
+#include "xllama/llama_batch.h"
 
 #include "ggml-cpu.h"
 
@@ -968,19 +969,19 @@ TEST_CASE("llama_gpu: GPU-path context accepts a prompt-lookup verify batch (opt
     std::vector<llama_token> toks(16);
     const int n = llama_tokenize(vocab, "The quick brown fox", 19, toks.data(), 16, true, false);
     REQUIRE(n > 0);
-    CHECK(llama_decode(ctx, llama_batch_get_one(toks.data(), n)) == 0);
+    xllama::LlamaBatchExtPtr b(llama_batch_ext_init(ctx));
+    REQUIRE(b);
+    REQUIRE(xllama::batch_add_tokens(b.get(), toks.data(), n, 0));
+    CHECK(llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b.get()) == 0);
     const int n_verify = 1 + kSpecDraftKDefault;
-    llama_batch b = llama_batch_init(n_verify, 0, 1);
-    for (int i = 0; i < n_verify; ++i) {
-        b.token[i] = toks[static_cast<std::size_t>(i % n)];
-        b.pos[i] = n + i;
-        b.n_seq_id[i] = 1;
-        b.seq_id[i][0] = 0;
-        b.logits[i] = 1;
-    }
-    b.n_tokens = n_verify;
-    CHECK(llama_decode(ctx, b) == 0);
-    llama_batch_free(b);
+    std::vector<llama_token> verify;
+    for (int i = 0; i < n_verify; ++i)
+        verify.push_back(toks[static_cast<std::size_t>(i % n)]);
+    llama_batch_ext_clear(b.get());
+    REQUIRE(
+        xllama::batch_add_tokens(b.get(), verify.data(), n_verify, n, [](int) { return true; }));
+    CHECK(llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b.get()) == 0);
+    b.reset();
     llama_free(ctx);
     llama_model_free(model);
 }

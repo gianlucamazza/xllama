@@ -78,9 +78,53 @@ bool has(const std::string& text, const char* needle) {
 }
 } // namespace
 
+// Without a model there is no context to build a llama_batch_ext from, so the
+// scripted backend keeps the token ids itself behind the same opaque pointer.
+struct ScriptedBatch {
+    std::vector<llama_token> tokens;
+};
+ScriptedBatch* scripted(llama_batch_ext* batch) {
+    return reinterpret_cast<ScriptedBatch*>(batch);
+}
+
 extern "C" {
-int32_t __real_llama_decode(llama_context*, llama_batch);
-int32_t __wrap_llama_decode(llama_context* ctx, llama_batch batch) {
+llama_batch_ext* __real_llama_batch_ext_init(llama_context*);
+llama_batch_ext* __wrap_llama_batch_ext_init(llama_context* ctx) {
+    return real_model ? __real_llama_batch_ext_init(ctx)
+                      : reinterpret_cast<llama_batch_ext*>(new ScriptedBatch);
+}
+void __real_llama_batch_ext_free(llama_batch_ext*);
+void __wrap_llama_batch_ext_free(llama_batch_ext* batch) {
+    if (real_model)
+        __real_llama_batch_ext_free(batch);
+    else
+        delete scripted(batch);
+}
+int32_t __real_llama_batch_ext_add_token(llama_batch_ext*, llama_seq_id, llama_token);
+int32_t __wrap_llama_batch_ext_add_token(llama_batch_ext* batch, llama_seq_id seq, llama_token id) {
+    if (real_model)
+        return __real_llama_batch_ext_add_token(batch, seq, id);
+    if (scripted(batch)->tokens.size() >= 8) // llama_n_batch below
+        return -1;
+    scripted(batch)->tokens.push_back(id);
+    return static_cast<int32_t>(scripted(batch)->tokens.size()) - 1;
+}
+bool __real_llama_batch_ext_set_pos(llama_batch_ext*, int32_t, const llama_pos*);
+bool __wrap_llama_batch_ext_set_pos(llama_batch_ext* batch, int32_t idx, const llama_pos* pos) {
+    if (real_model)
+        return __real_llama_batch_ext_set_pos(batch, idx, pos);
+    // The scripted KV is one sequence without holes.
+    const auto first = static_cast<llama_pos>(script.cells.size());
+    CHECK(*pos == first + idx);
+    return true;
+}
+bool __real_llama_batch_ext_set_output_logits(llama_batch_ext*, int32_t, bool);
+bool __wrap_llama_batch_ext_set_output_logits(llama_batch_ext* batch, int32_t idx, bool value) {
+    return real_model ? __real_llama_batch_ext_set_output_logits(batch, idx, value) : true;
+}
+int32_t __real_llama_process(llama_context*, llama_process_type, llama_batch_ext*);
+int32_t __wrap_llama_process(llama_context* ctx, llama_process_type type, llama_batch_ext* batch) {
+    REQUIRE(type == LLAMA_PROCESS_TYPE_DECODE);
     if (real_model)
         script.pending = true;
     if (++script.calls == script.fail_call) {
@@ -92,9 +136,9 @@ int32_t __wrap_llama_decode(llama_context* ctx, llama_batch batch) {
         // callers against an already mutated context on those returns.
         if (script.rc == 2 || script.rc < -1) {
             if (real_model)
-                REQUIRE(__real_llama_decode(ctx, batch) == 0);
+                REQUIRE(__real_llama_process(ctx, type, batch) == 0);
             else
-                script.cells.push_back(batch.token[0]);
+                script.cells.push_back(scripted(batch)->tokens.at(0));
         }
         // After the real decode, which the live abort callback would end early.
         if (script.raise_on_fail)
@@ -102,8 +146,9 @@ int32_t __wrap_llama_decode(llama_context* ctx, llama_batch batch) {
         return script.rc;
     }
     if (real_model)
-        return __real_llama_decode(ctx, batch);
-    script.cells.insert(script.cells.end(), batch.token, batch.token + batch.n_tokens);
+        return __real_llama_process(ctx, type, batch);
+    const auto& tokens = scripted(batch)->tokens;
+    script.cells.insert(script.cells.end(), tokens.begin(), tokens.end());
     return 0;
 }
 void __real_llama_synchronize(llama_context*);
