@@ -3,6 +3,7 @@
 #pragma once
 
 #include "courtyard.h"
+#include "trace.h"
 
 #include "xllama/dialogue.h"
 #include "xllama/utf8_utils.h"
@@ -38,7 +39,21 @@ enum class Panel { Explore, Questions, Reply, Locked };
 
 struct Scene {
     using Clock = std::chrono::steady_clock;
-    explicit Scene(Dialogue* worker = nullptr) : worker_(worker) {}
+    explicit Scene(Dialogue* worker = nullptr, Trace* trace = nullptr)
+        : worker_(worker), trace_(trace) {}
+
+    void drawn(Clock::time_point now) const {
+        if (trace_)
+            trace_->drawn(now, panel == Panel::Reply &&
+                                       generated_.find_first_not_of(" \r\n\t") != std::string::npos
+                                   ? reply_id_
+                                   : 0);
+    }
+    void close(Clock::time_point now) {
+        dismiss(now);
+        if (trace_)
+            trace_->mark(now, "close");
+    }
 
     Courtyard world;
     Panel panel = Panel::Explore;
@@ -105,7 +120,7 @@ struct Scene {
         if (panel == Panel::Questions || panel == Panel::Locked)
             world.step(Direction::Still, false); // Release the interaction that opened the panel.
         if (panel != Panel::Explore && cancel) {
-            dismiss();
+            dismiss(now);
         } else if (panel == Panel::Questions) {
             if (select)
                 choice = (choice + input.menu + 3) % 3;
@@ -113,15 +128,19 @@ struct Scene {
                 panel = Panel::Reply;
                 if (worker_) {
                     turn_ = worker_->start(prompt(), std::string(questions[choice]));
+                    reply_id_ = turn_;
+                    if (trace_)
+                        trace_->mark(now, turn_ ? "accepted" : "fallback_busy", turn_);
                     deadline_ = now + std::chrono::seconds(90);
-                }
+                } else if (trace_)
+                    trace_->mark(now, "scripted");
             }
         } else if (panel == Panel::Reply && confirm) {
-            dismiss();
+            dismiss(now);
             panel = Panel::Questions;
         } else if (panel == Panel::Locked) {
             if (confirm)
-                dismiss();
+                dismiss(now);
         } else {
             // Moving away from Mara dismisses her reply but never waits for decode.
             Direction direction = Direction::Still;
@@ -133,7 +152,7 @@ struct Scene {
             }
             const auto action = world.step(direction, confirm);
             if (panel == Panel::Reply && world.interaction() != Action::Talk)
-                dismiss();
+                dismiss(now);
             switch (action) {
             case Action::Talk:
                 choice = 0;
@@ -143,7 +162,7 @@ struct Scene {
                 panel = Panel::Locked;
                 break;
             case Action::Restart:
-                dismiss();
+                dismiss(now);
                 choice = 0;
                 if (worker_)
                     worker_->reset_history();
@@ -173,10 +192,12 @@ struct Scene {
         return role;
     }
 
-    void dismiss() {
+    void dismiss(Clock::time_point now) {
         if (turn_) {
             draining_ = turn_;
-            worker_->cancel(turn_);
+            const bool accepted = worker_->cancel(turn_);
+            if (trace_)
+                trace_->mark(now, accepted ? "cancel" : "dismiss", turn_);
         }
         turn_ = 0;
         generated_.clear();
@@ -186,11 +207,17 @@ struct Scene {
 
     void poll(Clock::time_point now) {
         if (turn_ && now >= deadline_) {
-            dismiss();
+            if (trace_)
+                trace_->mark(now, "fallback_timeout", turn_);
+            dismiss(now);
             panel = Panel::Reply; // Keep the authored line until the player closes it.
         }
         // Poll while walking too. A cancelled turn owns the worker until drained.
         auto update = worker_->poll();
+        if (update && trace_ && update->state != DialogueState::Streaming) {
+            trace_->mark(update->finished_at, "worker_finished", update->turn);
+            trace_->mark(now, "worker_released", update->turn);
+        }
         if (update && update->turn == draining_ && update->state != DialogueState::Streaming)
             draining_ = 0;
         if (!update || update->turn != turn_)
@@ -212,9 +239,20 @@ struct Scene {
             while (ends_in_partial_utf8(generated_))
                 generated_.pop_back();
         }
+        if (trace_) {
+            const char* event = "completed";
+            if (generated_.empty())
+                event = update->state == DialogueState::Cancelled ? "fallback_cancelled"
+                        : update->state == DialogueState::Failed && !update->empty_reply
+                            ? "fallback_error"
+                            : "fallback_empty";
+            trace_->mark(now, event, update->turn);
+        }
     }
 
     Dialogue* worker_;
+    Trace* trace_;
+    uint64_t reply_id_ = 0;
     uint64_t turn_ = 0;
     uint64_t draining_ = 0;
     Clock::time_point deadline_{};

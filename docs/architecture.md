@@ -1409,7 +1409,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_sampling.cpp`                | `sampling.h` (CLI/Session parity opt-in)                                                                                                                              |
 | `test_state_restore_memory.cpp`    | Public hybrid KV restore with a tiny LFM2, serialized buffer lifetimes, allocation failure, retry and greedy parity                                                   |
 | `test_sdk_consumer.cpp`            | Linux CMake consumer compile, link and upstream header visibility                                                                                                     |
-| `test_lantern_gate.cpp`            | [Lantern Gate courtyard](../demo/lantern-gate/courtyard.h) movement, collision, controller input, scripted and streaming dialogue, quest progression and replay       |
+| `test_lantern_gate.cpp`            | [Lantern Gate courtyard](../demo/lantern-gate/courtyard.h) input, collision, dialogue, cancellation, frame traces, quest progression and replay                       |
 | `test_dialogue.cpp`                | `dialogue.h` turn admission, cancellation, history, shutdown, failure recovery and optional local GGUF                                                                |
 | `test_session.cpp`                 | `session.h`, `session_hub.h`                                                                                                                                          |
 | `test_session_spec.cpp`            | `session_spec.h`, hub reuse rule                                                                                                                                      |

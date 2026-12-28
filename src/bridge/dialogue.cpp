@@ -137,12 +137,14 @@ void Dialogue::run() {
             if (result.error_msg.empty())
                 result.error_msg = "No dialogue reply";
             terminal_ = DialogueUpdate{turn_, DialogueState::Failed, std::move(result.error_msg)};
+            terminal_->empty_reply = result.success;
         } else {
             history_.erase(history_.begin(), history_.begin() + dropped);
             history_.push_back({std::move(user_), result.output_text});
             terminal_ =
                 DialogueUpdate{turn_, DialogueState::Completed, std::move(result.output_text)};
         }
+        terminal_->finished_at = std::chrono::steady_clock::now();
     }
 }
 

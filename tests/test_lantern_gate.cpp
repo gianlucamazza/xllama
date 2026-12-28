@@ -231,8 +231,9 @@ struct Conversation {
     xllama::SessionHub hub;
     SlowGuard* guard;
     xllama::Dialogue worker;
+    Trace trace{Scene::Clock::now(), 128};
     Scene scene;
-    Conversation() : worker(hub, parameters(), 36), scene(&worker) {
+    Conversation() : worker(hub, parameters(), 36), scene(&worker, &trace) {
         auto fake = std::make_unique<SlowGuard>();
         guard = fake.get();
         hub.session = std::move(fake);
@@ -332,6 +333,11 @@ TEST_CASE_FIXTURE(Conversation, "lantern gate: blank completion uses the clue") 
     confirm();
     wait_for("I left it on the stones by the west well. Look for the blue lantern.");
     CHECK(scene.source() == "SCRIPTED FALLBACK");
+    scene.drawn(Scene::Clock::now());
+    std::ostringstream csv;
+    trace.write(csv, 42, Scene::Clock::now(), 0);
+    CHECK(csv.str().find("fallback_empty,1,") != std::string::npos);
+    CHECK(csv.str().find("first_visible") == std::string::npos);
 }
 
 TEST_CASE_FIXTURE(Conversation,
@@ -378,4 +384,52 @@ TEST_CASE_FIXTURE(Conversation,
     CHECK_FALSE(scene.world.gate_open());
 }
 
+TEST_CASE("lantern gate: frame samples skip pauses and flag overflow") {
+    const Trace::Time t{};
+    Trace trace(t, 5);
+    trace.drawn(t, 0);
+    trace.drawn(t + 16ms, 0);
+    trace.pause(t + 17ms);
+    trace.drawn(t + 20s, 0);
+    trace.drawn(t + 20s + 18ms, 0);
+    trace.drawn(t + 21s, 0);
+    std::ostringstream csv;
+    trace.write(csv, 42, t + 22s, 99);
+    CHECK(csv.str() == "run,time_us,event,turn,value\n42,0,resume,0,0\n42,16000,frame_us,0,16000\n"
+                       "42,17000,pause,0,0\n42,20000000,resume,0,0\n42,20018000,frame_us,0,18000\n"
+                       "42,22000000,dropped,0,1\n42,22000000,exit_peak_mb,0,99\n");
+}
+
+TEST_CASE_FIXTURE(Conversation, "lantern gate: trace only counts drawn generated subtitles") {
+    const auto t = Trace::Clock::now();
+    bool visible = false;
+    SUBCASE("cancel without showing a preview") {
+        scene.tick({Direction::Still, 0, true}, t);
+    }
+    SUBCASE("show a preview twice") {
+        confirm();
+        wait_for("Key ");
+        scene.drawn(t + 1s);
+        scene.drawn(t + 2s);
+        visible = true;
+    }
+    scene.tick({Direction::Still, 0, false, true}, t + 3s);
+    scene.drawn(t + 4s);
+    const auto deadline = Scene::Clock::now() + 5s;
+    while (scene.draining() && Scene::Clock::now() < deadline) {
+        scene.tick({}, t + 5s);
+        std::this_thread::sleep_for(1ms);
+    }
+    REQUIRE_FALSE(scene.draining());
+    std::ostringstream csv;
+    trace.write(csv, 42, t + 6s, 0);
+    const auto rows = csv.str();
+    CHECK((rows.find("first_visible,1,") != std::string::npos) == visible);
+    CHECK(rows.find("first_visible") == rows.rfind("first_visible"));
+    for (auto marker : {"accepted,1,", "cancel,1,", "cancel_hidden,1,", "worker_finished,1,",
+                        "worker_released,1,"})
+        CHECK(rows.find(marker) != std::string::npos);
+    CHECK(rows.find("Key") == std::string::npos);
+    CHECK(rows.find("gguf") == std::string::npos);
+}
 } // namespace

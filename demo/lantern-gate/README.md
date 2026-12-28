@@ -67,3 +67,20 @@ for two scripted playthroughs. To review a local model, run
 quest state, question, authored line and actual reply for manual comparison.
 A failed checkpoint or model fallback exits with a nonzero status. A successful
 exit verifies progression only. Review the words separately.
+
+On PC, add `--trace` to either launch command to save `lantern-<run>.csv`
+in the working directory on normal exit. The game buffers events in memory.
+No prompts, replies or paths go into this file. Check the final `dropped`
+count before using a run. Memory is the process peak working set in MB.
+
+- Use `frame_us` values for intervals between successful Direct2D draws.
+  Focus loss, minimization and target recreation break the interval series.
+- Group events by run and turn. Subtract `accepted` from `first_visible`
+  for time to the first drawn model text. Require `completed` for success.
+  A preview can precede a failure. Scripted answers and busy refusals use
+  turn zero.
+- Compare `cancel` to `cancel_hidden` for the first subsequent draw without
+  that reply, even when no preview appeared. Compare it to `worker_finished`
+  for publication of the terminal update and `worker_released` for its
+  consumption. Use timestamps in microseconds, since publication is logged
+  at poll time. A window close can end polling before either event appears.

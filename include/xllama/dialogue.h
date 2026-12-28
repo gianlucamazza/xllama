@@ -5,6 +5,7 @@
 #include "xllama/chat_prompt.h"
 #include "xllama/session_hub.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <optional>
 #include <thread>
@@ -19,6 +20,9 @@ struct DialogueUpdate {
     // Streaming carries new bytes. Replace the preview with the complete reply on
     // Completed, or discard it on cancellation or failure (text is the diagnostic).
     std::string text;
+    // Terminal publication time, independent of the next UI poll.
+    std::chrono::steady_clock::time_point finished_at{};
+    bool empty_reply = false;
 };
 
 // One conversation. The hub must outlive the worker. Only the worker touches

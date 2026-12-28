@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 #include "art.h"
 #include "scene.h"
+#include "xllama/platform.h"
 
 #include <array>
 #include <chrono>
 #include <deque>
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -261,7 +263,7 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     return DefWindowProcW(window, message, w, l);
 }
 
-int play(HINSTANCE instance, const std::string& path) {
+int play(HINSTANCE instance, const std::string& path, Trace* trace) {
     WNDCLASSW cls{};
     cls.hInstance = instance;
     cls.lpszClassName = L"LanternGate";
@@ -293,15 +295,17 @@ int play(HINSTANCE instance, const std::string& path) {
         params.n_threads = 3;
         dialogue = std::make_unique<xllama::Dialogue>(hub, params, 36);
     }
-    Scene scene(dialogue.get());
+    Scene scene(dialogue.get(), trace);
     Keyboard keyboard;
     bool pad = false;
     int tick = 0, x = Art::sx(Courtyard::spawn), y = Art::sy(Courtyard::spawn);
     for (;;) {
         MSG msg{};
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT)
+            if (msg.message == WM_QUIT) {
+                scene.close(Clock::now());
                 return 0;
+            }
             keyboard.record(msg);
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -310,6 +314,8 @@ int play(HINSTANCE instance, const std::string& path) {
         elapsed += std::min(0.1, std::chrono::duration<double>(now - last).count());
         last = now;
         if (IsIconic(window) || GetForegroundWindow() != window) {
+            if (trace)
+                trace->pause(now);
             keyboard = {};
             elapsed = 0;
             Sleep(25);
@@ -322,14 +328,18 @@ int play(HINSTANCE instance, const std::string& path) {
         while (elapsed >= dt) {
             const Input input = keyboard.read(pad);
             const bool replay = scene.world.quest() == Quest::Finished;
-            scene.tick(input, now);
+            scene.tick(input, Clock::now());
             int dx = Art::sx(scene.world.player()) - x, dy = Art::sy(scene.world.player()) - y;
             x += replay ? dx : std::clamp(dx, -4, 4);
             y += replay ? dy : std::clamp(dy, -4, 4);
             elapsed -= dt;
             tick = (tick + 1) % 9600;
         }
-        if (!view->draw(window, scene, tick, x, y, pad)) {
+        if (view->draw(window, scene, tick, x, y, pad)) {
+            scene.drawn(Clock::now());
+        } else {
+            if (trace)
+                trace->pause(Clock::now());
             view = std::make_unique<View>();
             if (!view->init(window))
                 return 1;
@@ -344,12 +354,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!args)
         return 1;
     bool standalone = false;
+    bool tracing = false;
     bool valid = true;
     std::wstring model;
     for (int i = 1; i < argc; ++i) {
         const std::wstring_view arg(args[i]);
         if (arg == L"--standalone")
             standalone = true;
+        else if (arg == L"--trace")
+            tracing = true;
         else if (arg == L"--model" && i + 1 < argc && model.empty()) {
             model = args[++i];
             valid = model.size() > 5 && _wcsicmp(model.c_str() + model.size() - 5, L".gguf") == 0 &&
@@ -361,9 +374,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     LocalFree(args);
     if (!valid) {
-        MessageBoxW(nullptr,
-                    L"Usage: xllama-lantern-gate.exe [--standalone] [--model local-file.gguf]",
-                    L"The Lantern Gate", MB_ICONERROR);
+        MessageBoxW(
+            nullptr,
+            L"Usage: xllama-lantern-gate.exe [--standalone] [--trace] [--model local-file.gguf]",
+            L"The Lantern Gate", MB_ICONERROR);
         return 2;
     }
     if (!standalone && FAILED(XGameRuntimeInitialize())) {
@@ -371,7 +385,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                     L"The Lantern Gate", MB_ICONERROR);
         return 1;
     }
-    const int status = play(instance, xllama::wstring_to_utf8(model));
+    const auto start = Trace::Clock::now();
+    std::unique_ptr<Trace> trace;
+    if (tracing)
+        trace = std::make_unique<Trace>(start);
+    const int status = play(instance, xllama::wstring_to_utf8(model), trace.get());
+    if (trace) {
+        const auto run = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
+        std::ofstream out("lantern-" + std::to_string(run) + ".csv");
+        trace->write(out, run, Trace::Clock::now(), xllama::peak_working_set_mb());
+        out.close();
+        if (!out)
+            MessageBoxW(nullptr, L"Could not save the trace in the working directory.",
+                        L"The Lantern Gate", MB_ICONWARNING);
+    }
     if (!standalone)
         XGameRuntimeUninitialize();
     if (status)
