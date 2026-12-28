@@ -135,7 +135,8 @@ candidate for #479 merged in
 [#668](https://github.com/gianlucamazza/xllama/pull/668). The
 native CPU path of [#480](https://github.com/gianlucamazza/xllama/issues/480)
 passed
-[full-checkpoint 8B parity on the host](docs/research/evidence/2026-12-22-moe-8b-host-parity/README.md). Upstream Xbox CPU
+[full-checkpoint 8B parity on the host](docs/research/evidence/2026-12-22-moe-8b-host-parity/README.md) and
+[24B parity on the host](docs/research/evidence/2026-12-28-moe-24b-host-parity/README.md). Upstream Xbox CPU
 and GPU acceptance remain separate stages in #481. Catalogue admission keeps
 its own gate in [#273](https://github.com/gianlucamazza/xllama/issues/273).
 The out-of-core plan in [#536](https://github.com/gianlucamazza/xllama/issues/536)

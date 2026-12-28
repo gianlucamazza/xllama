@@ -1,0 +1,15 @@
+{
+  "arch": "lfm2moe",
+  "cache": {
+    "evictions": 29557,
+    "hits": 4926,
+    "logical_read_bytes": 57058541568,
+    "requested_bytes": 66338611200,
+    "requests": 34995
+  },
+  "cache_bytes": 1321231887,
+  "cache_slots": 512,
+  "routed_bytes": 13844348928,
+  "routed_tensors": 114,
+  "slot_bytes": 2580480
+}
