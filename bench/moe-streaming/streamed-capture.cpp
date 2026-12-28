@@ -8,6 +8,7 @@
 
 #include "file-identity.h"
 #include "ggml-backend.h"
+#include "xllama/llama_batch.h"
 #include "xllama/llama_raii.h"
 #include "xllama/moe_expert_stream.h"
 
@@ -75,10 +76,14 @@ void run_case(llama_model* model, const xllama::MoeExpertStream& stream, const f
     fs::create_directory(output);
     const auto before = stream.counters();
     const auto feed = [&](llama_token* ids, int count, int step) {
-        const int status = llama_decode(ctx.get(), llama_batch_get_one(ids, count));
+        xllama::LlamaBatchExtPtr batch(llama_batch_ext_init(ctx.get()));
+        const int status = batch && xllama::batch_add_tokens(batch.get(), ids, count,
+                                                             xllama::next_batch_pos(ctx.get()))
+                               ? llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get())
+                               : -1;
         if (status != 0)
-            throw std::runtime_error("streamed llama_decode returned " + std::to_string(status) +
-                                     ": " + stream.error());
+            throw std::runtime_error("streamed decode returned " + std::to_string(status) + ": " +
+                                     stream.error());
         if (std::find(std::begin(kExportSteps), std::end(kExportSteps), step) ==
             std::end(kExportSteps))
             return;

@@ -40,9 +40,17 @@ struct LlamaAdapterLoraDeleter {
     }
 };
 
+struct LlamaBatchExtDeleter {
+    void operator()(llama_batch_ext* b) const noexcept {
+        if (b)
+            llama_batch_ext_free(b);
+    }
+};
+
 using LlamaModelPtr = std::unique_ptr<llama_model, LlamaModelDeleter>;
 using LlamaContextPtr = std::unique_ptr<llama_context, LlamaContextDeleter>;
 using LlamaSamplerPtr = std::unique_ptr<llama_sampler, LlamaSamplerDeleter>;
 using LlamaAdapterLoraPtr = std::unique_ptr<llama_adapter_lora, LlamaAdapterLoraDeleter>;
+using LlamaBatchExtPtr = std::unique_ptr<llama_batch_ext, LlamaBatchExtDeleter>;
 
 } // namespace xllama

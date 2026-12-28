@@ -6,6 +6,7 @@
 #include "file-identity.h"
 #include "ggml-backend.h"
 #include "hash/hash.h"
+#include "xllama/llama_batch.h"
 #include "xllama/llama_raii.h"
 
 #include <algorithm>
@@ -51,8 +52,10 @@ void write_ids(std::ostream& out, const TokenIds& ids) {
 }
 
 const float* decode(llama_context* ctx, llama_token* ids, int count, int vocab_size) {
-    if (llama_decode(ctx, llama_batch_get_one(ids, count)) != 0)
-        throw std::runtime_error("resident llama_decode failed");
+    xllama::LlamaBatchExtPtr batch(llama_batch_ext_init(ctx));
+    if (!batch || !xllama::batch_add_tokens(batch.get(), ids, count, xllama::next_batch_pos(ctx)) ||
+        llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0)
+        throw std::runtime_error("resident decode failed");
     const float* row = llama_get_logits_ith(ctx, -1);
     if (!row ||
         !std::all_of(row, row + vocab_size, [](float value) { return std::isfinite(value); }))

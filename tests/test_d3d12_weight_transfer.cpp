@@ -36,10 +36,7 @@ void llama_adapter_lora_free(llama_adapter_lora* adapter) {
     assert(adapter == &adapter_object);
     ++adapter_frees;
 }
-int32_t llama_decode(llama_context*, llama_batch) {
-    return evaluation();
-}
-int32_t llama_encode(llama_context*, llama_batch) {
+int32_t llama_process(llama_context*, llama_process_type, llama_batch_ext*) {
     return evaluation();
 }
 
@@ -123,7 +120,7 @@ void run_case(bool reject) {
         status = ggml_backend_sched_graph_compute(sched, graph);
         return static_cast<int>(status);
     };
-    const int app_status = xllama::gguf_decode_checked(nullptr, {});
+    const int app_status = xllama::gguf_decode_checked(nullptr, nullptr);
     assert(app_status == (reject ? -3 : 0));
     assert(status == GGML_STATUS_SUCCESS &&
            ggml_backend_sched_get_tensor_backend(sched, output) == cpu);
@@ -149,7 +146,7 @@ void run_case(bool reject) {
             load_weights();
             return 0;
         };
-        assert(xllama::gguf_encode_checked(nullptr, {}) == -3);
+        assert(xllama::gguf_encode_checked(nullptr, nullptr) == -3);
         assert(g.queue_state.executes == 2 && g.queue_state.signals == 2);
     }
     assert(g.queue_state.outstanding == (reject ? 1u : 0u));
@@ -505,7 +502,8 @@ void independent_cpu_request() {
     auto* graph = ggml_new_graph_custom(ctx, 16, false);
     ggml_build_forward_expand(graph, output);
     evaluation = [&]() { return static_cast<int>(ggml_graph_compute_with_ctx(ctx, graph, 1)); };
-    assert(xllama::gguf_decode_checked(nullptr, {}) == 0 && ggml_get_f32_1d(output, 0) == 6.0f);
+    assert(xllama::gguf_decode_checked(nullptr, nullptr) == 0 &&
+           ggml_get_f32_1d(output, 0) == 6.0f);
     evaluation = {};
     load_weights = [] {};
     assert(xllama::gguf_load_checked("cpu", {}) == &model_object);
