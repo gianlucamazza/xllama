@@ -6,8 +6,9 @@ shipping) to `1579b025` (upstream v1.1.1) for
 committed before any run it describes. It is run once, as written. A gate that
 fails is reported as failed; its data are not replaced by a rerun.
 
-**Status: not run.** Everything above the Result section is the text
-committed before the runs.
+**Status: Part 1 run once on 2026-12-28, as preregistered. Result: FAIL. The
+pin is held and Part 2 was not run.** Everything above the Result section is
+the text committed before the run (`549bc036`).
 
 The ladder is the one of the
 [v0.8.0 qualification](../2026-12-01-llama-v080-series-s/README.md), with one
@@ -136,4 +137,81 @@ B3 the next package installed after A2.
 
 ## Result
 
-Not run.
+**FAIL on Part 1. The pin does not move.** Part 2 was not started: no package
+of this campaign was built or installed, and the console was not touched.
+
+### Part 1, host: FAIL
+
+Base `44d969a6`, candidate `549bc036`, each a Debug `linux-test` build. Every
+GGUF was checked against its manifest SHA-256 first.
+
+- **Generative models: 2 of 15 pass** `compare-pin-logits.py`. No model gives
+  byte-identical logits on the two pins.
+- **Embedding and reranker models: 4 of 4** give identical `--embed` output.
+  That output is a summary (width, norm, token count), not the vector.
+
+| Model                 | Verdict | Positions outside the limits | Positions with another top token | Largest logit difference | Limits                                                 |
+| --------------------- | ------- | ---------------------------- | -------------------------------- | ------------------------ | ------------------------------------------------------ |
+| `qwen35-0.8b`         | FAIL    | 1 of 7                       | 0                                | 0.661                    | max abs 0.679176, nmse 1.697e-03 (raised to the floor) |
+| `gemma3-270m`         | FAIL    | 1 of 8                       | 0                                | 2.584                    | max abs 2.387706, nmse 2.658e-02 (raised to the floor) |
+| `gemma4-e2b`          | FAIL    | 4 of 8                       | 1                                | 3.830                    | max abs 3.224594, nmse 2.141e-02 (raised to the floor) |
+| `lfm25-230m`          | FAIL    | 2 of 8                       | 1                                | 0.591                    | max abs 0.500000, nmse 1.000e-03 (fixed)               |
+| `lfm25-350m`          | FAIL    | 2 of 8                       | 0                                | 0.537                    | max abs 0.500000, nmse 1.000e-03 (fixed)               |
+| `lfm25-1.2b-instruct` | FAIL    | 1 of 8                       | 0                                | 0.461                    | max abs 0.500000, nmse 1.000e-03 (fixed)               |
+| `lfm2-2.6b`           | FAIL    | 1 of 8                       | 0                                | 0.981                    | max abs 1.043842, nmse 6.540e-03 (raised to the floor) |
+| `llama32-3b`          | FAIL    | 2 of 8                       | 0                                | 0.479                    | max abs 0.500000, nmse 1.662e-03 (raised to the floor) |
+| `qwen25-coder-0.5b`   | PASS    | 0 of 7                       | 0                                | 0.585                    | max abs 0.590786, nmse 1.000e-03 (raised to the floor) |
+| `qwen25-coder-1.5b`   | FAIL    | 1 of 7                       | 0                                | 0.631                    | max abs 0.700483, nmse 1.000e-03 (raised to the floor) |
+| `granite42-3b`        | FAIL    | 3 of 7                       | 0                                | 1.131                    | max abs 0.812246, nmse 3.373e-03 (raised to the floor) |
+| `qwen3-1.7b`          | FAIL    | 1 of 7                       | 0                                | 1.119                    | max abs 1.004027, nmse 2.583e-03 (raised to the floor) |
+| `lfm3-1.7b`           | PASS    | 0 of 7                       | 0                                | 0.329                    | max abs 0.500000, nmse 1.000e-03 (fixed)               |
+| `granite40-h-tiny`    | FAIL    | 4 of 7                       | 1                                | 1.955                    | max abs 0.982128, nmse 6.902e-03 (raised to the floor) |
+| `lfm25-8b-a1b`        | FAIL    | 2 of 8                       | 0                                | 4.683                    | max abs 4.778119, nmse 6.719e-03 (raised to the floor) |
+
+Per-model verdicts and the summary with file SHA-256 are in
+[`host/`](host/summary.json).
+
+### What the difference is
+
+Not float noise. Five models keep the fixed limits because their own floor is
+far below them: `--ubatch 1` on the base pin moves the three LFM2.5 models by
+about 1e-6. On the candidate the same models move by 0.46 to 0.59, and
+`lfm25-230m` picks another top token at one position.
+
+Measured after the gate, as a diagnosis and not as a second run of it: with
+upstream [#29810](https://github.com/ggml-org/llama.cpp/pull/29810) reverted
+on the candidate, `lfm25-230m` logits move by up to 0.52 against the
+candidate's, and still differ from the base pin's on all four models tried
+(`lfm25-230m`, `lfm25-1.2b-instruct`, `gemma3-270m`, `qwen25-coder-1.5b`). So
+that change contributes and is not the only one.
+
+Read from the upstream log, not isolated here: between the two tags upstream
+changed CPU precision on purpose. Besides #29810,
+[#31854](https://github.com/ggml-org/llama.cpp/pull/31854) keeps the
+activations in F32 when a weight is F16, where v0.8.0 rounded them to F16, and
+[#31851](https://github.com/ggml-org/llama.cpp/pull/31851) changes which
+products request F32 accumulation. Neither reverts cleanly on v1.1.1, so the
+share of each is not measured.
+
+### What this does not say
+
+- It does not say the candidate computes worse. The gate asks whether the two
+  pins compute the same thing, and they do not. The upstream changes all go
+  toward more precision, but no run here compares either pin with a reference
+  of higher precision.
+- It says nothing about speed, memory or the console.
+
+### Also found, outside the gates
+
+Both UWP variants fail to compile on the candidate. MSVC reports the calls to
+the deprecated batch API as errors (C4996 under the project's SDL checks), in
+`llama_transfer.h`, `decode_loop.h`, `inference.cpp` and `session_llama.cpp`.
+The Linux build only warns. So the batch API migration (#1288) or an explicit
+decision on that warning comes before any package of the candidate exists.
+
+### Next, for the owner
+
+The rule written above holds the pin. Moving it needs a decision this
+campaign cannot make for itself: either the pin waits, or a new gate is
+declared before a new run, one that measures each pin against a reference
+instead of against the other pin.

@@ -1,0 +1,229 @@
+{
+ "generative": [
+  {
+   "model": "qwen35-0.8b",
+   "file": "Qwen3.5-0.8B-Q4_K_M.gguf",
+   "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+   "verdict": "FAIL",
+   "positions": 7,
+   "positions_failed": 1,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.6610312461853027,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.679176, nmse 1.697e-03",
+   "limits": "limits: max abs 0.679176, nmse 1.697e-03 (raised to the floor)"
+  },
+  {
+   "model": "gemma3-270m",
+   "file": "gemma-3-270m-it-Q4_K_M.gguf",
+   "sha256": "b1baabd6b729e4041822220d3e648e00d99cac5df86b10dffb77bcccf0688e39",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 1,
+   "top1_changed": 0,
+   "candidate_max_abs": 2.5835165977478027,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 2.387706, nmse 2.658e-02",
+   "limits": "limits: max abs 2.387706, nmse 2.658e-02 (raised to the floor)"
+  },
+  {
+   "model": "gemma4-e2b",
+   "file": "gemma-4-E2B-it-Q3_K_S.gguf",
+   "sha256": "80d155f647d3a896669b1d1605b494b97ee9dbd1dcafd27957394134c280d270",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 4,
+   "top1_changed": 1,
+   "candidate_max_abs": 3.8296315670013428,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 3.224594, nmse 2.141e-02",
+   "limits": "limits: max abs 3.224594, nmse 2.141e-02 (raised to the floor)"
+  },
+  {
+   "model": "lfm25-230m",
+   "file": "LFM2.5-230M-QAD-Q4_0.gguf",
+   "sha256": "e75f83268de11b2a1bcfab5f3b5c5c0c97569ddbbc0990aad88437e45b8ba292",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 2,
+   "top1_changed": 1,
+   "candidate_max_abs": 0.591069221496582,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.000003, nmse 1.573e-14",
+   "limits": "limits: max abs 0.500000, nmse 1.000e-03 (fixed)"
+  },
+  {
+   "model": "lfm25-350m",
+   "file": "LFM2.5-350M-QAD-Q4_0.gguf",
+   "sha256": "3d10b6ab8fc91a919534b9558e266255aca0bbc7f6d015963599aa9e74e05b1d",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 2,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.5365445613861084,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.000003, nmse 1.863e-14",
+   "limits": "limits: max abs 0.500000, nmse 1.000e-03 (fixed)"
+  },
+  {
+   "model": "lfm25-1.2b-instruct",
+   "file": "LFM2.5-1.2B-Instruct-QAD-Q4_0.gguf",
+   "sha256": "bb741ebb106d543e9de114b843a3d3d73d51c74b5801e69da2abde821a0cb3e1",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 1,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.4609355926513672,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.000004, nmse 2.899e-14",
+   "limits": "limits: max abs 0.500000, nmse 1.000e-03 (fixed)"
+  },
+  {
+   "model": "lfm2-2.6b",
+   "file": "LFM2-2.6B-Q4_K_M.gguf",
+   "sha256": "384bc877b6c37064982f96885bef69e4475919f5969218ed4e3b9399ae0340df",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 1,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.9814538955688477,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 1.043842, nmse 6.540e-03",
+   "limits": "limits: max abs 1.043842, nmse 6.540e-03 (raised to the floor)"
+  },
+  {
+   "model": "llama32-3b",
+   "file": "Llama-3.2-3B-Instruct-Q3_K_S.gguf",
+   "sha256": "81bd392ed38532d17f8be3942ec3237747ccc9d91365e6cc31e060be3f0edac8",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 2,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.4789400100708008,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.459186, nmse 1.662e-03",
+   "limits": "limits: max abs 0.500000, nmse 1.662e-03 (raised to the floor)"
+  },
+  {
+   "model": "qwen25-coder-0.5b",
+   "file": "Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf",
+   "sha256": "8c3d7a77d612727c35cc6f94ee9316e00ad53ba1cb41414e6b26b96be6a5338a",
+   "verdict": "PASS",
+   "positions": 7,
+   "positions_failed": 0,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.5845346450805664,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.590786, nmse 3.986e-04",
+   "limits": "limits: max abs 0.590786, nmse 1.000e-03 (raised to the floor)"
+  },
+  {
+   "model": "qwen25-coder-1.5b",
+   "file": "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+   "sha256": "5ecd6f45e137154099741291848db7415b5effa1ae69228f20dacea31dbf5ce4",
+   "verdict": "FAIL",
+   "positions": 7,
+   "positions_failed": 1,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.6310498714447021,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.700483, nmse 1.000e-03",
+   "limits": "limits: max abs 0.700483, nmse 1.000e-03 (raised to the floor)"
+  },
+  {
+   "model": "granite42-3b",
+   "file": "granite-4.2-3b-Q4_K_M.gguf",
+   "sha256": "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5",
+   "verdict": "FAIL",
+   "positions": 7,
+   "positions_failed": 3,
+   "top1_changed": 0,
+   "candidate_max_abs": 1.1308197975158691,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.812246, nmse 3.373e-03",
+   "limits": "limits: max abs 0.812246, nmse 3.373e-03 (raised to the floor)"
+  },
+  {
+   "model": "qwen3-1.7b",
+   "file": "Qwen3-1.7B-Q4_K_M.gguf",
+   "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+   "verdict": "FAIL",
+   "positions": 7,
+   "positions_failed": 1,
+   "top1_changed": 0,
+   "candidate_max_abs": 1.1192445755004883,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 1.004027, nmse 2.583e-03",
+   "limits": "limits: max abs 1.004027, nmse 2.583e-03 (raised to the floor)"
+  },
+  {
+   "model": "lfm3-1.7b",
+   "file": "LFM3-1.7B-QAD-Q4_0.gguf",
+   "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452",
+   "verdict": "PASS",
+   "positions": 7,
+   "positions_failed": 0,
+   "top1_changed": 0,
+   "candidate_max_abs": 0.3289947509765625,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.000000, nmse 0.000e+00",
+   "limits": "limits: max abs 0.500000, nmse 1.000e-03 (fixed)"
+  },
+  {
+   "model": "granite40-h-tiny",
+   "file": "granite-4.0-h-tiny-Q3_K_S.gguf",
+   "sha256": "5ec3f4af77fffead37b09984a97625f0f532f6ae2ead65b5019bce6dd8b4d0cd",
+   "verdict": "FAIL",
+   "positions": 7,
+   "positions_failed": 4,
+   "top1_changed": 1,
+   "candidate_max_abs": 1.9546775817871094,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 0.982128, nmse 6.902e-03",
+   "limits": "limits: max abs 0.982128, nmse 6.902e-03 (raised to the floor)"
+  },
+  {
+   "model": "lfm25-8b-a1b",
+   "file": "LFM2.5-8B-A1B-UD-IQ3_S.gguf",
+   "sha256": "4a3c682957fa64e4361f651d6a157caaf8f2447bff64167eee0d258c0c937ef4",
+   "verdict": "FAIL",
+   "positions": 8,
+   "positions_failed": 2,
+   "top1_changed": 0,
+   "candidate_max_abs": 4.682831764221191,
+   "byte_identical": false,
+   "floor": "noise floor (--ubatch 1 on the baseline pin): max abs 4.778119, nmse 6.719e-03",
+   "limits": "limits: max abs 4.778119, nmse 6.719e-03 (raised to the floor)"
+  }
+ ],
+ "embedding": [
+  {
+   "model": "embed-bge-m3",
+   "file": "bge-m3-Q8_0.gguf",
+   "sha256": "950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167",
+   "embed_output_identical": true,
+   "output_bytes": 102
+  },
+  {
+   "model": "embed-nomic-v2-moe",
+   "file": "nomic-embed-text-v2-moe-q8_0.gguf",
+   "sha256": "36c5817bc25f379e62021f49efde05b10ed3b0c93ab8059c43173a7a5de73565",
+   "embed_output_identical": true,
+   "output_bytes": 101
+  },
+  {
+   "model": "embed-gemma2",
+   "file": "embeddinggemma-2-Q8_0.gguf",
+   "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135",
+   "embed_output_identical": true,
+   "output_bytes": 101
+  },
+  {
+   "model": "rerank-bge-v2-m3",
+   "file": "bge-reranker-v2-m3-Q8_0.gguf",
+   "sha256": "6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e",
+   "embed_output_identical": true,
+   "output_bytes": 102
+  }
+ ]
+}
