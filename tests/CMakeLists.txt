@@ -66,6 +66,7 @@ add_executable(xllama-tests
     test_api_delete.cpp
     test_latency_stats.cpp
     test_session.cpp
+    test_dialogue.cpp
     test_kv_store.cpp
     test_atomic_file.cpp
     test_download_retry.cpp

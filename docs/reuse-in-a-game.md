@@ -60,6 +60,27 @@ These are not the portable core:
 `include/xllama/catalog_trust.h` is compiled only with `XLLAMA_UWP` and is
 used by the downloader.
 
+## Asynchronous dialogue
+
+The experimental [Dialogue](../include/xllama/dialogue.h) worker owns one
+conversation. Pass the process's existing `SessionHub`, a `SessionParams` with
+a local instruction GGUF path, and a positive reply limit. The hub must outlive
+the worker. The worker takes the hub lock for the whole turn and reports a
+busy session as a failure. The frame loop never takes that lock.
+
+1. Call `start(system, user)` with current world facts and player input.
+   Zero means busy. Save the returned turn ID otherwise.
+2. Call `poll()` each frame. Append streaming bytes to a temporary buffer
+   and render complete UTF-8 sequences. The bounded preview may stop updating
+   if the consumer falls behind. Replace it with the full text on `Completed`.
+3. Call `cancel(id)` to interrupt. Discard previews on `Cancelled` or `Failed`.
+   Consume the terminal update before starting another turn. Only successful
+   replies enter history. Each request uses a full prompt fitted to the
+   resident tokenizer and context.
+4. Destroy the worker before shutting down the runtime. Destruction requests
+   cancellation and joins the thread. An in-progress model load must return
+   before shutdown can finish.
+
 ## What has not been done
 
 Nobody has built this core with Microsoft's GDK. Nobody has run it inside a
