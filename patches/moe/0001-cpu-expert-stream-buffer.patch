@@ -1,5 +1,4 @@
 diff --git a/ggml/include/ggml-cpu.h b/ggml/include/ggml-cpu.h
-index dc6453c..fb50472 100644
 --- a/ggml/include/ggml-cpu.h
 +++ b/ggml/include/ggml-cpu.h
 @@ -140,6 +140,36 @@ extern "C" {
@@ -40,10 +39,9 @@ index dc6453c..fb50472 100644
      GGML_BACKEND_API void ggml_cpu_fp32_to_i32 (const float *,     int32_t *, int64_t);
      GGML_BACKEND_API void ggml_cpu_fp32_to_fp16(const float *, ggml_fp16_t *, int64_t);
 diff --git a/ggml/src/ggml-cpu/ggml-cpu-impl.h b/ggml/src/ggml-cpu/ggml-cpu-impl.h
-index 0d48c9a..ff36339 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu-impl.h
 +++ b/ggml/src/ggml-cpu/ggml-cpu-impl.h
-@@ -535,6 +535,10 @@ void ggml_barrier(struct ggml_threadpool * tp);
+@@ -540,6 +540,10 @@ void ggml_barrier(struct ggml_threadpool * tp);
  void ggml_threadpool_chunk_set(struct ggml_threadpool * tp, int value);
  int  ggml_threadpool_chunk_add(struct ggml_threadpool * tp, int value);
  
@@ -51,11 +49,10 @@ index 0d48c9a..ff36339 100644
 +struct ggml_cpu_expert_provider;
 +const struct ggml_cpu_expert_provider * ggml_cpu_expert_stream_provider(const struct ggml_tensor * tensor);
 +
- #ifdef __cplusplus
- }
- #endif
+ // the internal ops of the CPU backend (see ggml_custom_4d)
+ bool ggml_cpu_internal_op_supported(const char * id);
+ 
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
-index 642f3b4..a55997f 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/ggml/src/ggml-cpu/ggml-cpu.c
 @@ -4,6 +4,7 @@
@@ -66,8 +63,8 @@ index 642f3b4..a55997f 100644
  #include "ggml-cpu-impl.h"
  #include "ggml-impl.h"
  #include "quants.h"
-@@ -1551,6 +1552,91 @@ static void * incr_ptr_aligned(void ** p, size_t size, size_t align) {
-     return ptr;
+@@ -1690,6 +1691,92 @@ static void ggml_compute_forward_mul_mat_id_scale(
+     }
  }
  
 +// one expert of MUL_MAT_ID, src0_cur is its matrix
@@ -155,19 +152,20 @@ index 642f3b4..a55997f 100644
 +    const char * slice; // the leased expert, NULL after a failed acquire
 +};
 +
++
  static void ggml_compute_forward_mul_mat_id(
          const struct ggml_compute_params * params,
                struct ggml_tensor * dst) {
-@@ -1566,8 +1652,6 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1705,8 +1792,6 @@ static void ggml_compute_forward_mul_mat_id(
  
      const enum ggml_type type = src0->type;
  
 -    const bool src1_cont = ggml_is_contiguous(src1);
 -
-     enum ggml_type    const vec_dot_type    = type_traits_cpu[type].vec_dot_type;
-     ggml_from_float_t const from_float      = type_traits_cpu[vec_dot_type].from_float;
+     enum ggml_type    const vec_dot_type = type_traits_cpu[type].vec_dot_type;
+     ggml_from_float_t const from_float   = type_traits_cpu[vec_dot_type].from_float;
  
-@@ -1604,6 +1688,11 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1746,6 +1831,11 @@ static void ggml_compute_forward_mul_mat_id(
      // reservation is unconditional, the per expert eligibility is decided at dispatch time
      char * tiled_scratch = incr_ptr_aligned(&wdata_cur, ggml_tiled_wdata_size(nth, dst), 64);
  
@@ -179,7 +177,7 @@ index 642f3b4..a55997f 100644
      GGML_ASSERT(params->wsize >= (size_t)((char *) wdata_cur - (char *) params->wdata));
  
      if (src1->type != vec_dot_type) {
-@@ -1680,62 +1769,33 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1826,62 +1916,33 @@ static void ggml_compute_forward_mul_mat_id(
              continue;
          }
  
@@ -209,31 +207,13 @@ index 642f3b4..a55997f 100644
 -        if (nchunk0 * nchunk1 < nth * 4 || disable_chunking) {
 -            nchunk0 = nr0 > nr1 ? nth : 1;
 -            nchunk1 = nr0 > nr1 ? 1 : nth;
-+        const char * src0_cur;
-+        if (provider) {
-+            if (ith == 0) {
-+                stream->slice = (const char *) provider->acquire(provider->context, src0, cur_a);
-+            }
-+            ggml_barrier(params->threadpool);
-+            src0_cur = stream->slice;
-+            if (src0_cur == NULL) {
-+                // every thread read the same NULL; fail the graph after this node
-+                if (ith == 0) {
-+                    params->threadpool->ec = GGML_STATUS_FAILED;
-+                }
-+                break;
-+            }
-+        } else {
-+            src0_cur = (const char *) src0->data + cur_a * nb02;
-         }
- 
+-        }
+-
 -        const int64_t dr0 = (nr0 + nchunk0 - 1) / nchunk0;
 -        const int64_t dr1 = (nr1 + nchunk1 - 1) / nchunk1;
 -
 -        int current_chunk = ith;
-+        ggml_compute_forward_mul_mat_id_expert(params, dst, cur_a, cne1, src0_cur, matrix_rows,
-+                (atomic_int *)(atomic_current_chunk + cur_a), tiled_scratch);
- 
+-
 -        atomic_int * current_chunk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);
 -
 -        while (current_chunk < nchunk0 * nchunk1) {
@@ -253,19 +233,38 @@ index 642f3b4..a55997f 100644
 -            );
 -
 -            if (nth >= nchunk0 * nchunk1) {
--                break;
++        const char * src0_cur;
++        if (provider) {
++            if (ith == 0) {
++                stream->slice = (const char *) provider->acquire(provider->context, src0, cur_a);
++            }
++            ggml_barrier(params->threadpool);
++            src0_cur = stream->slice;
++            if (src0_cur == NULL) {
++                // every thread read the same NULL; fail the graph after this node
++                if (ith == 0) {
++                    params->threadpool->ec = GGML_STATUS_FAILED;
++                }
+                 break;
+             }
++        } else {
++            src0_cur = (const char *) src0->data + cur_a * nb02;
++        }
+ 
+-            current_chunk = atomic_fetch_add_explicit(current_chunk_ctr, 1, memory_order_relaxed);
++        ggml_compute_forward_mul_mat_id_expert(params, dst, cur_a, cne1, src0_cur, matrix_rows,
++                (atomic_int *)(atomic_current_chunk + cur_a), tiled_scratch);
++
 +        if (provider) {
 +            // no thread reads the slice after this barrier
 +            ggml_barrier(params->threadpool);
 +            if (ith == 0) {
 +                provider->release(provider->context, src0, cur_a);
-             }
--
--            current_chunk = atomic_fetch_add_explicit(current_chunk_ctr, 1, memory_order_relaxed);
++            }
          }
      }
- }
-@@ -2930,6 +2990,10 @@ struct ggml_cplan ggml_graph_plan(
+ 
+@@ -3075,6 +3136,10 @@ struct ggml_cplan ggml_graph_plan(
                          // Workspace for tiled (see tiled.h)
                          cur = GGML_PAD(cur, 64);
                          cur += ggml_tiled_wdata_size(n_tasks, node);
@@ -276,7 +275,7 @@ index 642f3b4..a55997f 100644
                      } break;
                  case GGML_OP_OUT_PROD:
                      {
-@@ -3182,7 +3246,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
+@@ -3329,7 +3394,11 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
              ggml_compute_forward(&params, node);
          }
  
@@ -290,7 +289,6 @@ index 642f3b4..a55997f 100644
              atomic_store_explicit(&tp->abort, node_n + 1, memory_order_relaxed);
              tp->ec    = GGML_STATUS_ABORTED;
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.cpp b/ggml/src/ggml-cpu/ggml-cpu.cpp
-index 992437f..3e3647b 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.cpp
 +++ b/ggml/src/ggml-cpu/ggml-cpu.cpp
 @@ -29,6 +29,7 @@
@@ -301,7 +299,7 @@ index 992437f..3e3647b 100644
  #    include <unistd.h>
  #endif
  
-@@ -421,6 +422,155 @@ static ggml_backend_buffer_t ggml_backend_cpu_device_buffer_from_host_ptr(ggml_b
+@@ -422,6 +423,155 @@ static ggml_backend_buffer_t ggml_backend_cpu_device_buffer_from_host_ptr(ggml_b
      GGML_UNUSED(max_tensor_size);
  }
  
@@ -457,7 +455,7 @@ index 992437f..3e3647b 100644
  static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op) {
      const struct ggml_tensor * src0 = op->src[0];
      const struct ggml_tensor * src1 = op->src[1];
-@@ -429,6 +579,15 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
+@@ -430,6 +580,15 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
          return true;
      }
  
@@ -473,7 +471,7 @@ index 992437f..3e3647b 100644
      // check extra buffer types
      // note: only the first sources are checked for extra buffer types to reduce overhead, increase if necessary
      for (int i = 0; i < 4; i++) {
-@@ -487,7 +646,8 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
+@@ -578,7 +737,8 @@ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const st
  }
  
  static bool ggml_backend_cpu_device_supports_buft(ggml_backend_dev_t dev, ggml_backend_buffer_type_t buft) {
@@ -483,7 +481,7 @@ index 992437f..3e3647b 100644
      GGML_UNUSED(dev);
  }
  
-@@ -679,6 +839,9 @@ static void * ggml_backend_cpu_get_proc_address(ggml_backend_reg_t reg, const ch
+@@ -770,6 +930,9 @@ static void * ggml_backend_cpu_get_proc_address(ggml_backend_reg_t reg, const ch
      if (strcmp(name, "ggml_backend_cpu_set_use_ref") == 0) {
          return (void *)ggml_backend_cpu_set_use_ref;
      }
@@ -494,7 +492,6 @@ index 992437f..3e3647b 100644
      // threadpool - TODO:  move to ggml-base
      if (strcmp(name, "ggml_threadpool_new") == 0) {
 diff --git a/ggml/src/ggml-cpu/tiled/tiled.cpp b/ggml/src/ggml-cpu/tiled/tiled.cpp
-index 77e1a99..a735ee6 100644
 --- a/ggml/src/ggml-cpu/tiled/tiled.cpp
 +++ b/ggml/src/ggml-cpu/tiled/tiled.cpp
 @@ -838,7 +838,7 @@ template <typename B, int SUBBLK, bool HAS_MIN, int BIAS, bool ACTBIAS>
@@ -598,7 +595,6 @@ index 77e1a99..a735ee6 100644
 +    return ggml_tiled_matmul_type_dispatch(params, dst, expert_rows, src0_cur, cne1, scratch);
  }
 diff --git a/ggml/src/ggml-cpu/tiled/tiled.h b/ggml/src/ggml-cpu/tiled/tiled.h
-index 6f3e8dc..f7aa2c9 100644
 --- a/ggml/src/ggml-cpu/tiled/tiled.h
 +++ b/ggml/src/ggml-cpu/tiled/tiled.h
 @@ -16,12 +16,13 @@ bool ggml_compute_forward_mul_mat_tiled(const struct ggml_compute_params * param
@@ -618,10 +614,9 @@ index 6f3e8dc..f7aa2c9 100644
                                             const int32_t *                    expert_rows,
                                             char *                             scratch);
 diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
-index a963f24..5f3d77a 100644
 --- a/src/llama-model-loader.cpp
 +++ b/src/llama-model-loader.cpp
-@@ -1573,6 +1573,14 @@ bool llama_model_loader::load_all_data(
+@@ -1744,6 +1744,14 @@ bool llama_model_loader::load_all_data(
      }
      GGML_ASSERT(size_data != 0 && "call init_mappings() first");
  
@@ -636,7 +631,7 @@ index a963f24..5f3d77a 100644
      std::vector<std::future<std::pair<ggml_tensor *, bool>>> validation_result;
  
      // 4 staging buffers for async uploads, each sized 1MB seems to be a good default for single NVMe drives.
-@@ -1705,6 +1713,12 @@ bool llama_model_loader::load_all_data(
+@@ -1879,6 +1887,12 @@ bool llama_model_loader::load_all_data(
  
          size_t n_size = ggml_nbytes(cur);
  
