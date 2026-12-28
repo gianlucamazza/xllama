@@ -67,6 +67,10 @@ void run_case(bool reject) {
     device.context = &weights_type;
     device.iface.get_name = [](ggml_backend_dev_t) { return "ReplayDevice"; };
     device.iface.get_type = [](ggml_backend_dev_t) { return GGML_BACKEND_DEVICE_TYPE_IGPU; };
+    // The scheduler reads the device's capabilities since llama.cpp v1.1;
+    // ggml_backend_dev_get_props zeroes them first, which is what a device
+    // without fast asynchronous host input reports.
+    device.iface.get_props = [](ggml_backend_dev_t, ggml_backend_dev_props*) {};
     device.iface.supports_op = [](ggml_backend_dev_t, const ggml_tensor* t) {
         return t->op == GGML_OP_NONE;
     };

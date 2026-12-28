@@ -117,6 +117,7 @@
     <ClCompile Include="..\llama.cpp\common\chat-auto-parser-helpers.cpp" />
     <ClCompile Include="..\llama.cpp\common\chat-diff-analyzer.cpp" />
     <ClCompile Include="..\llama.cpp\common\chat-peg-parser.cpp" />
+    <ClCompile Include="..\llama.cpp\common\chat-tts-norm.cpp" />
     <ClCompile Include="..\llama.cpp\common\common.cpp" />
     <ClCompile Include="..\llama.cpp\common\fit.cpp" />
     <ClCompile Include="..\llama.cpp\common\json.cpp" />

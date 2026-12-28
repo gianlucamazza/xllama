@@ -338,12 +338,10 @@ to branch on (`include/xllama/api_discovery.h`). The example is illustrative:
   "response_formats": ["text", "json_object", "json_schema"],
   "token_required": false,
   "runtime": {
-    "llama_cpp": "8642541",
+    "llama_cpp": "1579b02",
     "patches": [
       "0001-uwp-appcontainer-guards",
-      "0004-recurrent-state-fill-zero",
       "0005-required-tool-call-no-content-prefix",
-      "0006-peg-escape-control-chars-in-tool-args",
       "0007-lfm2-undeclared-tool-calls-in-auto",
       "0008-headless-attention-profile",
       "0009-lfm2-flash-projection-order"
@@ -1193,7 +1191,7 @@ Checked on Series S in [`2026-12-09-api-dictation-markdown-series-s`](../bench/r
 
 The output is constrained by a grammar derived from the schema: llama.cpp's
 `json_schema_to_grammar` at the pin, used as is
-([grammar notes](https://github.com/ggml-org/llama.cpp/blob/8642541/grammars/README.md)),
+([grammar notes](https://github.com/ggml-org/llama.cpp/blob/1579b02/grammars/README.md)),
 applied from the first token of the reply. Keywords the converter does not
 support are not enforced; an unsupported `pattern`, for example, accepts any
 string. The schema is not put into the prompt, so say in the messages what the

@@ -891,12 +891,15 @@ TEST_CASE("ggml_d3d12: bias ADD checks view owners, F32 alignment and the last s
     CHECK_FALSE(d3d12_add_supported(ggml_add_inplace(ctx.get(), overlapping, bias), cpu, cpu));
     CHECK(d3d12_add_supported(ggml_add(ctx.get(), overlapping, bias), cpu, cpu));
 
-    // ggml_view_2d admits both dense shapes; stride 136 ends at the owner's
-    // last float, stride 140 extends the second column past it.
+    // Stride 136 ends at the owner's last float; stride 140 extends the second
+    // column past it. Since llama.cpp v1.1 ggml_view_2d asserts on a view that
+    // leaves its owner, so the second shape is set on a copy of the first.
     auto* last_row =
         ggml_view_2d(ctx.get(), storage, width, columns, 136 * sizeof(float), sizeof(float));
     auto* beyond =
-        ggml_view_2d(ctx.get(), storage, width, columns, 140 * sizeof(float), sizeof(float));
+        ggml_view_2d(ctx.get(), storage, width, columns, 136 * sizeof(float), sizeof(float));
+    beyond->nb[1] = 140 * sizeof(float);
+    beyond->nb[2] = beyond->nb[1] * columns;
     CHECK(d3d12_add_supported(ggml_add_inplace(ctx.get(), last_row, bias), cpu, cpu));
     CHECK_FALSE(d3d12_add_supported(ggml_add(ctx.get(), beyond, bias), cpu, cpu));
 
