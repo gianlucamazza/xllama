@@ -13,6 +13,7 @@
 #include "gguf.h"
 #include "llama.h"
 #include "test_tmpdir.h"
+#include "xllama/llama_batch.h"
 #include "xllama/moe_expert_stream.h"
 
 #include <atomic>
@@ -243,38 +244,31 @@ const std::vector<llama_token> kForced{7, 40, 21, 63};
 using Rows = std::vector<std::vector<float>>;
 
 // Prefill rows at every prompt position, then one row after each teacher-forced
-// token. Returns the first llama_decode status that is not 0.
+// token. Returns the first llama_process status that is not 0.
 int run(llama_context* ctx, Rows& rows) {
     const auto prompt = prompt_tokens();
-    llama_batch batch = llama_batch_init(static_cast<int32_t>(prompt.size()), 0, 1);
-    for (size_t i = 0; i < prompt.size(); ++i) {
-        batch.token[i] = prompt[i];
-        batch.pos[i] = static_cast<llama_pos>(i);
-        batch.n_seq_id[i] = 1;
-        batch.seq_id[i][0] = 0;
-        batch.logits[i] = true;
-    }
-    batch.n_tokens = static_cast<int32_t>(prompt.size());
-    int status = llama_decode(ctx, batch);
+    const auto every_row = [](int) { return true; };
+    const auto n_prompt = static_cast<int32_t>(prompt.size());
+    xllama::LlamaBatchExtPtr batch(llama_batch_ext_init(ctx));
+    REQUIRE(batch);
+    REQUIRE(xllama::batch_add_tokens(batch.get(), prompt.data(), n_prompt, 0, every_row));
+    int status = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
     if (status == 0) {
-        for (int32_t i = 0; i < batch.n_tokens; ++i) {
+        for (int32_t i = 0; i < n_prompt; ++i) {
             const float* row = llama_get_logits_ith(ctx, i);
             rows.emplace_back(row, row + kVocab);
         }
         llama_pos pos = static_cast<llama_pos>(prompt.size());
         for (const auto token : kForced) {
-            batch.n_tokens = 1;
-            batch.token[0] = token;
-            batch.pos[0] = pos++;
-            batch.logits[0] = true;
-            status = llama_decode(ctx, batch);
+            llama_batch_ext_clear(batch.get());
+            REQUIRE(xllama::batch_add_tokens(batch.get(), &token, 1, pos++, every_row));
+            status = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
             if (status != 0)
                 break;
             const float* row = llama_get_logits_ith(ctx, 0);
             rows.emplace_back(row, row + kVocab);
         }
     }
-    llama_batch_free(batch);
     return status;
 }
 

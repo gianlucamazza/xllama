@@ -1000,23 +1000,15 @@ class LlamaSession final : public Session {
             }
         } context_reset{ctx};
 
-        llama_batch batch = llama_batch_init(static_cast<int32_t>(tokens.size()), 0, 1);
-        if (!batch.token || !batch.pos || !batch.n_seq_id || !batch.seq_id || !batch.logits) {
-            llama_batch_free(batch);
-            result.error_msg = "failed to allocate embedding batch";
+        LlamaBatchExtPtr batch(llama_batch_ext_init(ctx));
+        if (!batch ||
+            !batch_add_tokens(batch.get(), tokens.data(), static_cast<int>(tokens.size()), 0)) {
+            result.error_msg = "failed to build the embedding batch";
             return result;
         }
-        batch.n_tokens = static_cast<int32_t>(tokens.size());
-        for (int32_t i = 0; i < batch.n_tokens; ++i) {
-            batch.token[i] = tokens[static_cast<size_t>(i)];
-            batch.pos[i] = i;
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = 0;
-            batch.logits[i] = (i == batch.n_tokens - 1) ? 1 : 0;
-        }
-        const int32_t rc = llama_model_has_encoder(m_model.get()) ? gguf_encode_checked(ctx, batch)
-                                                                  : gguf_decode_checked(ctx, batch);
-        llama_batch_free(batch);
+        const int32_t rc = llama_model_has_encoder(m_model.get())
+                               ? gguf_encode_checked(ctx, batch.get())
+                               : gguf_decode_checked(ctx, batch.get());
         if (rc != 0) {
             result.error_msg =
                 "llama.cpp failed to encode the embedding input (code " + std::to_string(rc) + ")";
@@ -1024,9 +1016,10 @@ class LlamaSession final : public Session {
         }
 
         const int n_embd = llama_model_n_embd_out(m_model.get());
-        const float* values = pooling == LLAMA_POOLING_TYPE_NONE
-                                  ? llama_get_embeddings_ith(ctx, batch.n_tokens - 1)
-                                  : llama_get_embeddings_seq(ctx, 0);
+        const float* values =
+            pooling == LLAMA_POOLING_TYPE_NONE
+                ? llama_get_embeddings_ith(ctx, static_cast<int32_t>(tokens.size()) - 1)
+                : llama_get_embeddings_seq(ctx, 0);
         if (!values || n_embd <= 0) {
             result.error_msg = "model/backend did not produce a sequence embedding";
             return result;
@@ -1059,27 +1052,15 @@ class LlamaSession final : public Session {
     std::optional<float> score_pair(const std::vector<llama_token>& pair, std::string* err) {
         llama_context* ctx = m_ctx.get();
         llama_memory_clear(llama_get_memory(ctx), true);
-        llama_batch batch = llama_batch_init(static_cast<int32_t>(pair.size()), 0, 1);
-        struct BatchFree {
-            llama_batch& batch;
-            ~BatchFree() {
-                llama_batch_free(batch);
-            }
-        } batch_free{batch};
-        if (!batch.token || !batch.pos || !batch.n_seq_id || !batch.seq_id || !batch.logits) {
-            *err = "failed to allocate the rerank batch";
+        LlamaBatchExtPtr batch(llama_batch_ext_init(ctx));
+        if (!batch ||
+            !batch_add_tokens(batch.get(), pair.data(), static_cast<int>(pair.size()), 0)) {
+            *err = "failed to build the rerank batch";
             return std::nullopt;
         }
-        batch.n_tokens = static_cast<int32_t>(pair.size());
-        for (int32_t i = 0; i < batch.n_tokens; ++i) {
-            batch.token[i] = pair[static_cast<size_t>(i)];
-            batch.pos[i] = i;
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = 0;
-            batch.logits[i] = (i == batch.n_tokens - 1) ? 1 : 0;
-        }
-        const int32_t rc = llama_model_has_encoder(m_model.get()) ? gguf_encode_checked(ctx, batch)
-                                                                  : gguf_decode_checked(ctx, batch);
+        const int32_t rc = llama_model_has_encoder(m_model.get())
+                               ? gguf_encode_checked(ctx, batch.get())
+                               : gguf_decode_checked(ctx, batch.get());
         if (rc != 0) {
             *err = "llama.cpp failed to score a pair (code " + std::to_string(rc) + ")";
             return std::nullopt;

@@ -6,7 +6,9 @@
 // full vocabulary rows. Nothing is sampled, so a divergence cannot change what
 // is fed. scripts/moe-parity-campaign.py turns the output into verifier input.
 
+#include "file-identity.h"
 #include "ggml-backend.h"
+#include "xllama/llama_batch.h"
 #include "xllama/llama_raii.h"
 #include "xllama/moe_expert_stream.h"
 
@@ -74,10 +76,14 @@ void run_case(llama_model* model, const xllama::MoeExpertStream& stream, const f
     fs::create_directory(output);
     const auto before = stream.counters();
     const auto feed = [&](llama_token* ids, int count, int step) {
-        const int status = llama_decode(ctx.get(), llama_batch_get_one(ids, count));
+        xllama::LlamaBatchExtPtr batch(llama_batch_ext_init(ctx.get()));
+        const int status = batch && xllama::batch_add_tokens(batch.get(), ids, count,
+                                                             xllama::next_batch_pos(ctx.get()))
+                               ? llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get())
+                               : -1;
         if (status != 0)
-            throw std::runtime_error("streamed llama_decode returned " + std::to_string(status) +
-                                     ": " + stream.error());
+            throw std::runtime_error("streamed decode returned " + std::to_string(status) + ": " +
+                                     stream.error());
         if (std::find(std::begin(kExportSteps), std::end(kExportSteps), step) ==
             std::end(kExportSteps))
             return;
@@ -131,6 +137,7 @@ int main(int argc, char** argv) {
         if (cases.empty())
             throw std::runtime_error("no case in the resident export");
 
+        const auto model_file = moe_parity::file_identity(argv[1]);
         ggml_backend_load_all();
         xllama::MoeExpertStreamOptions options;
         options.slots = std::stoul(argv[4]);
@@ -146,6 +153,7 @@ int main(int argc, char** argv) {
         xllama::LlamaModelPtr model(llama_model_load_from_file(argv[1], params));
         if (!model)
             throw std::runtime_error("cannot load the streamed GGUF");
+        moe_parity::require_unchanged(argv[1], model_file);
         stream->check_bound();
 
         fs::create_directories(output);
@@ -153,10 +161,14 @@ int main(int argc, char** argv) {
             run_case(model.get(), *stream, input, output / input.filename());
         const auto& plan = stream->plan();
         const std::string summary =
-            json{{"cache_slots", options.slots},          {"arch", plan.arch},
-                 {"routed_tensors", plan.routed_tensors}, {"routed_bytes", plan.routed_bytes},
-                 {"slot_bytes", plan.slot_bytes},         {"cache_bytes", plan.cache_bytes},
-                 {"cache", counters(stream->counters())}}
+            json{{"cache_slots", options.slots},
+                 {"arch", plan.arch},
+                 {"routed_tensors", plan.routed_tensors},
+                 {"routed_bytes", plan.routed_bytes},
+                 {"slot_bytes", plan.slot_bytes},
+                 {"cache_bytes", plan.cache_bytes},
+                 {"cache", counters(stream->counters())},
+                 {"model", {{"bytes", model_file.bytes}, {"sha256", model_file.sha256}}}}
                 .dump(2) +
             "\n";
         write_bytes(output / "stream.json", summary.data(),

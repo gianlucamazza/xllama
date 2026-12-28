@@ -1,6 +1,7 @@
 // Copyright (c) 2024 Gianluca Mazza
 // SPDX-License-Identifier: MIT
 #include "tensor_capture_eval.h"
+#include "xllama/llama_batch.h"
 #include "xllama/llama_raii.h"
 #include "xllama/logit_dump.h"
 #ifdef _WIN32
@@ -114,11 +115,16 @@ static void capture(const std::string& model_path, const json& declaration, cons
         if (!ctx)
             throw std::runtime_error("context initialization failed");
         xllama::LogitPositionsWriter writer((output / (id + ".bin")).string(), width);
-        std::vector<int8_t> logits(prefill, 1);
+        xllama::LlamaBatchExtPtr batch(llama_batch_ext_init(ctx.get()));
+        if (!batch)
+            throw std::runtime_error("batch initialization failed");
         for (int start = 0; start < count;) {
             const auto n = start == 0 ? prefill : 1;
-            auto batch = llama_batch_get_one(tokens.data() + start, n);
-            batch.logits = logits.data(); // request every vocabulary row, including prefill
+            llama_batch_ext_clear(batch.get());
+            // Request every vocabulary row, including prefill.
+            if (!xllama::batch_add_tokens(batch.get(), tokens.data() + start, n, start,
+                                          [](int) { return true; }))
+                throw std::runtime_error("batch refused the tokens of " + id);
 #ifdef _WIN32
             xllama::ggml_d3d12_take_stats(nullptr);
 #endif
@@ -126,8 +132,8 @@ static void capture(const std::string& model_path, const json& declaration, cons
                 products_capture.writer->begin_eval();
                 products_capture.active = true;
             }
-            if (llama_decode(ctx.get(), batch) != 0)
-                throw std::runtime_error("llama_decode failed for " + id);
+            if (llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0)
+                throw std::runtime_error("decode failed for " + id);
             llama_synchronize(ctx.get());
             products_capture.active = false;
             if (llama_memory_seq_pos_max(llama_get_memory(ctx.get()), 0) != start + n - 1)

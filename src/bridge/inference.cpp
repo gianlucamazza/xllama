@@ -401,29 +401,26 @@ namespace {
 bool prefill_capture_ubatches(llama_context* ctx, const llama_token* tokens, int n_tokens,
                               TensorCaptureWriter& writer, InferenceWatchdog* wd, int& decode_rc) {
     const int n_ubatch = std::max(1, static_cast<int>(llama_n_ubatch(ctx)));
-    llama_batch batch = llama_batch_init(n_ubatch, 0, 1);
-    bool ok = true;
+    LlamaBatchExtPtr batch(llama_batch_ext_init(ctx));
+    bool ok = batch != nullptr;
     for (int off = 0; ok && off < n_tokens; off += n_ubatch) {
         if (wd && wd->aborted()) {
             ok = false;
             break;
         }
         const int chunk = std::min(n_ubatch, n_tokens - off);
-        batch.n_tokens = chunk;
-        for (int i = 0; i < chunk; ++i) {
-            batch.token[i] = tokens[off + i];
-            batch.pos[i] = off + i;
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = 0;
-            batch.logits[i] = (off + i == n_tokens - 1) ? 1 : 0;
+        llama_batch_ext_clear(batch.get());
+        if (!batch_add_tokens(batch.get(), tokens + off, chunk, off,
+                              [&](int i) { return off + i == n_tokens - 1; })) {
+            decode_rc = -1;
+            return false;
         }
         writer.begin_eval();
-        decode_rc = gguf_decode_checked(ctx, batch);
+        decode_rc = gguf_decode_checked(ctx, batch.get());
         ok = decode_rc == 0;
         if (ok && wd)
             wd->note_prefill_chunk(off + chunk);
     }
-    llama_batch_free(batch);
     return ok;
 }
 
@@ -433,31 +430,28 @@ bool prefill_capture_ubatches(llama_context* ctx, const llama_token* tokens, int
 bool prefill_dump_positions(llama_context* ctx, const llama_token* tokens, int n_tokens, int stride,
                             LogitPositionsWriter& out, InferenceWatchdog* wd, int& decode_rc) {
     const int n_ubatch = std::max(1, static_cast<int>(llama_n_ubatch(ctx)));
-    llama_batch batch = llama_batch_init(n_ubatch, 0, 1);
-    bool ok = true;
+    LlamaBatchExtPtr batch(llama_batch_ext_init(ctx));
+    bool ok = batch != nullptr;
     for (int off = 0; ok && off < n_tokens; off += n_ubatch) {
         if (wd && wd->aborted()) {
             ok = false;
             break;
         }
         const int chunk = std::min(n_ubatch, n_tokens - off);
-        batch.n_tokens = chunk;
-        for (int i = 0; i < chunk; ++i) {
-            batch.token[i] = tokens[off + i];
-            batch.pos[i] = off + i;
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = 0;
-            batch.logits[i] = logit_dump_keeps(off + i, n_tokens, stride) ? 1 : 0;
+        const auto keeps = [&](int i) { return logit_dump_keeps(off + i, n_tokens, stride); };
+        llama_batch_ext_clear(batch.get());
+        if (!batch_add_tokens(batch.get(), tokens + off, chunk, off, keeps)) {
+            decode_rc = -1;
+            return false;
         }
-        decode_rc = gguf_decode_checked(ctx, batch);
+        decode_rc = gguf_decode_checked(ctx, batch.get());
         ok = decode_rc == 0;
         for (int i = 0; ok && i < chunk; ++i)
-            if (batch.logits[i])
+            if (keeps(i))
                 ok = out.append(off + i, llama_get_logits_ith(ctx, i));
         if (ok && wd)
             wd->note_prefill_chunk(off + chunk);
     }
-    llama_batch_free(batch);
     return ok;
 }
 

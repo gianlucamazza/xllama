@@ -56,6 +56,8 @@ class CampaignTests(unittest.TestCase):
         (self.build / "bin").mkdir(parents=True)
         (self.build / "bin/moe-streamed-capture").write_bytes(b"binary")
         self.resident = self.root / "resident"
+        # What the two tools record about the model file they loaded.
+        self.model = {"bytes": 18, "sha256": self.identity["checkpoint_sha256"]}
         tokens = {"vocab_size": 12, "bos_token_id": 1, "prompt_token_ids": PROMPT,
                   "teacher_forced_token_ids": CONTINUATION}
         for arm in ("resident", "2", "512"):
@@ -72,8 +74,10 @@ class CampaignTests(unittest.TestCase):
                         "vocab_size": 12, "prompt_token_ids": PROMPT,
                         "continuation_token_ids": CONTINUATION})
             if arm != "resident":
-                campaign.write_json(self.root / arm / "stream.json", {"cache_slots": int(arm)})
+                campaign.write_json(self.root / arm / "stream.json", {
+                    "cache_slots": int(arm), "model": dict(self.model)})
         (self.resident / "chat-template.jinja").write_bytes(TEMPLATE)
+        self.write_inputs()
 
         self.earlier = self.root / "earlier.json"
         campaign.write_json(self.earlier, {
@@ -87,12 +91,17 @@ class CampaignTests(unittest.TestCase):
             "comparison": {"max_abs_diff": 0, "nmse": 0, "top_k": 10, "top_k_min": 1,
                            "same_top_token": True, "reject_nonfinite": True},
             "resident_reference": {"bos_origin": "fixture"},
-            "cases": [{"id": case, **tokens,
+            "cases": [{"id": case, **tokens, "prompt_sha256": digest(case.encode()),
                        "rendered_prompt_sha256": digest(f"Rendered {case}".encode()),
                        "resident_row_sha256_by_fed_tokens": {str(step): "0" * 64 for step in STEPS}}
                       for case in CASES],
         })
         self.declaration = self.root / "declaration.json"
+
+    def write_inputs(self, **changes):
+        campaign.write_json(self.resident / "inputs.json", {
+            "model": dict(self.model),
+            "prompts": {case: digest(case.encode()) for case in CASES}, **changes})
 
     def declare(self):
         campaign.declare(argparse.Namespace(
@@ -148,6 +157,32 @@ class CampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "teacher_forced_token_ids differs"):
             self.declare()
         self.assertFalse(self.declaration.exists())
+
+    def test_declare_refuses_export_of_another_model_file(self):
+        self.write_inputs(model={**self.model, "sha256": "9" * 64})
+        with self.assertRaisesRegex(SystemExit, "another model file"):
+            self.declare()
+        self.assertFalse(self.declaration.exists())
+
+    def test_declare_refuses_export_without_recorded_inputs(self):
+        (self.resident / "inputs.json").unlink()
+        with self.assertRaisesRegex(SystemExit, "inputs.json"):
+            self.declare()
+        self.assertFalse(self.declaration.exists())
+
+    def test_declare_refuses_export_of_another_prompt_file(self):
+        self.write_inputs(prompts={case: "8" * 64 for case in CASES})
+        with self.assertRaisesRegex(SystemExit, "another prompt file"):
+            self.declare()
+        self.assertFalse(self.declaration.exists())
+
+    def test_seal_refuses_capture_of_another_model_file(self):
+        self.declare()
+        campaign.write_json(self.root / "512/stream.json", {
+            "cache_slots": 512, "model": {**self.model, "sha256": "9" * 64}})
+        with self.assertRaisesRegex(SystemExit, "another model file"):
+            self.seal()
+        self.assertFalse((self.root / "sealed/receipt.json").exists())
 
     def prepare_unbound(self):
         preparation = campaign.read_json(ROOT / "bench/moe-streaming/parity-preparation.json")
@@ -215,6 +250,20 @@ class CampaignTests(unittest.TestCase):
         args = self.prepare_unbound()
         (self.resident / "greeting-ru/rendered.txt").write_bytes(b"Rendered something else")
         with self.assertRaisesRegex(SystemExit, "rendered prompt"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_export_of_another_model_file(self):
+        args = self.prepare_unbound()
+        self.write_inputs(model={**self.model, "sha256": "9" * 64})
+        with self.assertRaisesRegex(SystemExit, "another model file"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_export_of_another_prompt_file(self):
+        args = self.prepare_unbound()
+        self.write_inputs(prompts={case: "8" * 64 for case in CASES})
+        with self.assertRaisesRegex(SystemExit, "another prompt file"):
             campaign.freeze_reference(args)
         self.assertFalse(self.declaration.exists())
 
