@@ -127,7 +127,11 @@ struct Scene {
             if (confirm) {
                 panel = Panel::Reply;
                 if (worker_) {
-                    turn_ = worker_->start(prompt(), std::string(questions[choice]));
+                    turn_ = worker_->start(
+                        prompt(),
+                        std::string(questions[choice]) +
+                            "\nReply as Mara. Rephrase only this fact in one short line: " +
+                            std::string(authored_reply()));
                     reply_id_ = turn_;
                     if (trace_)
                         trace_->mark(now, turn_ ? "accepted" : "fallback_busy", turn_);
@@ -187,8 +191,6 @@ struct Scene {
         else
             role += "The gate is locked. The traveller has no key. ";
         role += world.objective();
-        role += " Rephrase this answer in character, keeping every fact: ";
-        role += authored_reply();
         return role;
     }
 
