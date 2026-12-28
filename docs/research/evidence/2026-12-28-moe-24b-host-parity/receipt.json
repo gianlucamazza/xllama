@@ -1,0 +1,34 @@
+{
+  "schema": "xllama-moe-parity-receipt-v1",
+  "declaration_sha256": "2c318da4439f540a1f2f9b4c68d8bcf0315a39f1180f332ee5eb0937432d2156",
+  "candidate_commit": "912f0f3ae7a4a28939dd318d60e9febde1deee98",
+  "cpu_kernel_review": "Source review of patches/moe/0001-cpu-expert-stream-buffer.patch at 912f0f3a (same patch bytes as the M2.3 campaign): both arms call ggml_compute_forward_mul_mat_id_expert in the same shared library; only the expert slice pointer differs",
+  "cpu_settings": {
+    "platform": "Linux x86-64",
+    "cpu": "11th Gen Intel Core i7-1165G7",
+    "compiler": "c++ (GCC) 16.2.1 20260810",
+    "cmake": {
+      "CMAKE_BUILD_TYPE": "Debug",
+      "GGML_NATIVE": "OFF",
+      "GGML_AVX2": "ON",
+      "GGML_AVX512": "OFF",
+      "GGML_OPENMP": "ON",
+      "GGML_BLAS": "OFF",
+      "GGML_CUDA": "OFF",
+      "XLLAMA_NATIVE_OPT": "OFF"
+    },
+    "environment": {
+      "GGML_CPU_DISABLE_FUSION": "1"
+    },
+    "threads": 1,
+    "context": 512,
+    "n_batch": 512,
+    "n_ubatch": 512,
+    "repacking": false,
+    "flash_attention": false
+  },
+  "streamed_build_sha256": {
+    "2": "222f7015fd550a86ed9fad48f4c8df677275c281b18b3173c9b87586e6cb90da",
+    "512": "222f7015fd550a86ed9fad48f4c8df677275c281b18b3173c9b87586e6cb90da"
+  }
+}

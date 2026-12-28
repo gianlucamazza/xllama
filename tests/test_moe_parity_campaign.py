@@ -149,6 +149,132 @@ class CampaignTests(unittest.TestCase):
             self.declare()
         self.assertFalse(self.declaration.exists())
 
+    def prepare_unbound(self):
+        preparation = campaign.read_json(ROOT / "bench/moe-streaming/parity-preparation.json")
+        self.checkpoint = self.root / "fixture.gguf"
+        self.checkpoint.write_bytes(b"fixture checkpoint")
+        preparation["checkpoint"].update(bytes=self.checkpoint.stat().st_size,
+                                         sha256=self.identity["checkpoint_sha256"])
+        preparation["template_sha256"] = self.identity["template_sha256"]
+        for case in preparation["cases"]:
+            prompt = self.root / case["prompt"]
+            prompt.parent.mkdir(exist_ok=True)
+            prompt.write_bytes(case["id"].encode())
+            case["prompt_sha256"] = digest(prompt.read_bytes())
+        self.preparation = self.root / "preparation.json"
+        campaign.write_json(self.preparation, preparation)
+        (self.build / "bin/moe-resident-reference").write_bytes(b"resident binary")
+        return argparse.Namespace(declaration=self.preparation, resident=self.resident,
+                                  build=self.build, candidate=CANDIDATE,
+                                  output=self.declaration, checkpoint=self.checkpoint)
+
+    def test_freeze_initial_reference_then_compare_all_pairs(self):
+        args = self.prepare_unbound()
+        original = self.preparation.read_bytes()
+        campaign.freeze_reference(args)
+        result = campaign.read_json(self.declaration)
+        self.assertEqual(self.preparation.read_bytes(), original)
+        self.assertEqual(result["source"]["upstream_candidate_commit"], CANDIDATE)
+        self.assertEqual(result["source"]["preparation_sha256"], digest(original))
+        self.assertEqual(result["execution"]["reference_rows_after_feeding"], STEPS)
+        self.assertEqual(result["tokenizer_sha256"], self.identity["tokenizer_sha256"])
+        self.assertEqual(result["cases"][0]["prompt_token_ids"], PROMPT)
+        self.assertEqual(result["cases"][0]["teacher_forced_token_ids"], CONTINUATION)
+        self.assertEqual(result["results"]["full_checkpoint_parity"], "NOT_RUN")
+        self.assertEqual(result["results"]["resident_rows"], 24)
+        self.assertIsNone(result["results"]["model_runs"])
+        self.seal()
+        code, report = self.verify()
+        self.assertEqual(code, 0, report)
+        self.assertEqual((report["resident_rows"], len(report["pairs"])), (24, 48))
+
+    def test_freeze_refuses_already_bound_preparation(self):
+        args = self.prepare_unbound()
+        preparation = campaign.read_json(self.preparation)
+        preparation["cases"][0]["prompt_token_ids"] = PROMPT
+        campaign.write_json(self.preparation, preparation)
+        with self.assertRaisesRegex(SystemExit, "unbound"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_wrong_checkpoint(self):
+        args = self.prepare_unbound()
+        self.checkpoint.write_bytes(b"wrong size")
+        with self.assertRaisesRegex(SystemExit, "checkpoint size"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_changed_prompt(self):
+        args = self.prepare_unbound()
+        (self.root / "prompts/greeting-ru.txt").write_bytes(b"changed")
+        with self.assertRaisesRegex(SystemExit, "prompt SHA-256"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_export_rendered_from_another_prompt(self):
+        args = self.prepare_unbound()
+        (self.resident / "greeting-ru/rendered.txt").write_bytes(b"Rendered something else")
+        with self.assertRaisesRegex(SystemExit, "rendered prompt"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_nonfinite_resident_row(self):
+        args = self.prepare_unbound()
+        path = self.resident / "greeting-ru/row-1.bin"
+        path.write_bytes(struct.pack("<12f", *([float("nan")] * 12)))
+        with self.assertRaisesRegex(SystemExit, "nonfinite"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_invalid_token_id(self):
+        args = self.prepare_unbound()
+        path = self.resident / "greeting-ru/tokens.json"
+        data = campaign.read_json(path)
+        data["teacher_forced_token_ids"][0] = True
+        campaign.write_json(path, data)
+        with self.assertRaisesRegex(SystemExit, "valid token IDs"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_does_not_replace_existing_declaration(self):
+        args = self.prepare_unbound()
+        self.declaration.write_bytes(b"frozen")
+        with self.assertRaisesRegex(SystemExit, "already exists"):
+            campaign.freeze_reference(args)
+        self.assertEqual(self.declaration.read_bytes(), b"frozen")
+
+    def test_freeze_refuses_preparation_with_parity_result(self):
+        args = self.prepare_unbound()
+        preparation = campaign.read_json(self.preparation)
+        preparation["results"]["full_checkpoint_parity"] = "PASS"
+        campaign.write_json(self.preparation, preparation)
+        with self.assertRaisesRegex(SystemExit, "unbound"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_mismatched_checkpoint_hash(self):
+        args = self.prepare_unbound()
+        self.identity["checkpoint_sha256"] = "f" * 64
+        with self.assertRaisesRegex(SystemExit, "checkpoint SHA-256"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_duplicate_preparation_keys(self):
+        args = self.prepare_unbound()
+        raw = self.preparation.read_text().replace(
+            '"model_runs": 0,', '"model_runs": 1, "model_runs": 0,')
+        self.preparation.write_text(raw)
+        with self.assertRaisesRegex(SystemExit, "duplicate JSON key"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
+    def test_freeze_refuses_unexpected_case_directory(self):
+        args = self.prepare_unbound()
+        (self.resident / "extra").mkdir()
+        with self.assertRaisesRegex(SystemExit, "four declared case directories"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
     def test_captures_cannot_be_swapped(self):
         self.declare()
         campaign.write_json(self.root / "2/stream.json", {"cache_slots": 512})

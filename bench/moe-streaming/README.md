@@ -119,6 +119,74 @@ This strict diagnostic requires zero numeric difference and identical top-token/
 
 Existing comparator tests and synthetic equal/different-row controls were run during preparation. They validate the comparison tool, not MoE model parity. Runtime export/wiring and full-checkpoint parity remain PR 2 work.
 
+## Preparing the first verifier-compatible 24B declaration
+
+M2.4 uses the existing [unbound 24B preparation](parity-preparation.json), not
+a copy of the 8B token IDs, tokenizer or row hashes. The preparation remains
+unchanged. The contributor's
+[two-send, 511-slot Linux comparison](https://github.com/gianlucamazza/xllama/issues/480#issuecomment-8146114411)
+is useful complementary evidence; its file-backed full CPU control, sequence,
+cache capacity and prefill positions are not this campaign.
+
+Run on a suitably provisioned x86-64 Linux host. The full reference loads the
+checkpoint without mmap or lazy weights, so verify sufficient RAM for both
+weights and inference. Set `MODEL` to the exact pinned GGUF and `OUT` to a
+fresh directory outside Git. Verify the original checkpoint bytes and SHA-256,
+template, four prompt hashes, prepared source and build before inference.
+Install the existing numeric/GGUF test requirements (NumPy and gguf-py).
+
+```bash
+CANDIDATE=$(git rev-parse HEAD)
+scripts/apply-moe-patches.sh
+cmake --preset linux-moe
+cmake --build build/linux-moe --target moe-resident-reference moe-streamed-capture -j4
+export GGML_CPU_DISABLE_FUSION=1
+build/linux-moe/bin/moe-resident-reference "$MODEL" "$OUT/resident" \
+  bench/moe-streaming/prompts/{greeting-ru,arithmetic-it,code-en,prose-it}.txt
+DECL=bench/moe-streaming/parity-preparation-24b-v080.json # committed; another candidate or pin takes a new name
+python3 scripts/moe-parity-campaign.py freeze bench/moe-streaming/parity-preparation.json \
+  --checkpoint "$MODEL" --resident "$OUT/resident" --build build/linux-moe \
+  --candidate "$CANDIDATE" --output "$DECL"
+python3 scripts/verify-moe-parity.py "$DECL" "$OUT/resident" --reference-only
+```
+
+The `freeze` command accepts only an unbound preparation. It checks the
+checkpoint and prompt bindings, takes IDs and complete-row hashes from the
+actual resident export, binds the prepared source and library hashes, and
+uses the existing verifier to preflight all 24 rows before writing a new
+declaration. It refuses an export whose rendered prompt does not contain the prepared
+prompt, and it refuses to overwrite an existing declaration. The export does
+not record the hash of the model file it loaded, so the checkpoint binding
+rests on the operator running the exporter on the file given to `freeze`. A successful
+reference preflight proves consistency of the supplied export and declaration,
+not that the recorded exporter invocation or kernel dispatch was independently
+attested. Keep the actual command, successful exit, build and source receipts
+with the raw files. The number of executions is not inferred from exported
+rows.
+
+Review and commit the new declaration **before** either streamed run. Use the
+same verified model and CPU build with the already existing two-cache harness:
+
+```bash
+build/linux-moe/bin/moe-streamed-capture "$MODEL" "$OUT/resident" "$OUT/cache-2" 2
+build/linux-moe/bin/moe-streamed-capture "$MODEL" "$OUT/resident" "$OUT/cache-512" 512
+python3 scripts/moe-parity-campaign.py seal "$DECL" \
+  --resident "$OUT/resident" --build build/linux-moe --checkpoint "$MODEL" \
+  --candidate "$CANDIDATE" --streamed-2 "$OUT/cache-2" --streamed-512 "$OUT/cache-512" \
+  --kernel-review "reference to the CPU kernel equivalence review" --output "$OUT/sealed"
+python3 scripts/verify-moe-parity.py "$DECL" "$OUT/resident" \
+  --streamed-2 "$OUT/cache-2" --streamed-512 "$OUT/cache-512" \
+  --receipt "$OUT/sealed/receipt.json"
+```
+
+Keep the reviewed compiled source commit as `--candidate` after the declaration
+commit; do not substitute the later documentation-only commit. Retain all failed and invalid-input results.
+Zero error across all 48 required pairs completes this strict numerical
+diagnostic only; separate native worker/ownership, Windows and console
+acceptance remains with [#480](https://github.com/gianlucamazza/xllama/issues/480)
+and [#481](https://github.com/gianlucamazza/xllama/issues/481). GPU and
+cache policy are independent gates.
+
 ## Reproducing the 8B resident reference
 
 The [8B declaration](parity-preparation-8b.json) records a resident-only CPU export from the complete checkpoint. It binds the input and output hashes, frozen token IDs, model settings and build receipt. Its candidate identity stays empty: it is the reference that later declarations are checked against.
