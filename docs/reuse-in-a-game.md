@@ -103,8 +103,9 @@ validation command also requires Gaming Services.
 ## Playable scene
 
 The separate [Lantern Gate target](../demo/lantern-gate/README.md) uses
-the same GDK PC configuration. It runs with authored dialogue. The worker
-below is exercised independently by the smoke executable.
+the same GDK PC configuration. Supply a local instruction GGUF with
+`--model` to enable the worker below. Without a model the scene uses authored
+replies. The quest is independent of model output.
 
 ## Asynchronous dialogue
 
@@ -123,7 +124,10 @@ busy session as a failure. The frame loop never takes that lock.
    Consume the terminal update before starting another turn. Only successful
    replies enter history. Each request uses a full prompt fitted to the
    resident tokenizer and context.
-4. Destroy the worker before shutting down the runtime. Destruction requests
+4. On replay, cancel the current turn, call `reset_history()` and keep polling
+   until the terminal update is consumed. The next request begins with an
+   empty conversation on the same resident model.
+5. Destroy the worker before shutting down the runtime. Destruction requests
    cancellation and joins the thread. An in-progress model load must return
    before shutdown can finish.
 

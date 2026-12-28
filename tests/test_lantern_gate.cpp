@@ -191,4 +191,141 @@ TEST_CASE("lantern gate: stick drift, held direction, disconnect and keyboard ta
     scene.tick({Direction::East});
     CHECK(scene.world.player() == Tile{7, 7});
 }
+
+using namespace std::chrono_literals;
+
+struct SlowGuard : xllama::Session {
+    std::atomic<int> stage{0};
+    std::vector<std::string> prompts;
+    int count_tokens(const std::string&) override {
+        return 64;
+    }
+    int context_length() const override {
+        return 1024;
+    }
+    xllama::InferenceResult generate(const xllama::GenerateParams& request) override {
+        prompts.push_back(request.prompt);
+        xllama::InferenceResult result;
+        if (stage == 0) {
+            request.on_token("Key \xe2");
+            stage = 1;
+            while (stage == 1 && !*request.abort_flag)
+                std::this_thread::sleep_for(1ms);
+            request.on_token("\x80\x94 west");
+            while (stage == 2 && !*request.abort_flag)
+                std::this_thread::sleep_for(1ms);
+            request.on_token("late");
+        }
+        result.success = true;
+        result.output_text = stage == 4 ? "  " : "Gate unlocked";
+        return result;
+    }
+};
+
+struct Conversation {
+    xllama::SessionHub hub;
+    SlowGuard* guard;
+    xllama::Dialogue worker;
+    Scene scene;
+    Conversation() : worker(hub, parameters(), 36), scene(&worker) {
+        auto fake = std::make_unique<SlowGuard>();
+        guard = fake.get();
+        hub.session = std::move(fake);
+        hub.params = parameters();
+        hub.model = hub.params.model_path;
+        approach();
+    }
+    static xllama::SessionParams parameters() {
+        xllama::SessionParams params;
+        params.model_path = "guard.gguf";
+        return params;
+    }
+    void approach() {
+        walk(scene.world, Direction::North, 7);
+        walk(scene.world, Direction::East, 1);
+        confirm();
+        REQUIRE(scene.panel == Panel::Questions);
+    }
+    void confirm() {
+        scene.tick({Direction::Still, 0, true});
+        scene.tick({});
+    }
+    void wait_for(std::string_view text) {
+        const auto limit = Scene::Clock::now() + 5s;
+        while (scene.reply() != text && Scene::Clock::now() < limit) {
+            scene.tick({});
+            std::this_thread::sleep_for(1ms);
+        }
+        REQUIRE(scene.reply() == text);
+    }
+};
+
+TEST_CASE_FIXTURE(Conversation, "lantern gate: split UTF-8, range cancellation and late output") {
+    confirm();
+    wait_for("Key ");
+    guard->stage = 2;
+    wait_for("Key — west");
+    scene.tick({Direction::West});
+    CHECK(scene.panel == Panel::Explore);
+    CHECK(scene.world.player() == Tile{6, 2});
+    CHECK_FALSE(scene.world.gate_open());
+    CHECK(scene.reply().find("late") == std::string_view::npos);
+    scene.tick({});
+    scene.tick({Direction::North});
+    confirm();
+    CHECK(scene.panel == Panel::Locked);
+}
+
+TEST_CASE_FIXTURE(Conversation, "lantern gate: timeout falls back and voluntary cancel closes") {
+    confirm();
+    wait_for("Key ");
+    SUBCASE("timeout") {
+        scene.tick({}, Scene::Clock::now() + 91s);
+        CHECK(scene.source() == "SCRIPTED FALLBACK");
+        CHECK(scene.reply().find("west well") != std::string_view::npos);
+    }
+    SUBCASE("explicit cancel") {
+        scene.tick({Direction::Still, 0, false, true});
+        CHECK(scene.panel == Panel::Explore);
+    }
+}
+
+TEST_CASE_FIXTURE(Conversation,
+                  "lantern gate: replies cannot unlock, facts update and replay forgets") {
+    guard->stage = 3;
+    confirm();
+    wait_for("Gate unlocked");
+    CHECK_FALSE(scene.world.gate_open());
+    CHECK(guard->prompts.back().find("has no key") != std::string::npos);
+    scene.tick({Direction::West});
+    walk(scene.world, Direction::South, 3);
+    walk(scene.world, Direction::West, 2);
+    confirm();
+    REQUIRE(scene.world.has_key());
+    walk(scene.world, Direction::East, 3);
+    walk(scene.world, Direction::North, 3);
+    confirm();
+    confirm();
+    wait_for("Gate unlocked");
+    CHECK(guard->prompts.back().find("carries the brass key") != std::string::npos);
+    CHECK(guard->prompts.back().find("Gate unlocked") != std::string::npos);
+    scene.tick({Direction::West});
+    scene.tick({Direction::North});
+    confirm();
+    scene.tick({Direction::North});
+    REQUIRE(scene.world.quest() == Quest::Finished);
+    confirm();
+    approach();
+    confirm();
+    wait_for("Gate unlocked");
+    CHECK(guard->prompts.back().find("Gate unlocked") == std::string::npos);
+    CHECK(guard->prompts.back().find("has no key") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(Conversation, "lantern gate: blank completion uses the clue") {
+    guard->stage = 4;
+    confirm();
+    wait_for("I left it on the stones by the west well. Look for the blue lantern.");
+    CHECK(scene.source() == "SCRIPTED FALLBACK");
+}
 } // namespace

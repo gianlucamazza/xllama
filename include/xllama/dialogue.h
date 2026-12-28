@@ -31,6 +31,9 @@ class Dialogue {
     // Returns zero if busy, including an unread terminal update.
     uint64_t start(std::string system, std::string user);
     bool cancel(uint64_t turn);
+    // Drop prior turns before the next request, even if an old turn is
+    // draining. The caller still cancels and polls that turn as usual.
+    void reset_history();
     std::optional<DialogueUpdate> poll();
 
   private:
@@ -44,6 +47,7 @@ class Dialogue {
     std::mutex mutex_;
     std::condition_variable ready_;
     std::atomic<bool> abort_{false};
+    bool reset_history_ = false;
     bool closing_ = false;
     bool active_ = false;
     uint64_t turn_ = 0;

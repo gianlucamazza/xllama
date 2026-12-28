@@ -1,21 +1,32 @@
 # The Lantern Gate
 
-A single offline courtyard quest for Windows x64. Mara has three authored
-answers per quest stage. The demo needs no network, model or account for
-standalone play. The game uses Windows Direct2D, DirectWrite and XInput.
+A single offline courtyard quest for Windows x64. Mara can answer three
+questions per quest stage using a local instruction GGUF or authored lines.
+The game uses Windows Direct2D, DirectWrite and XInput. No model is bundled
+or downloaded.
 
 ## Play
 
-Keep the executable, configuration and logos together. From the extracted
-folder run the following command in PowerShell. The build uses the Microsoft
-Visual C++ x64 runtime.
+Keep the extracted files together. Double-click `Play.cmd` for scripted
+dialogue or drop one local instruction GGUF onto it for CPU generation.
+The build uses the Microsoft Visual C++ x64 runtime. In PowerShell, choose
+one of these commands, substituting your model path.
 
 ```powershell
 .\xllama-lantern-gate.exe --standalone
+.\xllama-lantern-gate.exe --standalone --model "C:\Models\LFM2.5-350M-QAD-Q4_0.gguf"
 ```
 
 Omit `--standalone` to test Gaming Runtime initialization with Gaming Services.
-Both modes play the same scripted scene.
+Both launch modes support local generation. The first question loads the
+model. Move away or close the dialogue to interrupt Mara. Return to ask a
+new question. Replay clears the conversation while keeping the model resident.
+
+The panel distinguishes local generation from scripted replies. A missing,
+unloadable or busy model, empty response or 90-second deadline selects the
+authored line. Large models may take time to finish loading after cancellation.
+Generated directions can be wrong. The objective and inventory always reflect
+the actual quest, and only the player can pick up the key or open the gate.
 
 | Action                    | Keyboard       | First Xbox controller |
 | ------------------------- | -------------- | --------------------- |

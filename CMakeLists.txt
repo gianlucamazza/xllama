@@ -298,13 +298,13 @@ if(XLLAMA_TARGET STREQUAL "gdk-pc")
     add_executable(xllama-lantern-gate WIN32 demo/lantern-gate/main.cpp)
     set_target_properties(xllama-lantern-gate PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lantern-gate")
-    target_compile_definitions(xllama-lantern-gate PRIVATE NOMINMAX UNICODE _UNICODE)
+    target_compile_definitions(xllama-lantern-gate PRIVATE NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
     target_link_libraries(xllama-lantern-gate PRIVATE d2d1 dwrite xinput)
 
     function(xllama_gdk_app target directory)
         target_link_libraries(${target} PRIVATE xllama
             "${XLLAMA_GDK_GAMEKIT}/Lib/amd64/xgameruntime.lib")
-        set(assets "${CMAKE_CURRENT_SOURCE_DIR}/${directory}/MicrosoftGame.config"
+        set(assets ${ARGN} "${CMAKE_CURRENT_SOURCE_DIR}/${directory}/MicrosoftGame.config"
             "${CMAKE_CURRENT_SOURCE_DIR}/uwp/Assets/StoreLogo.png"
             "${CMAKE_CURRENT_SOURCE_DIR}/uwp/Assets/Square150x150Logo.png"
             "${CMAKE_CURRENT_SOURCE_DIR}/uwp/Assets/Square44x44Logo.png")
@@ -314,7 +314,8 @@ if(XLLAMA_TARGET STREQUAL "gdk-pc")
                 "$<TARGET_FILE_DIR:${target}>" VERBATIM)
     endfunction()
     xllama_gdk_app(xllama-gdk-smoke tests/gdk-pc)
-    xllama_gdk_app(xllama-lantern-gate demo/lantern-gate)
+    xllama_gdk_app(xllama-lantern-gate demo/lantern-gate
+        "${CMAKE_CURRENT_SOURCE_DIR}/demo/lantern-gate/Play.cmd")
     return()
 endif()
 

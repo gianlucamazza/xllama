@@ -3,12 +3,15 @@
 #include "art.h"
 #include "scene.h"
 
+#include <array>
 #include <chrono>
+#include <deque>
 #include <memory>
 #include <string>
 
 // clang-format off
 #include <windows.h>
+#include <shellapi.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -36,8 +39,7 @@ class View {
     }
     void text(std::string_view s, float x, float y, float w, float h, unsigned color,
               IDWriteTextFormat* font) {
-        // Authored copy is ASCII. The streaming integration will decode UTF-8.
-        const std::wstring line(s.begin(), s.end());
+        const auto line = xllama::utf8_to_wstring(std::string(s));
         brush_->SetColor(D2D1::ColorF(color));
         target_->DrawText(line.data(), static_cast<UINT32>(line.size()), font,
                           D2D1::RectF(x, y, x + w, y + h), brush_.Get(),
@@ -88,7 +90,7 @@ class View {
                          body_.Get());
                 }
             } else
-                paragraph(scene.reply(), 469, white);
+                text(scene.reply(), 1008, 465, 390, 186, white, body_.Get());
         } else if (scene.panel == Panel::Locked) {
             label("NORTH GATE", 419, gold);
             paragraph("The brass lock won't turn. Ask Mara about the missing key.", 467, white);
@@ -97,7 +99,7 @@ class View {
             paragraph("Mara keeps watch beside the north gate. Approach her to ask a question.",
                       465, muted);
         }
-        label("SCRIPTED DIALOGUE", 665, muted);
+        label(scene.source(), 665, muted);
         if (finished) {
             label(pad ? "A     Play again" : "ENTER     Play again", 742, white);
         } else if (scene.panel == Panel::Explore) {
@@ -105,6 +107,8 @@ class View {
             label(pad ? "A     Interact" : "E / ENTER     Interact", 784, white);
             label(pad ? "B     Close dialogue" : "ESC     Close dialogue", 826, white);
         } else {
+            if (scene.panel == Panel::Reply)
+                label(pad ? "LEFT STICK     Walk away" : "WASD / ARROWS     Walk away", 742, white);
             if (questions)
                 label(pad ? "D-PAD     Choose" : "UP / DOWN     Choose", 742, white);
             label(pad ? "A     Continue" : "E / ENTER     Continue", 784, white);
@@ -200,31 +204,54 @@ class View {
     }
 };
 
-Input read_input(bool& pad) {
-    auto key = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-    int x = int(key('D') || key(VK_RIGHT)) - int(key('A') || key(VK_LEFT));
-    int y = int(key('S') || key(VK_DOWN)) - int(key('W') || key(VK_UP));
-    Input in{Direction::Still, y, key('E') || key(VK_RETURN), key(VK_ESCAPE)};
-    if (x || y || in.confirm || in.cancel) {
-        pad = false;
-        if (x || y)
-            in.move = std::abs(x) > std::abs(y) ? (x > 0 ? Direction::East : Direction::West)
-                                                : (y > 0 ? Direction::South : Direction::North);
-    } else {
-        XINPUT_STATE state{};
-        if (XInputGetState(0, &state) == ERROR_SUCCESS) {
-            const auto& g = state.Gamepad;
-            in = controller_input(
-                g.sThumbLX, g.sThumbLY, (g.wButtons & XINPUT_GAMEPAD_DPAD_UP) != 0,
-                (g.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) != 0, (g.wButtons & XINPUT_GAMEPAD_A) != 0,
-                (g.wButtons & XINPUT_GAMEPAD_B) != 0);
-            if (in.move != Direction::Still || in.confirm || in.cancel || in.menu)
-                pad = true;
-        } else
-            pad = false;
+// Consume a press and its release on separate ticks even when a slow
+// render frame contains both messages. The scene handles held-key repeat.
+struct Keyboard {
+    std::array<bool, 256> held{};
+    std::deque<std::pair<WPARAM, bool>> changes;
+
+    void record(const MSG& msg) {
+        if (msg.message == WM_KILLFOCUS) {
+            changes.clear();
+            held.fill(false);
+        } else if (msg.wParam < held.size() &&
+                   (msg.message == WM_KEYUP ||
+                    (msg.message == WM_KEYDOWN && !(msg.lParam & (1L << 30))))) {
+            changes.emplace_back(msg.wParam, msg.message == WM_KEYDOWN);
+        }
     }
-    return in;
-}
+
+    Input read(bool& pad) {
+        if (!changes.empty()) {
+            const auto [vk, down] = changes.front();
+            held[vk] = down;
+            changes.pop_front();
+        }
+        auto key = [this](int vk) { return held[vk]; };
+        int x = int(key('D') || key(VK_RIGHT)) - int(key('A') || key(VK_LEFT));
+        int y = int(key('S') || key(VK_DOWN)) - int(key('W') || key(VK_UP));
+        Input in{Direction::Still, y, key('E') || key(VK_RETURN), key(VK_ESCAPE)};
+        if (x || y || in.confirm || in.cancel) {
+            pad = false;
+            if (x || y)
+                in.move = std::abs(x) > std::abs(y) ? (x > 0 ? Direction::East : Direction::West)
+                                                    : (y > 0 ? Direction::South : Direction::North);
+        } else {
+            XINPUT_STATE state{};
+            if (XInputGetState(0, &state) == ERROR_SUCCESS) {
+                const auto& g = state.Gamepad;
+                in = controller_input(
+                    g.sThumbLX, g.sThumbLY, (g.wButtons & XINPUT_GAMEPAD_DPAD_UP) != 0,
+                    (g.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) != 0,
+                    (g.wButtons & XINPUT_GAMEPAD_A) != 0, (g.wButtons & XINPUT_GAMEPAD_B) != 0);
+                if (in.move != Direction::Still || in.confirm || in.cancel || in.menu)
+                    pad = true;
+            } else
+                pad = false;
+        }
+        return in;
+    }
+};
 
 LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_DESTROY) {
@@ -234,7 +261,7 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     return DefWindowProcW(window, message, w, l);
 }
 
-int play(HINSTANCE instance) {
+int play(HINSTANCE instance, const std::string& path) {
     WNDCLASSW cls{};
     cls.hInstance = instance;
     cls.lpszClassName = L"LanternGate";
@@ -257,7 +284,17 @@ int play(HINSTANCE instance) {
     auto last = Clock::now();
     constexpr double dt = 1.0 / 60;
     double elapsed = 0;
-    Scene scene;
+    xllama::SessionHub hub;
+    std::unique_ptr<xllama::Dialogue> dialogue;
+    if (!path.empty()) {
+        xllama::SessionParams params;
+        params.model_path = path;
+        params.n_ctx = 1024;
+        params.n_threads = 3;
+        dialogue = std::make_unique<xllama::Dialogue>(hub, params, 36);
+    }
+    Scene scene(dialogue.get());
+    Keyboard keyboard;
     bool pad = false;
     int tick = 0, x = Art::sx(Courtyard::spawn), y = Art::sy(Courtyard::spawn);
     for (;;) {
@@ -265,6 +302,7 @@ int play(HINSTANCE instance) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT)
                 return 0;
+            keyboard.record(msg);
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -272,6 +310,7 @@ int play(HINSTANCE instance) {
         elapsed += std::min(0.1, std::chrono::duration<double>(now - last).count());
         last = now;
         if (IsIconic(window) || GetForegroundWindow() != window) {
+            keyboard = {};
             elapsed = 0;
             Sleep(25);
             continue;
@@ -280,10 +319,10 @@ int play(HINSTANCE instance) {
             Sleep(1);
             continue;
         }
-        const Input input = read_input(pad);
         while (elapsed >= dt) {
+            const Input input = keyboard.read(pad);
             const bool replay = scene.world.quest() == Quest::Finished;
-            scene.tick(input);
+            scene.tick(input, now);
             int dx = Art::sx(scene.world.player()) - x, dy = Art::sy(scene.world.player()) - y;
             x += replay ? dx : std::clamp(dx, -4, 4);
             y += replay ? dy : std::clamp(dy, -4, 4);
@@ -299,14 +338,40 @@ int play(HINSTANCE instance) {
 }
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
-    const bool standalone = std::wstring_view(args) == L"--standalone";
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    int argc = 0;
+    auto args = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!args)
+        return 1;
+    bool standalone = false;
+    bool valid = true;
+    std::wstring model;
+    for (int i = 1; i < argc; ++i) {
+        const std::wstring_view arg(args[i]);
+        if (arg == L"--standalone")
+            standalone = true;
+        else if (arg == L"--model" && i + 1 < argc && model.empty()) {
+            model = args[++i];
+            valid = model.size() > 5 && _wcsicmp(model.c_str() + model.size() - 5, L".gguf") == 0 &&
+                    model.find_first_of(L"/\\") != 0 && model.find(L"://") == std::wstring::npos;
+        } else {
+            valid = false;
+            break;
+        }
+    }
+    LocalFree(args);
+    if (!valid) {
+        MessageBoxW(nullptr,
+                    L"Usage: xllama-lantern-gate.exe [--standalone] [--model local-file.gguf]",
+                    L"The Lantern Gate", MB_ICONERROR);
+        return 2;
+    }
     if (!standalone && FAILED(XGameRuntimeInitialize())) {
         MessageBoxW(nullptr, L"Gaming Services unavailable. Run with --standalone to play offline.",
                     L"The Lantern Gate", MB_ICONERROR);
         return 1;
     }
-    const int status = play(instance);
+    const int status = play(instance, xllama::wstring_to_utf8(model));
     if (!standalone)
         XGameRuntimeUninitialize();
     if (status)

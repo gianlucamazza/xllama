@@ -25,7 +25,9 @@ The shared core is platform-agnostic C++17; front-ends are thin:
 - **Core library** (`src/bridge/`, headers in `include/xllama/`) — Linux + UWP.
   The [Lantern Gate demo](../demo/lantern-gate/README.md) keeps the portable
   quest and input rules under `demo/lantern-gate/`. Its Win32 front end renders
-  scripted dialogue through Direct2D and DirectWrite.
+  authored replies or streamed local GGUF text through Direct2D and DirectWrite.
+  The scene polls `Dialogue` with a turn ID, discards late updates and owns
+  quest state independently of the generated text.
   The experimental [GDK PC smoke](reuse-in-a-game.md#gdk-pc-smoke) links the same core into a Windows test executable.
   No WinRT in the headers.
 - **Host front-ends** — `xllama-cli` (inference + `--validate-train-job` /
@@ -1407,7 +1409,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_sampling.cpp`                | `sampling.h` (CLI/Session parity opt-in)                                                                                                                              |
 | `test_state_restore_memory.cpp`    | Public hybrid KV restore with a tiny LFM2, serialized buffer lifetimes, allocation failure, retry and greedy parity                                                   |
 | `test_sdk_consumer.cpp`            | Linux CMake consumer compile, link and upstream header visibility                                                                                                     |
-| `test_lantern_gate.cpp`            | [Lantern Gate courtyard](../demo/lantern-gate/courtyard.h) movement, collision, controller input, scripted dialogue, quest progression and replay                     |
+| `test_lantern_gate.cpp`            | [Lantern Gate courtyard](../demo/lantern-gate/courtyard.h) movement, collision, controller input, scripted and streaming dialogue, quest progression and replay       |
 | `test_dialogue.cpp`                | `dialogue.h` turn admission, cancellation, history, shutdown, failure recovery and optional local GGUF                                                                |
 | `test_session.cpp`                 | `session.h`, `session_hub.h`                                                                                                                                          |
 | `test_session_spec.cpp`            | `session_spec.h`, hub reuse rule                                                                                                                                      |
