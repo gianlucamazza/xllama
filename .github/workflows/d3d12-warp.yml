@@ -17,6 +17,7 @@ on:
       - "include/xllama/reasoning_budget.h"
       - "include/xllama/logit_dump.h"
       - "include/xllama/llama_raii.h"
+      - "include/xllama/llama_batch.h"
       - "include/xllama/json_utils.h"
       - "include/xllama/tensor_capture.h"
       - "src/bridge/d3d12_*"
@@ -196,6 +197,7 @@ jobs:
           include/xllama/*d3d12*
           include/xllama/logit_dump.h
           include/xllama/llama_raii.h
+          include/xllama/llama_batch.h
           include/xllama/json_utils.h
           include/xllama/tensor_capture.h
           shaders/generated/ggml_d3d12_*_dxil.h

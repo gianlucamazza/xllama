@@ -1123,9 +1123,9 @@ long prefill, gets an SSE comment line, `: keepalive` (#581). Clients skip
 comments. The write is how the server notices a client that left: a failed
 write sets the request's abort flag, which ends the prefill inside its batch
 (#580) and releases the session and the compute permit. `xllama.log` then has
-`session generate: aborted (client disconnected)`. The `[llama]` lines before
-it (`failed to compute graph, compute status: 1`, `failed to decode, ret = 2`)
-are llama.cpp reporting that requested abort, not a backend failure (#826;
+`session generate: aborted (client disconnected)`. The `[llama]` line before
+it (`failed to compute graph, compute status: 1`)
+is llama.cpp reporting that requested abort, not a backend failure (#826;
 [sdk/inference.md](sdk/inference.md#gguf-decode-outcomes)). With TCP the first
 write after the peer closed usually still succeeds, so a disconnect is seen
 within about two intervals. `validate-api.sh disconnect` measures it, and
