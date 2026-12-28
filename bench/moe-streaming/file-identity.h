@@ -21,7 +21,17 @@ namespace moe_parity {
 struct FileIdentity {
     std::uintmax_t bytes = 0;
     std::string sha256;
+    std::filesystem::file_time_type modified{};
 };
+
+// Call after the model is loaded: the path must still name the file that was
+// hashed. Size and modification time catch a file replaced or rewritten in
+// between; they are not a second hash.
+inline void require_unchanged(const std::filesystem::path& path, const FileIdentity& hashed) {
+    if (std::filesystem::file_size(path) != hashed.bytes ||
+        std::filesystem::last_write_time(path) != hashed.modified)
+        throw std::runtime_error("file changed after it was hashed: " + path.string());
+}
 
 inline FileIdentity file_identity(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
@@ -31,6 +41,7 @@ inline FileIdentity file_identity(const std::filesystem::path& path) {
     sha256_init(&state);
     std::vector<unsigned char> buffer(1 << 20);
     FileIdentity identity;
+    identity.modified = std::filesystem::last_write_time(path);
     while (file) {
         file.read(reinterpret_cast<char*>(buffer.data()),
                   static_cast<std::streamsize>(buffer.size()));

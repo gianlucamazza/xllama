@@ -148,6 +148,7 @@ int main(int argc, char** argv) {
         xllama::LlamaModelPtr model(llama_model_load_from_file(argv[1], params));
         if (!model)
             throw std::runtime_error("cannot load the streamed GGUF");
+        moe_parity::require_unchanged(argv[1], model_file);
         stream->check_bound();
 
         fs::create_directories(output);
