@@ -17,14 +17,10 @@ a gamepad UI and an opt-in LAN integration surface. The
 
 ## Current follow-up priorities
 
-1. **Engineering consolidation and the next release.** 1.13.0 ships
-   speech-to-text (dictation in the app and the LAN transcription route),
-   the first-launch model choice with no default model, Markdown chat
-   replies, trained models kept apart from downloads, the reasoning tier
-   (`lfm3-1.7b`), Granite, EmbeddingGemma 2 and a reranker, and the llama.cpp
-   v0.8.0 pin qualified in
-   [#741](https://github.com/gianlucamazza/xllama/issues/741); the
-   [release notes](docs/releases/v1.13.0.md) list them. Keep the
+1. **Engineering consolidation and the next release.** Releases 1.13.0 to
+   1.16.0 are out. The release notes list what each one ships:
+   [1.13](docs/releases/v1.13.0.md), [1.14](docs/releases/v1.14.0.md),
+   [1.15](docs/releases/v1.15.0.md) and [1.16](docs/releases/v1.16.0.md). Keep the
    reproducibility, runtime and client validation work in
    [#395](https://github.com/gianlucamazza/xllama/issues/395). Open follow-ups:
    the speech-to-text console gates
@@ -71,12 +67,14 @@ a gamepad UI and an opt-in LAN integration surface. The
    See the [research package](paper/README.md) and
    [benchmark protocol](bench/README.md).
 4. **Catalogue and platform exploration.** Follow the
-   [model candidates tracker](https://github.com/gianlucamazza/xllama/issues/523),
+   [model candidates tracker](https://github.com/gianlucamazza/xllama/issues/1262),
    the [model matrix](docs/model-matrix.md), and the
    [new model types tracker](https://github.com/gianlucamazza/xllama/issues/562).
-   Keep each candidate behind host smoke and console qualification. Keep the
-   models in [#522](https://github.com/gianlucamazza/xllama/issues/522)
-   blocked on the separately tracked llama.cpp pin work. The owner approved a
+   Keep each candidate behind host smoke and console qualification. The
+   llama.cpp v0.8.0 pin shipped in 1.13.0, and
+   [#522](https://github.com/gianlucamazza/xllama/issues/522) is closed. The next pin is
+   proposed in [#1157](https://github.com/gianlucamazza/xllama/issues/1157):
+   the desk check is done, and nothing is bumped without the owner's approval. The owner approved a
    post-M0 evaluation. Selecting a revision and running the full-catalogue
    regression need a separate PR. M1 also requires its own approval and
    either a landed pin bump or an explicit deferral.
