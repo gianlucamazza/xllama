@@ -115,3 +115,52 @@ Sources: [pinned preparation recipe](https://github.com/vetax-by/xllama/blob/61b
 5. **GPU:** no claim of console GPU execution, correctness, fit or speed follows from these CPU/cache/tool checks.
 
 These are artifact, environment and implementation prerequisites, not a request for Stan to repeat information already in the repository. Record new test results on their actual source/package revision and keep fork reproduction separate from upstream acceptance.
+
+## Contributor handoff — 2026-12-28
+
+The latest [24B CPU report](https://github.com/gianlucamazza/xllama/issues/480#issuecomment-8146114411)
+from vetax-by is **contributor-reported**, not an independent replay. The
+two-send LFM2.5-24B-A2B Q4_K_M Linux comparison with a file-backed full CPU
+control and 511 streamed slots reports exact prefill logits and ordered routes
+on its tested inputs. It does not replace the four-case, two-cache,
+teacher-forced M2.4 declaration or establish memory or throughput.
+The [first-declaration procedure](../../bench/moe-streaming/README.md#preparing-the-first-verifier-compatible-24b-declaration)
+reuses the existing exporter, sealer and verifier; a synthetic harness check
+is not a real checkpoint result.
+
+**P0 — M2.4 / #480:** request candidate and checkpoint identities, preparation
+and build receipts, actual row exports and sidecars using the accepted
+declaration; run the strict verifier and retain the contributor's original
+two-send report separately. If a simultaneous resident/streamed run or a
+different file-backed reference is needed, give that protocol its own name
+and declaration before evaluation. No acceptance or catalogue flag follows
+until the relevant gates have passed.
+
+**P0 — M2.5 / #481:** the [Windows Reader candidate](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8146116609)
+is reported to compile and link in an unsigned UWP build; simulated Windows
+calls are not real Windows I/O or console execution. Prefer the
+contributor's focused Reader-only diff against the exact upstream base and
+llama.cpp pin, with authorship intact. Keep UI, activation, policy and GPU
+changes separate. Review against the existing immutable file/slice and lease
+contracts before importing anything. Require actual Windows held-file and
+overlapped I/O completion (including short read, Stop and delayed drain),
+then the integrated package/MSIX identity and Series S acceptance in
+[#692](https://github.com/gianlucamazza/xllama/pull/692). Maintain separate
+CPU and GPU receipts, logical Reader bytes versus physical I/O, sampled
+memory/headroom, normal termination versus mere process absence. No source
+diff or device run is inferred from the reported build; no second Reader
+or broad UI merge is proposed.
+
+**P0 — M2.6:** the [Series S router diagnostic](https://github.com/vetax-by/xllama/issues/3#issuecomment-8146094809)
+reports an 11-coordinate swap in the L34 router input that flips the fourth
+expert in both directions. It is a bounded intervention on that token, not
+a proof of the earlier L21 mechanism or whole-model CPU/hybrid parity.
+Request exact diagnostic package and input witnesses; retain untouched
+controls and the hybrid-release continuity failure. Test the narrow
+input/weight/output boundary and full graph only after the clean Reader and
+CPU source path are separated. GPU enablement remains gated on #421/#422.
+
+The existing [M3 tracker](https://github.com/gianlucamazza/xllama/issues/834)
+owns held-out native route traces and measured cache-policy changes. Do not
+reuse these two sends as independent held-out workloads or infer a new
+default from the 511-slot report.

@@ -7,6 +7,8 @@ declare  writes a declaration for a new llama.cpp pin from a fresh resident expo
          The token IDs, prompts, thresholds and execution settings are copied from
          the earlier declaration, and a changed ID is an error: a new pin gets new
          reference rows, never new questions.
+freeze   binds an initial, unbound preparation to a checked resident export.
+         It cannot replace a declaration or use a previously bound preparation.
 seal     writes the sidecars, the build receipt and the campaign receipt that
          scripts/verify-moe-parity.py reads.
 
@@ -22,6 +24,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 STEPS = [0, 1, 2, 3, 5, 9]
@@ -135,6 +138,136 @@ def declare(args):
     write_json(args.output, declaration)
 
 
+def freeze_reference(args):
+    """Complete an initial four-case preparation, without examining streamed data."""
+    if args.output.exists() or args.output.is_symlink():
+        raise SystemExit(f"declaration already exists: {args.output}")
+    def unique_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise SystemExit(f"duplicate JSON key {key!r} in the preparation")
+            obj[key] = value
+        return obj
+
+    preparation_bytes = args.declaration.read_bytes()
+    declaration = json.loads(preparation_bytes.decode("utf-8"), object_pairs_hook=unique_object)
+    cases = declaration["cases"]
+    expected_cases = {"greeting-ru", "arithmetic-it", "code-en", "prose-it"}
+    if (declaration.get("schema") != "xllama-moe-parity-preparation-v1" or
+            declaration.get("status") != "PREPARED_NOT_EXECUTABLE" or
+            declaration["source"].get("upstream_candidate_commit") is not None or
+            "resident_reference" in declaration or
+            any(key in declaration for key in ("tokenizer_sha256", "vocab_sha256")) or
+            json.dumps(declaration["results"], sort_keys=True) != json.dumps({
+                "model_runs": 0, "full_checkpoint_parity": "NOT_RUN",
+                "console_reproduction": "NOT_RUN", "gpu_correctness": "NOT_RUN",
+            }, sort_keys=True) or
+            len(cases) != len(expected_cases) or
+            {case["id"] for case in cases} != expected_cases or
+            any(case.get("prompt_token_ids") is not None or
+                case.get("teacher_forced_token_ids") is not None or
+                any(key in case for key in ("vocab_size", "bos_token_id",
+                                           "rendered_prompt_sha256",
+                                           "resident_row_sha256_by_fed_tokens"))
+                for case in cases)):
+        raise SystemExit("freeze needs the original unbound preparation")
+    execution = declaration["execution"]
+    for key, expected in {
+        "threads": 1, "context": 512, "cache_slots": [2, 512], "prompt_tokens_max": 128,
+        "teacher_forced_positions_after_prompt": [0, 1, 2, 4, 8],
+    }.items():
+        if json.dumps(execution.get(key)) != json.dumps(expected):
+            raise SystemExit(f"initial preparation: unsupported {key}")
+    if any(key in execution for key in ("reference_rows_after_feeding", "n_batch", "n_ubatch",
+                                        "reference_row_format", "resident_load")):
+        raise SystemExit("freeze needs the original unbound execution settings")
+
+    # Verify the original checkpoint and prompt bytes; never copy 8B identities.
+    if args.checkpoint.stat().st_size != declaration["checkpoint"]["bytes"]:
+        raise SystemExit("checkpoint size differs from the preparation")
+    identity = gguf_hashes(args.checkpoint)
+    if identity["checkpoint_sha256"] != declaration["checkpoint"]["sha256"]:
+        raise SystemExit("checkpoint SHA-256 differs from the preparation")
+    if identity["template_sha256"] != declaration["template_sha256"]:
+        raise SystemExit("checkpoint template SHA-256 differs from the preparation")
+    if {path.name for path in args.resident.iterdir() if path.is_dir()} != expected_cases:
+        raise SystemExit("resident export must contain exactly the four declared case directories")
+
+    commit = llama_commit()
+    declaration["source"] = {
+        "llama_commit": commit,
+        "upstream_candidate_commit": args.candidate,
+        "supersedes": args.declaration.name,
+        "preparation_sha256": hashlib.sha256(preparation_bytes).hexdigest(),
+    }
+    declaration.update(
+        tokenizer_sha256=identity["tokenizer_sha256"],
+        vocab_sha256=identity["vocab_sha256"],
+        tokenizer_hash_basis="SHA-256 of raw GGUF tokenizer.ggml.* records sorted by key name",
+        vocab_hash_basis="SHA-256 of the raw GGUF tokenizer.ggml.tokens record",
+    )
+    execution.update(
+        reference_rows_after_feeding=STEPS,
+        reference_row_format="little-endian float32, one value per token ID in ascending order",
+        resident_load="CPU only; mmap and lazy reads disabled; no extra weight buffers or Flash Attention",
+        n_batch=512, n_ubatch=512,
+    )
+    declaration["resident_reference"] = {
+        **build_settings(args.build),
+        "xllama_build_base_commit": args.candidate,
+        "llama_commit": commit,
+        "exporter_source_sha256": digest_file(ROOT / "bench/moe-streaming/resident-reference.cpp"),
+        "exporter_binary_sha256": digest_file(args.build / "bin/moe-resident-reference"),
+        "shared_library_sha256": library_hashes(args.build),
+        "bos_origin": "resident-reference uses common_tokenize with one required leading BOS",
+    }
+    for case in cases:
+        prompt = f"prompts/{case['id']}.txt"
+        if (case["prompt"] != prompt or
+                digest_file(args.declaration.parent / prompt) != case["prompt_sha256"]):
+            raise SystemExit(f"{case['id']}: prompt SHA-256 differs from the preparation")
+        directory = args.resident / case["id"]
+        tokens = read_json(directory / "tokens.json")
+        for key in ("vocab_size", "bos_token_id", "prompt_token_ids", "teacher_forced_token_ids"):
+            case[key] = tokens[key]
+        case["rendered_prompt_sha256"] = digest_file(directory / "rendered.txt")
+        case["resident_row_sha256_by_fed_tokens"] = {
+            str(step): digest_file(directory / f"row-{step}.bin") for step in STEPS}
+    if len({(case["vocab_size"], case["bos_token_id"]) for case in cases}) != 1:
+        raise SystemExit("resident cases disagree on vocabulary size or BOS ID")
+
+    declaration["results"].update(
+        model_runs=None, resident_cases=4, resident_rows=24,
+        resident_reference="REFERENCE_VERIFIED",
+    )
+    declaration["required_before_execution"] = [
+        "review actual resident invocation, checkpoint identity, source and binary receipts",
+        "commit this declaration before either streamed capture",
+        "review candidate dispatch equivalence: same nonfused, nonrepacked CPU kernels",
+        "complete both streamed captures and verify every declared row",
+    ]
+
+    # The existing verifier is the reference preflight. It checks full finite rows,
+    # token ID types and lengths, template, rendered text and all row hashes.
+    # Do not publish a declaration until it certifies the resident export.
+    with tempfile.TemporaryDirectory() as temporary:
+        candidate = Path(temporary) / "declaration.json"
+        write_json(candidate, declaration)
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/verify-moe-parity.py"),
+             str(candidate), str(args.resident), "--reference-only"],
+            capture_output=True, text=True, check=False)
+        if result.returncode:
+            raise SystemExit(f"resident reference preflight failed: {result.stdout or result.stderr}")
+        report = json.loads(result.stdout)
+        if report["status"] != "REFERENCE_VERIFIED" or report["resident_rows"] != 24:
+            raise SystemExit("resident reference preflight did not verify all 24 rows")
+        # Exclusive creation also guards a race with another freeze.
+        with args.output.open("xb") as file:
+            file.write(candidate.read_bytes())
+
+
 def seal(args):
     identity = gguf_hashes(args.checkpoint)
     settings = build_settings(args.build)
@@ -203,7 +336,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(required=True)
-    for name, function in (("declare", declare), ("seal", seal)):
+    for name, function in (("declare", declare), ("freeze", freeze_reference), ("seal", seal)):
         command = commands.add_parser(name)
         command.set_defaults(function=function)
         command.add_argument("declaration", type=Path)
@@ -212,8 +345,9 @@ def main():
         command.add_argument("--candidate", type=commit_id, default="HEAD",
                              help="the commit both arms were built from")
         command.add_argument("--output", type=Path, required=True)
-        if name == "seal":
+        if name in ("freeze", "seal"):
             command.add_argument("--checkpoint", type=Path, required=True)
+        if name == "seal":
             command.add_argument("--streamed-2", type=Path, required=True)
             command.add_argument("--streamed-512", type=Path, required=True)
             command.add_argument("--kernel-review", required=True,
