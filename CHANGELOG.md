@@ -9,6 +9,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Entries for the next release are in [`changelog.d/`](changelog.d/README.md), one file per change.
 
+## [1.16.1]
+
+User-facing notes: [docs/releases/v1.16.1.md](docs/releases/v1.16.1.md).
+
+- **The GGUF path calls llama.cpp through `llama_batch_ext` and `llama_process`.**
+  llama.cpp deprecates `llama_decode`, `llama_encode` and the `llama_batch`
+  helpers after v0.8.0. Results do not change: on the current pin the old calls
+  already converted to the new ones, and the logit dumps of every generative
+  catalogue GGUF are byte-identical before and after. In `xllama.log`, an
+  aborted prefill no longer has llama.cpp's `failed to decode, ret = 2` line;
+  the `failed to compute graph` line and xllama's own line stay (#1288, #1291).
+
 ## [1.16.0]
 
 - **The LAN API refuses a `Host` header that names an unknown DNS name.** A web
