@@ -230,10 +230,7 @@ target_compile_features(xllama PUBLIC cxx_std_17)
 # The linux-test preset (required CI) sets XLLAMA_WARNINGS_AS_ERRORS=ON.
 set(XLLAMA_WARNING_FLAGS -Wall -Wextra)
 if(XLLAMA_WARNINGS_AS_ERRORS)
-    # llama.cpp v1.1 deprecated the batch API the GGUF path uses (llama_decode,
-    # llama_batch_init). Upstream still calls it too; the move to
-    # llama_batch_ext is #1288. Until then the deprecation stays a warning.
-    list(APPEND XLLAMA_WARNING_FLAGS -Werror -Wno-error=deprecated-declarations)
+    list(APPEND XLLAMA_WARNING_FLAGS -Werror)
 endif()
 target_compile_options(xllama PRIVATE ${XLLAMA_WARNING_FLAGS})
 # Upstream headers (llama, ggml, llama-common's jinja) are included as system

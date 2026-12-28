@@ -209,6 +209,9 @@ the deprecated batch API as errors (C4996 under the project's SDL checks), in
 The Linux build only warns. So the batch API migration (#1288) or an explicit
 decision on that warning comes before any package of the candidate exists.
 
+Later the same day the migration merged on `main` (#1291) and this branch took
+it. That changes what compiles, not the Part 1 result above.
+
 ### Next, for the owner
 
 The rule written above holds the pin. Moving it needs a decision this
