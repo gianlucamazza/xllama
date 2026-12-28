@@ -228,6 +228,12 @@ def freeze_reference(args):
                 digest_file(args.declaration.parent / prompt) != case["prompt_sha256"]):
             raise SystemExit(f"{case['id']}: prompt SHA-256 differs from the preparation")
         directory = args.resident / case["id"]
+        # The exporter feeds the prompt file whole as the user message, so the
+        # rendered text contains it. An export made from another prompt stops here.
+        if ((args.declaration.parent / prompt).read_bytes()
+                not in (directory / "rendered.txt").read_bytes()):
+            raise SystemExit(f"{case['id']}: the export's rendered prompt does not contain "
+                             "the prepared prompt")
         tokens = read_json(directory / "tokens.json")
         for key in ("vocab_size", "bos_token_id", "prompt_token_ids", "teacher_forced_token_ids"):
             case[key] = tokens[key]

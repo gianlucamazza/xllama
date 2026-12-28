@@ -143,7 +143,7 @@ cmake --build build/linux-moe --target moe-resident-reference moe-streamed-captu
 export GGML_CPU_DISABLE_FUSION=1
 build/linux-moe/bin/moe-resident-reference "$MODEL" "$OUT/resident" \
   bench/moe-streaming/prompts/{greeting-ru,arithmetic-it,code-en,prose-it}.txt
-DECL=bench/moe-streaming/parity-preparation-24b-v080.json
+DECL=bench/moe-streaming/parity-preparation-24b-v080.json # committed; another candidate or pin takes a new name
 python3 scripts/moe-parity-campaign.py freeze bench/moe-streaming/parity-preparation.json \
   --checkpoint "$MODEL" --resident "$OUT/resident" --build build/linux-moe \
   --candidate "$CANDIDATE" --output "$DECL"
@@ -154,7 +154,10 @@ The `freeze` command accepts only an unbound preparation. It checks the
 checkpoint and prompt bindings, takes IDs and complete-row hashes from the
 actual resident export, binds the prepared source and library hashes, and
 uses the existing verifier to preflight all 24 rows before writing a new
-declaration. It refuses to overwrite an existing declaration. A successful
+declaration. It refuses an export whose rendered prompt does not contain the prepared
+prompt, and it refuses to overwrite an existing declaration. The export does
+not record the hash of the model file it loaded, so the checkpoint binding
+rests on the operator running the exporter on the file given to `freeze`. A successful
 reference preflight proves consistency of the supplied export and declaration,
 not that the recorded exporter invocation or kernel dispatch was independently
 attested. Keep the actual command, successful exit, build and source receipts

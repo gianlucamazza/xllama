@@ -211,6 +211,13 @@ class CampaignTests(unittest.TestCase):
             campaign.freeze_reference(args)
         self.assertFalse(self.declaration.exists())
 
+    def test_freeze_refuses_export_rendered_from_another_prompt(self):
+        args = self.prepare_unbound()
+        (self.resident / "greeting-ru/rendered.txt").write_bytes(b"Rendered something else")
+        with self.assertRaisesRegex(SystemExit, "rendered prompt"):
+            campaign.freeze_reference(args)
+        self.assertFalse(self.declaration.exists())
+
     def test_freeze_refuses_nonfinite_resident_row(self):
         args = self.prepare_unbound()
         path = self.resident / "greeting-ru/row-1.bin"
