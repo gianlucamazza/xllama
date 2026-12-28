@@ -3,16 +3,20 @@
 
 #include "chat.h"
 #include "common.h"
+#include "file-identity.h"
 #include "ggml-backend.h"
+#include "hash/hash.h"
 #include "xllama/llama_raii.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -56,8 +60,9 @@ const float* decode(llama_context* ctx, llama_token* ids, int count, int vocab_s
     return row;
 }
 
-void run_case(llama_model* model, const common_chat_templates* templates, const fs::path& prompt,
-              const fs::path& output) {
+// Returns the SHA-256 of the prompt bytes it fed to the template.
+std::string run_case(llama_model* model, const common_chat_templates* templates,
+                     const fs::path& prompt, const fs::path& output) {
     std::ifstream input(prompt, std::ios::binary);
     if (!input)
         throw std::runtime_error("cannot open prompt: " + prompt.string());
@@ -65,6 +70,8 @@ void run_case(llama_model* model, const common_chat_templates* templates, const 
     common_chat_msg message;
     message.role = "user";
     message.content.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    const std::string prompt_sha256 =
+        hash_sha256_hex(message.content.data(), message.content.size());
     chat.messages.push_back(std::move(message));
     const std::string rendered = common_chat_templates_apply(templates, chat).prompt.str();
     const auto* vocab = llama_model_get_vocab(model);
@@ -116,6 +123,7 @@ void run_case(llama_model* model, const common_chat_templates* templates, const 
     write_ids(metadata, continuation);
     metadata << "\n}\n";
     metadata.close();
+    return prompt_sha256;
 }
 } // namespace
 
@@ -128,9 +136,24 @@ int main(int argc, char** argv) {
         const fs::path output = argv[2];
         if (fs::exists(output))
             throw std::runtime_error("output directory already exists");
+        // A prompt's stem is a JSON key and a directory name: keep it plain.
+        for (int i = 3; i < argc; ++i) {
+            const std::string stem = fs::path(argv[i]).stem().string();
+            if (stem.empty() || !std::all_of(stem.begin(), stem.end(), [](unsigned char c) {
+                    return std::isalnum(c) || c == '-' || c == '_' || c == '.';
+                }))
+                throw std::runtime_error("prompt name needs letters, digits, '-', '_' or '.': " +
+                                         std::string(argv[i]));
+        }
         const char* disable_fusion = std::getenv("GGML_CPU_DISABLE_FUSION");
         if (!disable_fusion || std::string_view(disable_fusion) != "1")
             throw std::runtime_error("set GGML_CPU_DISABLE_FUSION=1 before launching");
+        // What this run read, for the campaign script to compare with the
+        // declaration: the model file and, below, each prompt file.
+        const auto model_file = moe_parity::file_identity(argv[1]);
+        std::ostringstream inputs;
+        inputs << "{\n  \"model\": {\"bytes\": " << model_file.bytes << ", \"sha256\": \""
+               << model_file.sha256 << "\"},\n  \"prompts\": {";
         ggml_backend_load_all();
         auto params = llama_model_default_params();
         ggml_backend_dev_t devices[] = {nullptr};
@@ -142,6 +165,7 @@ int main(int argc, char** argv) {
         xllama::LlamaModelPtr model(llama_model_load_from_file(argv[1], params));
         if (!model)
             throw std::runtime_error("cannot load resident GGUF");
+        moe_parity::require_unchanged(argv[1], model_file);
         auto templates = common_chat_templates_init(model.get(), "");
         const char* model_template = llama_model_chat_template(model.get(), nullptr);
         if (!model_template || !common_chat_templates_was_explicit(templates.get()))
@@ -154,8 +178,15 @@ int main(int argc, char** argv) {
             const fs::path case_output = output / prompt.stem();
             if (fs::exists(case_output))
                 throw std::runtime_error("duplicate prompt stem: " + prompt.stem().string());
-            run_case(model.get(), templates.get(), prompt, case_output);
+            const std::string stem = prompt.stem().string();
+            const std::string prompt_sha256 =
+                run_case(model.get(), templates.get(), prompt, case_output);
+            inputs << (i > 3 ? "," : "") << "\n    \"" << stem << "\": \"" << prompt_sha256 << '"';
         }
+        inputs << "\n  }\n}\n";
+        const std::string recorded = inputs.str();
+        write_bytes(output / "inputs.json", recorded.data(),
+                    static_cast<std::streamsize>(recorded.size()));
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "resident reference: " << error.what() << '\n';

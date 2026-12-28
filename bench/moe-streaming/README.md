@@ -155,9 +155,18 @@ checkpoint and prompt bindings, takes IDs and complete-row hashes from the
 actual resident export, binds the prepared source and library hashes, and
 uses the existing verifier to preflight all 24 rows before writing a new
 declaration. It refuses an export whose rendered prompt does not contain the prepared
-prompt, and it refuses to overwrite an existing declaration. The export does
-not record the hash of the model file it loaded, so the checkpoint binding
-rests on the operator running the exporter on the file given to `freeze`. A successful
+prompt, and it refuses to overwrite an existing declaration.
+
+Both tools record the files they read: `moe-resident-reference` writes
+`inputs.json` (size and SHA-256 of the model file, SHA-256 of each prompt
+file) and `moe-streamed-capture` adds the model file to `stream.json`.
+`freeze`, `declare` and `seal` compare those records with the declaration's
+checkpoint and prompt pins and stop on a difference, and on an export that
+lacks them. The record is the tool's own statement: it rules out a mixed-up
+file, not a modified tool, which the source and binary hashes in the
+declaration cover. The two declarations committed for v0.8.0 were made before
+the tools wrote these records; their evidence stands as recorded and is not
+re-sealed. A successful
 reference preflight proves consistency of the supplied export and declaration,
 not that the recorded exporter invocation or kernel dispatch was independently
 attested. Keep the actual command, successful exit, build and source receipts
