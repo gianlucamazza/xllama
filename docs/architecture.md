@@ -873,7 +873,7 @@ metadata and `load_held_model`. Offset reads must leave the stdio cursor
 alone. Use the stream's CPU overrides with mapping, lazy loading and extra
 buffers disabled. Check all bindings before decode. Release the context and
 model before the stream. Windows refuses path-based opens and requires a
-projection with staging. The shipping UWP packages omit this provider.
+projection with staging. The [manual CPU probe](../bench/moe-streaming/windows-reader/README.md#cpu-inference-smoke) opts in. The shipping UWP packages omit this provider.
 
 The optional provider accepts a pre-open snapshot in
 `MoeExpertStreamOptions::memory`. Sizes are **bytes**. The caller supplies
@@ -1470,7 +1470,7 @@ flags are supported:
 | `diffuse.flag`         | `run_diffuse`                         | SD-Turbo diffusion pipeline (headless)                                                                   |
 | `diffuse-inproc.flag`  | `run_diffuse` in-process              | Diffusion on background MTA thread inside XAML process                                                   |
 | `membw.flag`           | `run_membw`                           | CPU STREAM bandwidth probe                                                                               |
-| `moe-reader.flag`      | `run_held_reader_probe`               | [Isolated Reader probe](../bench/moe-streaming/windows-reader/README.md#console) only                    |
+| `moe-reader.flag`      | `run_held_reader_probe`               | [Reader and CPU probes](../bench/moe-streaming/windows-reader/README.md#console) only                    |
 | `diskbw.flag`          | `run_diskbw`                          | NVMe sequential + random read probe                                                                      |
 | `gpubw.flag`           | `run_gpubw`                           | GPU STREAM probe (D3D12 compute shader)                                                                  |
 | `gpugemv.flag`         | `run_gpugemv`                         | Q4_K GEMV density probe (D3D12 compute shader)                                                           |

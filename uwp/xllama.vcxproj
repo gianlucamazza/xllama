@@ -500,6 +500,7 @@
   </ItemDefinitionGroup>
   <ItemGroup Condition="'$(XllamaReaderProbe)' == 'true' and '$(XllamaStoreSku)' != 'true'">
     <ClCompile Include="..\bench\moe-streaming\windows-reader\console.cpp" />
+    <ClCompile Include="..\src\bridge\moe_expert_stream.cpp" />
     <ClCompile Include="..\build\reader-candidate\src\bridge\uwp\windows_held_reader.cpp" />
   </ItemGroup>
 

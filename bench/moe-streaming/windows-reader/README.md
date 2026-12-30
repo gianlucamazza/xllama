@@ -69,3 +69,30 @@ accepts a path or digest from the flag.
 The three reads check file access, including large offsets on the full
 checkpoints. They do not execute the expert kernels, simulate pending disk
 cancellation or establish a session memory budget.
+
+## CPU inference smoke
+
+The same manual package also accepts `cpu-8b-2`, `cpu-8b-512`, `cpu-24b-2`
+and `cpu-24b-512`. Stage one corresponding Q4_K_M file as above. Each launch
+uses a fresh process, verifies the file, binds all routed weights to the
+streaming CPU provider and compares three greedy tokens from the `code-en`
+prompt with the matching [four-worker reference](../../../docs/research/evidence/2026-12-30-moe-four-worker-parity/README.md).
+The suffix selects the number of cache slots. Require a fresh matching PASS
+receipt, nonzero logical reads matching the Reader ledger, the headless exit
+line and process termination. On failure collect the log and confirm exit
+before removing the test file. No other session runs in the probe process.
+
+These fixed profiles use four threads, context 512, batch and microbatch
+64, and CPU execution with flash attention off. The experimental ceiling is
+3584 MiB including a 256 MiB reserve, also capped by the live app quota.
+The projection uses test allowances in MiB of 800 for resident weights
+(both pinned non-routed payloads are below 651 MiB), 128 for context, 256 for
+workspace, 16 for output and 256 for metadata. Staging uses the adapter's
+limit. The provider derives cache bytes and independently caps them at
+1536 MiB. The probe samples app usage at load boundaries and during graph
+execution and aborts on pressure or expiry. These allowances are specific
+to the smoke test. They do not establish production bounds.
+
+The receipt reports bytes and token IDs. Sampled app usage can miss peaks.
+This check covers a short continuation, without testing full logit parity,
+throughput, interactive cancellation, cross-turn reuse or hub replacement.

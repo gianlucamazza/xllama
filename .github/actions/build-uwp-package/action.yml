@@ -35,6 +35,9 @@ runs:
       run: |
         git submodule update --init --depth 1 llama.cpp
         bash scripts/apply-llama-patches.sh
+        if [[ "${XllamaReaderProbe:-false}" == true ]]; then
+          bash scripts/apply-moe-patches.sh
+        fi
         python scripts/check-uwp-sources.py
 
     - name: Restore NuGet packages
