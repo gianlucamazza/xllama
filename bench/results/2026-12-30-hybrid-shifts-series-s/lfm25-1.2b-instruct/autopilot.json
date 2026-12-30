@@ -1,0 +1,217 @@
+{
+  "total_timeout_s": 3600,
+  "actions": [
+    {
+      "op": "set_routing",
+      "routing": 0
+    },
+    {
+      "op": "set_system_prompt",
+      "text": "You are a helpful AI assistant."
+    },
+    {
+      "op": "set_model",
+      "name": "lfm25-1.2b-instruct",
+      "timeout_s": 300
+    },
+    {
+      "op": "set_kv_reuse",
+      "enabled": true
+    },
+    {
+      "op": "set_sampling",
+      "n_predict": 64,
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "repetition_penalty": 1
+    },
+    {
+      "op": "load_chat",
+      "id": "ap-169-longchat-0c692065102144faa83caa2e340694c8"
+    },
+    {
+      "op": "send",
+      "text": "Summarize item 03 in one sentence.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 05 this time.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 09 this time.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 11 this time.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 00 in follow-up 1.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 01 in follow-up 2.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 02 in follow-up 3.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 03 in follow-up 4.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 04 in follow-up 5.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 05 in follow-up 6.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 06 in follow-up 7.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 07 in follow-up 8.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 08 in follow-up 9.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 09 in follow-up 10.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 10 in follow-up 11.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 11 in follow-up 12.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 00 in follow-up 13.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 01 in follow-up 14.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 02 in follow-up 15.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 03 in follow-up 16.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 04 in follow-up 17.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 05 in follow-up 18.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 06 in follow-up 19.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 07 in follow-up 20.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 08 in follow-up 21.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 09 in follow-up 22.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 10 in follow-up 23.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 11 in follow-up 24.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 00 in follow-up 25.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 01 in follow-up 26.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 02 in follow-up 27.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 03 in follow-up 28.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 04 in follow-up 29.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Please compare the tide tables, the cargo manifests and the crane maintenance schedule across the items you are tracking, and explain in detail which of them would be affected if pier seven were closed for repairs during the spring inspection window, considering both the quarterly figures the committee reviewed and the harbour master's detailed report about scheduling conflicts. Focus on item 05 in follow-up 30.",
+      "timeout_s": 240
+    },
+    {
+      "op": "send",
+      "text": "Which item mentioned pier seven?",
+      "timeout_s": 240
+    },
+    {
+      "op": "quit"
+    }
+  ]
+}

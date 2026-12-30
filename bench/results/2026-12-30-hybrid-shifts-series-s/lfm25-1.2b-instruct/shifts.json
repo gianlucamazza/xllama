@@ -1,0 +1,29 @@
+{
+  "completed_sends": 36,
+  "shifts": [
+    {
+      "turn": 15,
+      "evicted_tokens": 2098,
+      "pinned_tokens": 13,
+      "kept_tokens": 1998,
+      "new_tokens": 87,
+      "restored_tokens": 0,
+      "context_tokens": 4096,
+      "prefill_tokens": 2085,
+      "prefill_ms": 9051.6,
+      "intervening_turns": null
+    },
+    {
+      "turn": 29,
+      "evicted_tokens": 2069,
+      "pinned_tokens": 13,
+      "kept_tokens": 2027,
+      "new_tokens": 87,
+      "restored_tokens": 13,
+      "context_tokens": 4096,
+      "prefill_tokens": 2101,
+      "prefill_ms": 9985.5,
+      "intervening_turns": 13
+    }
+  ]
+}

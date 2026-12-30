@@ -1,0 +1,65 @@
+{
+  "completed_sends": 36,
+  "shifts": [
+    {
+      "turn": 4,
+      "evicted_tokens": 1042,
+      "pinned_tokens": 13,
+      "kept_tokens": 1006,
+      "new_tokens": 84,
+      "restored_tokens": 0,
+      "context_tokens": 2048,
+      "prefill_tokens": 1090,
+      "prefill_ms": 3066.5,
+      "intervening_turns": null
+    },
+    {
+      "turn": 11,
+      "evicted_tokens": 1074,
+      "pinned_tokens": 13,
+      "kept_tokens": 956,
+      "new_tokens": 87,
+      "restored_tokens": 13,
+      "context_tokens": 2048,
+      "prefill_tokens": 1030,
+      "prefill_ms": 2853.2,
+      "intervening_turns": 6
+    },
+    {
+      "turn": 19,
+      "evicted_tokens": 1027,
+      "pinned_tokens": 13,
+      "kept_tokens": 1021,
+      "new_tokens": 87,
+      "restored_tokens": 13,
+      "context_tokens": 2048,
+      "prefill_tokens": 1095,
+      "prefill_ms": 3072.3,
+      "intervening_turns": 7
+    },
+    {
+      "turn": 26,
+      "evicted_tokens": 1010,
+      "pinned_tokens": 13,
+      "kept_tokens": 1013,
+      "new_tokens": 87,
+      "restored_tokens": 13,
+      "context_tokens": 2048,
+      "prefill_tokens": 1087,
+      "prefill_ms": 3060.8,
+      "intervening_turns": 6
+    },
+    {
+      "turn": 34,
+      "evicted_tokens": 1084,
+      "pinned_tokens": 13,
+      "kept_tokens": 964,
+      "new_tokens": 87,
+      "restored_tokens": 13,
+      "context_tokens": 2048,
+      "prefill_tokens": 1038,
+      "prefill_ms": 2939.0,
+      "intervening_turns": 7
+    }
+  ]
+}
