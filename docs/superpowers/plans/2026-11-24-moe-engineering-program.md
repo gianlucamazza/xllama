@@ -98,7 +98,7 @@ This is a logical decomposition, not a commitment to a new scheduler class or a 
 
 Track byte-accounted budgets for shared/non-routed weights, resident expert weights, expert cache, KV and recurrent state, graph workspace, application overhead, I/O staging, GPU resources, metadata and safety reserve. Count distinct allocations and avoid double-counting aliases; count real duplicated CPU/GPU resources separately.
 
-A proposed admission model:
+The [optional CPU provider](../../architecture.md#streamed-cpu-memory-admission) checks this projection for a supplied snapshot. Live SessionHub integration and pressure handling remain in M2.5.
 
 ```text
 projected_committed = distinct_resident_allocations
@@ -222,7 +222,7 @@ Maintain #479–#481's existing PR sequence. M2.4 is a separate evidence target:
 | ------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Granite-4.0-H-Tiny (`granitehybrid`)              | Resident       | M0; Q3_K + routed GPU candidate after profiling                                                                                                             |
 | LFM2.5-8B-A1B (`lfm2moe`)                         | SSD reference  | #480; previous resident H2 rejection not overwritten                                                                                                        |
-| Existing 24B fork checkpoint                      | SSD research   | #480/#481; exact checkpoint binding and full parity pending                                                                                                 |
+| LFM2.5-24B-A2B (`lfm2moe`)                        | SSD research   | #480 host parity passed (M2.4). Upstream console acceptance remains in #481                                                                                 |
 | Ling-mini-2.0 (`bailingmoe2`)                     | SSD            | Existing Task 5 order; first architecture extension after foundation                                                                                        |
 | Maple-Preview 20B-A1B (`maple`)                   | SSD CPU        | Existing Task 5 order, second; validate TQ1_0 CPU path                                                                                                      |
 | Ling-3.0-tiny (`bailingmoe3`)                     | SSD hybrid     | #526 after bailingmoe2; preserve Maple ordering unless maintainers explicitly revise it; shared experts, expert bias and recurrent state; thinking template |
@@ -294,7 +294,7 @@ Numerical tolerances: use existing project comparator and backend tolerances whe
 
 | Dimension   | Minimum scope                                                                                                                                                                                                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Checkpoints | Granite Q3_K_S, Llama 3.2 3B dense control, exact LFM2.5-8B-A1B reference, separate 24B reference when available                                                                                                                                                                            |
+| Checkpoints | Granite Q3_K_S, Llama 3.2 3B dense control, exact LFM2.5-8B-A1B reference, separate M2.4 24B reference                                                                                                                                                                                      |
 | Execution   | Resident CPU, optional GPU same checkpoint/quant, streamed CPU small/large cache, streamed GPU only after acceptance                                                                                                                                                                        |
 | Phase       | Load/hash, prefill, first emitted token, steady decode, total response, teardown                                                                                                                                                                                                            |
 | Workloads   | Existing product chat workloads and quality suite; short and long prompts, multi-turn, context boundary, recurrent snapshot restore                                                                                                                                                         |

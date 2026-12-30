@@ -84,7 +84,7 @@ Header modules (`include/xllama/`), all WinRT-free so they are host-testable:
 | `model_provision.h`                | `dir_satisfies_expected_files`, `normalize_model_path`                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `model_file_plan.h`                | Per-file catalogue pin check; `files[].role`; `weight_pins_verified`; `gpu_tree_ready_for_routing`; `first_unsatisfied_pin` (USB import)                                                                                                                                                                                                                                                                                                                                                              |
 | `moe_expert_cache.h`               | Portable Reader, byte budget, read-only leases. One coordinator thread acquires and releases; workers only read. Storage outlives the cache until the last lease is released.                                                                                                                                                                                                                                                                                                                         |
-| `moe_expert_stream.h`              | Optional CPU expert streaming (#480, `XLLAMA_ENABLE_MOE_STREAMING` with `patches/moe/`): routed expert tensors go to the ggml CPU expert-stream buffer type, the loader leaves them in the file, and CPU `MUL_MAT_ID` leases one expert at a time from `moe_expert_cache.h`. Refusals happen at open, read failures fail the decode.                                                                                                                                                                  |
+| `moe_expert_stream.h`              | Optional CPU expert streaming (#480, `XLLAMA_ENABLE_MOE_STREAMING` with `patches/moe/`): routed expert tensors go to the ggml CPU expert-stream buffer type, the loader leaves them in the file, and CPU `MUL_MAT_ID` leases one expert at a time from `moe_expert_cache.h`. See [streamed CPU memory admission](#streamed-cpu-memory-admission). Read failures fail the decode.                                                                                                                      |
 | `moe_streaming.h`                  | Optional SSD expert streaming: routed tensor roles per architecture, checkpoint pins admitted only from the bundled catalogue (plan: `docs/superpowers/plans/2026-11-16-moe-streaming-all-models.md`)                                                                                                                                                                                                                                                                                                 |
 | `manifest_merge.h`                 | `merge_manifest_entries` (per-entry catalogue override)                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `membw.h`                          | `measure_membw` (STREAM-style bandwidth probe)                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -862,6 +862,31 @@ reported, not enforced (#1071): the verdict goes to
 `would refuse: <reason>`, and the run continues. The GUI and the LAN API are
 where a load that does not fit is refused. A benchmark or probe run stays
 reproducible, and its log says what the app would have answered.
+
+### Streamed CPU memory admission
+
+The optional Linux provider accepts a pre-open snapshot in
+`MoeExpertStreamOptions::memory`. Sizes are **bytes**. The caller supplies
+disjoint upper bounds for resident weights including alignment and copies,
+KV and recurrent state, workspace, output, runtime and transient metadata,
+I/O staging and reserve. Include only growth beyond the process usage sampled
+before opening the stream. Direct synchronous reads into the cache require
+zero staging. Every other field must be positive.
+
+`MoeExpertStream::open` parses the GGUF metadata first. It rejects a resident
+weight estimate below the non-routed tensor payload. That payload is a lower
+bound, so the caller still has to account for actual allocation sizes.
+The provider adds the cache allocation from `MoeExpertCache::required_bytes`
+exactly once. File-backed expert payloads stay out of the sum. Checked addition
+rejects overflow. Before allocating the cache arena, the total including current
+usage and reserve must fit both the declared process budget and the app quota.
+The independent cache ceiling still applies. Equality is allowed.
+
+An absent snapshot leaves `plan().projected_bytes` empty for the host parity
+harness. A projection applies only to that open and slot count. It neither
+reserves memory nor observes later pressure. The Windows caller still needs
+to obtain live bounds and refresh them on pressure, replacement and reopening.
+See the [integration gates](research/moe-upstream-readiness.md#supported-scope-of-the-optional-cpu-path).
 
 ### Embedding residency
 
