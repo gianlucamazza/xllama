@@ -37,6 +37,6 @@ files with the two checkout steps in the workflow, then run from the root. The s
 cmake -S bench/moe-streaming/windows-reader -B build/reader-proof -A x64
 cmake --build build/reader-proof --config Release
 ctest --test-dir build/reader-proof -C Release --no-tests=error --verbose
-cmake -S bench/moe-streaming/windows-reader -B build/reader-app -G "Visual Studio 17 2022" -A "x64,version=10.0.22621.0" -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=10.0
+cmake -S bench/moe-streaming/windows-reader -B build/reader-app -G "Visual Studio 17 2022" -A "x64,version=10.0.22621.0" "-DCMAKE_SYSTEM_NAME=WindowsStore" "-DCMAKE_SYSTEM_VERSION=10.0"
 cmake --build build/reader-app --target reader-app --config Release
 ```
