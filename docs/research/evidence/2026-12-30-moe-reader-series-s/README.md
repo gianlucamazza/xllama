@@ -32,6 +32,16 @@ Integrated expert execution, measured session headroom and pending disk
 cancellation on the console remain open under
 [#481](https://github.com/gianlucamazza/xllama/issues/481).
 
+## File verification time
+
+![Series S SHA-256 time in seconds at first open and reopen. 350M took 0.25 and 0.18, 8B took 5.38 and 4.88, and 24B took 14.67 and 13.96.](sha256.svg)
+
+Each pair comes from one process. Both passes read the entire file. The
+second pass follows the offset checks and release of the original handles.
+The test did not control the filesystem cache or measure time to first token.
+Run `python3 chart.py --check` in this directory to compare the chart with
+the receipt fields `hash_ns` and `rehash_ns`. Omit `--check` to regenerate it.
+
 ## Return to the standard package
 
 The console started on revision 4093. Both updates were in place. After the
