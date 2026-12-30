@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -531,4 +532,80 @@ TEST_CASE("moe expert stream: process budget and app quota apply before cache al
     CHECK_THROWS_WITH_AS(open(understated), doctest::Contains("non-routed"), std::runtime_error);
     m.in_use = m.process_budget = m.app_quota = UINT64_MAX;
     CHECK_THROWS_WITH_AS(open(o), doctest::Contains("overflow"), std::overflow_error);
+}
+
+TEST_CASE("moe expert stream: the held source survives replacement of the original path") {
+    struct BorrowedReader final : xllama::MoeExpertReader {
+        explicit BorrowedReader(FILE* file) : fd(fileno(file)) {}
+        size_t read(uint64_t offset, unsigned char* dst, size_t bytes) override {
+            const auto n = ::pread(fd, dst, bytes, static_cast<off_t>(offset));
+            if (n < 0)
+                throw std::runtime_error("pread failed");
+            ++reads;
+            return static_cast<size_t>(n);
+        }
+        int fd;
+        size_t reads = 0;
+    };
+
+    TestTmpDir dir;
+    const auto path = dir.path / "held.gguf";
+    write_fixture(path, "lfm2moe", kMixed);
+    const auto expected = resident_rows(path, 1);
+    const auto bytes = std::filesystem::file_size(path);
+    using File = std::shared_ptr<FILE>;
+    File file(std::fopen(path.c_str(), "rb"), std::fclose);
+    REQUIRE(file != nullptr);
+    auto reader = std::make_shared<BorrowedReader>(file.get());
+    std::filesystem::remove(path);
+    {
+        File replacement(std::fopen(path.c_str(), "wb"), std::fclose);
+        REQUIRE(replacement != nullptr);
+        REQUIRE(std::fputs("different file", replacement.get()) >= 0);
+    }
+
+    REQUIRE(std::fseek(file.get(), 7, SEEK_SET) == 0);
+    using Stream = xllama::MoeExpertStream;
+    CHECK_THROWS_AS(Stream::open_held({}, reader, bytes, slots(2)), std::invalid_argument);
+    CHECK_THROWS_AS(Stream::open_held(file, {}, bytes, slots(2)), std::invalid_argument);
+    CHECK_THROWS_AS(Stream::open_held(file, reader, bytes - 1, slots(2)), std::runtime_error);
+    auto incomplete = slots(2);
+    incomplete.memory.emplace();
+    CHECK_THROWS_WITH_AS(Stream::open_held(file, reader, bytes, incomplete),
+                         "incomplete streamed CPU memory projection", std::runtime_error);
+    auto stream = xllama::MoeExpertStream::open_held(file, reader, bytes, slots(2));
+    REQUIRE(stream != nullptr);
+    CHECK(stream->plan().routed_tensors == 6);
+    REQUIRE(std::fseek(file.get(), 11, SEEK_SET) == 0);
+    auto params = llama_model_default_params();
+    params.n_gpu_layers = 0;
+    params.load_mode = LLAMA_LOAD_MODE_NONE;
+    params.lazy_mode = LLAMA_LAZY_MODE_OFF;
+    params.use_extra_bufts = false;
+    CHECK_THROWS_AS(stream->load_held_model(params), std::invalid_argument);
+    params.tensor_buft_overrides = stream->tensor_overrides();
+    auto incompatible = params;
+    incompatible.n_gpu_layers = 1;
+    CHECK_THROWS_AS(stream->load_held_model(incompatible), std::invalid_argument);
+    incompatible = params;
+    incompatible.use_extra_bufts = true;
+    CHECK_THROWS_AS(stream->load_held_model(incompatible), std::invalid_argument);
+    std::weak_ptr<FILE> owner = file;
+    file.reset();
+    REQUIRE_FALSE(owner.expired());
+    ModelPtr model(stream->load_held_model(params));
+    REQUIRE(model != nullptr);
+    stream->check_bound();
+    CHECK(reader->reads == 0);
+    auto ctx = context(model.get(), 1);
+    REQUIRE(ctx != nullptr);
+    Rows rows;
+    REQUIRE(run(ctx.get(), rows) == 0);
+    CHECK(reader->reads > 0);
+    CHECK(stream->error().empty());
+    require_bitwise_equal(expected, rows);
+    ctx.reset();
+    model.reset();
+    stream.reset();
+    CHECK(owner.expired());
 }

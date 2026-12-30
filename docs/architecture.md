@@ -865,7 +865,17 @@ reproducible, and its log says what the app would have answered.
 
 ### Streamed CPU memory admission
 
-The optional Linux provider accepts a pre-open snapshot in
+The optional provider can open a verified, seekable file with
+`MoeExpertStream::open_held`. The trusted caller binds the offset reader to
+that file and excludes writers. The stream retains both owners, checks the
+declared length and tensor extents, and rewinds the same file for GGUF
+metadata and `load_held_model`. Offset reads must leave the stdio cursor
+alone. Use the stream's CPU overrides with mapping, lazy loading and extra
+buffers disabled. Check all bindings before decode. Release the context and
+model before the stream. Windows refuses path-based opens and requires a
+projection with staging. The shipping UWP packages omit this provider.
+
+The optional provider accepts a pre-open snapshot in
 `MoeExpertStreamOptions::memory`. Sizes are **bytes**. The caller supplies
 disjoint upper bounds for resident weights including alignment and copies,
 KV and recurrent state, workspace, output, runtime and transient metadata,
@@ -1414,7 +1424,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_model_provision.cpp`         | `model_provision.h`                                                                                                                                                   |
 | `test_model_file_plan.cpp`         | `model_file_plan.h`                                                                                                                                                   |
 | `test_moe_expert_cache.cpp`        | Expert slice admission, eviction, lease lifetime, Reader failures, cancellation and counters                                                                          |
-| `test_moe_expert_stream.cpp`       | Streamed against resident logits, bit for bit, on generated lfm2moe GGUFs (1 and 4 threads, 1/2/all slots), failed and cancelled reads, refusals. Only in `linux-moe` |
+| `test_moe_expert_stream.cpp`       | Bitwise parity on generated lfm2moe GGUF data (1 and 4 threads, 1/2/all slots), failed and cancelled reads, refusals, held-file path replacement. Only in `linux-moe` |
 | `test_moe_resident_operator.cpp`   | Resident CPU `MUL_MAT_ID` against scalar dots, plus GGUF-backed selected slices against resident outputs for F32, Q4_K and Q6_K                                       |
 | `test_moe_streaming.cpp`           | `moe_streaming.h`                                                                                                                                                     |
 | `test_model_write.cpp`             | `model_write.h`                                                                                                                                                       |
