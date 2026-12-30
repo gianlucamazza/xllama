@@ -16,7 +16,7 @@ release or device-acceptance claim.
 | PR 1 / #479: cache contribution                         | Portable candidate merged in [#668](https://github.com/gianlucamazza/xllama/pull/668) (`934ddcee`); #479 open for acceptance                                                                                                                           | [M2.1](../superpowers/plans/2026-11-24-moe-engineering-program.md#m2--streamed-expert-foundation-existing-parallel-track) acceptance |
 | PR 2 / #480: native CPU integration                     | Optional `patches/moe` CPU expert-stream buffer, `MoeExpertStream` provider and fixture parity merged in [#1265](https://github.com/gianlucamazza/xllama/pull/1265) and [#1271](https://github.com/gianlucamazza/xllama/pull/1271) (M2.2), default OFF | Live memory estimates, SessionHub and console integration in #481                                                                    |
 | Independent fork console reproduction                   | Done for the CPU stage, 2026-11-16: A2 and B512 match the fork's report ([evidence](evidence/2026-11-16-moe-24b-console/README.md))                                                                                                                    | Repeat on the upstream PR 3 package; the run used a test build of the fork's patch route                                             |
-| PR 3 / #481 CPU stage: upstream console acceptance      | [Isolated Reader](#m25-reader-evidence) passed on Windows and Series S. Integrated CPU path pending                                                                                                                                                    | Complete native integration, Windows build and package-bound console lifecycle checks                                                |
+| PR 3 / #481 CPU stage: upstream console acceptance      | [Headless CPU smoke](#m25-reader-evidence) passed on Series S. Interactive integration pending                                                                                                                                                         | Complete native integration, Windows build and package-bound console lifecycle checks                                                |
 | PR 4 / #481 GPU stage: selected-expert correctness      | Pending                                                                                                                                                                                                                                                | Console identity/dispatch, primitive/model numerical proof and resource closure before benchmarks                                    |
 
 The [roadmap](../../ROADMAP.md#optional-ssd-moe-contribution)
@@ -147,7 +147,7 @@ different file-backed reference is needed, give that protocol its own name
 and declaration before evaluation. No acceptance or catalogue flag follows
 until the relevant gates have passed.
 
-**M2.5 integration order.** Review the standalone Reader first. Resolve the [SessionHub ownership proposal](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123) in a separate ADR before changing the hub. Measure replacement under the hub lock separately from application shutdown. The integrated path needs live usage and quota, context-specific allocation bounds, a fresh check for each cache profile and explicit refusal on pressure. Test writer exclusion, cancellation and terminal drain before enabling a developer-only package. The [contributor's long-chat observations](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8199006555) leave recurrent prefix reuse and incomplete reasoning in saved history open. Treat them as separate follow-ups.
+**M2.5 integration order.** Resolve the [proposed SessionHub ownership contract](../adr/0020-streamed-session-ownership.md) before changing the hub. Measure replacement under the hub lock separately from application shutdown. The integrated path needs live usage and quota, context-specific allocation bounds, a fresh check for each cache profile and explicit refusal on pressure. Test writer exclusion, cancellation and terminal drain before enabling a developer-only package. The [contributor's long-chat observations](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8199006555) leave recurrent prefix reuse and incomplete reasoning in saved history open. Treat them as separate follow-ups.
 
 ### M2.5 Reader evidence
 
@@ -162,12 +162,17 @@ identity, offset reads, Stop before submission, drain, renewal and reopen in
 an isolated Developer Mode package. Pending disk cancellation on Xbox remains
 untested.
 
-**P0 — M2.5 / #481.** Review the focused contributor diff against the upstream
-base and llama.cpp pin, preserving authorship. Resolve the
+The [held-file provider](https://github.com/gianlucamazza/xllama/pull/1305)
+and [manual CPU probe](https://github.com/gianlucamazza/xllama/pull/1306)
+subsequently ran the [full-file CPU smoke](evidence/2026-12-30-moe-cpu-series-s/README.md)
+with both cache profiles on Series S. The probe checked the first three
+greedy IDs and live app usage in a fresh process for each configuration.
+
+**P0 — M2.5 / #481.** Resolve the
 [open Reader review points](https://github.com/gianlucamazza/xllama/issues/481#issuecomment-8164203123),
 including the last owner leaving while I/O is pending and the turn covered by
 Stop. Check immutable file, slice and lease contracts before import. Keep UI,
-policy and GPU changes separate. The integrated CPU path still needs its own
+policy and GPU changes separate. The interactive CPU path still needs its own
 package identity and [Series S acceptance](https://github.com/gianlucamazza/xllama/pull/692).
 Record logical Reader bytes separately from physical I/O, sample process
 memory and headroom, and verify normal completion before checking process exit.

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 296" role="img" aria-labelledby="title">
+<title id="title">Series S CPU expert streaming by cache size, one run per profile</title>
+<rect width="930" height="296" rx="12" fill="#f7fafc"/>
+<g fill="#183249" font-family="DejaVu Sans, sans-serif" font-size="15">
+<text x="22" y="36" font-size="22" font-weight="700">Xbox Series S  /  CPU expert streaming</text>
+<text x="22" y="66" font-size="15" font-weight="400">LFM2.5 Q4_K_M   ·   code-en   ·   three generated tokens   ·   one run per profile</text>
+<text x="22" y="106" font-size="16" font-weight="700">Model</text>
+<text x="112" y="106" font-size="16" font-weight="700">Slots</text>
+<text x="182" y="106" font-size="16" font-weight="700">Logical reads (MiB)</text>
+<path d="M182 118v151" stroke="#bbc9d7"/>
+<text x="566" y="106" font-size="16" font-weight="700">Sampled app usage (MiB)</text>
+<path d="M566 118v151" stroke="#bbc9d7"/>
+<text x="22" y="158" font-size="16" font-weight="700">8B</text>
+<text x="112" y="140" font-size="15" font-weight="400">2</text>
+<rect x="182" y="124" width="131.34" height="21" fill="#1555a0"/>
+<text x="321" y="140" font-size="14" font-weight="700">4377.8</text>
+<rect x="566" y="124" width="78.90" height="21" fill="#1555a0"/>
+<text x="653" y="140" font-size="14" font-weight="700">631.2</text>
+<text x="112" y="174" font-size="15" font-weight="400">512</text>
+<rect x="182" y="158" width="116.20" height="21" fill="#00796c"/>
+<text x="306" y="174" font-size="14" font-weight="700">3873.4</text>
+<rect x="566" y="158" width="262.31" height="21" fill="#00796c"/>
+<text x="836" y="174" font-size="14" font-weight="700">2098.5</text>
+<text x="22" y="238" font-size="16" font-weight="700">24B</text>
+<text x="112" y="220" font-size="15" font-weight="400">2</text>
+<rect x="182" y="204" width="285.33" height="21" fill="#1555a0"/>
+<text x="475" y="220" font-size="14" font-weight="700">9511.1</text>
+<rect x="566" y="204" width="105.23" height="21" fill="#1555a0"/>
+<text x="679" y="220" font-size="14" font-weight="700">841.9</text>
+<text x="112" y="254" font-size="15" font-weight="400">512</text>
+<rect x="182" y="238" width="274.43" height="21" fill="#00796c"/>
+<text x="464" y="254" font-size="14" font-weight="700">9147.8</text>
+<rect x="566" y="238" width="262.44" height="21" fill="#00796c"/>
+<text x="836" y="254" font-size="14" font-weight="700">2099.5</text>
+</g>
+</svg>
