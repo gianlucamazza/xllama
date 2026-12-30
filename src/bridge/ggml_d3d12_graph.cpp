@@ -10,6 +10,9 @@
 
         #include "ggml-impl.h"
         #include "ggml_d3d12_gpu.h"
+        #ifdef XLLAMA_READER_PROBE
+            #include "xllama/d3d12_experts.h"
+        #endif
         #include "xllama/d3d12_barrier_ranges.h"
         #include "xllama/d3d12_quant_cache.h"
 
@@ -574,6 +577,49 @@ bool can_fuse_norm_mul(const ggml_cgraph* graph, int index, const ggml_tensor* n
     return local_uses == ggml_node_get_use_count(graph, index + 1);
 }
 
+        #ifdef XLLAMA_READER_PROBE
+// One synchronous submission per routed node. Keep the tensor descriptors
+// alive through submit_ops and let Transfer retain the underlying resources.
+bool submit_experts(Gpu& g, const ggml_tensor* y) {
+    std::vector<ExpertSlice> slices;
+    if (!resident_experts_supported(y) || !y->buffer || !y->src[1]->buffer || !y->src[2]->buffer ||
+        !expert_slices(y, 1, slices))
+        return false;
+    const auto* w = y->src[0];
+    const auto* x = y->src[1];
+    const int k = static_cast<int>(w->ne[0]);
+    const auto row = static_cast<uint32_t>(ggml_row_size(GGML_TYPE_Q8_K, k));
+    const size_t stride = (row + 255u) & ~255u;
+    if (!ensure_xq(g, stride * slices.size()))
+        return false;
+    std::vector<ggml_tensor> weights(slices.size(), *w), outputs(slices.size(), *y),
+        inputs(slices.size(), *x);
+    std::vector<Op> ops;
+    for (size_t i = 0; i < slices.size(); ++i) {
+        const auto& s = slices[i];
+        auto& dst = outputs[i];
+        dst.data = static_cast<uint8_t*>(y->data) + s.output;
+        if (s.skip) {
+            std::memset(dst.data, 0, y->nb[1]);
+            continue;
+        }
+        auto& a = weights[i];
+        auto& b = inputs[i];
+        a.data = static_cast<uint8_t*>(w->data) + s.weight;
+        b.data = static_cast<uint8_t*>(x->data) + s.input;
+        a.ne[2] = b.ne[1] = dst.ne[1] = 1;
+        dst.op = GGML_OP_MUL_MAT;
+        dst.src[0] = &a;
+        dst.src[1] = &b;
+        dst.src[2] = nullptr;
+        d3d12_quantize_activations(w->type, static_cast<const float*>(b.data), k, k, 1,
+                                   g.scratch.xq_ptr + i * stride);
+        ops.push_back({&dst, i * stride, row, true});
+    }
+    return ops.empty() || submit_ops(g, ops);
+}
+        #endif
+
 ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     Gpu& g = gpu();
     if (g.lifetime.disabled)
@@ -591,6 +637,9 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
             continue;
         }
         switch (node->op) {
+        #ifdef XLLAMA_READER_PROBE
+        case GGML_OP_MUL_MAT_ID:
+        #endif
         case GGML_OP_MUL_MAT:
         case GGML_OP_GET_ROWS:
         case GGML_OP_ADD:
@@ -696,6 +745,13 @@ ggml_status backend_graph_compute(ggml_backend_t, ggml_cgraph* cgraph) {
     };
     for (Op candidate : mm) {
         const auto* node = candidate.node;
+        #ifdef XLLAMA_READER_PROBE
+        if (node->op == GGML_OP_MUL_MAT_ID) {
+            if (!flush(Flush::Input) || !submit_experts(g, node))
+                return GGML_STATUS_FAILED;
+            continue;
+        }
+        #endif
         if (node->op == GGML_OP_ROPE) {
             const ggml_tensor* a = node->src[0];
             const ggml_tensor* pos = node->src[1];

@@ -1393,7 +1393,7 @@ not keep a second copy. Headers without a dedicated file are header-only RAII wr
 | `test_d3d12_fault_probe.cpp`       | `d3d12_fault_probe.h` flag reader and weight shape, receipt JSON, the pass rule with one case per failed condition, the non-Windows stub                              |
 | `test_d3d12_q8_quant.cpp`          | `d3d12_q8_quant.h` host twin: integer div/fp16, q8_0/q8_K byte identity with ggml-cpu, real RMSNorm rows, NaN/inf, preconditions                                      |
 | `test_d3d12_queue_probe.cpp`       | `d3d12_queue_probe.h` sequence and init-stage tables, flags, receipt JSON, each campaign's truth table, unreadable receipt sets, the stub                             |
-| `test_ggml_d3d12.cpp`              | `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                                                        |
+| `test_ggml_d3d12.cpp`              | `d3d12_experts.h` (MUL_MAT_ID), `ggml_d3d12.h`, `src/bridge/llama_gpu.h`; optional MMV fallback; IQ3 55 GB/s measured decode floor; others 100                        |
 | `test_d3d12_barrier_ranges.cpp`    | `d3d12_barrier_ranges.h` (#753 segment barrier predicates: RAW/WAR/WAW, view and xq ranges, broadcast-operand overlaps)                                               |
 | `test_d3d12_fusion_ownership.cpp`  | `d3d12_fusion_ownership.h` (#753 split ownership, external consumers, and GGML allocator reuse)                                                                       |
 | `test_d3d12_rms_norm.cpp`          | `d3d12_rms_norm_reference.h` (#753 CPU norm arithmetic and DAZ/FTZ reference)                                                                                         |

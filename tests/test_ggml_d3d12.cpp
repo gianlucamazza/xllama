@@ -10,7 +10,9 @@
 #include "xllama/ggml_d3d12.h"
 #include "xllama/llama_batch.h"
 
+#include "ggml-cpp.h"
 #include "ggml-cpu.h"
+#include "xllama/d3d12_experts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1793,4 +1795,68 @@ TEST_CASE("ggml_d3d12: resident KV context accepts the bounded catalogue configu
     CHECK_FALSE(d3d12_flash_context_supported(model, 2048, true, GGML_TYPE_Q8_0, GGML_TYPE_F16));
     CHECK_FALSE(
         d3d12_flash_context_supported("other.gguf", 2048, true, GGML_TYPE_F16, GGML_TYPE_F16));
+}
+
+TEST_CASE("D3D12 expert slices match native MUL_MAT_ID across tokens and lanes") {
+    for (auto type : {GGML_TYPE_Q4_K, GGML_TYPE_Q6_K}) {
+        for (int lanes : {1, 2, 4}) {
+            ggml_context_ptr ctx(ggml_init({2 * 1024 * 1024, nullptr, false}));
+            REQUIRE(ctx);
+            ggml_backend_ptr native(ggml_backend_cpu_init());
+            REQUIRE(native);
+            ggml_backend_cpu_set_n_threads(native.get(), 1);
+            auto* w = ggml_new_tensor_3d(ctx.get(), type, 256, 16, 3);
+            auto* x = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, 256, lanes, 2);
+            auto* ids = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_I32, 4, 2);
+            int32_t route[] = {2, 1, 2, -1, 0, 2, 1, 0};
+            std::memcpy(ids->data, route, sizeof(route));
+            std::vector<float> f(256 * 16 * 3);
+            std::mt19937 rng(481);
+            for (float& v : f)
+                v = std::uniform_real_distribution<float>(-1, 1)(rng);
+            ggml_quantize_chunk(type, f.data(), w->data, 0, 48, 256, nullptr);
+            std::memcpy(x->data, f.data(), ggml_nbytes(x));
+            auto* y = ggml_mul_mat_id(ctx.get(), w, x, ids);
+            auto* graph = ggml_new_graph_custom(ctx.get(), 64, false);
+            ggml_build_forward_expand(graph, y);
+            REQUIRE(ggml_backend_graph_compute(native.get(), graph) == GGML_STATUS_SUCCESS);
+            std::vector<ExpertSlice> plan;
+            CHECK_FALSE(expert_slices(y, 1, plan));
+            REQUIRE(expert_slices(y, 2, plan));
+            REQUIRE(plan.size() == 8);
+            for (size_t i = 0; i < plan.size(); ++i) {
+                const auto& s = plan[i];
+                CHECK(s.output == i * 16 * sizeof(float));
+                auto* ref = static_cast<float*>(y->data) + 16 * i;
+                if (s.skip) {
+                    for (int j = 0; j < 16; ++j)
+                        CHECK(ref[j] == 0);
+                    continue;
+                }
+                auto* a = ggml_view_2d(ctx.get(), w, 256, 16, w->nb[1], s.weight);
+                auto* b = ggml_view_1d(ctx.get(), x, 256, s.input);
+                auto* dense = ggml_mul_mat(ctx.get(), a, b);
+                ggml_graph_clear(graph);
+                ggml_build_forward_expand(graph, dense);
+                REQUIRE(ggml_backend_graph_compute(native.get(), graph) == GGML_STATUS_SUCCESS);
+                for (int j = 0; j < 16; ++j)
+                    CHECK(static_cast<float*>(dense->data)[j] == doctest::Approx(ref[j]));
+            }
+            for (int bad : {-2, 3}) {
+                static_cast<int32_t*>(ids->data)[7] = bad;
+                CHECK_FALSE(expert_slices(y, 2, plan));
+                CHECK(plan.empty());
+            }
+            for (auto* tensor : {w, x, ids, y}) {
+                ++tensor->nb[1];
+                CHECK_FALSE(expert_layout(y, 2));
+                --tensor->nb[1];
+            }
+            ids->type = GGML_TYPE_F32;
+            CHECK_FALSE(expert_layout(y, 2));
+            ids->type = GGML_TYPE_I32;
+            w->type = GGML_TYPE_Q3_K;
+            CHECK_FALSE(expert_layout(y, 2));
+        }
+    }
 }

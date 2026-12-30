@@ -218,6 +218,10 @@ using Op = Transfer::Op;
 // ggml_d3d12_buffers.cpp
 extern ggml_backend_buffer_type kHostBuft;
 extern ggml_backend_buffer_type kWeightsBuft;
+
+    #ifdef XLLAMA_READER_PROBE
+bool resident_experts_supported(const ggml_tensor* y);
+    #endif
 bool is_ours(ggml_backend_buffer_type_t buft);
 
 // ggml_d3d12_graph.cpp

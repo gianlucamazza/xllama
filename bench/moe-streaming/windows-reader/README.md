@@ -96,3 +96,24 @@ to the smoke test. They do not establish production bounds.
 The receipt reports bytes and token IDs. Sampled app usage can miss peaks.
 This check covers a short continuation, without testing full logit parity,
 throughput, interactive cancellation, cross-turn reuse or hub replacement.
+
+### Resident GPU operator check
+
+In the same isolated Developer Mode package, write `gpu-experts` to
+`moe-reader.flag` and launch once. This profile needs no staged GGUF.
+The ordinary and Store packages omit this handler and the backend extension.
+
+The probe generates four synthetic experts with seed 481. For each of the
+two LFM2.5 expert widths (1792 and 1536), it checks a Q4_K projection from
+2048 with a shared input and Q4_K and Q6_K projections back to 2048 with
+per-slot inputs. Routes are 3, 0, 2, 3, 1, -1. Require six completed cases,
+five D3D12 dispatches per case, finite outputs, an exactly zero skipped
+slot and maximum per-slot relative L2 error at most 1e-5 against native
+single-thread CPU `MUL_MAT_ID`. A failed submission fails the probe.
+
+Only canonical single-token tensors with resident D3D12 weights and
+host-readable IDs and activations qualify. The backend drains producers,
+packs Q8_K activations on CPU, then submits the selected dense views together
+and waits before returning. Unsupported layouts stay outside device support.
+Invalid IDs fail before submission. This measures operator correctness only.
+Streaming, model logits, route stability and performance require separate runs.

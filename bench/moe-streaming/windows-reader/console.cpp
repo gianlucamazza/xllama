@@ -5,7 +5,10 @@
     #error "Developer Mode Reader test only"
 #endif
 
+#include "ggml-cpp.h"
+#include "ggml-cpu.h"
 #include "uwp/windows_held_reader.h"
+#include "xllama/ggml_d3d12.h"
 #include "xllama/llama_batch.h"
 #include "xllama/local_knob.h"
 #include "xllama/moe_expert_stream.h"
@@ -13,6 +16,8 @@
 #include "xllama/platform.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <random>
 #include <vector>
 #include <winrt/Windows.System.h>
 
@@ -21,6 +26,100 @@
 
 namespace {
 using namespace xllama::uwp;
+
+bool gpu_case(ggml_backend_t backend, ggml_type type, int k, int rows, int lanes,
+              std::ostringstream& result) {
+    constexpr int experts = 4;
+    constexpr int32_t route[] = {3, 0, 2, 3, 1, -1};
+    constexpr int slots = 6;
+    const size_t arena = ggml_graph_overhead_custom(32, false) + 16 * ggml_tensor_overhead();
+    ggml_context_ptr wc(ggml_init({arena, nullptr, true}));
+    ggml_context_ptr xc(ggml_init({arena, nullptr, true}));
+    ggml_context_ptr cpu(ggml_init({arena, nullptr, true}));
+    if (!wc || !xc || !cpu)
+        return false;
+    auto* w = ggml_new_tensor_3d(wc.get(), type, k, rows, experts);
+    auto* x = ggml_new_tensor_3d(xc.get(), GGML_TYPE_F32, k, lanes, 1);
+    auto* ids = ggml_new_tensor_2d(xc.get(), GGML_TYPE_I32, slots, 1);
+    auto* y = ggml_mul_mat_id(xc.get(), w, x, ids);
+    auto* ref_w = ggml_dup_tensor(cpu.get(), w);
+    auto* ref_x = ggml_dup_tensor(cpu.get(), x);
+    auto* ref_ids = ggml_dup_tensor(cpu.get(), ids);
+    auto* ref = ggml_mul_mat_id(cpu.get(), ref_w, ref_x, ref_ids);
+    ggml_backend_buffer_ptr wb(
+        ggml_backend_alloc_ctx_tensors_from_buft(wc.get(), xllama::ggml_d3d12_weights_buft()));
+    ggml_backend_buffer_ptr xb(ggml_backend_alloc_ctx_tensors(xc.get(), backend));
+    ggml_backend_buffer_ptr cb(
+        ggml_backend_alloc_ctx_tensors_from_buft(cpu.get(), ggml_backend_cpu_buffer_type()));
+    result << " type=" << ggml_type_name(type) << " k=" << k << " rows=" << rows
+           << " lanes=" << lanes;
+    if (!wb || !xb || !cb || !ggml_backend_supports_op(backend, y))
+        return false;
+    std::mt19937 rng(481);
+    std::uniform_real_distribution<float> uni(-1.f, 1.f);
+    std::vector<float> f(static_cast<size_t>(k) * rows);
+    for (int e = 0; e < experts; ++e) {
+        for (float& v : f)
+            v = uni(rng);
+        ggml_quantize_chunk(type, f.data(), static_cast<uint8_t*>(ref_w->data) + e * w->nb[2], 0,
+                            rows, k, nullptr);
+    }
+    for (int i = 0; i < k * lanes; ++i)
+        static_cast<float*>(ref_x->data)[i] = uni(rng);
+    std::memcpy(ref_ids->data, route, sizeof(route));
+    ggml_backend_tensor_set(w, ref_w->data, 0, ggml_nbytes(w));
+    ggml_backend_tensor_set(x, ref_x->data, 0, ggml_nbytes(x));
+    ggml_backend_tensor_set(ids, route, 0, sizeof(route));
+    std::memset(y->data, 0xff, ggml_nbytes(y));
+    auto* ref_graph = ggml_new_graph_custom(cpu.get(), 32, false);
+    ggml_build_forward_expand(ref_graph, ref);
+    ggml_backend_ptr native(ggml_backend_cpu_init());
+    if (!native)
+        return false;
+    ggml_backend_cpu_set_n_threads(native.get(), 1);
+    if (ggml_backend_graph_compute(native.get(), ref_graph) != GGML_STATUS_SUCCESS)
+        return false;
+    auto* graph = ggml_new_graph_custom(xc.get(), 32, false);
+    ggml_build_forward_expand(graph, y);
+    xllama::D3d12PhaseStats stats;
+    if (!xllama::ggml_d3d12_take_stats(nullptr) ||
+        ggml_backend_graph_compute(backend, graph) != GGML_STATUS_SUCCESS ||
+        !xllama::ggml_d3d12_take_stats(&stats))
+        return false;
+    double worst = 0;
+    for (int slot = 0; slot < slots; ++slot) {
+        double err = 0, norm = 0;
+        for (int r = 0; r < rows; ++r) {
+            const double a = static_cast<float*>(ref->data)[slot * rows + r];
+            const double b = static_cast<float*>(y->data)[slot * rows + r];
+            if (!std::isfinite(a) || !std::isfinite(b) || (route[slot] == -1 && (a != 0 || b != 0)))
+                return false;
+            err += (a - b) * (a - b);
+            norm += a * a;
+        }
+        if (route[slot] >= 0 && norm == 0)
+            return false;
+        if (norm > 0)
+            worst = std::max(worst, std::sqrt(err / norm));
+    }
+    result << " dispatches=" << stats.dispatches << " max_rel_l2=" << worst << "\n";
+    return stats.dispatches == 5 && worst <= 1e-5;
+}
+
+std::string gpu_probe() {
+    ggml_backend_ptr backend(
+        xllama::ggml_d3d12_register() ? ggml_backend_init_by_name("D3D12", nullptr) : nullptr);
+    if (!backend)
+        return "FAIL D3D12 unavailable\n";
+    std::ostringstream result;
+    for (int width : {1792, 1536}) {
+        if (!gpu_case(backend.get(), GGML_TYPE_Q4_K, 2048, width, 1, result) ||
+            !gpu_case(backend.get(), GGML_TYPE_Q4_K, width, 2048, 6, result) ||
+            !gpu_case(backend.get(), GGML_TYPE_Q6_K, width, 2048, 6, result))
+            return "FAIL gpu-experts\n" + result.str() + "\n";
+    }
+    return "PASS profile=gpu-experts\n" + result.str();
+}
 
 struct Input {
     const char* profile;
@@ -241,6 +340,8 @@ std::string probe(const Input& input) {
 void run_held_reader_probe(const std::string& profile) noexcept {
     try {
         std::string line = "FAIL invalid profile\n";
+        if (profile == "gpu-experts")
+            line = gpu_probe();
         for (const auto& input : inputs) {
             if (profile == input.profile)
                 line = probe(input);

@@ -159,7 +159,9 @@ Priority definitions: **P0** correctness, baseline or critical dependency; **P1*
 
 The floor exists because some checkpoints amplify a last-bit difference beyond the fixed thresholds. Qwen3.5-0.8B moves 0.674 under `--ubatch 1`, and 0.60–0.69 when one ULP of its gate softplus changes. So any correct change to op rounding failed the fixed gate there (#741, upstream #31086). Its floor is measured, never assumed: a checkpoint whose floor is below the fixed thresholds is judged by them unchanged, as LFM2.5-350M is (floor 3e-6).
 
-### M1 — Resident selected-expert GPU path (P1; design notes only until #522, Granite quality, and a new owner approval)
+### M1 — Resident selected-expert GPU path (P1)
+
+**2026-12-30.** Following #522 and the Granite review (#525), the owner requested GPU integration. M1.1 and the Q4_K/Q6_K subset of M1.3 share an [isolated operator check](../../../bench/moe-streaming/windows-reader/README.md#resident-gpu-operator-check). The host checks multiple tokens. Device admission is decode-only in the manual probe package. M1.5 and M2.6 remain separate gates.
 
 **Exit:** optional D3D12 execution is correct and attributable for supported shapes; product promotion occurs only if it passes #421/#422 and #273. A negative performance outcome is a valid research exit.
 
