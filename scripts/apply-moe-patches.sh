@@ -4,7 +4,8 @@
 # The optional CPU expert-streaming build (XLLAMA_ENABLE_MOE_STREAMING, #480)
 # compiles llama.cpp with patches/moe/*.patch on top of the ordinary series
 # (patches/0*-*.patch, scripts/apply-llama-patches.sh). The ordinary build and
-# both UWP variants never apply them: CMake refuses an ordinary configure while
+# both ordinary UWP variants omit them. The manual Reader probe opts in.
+# CMake refuses an ordinary configure while
 # one is applied, and refuses a streaming configure while one is missing.
 #
 # The base must be exact: the submodule at the commit the superproject records,

@@ -38,9 +38,11 @@ command -v "$CLANG_CL" >/dev/null || {
 }
 
 if [[ $# -eq 0 ]]; then
+	# The dispatch-only CPU probe needs the optional patches. Its source is
+	# compiled by moe-reader-proof.yml against the patched pin.
 	not_in_uwp=$(python3 "$ROOT/scripts/check-bridge-sources.py" --not-in-uwp | sed 's|^|src/bridge/|')
 	mapfile -t files < <(cd "$ROOT" && {
-		grep -l '_WIN32' src/bridge/*.cpp | grep -vxF -e "${not_in_uwp:-src/bridge/}"
+		grep -l '_WIN32' src/bridge/*.cpp | grep -vxF -e src/bridge/moe_expert_stream.cpp -e "${not_in_uwp:-src/bridge/}"
 		ls tests/windows/*/*.cpp
 	})
 else
