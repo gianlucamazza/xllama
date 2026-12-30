@@ -430,7 +430,7 @@ TEST_CASE("moe expert stream: a failed or cancelled read fails the decode, then 
     }
 }
 
-TEST_CASE("moe expert stream: refusals happen at open, before any allocation") {
+TEST_CASE("moe expert stream: refusals happen at open, before cache allocation") {
     TestTmpDir dir;
 
     SUBCASE("unsupported architecture") {
@@ -466,4 +466,69 @@ TEST_CASE("moe expert stream: refusals happen at open, before any allocation") {
         CHECK_THROWS_AS(xllama::MoeExpertStream::open((dir.path / "none.gguf").string(), slots(2)),
                         std::runtime_error);
     }
+}
+
+TEST_CASE("moe expert stream: process budget and app quota apply before cache allocation") {
+    TestTmpDir dir;
+    const auto path = dir.path / "admission.gguf";
+    write_fixture(path, "lfm2moe", kMixed);
+    auto o = slots(2);
+    const auto plan = xllama::MoeExpertStream::open(path.string(), o)->plan();
+    CHECK_FALSE(plan.projected_bytes.has_value());
+    REQUIRE(plan.non_routed_bytes > 0);
+    // This fixture has no padding between tensors or after its final tensor.
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> header(
+        gguf_init_from_file(path.c_str(), {true, nullptr}), gguf_free);
+    REQUIRE(header != nullptr);
+    CHECK(plan.non_routed_bytes + plan.routed_bytes ==
+          std::filesystem::file_size(path) - gguf_get_data_offset(header.get()));
+
+    auto& m = o.memory.emplace();
+    m.in_use = 100;
+    m.resident_weights = plan.non_routed_bytes + 11;
+    m.context = 23;
+    m.workspace = 37;
+    m.output = 41;
+    m.metadata = 53;
+    m.staging = 67;
+    m.reserve = 79;
+    const uint64_t exact = plan.non_routed_bytes + plan.cache_bytes + 411;
+    m.process_budget = m.app_quota = exact;
+    const auto open = [&](const xllama::MoeExpertStreamOptions& request) {
+        return xllama::MoeExpertStream::open(path.string(), request);
+    };
+    {
+        auto stream = open(o);
+        CHECK(stream->plan().projected_bytes == exact);
+        CHECK(stream->counters().requests == 0);
+    }
+
+    auto pressured = o;
+    --pressured.memory->app_quota;
+    CHECK_THROWS_WITH_AS(open(pressured), doctest::Contains("app quota"), std::runtime_error);
+    auto capped = o;
+    --capped.memory->process_budget;
+    CHECK_THROWS_WITH_AS(open(capped), doctest::Contains("process budget"), std::runtime_error);
+    auto larger = o;
+    larger.slots = 3;
+    CHECK_THROWS_WITH_AS(open(larger), doctest::Contains("process budget"), std::runtime_error);
+    auto limited = o;
+    limited.budget_bytes = plan.cache_bytes - 1;
+    CHECK_THROWS_WITH_AS(open(limited), doctest::Contains("above the budget"), std::runtime_error);
+
+    for (auto* field : {&m.in_use, &m.resident_weights, &m.context, &m.workspace, &m.output,
+                        &m.metadata, &m.reserve, &m.process_budget, &m.app_quota}) {
+        const auto saved = *field;
+        *field = 0;
+        CHECK_THROWS_WITH_AS(open(o), doctest::Contains("incomplete"), std::runtime_error);
+        *field = saved;
+    }
+    auto direct = o;
+    direct.memory->staging = 0; // synchronous reads into the arena
+    CHECK(open(direct)->plan().projected_bytes == exact - 67);
+    auto understated = o;
+    understated.memory->resident_weights = plan.non_routed_bytes - 1;
+    CHECK_THROWS_WITH_AS(open(understated), doctest::Contains("non-routed"), std::runtime_error);
+    m.in_use = m.process_budget = m.app_quota = UINT64_MAX;
+    CHECK_THROWS_WITH_AS(open(o), doctest::Contains("overflow"), std::overflow_error);
 }

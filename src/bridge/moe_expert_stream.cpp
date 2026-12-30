@@ -103,6 +103,30 @@ struct GgmlDeleter {
     }
 };
 
+void add_bytes(uint64_t& total, uint64_t bytes) {
+    if (bytes > std::numeric_limits<uint64_t>::max() - total)
+        throw std::overflow_error("streamed CPU memory projection overflow");
+    total += bytes;
+}
+
+uint64_t project_memory(const MoeStreamMemory& m, const MoeExpertStreamPlan& plan) {
+    if (!m.in_use || !m.resident_weights || !m.context || !m.workspace || !m.output ||
+        !m.metadata || !m.reserve || !m.process_budget || !m.app_quota)
+        throw std::runtime_error("incomplete streamed CPU memory projection");
+    if (m.resident_weights < plan.non_routed_bytes)
+        throw std::runtime_error("resident weight estimate below the non-routed GGUF payload");
+
+    uint64_t total = plan.cache_bytes;
+    for (auto bytes : {m.in_use, m.resident_weights, m.context, m.workspace, m.output, m.metadata,
+                       m.staging, m.reserve})
+        add_bytes(total, bytes);
+    if (total > m.process_budget)
+        throw std::runtime_error("streamed CPU memory projection exceeds the process budget");
+    if (total > m.app_quota)
+        throw std::runtime_error("streamed CPU memory projection exceeds the app quota");
+    return total;
+}
+
 struct Routed {
     std::string name;
     MoeExpertTensor descriptor;
@@ -221,8 +245,10 @@ std::unique_ptr<MoeExpertStream> MoeExpertStream::open(const std::string& gguf_p
         if (moe_is_unrouted_expert_tensor(arch, name))
             throw std::runtime_error("expert tensor " + name + " is not routed for " + arch);
         const auto role = moe_routed_role(arch, name);
-        if (!role)
+        if (!role) {
+            add_bytes(impl->plan.non_routed_bytes, gguf_get_tensor_size(gguf.get(), i));
             continue;
+        }
         const ggml_tensor* t = ggml_get_tensor(meta.get(), name.c_str());
         if (!t)
             throw std::runtime_error("tensor " + name + " missing from the GGUF metadata");
@@ -244,7 +270,7 @@ std::unique_ptr<MoeExpertStream> MoeExpertStream::open(const std::string& gguf_p
         for (int d = 0; d < 4; ++d)
             r.ne[d] = t->ne[d];
         slot_bytes = std::max(slot_bytes, static_cast<size_t>(t->nb[2]));
-        impl->plan.routed_bytes += ggml_nbytes(t);
+        add_bytes(impl->plan.routed_bytes, ggml_nbytes(t));
         impl->by_name.emplace(name, impl->routed.size());
         impl->routed.push_back(std::move(r));
     }
@@ -261,6 +287,9 @@ std::unique_ptr<MoeExpertStream> MoeExpertStream::open(const std::string& gguf_p
         throw std::runtime_error("the expert cache needs " + std::to_string(need) +
                                  " bytes, above the budget of " +
                                  std::to_string(options.budget_bytes));
+    impl->plan.cache_bytes = need;
+    if (options.memory)
+        impl->plan.projected_bytes = project_memory(*options.memory, impl->plan);
     // The cache validates every extent against the file and allocates its arena here.
     impl->cache =
         std::make_unique<MoeExpertCache>(impl->reader, impl->reader.bytes(), descriptors.data(),
@@ -269,7 +298,6 @@ std::unique_ptr<MoeExpertStream> MoeExpertStream::open(const std::string& gguf_p
     impl->plan.arch = arch;
     impl->plan.routed_tensors = impl->routed.size();
     impl->plan.slot_bytes = slot_bytes;
-    impl->plan.cache_bytes = need;
 
     std::string roles;
     for (const auto role : table->roles)
