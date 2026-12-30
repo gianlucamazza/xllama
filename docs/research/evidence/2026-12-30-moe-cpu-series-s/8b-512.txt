@@ -1,0 +1,1 @@
+PASS profile=cpu-8b-512 bytes=5155564768 projected=3347934479 quota=5368709120 sampled_usage=2200457216 cache_bytes=1541430543 requests=2088 hits=237 logical_bytes=4061503488 tokens= 124901 207 597
