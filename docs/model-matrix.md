@@ -626,6 +626,12 @@ not fit, and streamed it runs at 1.18–2.47 tok/s
 Order and status: [moe-streaming-candidates.md](research/moe-streaming-candidates.md).
 None of this enters a product tier while the rate is below the dense peer.
 
+**Q4_K_M validation, 2026-12-30.** LFM2.5-8B-A1B and LFM2.5-24B-A2B
+passed [CPU parity on Linux](research/evidence/2026-12-30-moe-four-worker-parity/README.md)
+and [file verification on Series S](research/evidence/2026-12-30-moe-reader-series-s/README.md#file-verification-time).
+The upstream Reader probe generated no tokens. The resident catalogue entry
+`lfm25-8b-a1b` still uses UD-IQ3_S. Both Q4_K_M files remain research inputs.
+
 **F0 desk, 2026-11-24 — Granite-4.0-H-Tiny (`granitehybrid`), #525.** Official
 GGUF on the pin of that date (`d812350`, arch in `src/llama-arch.cpp`). Q3_K_S is
 3,062,452,832 bytes (the reopen quant); Q4_K_M is over the product peak gate
