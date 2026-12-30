@@ -36,3 +36,9 @@ jobs:
       - run: cmake -S bench/moe-streaming/windows-reader -B build/reader-proof -A x64
       - run: cmake --build build/reader-proof --config Release
       - run: ctest --test-dir build/reader-proof -C Release --no-tests=error --verbose
+      - name: Configure the application API partition with the xllama SDK
+        run: >-
+          cmake -S bench/moe-streaming/windows-reader -B build/reader-app
+          -G "Visual Studio 17 2022" -A "x64,version=10.0.22621.0"
+          -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=10.0
+      - run: cmake --build build/reader-app --target reader-app --config Release

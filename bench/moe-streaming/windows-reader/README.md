@@ -7,6 +7,9 @@ adapter, header, staged core, desktop smoke test and license under
 `build/reader-candidate`. The cache interface and ggml headers come from xllama.
 No application project, package, customer model or console credentials are involved.
 
+The workflow also compiles a separate WindowsStore static library using SDK 22621. The translation unit rejects the desktop API partition at preprocessing
+time. This checks compilation only. It does not link, package or run xllama.
+
 ## Coverage
 
 - `contributor-smoke` runs the contributor's original three-byte test.
@@ -28,10 +31,12 @@ Keep the signed UWP and Series S gates separate.
 ## Reproduce
 
 On a Windows MSVC host with the repository submodule initialized, stage the
-files with the two checkout steps in the workflow, then run from the root:
+files with the two checkout steps in the workflow, then run from the root. The static library requires the UWP workload and CMake 3.27 or newer for SDK selection:
 
 ```powershell
 cmake -S bench/moe-streaming/windows-reader -B build/reader-proof -A x64
 cmake --build build/reader-proof --config Release
 ctest --test-dir build/reader-proof -C Release --no-tests=error --verbose
+cmake -S bench/moe-streaming/windows-reader -B build/reader-app -G "Visual Studio 17 2022" -A "x64,version=10.0.22621.0" -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=10.0
+cmake --build build/reader-app --target reader-app --config Release
 ```
